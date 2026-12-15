@@ -131,6 +131,7 @@ public sealed partial class WorkstationEndpointsTests
                 app.MapFundAccountEndpoints(ServerJsonOptions);
                 app.MapSetupAssistantEndpoints();
                 app.MapProviderModuleEndpoints(ServerJsonOptions);
+                app.MapProviderEndpoints(ServerJsonOptions);
             });
         var getRoutes = app.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()

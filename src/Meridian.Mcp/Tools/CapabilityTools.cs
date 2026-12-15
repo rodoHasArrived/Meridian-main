@@ -14,6 +14,7 @@ public sealed class CapabilityTools(LedgerApiClient api)
     internal const string OrderTermsRoute = "api/execution/order-terms";
     internal const string GatewayHealthRoute = "api/execution/health";
     internal const string ProviderCapabilityMatrixRoute = "api/providers/capability-matrix";
+    internal const string InstrumentAvailabilityRoute = "api/providers/instrument-availability";
     internal const string MultiAssetCoverageRoute = "api/workstation/portfolio/multi-asset-coverage";
 
     [McpServerTool(Name = "get_execution_order_terms")]
@@ -30,6 +31,16 @@ public sealed class CapabilityTools(LedgerApiClient api)
     [Description("Read the provider by instrument-type capability grid for the operator's tenant, the same grid the Data workspace shows: for each provider family and instrument type, which capabilities (streaming, historical, symbol search, corporate actions, options chain, brokerage) the build implements, plus data-source discovery failures. Use it to answer 'which provider can backfill bonds here?'. A supported cell is implementation support only: it is not evidence the provider is configured, credentialed, entitled or connected (use get_setup_readiness for prerequisites). Requires the ManageProviders permission. Reading it changes nothing.")]
     public Task<string> GetProviderCapabilityMatrixAsync(CancellationToken ct = default) =>
         WorkstationReads.ReadAsync(api, "Provider capability matrix", ProviderCapabilityMatrixRoute, null, null, ct);
+
+    [McpServerTool(Name = "get_instrument_capability_availability")]
+    [Description("Answer 'what can Meridian do for this instrument type right now?': for each data workflow (Streaming, Backfill, SymbolSearch, CorporateActions, OptionsChain) it gives a state — Available (a provider is usable now), Impaired (configured but degraded, or a streaming provider is not connected), NotConfigured (implemented, but no provider is enabled with usable credentials) or Unsupported (no provider in this build implements it) — with the implementing providers, each one's readiness, and the recommended action and settings link for the closest one. syntheticOnly true means only the synthetic provider serves it: that is generated data, never market evidence. It joins the capability matrix (implementation) with provider readiness (configuration, credentials, connection), so prefer it over get_provider_capability_matrix when the question is whether something works here. Available does not prove a symbol is entitled or that a request will return data, and it does not cover order routing (get_execution_order_terms) or accounting and valuation (get_multi_asset_coverage). Omit instrumentType for every type; an unknown type is rejected with the known list. Reading it changes nothing.")]
+    public Task<string> GetInstrumentCapabilityAvailabilityAsync(
+        [Description("Optional instrument type, for example Equity, Bond, EquityOption, Future, Forex or Crypto")] string? instrumentType = null,
+        CancellationToken ct = default) =>
+        WorkstationReads.ReadAsync(api, "Instrument capability availability", InstrumentAvailabilityRoute, null, new Dictionary<string, string?>
+        {
+            ["instrumentType"] = BoundedFilter(instrumentType, nameof(instrumentType)),
+        }, ct);
 
     [McpServerTool(Name = "get_multi_asset_coverage")]
     [Description("Read Meridian's operational coverage by asset class, the same coverage the Portfolio workspace shows: for each asset class its status, the evidence each workflow needs (quotes, corporate actions, accruals, valuation), the blockers that keep it from being ready, its ledger classification and reconciliation signals; and for each asset pack its lifecycle-event coverage, valuation methods, accounting rules, whether admission is enforced, and plannedAssetClasses the Security Master cannot represent yet. Optionally narrowed to one fund account, legal entity or asset class. A class with blockers is not ready for the blocked workflow, so do not present its positions as priced, valued or accounted for. Planned classes are not supported. Reading it changes nothing.")]

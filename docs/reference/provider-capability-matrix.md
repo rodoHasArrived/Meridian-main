@@ -28,7 +28,27 @@ Capability coverage, runtime availability, and acceptance have different evidenc
 | Which shared contracts does an adapter declare? | [`ProviderCapabilityDescriptorCatalog`](../../src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs), summarized below. |
 | What is the family's implementation state, owner, risk, and next action? | [Adapter readiness registry](../source/data/adapter-readiness.yml) and its [generated matrix](../source/generated/adapter-readiness-matrix.md). |
 | Can the configured host construct and use the capability? | Descriptor/module factories, [provider credentials](../operators/provider-credentials.md), and [`ProviderReadinessService`](../../src/Meridian.Ui.Shared/Services/ProviderReadinessService.cs). |
+| Is a workflow for an instrument type usable in this running installation now? | `GET /api/providers/instrument-availability`, the Data workspace "What works here now" panel and MCP `get_instrument_capability_availability` ([`InstrumentCapabilityAvailabilityService`](../../src/Meridian.Ui.Shared/Services/InstrumentCapabilityAvailabilityService.cs)); see below. |
 | What validation and sign-off does a use require? | [Provider Validation Matrix](provider-validation-matrix.md) and [validation evidence schema](provider-validation-evidence-schema.md). |
+
+### Checking what works in the running host
+
+`GET /api/providers/instrument-availability[?instrumentType=Bond]` joins this matrix with provider
+readiness. For each instrument type and workflow (Streaming, Backfill, SymbolSearch,
+CorporateActions, OptionsChain) it reports:
+
+| State | Meaning |
+| --- | --- |
+| `Available` | An implementing provider is enabled with usable credentials and is not degraded. Request-response workflows do not need a live connection; streaming does. `syntheticOnly: true` means only the synthetic provider qualifies: generated data, not market evidence. |
+| `Impaired` | No provider is ready, but one is configured and degraded, or (streaming) configured and not connected. |
+| `NotConfigured` | Providers implement it, but none is enabled with usable credentials, or readiness does not report them. |
+| `Unsupported` | No provider in this build implements it. No configuration change helps. |
+
+Each workflow lists its implementing providers with their per-provider state and readiness status,
+and carries the closest provider's recommended action and settings link. `Available` does not
+prove a symbol is entitled or that a request returns data, and order routing and accounting support
+are reported by the execution order terms and multi-asset coverage reads instead. An unknown
+`instrumentType` returns 400 with the known types.
 
 ### Checking from the command line
 

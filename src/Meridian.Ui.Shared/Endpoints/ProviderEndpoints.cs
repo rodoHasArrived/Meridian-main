@@ -434,6 +434,30 @@ public static class ProviderEndpoints
         .WithDescription("Returns the shared provider readiness command-center model across credentials, health, degradation, and evidence.")
         .Produces<ProviderReadinessSummaryDto>(200);
 
+        // GET /api/providers/instrument-availability[?instrumentType=Bond] — implemented vs ready, per workflow
+        group.MapGet(UiApiRoutes.ProviderInstrumentAvailability, async (
+            HttpContext context,
+            [FromServices] InstrumentCapabilityAvailabilityService service,
+            string? instrumentType,
+            CancellationToken ct) =>
+        {
+            if (instrumentType is { Length: > 64 } || (instrumentType?.Any(char.IsControl) ?? false))
+                return ApiProblemDetails.Validation(context, "instrumentType", "instrumentType must be at most 64 characters without control characters.");
+
+            var report = await service.GetAvailabilityAsync(instrumentType, ct).ConfigureAwait(false);
+            if (report is null)
+            {
+                var known = string.Join(", ", Meridian.Contracts.SecurityMaster.InstrumentTypeDescriptorCatalog.All.Select(static d => d.InstrumentType.ToString()));
+                return ApiProblemDetails.Validation(context, "instrumentType", $"Unknown instrument type. Known instrument types: {known}.");
+            }
+
+            return Results.Json(report, jsonOptions);
+        })
+        .WithName("GetProviderInstrumentAvailability").RequireAnyPermission(UserPermission.ViewConfig, UserPermission.ViewDiagnostics, UserPermission.ManageProviders, UserPermission.ManageCredentials, UserPermission.AdminMaintenance)
+        .WithDescription("Returns, per instrument type and data workflow, which providers implement it and whether any is usable here now (Available, Impaired, NotConfigured, Unsupported), joining the capability matrix with provider readiness.")
+        .Produces<InstrumentCapabilityAvailabilityReportDto>(200)
+        .Produces(StatusCodes.Status400BadRequest);
+
         // Provider status
         group.MapGet(UiApiRoutes.ProviderStatus, (ConfigStore store, [FromServices] ProviderRegistry? registry) =>
         {

@@ -47,6 +47,30 @@ public sealed class ProviderReadinessEndpointTests
         detail.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task GetInstrumentAvailability_JoinsTheMatrixWithReadiness_AndRejectsAnUnknownTypeWithTheKnownList()
+    {
+        using var env = ProviderConnectionEnvironmentScope.Clear();
+        await using var app = await CreateAppAsync();
+        using var client = app.GetTestClient();
+
+        var report = await client.GetFromJsonAsync<InstrumentCapabilityAvailabilityReportDto>(
+            UiApiRoutes.ProviderInstrumentAvailability + "?instrumentType=equity", JsonOptions);
+
+        var equity = report!.InstrumentTypes.Should().ContainSingle().Subject;
+        equity.InstrumentType.Should().Be("Equity");
+        equity.Workflows.Select(w => w.Workflow).Should().Equal(InstrumentWorkflowNames.All);
+        report.ReadinessAsOf.Should().NotBeNull();
+        var backfill = equity.Workflows.Single(w => w.Workflow == InstrumentWorkflowNames.Backfill);
+        backfill.Providers.Should().Contain(p => p.ProviderId == "alpaca" && p.State == InstrumentWorkflowProviderStates.CredentialsMissing,
+            "a cleared environment leaves Alpaca without keys");
+        backfill.Providers.Where(p => p.State == InstrumentWorkflowProviderStates.Ready).Should().NotContain(p => p.ProviderId == "alpaca");
+
+        using var unknown = await client.GetAsync(UiApiRoutes.ProviderInstrumentAvailability + "?instrumentType=Spaceship");
+        unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await unknown.Content.ReadAsStringAsync()).Should().Contain("Known instrument types").And.Contain("Bond");
+    }
+
     [Theory]
     [InlineData("interactive-brokers", "")]
     [InlineData("interactive-brokers", "Streaming")]
@@ -379,6 +403,7 @@ public sealed class ProviderReadinessEndpointTests
         builder.Services.AddSingleton(NullLogger<ProviderConnectionLifecycleService>.Instance);
         builder.Services.AddSingleton<ProviderConnectionLifecycleService>();
         builder.Services.AddSingleton<ProviderReadinessService>();
+        builder.Services.AddSingleton<InstrumentCapabilityAvailabilityService>();
         configureServices?.Invoke(builder.Services);
         builder.Services.AddRateLimiter(options =>
         {

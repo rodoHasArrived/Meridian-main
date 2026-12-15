@@ -68,6 +68,7 @@ public sealed class LedgerApiClient
         "api/execution/order-terms",
         "api/execution/health",
         "api/providers/capability-matrix",
+        "api/providers/instrument-availability",
         "api/workstation/portfolio/multi-asset-coverage",
     };
 

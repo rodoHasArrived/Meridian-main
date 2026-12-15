@@ -468,6 +468,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.AddHttpClient(ProviderConnectionLifecycleService.TemplateProbeClientName)
             .ConfigurePrimaryHttpMessageHandler(static () => new HttpClientHandler { AllowAutoRedirect = false });
         services.TryAddSingleton<ProviderReadinessService>();
+        services.TryAddSingleton<InstrumentCapabilityAvailabilityService>();
         // These runtimes do not carry a trusted tenant/connection per import, statement or Plaid item.
         // Keep them legacy-only until that ownership is propagated through their full workflows.
         services.TryAddSingleton<LegacyProviderRuntimeCredentialStore>(sp => new(
