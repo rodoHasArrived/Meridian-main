@@ -64,14 +64,9 @@ public static partial class FundAccountEndpoints
                     return TreasuryUnavailable();
                 }
 
-                if (!EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance))
+                if (!await HasTreasuryAccountAccessAsync(context, accountIds, ct).ConfigureAwait(false))
                 {
-                    var allowed = await EndpointAuthorization.AuthorizeScopedManyAsync(context,
-                        UserPermission.ManageDirectLending, AccessScopeKindDto.Account, accountIds, ct).ConfigureAwait(false);
-                    if (!accountIds.IsSubsetOf(allowed))
-                    {
-                        return EndpointHelpers.Forbidden();
-                    }
+                    return EndpointHelpers.Forbidden();
                 }
 
                 // Never silently sample a fund or expose a partial authorized population.
@@ -96,6 +91,20 @@ public static partial class FundAccountEndpoints
         .RequireWorkstationTenantCompanyScope()
         .Produces<TreasuryEvidenceDto>()
         .Produces(400).Produces(401).Produces(403).Produces(422).Produces(503);
+    }
+
+    // Only the authenticated principal and the complete server-resolved account set determine access.
+    private static async Task<bool> HasTreasuryAccountAccessAsync(
+        HttpContext context, HashSet<Guid> accountIds, CancellationToken ct)
+    {
+        if (EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance))
+        {
+            return true;
+        }
+
+        var allowed = await EndpointAuthorization.AuthorizeScopedManyAsync(context,
+            UserPermission.ManageDirectLending, AccessScopeKindDto.Account, accountIds, ct).ConfigureAwait(false);
+        return accountIds.IsSubsetOf(allowed);
     }
 
     private static IResult TreasuryUnavailable() =>

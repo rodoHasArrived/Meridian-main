@@ -756,6 +756,47 @@ public sealed class FundAccountEndpointAuthorizationTests
     }
 
     [Fact]
+    public async Task TreasuryEvidence_PartialAccountGrantBlocksEveryBalanceRead()
+    {
+        var first = Guid.NewGuid();
+        var accounts = new InMemoryFundAccountService();
+        await accounts.CreateAccountAsync(BuildAccount(first, TreasuryFund, "A"));
+        await accounts.CreateAccountAsync(BuildAccount(Guid.NewGuid(), TreasuryFund, "B"));
+        var population = await accounts.GetFundAccountsAsync(TreasuryFund);
+        var query = Substitute.For<IAccountQueryService>();
+        query.GetFundAccountsAsync(TreasuryFund, Arg.Any<CancellationToken>()).Returns(population);
+        await using var app = await CreateAppAsync([],
+            [(AccessScopeKindDto.Fund, TreasuryFund), (AccessScopeKindDto.Account, first)],
+            includeTenantScope: true, configureServices: services =>
+            {
+                services.AddSingleton(TreasuryRegistry());
+                services.AddSingleton(query);
+            });
+
+        using var response = await app.GetTestClient().GetAsync(TreasuryRoute);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await query.DidNotReceiveWithAnyArgs().GetLatestBalanceSnapshotAsync(default, default);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("?fundProfileId=%20")]
+    [InlineData("?fundProfileId=treasury-demo&fundProfileId=other")]
+    public async Task TreasuryEvidence_InvalidProfileStopsBeforeAccountLookup(string queryString)
+    {
+        var query = Substitute.For<IAccountQueryService>();
+        await using var app = await CreateAppAsync([], [], includeTenantScope: true, configureServices: services =>
+        {
+            services.AddSingleton(TreasuryRegistry());
+            services.AddSingleton(query);
+        });
+
+        using var response = await app.GetTestClient().GetAsync(UiApiRoutes.FundAccountTreasuryEvidence + queryString);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        query.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task TreasuryEvidence_RequiresSingleBoundProfileAndAccountReadPermission()
     {
         await using var app = await CreateAppAsync([], [], UserPermission.AdminMaintenance, true,

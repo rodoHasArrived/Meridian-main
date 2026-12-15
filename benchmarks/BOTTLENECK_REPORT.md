@@ -6,7 +6,8 @@ backtest replay and ledger account reads; report pack line provenance and trial-
 three-way fill pairing and report-amount contributing journals (2026-12-08);
 strategy-run position accounting projection (2026-12-13); private-capital report-output linking (2026-12-13);
 strategy-run reconciliation position checks and continuity (2026-12-14);
-historical replay spool as UTF-8 bytes (2026-12-14)
+historical replay spool as UTF-8 bytes (2026-12-14);
+posted-ledger position reconciliation and month-over-month attribution (2026-12-15)
 
 ---
 
@@ -364,6 +365,53 @@ several bank entities and cases, every break status, tied creation times and rep
 break and match in the strategy run's whole retained history, and the file repository rewrites
 every retained reconciliation run on each save. Both grow with history size. Bounding them
 changes the retained-history contract and is not a performance-only change.
+
+---
+
+## Posted-Ledger Position Reconciliation and Month-over-Month Attribution (2026-12-15)
+
+**Scope:** two request-time reads that rescanned a whole population for every symbol.
+`PostedLedgerAccountReconciliationSource.CompareAsync` backs provider-to-ledger reconciliation
+(`ProviderLedgerReconciliationService`); `StrategyRunReadService.GetAttributionPeriodComparisonAsync`
+backs the strategy-run month-over-month attribution.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Reconciliation grew with symbols × journals × lines: 400 symbols over 10,000 journals took 3.1 s and 1.2 GB per request | For each symbol, every lot's origin was found by scanning every eligible journal, and coverage walked every line of every eligible journal looking for the symbol's accounts | One index per comparison: journals by id, keeping every record so a repeated id stays ambiguous, and journal positions by each account their lines touch. Each symbol visits only its own journals, in journal order. Account labels are computed once |
+| Attribution grew with flat symbols × closed lots, three boundaries per request | Each flat symbol summed its realized result by scanning every closed lot of the run with a case-insensitive comparison | Closed lots are grouped by symbol once per request, case-insensitively, in the run's lot order |
+
+| Benchmark | Size | Before | After |
+|---|---|---:|---:|
+| `PostedLedgerReconciliationBenchmarks.Compare` | 100 symbols, 2,500 journals | 105.2 ms, 79.8 MB | 10.3 ms, 6.3 MB |
+| `PostedLedgerReconciliationBenchmarks.Compare` | 400 symbols, 10,000 journals | 3,053 ms, 1,215 MB | 46.7 ms, 25.4 MB |
+| `AttributionPeriodComparisonBenchmarks.MonthOverMonth` | 250 symbols, ~5,000 closed lots | 16.1 ms, 529 KB | 5.4 ms, 559 KB |
+| `AttributionPeriodComparisonBenchmarks.MonthOverMonth` | 1,000 symbols, ~20,000 closed lots | 305.4 ms, 2,072 KB | 21.8 ms, 2,175 KB |
+
+Same host and settings as above (in-process toolchain, `warmupCount 2, iterationCount 10`). Each
+benchmark's setup fails unless its workload exercises the full path (every position matched; a line
+for every symbol). Evidence and method:
+[results/posted-ledger-and-attribution-2026-12-15](results/posted-ledger-and-attribution-2026-12-15/README.md).
+
+**Financial equivalence.** `LedgerAccount` has a custom `Equals` with a consistent `GetHashCode`, so
+the account index finds exactly what `accounts.Contains` matched; journals without a line on the
+symbol's accounts formed no component and could not fail, and the rest are visited in the same
+order, so the first failure and its reason are unchanged. Closed lots keep the run's order within a
+symbol, so each decimal sum is accumulated in the same order. `PostedLedgerAccountReconciliationSourceEquivalenceTests`
+and `StrategyRunAttributionPeriodComparisonEquivalenceTests` keep both previous implementations
+verbatim as oracles and require identical output over seeded populations covering shared origins,
+shorts, SecurityId-keyed, re-keyed and valuation-marked positions, unsupported openings, repeated
+journal ids, missing origins, foreign accounts and later activity; and case-variant lot symbols,
+boundary-day closes, intraday-only symbols and lots across accounts.
+
+**Still open, not changed here.**
+- `BookReceiptEvidenceSource` checks over-allocation by scanning the whole ledger, formatting each
+  journal id as a string, once per posting group, and `ProjectPostings` scans the ledger once per
+  match group of every retained statement run. Neither has a benchmark yet.
+- `MarginControlCenterReadService.BuildAccount` counts tax lots and activities per symbol by
+  rescanning the account's populations, and `LedgerReadService.BuildLookupRequests` compares every
+  trial-balance key with every accounting position, building a key string per pair.
+- `SecurityMasterAccountingEventService.ReconcileActualActivity` scans the actual cash activity for
+  each expected interest or paydown event during reconciliation runs.
 
 ---
 
