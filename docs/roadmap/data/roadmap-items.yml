@@ -4453,7 +4453,7 @@ items:
     health: green
     priority: high
     evidence_posture: in_progress
-    status_note: "Registered 2026-12-11 to anchor provider admission batches merged without a roadmap item: Alpaca (Batch K), Polygon options (Batch L), Tiingo and Yahoo corporate actions, and cross-provider source agreement. Batch AG adds offline Polygon stock aggregate identity, admission and receipt checks. Live conformance remains open."
+    status_note: "Provider admission covers Alpaca (Batch K), Polygon options (Batch L), Tiingo and Yahoo corporate actions, and cross-provider source agreement. Batch AG adds offline Polygon stock aggregate identity, admission and receipt checks. Live conformance remains open."
     decision_ids: []
     pr_references:
     - 3974
