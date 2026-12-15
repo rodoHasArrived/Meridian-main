@@ -550,6 +550,8 @@ public static class UiApiRoutes
     public const string FinancialArrangementAmendmentPreview = "/api/financial-arrangements/amendments/preview";
     public const string FinancialArrangementEvidenceExport = "/api/financial-arrangements/evidence/export";
     public const string FinancialArrangementEvidenceReplay = "/api/financial-arrangements/evidence/replay";
+    public const string FinancialArrangementPeriodComparison = "/api/financial-arrangements/compare/periods";
+    public const string FinancialArrangementObligationLadder = "/api/financial-arrangements/obligation-ladder";
     public const string FinancialArrangementCallScenarios = "/api/financial-arrangements/call-scenarios";
     public const string FinancialArrangementFixingRequirements = "/api/financial-arrangements/fixing-requirements";
     public const string SecurityMasterCashFlowProjectionRuns = "/api/security-master/{subjectId:guid}/cashflow-projections/runs";
@@ -1094,6 +1096,13 @@ public static class UiApiRoutes
     /// </summary>
     public const string RunsContinuity = "/api/workstation/runs/{runId}/continuity";
     public const string RunsReviewPacket = "/api/workstation/runs/{runId}/review-packet";
+    public const string RunsTheses = "/api/workstation/runs/{runId}/theses";
+    public const string InvestmentTheses = "/api/workstation/theses";
+    public const string InvestmentThesisById = "/api/workstation/theses/{thesisId}";
+    public const string InvestmentThesisRevisions = "/api/workstation/theses/{thesisId}/revisions";
+    public const string InvestmentThesisCandidates = "/api/workstation/theses/{thesisId}/candidates";
+    public const string InvestmentThesisCandidateWithdrawals = "/api/workstation/theses/{thesisId}/candidate-withdrawals";
+    public const string InvestmentThesisConclusions = "/api/workstation/theses/{thesisId}/conclusions";
     public const string RunsStrategyVersionDiff = "/api/workstation/runs/{runId}/strategy-version-diff";
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
     public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";

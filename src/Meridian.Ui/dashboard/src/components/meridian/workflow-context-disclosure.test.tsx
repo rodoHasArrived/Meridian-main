@@ -151,7 +151,7 @@ describe("WorkflowContextDisclosure", () => {
     expect(screen.queryByRole("link", { name: "Open provider posture" })).not.toBeInTheDocument();
 
     await user.tab();
-    expect(screen.getByText("Workflow context").closest("summary")).toHaveFocus();
+    expect(screen.getByText("Workflow", { selector: ".workflow-continuity-flow-label" }).closest("summary")).toHaveFocus();
 
     await user.keyboard("{Enter}");
     expect(screen.getByText("Primary operator workflow")).toBeInTheDocument();
@@ -162,5 +162,32 @@ describe("WorkflowContextDisclosure", () => {
       "href",
       "/data/alerts?symbol=MSFT"
     );
+  });
+
+  it("names the workflow state in the closed summary and stays collapsed", () => {
+    const blocked = {
+      ...workflowViewModel,
+      steps: workflowViewModel.steps.map((step) => ({ ...step, statusTone: "blocked" as const, statusLabel: "Blocked" }))
+    };
+    const { container } = render(
+      <MemoryRouter>
+        <WorkflowContextDisclosure viewModel={blocked} />
+      </MemoryRouter>
+    );
+
+    const summary = container.querySelector("summary")!;
+    expect(summary).toHaveTextContent(/^Workflow · 2 blockers/);
+    expect(container.querySelector("details")).not.toHaveAttribute("open");
+    expect(screen.queryByText("Current workflow")).not.toBeInTheDocument();
+  });
+
+  it("reads just Workflow when no state is known", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <WorkflowContextDisclosure viewModel={workflowViewModel} />
+      </MemoryRouter>
+    );
+    expect(container.querySelector(".workflow-continuity-flow-label")).toHaveTextContent(/^Workflow$/);
+    expect(container.querySelector(".workflow-continuity-flow-state")).toBeNull();
   });
 });

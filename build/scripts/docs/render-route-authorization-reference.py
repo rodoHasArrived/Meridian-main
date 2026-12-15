@@ -7,15 +7,19 @@ reconciliation register their routes through ``UiApiRoutes`` constants and gate 
 ``RequireAnyPermission`` / ``RequirePermission`` / ``RequireAllPermissions`` declarations.
 Hand-written permission tables for those routes drift quietly, so this script derives one:
 
-* It starts from the live registration method (for reconciliation,
+* It starts from the live registration methods (for reconciliation,
   ``MapReconciliationRecordEndpoints``) and follows calls to other mapping methods that
-  receive the same ``RouteGroupBuilder``. A mapping method nobody calls is never listed, so
-  an unreachable duplicate registration cannot leak into the table.
+  receive the same ``RouteGroupBuilder``, ``WebApplication`` or ``IEndpointRouteBuilder``,
+  whether written ``MapX(app, ...)`` or as an extension call ``app.MapX(...)``. A mapping
+  method nobody calls is never listed, so an unreachable duplicate registration cannot leak
+  into the table. A surface may keep only routes under declared path prefixes, so one
+  family can be documented from a registration root that maps many families.
 * For each ``group.Map<Verb>(...)`` it records the method, the resolved ``UiApiRoutes``
   path, the endpoint name, the declared permissions, the built-in roles whose fixed
   permission sets satisfy that declaration (parsed from ``RolePermissions.cs``), the
-  declared ``.Produces*`` status codes, and refusal status codes visible in the handler
-  body or in a same-class helper the handler calls directly.
+  declared ``.Produces*`` status codes, the declared tenant-scope filters and rate-limit
+  policy, and refusal status codes visible in the handler body or in a same-class helper the
+  handler calls directly.
 
 It is a lexical source reference. It does not prove a host registers the route or that a
 filter enforces it; the endpoint authorization tests own enforcement evidence.
@@ -70,6 +74,15 @@ REFUSAL_FACTORIES = {
     ("Results", "UnprocessableEntity"): 422,
 }
 STATUS_CONSTANT_RE = re.compile(r"^Status(\d{3})")
+# Parameter types a mapping method can receive and map routes on.
+ROUTE_BUILDER_TYPES = {"RouteGroupBuilder", "WebApplication", "IEndpointRouteBuilder"}
+# Endpoint filters that narrow a route to the caller's tenant, company or fund scope.
+SCOPE_FILTERS = {
+    "RequireWorkstationTenantScope": "tenant",
+    "RequireWorkstationTenantCompanyScope": "company",
+    "RequireFundScopedWriteTenant": "fund write tenant",
+    "RequireFundProfileTenantScope": "fund profile tenant",
+}
 
 
 @dataclass(frozen=True)
@@ -79,8 +92,17 @@ class Surface:
     key: str
     title: str
     source_glob: str
-    entry_method: str
+    entry_method: str | tuple[str, ...]
     output: str
+    # Only routes that start with one of these paths are kept; empty keeps every route.
+    route_prefixes: tuple[str, ...] = ()
+    # Scope every route inherits from the group it is mapped on (the workstation group
+    # applies RequireWorkstationTenantScope to all of its routes).
+    inherited_scope: str = "tenant"
+
+    @property
+    def entry_methods(self) -> tuple[str, ...]:
+        return (self.entry_method,) if isinstance(self.entry_method, str) else tuple(self.entry_method)
 
 
 SURFACES = (
@@ -90,6 +112,42 @@ SURFACES = (
         source_glob="src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints*.cs",
         entry_method="MapReconciliationRecordEndpoints",
         output="docs/reference/reconciliation-api-authorization.md",
+    ),
+    Surface(
+        key="posting-close",
+        title="Ledger posting and period close",
+        source_glob="src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints*.cs",
+        entry_method="MapLedgerEndpoints",
+        output="docs/reference/ledger-posting-close-api-authorization.md",
+        route_prefixes=(
+            "/api/ledger/journal-entry-workbench",
+            "/api/ledger/periods",
+            "/api/ledger/period-adjustments",
+            "/api/ledger/close-management",
+            "/api/ledger/journal-automation",
+            "/api/ledger/journal-file-import",
+        ),
+        inherited_scope="",
+    ),
+    Surface(
+        key="provider-acquisition",
+        title="Provider acquisition",
+        source_glob="src/Meridian.Ui.Shared/Endpoints/*.cs",
+        entry_method=(
+            "MapBackfillEndpoints",
+            "MapBackfillScheduleEndpoints",
+            "MapProviderCredentialEndpoints",
+            "MapProviderConnectionEndpoints",
+        ),
+        output="docs/reference/provider-acquisition-api-authorization.md",
+        route_prefixes=(
+            "/api/backfill",
+            "/api/providers/{providerId}/credentials",
+            "/api/providers/{providerId}/verify",
+            "/api/providers/{providerId}/verify-draft",
+            "/api/providers/{provider}/test-connection",
+        ),
+        inherited_scope="",
     ),
 )
 
@@ -108,6 +166,8 @@ class RouteAuthorization:
     source: str
     line: int
     helpers: tuple[str, ...] = field(default_factory=tuple)
+    scopes: tuple[str, ...] = field(default_factory=tuple)
+    rate_limit: str = ""
 
 
 # --------------------------------------------------------------------------- roles
@@ -260,8 +320,35 @@ def satisfying_roles(roles: dict[str, frozenset[str]], mode: str, permissions: t
 # ------------------------------------------------------------------------- routes
 
 
+ROUTE_CONST_EXPRESSION_RE = re.compile(r'public\s+const\s+string\s+(\w+)\s*=\s*([^;"]*(?:"[^"]*"[^;"]*)*);')
+
+
 def load_route_constants(root: Path) -> dict[str, str]:
-    return dict(ROUTE_CONST_RE.findall((root / ROUTES_FILE).read_text(encoding="utf-8")))
+    """``UiApiRoutes`` constants, including ones composed as ``Other + "/suffix"``."""
+    text = (root / ROUTES_FILE).read_text(encoding="utf-8")
+    expressions = dict(ROUTE_CONST_EXPRESSION_RE.findall(text))
+    constants = dict(ROUTE_CONST_RE.findall(text))
+
+    def resolve(name: str, seen: tuple[str, ...] = ()) -> str:
+        if name in constants:
+            return constants[name]
+        if name in seen or name not in expressions:
+            raise ValueError(f"Cannot resolve UiApiRoutes constant: {name}")
+        value = ""
+        for part in expressions[name].split("+"):
+            part = part.strip()
+            if part.startswith('"') and part.endswith('"'):
+                value += part[1:-1]
+            elif re.fullmatch(r"\w+", part):
+                value += resolve(part, seen + (name,))
+            else:
+                raise ValueError(f"Unsupported UiApiRoutes expression for {name}: {expressions[name]}")
+        constants[name] = value
+        return value
+
+    for name in expressions:
+        resolve(name)
+    return constants
 
 
 @dataclass
@@ -293,7 +380,7 @@ def _collect_methods(root: Path, pattern: str) -> dict[str, _Method]:
                 continue
             group_parameter = None
             for parameter in _split_top_level(tokens[index + 2:close], ","):
-                if any(value.text == "RouteGroupBuilder" for value in parameter):
+                if any(value.text in ROUTE_BUILDER_TYPES for value in parameter):
                     group_parameter = parameter[-1].text
             header = " ".join(value.text for value in tokens[max(0, index - 6):index])
             methods.setdefault(token.text, _Method(
@@ -353,19 +440,28 @@ def _declared_statuses(chain) -> tuple[str, ...]:
     return tuple(dict.fromkeys(declared))
 
 
-def _resolve_route(argument, constants: dict[str, str], group_prefix: str) -> str:
+def _resolve_route(argument, constants: dict[str, str], group_prefix: str, builder_prefix: str = "") -> str:
+    """Compose a route. On a ``MapGroup("/prefix")`` builder, ASP.NET Core joins the group path
+    with whatever the route names, constant or literal; otherwise a relative literal resolves
+    against the registration's default group (``/api/workstation``)."""
     route = ""
     for index, token in enumerate(argument):
         if token.text == "UiApiRoutes" and index + 2 < len(argument):
             name = argument[index + 2].text
             if name not in constants:
                 raise ValueError(f"Unknown UiApiRoutes constant: {name}")
-            route += constants[name]
+            value = constants[name]
+            route += _join_paths(builder_prefix, value) if not route and builder_prefix else value
         elif token.kind == "string":
             value = _string_literal_value(token.text)
             if value is None:
                 raise ValueError(f"Unsupported route literal: {token.text}")
-            route += value if route or value.startswith("/api/") else group_prefix.rstrip("/") + "/" + value.lstrip("/")
+            if route:
+                route += value
+            elif builder_prefix:
+                route = _join_paths(builder_prefix, value)
+            else:
+                route = value if value.startswith("/api/") else _join_paths(group_prefix, value)
     if not route:
         raise ValueError("Route argument has neither a UiApiRoutes constant nor a literal")
     return re.sub(r"\{(\w+):[^}]+\}", r"{\1}", route)
@@ -375,8 +471,9 @@ def collect(root: Path, surface: Surface, group_prefix: str = "/api/workstation"
     constants = load_route_constants(root)
     roles = load_role_permissions(root)
     methods = _collect_methods(root, surface.source_glob)
-    if surface.entry_method not in methods:
-        raise ValueError(f"Entry mapping method not found: {surface.entry_method}")
+    for entry in surface.entry_methods:
+        if entry not in methods:
+            raise ValueError(f"Entry mapping method not found: {entry}")
 
     result: list[RouteAuthorization] = []
     visited: set[str] = set()
@@ -386,39 +483,87 @@ def collect(root: Path, surface: Surface, group_prefix: str = "/api/workstation"
             return
         visited.add(method.name)
         tokens, pairs = method.tokens, method.pairs
+        # Route builders in scope: the parameter, plus locals declared as
+        # ``var group = <builder>.MapGroup("prefix")``. Each carries its path prefix and the
+        # scope filters applied to the whole group (``group.RequireWorkstationTenantScope()``).
+        # The third value names a group-level declaration the table cannot model; a route kept
+        # from such a builder fails the run.
+        builders: dict[str, tuple[str, tuple[str, ...], str]] = {method.group_parameter: ("", (), "")}
         index = method.body_start
         while index < method.body_end:
             token = tokens[index]
             following = tokens[index + 1].text if index + 1 < len(tokens) else ""
-            # Nested mapping method that receives the same group.
+            if (token.text == "var" and index + 6 < method.body_end and tokens[index + 2].text == "="
+                    and tokens[index + 3].text in builders and tokens[index + 4].text == "."
+                    and tokens[index + 5].text == "MapGroup" and tokens[index + 6].text == "(" and index + 6 in pairs):
+                parent_prefix, parent_scopes, parent_unsupported = builders[tokens[index + 3].text]
+                argument = tokens[index + 7:pairs[index + 6]]
+                prefix = _join_paths(parent_prefix, _group_prefix(argument, constants))
+                # Filters chained onto the initializer apply to the whole group, exactly as
+                # standalone ``group.Require...()`` statements do.
+                scopes, unsupported = parent_scopes, parent_unsupported
+                cursor = pairs[index + 6] + 1
+                while cursor < method.body_end and tokens[cursor].text != ";":
+                    if (tokens[cursor].text == "." and cursor + 2 < len(tokens)
+                            and tokens[cursor + 2].text == "("):
+                        scopes, unsupported = _group_filter(
+                            tokens[cursor + 1].text, tokens[index + 1].text, method, scopes, unsupported)
+                    cursor = pairs[cursor] + 1 if tokens[cursor].text in {"(", "[", "{"} and cursor in pairs else cursor + 1
+                builders[tokens[index + 1].text] = (prefix, scopes, unsupported)
+                index = cursor
+                continue
+            if (token.text in builders and token.text != method.group_parameter and following == "."
+                    and index + 3 < len(tokens) and tokens[index + 3].text == "("):
+                prefix, scopes, unsupported = builders[token.text]
+                builders[token.text] = (prefix, *_group_filter(tokens[index + 2].text, token.text, method, scopes, unsupported))
+            # Nested mapping method that receives the same group, as ``MapX(group, ...)`` or as
+            # the extension call ``group.MapX(...)``.
             if (token.text in methods and following == "(" and index + 1 in pairs
-                    and (not index or tokens[index - 1].text != ".")
                     and methods[token.text].group_parameter is not None
                     and methods[token.text].name != method.name):
+                receiver = index >= 2 and tokens[index - 1].text == "." and tokens[index - 2].text == method.group_parameter
                 arguments = _split_top_level(tokens[index + 2:pairs[index + 1]], ",")
-                if any(len(argument) == 1 and argument[0].text == method.group_parameter for argument in arguments):
+                passed = (not index or tokens[index - 1].text != ".") and any(
+                    len(argument) == 1 and argument[0].text == method.group_parameter for argument in arguments)
+                if receiver or passed:
                     walk(methods[token.text])
                     index = pairs[index + 1] + 1
                     continue
             if (token.text in METHODS and following == "(" and index + 1 in pairs and index >= 2
-                    and tokens[index - 1].text == "." and tokens[index - 2].text == method.group_parameter):
-                result.append(_route(method, index, constants, roles, methods, group_prefix))
+                    and tokens[index - 1].text == "." and tokens[index - 2].text in builders):
+                builder_prefix, builder_scopes, builder_unsupported = builders[tokens[index - 2].text]
+                route = _route(method, index, constants, roles, methods, group_prefix, builder_prefix)
+                if builder_scopes:
+                    route.scopes = tuple(dict.fromkeys(builder_scopes + route.scopes))
+                if not surface.route_prefixes or any(
+                        route.route == prefix or route.route.startswith(prefix.rstrip("/") + "/")
+                        for prefix in surface.route_prefixes):
+                    if builder_unsupported:
+                        raise ValueError(f"{builder_unsupported}; cannot document {route.method} {route.route}")
+                    result.append(route)
                 index = pairs[index + 1] + 1
                 continue
             index += 1
 
-    walk(methods[surface.entry_method])
+    for entry in surface.entry_methods:
+        walk(methods[entry])
     if not result:
-        raise ValueError(f"No routes found from {surface.entry_method}")
+        raise ValueError(f"No routes found from {', '.join(surface.entry_methods)}")
+    if surface.route_prefixes:
+        # Fail closed when a declared family loses every route (a renamed prefix or moved
+        # registration), instead of quietly rendering a shorter table.
+        for prefix in surface.route_prefixes:
+            if not any(item.route == prefix or item.route.startswith(prefix.rstrip("/") + "/") for item in result):
+                raise ValueError(f"No routes under declared prefix {prefix} for surface {surface.key}")
     return result
 
 
-def _route(method: _Method, index: int, constants, roles, methods, group_prefix) -> RouteAuthorization:
+def _route(method: _Method, index: int, constants, roles, methods, group_prefix, builder_prefix: str = "") -> RouteAuthorization:
     tokens, pairs = method.tokens, method.pairs
     opening = index + 1
     closing = pairs[opening]
     arguments = _split_top_level(tokens[opening + 1:closing], ",")
-    route = _resolve_route(_unwrap_subroute(arguments[0]), constants, group_prefix)
+    route = _resolve_route(_unwrap_subroute(arguments[0]), constants, group_prefix, builder_prefix)
     handler = [token for argument in arguments[1:] for token in argument]
 
     end = closing + 1
@@ -451,6 +596,22 @@ def _route(method: _Method, index: int, constants, roles, methods, group_prefix)
     if permissions:
         refusals |= {401, 403}
     company_scope = any(token.text == "RequireWorkstationTenantCompanyScope" for token in chain)
+    scopes = tuple(dict.fromkeys(
+        SCOPE_FILTERS[token.text] for n, token in enumerate(chain)
+        if token.text in SCOPE_FILTERS and n and chain[n - 1].text == "."))
+    rate_limit = ""
+    for n, token in enumerate(chain[:-2]):
+        if token.text == "RequireRateLimiting" and chain[n + 1].text == "(":
+            argument = chain[n + 2]
+            literal = _string_literal_value(argument.text) if argument.kind == "string" else None
+            if literal is not None:
+                rate_limit = literal
+            elif argument.text == "UiEndpoints" and n + 4 < len(chain) and chain[n + 4].text == "MutationRateLimitPolicy":
+                rate_limit = "mutation"
+            else:
+                # Name the expression rather than guess a policy value.
+                close = _matching_pairs(chain).get(n + 1, n + 2)
+                rate_limit = "".join(value.text for value in chain[n + 2:close])
     return RouteAuthorization(
         method=METHODS[tokens[index].text],
         route=route,
@@ -464,7 +625,42 @@ def _route(method: _Method, index: int, constants, roles, methods, group_prefix)
         source=method.source,
         line=tokens[index].line,
         helpers=tuple(dict.fromkeys(helpers)),
+        scopes=scopes,
+        rate_limit=rate_limit,
     )
+
+
+def _join_paths(prefix: str, path: str) -> str:
+    if not prefix:
+        return path
+    if not path or path == "/":
+        return prefix
+    return prefix.rstrip("/") + "/" + path.lstrip("/")
+
+
+def _group_filter(applied: str, builder: str, method: _Method, scopes: tuple[str, ...],
+                  unsupported: str) -> tuple[tuple[str, ...], str]:
+    """Apply one group-level declaration to a builder's inherited scopes.
+
+    Group-level permissions and rate limits are not modeled per route. They are recorded, and a
+    documented route mapped on that builder then fails the run rather than rendering an
+    incomplete permission column. Routes outside every documented family are unaffected."""
+    if applied in SCOPE_FILTERS:
+        return tuple(dict.fromkeys(scopes + (SCOPE_FILTERS[applied],))), unsupported
+    if applied in PERMISSION_DECLARATIONS or applied == "RequireRateLimiting":
+        return scopes, unsupported or f"Group-level {applied} on {builder} in {method.source} is not supported"
+    return scopes, unsupported
+
+
+def _group_prefix(argument, constants: dict[str, str]) -> str:
+    """The path of ``MapGroup("")`` or ``MapGroup(UiApiRoutes.X)``; empty for an empty literal."""
+    if len(argument) == 1 and argument[0].kind == "string":
+        value = _string_literal_value(argument[0].text)
+        if value is not None:
+            return value
+    if len(argument) == 3 and argument[0].text == "UiApiRoutes" and argument[2].text in constants:
+        return constants[argument[2].text]
+    raise ValueError("Unsupported MapGroup prefix: " + " ".join(token.text for token in argument))
 
 
 def _unwrap_subroute(argument):
@@ -487,18 +683,30 @@ def _code(value: str) -> str:
     return "`" + value.replace("|", "&#124;") + "`"
 
 
+def _scope_label(surface: Surface, item: RouteAuthorization) -> str:
+    labels = [surface.inherited_scope] if surface.inherited_scope else []
+    for scope in item.scopes:
+        if scope not in labels:
+            labels.append(scope)
+    return " + ".join(labels) if labels else "none declared"
+
+
 def render(surface: Surface, routes: list[RouteAuthorization]) -> str:
     sources = sorted({item.source for item in routes})
+    entries = ", ".join(_code(entry) for entry in surface.entry_methods)
+    filtered = ""
+    if surface.route_prefixes:
+        filtered = " Only routes under " + ", ".join(_code(prefix) for prefix in surface.route_prefixes) + " are listed."
     lines = [
         begin_marker(surface),
         "",
         f"Generated by `python3 build/scripts/docs/render-route-authorization-reference.py`; verify with `--check`. "
-        f"Do not edit between the markers. Registration starts at `{surface.entry_method}`.",
+        f"Do not edit between the markers. Registration starts at {entries}.{filtered}",
         "",
         f"**{len(routes)} routes** from {', '.join(_code(Path(source).name) for source in sources)}.",
         "",
-        "| Method | Route | Endpoint name | Declared permission | Built-in roles that pass | Company scope | Declared responses | Refusals in source |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Method | Route | Endpoint name | Declared permission | Built-in roles that pass | Scope filters | Rate limit | Declared responses | Refusals in source |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for item in routes:
         if item.permissions:
@@ -514,7 +722,7 @@ def render(surface: Surface, routes: list[RouteAuthorization]) -> str:
         link = f"[{item.name or 'unnamed'}](../../{item.source}#L{item.line})"
         lines.append(
             f"| {item.method} | {_code(item.route)} | {link} | {permission} | {roles} | "
-            f"{'tenant + company' if item.company_scope else 'tenant'} | {declared} | {refusals} |")
+            f"{_scope_label(surface, item)} | {_code(item.rate_limit) if item.rate_limit else '—'} | {declared} | {refusals} |")
     lines.extend(["", end_marker(surface)])
     return "\n".join(lines)
 
