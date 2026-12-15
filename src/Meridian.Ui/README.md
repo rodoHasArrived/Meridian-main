@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui
 
+In Accounting → Reconciliation, the Cash tab on a statement run compares broker activity
+with statement transactions. A claim records the investigator and leaves each discrepancy open.
+The [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement)
+explains evidence and access requirements.
+
 Trading → Orders uses the shared execution journal to reconcile retained fill cash to FIFO
 and inspect an exact run against an optional cost budget. The browser shows the covered
 population separately from all priced orders. See the

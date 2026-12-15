@@ -1035,6 +1035,7 @@ public static class UiApiRoutes
     public const string OperationsContinuityReopen = "/api/workstation/operations/continuity/{workflowId:guid}/reopen";
     public const string RunsCompare = "/api/workstation/runs/compare";
     public const string RunsDiff = "/api/workstation/runs/diff";
+    public const string RunsPortfolioStudy = "/api/workstation/runs/portfolio-study";
     public const string RunsEquityCurve = "/api/workstation/runs/{runId}/equity-curve";
     public const string RunsFills = "/api/workstation/runs/{runId}/fills";
     public const string RunsAttribution = "/api/workstation/runs/{runId}/attribution";
@@ -1048,6 +1049,8 @@ public static class UiApiRoutes
     public const string ReconciliationStatementRuns = "/api/workstation/reconciliation/statement-runs";
     public const string ReconciliationStatementRunById = "/api/workstation/reconciliation/statement-runs/{runId}";
     public const string ReconciliationStatementRunValidation = "/api/workstation/reconciliation/statement-runs/{runId}/validation";
+    public const string ReconciliationStatementRunBrokerCash = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash";
+    public const string ReconciliationStatementRunBrokerCashInvestigate = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash/investigate";
     public const string ReconciliationStatementRunBreaks = "/api/workstation/reconciliation/statement-runs/{runId}/breaks";
     public const string ReconciliationStatementRunManualMatch = "/api/workstation/reconciliation/statement-runs/{runId}/manual-match";
     public const string ReconciliationStatementRunReconcile = "/api/workstation/reconciliation/statement-runs/{runId}/reconcile";

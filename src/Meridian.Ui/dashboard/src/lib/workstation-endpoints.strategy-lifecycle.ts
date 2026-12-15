@@ -24,6 +24,11 @@ export function workstationRunReviewsEndpoint(runId: string, maxAgeDays?: number
   return `${routeWithParam(UI_API_ROUTES.RunsReviews, "runId", runId)}${queryString({ maxAgeDays })}`;
 }
 
+/** Several retained runs added together over the dates they share. Posting it changes nothing. */
+export function workstationRunPortfolioStudyEndpoint(): string {
+  return UI_API_ROUTES.RunsPortfolioStudy;
+}
+
 /** The investment theses a run's strategy version was researched under. */
 export function workstationRunThesesEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.RunsTheses, "runId", runId);

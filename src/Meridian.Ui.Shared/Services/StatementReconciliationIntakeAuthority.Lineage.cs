@@ -119,19 +119,7 @@ public sealed partial class StatementReconciliationIntakeAuthority
 
     internal static bool HasVerifiedCompletion(StatementRunRecoveryCheckpoint checkpoint,
         BrokerStatementImportResult canonical, StatementRunMatchArtifact artifact)
-        => checkpoint.SchemaVersion == StatementRunRecoveryCheckpoint.CurrentSchemaVersion
-           && checkpoint.Stage == StatementRunRecoveryStage.Completed
-           && checkpoint.Status == StatementRunRecoveryStatus.Completed
-           && checkpoint.RunId == canonical.Import.ImportId
-           && checkpoint.ImportId == canonical.Import.ImportId
-           && artifact.RunId == checkpoint.RunId
-           && artifact.ImportId == checkpoint.ImportId
-           && checkpoint.ImportArtifact.Count == canonical.Rows.Count
-           && checkpoint.MatchArtifact is { } matchArtifact
-           && matchArtifact.Count == artifact.MatchCount + artifact.Breaks.Count
-           && checkpoint.MatchCount == artifact.MatchCount
-           && StatementDurabilityHashing.FixedTimeEquals(checkpoint.ImportArtifact.Sha256, StatementDurabilityHashing.Hash(canonical))
-           && StatementDurabilityHashing.FixedTimeEquals(matchArtifact.Sha256, StatementDurabilityHashing.Hash(artifact));
+        => checkpoint.VerifiesCompletion(canonical, artifact);
 
     internal static string ComparisonSourceIdentity(CanonicalStatementImport import,
         Meridian.DataIntegration.Reconciliation.StatementRunMatchArtifact artifact, string institution)

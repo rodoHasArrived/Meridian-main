@@ -254,7 +254,7 @@ internal sealed class LiveRunMetricsTracker
                 [
                     "Win-rate, profit-factor, drawdown-recovery, and XIRR require closed-trade accounting not yet tracked by the live engine.",
                     .. (_hasNativeAccountObservation
-                        ? new[] { "Cash and equity describe the captured financial account; allocation to this strategy run is unavailable." }
+                        ? new[] { LiveRunCoverage.AccountObservationWarning }
                         : Array.Empty<string>()),
                     .. (runAttributedMarginInterest.HasValue ? Array.Empty<string>() : new[] { FinancingUnavailableWarning })
                 ])

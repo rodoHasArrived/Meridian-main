@@ -334,12 +334,30 @@ describe("OperatorWorklistsPanel", () => {
     fireEvent.click(within(form).getByRole("checkbox", { name: "Promotion review" }));
     expect(within(form).queryByText(/Preview: 2 of 4/)).toBeNull();
 
+    // While a preview is pending the criteria cannot change, so its answer matches what is shown.
     vi.mocked(previewOperatorWorklist).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
     fireEvent.click(within(form).getByRole("button", { name: "Preview" }));
-    fireEvent.click(within(form).getByRole("checkbox", { name: "Ledger period close" }));
+    expect(within(form).getByRole("checkbox", { name: "Ledger period close" })).toBeDisabled();
     answer(result(builtIn, { matchedCount: 3 }));
-    await waitFor(() => expect(within(form).getByRole("button", { name: "Preview" })).toBeEnabled());
-    expect(within(form).queryByText(/Preview: 3 of 4/)).toBeNull();
+    expect(await within(form).findByText(/Preview: 3 of 4/)).toBeVisible();
+    expect(within(form).getByRole("checkbox", { name: "Ledger period close" })).toBeEnabled();
+  });
+
+  it("locks the draft while a save is pending so no edit is silently dropped", async () => {
+    let finish: (value: OperatorWorklist) => void = () => {};
+    vi.mocked(createOperatorWorklist).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    renderPanel();
+    await screen.findByText("Showing 1 of 4 visible inbox items.");
+    fireEvent.click(screen.getByRole("button", { name: "New worklist" }));
+    const form = screen.getByRole("form", { name: "New worklist" });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Name" }), { target: { value: "Desk" } });
+
+    fireEvent.click(within(form).getByRole("button", { name: "Save worklist" }));
+
+    expect(within(form).getByRole("textbox", { name: "Name" })).toBeDisabled();
+    expect(within(form).getByRole("checkbox", { name: "Promotion review" })).toBeDisabled();
+    finish({ ...mine, worklistId: "wl-new", name: "Desk", revision: 1 });
+    expect(await screen.findByText("Saved Desk (revision 1).")).toBeVisible();
   });
 });
 

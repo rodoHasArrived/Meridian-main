@@ -326,6 +326,8 @@ export function OperatorWorklistsPanel({ fundAccountId, refreshKey }: OperatorWo
               void save();
             }}
           >
+            {/* A save captures the draft when it starts; edits during it would be lost, so the fields wait. */}
+            <fieldset disabled={busy} aria-busy={busy} className="grid gap-3">
             <div className="grid gap-3 md:grid-cols-2">
               <label className="grid gap-1 text-sm">
                 Name
@@ -379,6 +381,7 @@ export function OperatorWorklistsPanel({ fundAccountId, refreshKey }: OperatorWo
                     onCheckedChange={(checked) => toggleKind(kind, checked)} />
                 ))}
               </div>
+            </fieldset>
             </fieldset>
             {editorError ? (
               <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-danger">
