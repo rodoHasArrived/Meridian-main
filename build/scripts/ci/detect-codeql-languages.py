@@ -3,7 +3,8 @@
 
 Builds on detect-dotnet-changes.py: recognized documentation never requires analysis, and an
 empty diff or any path not positively known to be irrelevant to the language requires it.
-Two narrow exclusions are added on top of documentation:
+Paths under tests/ never require analysis: .github/codeql/codeql-config.yml excludes that tree
+from both languages with paths-ignore. Two narrow exclusions are added on top of these:
 
 * C# analysis is not required for paths under the browser dashboard source tree, which holds
   no C# that CodeQL extracts.
@@ -24,6 +25,8 @@ from pathlib import Path, PurePosixPath
 DETECTOR_PATH = Path(__file__).resolve().parent / "detect-dotnet-changes.py"
 LANGUAGES = ("csharp", "javascript-typescript")
 DASHBOARD_PREFIX = ("src", "Meridian.Ui", "dashboard")
+# Mirrors the paths-ignore entry in .github/codeql/codeql-config.yml.
+TESTS_ROOT = "tests"
 DOTNET_ONLY_SUFFIXES = {".cs", ".fs", ".fsi", ".fsx", ".csproj", ".fsproj", ".props",
                         ".targets", ".sln", ".slnf", ".slnx", ".xaml", ".resx"}
 DOTNET_ONLY_NAMES = {"packages.lock.json", "global.json", "NuGet.Config"}
@@ -56,6 +59,8 @@ def irrelevant_to(language: str, path: str) -> bool:
     parts = _safe_parts(path)
     if parts is None:
         return False
+    if parts[0] == TESTS_ROOT and len(parts) > 1:
+        return True
     if language == "csharp":
         return parts[:3] == DASHBOARD_PREFIX and len(parts) > 3
     name = PurePosixPath(path).name

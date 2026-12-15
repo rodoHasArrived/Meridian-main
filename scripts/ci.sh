@@ -456,6 +456,9 @@ verify_docs() {
 
   run_step "Validate adapter readiness automation tests" \
     bash -c '"$0" -m unittest tests/scripts/test_adapter_readiness.py tests/scripts/test_render_adapter_readiness.py' "$python_cmd"
+
+  run_step "Check provider capability matrix covers every adapter folder" \
+    bash -c '"$0" build/scripts/docs/check-provider-capability-matrix.py --summary && "$0" -m unittest tests/scripts/test_check_provider_capability_matrix.py' "$python_cmd"
 }
 
 verify_workflows() {

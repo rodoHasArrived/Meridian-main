@@ -113,15 +113,3 @@ public sealed record ManualPortfolioEntry(
 
     string? AssetClass = null
 );
-
-/// <summary>
-/// Supported broker types.
-/// </summary>
-public enum BrokerType : byte
-{
-    Alpaca,
-
-    InteractiveBrokers,
-
-    Manual
-}

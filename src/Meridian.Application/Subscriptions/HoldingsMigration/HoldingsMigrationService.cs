@@ -206,7 +206,7 @@ public sealed class HoldingsMigrationService(ConfigStore configuration, Portfoli
         return history;
     }
 
-    private static async Task<byte[]> ReadBoundedAsync(Stream content, int limit, CancellationToken ct)
+    internal static async Task<byte[]> ReadBoundedAsync(Stream content, int limit, CancellationToken ct)
     {
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
@@ -214,7 +214,7 @@ public sealed class HoldingsMigrationService(ConfigStore configuration, Portfoli
         while ((read = await content.ReadAsync(chunk, ct)) > 0)
         {
             if (buffer.Length + read > limit)
-                throw new ArgumentException($"Holdings files are limited to {limit} bytes.");
+                throw new ArgumentException($"Exchange files are limited to {limit} bytes.");
             buffer.Write(chunk, 0, read);
         }
         return buffer.ToArray();
@@ -237,7 +237,7 @@ public sealed class HoldingsMigrationService(ConfigStore configuration, Portfoli
         return Path.Combine(Root(tenantId, companyId), "stages", stageId + ".json");
     }
 
-    private static async Task<FileStream> AcquireLeaseAsync(string path, CancellationToken ct)
+    internal static async Task<FileStream> AcquireLeaseAsync(string path, CancellationToken ct)
     {
         var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
         while (true)
