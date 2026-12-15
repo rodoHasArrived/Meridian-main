@@ -201,7 +201,7 @@ public sealed partial class DuckDbQueryService(
         using var create = connection.CreateCommand();
         create.CommandText =
             "CREATE TABLE meridian_files (symbol VARCHAR, event_type VARCHAR, source VARCHAR, "
-            + "date DATE, format VARCHAR, compressed BOOLEAN, path VARCHAR, size_bytes BIGINT, event_count BIGINT)";
+            + "date DATE, format VARCHAR, compressed BOOLEAN, path VARCHAR, size_bytes BIGINT, event_count BIGINT); " + RecipeCatalogSql;
         await create.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
         var batch = new List<string>(CatalogInsertBatchSize);

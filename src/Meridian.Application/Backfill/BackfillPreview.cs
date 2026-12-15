@@ -18,7 +18,8 @@ public sealed record BackfillPreviewResult(
     double? EstimatedDurationSeconds,
     string[] Notes,
     BackfillQuotaEstimate Quota,
-    BackfillProviderAlternative[] ApprovedAlternatives
+    BackfillProviderAlternative[] ApprovedAlternatives,
+    bool CanManagePricing = false
 );
 
 public sealed record BackfillProviderAlternative(string Provider, string DisplayName);
