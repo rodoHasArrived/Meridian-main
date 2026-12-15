@@ -227,6 +227,13 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   ready for. Declared support is not configuration, entitlement, connection or authority; use
   `get_setup_readiness` for prerequisites. The table is under "Capability tool routing" in
   `src/Meridian.Mcp/README.md`.
+- Portfolio reads over MCP: to answer what the operator's accounts hold, how exposed they are, whether
+  the trading desk is ready, or what the cash ladder projects, use `get_portfolio_positions`,
+  `get_portfolio_exposure`, `get_symbol_exposure`, `get_trading_readiness`, `get_cash_ladder` or
+  `get_cash_ladder_scenarios`. They are GET-only through the operator's session and relay the
+  server's figures: exposure is cost basis times multiplier, not a market valuation, and a ladder
+  that is not decision ready is not a liquidity answer. Readiness is never authority to trade. The
+  table is under "Portfolio tool routing" in `src/Meridian.Mcp/README.md`.
 - Strategy-run reads over MCP: to find runs or ask whether a paper or live run is behaving like its
   research, use `list_strategy_runs`, `compare_run_with_research`,
   `get_strategy_revision_assessment`, `get_strategy_version_diff`, `get_strategy_run_attribution` or

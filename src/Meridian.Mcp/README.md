@@ -213,6 +213,28 @@ same rules below.
 | Which provider family implements streaming, history, search, corporate actions, options or brokerage for an instrument type (implementation support, not configuration or entitlement) | `get_provider_capability_matrix` | none (needs ManageProviders) |
 | Which asset classes are ready for pricing, corporate actions, accruals, valuation and accounting, and what blocks the rest | `get_multi_asset_coverage` | none (`fundAccountId`, `entity`, `assetClass` optional) |
 
+#### Portfolio tool routing
+
+`PortfolioTools` answer "what do we hold, how exposed are we, is the desk ready, and what does cash
+look like?" with the same server-computed figures the Portfolio and Trading workspaces show. They
+read through the same allowlist and operator session and follow the rules below. Every route
+requires ViewTrades, and the server removes contributions from accounts the operator cannot see.
+
+| Question | Tool | Required inputs |
+|---|---|---|
+| Which positions the operator's accounts hold across strategy runs, with each run's own contribution | `get_portfolio_positions` | none |
+| Gross, net, long and short exposure and the top concentrations, on the basis pre-trade risk enforces (cost basis times multiplier, not a market valuation) | `get_portfolio_exposure` | none |
+| How much of one symbol is already held, net and gross, before proposing an order | `get_symbol_exposure` | `symbol` |
+| Whether the desk is ready for paper or live operation, and which gates and blockers stand in the way | `get_trading_readiness` | none (`fundAccountId` optional) |
+| The projected cash ladder, its scenario, assumptions and whether it is decision ready | `get_cash_ladder` | none (`fundAccountId`, `scenario`, `horizonDays` 1-366, `bucketDays` 1-31, `minimumCash` optional) |
+| Which cash-ladder stress scenarios exist and what each models and assumes | `get_cash_ladder_scenarios` | none |
+
+The ladder endpoint clamps `horizonDays` and `bucketDays` silently, so the tool refuses values outside
+those bounds instead of describing a clamped ladder as the one requested. An unknown `scenario` is
+passed through: the server falls back to the base projection and says so in `warnings`. A ladder with
+`isDecisionReady` false is not a liquidity answer; explain its `blockingReasons`. None of these tools
+syncs a brokerage account, evaluates or saves a watch condition, or changes a limit.
+
 Behavior an assistant can rely on:
 
 - **Read-only by construction.** `LedgerApiClient.OperationsReadRoutes` is the allowlist of GET
@@ -232,7 +254,7 @@ Behavior an assistant can rely on:
   in their own account and basis; do not add them across accounts or currencies. The close-readiness
   score is a weighted summary; explain readiness from its blockers.
 
-`OperationsToolsTests` covers routes, encoding, refusals and validation. The workstation endpoint
+`OperationsToolsTests` and `PortfolioToolsTests` cover routes, encoding, refusals and validation. The workstation endpoint
 tests run the tools through a real operator session against the real endpoints, including the
 company boundary, and check that every allowlisted route is a mapped GET endpoint.
 
