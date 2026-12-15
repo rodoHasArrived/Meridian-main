@@ -12,19 +12,6 @@ using Meridian.Storage.Replay;
 
 namespace Meridian.Storage.Backfill;
 
-/// <summary>How one incoming session compares with what the store already holds.</summary>
-public enum HistoricalBarSessionDisposition
-{
-    /// <summary>The store holds no bar for the session.</summary>
-    New,
-
-    /// <summary>The store holds a bar with the same open, high, low, close and volume.</summary>
-    Identical,
-
-    /// <summary>The store holds a bar for the session with different values.</summary>
-    Revised
-}
-
 /// <summary>Why a planned import cannot be applied as previewed.</summary>
 public enum HistoricalBarImportBlocker
 {
