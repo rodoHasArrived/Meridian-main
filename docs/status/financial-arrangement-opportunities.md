@@ -127,3 +127,41 @@ Scores use 1–5 for financial defensibility, user value, extensibility, downstr
 | 5 | Treasury overlay | 4 / 5 / 4 / 5 / 4 / 3 / 3 / 3 |
 
 **Next batch:** call scenarios in evidence packets plus explicit-installment authoring, once #4275 lands. Then the treasury overlay, if #4253 establishes the account forecast seam.
+
+## Run at baseline `5d49f4b7` (2026-12-15): voluntary prepayment terms and scenarios
+
+**Decision.** Add a contractual prepayment right with an optional early-repayment fee, and a hypothetical prepayment scenario beside the contractual schedule. The shared engine already applies dated `Amount` prepayments with an explicit `PreservePayments` or `Recast` policy and charges `PrepaymentPenaltyRate` on prepaid principal, so no new calculation path was needed. The previous run deferred a prepayment preview because the arrangement contract had no recast election; this run makes that election a required request field instead of a default.
+
+**Active work considered.** The open PRs at this baseline (#4229, #4311, #4312, #4337–#4341) touch brokerage discovery, treasury settlement evidence, repository consolidation and decision studies. None touches `src/Meridian.Contracts/CashFlows/`, the arrangement endpoints or the builder components.
+
+### Opportunities considered this run
+
+| # | Opportunity | Smallest useful increment | Decision |
+| --- | --- | --- | --- |
+| 1 | State a prepayment right and early-repayment fee | Optional definition term mapped onto the engine's existing stream fields; omitted from JSON when absent | Selected |
+| 2 | Project a voluntary prepayment | Dated amounts on scheduled payment dates through the engine's amount prepayment, with a required preserve/recast election | Selected with 1 |
+| 3 | Refuse clipped prepayments | Compare the engine's applied amount with the request; refuse instead of reporting a smaller prepayment | Selected with 2 |
+| 4 | Browser authoring of the right and the scenario | Builder fieldset plus a scenario panel over the new route | Selected with 1–2 |
+| 5 | Prepayment between payment dates | Needs an accrued-interest settlement election (paid with the prepayment or on the next date) | Deferred: the definition carries no such term |
+| 6 | Periodic and exit fees under prepayment | Needs stated truncation or acceleration | Refused, as for calls |
+| 7 | Behavioural prepayment speeds on arrangements | CPR/SMM/PSA assumptions through the same engine path | Deferred: assumption governance and evidence versioning |
+| 8 | Make-whole or step-down prepayment fees | Dated fee schedule or discounted make-whole | Deferred: needs separate fee methodology |
+| 9 | Prepayment scenarios in evidence packets | Retain elections and scenario output beside the base preview | Next; the packet format retains the base preview only |
+| 10 | Explicit principal installment authoring in the browser | Dated repayment editor bound to builder validation | Still deferred |
+| 11 | Treasury overlay of hypothetical obligations | Tagged hypothetical lines in a treasury scenario | Still deferred to treasury ownership |
+| 12 | WPF parity for arrangement scenarios | Desktop view over the same routes | Windows-only validation; follow-up |
+
+### Ranking
+
+Scores use 1–5 for financial defensibility, user value, extensibility, downstream use, reuse, delivery ease, maintenance ease and confidence, in that order.
+
+| Rank | Opportunity | Scores |
+| --- | --- | --- |
+| 1 | Prepayment right and scenario (1–4) | 5 / 5 / 4 / 4 / 5 / 4 / 5 / 5 |
+| 2 | Scenarios in evidence packets | 5 / 4 / 4 / 4 / 5 / 3 / 4 / 4 |
+| 3 | Explicit installment authoring | 5 / 4 / 4 / 4 / 5 / 4 / 4 / 4 |
+| 4 | Accrued-interest election for mid-period prepayment | 4 / 4 / 4 / 3 / 4 / 3 / 4 / 3 |
+| 5 | Treasury overlay | 4 / 5 / 4 / 5 / 3 / 2 / 3 / 3 |
+
+**Next batch:** retain call and prepayment scenarios in evidence packets, then explicit-installment authoring.
+

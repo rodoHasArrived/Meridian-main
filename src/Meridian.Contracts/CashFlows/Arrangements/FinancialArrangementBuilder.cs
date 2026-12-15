@@ -77,7 +77,8 @@ public static class FinancialArrangementBuilder
             Error("PerspectiveInvalid", "perspective", "Perspective must be Lender or Borrower.");
 
         var anyRate = d.FixedRate is not null || d.Floating is not null || d.RateRevisions is { Count: > 0 }
-            || (d.Fees ?? []).Any(f => f?.Basis is ArrangementFeeBasis.PercentOfOriginalPrincipal or ArrangementFeeBasis.AnnualRateOnLoanAccrualPeriods);
+            || (d.Fees ?? []).Any(f => f?.Basis is ArrangementFeeBasis.PercentOfOriginalPrincipal or ArrangementFeeBasis.AnnualRateOnLoanAccrualPeriods)
+            || d.Prepayment?.FeeRate is not null;
         if (anyRate && d.RateUnit is null)
             Error("RateUnitRequired", "rateUnit", "State whether rates are a Fraction, Percent or BasisPoints; a bare number is not interpreted.");
         else if (d.RateUnit is { } unit && !Enum.IsDefined(unit))
@@ -229,6 +230,17 @@ public static class FinancialArrangementBuilder
         }
         if (calls.Where(c => c is not null).Select(c => c.FirstCallDate).Distinct().Count() != calls.Count(c => c is not null))
             Error("CallDuplicate", "calls", "Two call provisions cannot start on the same date.");
+
+        if (d.Prepayment is { } prepayment)
+        {
+            if (!template.AllowsPrepayment)
+                Unsupported("PrepaymentNotSupportedByTemplate", "prepayment", $"A voluntary prepayment right is not part of the {template.Title} template.");
+            if (prepayment.FeeRate is null && !string.IsNullOrWhiteSpace(prepayment.FeeId))
+                Error("PrepaymentFeeRateRequired", "prepayment.feeRate", "A prepayment fee identifier needs its fee rate; omit both when no early-repayment fee is charged.");
+            CheckRate(prepayment.FeeRate, "prepayment.feeRate", allowNegative: false);
+            if (prepayment.FeeRate is not null && fees.Any(f => f is not null && string.Equals(f.FeeId, prepayment.EffectiveFeeId, StringComparison.Ordinal)))
+                Error("FeeIdDuplicate", "prepayment.feeId", $"The prepayment fee identifier {prepayment.EffectiveFeeId} is already used by another fee.");
+        }
         return issues;
     }
 
@@ -249,7 +261,8 @@ public static class FinancialArrangementBuilder
     internal static bool HasOpeningBalanceFee(FinancialArrangementDefinition definition)
         => definition.Fees?.Any(f => f?.Kind == ArrangementFeeKind.AnnualOpeningBalance) == true;
 
-    private static (ContractualCashFlowContract? Contract, IReadOnlyList<ArrangementDiagnostic> Diagnostics) BuildEngineContract(
+    /// <summary>The engine contract before the standalone-export gate; arrangement-layer callers only.</summary>
+    internal static (ContractualCashFlowContract? Contract, IReadOnlyList<ArrangementDiagnostic> Diagnostics) BuildEngineContract(
         FinancialArrangementDefinition definition, IBusinessDayCalendarSource? calendars)
     {
         var diagnostics = Validate(definition).ToList();
@@ -283,7 +296,10 @@ public static class FinancialArrangementBuilder
                 : null,
             Floor: ToFraction(d.Floating?.Floor, unit),
             Cap: ToFraction(d.Floating?.Cap, unit),
-            Amortization: amortization);
+            Amortization: amortization,
+            // The right and its fee are engine terms; with no selected prepayment neither changes cash.
+            PrepaymentAllowed: d.Prepayment is not null,
+            PrepaymentPenaltyRate: ToFraction(d.Prepayment?.FeeRate, unit) ?? 0m);
         var contract = new ContractualCashFlowContract(d.StartDate, d.MaturityDate, d.Currency.ToUpperInvariant(), [stream],
             d.Calls is { Count: > 0 } calls
                 ? calls.OrderBy(c => c.FirstCallDate).Select(c => new ContractualExerciseEntry(CashFlowExerciseSide.Call, c.FirstCallDate, null,
@@ -352,11 +368,12 @@ public static class FinancialArrangementBuilder
 
     /// <summary>
     /// The shared calculation. <paramref name="exercises"/> carries hypothetical call selections for a
-    /// call scenario only; the ordinary preview never passes any, so exercise is never assumed.
+    /// call scenario only, and <paramref name="prepayments"/> hypothetical dated prepayments for a
+    /// prepayment scenario only; the ordinary preview passes neither, so neither is ever assumed.
     /// </summary>
     internal static FinancialArrangementPreview CalculatePreview(FinancialArrangementPreviewRequest request,
         IBusinessDayCalendarSource? calendars, IReadOnlyList<CashFlowCurveSnapshot>? curves,
-        IReadOnlyList<SelectedCashFlowExercise>? exercises)
+        IReadOnlyList<SelectedCashFlowExercise>? exercises, IReadOnlyList<CashFlowPrepaymentAssumption>? prepayments = null)
     {
         var d = request.Definition;
         var hash = Hash(d);
@@ -385,6 +402,7 @@ public static class FinancialArrangementBuilder
         {
             var engineRequest = new ContractualCashFlowRequest(asOf, cutoff, RateScenario: request.RateScenario,
                 Exercises: exercises is { Count: > 0 } ? exercises : null,
+                Prepayments: prepayments is { Count: > 0 } ? prepayments : null,
                 CurvePins: request.CurvePins is { Count: > 0 } pins ? pins : null, ContractOverride: contract);
             result = feePeriods is null
                 ? ContractualCashFlowEngine.Calculate(contract, engineRequest, calendars, curves ?? [], FinancialArrangementVersions.Builder, hash)
@@ -423,11 +441,19 @@ public static class FinancialArrangementBuilder
             if (e.CapitalizedInterest != 0)
                 lines.Add(new(e.Date, ArrangementCashFlowComponent.CapitalizedInterest, StreamId, sign * e.CapitalizedInterest, e.AccrualStart, e.AccrualEnd,
                     e.OpeningBalance, e.ClosingBalance, "CapitalizedNotCash"));
-            var principal = e.ScheduledPrincipal + e.ForecastPrepayment + e.RedeemedPrincipal;
+            var principal = e.ScheduledPrincipal + e.RedeemedPrincipal;
             if (principal != 0)
                 lines.Add(new(e.Date, ArrangementCashFlowComponent.Principal, StreamId, sign * principal, null, null,
                     e.OpeningBalance, e.ClosingBalance, e.RedeemedPrincipal != 0 ? "HypotheticalCallRedemption"
-                        : e.ClosingBalance == 0 && e.Date == result.Events[^1].Date ? "FinalRepayment" : "ScheduledRepayment"));
+                        : e.ClosingBalance == 0 && e.Date == result.Events[^1].Date && e.ForecastPrepayment == 0 ? "FinalRepayment" : "ScheduledRepayment"));
+            // A selected prepayment stays its own principal line beside the scheduled repayment, and its
+            // early-repayment fee its own fee line; neither is ever produced by an ordinary preview.
+            if (e.ForecastPrepayment != 0)
+                lines.Add(new(e.Date, ArrangementCashFlowComponent.Principal, StreamId, sign * e.ForecastPrepayment, null, null,
+                    e.OpeningBalance, e.ClosingBalance, "HypotheticalVoluntaryPrepayment"));
+            if (e.PrepaymentPenalty != 0)
+                lines.Add(new(e.Date, ArrangementCashFlowComponent.Fee, d.Prepayment?.EffectiveFeeId ?? ArrangementPrepaymentTerms.DefaultFeeId,
+                    sign * e.PrepaymentPenalty, null, null, e.OpeningBalance, e.ClosingBalance, "PrepaymentFee:PercentOfPrepaidPrincipal"));
             if (e.RedemptionPremium != 0)
                 lines.Add(new(e.Date, ArrangementCashFlowComponent.RedemptionPremium, StreamId, sign * e.RedemptionPremium, null, null,
                     e.OpeningBalance, e.ClosingBalance, "HypotheticalCallPremium"));
@@ -535,6 +561,10 @@ public static class FinancialArrangementBuilder
             list.Add("Annual fees accrue on the balance after movements effective at each loan accrual start, using the loan day count and payment date. The arrangement cash flows include these fees.");
         if (d.Floating is { } f)
             list.Add($"Floating: {f.IndexName} plus spread; floor/cap bound the {f.FloorCapBasis} rate. Rate scenario: {request.RateScenario}.");
+        if (d.Prepayment is { } prepayment)
+            list.Add(prepayment.FeeRate is { } feeRate
+                ? $"Voluntary prepayment right retained, with a {feeRate} {d.RateUnit} early-repayment fee on prepaid principal; no prepayment is assumed."
+                : "Voluntary prepayment right retained without an early-repayment fee; no prepayment is assumed.");
         return list;
     }
 
@@ -572,6 +602,12 @@ public static class FinancialArrangementBuilder
             new("Accounting", ArrangementSupportLevel.Unsupported, "No accounting policy is attached; nothing is accrued, recognized or posted."),
             new("TransactionAuthority", ArrangementSupportLevel.Unsupported, "A definition never grants authority to originate, trade, settle or move cash.")
         };
+        // Stated only when a right exists: previews of definitions without one, and the evidence
+        // packets that retain them, keep their capability statements byte for byte.
+        if (d.Prepayment is not null)
+            list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), new("VoluntaryPrepayment", ArrangementSupportLevel.Partial,
+                "A prepayment right and its early-repayment fee are retained; the projection runs on the contractual schedule and never assumes prepayment. "
+                + "Hypothetical prepayment scenarios on scheduled payment dates are available separately; behavioural prepayment speeds and fee accounting are not."));
         return list;
     }
 
