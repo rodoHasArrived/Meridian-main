@@ -42,6 +42,22 @@ class CodeqlLanguageDetectionTests(unittest.TestCase):
         self.assertTrue(detector.requires_analysis(CSHARP, paths))
         self.assertFalse(detector.requires_analysis(JS, paths))
 
+    def test_test_only_change_requires_neither_language(self):
+        paths = ["tests/Meridian.Tests/Ledger/BookTests.cs", "tests/Meridian.Tests/Meridian.Tests.csproj",
+                 "tests/scripts/test_detect_codeql_languages.py", "tests/scripts/fixtures/web-dev/launcher.mjs"]
+        self.assertFalse(detector.requires_analysis(CSHARP, paths))
+        self.assertFalse(detector.requires_analysis(JS, paths))
+        # A test change alongside shipped source still analyzes that source.
+        self.assertTrue(detector.requires_analysis(CSHARP, paths + ["src/Meridian.Ledger/Book.cs"]))
+        # The bare directory name, or one reached through "..", is not inside tests/.
+        for path in ("tests", "tests/../src/Meridian.Ledger/Book.cs"):
+            with self.subTest(path=path):
+                self.assertTrue(detector.requires_analysis(CSHARP, [path]))
+
+    def test_tests_exclusion_matches_the_codeql_configuration(self):
+        config = yaml.safe_load((ROOT / ".github/codeql/codeql-config.yml").read_text(encoding="utf-8"))
+        self.assertIn(detector.TESTS_ROOT, config["paths-ignore"])
+
     def test_mixed_change_requires_both_languages(self):
         paths = ["src/Meridian.Ledger/Book.cs", "src/Meridian.Ui/dashboard/src/api.ts"]
         self.assertTrue(detector.requires_analysis(CSHARP, paths))
