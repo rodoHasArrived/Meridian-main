@@ -78,10 +78,12 @@
 .table-workbench .dense-data-table thead th.table-column-sized {
   padding-right: max(1rem, var(--dense-cell-px));
 }
-.table-workbench .dense-data-table thead th.table-column-sized:not(:first-child),
+.table-workbench .dense-data-table thead th.table-column-sized:not(:first-child) {
+  position: relative;
+}
+/* Release only the horizontal inset. Totals must still stick to the bottom. */
 .table-workbench [data-pin-first="false"] .dense-data-table tr > :first-child,
 .table-workbench .dense-data-table-wrap[data-wide-first] .dense-data-table tr > :first-child {
-  position: relative;
   left: auto;
   box-shadow: none;
 }

@@ -111,7 +111,18 @@ try {
         document.body.append(container);
         const labels = Array.from({ length: 8 }, (_, i) => "2026-10-0" + (i + 1));
         const points = values => values.map((value, index) => ({ index, value }));
-        createRoot(container).render(h("div", { style: { display: "grid", gap: "1rem" } },
+        const root = createRoot(container);
+        window.renderTotals = async () => {
+            const { TableWorkbench } = await import("/workstation/src/components/meridian/table-workbench.tsx");
+            root.render(h(TableWorkbench, {
+                workbenchId: "sample-totals", ariaLabel: "Sample totals", sourceDescription: "Synthetic",
+                getRowId: row => row.id, rows: Array.from({ length: 40 }, (_, index) => ({ id: String(index) })),
+                columns: [{ id: "id", label: "Record", render: row => row.id },
+                    { id: "amount", label: "Amount (USD)", numeric: true, render: () => 1 }],
+                footerCells: { id: "Total", amount: 40 }
+            }));
+        };
+        root.render(h("div", { style: { display: "grid", gap: "1rem" } },
             h(FormGrid, null,
                 h(FormRow, { label: "Book", hint: "Accounting basis" }, h(Input, { defaultValue: "GAAP" })),
                 h(FormRow, { label: "Quantity", error: "Enter a whole number" }, h(Input, { inputMode: "numeric" }))),
@@ -138,6 +149,32 @@ try {
         await capture(theme + "-" + density);
         await checkAccessibility("#sample");
     }
+    await page.route("**/api/workstation/tables/sample-totals/views", route => route.fulfill({ json: [] }));
+    await page.evaluate(() => window.renderTotals());
+    const totals = page.locator("#sample .table-workbench");
+    const wrap = totals.locator(".dense-data-table-wrap");
+    await wrap.evaluate(el => { el.style.maxHeight = "200px"; });
+    async function checkTotals() {
+        const visible = await wrap.evaluate(el => {
+            el.scrollTop = 120;
+            const bottom = el.getBoundingClientRect().top + el.clientTop + el.clientHeight;
+            const cells = [...el.querySelectorAll("tfoot td")];
+            return el.scrollTop === 120 && cells.length === 2 &&
+                cells.every(cell => Math.abs(cell.getBoundingClientRect().bottom - bottom) < 2) &&
+                getComputedStyle(cells[0]).left === "auto";
+        });
+        assert.ok(visible, "Unpinning the first field must keep both totals in view");
+    }
+    await totals.getByRole("separator", { name: "Resize Record" }).press("End");
+    await totals.locator("[data-wide-first]").waitFor();
+    await checkTotals();
+    await totals.getByRole("separator", { name: "Resize Record" }).press("Home");
+    await totals.locator("[data-wide-first]").waitFor({ state: "detached" });
+    await totals.getByText("Columns", { exact: true }).click();
+    await totals.getByLabel("Pin first column when it fits").uncheck();
+    await page.keyboard.press("Escape");
+    await checkTotals();
+    await capture("sticky-totals");
     assert.deepEqual(errors, []);
     console.log("Financial UI checks passed.");
 } finally {
