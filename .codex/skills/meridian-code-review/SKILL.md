@@ -37,7 +37,7 @@ Non-trigger examples:
 ## Workflow
 
 1. Confirm review scope and record the inspected commit, base/head for a PR, and relevant local changes. Read the current diff; recheck the head before finalizing if the PR may have moved. Treat earlier review notes as leads to verify.
-2. Trace changed entrypoints through callers, contracts, persistence/serialization, and affected operator or financial outputs before evaluating individual lines.
+2. Trace changed entrypoints through callers, contracts, persistence/serialization, and affected operator or financial outputs before evaluating individual lines. `python3 build/python/cli/buildctl.py impact --base origin/main` lists the projects, WPF files, browser mirrors and financial review lanes that name each changed or removed type; it is a text heuristic, so still trace reflection, DI and serialized names by hand.
 3. Prioritize reachable correctness failures, regressions, and contract violations. Separate a newly introduced defect from a pre-existing issue or an unverified hypothesis.
 4. Check whether tests assert independently stated behavior and exercise the consequential boundary; an existing green test does not disprove a missing scenario.
 5. Keep findings first and summaries brief. Review-only work stays read-only; implement fixes only when the task or existing session authorizes them.
