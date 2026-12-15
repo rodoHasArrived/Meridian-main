@@ -156,11 +156,7 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
         }
 
         var retrievedAt = activity?.RetrievedAt ?? portfolio?.RetrievedAt ?? DateTimeOffset.UtcNow;
-        var snapshot = new AlpacaStatementSnapshot(ProviderId, request.ExternalAccountId, retrievedAt, activity, portfolio)
-        {
-            Since = request.Since,
-            UntilExclusive = request.UntilExclusive
-        };
+        var snapshot = new AlpacaStatementSnapshot(ProviderId, request.ExternalAccountId, retrievedAt, activity, portfolio);
         var json = JsonSerializer.Serialize(snapshot, AlpacaStatementSnapshotJsonContext.Default.AlpacaStatementSnapshot);
         var fileName = string.Create(
             CultureInfo.InvariantCulture,
@@ -531,8 +527,8 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
             BorrowPositions: borrowPositions)
         {
             ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile),
-            ReportedStart = snapshot.Since is { } start ? DateOnly.FromDateTime(start.UtcDateTime) : null,
-            ReportedEnd = snapshot.UntilExclusive is { } end && end > DateTimeOffset.MinValue
+            ReportedStart = snapshot.Activity?.Coverage?.FromInclusive is { } start ? DateOnly.FromDateTime(start.UtcDateTime) : null,
+            ReportedEnd = snapshot.Activity?.Coverage?.UntilExclusive is { } end && end > DateTimeOffset.MinValue
                 ? DateOnly.FromDateTime(end.UtcDateTime.AddTicks(-1)) : null
         };
     }

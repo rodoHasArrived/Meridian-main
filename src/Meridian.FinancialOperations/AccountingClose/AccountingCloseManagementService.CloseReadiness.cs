@@ -5,6 +5,20 @@ namespace Meridian.FinancialOperations.AccountingClose;
 
 public sealed partial class AccountingCloseManagementService
 {
+    private static ClosePeriodLockResultDto ReportingEvidenceHandoffPending(
+        ClosePeriodPlanDto plan,
+        ReportingCloseEvidenceHandoffException exception) =>
+        new(
+            false,
+            plan,
+            null,
+            [new AccountingConfigurationValidationIssueDto(
+                "CloseReportingEvidenceHandoffPending",
+                AccountingConfigurationValidationSeverityDto.Critical,
+                exception.Message,
+                exception.CompletionCheckpointId,
+                "The ledger hard close is durable. Retry this same close command after restoring the reporting evidence store; do not reopen the period.")]);
+
     private static bool IsCoverageReference(string id) =>
         id.StartsWith("coverage:", StringComparison.OrdinalIgnoreCase)
         || id.StartsWith("coverage-disposition:", StringComparison.OrdinalIgnoreCase);

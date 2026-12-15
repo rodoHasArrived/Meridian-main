@@ -4,7 +4,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
-using Meridian.Infrastructure.Reconciliation;
+using Meridian.DataIntegration.Reconciliation;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -41,7 +41,7 @@ public sealed class StatementCoverageService(
     private Task<StatementAccountingScope> AuthorizeAsync(CoveragePeriod period, ExpectedSource source, bool retained, CancellationToken ct)
         => intake.ResolveAccountingScopeAsync(new(period.TenantId, period.CompanyId, source.AccountId.ToString("D"),
             source.ExternalAccountId, source.Institution, period.PeriodStart, period.Scope.AsOfDate, period.Scope)
-            { AllowClosedPeriodForRetainedWorkflow = retained }, ct);
+        { AllowClosedPeriodForRetainedWorkflow = retained }, ct);
 
     private async Task<StatementFetchSchedule?> ScheduleAsync(CoveragePeriod period, ExpectedSource source, CancellationToken ct)
         => source.ScheduleId == null ? null : (await schedules.ListAsync(ct)).SingleOrDefault(s =>
@@ -126,11 +126,14 @@ public sealed class StatementCoverageService(
             complete &= (item.ConnectorId == null || cursors.Count > 0)
                 && cursors.All(c => c.IsComplete && c.PageCount > 0 && c.SourceRecordCount >= 0);
         if (artifact.ConnectorId == "alpaca-activity" && item.Source.Dataset == "Activity")
-            complete &= cursors.Count == 1 && cursors[0].SourceRecordCount == records.Length;
+            complete &= cursors.Count == 1 && cursors[0].SourceRecordCount >= records.Length;
         return new(import.ImportId, artifact.ReportedStart ?? import.StatementPeriodStart, artifact.ReportedEnd ?? import.StatementPeriodEnd, import.ImportedAtUtc,
             import.ExecutedMappingFingerprint, Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
             {
-                import.SourceFileHash, import.CanonicalArtifactHash, checkpoint?.MatchArtifact, cursors
+                import.SourceFileHash,
+                import.CanonicalArtifactHash,
+                checkpoint?.MatchArtifact,
+                cursors
             })), complete, artifact.ConnectorId,
             records.Select(r => r.ExternalTransactionId).OfType<string>().Where(id => !string.IsNullOrWhiteSpace(id)).ToArray(),
             cursors.Sum(c => c.PageCount), cursors.LastOrDefault()?.LastEventId);

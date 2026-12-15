@@ -1913,7 +1913,8 @@ public sealed class StatementImportServiceTests : IDisposable
     {
         var store = new FileStatementFetchScheduleStore(_root);
         var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill", new(2026, 6, 1), new(2026, 6, 30))
-            with { FundAccountId = Guid.NewGuid().ToString("D") });
+            with
+        { FundAccountId = Guid.NewGuid().ToString("D") });
         var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
         _fetchingConnector.EventId = "provider-123";
         var first = await runner.BackfillAsync(schedule, default);

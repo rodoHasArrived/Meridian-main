@@ -91,7 +91,7 @@ public sealed class SourceCoverageTests
             var commit = await provider.GetRequiredService<StatementImportService>().CommitAsync(new(
                 new("test.csv", System.Text.Encoding.UTF8.GetBytes(csv)), null, "broker", "BANK",
                 source.AccountId.ToString("D"), source.ExternalAccountId, source.Start, source.End, null, "staff")
-                { AccountingScope = period.Scope });
+            { AccountingScope = period.Scope });
             var received = await service.ReadAsync(scope, "tenant", "company", default);
             received!.Rows.Single().Deliveries.Single().ImportId.Should().Be(commit.RunId);
             received.Complete.Should().BeTrue();

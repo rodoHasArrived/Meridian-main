@@ -24,9 +24,9 @@ public sealed partial class StatementImportService
             parse.ActivityCursors is not { Count: > 0 } cursors || cursors.Any(c => !c.IsComplete || c.PageCount <= 0))
             throw new InvalidDataException("A complete paged delivery is required for activity backfill.");
 
-        if (parse.ConnectorId == IbFlex.IbFlexStatementConnector.ConnectorId &&
+        if (parse.ConnectorId is IbFlex.IbFlexStatementConnector.ConnectorId or Alpaca.AlpacaActivityStatementConnector.ConnectorId &&
             (parse.ReportedStart != request.PeriodStart || parse.ReportedEnd != request.PeriodEnd))
-            throw new InvalidDataException("Flex report dates do not match the requested period.");
+            throw new InvalidDataException("Provider report dates do not match the requested period.");
         var incoming = ActivityIdentities(parse.Records);
         if (incoming.Count == 0 || parse.Records.Any(r => r.TradeDate < request.PeriodStart || r.TradeDate > request.PeriodEnd))
             throw new InvalidDataException("Backfill must contain activity in the requested window.");

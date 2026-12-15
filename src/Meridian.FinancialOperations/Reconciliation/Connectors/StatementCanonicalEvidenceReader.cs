@@ -29,7 +29,7 @@ public sealed class StatementCanonicalEvidenceReader(string dataRoot)
             StatementCanonicalEvidenceJsonContext.Default.StatementCanonicalEvidenceArtifact, ct).ConfigureAwait(false);
         if (artifact is null || (artifact.FundAccountId != null && !string.Equals(artifact.FundAccountId, import.FundAccountId, StringComparison.OrdinalIgnoreCase))
             || !string.Equals(import.CanonicalArtifactHash,
-            Sha256Digest.ComputeUtf8(StatementImportService.RenderCanonicalArtifact(artifact.Records)), StringComparison.OrdinalIgnoreCase))
+            Sha256Digest.ComputeUtf8(StatementImportService.RenderCanonicalArtifact(artifact.Records, artifact.SelectedStatement?.Selector)), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Statement evidence differs from the retained canonical artifact.");
         return artifact;
     }

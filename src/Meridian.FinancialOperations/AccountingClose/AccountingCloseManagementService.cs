@@ -1141,20 +1141,6 @@ public sealed partial class AccountingCloseManagementService : IAccountingCloseM
         }
     }
 
-    private static ClosePeriodLockResultDto ReportingEvidenceHandoffPending(
-        ClosePeriodPlanDto plan,
-        ReportingCloseEvidenceHandoffException exception) =>
-        new(
-            false,
-            plan,
-            null,
-            [new AccountingConfigurationValidationIssueDto(
-                "CloseReportingEvidenceHandoffPending",
-                AccountingConfigurationValidationSeverityDto.Critical,
-                exception.Message,
-                exception.CompletionCheckpointId,
-                "The ledger hard close is durable. Retry this same close command after restoring the reporting evidence store; do not reopen the period.")]);
-
     public Task<ClosePeriodReopenResultDto?> ReopenClosePeriodAsync(
         ReopenClosePeriodRequestDto request,
         string actor,
