@@ -24,6 +24,8 @@ This matrix defines the single promotion-gating domain policy used by `Promotion
 | `CircuitBreakerClosed` | Paper -> Live | Execution Controls | Circuit breaker evidence | Circuit breaker is closed | Manual override required | High (before approval) |
 | `ConflictingOverrideClear` | Paper -> Live | Execution Controls | Manual override evidence | No conflicting `ForceBlockOrders` override for run/strategy | Manual override required | Higher than allow override |
 | `LivePromotionOverrideActive` | Paper -> Live | Execution Controls | Manual override evidence | Active `AllowLivePromotion` override is present | Manual override required | Required final override gate |
+| `PaperReviewNotAdverse` | Paper -> Live | Strategy | Retained run review (`StrategyRunReviewService`) | No retained review of the paper run concludes `reassess-research` or `do-not-proceed` without a later supporting review, and every stored review record can be read | Blocked until a supporting review is recorded or the store is restored | Cannot be bypassed by override |
+| `PaperReviewCitationValid` | Paper -> Live approval | Strategy | Retained run review | A `PAPER_VALIDATION_REVIEWED:paper-review/{id}` reference names the latest, intact, supporting review of this paper run and its figures are unchanged | Approval refused | Cannot be bypassed; free-text references are not checked |
 
 ## Override Precedence Model
 
@@ -39,6 +41,9 @@ This matrix defines the single promotion-gating domain policy used by `Promotion
 - Partial trust/control evidence (no control snapshot available).
 - Stale trust evidence path for live promotion.
 - Missing allow-live override during approval.
+- An adverse, replaced, edited or outdated paper review cited or left standing at live approval (`StrategyRunReviewTests`).
+
+The two paper-review rules are evaluated in C# (`PromotionService`), outside the F# policy, because they read a store. See [Reviewing a deployed run](../../engineering/strategy-lifecycle-assessment.md#reviewing-a-deployed-run).
 
 ## Implementation References
 

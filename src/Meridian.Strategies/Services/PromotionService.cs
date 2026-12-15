@@ -30,6 +30,7 @@ public sealed class PromotionService
     private readonly IPromotionTrustEvidenceProvider? _trustEvidenceProvider;
     private readonly ScopedStrategyDesignStore? _scopedDesigns;
     private readonly StrategyLiveAuthorizationService? _liveAuthorizations;
+    private readonly IPaperReviewPromotionEvidence? _paperReviews;
 
     public PromotionService(
         IStrategyRepository repository,
@@ -42,7 +43,8 @@ public sealed class PromotionService
         IPromotedRunLauncher? runLauncher = null,
         IPromotionTrustEvidenceProvider? trustEvidenceProvider = null,
         StrategyLiveAuthorizationService? liveAuthorizations = null,
-        ScopedStrategyDesignStore? scopedDesigns = null)
+        ScopedStrategyDesignStore? scopedDesigns = null,
+        IPaperReviewPromotionEvidence? paperReviews = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _promoter = promoter ?? throw new ArgumentNullException(nameof(promoter));
@@ -55,6 +57,7 @@ public sealed class PromotionService
         _trustEvidenceProvider = trustEvidenceProvider;
         _scopedDesigns = scopedDesigns;
         _liveAuthorizations = liveAuthorizations;
+        _paperReviews = paperReviews;
     }
 
     /// <summary>
@@ -219,6 +222,17 @@ public sealed class PromotionService
             blockingReasons.AddRange(brokerageValidation.Findings);
         }
 
+        // A latest retained review that concludes against this paper run is conflicting evidence.
+        // It holds the live promotion back whatever the policy decided; a later supporting review lifts it.
+        var paperReviewHold = targetMode == RunType.Live && _paperReviews is not null
+            ? await _paperReviews.GetLivePromotionHoldAsync(run, scope, ct).ConfigureAwait(false)
+            : null;
+        if (paperReviewHold is not null)
+        {
+            eligible = false;
+            blockingReasons.Add(paperReviewHold);
+        }
+
         var requiredManualOverrideKind = string.IsNullOrWhiteSpace(policyDecision.RequiredManualOverrideKind)
             ? requiresManualOverride && targetMode == RunType.Live
                 ? ExecutionManualOverrideKinds.AllowLivePromotion
@@ -232,6 +246,7 @@ public sealed class PromotionService
         var reason = policyDecision.Outcome switch
         {
             "approved" when hasBrokerageGap && brokerageValidation is not null => brokerageValidation.Summary,
+            "approved" when paperReviewHold is not null => "Promotion is held by the latest retained review of the paper run.",
             "approved" => "Meets all promotion policy gates.",
             "requires_human_review" => "Promotion requires operator promotion review.",
             "requires_manual_override" => "Promotion requires a manual override.",
@@ -532,6 +547,7 @@ public sealed class PromotionService
                 evidenceReferences,
                 request.ManualOverrideId)
             .Concat(GetInvalidSourceRunEvidenceReferences(run, targetRunType, evidenceReferences))
+            .Concat(await GetInvalidPaperReviewReferencesAsync(run, targetRunType, evidenceReferences, scope, ct).ConfigureAwait(false))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         if (invalidEvidenceReferences.Length > 0)
@@ -738,6 +754,19 @@ public sealed class PromotionService
                         promotionRecord,
                         "The retained approval cannot create a live target until current policy gates pass: " +
                         (currentEvaluation.BlockingReasons?.FirstOrDefault() ?? currentEvaluation.Reason));
+                }
+
+                // The review an approval cited must still stand when a retained approval is completed later.
+                var retainedCitations = await GetInvalidPaperReviewReferencesAsync(
+                        sourceRun, RunType.Live, NormalizeEvidenceReferences(promotionRecord.EvidenceReferences),
+                        sourceScope, CancellationToken.None)
+                    .ConfigureAwait(false);
+                if (retainedCitations.Length > 0)
+                {
+                    return CreateDurableApprovalCompletionFailure(
+                        promotionRecord,
+                        "The retained approval cannot create a live target because its paper review citation no longer stands: " +
+                        string.Join(", ", retainedCitations));
                 }
 
                 var retainedApprovalControl = _operatorControls?.EvaluateLivePromotion(
@@ -1157,6 +1186,56 @@ public sealed class PromotionService
         }
 
         return invalid.ToArray();
+    }
+
+    /// <summary>
+    /// Checks a paper-validation reference that names a retained review (<c>paper-review/{id}</c>)
+    /// against that review: it must be the latest review of this paper run, support the next
+    /// stage, and describe the figures the run retains now. A reference in any other form is left
+    /// to the reviewer, as before. A named review that cannot be checked is never accepted.
+    /// </summary>
+    private async Task<string[]> GetInvalidPaperReviewReferencesAsync(
+        StrategyRunEntry sourceRun,
+        RunType targetRunType,
+        string[] evidenceReferences,
+        StrategyRunReadScope? scope,
+        CancellationToken ct)
+    {
+        if (targetRunType != RunType.Live)
+            return [];
+
+        const string Item = PromotionApprovalChecklist.PaperValidationReviewed;
+        var prefix = Meridian.Contracts.Workstation.StrategyRunReviewTokens.EvidenceReferencePrefix;
+        var invalid = new List<string>();
+        foreach (var reference in evidenceReferences)
+        {
+            if (!string.Equals(PromotionEvidenceReference.GetRequirementKey(reference), Item, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var value = PromotionEvidenceReference.GetValue(reference);
+            if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                // Text that mentions a review without naming it in the verified form would read
+                // in the promotion record like a checked citation.
+                if (value.Contains(prefix, StringComparison.OrdinalIgnoreCase))
+                    invalid.Add($"{Item} must start with {prefix} to name a retained review");
+                continue;
+            }
+
+            if (_paperReviews is null)
+            {
+                invalid.Add($"{Item} names a retained review, and retained reviews cannot be read in this host");
+                continue;
+            }
+
+            var failure = await _paperReviews
+                .VerifyCitationAsync(sourceRun, scope, value[prefix.Length..], ct)
+                .ConfigureAwait(false);
+            if (failure is not null)
+                invalid.Add($"{Item} {failure}");
+        }
+
+        return [.. invalid];
     }
 
     private static string GetPromotionPath(RunType targetRunType) =>
