@@ -116,8 +116,9 @@ public sealed class LiveRunMetricsTrackerTests
             "BrokerPaper", new HashSet<string>(), 900m, new MeridianLedger(), StartedAt.AddDays(4));
         result = result with { Metrics = metrics };
         var criteria = new PromotionCriteria(0.0, 0.25m, 0m);
-        // The policy input PromotionService builds for a completed run with a paper target:
-        // only the Sharpe, drawdown and total-return thresholds can fail.
+        // A policy input with a non-live target and no walk-forward evidence, so the live-only
+        // and out-of-sample rules are skipped and only the Sharpe, drawdown and total-return
+        // thresholds can fail. The drawdown rule under test does not depend on the target.
         var decision = Interop.PromotionInterop.EvaluatePromotionPolicy(new PromotionPolicy.PromotionPolicyInput(
             isRunCompleted: true,
             hasMetrics: true,

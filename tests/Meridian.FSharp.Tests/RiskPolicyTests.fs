@@ -312,9 +312,9 @@ let ``Risk aggregation returns approve when all decisions approve`` () =
 
     result.Approved |> should equal true
 
-/// Policy input for a completed backtest evaluated against a paper target: only the Sharpe,
-/// drawdown and total-return thresholds can fail. Live-only gates are satisfied the way
-/// PromotionService satisfies them when the target is not Live.
+/// Policy input for a completed backtest with a non-live target and no walk-forward evidence:
+/// the live-only and out-of-sample rules are skipped, so only the Sharpe, drawdown and
+/// total-return thresholds can fail. Do not reuse it for a run that has walk-forward evidence.
 let private paperThresholdInput (result: BacktestResult) minSharpe maxDrawdown minReturn : Meridian.FSharp.Promotion.PromotionPolicy.PromotionPolicyInput =
     {
         IsRunCompleted = true
