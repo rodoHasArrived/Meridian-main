@@ -231,7 +231,8 @@ public sealed class TickerStripViewModel : BindableBase, IDisposable
                           ?? new System.Collections.Generic.List<string>();
             foreach (var symbol in symbols)
             {
-                if (ct.IsCancellationRequested) break;
+                if (ct.IsCancellationRequested)
+                    break;
                 await PollSymbolAsync(symbol, ct);
             }
         }

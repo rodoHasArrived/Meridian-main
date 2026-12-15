@@ -27,7 +27,8 @@ public partial class ConfigurationChangeBanner : UserControl
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (_lifetime is not null) return;
+        if (_lifetime is not null)
+            return;
         _lifetime = new CancellationTokenSource();
         ConfigService.Instance.ConfigurationSaved += OnConfigurationSaved;
         _refreshTimer.Start();
@@ -46,14 +47,16 @@ public partial class ConfigurationChangeBanner : UserControl
 
     private async void OnRefreshTick(object? sender, EventArgs e)
     {
-        if (!_model.IsBusy) await RefreshAsync();
+        if (!_model.IsBusy)
+            await RefreshAsync();
     }
 
     private async void OnRefreshClick(object sender, RoutedEventArgs e) => await RefreshAsync();
 
     private void OnConfigurationSaved(object? sender, EventArgs e)
     {
-        if (_lifetime is null) return;
+        if (_lifetime is null)
+            return;
         _ = Dispatcher.InvokeAsync(async () => await RefreshAsync());
     }
 

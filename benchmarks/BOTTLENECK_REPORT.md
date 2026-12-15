@@ -7,7 +7,8 @@ three-way fill pairing and report-amount contributing journals (2026-12-08);
 strategy-run position accounting projection (2026-12-13); private-capital report-output linking (2026-12-13);
 strategy-run reconciliation position checks and continuity (2026-12-14);
 historical replay spool as UTF-8 bytes (2026-12-14);
-posted-ledger position reconciliation and month-over-month attribution (2026-12-15)
+posted-ledger position reconciliation and month-over-month attribution (2026-12-15);
+book receipt evidence journal and expectation lookups (2026-12-15)
 
 ---
 
@@ -404,14 +405,51 @@ journal ids, missing origins, foreign accounts and later activity; and case-vari
 boundary-day closes, intraday-only symbols and lots across accounts.
 
 **Still open, not changed here.**
-- `BookReceiptEvidenceSource` checks over-allocation by scanning the whole ledger, formatting each
-  journal id as a string, once per posting group, and `ProjectPostings` scans the ledger once per
-  match group of every retained statement run. Neither has a benchmark yet.
+- `BookReceiptEvidenceSource` checked over-allocation by scanning the whole ledger once per posting
+  group, and `ProjectPostings` scanned it once per match group. Addressed later on 2026-12-15; see
+  "Book Receipt Evidence Journal and Expectation Lookups" below.
 - `MarginControlCenterReadService.BuildAccount` counts tax lots and activities per symbol by
   rescanning the account's populations, and `LedgerReadService.BuildLookupRequests` compares every
   trial-balance key with every accounting position, building a key string per pair.
 - `SecurityMasterAccountingEventService.ReconcileActualActivity` scans the actual cash activity for
   each expected interest or paydown event during reconciliation runs.
+
+---
+
+## Book Receipt Evidence Journal and Expectation Lookups (2026-12-15)
+
+**Scope:** the first "Still open" item above. `BookReceiptEvidenceSource.LoadAsync` backs the book
+receipt queue: it reads every completed statement run of the book and the book's posted journals,
+then links each retained match group to its journal cash.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Linking grew with match groups × journals | Each match group found its journals with a whole-ledger scan | One journal index per load: record positions by journal id, every record kept, in ledger order |
+| Over-allocation check grew with postings × journals and allocated a string per comparison | Each allocated (journal, currency) pair rescanned the ledger, formatting every journal id to compare | The same index, looked up by the exact `"D"` text of the id; any other text matches nothing, as before |
+| Reversal set rebuilt per statement run | It depends only on the ledger and the daily cutoff | Computed once, on first use, so a repeated journal id still fails at the same point |
+| Obligation choice scanned every expectation per receipt and per row | No grouping | Expectations grouped once by security and due date in expectation order; a row without a projected flow returns before scanning |
+
+| Benchmark | Size | Before | After |
+|---|---|---:|---:|
+| `BookReceiptEvidenceBenchmarks.Load` | 20 daily runs, 500 receipts, 2,500 journals | 128.8 ms, 123.3 MB | 15.4 ms, 6.2 MB |
+| `BookReceiptEvidenceBenchmarks.Load` | 60 daily runs, 1,500 receipts, 7,500 journals | 1,563 ms, 1,075 MB | 59.8 ms, 18.7 MB |
+
+Same host type as above (Intel Xeon 2.80 GHz, 4 cores, in-process toolchain, `warmupCount 2,
+iterationCount 10`). The benchmark setup fails unless every receipt and posting is established with
+complete coverage. Evidence, the journal-index-only intermediate measurement and method:
+[results/book-receipt-evidence-2026-12-15](results/book-receipt-evidence-2026-12-15/README.md).
+
+**Financial equivalence.** `BookReceiptEvidenceSourceEquivalenceTests` keeps the previous
+implementation verbatim (`LegacyBookReceiptEvidenceSource`) and requires the identical snapshot, in
+strict order, over 60 seeded books. These cover split and multi-journal groups, cash mismatches,
+missing and reused journals, ambiguous groups, malformed references, foreign-currency and
+foreign-account cash lines, tag and governed reversals, explicit allocations and a repeated journal
+id. Lookups return records in ledger order, so each decimal sum is accumulated in the same order.
+
+**Still open, not changed here.** Each load still reads and re-validates every completed statement
+run of the book with its completion evidence, and resolves each row's
+security through one Security Master call. Both grow with retained history. Neither is cached across
+requests.
 
 ---
 

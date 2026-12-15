@@ -56,6 +56,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
 
     internal bool ResolvesSymbols => _symbolResolver is not null;
     internal bool CrossValidates => _enableCrossValidation;
+    internal CrossProviderTolerancePolicy? CrossValidationPolicy => _enableCrossValidation ? _validator.CurrentPolicy : null;
     internal bool RotatesProviders => _rotation.Enabled;
     internal double RotationThreshold => _rotation.ApproachingThreshold;
     internal int RateLimitRetries => MaxRateLimitRetries;
@@ -189,7 +190,8 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
         _health = routingAdmission?.Health ?? new ProviderHealthTracker(_providers.Select(p => p.Name), _failureBackoffDuration);
 
         // Best-effort cross-provider validation (only invoked when enabled).
-        _validator = new CrossProviderValidator(_providers, ResolveSymbolForProviderAsync, _log, crossValidationPolicy);
+        _validator = new CrossProviderValidator(_providers, ResolveSymbolForProviderAsync, _log, crossValidationPolicy,
+            AdmitComparisonAsync, RecordComparisonFailure);
     }
 
     internal ProviderValidationProfile ResolveValidationProfile(string provider) =>
@@ -246,7 +248,9 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
             candidateSelector: GetOrderedProviders,
             fetchAsync: async (provider, resolved, token) =>
             {
-                var acquired = await HistoricalAcquisitionEvidence.AcquireAsync(provider, resolved, from, to, token).ConfigureAwait(false);
+                var acquired = provider is Polygon.PolygonHistoricalDataProvider polygon
+                    ? await polygon.AcquireResolvedDailyAsync(symbol, resolved, from, to, token).ConfigureAwait(false)
+                    : await HistoricalAcquisitionEvidence.AcquireAsync(provider, resolved, from, to, token).ConfigureAwait(false);
                 var bound = BindDailyBars(acquired.Bars, symbol, resolved, provider.Name);
                 acquisitions.AddOrUpdate(bound, acquired.Attestation);
                 return bound;
@@ -259,7 +263,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                 return attestation.Completeness == HistoricalAcquisitionCompleteness.Partial ? attestation.Describe() : null;
             },
             onSuccessAsync: _enableCrossValidation
-                ? (bars, provider, token) => _validator.ValidateAsync(bars, symbol, from, to, provider.Name, token)
+                ? (bars, provider, token) => CrossValidateAsync(bars, symbol, from, to, provider, capture, token)
                 : null,
             allFailedMessageFactory: summary => $"All providers failed for {symbol}: {summary}",
             rangeStart: from,
@@ -269,6 +273,65 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
             capture: capture,
             ct: ct,
             captureAttempt: captureAttempt).ConfigureAwait(false);
+    }
+
+    // A comparison request obeys the same provider state as a serving request: failure backoff, the
+    // shared rate-limit tracker, admission slots and the unmetered-request quota. It only ever takes a
+    // free slot (never waits for one) because the serving request still holds its own slot, and two
+    // jobs waiting on each other's provider would deadlock.
+    private async ValueTask<IDisposable?> AdmitComparisonAsync(IHistoricalDataProvider provider, CancellationToken ct)
+    {
+        bool Unavailable() => _health.IsInBackoffPeriod(provider.Name) ||
+            ((_rotation.Enabled || _routingAdmission is not null) && _rotation.IsRateLimited(provider.Name));
+
+        if (Unavailable())
+            return null;
+        var slot = _routingAdmission?.TryAcquire(provider.Name);
+        if (_routingAdmission is not null && slot is null)
+            return null;
+        try
+        {
+            if (provider is not IBackfillRequestMeteredProvider && HistoricalBackfillRequestScope.Current is { } observation)
+            {
+                await observation.BeforeUnmeteredFetch(provider, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (Unavailable())
+                {
+                    slot?.Dispose();
+                    return null;
+                }
+                observation.UnmeteredFetchStarted?.Invoke(provider.Name);
+            }
+            _rotation.RecordRequest(provider.Name);
+            return slot ?? new ComparisonLease();
+        }
+        catch
+        {
+            slot?.Dispose();
+            throw;
+        }
+    }
+
+    private void RecordComparisonFailure(IHistoricalDataProvider provider, Exception ex)
+    {
+        if (!IsRateLimitException(ex))
+            return;
+        HistoricalBackfillRequestScope.Current?.Throttled(provider.Name, "provider-rate-limit", null);
+        _rotation.RecordRateLimitHit(provider.Name, ExtractRetryAfter(ex), ex, HasHttpTooManyRequestsStatus(ex) ? 429 : null);
+    }
+
+    private sealed class ComparisonLease : IDisposable
+    {
+        public void Dispose() { }
+    }
+
+    // Best-effort: the validator never throws except for caller cancellation. The typed outcome is
+    // retained on the run's provenance capture so a receipt shows what the comparison found.
+    private async Task CrossValidateAsync(IReadOnlyList<HistoricalBar> bars, string symbol, DateOnly? from, DateOnly? to,
+        IHistoricalDataProvider provider, BackfillProvenanceCapture? capture, CancellationToken ct)
+    {
+        var outcome = await _validator.ValidateAsync(bars, symbol, from, to, provider.Name, ct).ConfigureAwait(false);
+        capture?.RecordCrossValidation(outcome);
     }
 
     public Task<IReadOnlyList<AggregateBar>> GetAggregateBarsAsync(
@@ -321,7 +384,8 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
         return bars.Select(bar => new HistoricalBar(
             NeedsSymbol(bar.Symbol, symbol, resolved) ? symbol : bar.Symbol,
             bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume,
-            NeedsSource(bar.Source) ? provider : bar.Source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis)).ToArray();
+            NeedsSource(bar.Source) ? provider : bar.Source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis)
+        { AggregateWindow = bar.AggregateWindow }).ToArray();
     }
 
     private static IReadOnlyList<AggregateBar> BindAggregateBars(
@@ -780,7 +844,9 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
             symbol,
             operationLabel: "adjusted daily bars",
             candidateSelector: () => GetOrderedProviders().Where(CanServeAdjusted),
-            fetchAsync: (provider, resolved, token) => provider.GetAdjustedDailyBarsAsync(resolved, from, to, token),
+            fetchAsync: (provider, resolved, token) => provider is Polygon.PolygonHistoricalDataProvider polygon
+                ? polygon.GetResolvedAdjustedDailyAsync(symbol, resolved, from, to, token)
+                : provider.GetAdjustedDailyBarsAsync(resolved, from, to, token),
             onSuccessAsync: null,
             allFailedMessageFactory: summary => $"Adjusted history is unavailable for {symbol}; raw bars were not substituted: {summary}",
             rangeStart: from,

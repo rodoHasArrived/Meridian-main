@@ -65,7 +65,7 @@ let private createBacktestResult sharpe drawdown totalReturn =
 
 [<Fact>]
 let ``Position limit rejects projected quantity above max`` () =
-    let ctx = RiskInterop.CreateContext(createOrder OrderSide.Buy 20m, 90m, 100m, Nullable(), Nullable(), Nullable())
+    let ctx = RiskInterop.CreateContext(createOrder OrderSide.Buy 20m, 90m, 100m, Nullable())
     let result = RiskInterop.EvaluatePositionLimit(ctx)
 
     result.Approved |> should equal false
@@ -74,21 +74,21 @@ let ``Position limit rejects projected quantity above max`` () =
 [<Fact>]
 let ``Position limit allows partial unwind of a position already over the limit`` () =
     // Long 150 against a cap of 100: selling 30 leaves 120, still over, but less risk.
-    let ctx = RiskInterop.CreateContext(createOrder OrderSide.Sell 30m, 150m, 100m, Nullable(), Nullable(), Nullable())
+    let ctx = RiskInterop.CreateContext(createOrder OrderSide.Sell 30m, 150m, 100m, Nullable())
     let result = RiskInterop.EvaluatePositionLimit(ctx)
 
     result.Approved |> should equal true
 
 [<Fact>]
 let ``Position limit allows partial cover of a short already over the limit`` () =
-    let ctx = RiskInterop.CreateContext(createOrder OrderSide.Buy 30m, -150m, 100m, Nullable(), Nullable(), Nullable())
+    let ctx = RiskInterop.CreateContext(createOrder OrderSide.Buy 30m, -150m, 100m, Nullable())
     let result = RiskInterop.EvaluatePositionLimit(ctx)
 
     result.Approved |> should equal true
 
 [<Fact>]
 let ``Position limit rejects adding to a position already over the limit`` () =
-    let ctx = RiskInterop.CreateContext(createOrder OrderSide.Buy 1m, 150m, 100m, Nullable(), Nullable(), Nullable())
+    let ctx = RiskInterop.CreateContext(createOrder OrderSide.Buy 1m, 150m, 100m, Nullable())
     let result = RiskInterop.EvaluatePositionLimit(ctx)
 
     result.Approved |> should equal false
@@ -96,7 +96,7 @@ let ``Position limit rejects adding to a position already over the limit`` () =
 [<Fact>]
 let ``Position limit rejects an unwind that flips into an oversized opposite position`` () =
     // Long 150, sell 260 → short 110: smaller in absolute terms but a new over-limit short.
-    let ctx = RiskInterop.CreateContext(createOrder OrderSide.Sell 260m, 150m, 100m, Nullable(), Nullable(), Nullable())
+    let ctx = RiskInterop.CreateContext(createOrder OrderSide.Sell 260m, 150m, 100m, Nullable())
     let result = RiskInterop.EvaluatePositionLimit(ctx)
 
     result.Approved |> should equal false
@@ -110,11 +110,11 @@ let ``Scenario_RiskPositionLimit_GeneratedLargerExposureNeverTurnsRejectIntoAppr
         let largerQuantity = rejectedQuantity + (boundedInt 0 5_000 extraSeed |> decimal)
 
         let rejected =
-            RiskInterop.CreateContext(createOrder OrderSide.Buy rejectedQuantity, currentPosition, maxPosition, Nullable(), Nullable(), Nullable())
+            RiskInterop.CreateContext(createOrder OrderSide.Buy rejectedQuantity, currentPosition, maxPosition, Nullable())
             |> RiskInterop.EvaluatePositionLimit
 
         let larger =
-            RiskInterop.CreateContext(createOrder OrderSide.Buy largerQuantity, currentPosition, maxPosition, Nullable(), Nullable(), Nullable())
+            RiskInterop.CreateContext(createOrder OrderSide.Buy largerQuantity, currentPosition, maxPosition, Nullable())
             |> RiskInterop.EvaluatePositionLimit
 
         (not rejected.Approved) && (not larger.Approved)
@@ -312,16 +312,47 @@ let ``Risk aggregation returns approve when all decisions approve`` () =
 
     result.Approved |> should equal true
 
+/// Policy input for a completed backtest with a non-live target and no walk-forward evidence:
+/// the live-only and out-of-sample rules are skipped, so only the Sharpe, drawdown and
+/// total-return thresholds can fail. Do not reuse it for a run that has walk-forward evidence.
+let private paperThresholdInput (result: BacktestResult) minSharpe maxDrawdown minReturn : Meridian.FSharp.Promotion.PromotionPolicy.PromotionPolicyInput =
+    {
+        IsRunCompleted = true
+        HasMetrics = true
+        SharpeRatio = result.Metrics.SharpeRatio
+        MaxDrawdownPercent = result.Metrics.MaxDrawdownPercent
+        TotalReturn = result.Metrics.TotalReturn
+        MinSharpeRatio = minSharpe
+        MaxAllowedDrawdownPercent = maxDrawdown
+        MinTotalReturn = minReturn
+        IsLiveTarget = false
+        HasCompleteTrustEvidence = true
+        HasFreshTrustEvidence = true
+        IsLiveExecutionEnabled = true
+        IsCircuitBreakerOpen = false
+        HasConflictingOverride = false
+        HasActiveLivePromotionOverride = true
+        RequiredManualOverrideKind = String.Empty
+        RequireWalkForwardEvidence = false
+        HasWalkForwardEvidence = false
+        OutOfSampleSharpeRatio = 0.0
+        WalkForwardDegradationRatio = 0.0
+        MinOutOfSampleSharpe = 0.0
+        MinWalkForwardDegradationRatio = 0.0
+        OutOfSampleMaxDrawdownPercent = 0m
+        MaxOutOfSampleDrawdownPercent = 1m
+    }
+
 [<Fact>]
 let ``Promotion policy returns eligible for qualifying backtest`` () =
-    let decision = PromotionInterop.EvaluateBacktestPromotion(createBacktestResult 0.8 0.10m 0.15m, 0.5, 0.25m, 0.0m)
+    let decision = PromotionInterop.EvaluatePromotionPolicy(paperThresholdInput (createBacktestResult 0.8 0.10m 0.15m) 0.5 0.25m 0.0m)
 
     decision.Eligible |> should equal true
     decision.Outcome |> should equal "approved"
 
 [<Fact>]
 let ``Promotion policy returns ineligible for material threshold miss`` () =
-    let decision = PromotionInterop.EvaluateBacktestPromotion(createBacktestResult 0.2 0.40m -0.05m, 0.5, 0.25m, 0.0m)
+    let decision = PromotionInterop.EvaluatePromotionPolicy(paperThresholdInput (createBacktestResult 0.2 0.40m -0.05m) 0.5 0.25m 0.0m)
 
     decision.Eligible |> should equal false
     decision.Outcome |> should equal "requires_human_review"

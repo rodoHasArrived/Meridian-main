@@ -1,11 +1,11 @@
 {
-  "total_files": 1204,
+  "total_files": 1210,
   "orphaned_count": 349,
-  "no_heading_count": 241,
+  "no_heading_count": 244,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 84,
-  "signal_digest": "sha256:5dec3fcf3bb6347455b2faa88640843a97e36e34c50d8254801f7506d3b3f871",
+  "signal_digest": "sha256:e1356b484d2c5bf3bcf8543d97b200bb8d3fbc36c30f64253bf1e99b1296fb1a",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -374,6 +374,9 @@
     "benchmarks/results/20260521_182021/results/Meridian.Benchmarks.BatchSerializationBenchmarks-report-github.md",
     "benchmarks/results/20260521_182313/results/Meridian.Benchmarks.JsonSerializationBenchmarks-report-github.md",
     "benchmarks/results/20260521_182521/results/Meridian.Benchmarks.JsonParsingBenchmarks-report-github.md",
+    "benchmarks/results/book-receipt-evidence-2026-12-15/after-journal-index-report-github.md",
+    "benchmarks/results/book-receipt-evidence-2026-12-15/after-report-github.md",
+    "benchmarks/results/book-receipt-evidence-2026-12-15/before-report-github.md",
     "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/after-report-github.md",
     "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/after-rerun-report-github.md",
     "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-report-github.md",
@@ -1095,6 +1098,34 @@
     {
       "path": "benchmarks/results/20260521_182521/results/Meridian.Benchmarks.JsonParsingBenchmarks-report-github.md",
       "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/book-receipt-evidence-2026-12-15/after-journal-index-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/book-receipt-evidence-2026-12-15/after-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/book-receipt-evidence-2026-12-15/before-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/book-receipt-evidence-2026-12-15/README.md",
+      "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
@@ -3529,6 +3560,13 @@
       "stale": false
     },
     {
+      "path": "docs/examples/decision-studies/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/examples/provider-template/README.md",
       "has_heading": true,
       "todo_count": 1,
@@ -4916,6 +4954,13 @@
     },
     {
       "path": "docs/reference/database-schema.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/decision-studies.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

@@ -30,7 +30,7 @@ public sealed partial class CrossProviderSimulationTests
             adjusted = true,
             status = "OK",
             request_id = "synthetic-comparison",
-            results = new[] { new { t = new DateTimeOffset(2026, 3, 2, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(),
+            results = new[] { new { t = new DateTimeOffset(2026, 3, 2, 5, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(),
                 o = 100m, h = 110m, l = 90m, c = polygonClose, v = 100m, n = 1 } }
         });
         var clock = new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero);
@@ -48,7 +48,7 @@ public sealed partial class CrossProviderSimulationTests
         var validator = new CrossProviderValidator([primary, secondary],
             (requested, _, _) => Task.FromResult(requested), Log.Logger,
             () => new CrossProviderTolerancePolicy(BackfillCloseTolerancePercent: 0.1, BackfillBarsToCompare: null));
-        var conflicts = await validator.ValidateAsync(bars, symbol, date, date, primary.Name, deadline.Token);
+        var conflicts = (await validator.ValidateAsync(bars, symbol, date, date, primary.Name, deadline.Token)).Discrepancies;
         conflicts.Should().Be(expectedConflicts);
         bars.Single().Close.Should().Be(100m);
         bars.Single().Source.Should().Be(primary.Name);

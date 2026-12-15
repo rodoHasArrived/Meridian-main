@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-14
+**Reviewed:** 2026-12-15
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -267,6 +267,21 @@ Windows `verify-desktop` job is the compile proof.
 | `TickerUpdateMessage` | No publisher or subscriber. | Removed. The `MessageTypes.TickerUpdate` name stays with the other public message-name constants. |
 | Private and nested WPF helper types reported by a declared-type scan (DTOs, API-client adapters, strategy stubs) | Each is used inside its own file. | False positives; retain. |
 | Package references in `Meridian.Wpf` (`Microsoft.Extensions.Http.Polly`, `Microsoft.Extensions.Logging.Debug`, `ZstdSharp.Port`) | No namespace use in `src/Meridian.Wpf`. `ZstdSharp.Port` carries a project comment and may pin a transitive version. | Candidates. Removing a package can change restore results, which only a Windows build of the real project proves. Remove them in a separate Windows-validated change. |
+
+### 2026-12-15 pass: superseded governance-gate copies
+
+Baseline `b0934d86`. Each gate below had one enforced implementation and one copy that nothing
+called. The copies disagreed with the enforced gate, so a later caller could have picked the weaker
+one. Each was traced through C#, F#, XAML, TypeScript, DI registrations, JSON contexts, docs and
+open pull request diffs.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `ExecutionEndpoints.TryRejectOrderRoutingForPhaseGate` and its private `IsLiveProductionRouting` | Private, never called. A copy of the phase checks in `BrokerageOrderPlacementGate.Evaluate`, but it decided "live" from the gateway name where the real gate uses `ExecutionMode`, and it lacked the capability and validation-artifact checks. | Removed. `BrokerageOrderPlacementGate` is the only phase gate. |
+| `BacktestToLivePromoter.MeetsPromotionThresholds` / `EvaluatePromotionThresholds`, F# `PromotionInterop.EvaluateBacktestPromotion` | No production caller. They fed fixed "every other gate passes" inputs to the F# policy, so they skipped the walk-forward, trust-evidence, circuit-breaker and override rules that `PromotionService` enforces (brainstorm `DEP-3`). | Removed. `PromotionService` -> `PromotionInterop.EvaluatePromotionPolicy` is the only evaluation path. `BacktestToLivePromoter.CreatePromotionRecord` stays. The three tests now build the equivalent paper-target policy input. |
+| `Meridian.Risk.Rules.DrawdownCircuitBreaker`, F# `RiskRules.drawdownCircuitBreaker`, `RiskInterop.EvaluateDrawdownCircuitBreaker`, `RiskContext.InitialCapital` / `MaxDrawdownPercent` | Never composed by a host. It reported under the same rule name as the enforced `DrawdownGuardrailRule` but measured loss since inception, not from the persisted high-water mark. | Removed with its nine unit tests. `RiskInterop.CreateContext` loses its two drawdown parameters. The HTTP rule name `DrawdownCircuitBreaker` belongs to the guardrail and is unchanged. |
+| `IPositionTracker.GetPortfolioValue`, `GetCash`, `GetUnrealizedPnl`, `GetRealizedPnl` | `GetPortfolioValue` lost its only rule consumer with the breaker. | Retain. Public SDK interface with two implementations; narrow it in a separate change. |
+| `docs/diagrams/uml/sequence-diagram-strategy-promotion.puml` and `sequence-diagram-paper-trading.puml` | Still draw `MeetsPromotionThresholds` and a `DrawdownCircuitBreaker.Validate()` step. The promotion diagram was already stale (it also names an `EvaluatePaperPromotion` that never existed). | Candidate. Redraw with the rendered SVG and PNG in a change that can run the PlantUML render. |
 
 ## Removal Rules
 

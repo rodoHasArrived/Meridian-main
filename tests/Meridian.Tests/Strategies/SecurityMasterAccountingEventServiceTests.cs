@@ -78,6 +78,42 @@ public sealed class SecurityMasterAccountingEventServiceTests
         issues.Should().HaveCount(16).And.OnlyContain(issue => issue.Code == "ACCRUAL_EXPECTED_EVENT_MISSING");
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(8)]
+    public void Generate_CouponMatchesPreserveOccurrencesAndUnmatchedOrder(int accounts)
+    {
+        var request = CreateRequest();
+        var positions = Enumerable.Range(0, accounts)
+            .Select(i => request.Positions.Single() with { AccountId = $"acct-{i}" })
+            .ToArray();
+        var date = new DateOnly(2026, 1, 31);
+        var rows = new List<SecurityActualCashActivity>();
+        foreach (var position in positions)
+        {
+            var payment = new SecurityActualCashActivity(
+                "custodian", "coupon", position.AccountId.ToUpperInvariant(), BondSecurityId,
+                "bond1", 1_000m, 0m, 1_000m, date, "Income");
+            var occurrence = position == positions[0] ? payment with { Symbol = null } : payment;
+            rows.Add(occurrence);
+            // Characterize the current symbol fallback even with a contradictory ID.
+            rows.Add(payment with { SecurityId = BondPositionId });
+            rows.Add(occurrence);
+        }
+
+        rows.Insert(1, rows[0] with { AccountId = "other", CashAmount = 40m });
+        rows.Add(rows[0] with { PayDate = date.AddDays(1), CashAmount = 50m });
+
+        var result = new SecurityMasterAccountingEventService().Generate(
+            request with { Positions = [positions[0], .. positions], ActualActivity = rows });
+
+        result.ExpectedEvents.Count(e => e.EventKind == ExpectedAccountingEventKindDto.ReceiveCashInterest)
+            .Should().Be(accounts + 1);
+        result.Issues.Select(issue => issue.Code).Should().Equal(
+            "ACCRUAL_EXPECTED_EVENT_MISSING", "ACCRUAL_EXPECTED_EVENT_MISSING");
+        result.Issues.Select(issue => issue.ActualAmount).Should().Equal(40m, 50m);
+    }
+
     [Fact]
     public void Generate_FixedCouponBond_ShouldCreateAccrualAndBalancedJournalPreview()
     {

@@ -232,7 +232,9 @@ public partial class AddProviderWizardPage
         _templatePageCts = new();
         _templateBusy = false;
         ResetOwnedConnectionScope();
-        if (_reviewedTemplate is not null) ClearTemplateReview();
-        if (setupId is Guid id) _ = DiscardAbandonedTemplateAsync(id);
+        if (_reviewedTemplate is not null)
+            ClearTemplateReview();
+        if (setupId is Guid id)
+            _ = DiscardAbandonedTemplateAsync(id);
     }
 }

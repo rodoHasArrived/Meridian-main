@@ -10,10 +10,9 @@ namespace Meridian.Execution.Services;
 /// risk rules consume.
 /// </summary>
 /// <remarks>
-/// Before this adapter existed, <c>IPositionTracker</c> had no production implementation, so the
-/// two most safety-critical risk rules — <c>PositionLimitRule</c> (per-symbol position caps) and
-/// <c>DrawdownCircuitBreaker</c> (portfolio drawdown kill-switch) — could only be exercised against
-/// test doubles and could not function in a real deployment. This type bridges those rules to the
+/// Before this adapter existed, <c>IPositionTracker</c> had no production implementation, so
+/// <c>PositionLimitRule</c> (per-symbol position caps) could only be exercised against test
+/// doubles and could not function in a real deployment. This type bridges that rule to the
 /// portfolio state that the execution layer already maintains, without duplicating position
 /// accounting: it is a thin, read-only projection over the single source of truth.
 /// </remarks>

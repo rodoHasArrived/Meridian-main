@@ -19,7 +19,9 @@ The index, flags and reusable candidate list require linear temporary space in a
 
 `BrokerageSyncActualCashActivitySource` groups held positions by account and symbol and takes the first security ID per symbol. `SecurityMasterAccountingEventSourceAdapter` forwards the source rows. The service can accept a row by symbol even if its non-null ID disagrees with the expected ID. Multiple held securities with a shared symbol can therefore receive credit from the same row. A separate financial change should define how to handle ambiguous symbols and dated aliases at admission and how to surface contradictory IDs during reconciliation. These measurements preserve the existing rule.
 
-## Local results
+## Local results before integration with #4362
+
+These measurements cover the original implementation in `4c11fcaea6`. The integrated matcher retains #4362’s index and caches consecutive identical lookups.
 
 Linux x64, .NET SDK 10.0.100, Release, tiered compilation off, one CPU affinity. These are synthetic observations on a shared machine. The table gives the range of two process medians in microseconds, collected in forward and reverse order. The baseline is `f41808ea27`. The scan control uses the new matched flags and aggregation with index construction disabled. The last column compares baseline and indexed allocations in bytes per call.
 

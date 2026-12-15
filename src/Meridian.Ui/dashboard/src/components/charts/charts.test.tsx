@@ -1,3 +1,4 @@
+import { TimeSeriesChart } from "./TimeSeriesChart";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { CandleChart, type Candle } from "./CandleChart";
 import { EquityCurve } from "./EquityCurve";
@@ -289,4 +290,20 @@ describe("niceTicks", () => {
   it("returns no ticks when the computed step underflows", () => {
     expect(niceTicks(0, Number.MIN_VALUE, 4)).toEqual([]);
   });
+});
+
+it("pairs comparison strokes with the legend and preserves gaps", () => {
+  const points = [0, 1, null, 3, 4].map((value, index) => ({ value, index }));
+  const { container } = render(<TimeSeriesChart labels={["1", "2", "3", "4", "5"]}
+    series={["Booked", "Forecast"].map(label => ({ label, color: "currentColor", points }))} />);
+  expect(screen.getByRole("list", { name: "Series" })).toHaveTextContent("Forecast");
+  const forecast = container.querySelectorAll('[data-series="Forecast"] path');
+  expect(forecast).toHaveLength(2);
+  expect(forecast[0]?.getAttribute("stroke-dasharray")).toBe(container.querySelectorAll("li line")[1]?.getAttribute("stroke-dasharray"));
+  expect(forecast[0]).toHaveAttribute("stroke-dasharray");
+});
+
+it("distinguishes a zero readout from a missing observation", () => {
+  render(<ChartCard title="Market value" readout={[{ label: "USD", value: 0 }, { label: "EUR", value: null }]} />);
+  expect(screen.getByRole("figure", { name: "Market value" })).toHaveTextContent("USD0EURNot available");
 });

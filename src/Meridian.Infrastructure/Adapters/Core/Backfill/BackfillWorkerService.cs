@@ -1056,7 +1056,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         if (request.RoutingSnapshot is { } routing)
         {
             using var provider = routing.CreateComposite(request.PreferredProviders, _symbolResolver, _log,
-                _progressTracker, request.RoutingAttempts.Add);
+                _progressTracker, request.RoutingAttempts.Add, () => CrossProviderTolerancePolicy.FromConfig(_appConfig));
             return await provider.GetDailyBarsAsync(request.Symbol, request.FromDate, request.ToDate,
                 job is null ? null : GetJobProvenance(job, provider).Capture, ct).ConfigureAwait(false);
         }
@@ -1090,7 +1090,8 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
 
             if (!_jobProvenance.TryGetValue(job, out var evidence))
             {
-                using var composite = routing?.CreateComposite(job.PreferredProviders, _symbolResolver, _log, _progressTracker);
+                using var composite = routing?.CreateComposite(job.PreferredProviders, _symbolResolver, _log, _progressTracker,
+                    crossValidationPolicy: () => CrossProviderTolerancePolicy.FromConfig(_appConfig));
                 evidence = GetJobProvenance(job, composite ?? _provider);
             }
 
@@ -1341,15 +1342,19 @@ public sealed class BackfillServiceFactory
         }
 
         var capturedRouting = _captureRouting?.Invoke();
-        var composite = capturedRouting?.CreateComposite([], _symbolResolver, _log, progressTracker: null)
+        Func<CrossProviderTolerancePolicy> crossValidationPolicy = () => CrossProviderTolerancePolicy.FromConfig(appConfig);
+        var composite = capturedRouting?.CreateComposite([], _symbolResolver, _log, progressTracker: null,
+                crossValidationPolicy: crossValidationPolicy)
             ?? new CompositeHistoricalDataProvider(
             providers,
             config.EnableSymbolResolution ? _symbolResolver : null,
+            enableCrossValidation: config.EnableCrossValidation,
             enableRateLimitRotation: config.EnableRateLimitRotation,
             rateLimitRotationThreshold: config.RateLimitRotationThreshold,
             log: _log,
             validationProfiles: config.ValidationProfiles,
-            rateLimitHistory: ProviderRateLimitHistory.ForDataRoot(dataRoot, _atomicFileWriter));
+            rateLimitHistory: ProviderRateLimitHistory.ForDataRoot(dataRoot, _atomicFileWriter),
+            crossValidationPolicy: crossValidationPolicy);
 
         // Create gap analyzer
         var gapAnalyzer = new DataGapAnalyzer(dataRoot, _log);
