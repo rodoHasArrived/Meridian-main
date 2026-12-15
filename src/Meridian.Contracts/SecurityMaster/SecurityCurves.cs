@@ -87,6 +87,16 @@ public sealed record SecurityCurveVersionDto(
     IReadOnlyList<SecurityCurvePointDto> Points,
     string ContentSha256);
 
+/// <summary>Immutable selection evidence without the dated pillar payload.</summary>
+public sealed record SecurityCurveVersionSummaryDto(
+    Guid CurveVersionId,
+    Guid CurveId,
+    long Version,
+    DateOnly AsOf,
+    DateTimeOffset RecordedAt,
+    int PointCount,
+    string ContentSha256);
+
 /// <summary>Defines a curve identity. The key is unique, ignoring case, and is write-once.</summary>
 public sealed record DefineSecurityCurveRequest(
     string CurveKey,
@@ -137,6 +147,10 @@ public interface ISecurityCurveStore
 
     /// <summary>The latest version whose as-of is on or before <paramref name="asOf"/> and that was recorded by <paramref name="knownAt"/> (now when null).</summary>
     Task<SecurityCurveVersionDto?> GetLatestVersionAsOfAsync(Guid curveId, DateOnly asOf, DateTimeOffset? knownAt = null, CancellationToken ct = default);
+
+    /// <summary>History in publication order, or the single latest eligible version for an economic date.</summary>
+    Task<IReadOnlyList<SecurityCurveVersionSummaryDto>> ListVersionSummariesAsync(
+        Guid curveId, DateOnly? asOf = null, DateTimeOffset? knownAt = null, CancellationToken ct = default);
 
     Task<IReadOnlyList<SecurityCurveVersionDto>> ListVersionsAsync(Guid curveId, CancellationToken ct = default);
 }

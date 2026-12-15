@@ -2,16 +2,16 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
 import { ApiError } from "@/lib/api-errors";
-import { defineSecurityCurve, listSecurityCurves, listSecurityCurveVersions, publishSecurityCurve } from "@/lib/api/security-curves.api";
+import { defineSecurityCurve, getSecurityCurveVersion, listSecurityCurves, listSecurityCurveSummaries, publishSecurityCurve } from "@/lib/api/security-curves.api";
 import { SecurityCurveWorkbench } from "./security-curve-workbench";
 import type { SecurityCurveDefinition, SecurityCurveVersion } from "@/types/security-curves.types";
 
-vi.mock("@/lib/api/security-curves.api", () => ({ defineSecurityCurve: vi.fn(), listSecurityCurves: vi.fn(), listSecurityCurveVersions: vi.fn(), publishSecurityCurve: vi.fn() }));
+vi.mock("@/lib/api/security-curves.api", () => ({ defineSecurityCurve: vi.fn(), listSecurityCurves: vi.fn(), getSecurityCurveVersion: vi.fn(), listSecurityCurveSummaries: vi.fn(), publishSecurityCurve: vi.fn() }));
 const definition: SecurityCurveDefinition = { curveId: "curve-1", curveKey: "USD discount", kind: "Discount", currency: "USD", dayCount: "Actual365", interpolation: "Linear", source: "Synthetic fixture", createdBy: "operator", createdAt: "2026-10-01T00:00:00Z" };
-const version = (number: number, value: string): SecurityCurveVersion => ({ curveId: "curve-1", curveVersionId: `version-${number}`, curveKey: definition.curveKey, version: number, asOf: "2026-11-01", recordedAt: `2026-11-0${number}T00:00:00Z`, source: "Synthetic fixture", publishedBy: "operator", contentSha256: `sha-${number}`, points: [{ date: "2026-12-01", value, tenor: "1M" }, { date: "2027-01-01", value: "0.95", tenor: "2M" }] });
+const version = (number: number, value: string) => ({ pointCount: 2, curveId: "curve-1", curveVersionId: `version-${number}`, curveKey: definition.curveKey, version: number, asOf: "2026-11-01", recordedAt: `2026-11-0${number}T00:00:00Z`, source: "Synthetic fixture", publishedBy: "operator", contentSha256: `sha-${number}`, points: [{ date: "2026-12-01", value, tenor: "1M" }, { date: "2027-01-01", value: "0.95", tenor: "2M" }] });
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
-beforeEach(() => { vi.clearAllMocks(); vi.mocked(listSecurityCurves).mockResolvedValue([definition]); vi.mocked(listSecurityCurveVersions).mockResolvedValue([version(1, "0.98"), version(2, "0.97")]); });
+beforeEach(() => { vi.clearAllMocks(); vi.mocked(getSecurityCurveVersion).mockImplementation(async (summary) => version(summary.version, summary.version === 3 ? "0.960000000000000001" : "0.98")); vi.mocked(listSecurityCurves).mockResolvedValue([definition]); vi.mocked(listSecurityCurveSummaries).mockResolvedValue([version(1, "0.98"), version(2, "0.97")]); });
 
 describe("retained curve workflow", () => {
   it("creates a definition, publishes multiple exact pillars, then inspects and compares retained history", async () => {
@@ -25,7 +25,7 @@ describe("retained curve workflow", () => {
     fireEvent.submit(screen.getByRole("form", { name: "Curve definition" }));
     await waitFor(() => expect(screen.getByLabelText("Stored curve")).toHaveValue("curve-1"));
     expect(defineSecurityCurve).toHaveBeenCalledWith(expect.objectContaining({ currency: "USD", dayCount: "Actual365", indexName: null }), expect.anything());
-    await waitFor(() => expect(listSecurityCurveVersions).toHaveBeenCalled());
+    await waitFor(() => expect(listSecurityCurveSummaries).toHaveBeenCalled());
     fireEvent.click(screen.getByText("Publish curve version", { selector: "summary" }));
     change("Curve as-of date", "2026-11-01"); change("Publication source", "Synthetic fixture");
     change("Pillar date 1", "2026-12-01"); change("Pillar value 1", "0.960000000000000001"); change("Pillar tenor 1", "1M");
@@ -35,10 +35,62 @@ describe("retained curve workflow", () => {
     await screen.findByText(/Version 3 retained/);
     expect(publishSecurityCurve).toHaveBeenCalledWith(expect.objectContaining({ curveId: "curve-1", points: [{ date: "2026-12-01", value: "0.960000000000000001", tenor: "1M" }, { date: "2027-01-01", value: "0.95", tenor: "2M" }] }), expect.anything());
     change("Compare version", "version-1");
-    expect(screen.getByRole("table", { name: "Retained curve pillars" })).toHaveTextContent("0.960000000000000001");
-    expect(screen.getByRole("table", { name: "Retained curve pillars" })).toHaveTextContent("0.98");
+    expect(await screen.findByRole("table", { name: "Retained curve pillars" })).toHaveTextContent("0.960000000000000001");
+    expect(await screen.findByRole("table", { name: "Retained curve pillars" })).toHaveTextContent("0.98");
     expect(screen.getByText("SHA-256 sha-1")).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
+  });
+  it("replaces a revision and ignores a late result even if the transport ignores abort", async () => {
+    let finish!: (row: SecurityCurveVersion) => void;
+    vi.mocked(getSecurityCurveVersion).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    render(<SecurityCurveWorkbench />);
+    await screen.findByText(/USD discount · Discount/);
+    change("Stored curve", "curve-1");
+    await waitFor(() => expect(screen.getByLabelText("Inspect version")).toHaveTextContent("v2"));
+    change("Inspect version", "version-1");
+    change("Inspect version", "version-2");
+    expect(vi.mocked(getSecurityCurveVersion).mock.calls[0][1]?.signal?.aborted).toBe(true);
+    await screen.findByText("SHA-256 sha-2");
+    await act(async () => finish(version(1, "0.999")));
+    expect(screen.queryByText("SHA-256 sha-1")).toBeNull();
+    expect(screen.getByText("SHA-256 sha-2")).toBeInTheDocument();
+    change("Compare version", "version-2");
+    expect(getSecurityCurveVersion).toHaveBeenCalledTimes(2);
+  });
+  it("clears both selections on detail denial and never exposes the earlier account on remount", async () => {
+    const view = render(<SecurityCurveWorkbench key="first" />);
+    await screen.findByText(/USD discount · Discount/);
+    change("Stored curve", "curve-1");
+    await waitFor(() => expect(screen.getByLabelText("Inspect version")).toHaveTextContent("v2"));
+    change("Inspect version", "version-1");
+    await screen.findByText("SHA-256 sha-1");
+    vi.mocked(getSecurityCurveVersion).mockRejectedValueOnce(new ApiError({ path: "curves", status: 403 }));
+    change("Compare version", "version-2");
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByLabelText("Compare version")).toBeNull();
+    vi.mocked(listSecurityCurves).mockResolvedValue([]);
+    view.rerender(<SecurityCurveWorkbench key="second" />);
+    await screen.findByText(/No curve definitions/);
+    expect(screen.queryByText("SHA-256 sha-1")).toBeNull();
+  });
+  it("aborts both detail requests when the signed-in operator changes", async () => {
+    const pending: Array<(row: SecurityCurveVersion) => void> = [];
+    vi.mocked(getSecurityCurveVersion).mockImplementation(() => new Promise(resolve => pending.push(resolve)));
+    const view = render(<SecurityCurveWorkbench key="operator-a" />);
+    await screen.findByText(/USD discount · Discount/);
+    change("Stored curve", "curve-1");
+    await waitFor(() => expect(screen.getByLabelText("Inspect version")).toHaveTextContent("v2"));
+    change("Inspect version", "version-1");
+    change("Compare version", "version-2");
+    expect(pending).toHaveLength(2);
+    vi.mocked(listSecurityCurves).mockResolvedValue([]);
+    view.rerender(<SecurityCurveWorkbench key="operator-b" />);
+    for (const [, options] of vi.mocked(getSecurityCurveVersion).mock.calls) expect(options?.signal?.aborted).toBe(true);
+    await act(async () => pending.forEach((finish, i) => finish(version(i + 1, "0.99"))));
+    await screen.findByText(/No curve definitions/);
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText(/SHA-256/)).toBeNull();
   });
   it("shows unavailable storage and server refusal, and prevents further unauthorized writes", async () => {
     vi.mocked(defineSecurityCurve).mockRejectedValue(new ApiError({ path: "curves", status: 403 }));
@@ -51,15 +103,15 @@ describe("retained curve workflow", () => {
     expect(screen.getByRole("button", { name: "Create curve definition" })).toBeDisabled();
   });
   it("ignores late curve history after the selected curve changes", async () => {
-    let finish: (rows: SecurityCurveVersion[]) => void;
-    vi.mocked(listSecurityCurveVersions).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    let finish: (rows: ReturnType<typeof version>[]) => void;
+    vi.mocked(listSecurityCurveSummaries).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     render(<SecurityCurveWorkbench />);
     await waitFor(() => expect(screen.getByLabelText("Stored curve")).toHaveTextContent("USD discount"));
     change("Stored curve", "curve-1");
     change("Stored curve", "");
     await act(async () => finish([version(1, "0.98")]));
     expect(screen.queryByLabelText("Inspect version")).not.toBeInTheDocument();
-    expect(listSecurityCurveVersions).toHaveBeenCalledWith("curve-1", expect.objectContaining({ signal: expect.objectContaining({ aborted: true }) }));
+    expect(listSecurityCurveSummaries).toHaveBeenCalledWith("curve-1", expect.objectContaining({ signal: expect.objectContaining({ aborted: true }) }));
   });
   it("exposes a clear unavailable state and refresh when storage is absent", async () => {
     vi.mocked(listSecurityCurves).mockRejectedValueOnce(new ApiError({ path: "curves", status: 404, detail: "Curve store unavailable" }));

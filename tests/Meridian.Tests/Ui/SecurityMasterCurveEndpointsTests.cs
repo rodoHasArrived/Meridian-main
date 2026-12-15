@@ -29,6 +29,33 @@ public sealed class SecurityMasterCurveEndpointsTests
     private static readonly DateTimeOffset AsOfInstant = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task Summaries_UseTheSamePermissionAndCutoffsWithoutReadingPoints()
+    {
+        var definition = Definition();
+        var v = Version(definition, 1);
+        var summary = new SecurityCurveVersionSummaryDto(v.CurveVersionId, v.CurveId, v.Version,
+            v.AsOf, v.RecordedAt, v.Points.Count, v.ContentSha256);
+        var store = Substitute.For<ISecurityCurveStore>();
+        store.GetDefinitionAsync(v.CurveId, Arg.Any<CancellationToken>()).Returns(definition);
+        store.ListVersionSummariesAsync(v.CurveId, AsOf, AsOfInstant, Arg.Any<CancellationToken>()).Returns(new[] { summary });
+        var path = $"/api/security-master/curves/{v.CurveId}/versions";
+        var query = path + "?summaries=true&asOf=2026-01-01&knownAt=2026-01-01T00:00:00Z";
+        await using var viewer = await CreateAppAsync(store, permissions: UserPermission.ViewSecurityMaster);
+        using var result = await viewer.GetTestClient().GetAsync(query);
+        result.EnsureSuccessStatusCode();
+        result.Headers.CacheControl!.NoStore.Should().BeTrue();
+        var body = await result.Content.ReadAsStringAsync();
+        body.Should().NotContain("points");
+        JsonSerializer.Deserialize<SecurityCurveVersionSummaryDto[]>(body, Json).Should().Equal(summary);
+        await store.DidNotReceiveWithAnyArgs().ListVersionsAsync(default);
+        store.ClearReceivedCalls();
+        await using var denied = await CreateAppAsync(store, permissions: (UserPermission)0);
+        (await denied.GetTestClient().GetAsync(query)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await denied.GetTestClient().GetAsync(path + "/1")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        store.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task History_EncodesPillarDecimalsAsExactStringsForBrowserComparison()
     {
         var definition = Definition();

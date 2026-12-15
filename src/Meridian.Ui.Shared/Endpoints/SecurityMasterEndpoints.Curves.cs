@@ -96,17 +96,23 @@ public static partial class SecurityMasterEndpoints
         /// <summary>
         /// Lists a curve's versions. With <c>asOf</c> (and optionally <c>knownAt</c>) the single latest
         /// match, as a list of one or none; with <c>knownAt</c> alone every version recorded on or
-        /// before the cutoff.
+        /// before the cutoff. With <c>summaries=true</c> return selection metadata only.
         /// </summary>
         group.MapGet(UiApiRoutes.SecurityMasterCurveVersions, async (
             Guid curveId,
             DateOnly? asOf,
             DateTimeOffset? knownAt,
+            bool? summaries,
+            HttpContext context,
             [FromServices] ISecurityCurveStore store,
             CancellationToken ct) =>
         {
             if (await store.GetDefinitionAsync(curveId, ct).ConfigureAwait(false) is null)
                 return Results.NotFound();
+
+            context.Response.Headers.CacheControl = "private, no-store";
+            if (summaries == true)
+                return Results.Json(await store.ListVersionSummariesAsync(curveId, asOf, knownAt, ct).ConfigureAwait(false), jsonOptions);
 
             if (asOf is { } date)
             {
@@ -167,11 +173,15 @@ public static partial class SecurityMasterEndpoints
         group.MapGet(UiApiRoutes.SecurityMasterCurveVersion, async (
             Guid curveId,
             long version,
+            HttpContext context,
             [FromServices] ISecurityCurveStore store,
             CancellationToken ct) =>
-            await store.GetVersionAsync(curveId, version, ct).ConfigureAwait(false) is { } stored
+        {
+            context.Response.Headers.CacheControl = "private, no-store";
+            return await store.GetVersionAsync(curveId, version, ct).ConfigureAwait(false) is { } stored
                 ? Results.Json(stored, jsonOptions)
-                : Results.NotFound())
+                : Results.NotFound();
+        })
         .WithName("GetSecurityMasterCurveVersion").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
         .Produces<SecurityCurveVersionDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status404NotFound);

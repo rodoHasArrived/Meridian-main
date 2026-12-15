@@ -173,6 +173,14 @@ public sealed class SecurityCurvesPostgresTests : IClassFixture<SecurityMasterDa
         v2.RecordedAt.Should().BeAfter(v1.RecordedAt);
         v1.SourcedAt.Should().Be(new DateTimeOffset(2026, 6, 30, 17, 0, 0, TimeSpan.Zero));
         (await store.ListVersionsAsync(definition.CurveId)).Select(static v => v.Version).Should().Equal(1, 2);
+        var summaries = await store.ListVersionSummariesAsync(definition.CurveId);
+        summaries.Should().Equal(new[] { v1, v2 }.Select(v => new SecurityCurveVersionSummaryDto(
+            v.CurveVersionId, v.CurveId, v.Version, v.AsOf, v.RecordedAt, v.Points.Count, v.ContentSha256)));
+        (await store.ListVersionSummariesAsync(definition.CurveId, knownAt: v1.RecordedAt)).Should().Equal(summaries[0]);
+        (await store.ListVersionSummariesAsync(definition.CurveId, June30, v1.RecordedAt)).Should().Equal(summaries[0]);
+        (await store.ListVersionSummariesAsync(definition.CurveId, June30)).Should().Equal(summaries[1]);
+        (await store.ListVersionSummariesAsync(definition.CurveId, June30.AddDays(-1))).Should().BeEmpty();
+        (await store.ListVersionSummariesAsync(Guid.NewGuid())).Should().BeEmpty();
         (await store.GetVersionAsync(definition.CurveId, 1)).Should().BeEquivalentTo(v1);
         (await store.GetVersionByIdAsync(definition.CurveId, v1.CurveVersionId)).Should().BeEquivalentTo(v1);
         (await store.GetVersionByIdAsync(Guid.NewGuid(), v1.CurveVersionId)).Should().BeNull("a version id resolves only under its own curve");

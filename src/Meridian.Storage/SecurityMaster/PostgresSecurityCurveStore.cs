@@ -296,6 +296,43 @@ public sealed class PostgresSecurityCurveStore : ISecurityCurveStore
             "order by v.as_of desc, v.version desc limit 1").ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<SecurityCurveVersionSummaryDto>> ListVersionSummariesAsync(
+        Guid curveId, DateOnly? asOf = null, DateTimeOffset? knownAt = null, CancellationToken ct = default)
+    {
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            select curve_version_id, curve_id, version, as_of, recorded_at, point_count, content_sha256
+            from {_options.Schema}.security_curve_versions
+            where curve_id = @id
+            """;
+        command.Parameters.AddWithValue("id", curveId);
+        if (knownAt.HasValue || asOf.HasValue)
+        {
+            command.CommandText += " and recorded_at <= @known_at";
+            command.Parameters.AddWithValue("known_at", (knownAt ?? DateTimeOffset.UtcNow).UtcDateTime);
+        }
+        if (asOf is { } date)
+        {
+            command.CommandText += " and as_of <= @as_of order by as_of desc, version desc limit 1";
+            command.Parameters.AddWithValue("as_of", date);
+        }
+        else
+        {
+            command.CommandText += " order by version";
+        }
+
+        var rows = new List<SecurityCurveVersionSummaryDto>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            rows.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetInt64(2),
+                reader.GetFieldValue<DateOnly>(3), reader.GetFieldValue<DateTimeOffset>(4),
+                reader.GetInt32(5), reader.GetString(6).Trim()));
+        }
+        return rows;
+    }
+
     public async Task<IReadOnlyList<SecurityCurveVersionDto>> ListVersionsAsync(Guid curveId, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
