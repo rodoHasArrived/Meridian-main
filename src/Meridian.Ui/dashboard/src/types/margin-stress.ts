@@ -27,6 +27,34 @@ export interface MarginStressRunRequest {
   accounts?: MarginStressAccountSelector[] | null;
   retain: boolean;
   note?: string | null;
+  proposals?: MarginStressProposal[] | null;
+}
+
+export type MarginStressAdjustmentKind = "CashDeposit" | "CashWithdrawal" | "ReducePosition" | "AddPosition";
+
+/** One hypothetical adjustment. Cash kinds take a positive amount; AddPosition a signed market value. */
+export interface MarginStressAdjustment {
+  kind: MarginStressAdjustmentKind;
+  amount?: number | null;
+  symbol?: string | null;
+  reducePercent?: number | null;
+}
+
+/** A named hypothetical change to one account, compared under every scenario. Never an order. */
+export interface MarginStressProposal {
+  name: string;
+  providerId: string;
+  accountId: string;
+  adjustments: MarginStressAdjustment[];
+}
+
+export interface MarginStressCure {
+  basis: "AfterFinancing" | "BeforeFinancing" | "Unavailable" | string;
+  headroomDeficit: number | null;
+  cashDepositToRestoreHeadroom: number | null;
+  longReductionStatus: "NoDeficit" | "Solved" | "ExceedsLongHoldings" | "ReductionDoesNotHelp" | "NoLinearLongs" | "Unavailable" | string;
+  proRataLongReductionPercent: number | null;
+  longValueToSell: number | null;
 }
 
 export interface MarginStressBaselinePosition {
@@ -91,6 +119,29 @@ export interface MarginStressAccountResult {
   notModeledPositionCount: number;
   positions: MarginStressPositionResult[];
   warnings: string[];
+  /** Model v3 and later; absent on older retained runs. */
+  cure?: MarginStressCure | null;
+}
+
+export interface MarginStressProposalComparison {
+  scenarioName: string;
+  proposed: MarginStressAccountResult;
+  currentModeledBreach: boolean | null;
+  proposedModeledBreach: boolean | null;
+  stressedEquityChange: number;
+  stressedHeadroomChange: number | null;
+  headroomAfterFinancingChange: number | null;
+  stressedFinancingCostChange: number | null;
+  uniformMoveToZeroHeadroomChangePoints: number | null;
+}
+
+export interface MarginStressProposalResult {
+  proposal: MarginStressProposal;
+  sourceFingerprint: string;
+  adjustedBaseline: MarginStressBaseline;
+  appliedAdjustments: string[];
+  comparisons: MarginStressProposalComparison[];
+  warnings: string[];
 }
 
 export interface MarginStressCurrencyTotal {
@@ -123,6 +174,7 @@ export interface MarginStressRun {
   methodology: string[];
   limitations: string[];
   authorityNote: string;
+  proposals?: MarginStressProposalResult[] | null;
 }
 
 export interface MarginStressRunSummary {
@@ -134,6 +186,7 @@ export interface MarginStressRunSummary {
   scenarioNames: string[];
   accountCount: number;
   modeledBreachCount: number;
+  proposalCount?: number;
 }
 
 export interface MarginStressBaselineDrift {
