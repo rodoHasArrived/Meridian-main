@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 
 namespace Meridian.Application.Subscriptions.HoldingsMigration;
@@ -20,7 +21,7 @@ namespace Meridian.Application.Subscriptions.HoldingsMigration;
 /// external entities are prohibited.</item>
 /// </list>
 /// </summary>
-public static class ExchangeWorkbookReader
+public static partial class ExchangeWorkbookReader
 {
     public const int MaxEntries = 512;
     public const long MaxPartBytes = 64L * 1024 * 1024;
@@ -258,7 +259,7 @@ public static class ExchangeWorkbookReader
             case "inlineStr":
                 return new(inline ?? string.Empty, null);
             case "str":
-                return new(value ?? string.Empty, null);
+                return new(DecodeEscapes(value ?? string.Empty), null);
             case "b":
                 return new(value == "1" ? "TRUE" : "FALSE", null);
             case "e":
@@ -370,8 +371,21 @@ public static class ExchangeWorkbookReader
             }
             reader.Read();
         }
-        return builder.ToString();
+        return DecodeEscapes(builder.ToString());
     }
+
+    /// <summary>
+    /// SpreadsheetML stores characters that XML cannot carry (and some it can, such as a carriage
+    /// return) as <c>_xHHHH_</c>; a literal <c>_xHHHH_</c> is protected as <c>_x005F_xHHHH_</c>.
+    /// One left-to-right pass decodes both, so the cell's real value is staged, not its spelling.
+    /// </summary>
+    public static string DecodeEscapes(string text)
+        => text.Contains("_x", StringComparison.Ordinal)
+            ? SpreadsheetEscape().Replace(text, m => ((char)int.Parse(m.Groups[1].ValueSpan, NumberStyles.HexNumber, CultureInfo.InvariantCulture)).ToString())
+            : text;
+
+    [GeneratedRegex("_x([0-9A-Fa-f]{4})_", RegexOptions.CultureInvariant)]
+    private static partial Regex SpreadsheetEscape();
 
     private static List<string> ReadSharedStrings(byte[] xml)
     {

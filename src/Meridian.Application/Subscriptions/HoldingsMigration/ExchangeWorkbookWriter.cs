@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 
@@ -30,7 +31,7 @@ public sealed record ExchangeWorkbookLayout(
 /// </list>
 /// Output is byte-for-byte deterministic for the same export.
 /// </summary>
-public static class ExchangeWorkbookWriter
+public static partial class ExchangeWorkbookWriter
 {
     public const string ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -203,7 +204,7 @@ public static class ExchangeWorkbookWriter
                 w.WriteStartElement("is", MainNs);
                 w.WriteStartElement("t", MainNs);
                 w.WriteAttributeString("xml", "space", null, "preserve");
-                w.WriteString(XmlSafe(value));
+                w.WriteString(XmlSafe(EscapeLiteralEscapes(value)));
                 w.WriteEndElement();
                 w.WriteEndElement();
             }
@@ -343,6 +344,16 @@ public static class ExchangeWorkbookWriter
         var safe = new string(name.Where(c => c is not ('[' or ']' or ':' or '*' or '?' or '/' or '\\')).ToArray()).Trim();
         return safe.Length == 0 ? "data" : safe.Length > 31 ? safe[..31] : safe;
     }
+
+    /// <summary>
+    /// Text that already looks like a SpreadsheetML escape (<c>_x0041_</c>) is protected with
+    /// <c>_x005F_</c>, so the reader (and any spreadsheet tool) decodes it back to the same text.
+    /// </summary>
+    private static string EscapeLiteralEscapes(string value)
+        => value.Contains("_x", StringComparison.Ordinal) ? LiteralEscape().Replace(value, "_x005F_") : value;
+
+    [GeneratedRegex("_(?=x[0-9A-Fa-f]{4}_)", RegexOptions.CultureInvariant)]
+    private static partial Regex LiteralEscape();
 
     public static bool IsXmlRepresentable(string value)
     {

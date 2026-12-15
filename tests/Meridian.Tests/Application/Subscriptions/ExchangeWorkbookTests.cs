@@ -338,6 +338,25 @@ public sealed class ExchangeWorkbookTests : IDisposable
         export.Csv.Should().Contain("TX\u0001123");
     }
 
+    [Fact]
+    public void SpreadsheetMlEscapes_AreDecoded_AndLiteralEscapeTextRoundTrips()
+    {
+        // Excel writes an internal carriage return as _x000D_ and protects literal escape-looking text
+        // with _x005F_. The staged identity is the cell's value, not its stored spelling.
+        var stage = StageActivity(Xlsx(Header(ActivityColumns),
+            Row(2, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("10"), S("USD"), S("TX_x000D_123"), N("1")),
+            Row(3, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("20"), S("USD"), S("A_x005F_x0041_"), N("1"))));
+
+        stage.Rows.Select(r => r.SourceTransactionId).Should().Equal("TX\r123", "A_x0041_");
+        ExchangeWorkbookReader.DecodeEscapes("_x005F_x005F_").Should().Be("_x005F_");
+
+        var workbook = ExchangeWorkbookWriter.FromCanonicalCsv(AccountActivityCsvWriter.FromStage(stage), AccountActivitySchema.WorkbookLayout);
+        Part(workbook, "xl/worksheets/sheet1.xml").Should().Contain("A_x005F_x0041_");
+        StageActivity(workbook).Rows.Select(r => r.SourceTransactionId).Should().BeEquivalentTo("TX\r123", "A_x0041_");
+    }
+
     // ---- workbook fixtures, assembled from raw sheet XML ----
 
     private static readonly string[] ActivityColumns = ActivityHeader.Split(',');

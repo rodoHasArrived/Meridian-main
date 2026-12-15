@@ -25,7 +25,7 @@ recognises a workbook from its content, not its file name.
 | Sheet | The first visible worksheet is read; chart sheets are skipped. The stage records which sheet was read and which were not (`WorkbookSource` warning). |
 | Header | The first non-empty row is the header. Its cells must be plain text. Formatted but empty cells after the last named column are not columns. |
 | Row numbers | Diagnostics use the worksheet's own row numbers. Empty rows are skipped. |
-| Text cells | Read exactly, so leading zeros are kept. |
+| Text cells | Read exactly, so leading zeros are kept. SpreadsheetML escapes (`_x000D_` for a carriage return, `_x005F_` protecting literal escape-looking text) are decoded to the cell's real value; the export protects literal escape-looking text the same way. |
 | Number cells | Read from the stored literal, never through a rounded display. Under a `Comma` profile the decimal point is written as a comma before the profile reads it. |
 | Inexact numbers | A stored value with more than 15 significant digits (for example `0.30000000000000004`, the binary result of `0.1 + 0.2`) is refused with `InexactNumber`. Meridian does not round financial values. A literal that cannot be held as an exact decimal (for example `1E-29`, which would otherwise read as zero) is refused the same way. |
 | Large numbers | A number at or above 10^15 is refused with `NumberBeyondSpreadsheetPrecision`: a spreadsheet keeps 15 significant digits, so an identifier or amount that large may already have lost digits. Store it as text. |
