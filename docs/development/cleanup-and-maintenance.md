@@ -2,9 +2,10 @@
 
 **Status:** active  
 **Owner:** core-team  
-**Reviewed:** 2026-07-19
+**Reviewed:** 2026-12-14
 
-This page tracks recurring repository hygiene and build-safe cleanup operations.
+This page tracks recurring repository hygiene and build-safe cleanup operations. It moved here from
+the retired operations compatibility lane on 2026-12-14.
 
 Run cleanup commands from the repository root and preview every destructive candidate first.
 
@@ -34,7 +35,7 @@ python build/python/cli/buildctl.py clean --include-visual-studio --include-node
 ```
 
 `python build/python/cli/buildctl.py worktrees --sizes` shows how much each linked worktree would
-reclaim. See [local development tools](../development/local-dev-tools.md#reclaiming-build-output-on-any-platform-clean).
+reclaim. See [local development tools](local-dev-tools.md#reclaiming-build-output-on-any-platform-clean).
 
 The script protects tracked content before deleting candidates. `-IncludeTemp` removes known
 generated `.tmp` children and dashboard temp output, but intentionally avoids arbitrary PR or
@@ -62,7 +63,8 @@ GitHub Desktop, or a live validation lane owns them.
 
 ## Docs, scripts, and prompt cleanup
 
-- Review duplicate legacy guides in `docs/development`, `docs/operations`, and `docs/status`.
+- Review duplicate legacy guides in `docs/development` and `docs/status`. Record removal evidence in
+  the [dead-code inventory](../engineering/dead-code-inventory.md).
 - Route active onboarding to:
   - [`docs/start/README.md`](../start/README.md)
   - [`docs/engineering/README.md`](../engineering/README.md)

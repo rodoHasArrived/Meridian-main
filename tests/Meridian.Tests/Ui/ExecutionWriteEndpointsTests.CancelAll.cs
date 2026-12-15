@@ -5,6 +5,7 @@ using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Identity;
 using Meridian.Identity.Auth;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -236,6 +237,49 @@ public sealed partial class ExecutionWriteEndpointsTests
 
         var response = await app.GetTestClient().PostAsync($"{SweepCommandPath}?{selector}", null);
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await manager.DidNotReceive().CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("fundAccountId")]
+    [InlineData("sessionId")]
+    [InlineData(null)]
+    public async Task CancelAll_BodyScopeSelector_RejectsBeforeManagerWideDispatch(string? selector)
+    {
+        var selected = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var manager = Substitute.For<IOrderManager>();
+        manager.GetOpenOrders().Returns([
+            CreateOrderState("selected-account", "AAPL", 1m) with { FundAccountId = selected },
+            CreateOrderState("other-account", "MSFT", 1m) with { FundAccountId = other }
+        ]);
+        manager.CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>())
+            .Returns(KillSwitchSweepResult.From(2, 2, []));
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => new StubAccountQueryService(call.Arg<Guid>()).GetAccountAsync(call.Arg<Guid>()));
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterSweepControls(services, manager);
+            services.AddSingleton(accounts);
+        }, FullBookPermissions);
+        var client = app.GetTestClient();
+
+        if (selector is null)
+        {
+            // Bodyless control: full-book authority over both accounts sweeps exactly once.
+            (await client.PostAsync(SweepCommandPath, null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            await manager.Received(1).CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>());
+            return;
+        }
+
+        var value = selector == "fundAccountId" ? selected.ToString("D") : "morning";
+        var response = await client.PostAsync(SweepCommandPath, new StringContent(
+            $"{{\"{selector}\":\"{value}\"}}", System.Text.Encoding.UTF8, "application/json"));
+
+        // An operator intending one account must not cancel every account's working orders.
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        manager.GetOpenOrders().Should().HaveCount(2);
         await manager.DidNotReceive().CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>());
     }
 

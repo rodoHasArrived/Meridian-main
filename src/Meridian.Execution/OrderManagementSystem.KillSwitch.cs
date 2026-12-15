@@ -411,11 +411,12 @@ public sealed partial class OrderManagementSystem
         if (sweep.RequiresOperatorAction)
         {
             _logger.LogError(
-                "Kill-switch cancel-all did not empty the book: {Cancelled} of {Requested} cancelled, {StillWorking} still working, broker view unavailable: {BrokerViewUnavailable}",
+                "Kill-switch cancel-all did not establish an empty book: {Cancelled} of {Requested} cancelled, {StillWorking} still working, broker view unavailable: {BrokerViewUnavailable}, broker listing uncertified: {BrokerListingUncertified}",
                 sweep.Cancelled,
                 sweep.Requested,
                 sweep.StillWorking.Count,
-                sweep.BrokerViewUnavailable);
+                sweep.BrokerViewUnavailable,
+                sweep.BrokerListingUncertified);
         }
 
         return sweep;
@@ -430,7 +431,11 @@ public sealed partial class OrderManagementSystem
             BrokerViewError = error,
             BrokerVerified = _gateway is ICompleteOpenOrderBookGateway && error is null && brokerBookEmpty
                 && sweep.Outcome == KillSwitchSweepOutcome.Completed && sweep.StillWorking.Count == 0,
-            LocalBookOnly = _gateway is PaperTradingGateway
+            LocalBookOnly = _gateway is PaperTradingGateway,
+            // Only a brokerage listing can be incomplete: a gateway with no broker-side book has
+            // no listing to doubt, and a failed read is already reported as BrokerViewUnavailable.
+            BrokerListingUncertified = error is null
+                && _gateway is IBrokerageGateway and not ICompleteOpenOrderBookGateway
         };
 
     private readonly record struct ConfirmedCancellation(string LocalOrderId, string? BrokerOrderId);
@@ -465,7 +470,8 @@ public sealed partial class OrderManagementSystem
                         ["requested"] = sweep.Requested.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         ["cancelled"] = sweep.Cancelled.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         ["stillWorking"] = sweep.StillWorking.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        ["brokerViewUnavailable"] = sweep.BrokerViewUnavailable ? "true" : "false"
+                        ["brokerViewUnavailable"] = sweep.BrokerViewUnavailable ? "true" : "false",
+                        ["brokerVerified"] = sweep.BrokerVerified ? "true" : "false"
                     },
                     authority))).ConfigureAwait(false);
         }

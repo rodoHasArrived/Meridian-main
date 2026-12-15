@@ -21,7 +21,7 @@ for every strategy or order-management capability.
 | What has been delivered, accepted, or planned? | [Generated Roadmap Summary](../roadmap/generated/ROADMAP_SUMMARY.md) and [Roadmap Register](../roadmap/generated/roadmap-register.md) |
 | What blocks a production release? | [Implementation and Readiness Tracker](implementation-todo-list.md) |
 | What should we work on next? | [Roadmap registry](../roadmap/README.md) first; the latest [next-work determination](plans/README.md#next-work-determinations) is a dated snapshot only |
-| What work follows from the strategy and OMS scope expansion? | [Expanded strategy and order-management objectives](implementation-todo-list.md#expanded-strategy-and-order-management-objectives) |
+| What work follows from the strategy and OMS scope expansion? | [Expanded strategy and order-management objectives](history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives) |
 | Why was a direction chosen, or what did a review find? | [Product Review and Decision History](review-history.md) |
 | Where is a technical plan or blueprint? | [Plans and Blueprints Register](../engineering/blueprints/README.md) |
 | What evidence is needed before expanding scope? | [Deferred Expansion Boundaries](deferred-expansion-boundaries.md) |
@@ -34,7 +34,7 @@ for every strategy or order-management capability.
 | `docs/product/` (top level) | Canonical sources only: this page, the [design document](meridian-design-document.md), the [readiness tracker](implementation-todo-list.md), [deferred expansion boundaries](deferred-expansion-boundaries.md), and the [review history index](review-history.md) |
 | [`plans/`](plans/README.md) | Delivery plans, priority slates, remediation plans, and next-work determinations |
 | `reviews/` | Dated program, product, and strategy reviews; `reviews/financial-connectivity/` holds the external financial connectivity review series |
-| `brainstorms/` | Dated brainstorm and ideation inputs |
+| [`brainstorms/`](brainstorms/README.md) | The brainstorm register and consolidated opportunity backlog, plus the active fund-capital opportunity assessment |
 | `history/` | Acceptance, closure, attestation, and production-readiness records |
 
 All dated documents are indexed in [Review History](review-history.md) or the [Product Plans index](plans/README.md).

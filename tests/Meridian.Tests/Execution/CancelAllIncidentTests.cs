@@ -383,7 +383,9 @@ public sealed class CancelAllIncidentTests : IDisposable
         order.RemainingQuantity.Should().Be(0m);
         portfolio.Positions["AAPL"].ExactQuantity.Should().Be(cumulativeFill, "refreshing evidence cannot apply the execution again");
         result.Cancelled.Should().Be(cancelled, "a full fill learned during verification is not a confirmed cancellation");
-        result.RequiresOperatorAction.Should().Be(cancelled == 0);
+        (result.Outcome != KillSwitchSweepOutcome.Completed).Should().Be(cancelled == 0);
+        result.RequiresOperatorAction.Should().BeTrue(
+            "this gateway's listing is uncertified, so even a completed sweep cannot prove an empty broker book");
     }
 
     private ExecutionAuditTrailService CreateAudit() => new(_root, NullLogger<ExecutionAuditTrailService>.Instance);

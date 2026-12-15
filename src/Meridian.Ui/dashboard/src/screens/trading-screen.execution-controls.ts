@@ -130,6 +130,12 @@ export function buildCircuitBreakerActionResult(
     sentences.push(
       `The broker book could not be read${sweep.brokerViewError ? ` (${sweep.brokerViewError})` : ""}, so an empty local book does not prove the broker book is empty. Verify at the broker.`
     );
+  } else if (sweep.brokerListingUncertified === true) {
+    // Every known order can be cancelled while an uncertified listing (one page, or missing
+    // data normalized to []) hides broker-side orders that remain executable.
+    sentences.push(
+      "The broker's open-order listing is not certified complete, so cancelling every known order does not prove the broker book is empty. Verify at the broker."
+    );
   }
 
   return {
@@ -138,6 +144,8 @@ export function buildCircuitBreakerActionResult(
     message: sentences.join(" "),
     occurredAt,
     stillWorking: stillWorking.length > 0 ? stillWorking : null,
-    brokerViewUnavailable: sweep.brokerViewUnavailable ?? null
+    brokerViewUnavailable: sweep.brokerViewUnavailable ?? null,
+    brokerVerified: sweep.brokerVerified ?? null,
+    localBookOnly: sweep.localBookOnly ?? null
   };
 }

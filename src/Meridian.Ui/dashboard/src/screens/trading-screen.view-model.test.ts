@@ -3646,6 +3646,56 @@ describe("execution circuit breaker control", () => {
     expect(vm.resultPanel?.message).toContain("Gateway timed out.");
   });
 
+  it.each([
+    { label: "an empty uncertified listing", requested: 0, cancelled: 0 },
+    { label: "a known order cancelled against an uncertified listing", requested: 1, cancelled: 1 }
+  ])("requires broker verification after $label", async ({ requested, cancelled }) => {
+    const services = breakerServices(vi.fn().mockResolvedValue({
+      ...executionControlsSnapshot,
+      circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: true },
+      sweep: {
+        outcome: "Completed",
+        requested,
+        cancelled,
+        stillWorking: [],
+        brokerVerified: false,
+        localBookOnly: false,
+        brokerViewUnavailable: false,
+        brokerListingUncertified: true
+      }
+    }));
+
+    const vm = await runBreakerAction(services, { kind: "open-circuit-breaker" });
+
+    // Known cancellations still succeeded; only broker convergence is unproven.
+    expect(vm.resultPanel).toEqual(expect.objectContaining({ status: "Completed" }));
+    expect(vm.resultPanel?.message).toContain(`Cancelled ${cancelled} of ${requested}`);
+    expect(vm.resultPanel?.message).toContain("not certified complete");
+    expect(vm.resultPanel?.message).toContain("Verify at the broker.");
+  });
+
+  it("does not ask for broker verification after a certified empty listing", async () => {
+    const services = breakerServices(vi.fn().mockResolvedValue({
+      ...executionControlsSnapshot,
+      circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: true },
+      sweep: {
+        outcome: "Completed",
+        requested: 1,
+        cancelled: 1,
+        stillWorking: [],
+        brokerVerified: true,
+        localBookOnly: false,
+        brokerViewUnavailable: false,
+        brokerListingUncertified: false
+      }
+    }));
+
+    const vm = await runBreakerAction(services, { kind: "open-circuit-breaker" });
+
+    expect(vm.resultPanel).toEqual(expect.objectContaining({ status: "Completed" }));
+    expect(vm.resultPanel?.message).not.toContain("Verify at the broker");
+  });
+
   it("treats a bare snapshot with no sweep as a halt without a reported sweep", async () => {
     const services = breakerServices(vi.fn().mockResolvedValue({
       ...executionControlsSnapshot,
