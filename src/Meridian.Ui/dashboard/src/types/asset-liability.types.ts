@@ -19,7 +19,20 @@ export interface AssetLiabilityAnalysisRequest {
   keyRateTenorsYears?: number[];
   /** Declared hypothetical reinvestment rates, at most one per currency. */
   reinvestment?: AlmReinvestmentAssumption[];
+  /** Named hypothetical funding stresses re-run on the contractual ladder only. */
+  fundingStresses?: AlmFundingStress[];
 }
+
+export interface AlmFundingStress {
+  name: string; projectedLiabilityIncreasePercent?: BondDecimal; projectedLiabilityAccelerationDays?: number;
+  assetReceiptDelayDays?: number; defaultedSecurityIds?: string[] | null; excludeForecastReceipts?: boolean;
+}
+export interface AlmFundingStressCurrency {
+  currency: string; isComplete: boolean; closingLiquidity: BondDecimal | null; firstShortfallDate: string | null; largestShortfall: BondDecimal | null;
+  closingLiquidityChange: BondDecimal | null; newShortfall: boolean | null; receiptsRemoved: number; receiptsPushedBeyondHorizon: number;
+  liabilityFlowsStressed: number; issues: string[];
+}
+export interface AlmFundingStressResult { methodologyVersion: string; definition: AlmFundingStress; currencies: AlmFundingStressCurrency[]; notes: string[] }
 
 export interface AlmReinvestmentAssumption { currency: string; annualEffectiveRate: BondDecimal; label: string }
 export interface AlmKeyRateExposure { tenor: string; date: string; assetDv01: BondDecimal | null; liabilityDv01: BondDecimal | null; netDv01: BondDecimal | null }
@@ -45,6 +58,7 @@ export interface AssetLiabilityAnalysisResult {
   assets: Array<{ securityId: string; currency: string; presentValue: BondDecimal | null; dv01: BondDecimal | null; hasEmbeddedOptionality: boolean; cashFlowsUnavailable?: boolean; isCurveDiscounted: boolean; issues: string[] }>;
   liabilities: AlmLiabilityValuationFlow[]; ladders: AlmCurrencyLadder[]; economicPositions: AlmEconomicPosition[]; immunization: AlmImmunizationCheck[];
   arrangementLiability?: { definitionHash: string; profile: AlmLiabilityProfile };
+  fundingStresses?: AlmFundingStressResult[] | null;
   limitations: string[]; issues: string[]; isComplete: boolean; generatedAt: string;
 }
 
