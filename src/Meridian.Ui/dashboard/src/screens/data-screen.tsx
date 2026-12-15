@@ -124,6 +124,7 @@ interface DataScreenProps {
   data: DataWorkspaceResponse | null;
   session?: SessionInfo | null;
   canManageCredentials?: boolean;
+  canManageProviders?: boolean;
   providerConnections?: ProviderConnectionRow[] | null;
   providerReadiness?: ProviderReadinessSummary | null;
   providerRoutingConnections?: ProviderRoutingConnection[] | null;
@@ -215,6 +216,7 @@ function DataScreenContent({
   data: currentData,
   session = null,
   canManageCredentials = false,
+  canManageProviders = false,
   providerConnections = null,
   providerReadiness = null,
   providerRoutingConnections = null,
@@ -571,7 +573,7 @@ function DataScreenContent({
             <AlpacaFeedRegion />
             <BackfillProviderEditorRegion />
             <DataRoutingPreviewPanel />
-            <DeclarativeSourceResolutionRegion />
+            <DeclarativeSourceResolutionRegion canManageProviders={canManageProviders} />
             <RateLimitHistoryPanel />
           </>
         ) : null}
