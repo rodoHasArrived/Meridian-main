@@ -376,7 +376,8 @@ public sealed partial class ConsolidationServiceTests
             [SecondBookId] = [],
             [OverlayBookId] = []
         };
-        internal ILedgerJournalStore Store { get; } = Substitute.For<ILedgerJournalStore>();
+        internal ILedgerJournalStore Store { get; } = (ILedgerJournalStore)Substitute.For(
+            [typeof(ILedgerJournalStore), typeof(ILedgerBookIdentityHistory)], []);
         internal IFundStructureService Structure { get; } = Substitute.For<IFundStructureService>();
         internal AccountingPolicyService Policies { get; } = new();
         internal ConsolidationService Service { get; }
@@ -388,6 +389,8 @@ public sealed partial class ConsolidationServiceTests
         {
             Structure.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>())
                 .Returns(Graph());
+            ((ILedgerBookIdentityHistory)Store).ListLedgerBookIdentityRevisionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(Array.Empty<LedgerBookIdentityRevisionRecord>());
             var overlayBook = Book(OverlayBookId, RootId, FundStructureNodeKindDto.Fund) with
             {
                 AccountingPolicyId = "consolidation-v1",

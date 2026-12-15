@@ -375,14 +375,26 @@ public sealed class LotReliefOptimizer
 
         // Dominance: a complete conventional method that meets every limit is itself a feasible plan,
         // so a proven optimum can never be worse. A violation means the proposal is not trustworthy.
+        // Only methods that meet the limits exactly are feasible in the solved model; a method within
+        // the monetary tolerance of a limit but over it is labelled Complete for display, yet it is not
+        // an alternative the optimiser was allowed to choose, so it cannot dominate the proposal.
         var planScore = Score(request, plan);
-        foreach (var method in comparison.Where(static m => m.Status == LotReliefPlanStatus.Complete))
+        foreach (var method in comparison.Where(m => m.Status == LotReliefPlanStatus.Complete && MeetsLimitsExactly(request, m)))
         {
             if (Score(request, method) is { } methodScore && planScore is { } score && score > methodScore + request.MonetaryTolerance)
                 issues.Add($"{method.Method} achieves {methodScore} against the optimised {score}; the proposal is dominated.");
         }
         return issues;
     }
+
+    /// <summary>
+    /// Whether a plan's decimal figures satisfy every gain limit with no tolerance allowance, which
+    /// is the feasibility boundary of the optimisation model's constraints.
+    /// </summary>
+    private static bool MeetsLimitsExactly(LotReliefRequest request, LotReliefPlan plan) =>
+        !(request.MaxShortTermGain is { } maxShortTerm && plan.ShortTermGain is { } shortTerm && shortTerm > maxShortTerm)
+        && !(request.MaxNetRealizedGain is { } maxNet && plan.NetRealizedGain is { } net && net > maxNet)
+        && !(request.MinNetRealizedGain is { } minNet && plan.NetRealizedGain is { } floorNet && floorNet < minNet);
 
     private static decimal? Score(LotReliefRequest request, LotReliefPlan plan) =>
         request.Objective == LotReliefObjective.MinimizeEstimatedTax ? plan.EstimatedTax : plan.NetRealizedGain;
