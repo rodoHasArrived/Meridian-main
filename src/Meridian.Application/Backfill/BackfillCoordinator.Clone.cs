@@ -32,7 +32,9 @@ public sealed partial class BackfillCoordinator
         if (cfg is null)
             return MissingCloneConfiguration(retained.Receipt);
 
-        using var service = await CreateOperationServiceAsync(cfg, tenantId, ct).ConfigureAwait(false);
+        var operation = await CreateOperationServiceAsync(cfg, tenantId, ct).ConfigureAwait(false);
+        using var service = operation.Service;
+        cfg = operation.Config;
         var (plan, _) = await AssessCloneAsync(retained, cfg, service, ct).ConfigureAwait(false);
         return plan;
     }

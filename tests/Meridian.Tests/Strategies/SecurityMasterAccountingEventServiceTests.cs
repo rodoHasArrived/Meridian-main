@@ -12,6 +12,73 @@ public sealed class SecurityMasterAccountingEventServiceTests
     private static readonly Guid BondPositionId = Guid.Parse("bbbbbbbb-2222-4222-8222-cccccccccccc");
 
     [Theory]
+    [InlineData(1, 0)]
+    [InlineData(10, 20)]
+    public void Generate_CouponMatchesOccurrencesOncePerEventInInputOrder(int positions, int padding)
+    {
+        var date = new DateOnly(2026, 1, 31);
+        var payment = new SecurityActualCashActivity("bank", "payment", "ACCT-1", BondSecurityId,
+            "bond1", 1000m, 0m, 1000m, date, "Income");
+        var rows = new List<SecurityActualCashActivity>
+        {
+            payment,
+            payment with { AccountId = "other", CashAmount = 40m },
+            payment,
+            payment with { PayDate = date.AddDays(1), CashAmount = 50m },
+            // Characterize the existing symbol fallback even with a conflicting canonical ID.
+            payment with { SecurityId = Guid.Parse("11111111-2222-3333-4444-555555555555") }
+        };
+        rows.AddRange(Enumerable.Range(0, padding).Select(i => payment with { ExternalTransactionId = $"pad-{i}", Symbol = " ", SecurityId = null }));
+        var request = CreateRequest(actualActivity: rows);
+        request = request with { Positions = Enumerable.Repeat(request.Positions.Single(), positions).ToArray() };
+
+        var issues = new SecurityMasterAccountingEventService().Generate(request).Issues;
+
+        issues.Select(issue => issue.ActualAmount).Should().Equal(
+            new decimal?[] { 40m, 50m }.Concat(Enumerable.Repeat<decimal?>(1000m, padding)));
+        issues.Should().OnlyContain(issue => issue.Code == "ACCRUAL_EXPECTED_EVENT_MISSING");
+    }
+
+    [Fact]
+    public void Generate_DenseCashReportsWrongKindOnceAndIgnoresItWhenIncomeExists()
+    {
+        var principal = new SecurityActualCashActivity("bank", null, "acct-1", BondSecurityId,
+            "BOND1", 100m, 100m, 0m, new DateOnly(2026, 1, 31), "Principal");
+        var rows = Enumerable.Repeat(principal, 30).ToList();
+        var request = CreateRequest(actualActivity: rows);
+        request = request with { Positions = Enumerable.Repeat(request.Positions.Single(), 8).ToArray() };
+        var service = new SecurityMasterAccountingEventService();
+
+        var mismatch = service.Generate(request).Issues.Should().ContainSingle().Which;
+        mismatch.Code.Should().Be("ACCRUAL_CLASSIFICATION_MISMATCH");
+        mismatch.ActualAmount.Should().Be(3000m);
+
+        rows.Add(principal with { Classification = "Income", PrincipalAmount = 0m, CashAmount = 3000m });
+        service.Generate(request).Issues.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Generate_IndexedCashPreservesDecimalOrderAcrossIdentityRoutes()
+    {
+        var row = new SecurityActualCashActivity("bank", null, "acct-1", BondSecurityId,
+            null, decimal.MaxValue, 0m, decimal.MaxValue, new DateOnly(2026, 1, 31), "Income");
+        // Concatenating the ID bucket before the symbol bucket would overflow before the reversal.
+        var rows = new List<SecurityActualCashActivity>
+        {
+            row,
+            row with { SecurityId = null, Symbol = "bond1", IncomeAmount = -decimal.MaxValue },
+            row with { IncomeAmount = 3000.01m }
+        };
+        rows.AddRange(Enumerable.Range(0, 16).Select(i => row with { ExternalTransactionId = $"pad-{i}", PayDate = row.PayDate.AddDays(-1), CashAmount = 1m }));
+        var request = CreateRequest(actualActivity: rows);
+        request = request with { Positions = Enumerable.Repeat(request.Positions.Single(), 8).ToArray() };
+
+        var issues = new SecurityMasterAccountingEventService().Generate(request).Issues;
+
+        issues.Should().HaveCount(16).And.OnlyContain(issue => issue.Code == "ACCRUAL_EXPECTED_EVENT_MISSING");
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(8)]
     public void Generate_CouponMatchesPreserveOccurrencesAndUnmatchedOrder(int accounts)

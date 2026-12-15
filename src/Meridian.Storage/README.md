@@ -69,6 +69,22 @@ subject, evidence and a revision workflow's accounting scope immutable. No rows 
 rewritten. The scoped schema-control waiver explains the index replacement; it authorizes neither
 live execution nor data deletion.
 
+PostgreSQL `GetCurrentDetailsAsync` accepts at most 256 input IDs before deduplication.
+A prepared reference lookup must match an identifier against the terms of the same revision.
+At READ COMMITTED, one pooled connection can return old terms and a newly committed ticker.
+The four SELECTs now share a REPEATABLE READ snapshot for committed IDs. Separate batches
+can see different commits. The active mutation's own ID stays on its serialized READ COMMITTED
+lease. Projection and alias writers both update the parent tuple, so the reader compares
+its PostgreSQL `xmin` before and after assembly, retries that read once on change, then
+reports a mutation conflict on a second change. Other IDs cannot see local writes.
+
+`SecurityMasterPostgresBatchTests` commits an amendment after each of the first three SELECTs
+in turn. A single statement with aggregated children would also provide one snapshot but would
+require new decoding and ordering logic. A projection version check misses same-version
+replacements and independent alias changes, and even an uncontended check adds a fifth query.
+The snapshot preserves the existing 48 data queries for 3,000 IDs, with transaction completion
+adding a round trip per batch.
+
 Security Master projection storage composes one `SecurityTermsStorageContribution` for each of
 the 32 asset classes through `SecurityTermsStorageModules` (`SecurityMaster/AssetPacks/`). A
 declarative class contributes its `SecurityTermsProjectionDescriptor`; Option and CustomAsset
@@ -121,6 +137,9 @@ paths select the lock mode before reading; stale serializable snapshots still fa
 XLSX, Parquet or Arrow. It owns format IO, formula-safe spreadsheet escaping and checksums without
 interpreting accounting records. Ledger-backed `ExportLedgerAsync` projections are extension methods
 compiled by `Meridian.Storage.Accounting`, keeping the primitives assembly independent of Ledger.
+
+The [exact Parquet operator guide](../../docs/operators/research-working-sets.md#exact-parquet-market-data-exports) describes event-specific
+artifacts, the DECIMAL(38) admission limit and the manifest-bound Python loader.
 
 The `arrow-feather` analysis profile preserves signed Int64 values and exactly admitted CLR
 decimals through Apache.Arrow 23.0.0 Decimal128/Decimal256 arrays. Numeric precision and scale
@@ -485,6 +504,8 @@ that cannot fsync a directory at all (`EINVAL`, `EBADF`, `ENOTSUP`) are counted 
 torn final line first; `JsonlStorageSink` uses the same torn-tail repair for its day files. Use it
 for logs that grow with every event. `AtomicFileWriter.AppendLinesAsync` still copies the whole
 destination per call and remains for small, low-frequency artifacts.
+
+The read-only `meridian_recipes` view supplies [decimal recipes](../../docs/operators/research-working-sets.md#decimal-recipes-in-the-sql-workbench) for unit cost, simple average price and VWAP.
 
 Workstation SQL queries retain a completed result once for export. `DataQuery.MaxRows` limits
 the preview; SQL-authored limits remain part of the result. Retention defaults are 250,000 rows,

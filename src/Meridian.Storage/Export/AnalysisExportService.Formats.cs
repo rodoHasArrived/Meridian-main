@@ -187,7 +187,7 @@ public sealed partial class AnalysisExportService
         };
     }
 
-    private static bool TryParseTimestamp(object value, out DateTimeOffset timestamp)
+    internal static bool TryParseTimestamp(object value, out DateTimeOffset timestamp)
     {
         switch (value)
         {
