@@ -4,7 +4,7 @@ import { UI_API_ROUTES } from "./ui-api-routes.generated";
 
 export const EXECUTION_API_ENDPOINTS = {
   ordersSubmit: UI_API_ROUTES.ExecutionOrderSubmit,
-  ordersCancelAll: "/api/execution/orders/cancel-all",
+  ordersCancelAll: UI_API_ROUTES.ExecutionOrdersCancelAll,
   positionsActionClose: UI_API_ROUTES.ExecutionPositionActionClose,
   sessions: UI_API_ROUTES.ExecutionSessions,
   sessionsCreate: UI_API_ROUTES.ExecutionSessionCreate,

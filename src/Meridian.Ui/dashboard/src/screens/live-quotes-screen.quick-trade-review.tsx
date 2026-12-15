@@ -3,13 +3,14 @@
 // live-quotes-screen.tsx (ADR-017 no-new-god-file ratchet).
 import { DetailFields, type DetailField } from "@/components/meridian/detail-pane";
 import { Button } from "@/components/ui/button";
-import { formatCurrencyAmount, formatTimestamp } from "@/lib/format";
+import { formatFinancialValue } from "@/lib/financial-value-format";
+import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { QuickTicketConsequenceViewModel, QuickTicketReceipt } from "./live-quotes-screen.quick-trade";
 
-/** Preview amounts carry no currency, so they render bare rather than as "$". */
-function amount(value: number | null): string {
-  return value == null ? "" : formatCurrencyAmount(value, null, { decimals: 2 });
+function amount(value: string | null | undefined, currency: string | null): string {
+  return value == null ? VALUE_STATE_LABELS.unavailable
+    : formatFinancialValue({ exactValue: value, currency, availability: "Complete" }, "money");
 }
 
 function instant(value: string | null): string {
@@ -34,13 +35,14 @@ export function QuickTicketConsequencePanel({
 }) {
   const fields: DetailField[] = [
     { label: "Fund account", value: consequence.fundAccountId ?? "Not selected", kind: consequence.fundAccountId ? "id" : "text" },
-    { label: "Estimated notional", value: amount(consequence.estimatedNotional), kind: "number" },
-    { label: "Estimated fees", value: amount(consequence.estimatedFees), kind: "number" },
+    { label: "Estimated notional", value: amount(consequence.estimatedNotional, consequence.currency), kind: "number" },
+    { label: "Estimated fees", value: VALUE_STATE_LABELS.unavailable, kind: "number" },
     {
-      label: "Reference price",
-      value: consequence.reference
-        ? `${consequence.reference.price} (${consequence.reference.source}, ${instant(consequence.reference.observedAt)})`
-        : "",
+      label: "Price basis",
+      value: consequence.impact?.price
+        ? [consequence.impact.priceBasis, amount(consequence.impact.price, consequence.currency),
+            consequence.impact.priceBasis === "Limit" ? null : instant(consequence.impact.observedAt ?? null)].filter(Boolean).join(" · ")
+        : VALUE_STATE_LABELS.unavailable,
       kind: "text"
     },
     { label: "Approval", value: consequence.state === "ready" || consequence.state === "blocked" ? (consequence.requiresApproval ? "Required" : "Not required") : "", kind: "text" },
@@ -78,7 +80,7 @@ export function QuickTicketReceiptPanel({ receipt }: { receipt: QuickTicketRecei
     { label: "Outcome", value: receipt.outcome === "accepted" ? "Accepted" : "Parked for approval", kind: "text" },
     { label: "Order", value: receipt.order, kind: "text" },
     { label: "Reason", value: receipt.rationale, kind: "text" },
-    { label: "Estimated notional", value: amount(receipt.estimatedNotional), kind: "number" },
+    { label: "Estimated notional", value: amount(receipt.estimatedNotional, receipt.currency), kind: "number" },
     { label: "Answered", value: instant(receipt.answeredAt), kind: "text" },
     { label: "Fund account", value: receipt.fundAccountId, kind: "id" },
     { label: "Order ID", value: receipt.orderId ?? "", kind: "id" },

@@ -45,6 +45,12 @@ public sealed record KillSwitchSweepResult(
     int Cancelled,
     IReadOnlyList<KillSwitchSweepFailure> StillWorking)
 {
+    /// <summary>The configured broker supplied an open-order observation and no working orders remained in it.</summary>
+    public bool BrokerVerified { get; init; }
+
+    /// <summary>The configured in-process paper gateway has no separate broker book.</summary>
+    public bool LocalBookOnly { get; init; }
+
     /// <summary>Stable identity of the retained incident, including an interrupted or unretained sweep.</summary>
     public string? IncidentId { get; init; }
 

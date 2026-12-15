@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getStrategyRuns } from "@/lib/api";
 import { isApiError } from "@/lib/api-errors";
-import { formatCount, formatMoney, formatRatioAsPercent, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatCount, formatMoney, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
+import { runReturn } from "@/lib/strategy-performance";
 import { evidenceWorkbenchPath, strategyRunComparisonPath } from "@/lib/workspace";
 import { RUN_COMPARE_MAX } from "@/screens/strategy-screen.comparison.view-model";
-import { STRATEGY_SIGNED_RETURN } from "@/screens/strategy-screen.formatters";
 import type { StrategyRunSummaryApiRecord } from "@/types";
 
 /** Rows shown until the operator asks to see every retained run. */
@@ -194,7 +194,7 @@ export function buildDesignerRetainedRunsViewModel(
       startedText,
       statusText: run.status || VALUE_STATE_LABELS.unavailable,
       statusTone: statusTone(run.status),
-      totalReturnText: formatRatioAsPercent(run.totalReturn, STRATEGY_SIGNED_RETURN),
+      totalReturnText: runReturn(undefined, run.totalReturn).text,
       // The summary carries no currency; show the exact amount without assuming one.
       netPnlText: formatMoney(run.netPnl, { signed: true, currency: null, fallback: VALUE_STATE_LABELS.unavailable }),
       fillCountText: formatCount(run.fillCount, { fallback: VALUE_STATE_LABELS.unavailable }),

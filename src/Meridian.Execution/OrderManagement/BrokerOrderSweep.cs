@@ -17,6 +17,8 @@ internal sealed class BrokerOrderSweep(
     private readonly OrderBrokerIdentityIndex _brokerIdentities = brokerIdentities;
     private readonly OrderExecutionAudit _executionAudit = executionAudit;
     private readonly ILogger _logger = logger;
+    internal const string UnconfirmedCancellation =
+        "Cancellation could not be confirmed. Check the order and any fills at the broker before retrying.";
 
     /// <summary>
     /// Snapshots the broker's own open-order book and returns the orders the in-memory sweep will
@@ -48,7 +50,7 @@ internal sealed class BrokerOrderSweep(
         try
         {
             brokerOpenOrders = await brokerage.GetOpenOrdersAsync(ct).ConfigureAwait(false)
-                ?? Array.Empty<BrokerOrder>();
+                ?? throw new InvalidOperationException("The broker did not return an open-order book.");
         }
         catch (Exception exception)
         {
@@ -157,7 +159,9 @@ internal sealed class BrokerOrderSweep(
         }
         catch (Exception exception)
         {
-            failure = new KillSwitchSweepFailure(order.OrderId, order.Symbol, exception.Message);
+            _logger.LogError(exception, "Cancel-all could not confirm broker-only order {OrderId}",
+                LogSanitizer.Sanitize(order.OrderId));
+            failure = new KillSwitchSweepFailure(order.OrderId, order.Symbol, UnconfirmedCancellation);
         }
 
         // Evidence, not control flow: an audit write that throws must not convert a confirmed
@@ -199,7 +203,7 @@ internal sealed class BrokerOrderSweep(
         try
         {
             var brokerOrders = await brokerage.GetOpenOrdersAsync(ct).ConfigureAwait(false)
-                ?? Array.Empty<BrokerOrder>();
+                ?? throw new InvalidOperationException("The broker did not return an open-order book.");
             return (
                 brokerOrders
                     .Where(static order => order.Status is OrderStatus.PendingNew

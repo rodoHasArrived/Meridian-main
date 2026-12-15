@@ -282,7 +282,7 @@ public sealed partial class ExecutionWriteEndpointsTests
     [Fact]
     public async Task CancelAllOrders_WhenNoOpenOrders_ReturnsCompletedActionResult()
     {
-        await using var app = await CreateAppAsync(RegisterMinimalOms);
+        await using var app = await CreateAppAsync(RegisterMinimalOms, FullBookPermissions);
 
         var client = app.GetTestClient();
         var response = await client.PostAsync("/api/execution/orders/cancel-all", null);
@@ -305,7 +305,7 @@ public sealed partial class ExecutionWriteEndpointsTests
             {
                 ProductionRoutingPhaseEnabled = false
             });
-        });
+        }, FullBookPermissions);
 
         var client = app.GetTestClient();
         var response = await client.PostAsync("/api/execution/orders/cancel-all", null);
@@ -334,7 +334,7 @@ public sealed partial class ExecutionWriteEndpointsTests
                     ["robinhood"] = new() { ProductionOrderRoutingEnabled = true }
                 }
             });
-        });
+        }, FullBookPermissions);
 
         var client = app.GetTestClient();
         var response = await client.PostAsync("/api/execution/orders/cancel-all", null);
@@ -360,7 +360,7 @@ public sealed partial class ExecutionWriteEndpointsTests
             CreateOrderState("ord-live-002", "MSFT", 1m));
         orderManager.RefuseToCancel.Add("ord-live-002");
 
-        await using var app = await CreateAppAsync(services => services.AddSingleton<IOrderManager>(orderManager));
+        await using var app = await CreateAppAsync(services => services.AddSingleton<IOrderManager>(orderManager), FullBookPermissions);
 
         var client = app.GetTestClient();
         var response = await client.PostAsync("/api/execution/orders/cancel-all", null);
@@ -382,7 +382,7 @@ public sealed partial class ExecutionWriteEndpointsTests
         var orderManager = new RecordingOrderManager(CreateOrderState("ord-live-001", "AAPL", 1m));
         orderManager.RefuseToCancel.Add("ord-live-001");
 
-        await using var app = await CreateAppAsync(services => services.AddSingleton<IOrderManager>(orderManager));
+        await using var app = await CreateAppAsync(services => services.AddSingleton<IOrderManager>(orderManager), FullBookPermissions);
 
         var client = app.GetTestClient();
         var response = await client.PostAsync("/api/execution/orders/cancel-all", null);
@@ -406,7 +406,7 @@ public sealed partial class ExecutionWriteEndpointsTests
             ReportBrokerViewUnavailable = true
         };
 
-        await using var app = await CreateAppAsync(services => services.AddSingleton<IOrderManager>(orderManager));
+        await using var app = await CreateAppAsync(services => services.AddSingleton<IOrderManager>(orderManager), FullBookPermissions);
 
         var client = app.GetTestClient();
         var response = await client.PostAsync("/api/execution/orders/cancel-all", null);

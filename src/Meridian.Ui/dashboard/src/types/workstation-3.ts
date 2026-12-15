@@ -1085,9 +1085,14 @@ export interface OrderSubmitRequest {
   sessionIntent?: "RegularOnly" | "QueueNextSession" | "ExtendedHours";
   symbol: string;
   side: "Buy" | "Sell";
-  type: "Market" | "Limit" | "Stop";
-  quantity: number;
-  limitPrice?: number | null;
+  type: "Market" | "Limit" | "StopMarket" | "StopLimit";
+  securityId?: string | null;
+  /** The browser preserves typed decimal strings. Older callers can supply numeric values. */
+  quantity: string | number;
+  limitPrice?: string | number | null;
+  stopPrice?: string | number | null;
+  /** Sent separately as a precondition on submission, never a routing instruction. */
+  previewRevision?: string;
   fundAccountId?: string | null;
   intentId?: string;
   /** Client metadata; `operatorRationale` carries the reason the operator gave (at most 1000 characters). */
@@ -1535,8 +1540,8 @@ export interface TradingRiskState {
 export interface BrokerageWiringStatus {
   provider: string;
   account: string;
-  environment: "paper" | "live";
-  connection: "Connected" | "Degraded" | "Disconnected";
+  environment: "paper" | "live" | "simulation" | "unknown";
+  connection: "Connected" | "Degraded" | "Disconnected" | "Unknown";
   lastHeartbeat: string;
   orderIngress: string;
   fillFeed: string;

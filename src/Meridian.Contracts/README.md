@@ -61,6 +61,14 @@ instrument classification; absent legacy fields remain omitted.
 
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
 
+Workstation consumers use `WorkstationFinancialValueDto` to distinguish exact monetary amounts,
+units, coverage and observation times from legacy labels. Complete coverage alone does not
+establish valuation freshness. Missing positions or unavailable balances cannot establish zero.
+
+`QualityGapRemediationResponse` carries the optional dashboard version and the exact gap start
+and end times. The provider's backfill dates can span more than one gap. Consumers should retain
+the gap identity and distinguish request acceptance from completion and verified recovery.
+
 `Operations/MarketDataInputEvidence.cs` retains observation-time provider, dataset/checkpoint,
 repair and range-bound quality facts through fills and journal tags. Versioned tags use
 source-generated JSON; missing or invalid assertions remain unassessed. Run warnings count logical

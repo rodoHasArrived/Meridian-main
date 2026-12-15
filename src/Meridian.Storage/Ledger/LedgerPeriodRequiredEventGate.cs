@@ -11,8 +11,9 @@ namespace Meridian.Storage.Ledger;
 /// Only the closing book's gaps block its close, and only when another book of the entity still has an
 /// effective posting for the event: another book's missing postings are that book's close question, so
 /// period isolation between books holds, and a book's own posting that it fully reversed is a
-/// cancellation, not a gap. The gate reads outside the close transaction, so a posting or reversal
-/// committed between this check and the period transition is not rechecked. Books with no declaration have an
+/// cancellation, not a gap. The gate reads outside the close transaction; a close keeps its result
+/// current by taking <see cref="HoldEntityPostingsAsync"/> before the check and releasing it only after
+/// the period transition commits, so no posting or reversal of the entity commits in between. Books with no declaration have an
 /// unknown requirement and never block. A store that cannot retain declarations, or an entity none
 /// of whose books has declared anything, is not gated, so existing books close exactly as before.
 /// </remarks>
@@ -20,6 +21,30 @@ public static class LedgerPeriodRequiredEventGate
 {
     public const string MissingCode = "ledger-period.required-events-missing";
     private const int ListedEvents = 5;
+
+    /// <summary>
+    /// Holds off journal appends for the closing book's entity when the gate can refuse the close: the
+    /// store retains declarations and can hold postings, and the closing book has declared what it
+    /// recognizes. Returns <see langword="null"/> otherwise, leaving such closes exactly as before. The
+    /// caller runs <see cref="EnsureRequiredEventsPostedAsync"/> and the period transition while holding it.
+    /// </summary>
+    public static async Task<IAsyncDisposable?> HoldEntityPostingsAsync(
+        ILedgerJournalStore store,
+        LedgerBookRecord book,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(book);
+        if (store is not ILedgerEntityPostingHoldStore holds || store is not ILedgerBookEventRecognitionStore declarations)
+            return null;
+
+        // Only a book whose own declaration requires an event can be missing it.
+        var declared = await declarations.ListEventRecognitionDeclarationsAsync(book.LedgerBookId, ct).ConfigureAwait(false);
+        if (declared.Count == 0)
+            return null;
+
+        return await holds.HoldEntityPostingsAsync(book.FundProfileId, book.FundStructureNodeId, ct).ConfigureAwait(false);
+    }
 
     public static async Task EnsureRequiredEventsPostedAsync(
         ILedgerJournalStore store,

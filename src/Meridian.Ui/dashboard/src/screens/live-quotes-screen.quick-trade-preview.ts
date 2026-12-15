@@ -3,9 +3,9 @@
 // Trading ticket uses) what the order would do, binds the preview to one client order id, and
 // lets the operator acknowledge only a current, submittable preview. Split from
 // live-quotes-screen.quick-trade.ts (ADR-017 no-new-god-file ratchet).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { ServerOrderPreview } from "@/lib/api/execution-workflows.api";
+import { isOrderImpactForDraft, type ServerOrderPreview } from "@/lib/api/execution-workflows.api";
 import type { OrderSubmitRequest } from "@/types";
 
 export type QuickTradePreviewOrder = (request: OrderSubmitRequest, signal?: AbortSignal) => Promise<ServerOrderPreview>;
@@ -66,7 +66,7 @@ export function useQuickTradePreview({
   previewOrderRef.current = previewOrder;
   const hasPreviewService = previewOrder !== undefined;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setPreview(null);
     setError(null);
     clientOrderIdRef.current = null;
@@ -86,6 +86,9 @@ export function useQuickTradePreview({
       void previewOrder({ ...current, sessionIntent: "RegularOnly", clientOrderId: id }, controller.signal)
         .then((result) => {
           if (controller.signal.aborted) return;
+          if (result.canSubmit && (!result.impact || !isOrderImpactForDraft(result.impact, current))) {
+            throw new Error("The preview does not match the selected account and order.");
+          }
           setPreview(result);
           setClientOrderId(id);
           setNow(Date.now());
@@ -114,7 +117,7 @@ export function useQuickTradePreview({
 
   const renew = useCallback(() => setRevision((value) => value + 1), []);
 
-  const expired = preview !== null && Date.parse(preview.expiresAt) <= now;
+  const expired = preview !== null && !(Date.parse(preview.expiresAt) > now);
   const blockedReason = !previewOrder
     ? "The order preview service is not available."
     : missingReason

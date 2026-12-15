@@ -118,7 +118,7 @@ export function DataOverviewHub({
                   <dt className="text-muted-foreground">Affected workflows</dt><dd>{provider.affectedWorkflowsText}</dd>
                 </dl>
                 <p className="mt-3 text-xs leading-5 text-muted-foreground">{provider.recommendedActionText}</p>
-                <Link to={provider.actionHref} className="mt-2 inline-block text-xs text-foreground underline decoration-dotted underline-offset-4">{provider.actionLabel}</Link>
+                <Link to={provider.actionHref} className="mt-2 inline-block text-xs text-foreground underline decoration-dotted underline-offset-4">{provider.actionHref === WORKSTATION_ROUTE_CATALOG.dataProviders ? "Choose a connection" : "Open Settings"}</Link>
               </article>
             ))}
           </div>

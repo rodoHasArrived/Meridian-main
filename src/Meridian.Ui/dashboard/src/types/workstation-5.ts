@@ -395,7 +395,7 @@ export interface ResolveReconciliationBreakRequest {
 
 export interface TradingActionResult {
   actionId: string;
-  status: "Accepted" | "Completed" | "Partial" | "Rejected" | "Failed";
+  status: "Accepted" | "Completed" | "Partial" | "Rejected" | "Failed" | "Unknown";
   message: string;
   occurredAt: string;
   auditId?: string | null;
@@ -403,6 +403,11 @@ export interface TradingActionResult {
   stillWorking?: KillSwitchSweepFailure[] | null;
   /** True when the sweep could not read the broker book, so an empty local book proves nothing. */
   brokerViewUnavailable?: boolean | null;
+  brokerViewError?: string | null;
+  brokerVerified?: boolean | null;
+  localBookOnly?: boolean | null;
+  requested?: number | null;
+  cancelled?: number | null;
   /** Durable cancel-all evidence can be reopened under its account scope. */
   incidentId?: string | null;
   evidenceRetained?: boolean | null;

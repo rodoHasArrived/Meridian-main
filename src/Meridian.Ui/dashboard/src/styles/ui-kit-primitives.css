@@ -297,7 +297,7 @@
 }
 
 .dense-data-table-sort-indicator {
-  opacity: 0.45;
+  opacity: 0.8;
   color: var(--interaction-link);
   font-size: 0.75rem;
   line-height: 1;

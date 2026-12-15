@@ -35,8 +35,12 @@ from the repository root. In fixture mode open `/workstation/portfolio?scenario=
 for the unpriced holding. The other scenarios are `integrity.large`, `integrity.failed`,
 `integrity.denied`, `integrity.orders` and `integrity.quality-failed`. The test harness
 `installScenario` rejects undeclared requests by default. Its optional `expectedRequests`
-checks the method, path, query, order and count. Each `it.fails` assertion documents an
-outstanding defect and becomes a regular assertion when its numbered task lands.
+checks the method, path, query, order and count. The [integrated browser tests](../../../scripts/dev/phase0/README.md)
+exercise all 16 Phase 0 workflows against a production bundle and simulated services.
+
+Trading shows the connected gateway's routing mode and keeps unknown connectivity visible.
+It preserves sub-cent execution prices. Portfolio withholds a positive risk assessment when
+the underlying risk metrics are unavailable. A current loss alone cannot establish drawdown.
 
 Data quality gap and anomaly menus open a read-only provider comparison. The instrument dossier
 and this inspector share `SourceAgreementEvidence`, with the existing permissions and personal
@@ -348,6 +352,16 @@ the value's own reason and the focused proof control's accessible description.
 Primary summaries use business labels while immutable IDs stay in technical disclosures and
 continue to drive requests, record identity, and evidence links. Reporting review and income
 comparison panels use distinct per-run keys so form updates retain stable review evidence.
+
+In Data → Providers, **View diagnostics** opens the selected provider's evidence. Credential
+verification requires permission to manage credentials and a specific owned connection. When
+several connections belong to the same provider, choose one before opening its Settings editor.
+
+From an anomaly or coverage row, **Backfill symbol** opens the provider and date-range preview.
+Review that scope before running or queuing the job. For a specific gap, the request pins the
+gap ID and dashboard revision. An accepted request is pending. A completed backfill still needs
+verification. The dashboard lists a bounded set of recent gaps, so a missing row alone cannot
+establish recovery. The result and activity entry identify both the target and the outcome.
 
 Data → Backfills previews the historical adapter's quota, observed budget, and expected cost.
 The same dialog queues, schedules, or previews a provider administrator-approved equivalent.
@@ -798,19 +812,22 @@ Integration dry-runs show provider market value, normalized bond consideration a
 with an explicit sample-payment preview for fixed-income conventions. Retained source and derived
 normalization remain inspectable side by side.
 
-The main order ticket retains local quantity and limit/stop-price text while the existing numeric
-model drives preview, validation and submission. Typing `188.0` followed by `5` preserves `188.05`.
-Instrument, order-type, account-scope and close/reset transitions discard stale editor text;
-account changes invalidate review acknowledgement in their first render. Numeric transport and
-server authority remain unchanged. Native number inputs can normalize characters before validation;
-the strict decimal parser validates the text the browser actually supplies. Focused coverage lives
-in `trading-screen.test.tsx` and `trading-screen.view-model.test.ts`.
+Trading and Live Quotes send the same exact decimal text for preview and submission.
+The gateway declaration controls which stop types Trading can offer. Stop Market uses
+`stopPrice` alone. Stop Limit needs both `stopPrice` and `limitPrice`. Incompatible fields
+are cleared on type changes. Live Quotes continues to offer Market and Limit only.
+Both tickets compare the returned account, instrument and terms with the current draft.
+They display the server's exact impact when supported. An unknown position stays unknown.
+Tests in `lib/api.execution-integrity.test.ts` and `ExecutionWriteEndpointsTests.OrderTickets.cs`
+share wire examples from `tests/fixtures/execution/browser-order-requests.json`.
 Pure ticket control and invalid-field projections live beside their wording in
 `trading-screen.order-ticket-text.ts`. Definitive order-refusal classification lives in
 `api-errors.ts`; the existing `api.ts` facade retains its named export.
 
 The supported USD-equity order flow also requires a current shared-server preview and operator
-acknowledgement before submission; edits invalidate that preview, and submission rechecks admission.
+acknowledgement before submission. Material changes and expiry invalidate the review.
+The browser repeats the client order ID and sends the reviewed revision in
+`X-Meridian-Preview-Revision`. The server rechecks the evidence and admission.
 An unconfirmed outcome holds the submitted account/client identity until Refresh checks finds a
 terminal retained journal outcome. Orders exposes that journal, notifications link to its evidence,
 Settings Preferences holds account-scoped execution alerts, and Strategy shows retained run
@@ -1949,7 +1966,10 @@ not been recorded.
   harness fails a route that renders a disabled primary button without one.
 - **Destructive bulk actions.** `OverflowMenu` (`components/ui/overflow-menu.tsx`) holds actions
   that should not sit beside a primary action. Trading's "Cancel all open orders…" lives there,
-  shows why it is unavailable when there are no open orders, and still opens the confirmation step.
+  reads the configured manager's scope and eligibility from execution controls, and requires
+  another review if the tracked order IDs change. A filter or an empty blotter cannot narrow
+  the sweep. The receipt distinguishes cancellation from broker verification and lists every
+  reported survivor. The emergency circuit breaker remains a separate control.
 - **Status agreement.** One rule (`src/lib/status-signals.ts`) classifies, ranks and summarizes
   every status fact, and one shell attention state (`src/app-shell.attention.ts`) feeds the
   masthead attention pill, every page status row, Today's status row and the status bar. The
@@ -3295,6 +3315,12 @@ sources; the browser sends `datasetSourceId` for on-demand and scheduled report-
 instead of embedding raw source rows in every request. Recent-run cards render the resolved source
 label and row count returned by the shared run projection, so operators can see which retained
 dataset powered the generated grids without parsing artifact names.
+Reporting → Run starts with an advisory check of reconciliation breaks and unposted journals.
+A failed read leaves that count unavailable. Select a runnable template or clone an accessible
+run to request a server preflight. The decision applies to that template version, scope,
+period and finality. Changing the parameters requires another check. Setup no longer offers
+example configurations as saved views.
+
 Template cards also show a shared access-governance panel with company-wide, user/group, or
 user-locked mode, resolved scope, runnable versus blocked posture, and the backend access summary;
 inaccessible template rows stay disabled instead of allowing browser-local report runs. Template

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { usesTrackedCaps } from "@/design-system/label-case";
+import { typeLabels } from "./trading-screen.order-rules";
 import { cn } from "@/lib/utils";
 import type { useOrderTicketViewModel } from "@/screens/trading-screen.view-model";
 
@@ -19,7 +20,7 @@ export function TradingOrderTicketForm({ orderTicket, preview }: {
     <CardContent id={orderTicket.formId} className="border-b border-border/60 pb-6">
       <form onSubmit={(event) => { event.preventDefault(); void orderTicket.submitOrder(); }} className="space-y-4" aria-describedby={orderTicket.requirementId}>
         {orderTicket.ticketAccountId && (
-          <p className="text-xs text-muted-foreground">Paper account <span className="font-mono">{orderTicket.ticketAccountId}</span></p>
+          <p className="text-xs text-muted-foreground">{orderTicket.declaration.terms?.mode ? `${orderTicket.declaration.terms.mode} account` : "Account"} <span className="font-mono">{orderTicket.ticketAccountId}</span></p>
         )}
         <fieldset disabled={orderTicket.phase === "reconciliation" || orderTicket.phase === "submitting"}
           className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -63,53 +64,43 @@ export function TradingOrderTicketForm({ orderTicket, preview }: {
               aria-label={orderTicket.controls.type.ariaLabel}
               aria-describedby={orderTicket.controls.type.describedBy}
               required={orderTicket.controls.type.required}
+              disabled={orderTicket.controls.type.options.length === 0}
             >
+              {orderTicket.controls.type.invalid && (
+                <option value={orderTicket.form.type} disabled>{typeLabels[orderTicket.form.type]} unavailable</option>
+              )}
               {orderTicket.controls.type.options.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </Select>
           </div>
-          <div className="space-y-1">
-            <label htmlFor={orderTicket.controls.quantity.id} className={cn("text-xs font-medium text-muted-foreground", usesTrackedCaps(orderTicket.controls.quantity.label) && "type-label--caps")}>{orderTicket.controls.quantity.label}</label>
-            <Input
-              id={orderTicket.controls.quantity.id}
-              type="number"
-              min={1}
-              step={1}
-              value={orderTicket.controls.quantity.value}
-              onChange={(e) => orderTicket.updateField(orderTicket.controls.quantity.field, e.target.value)}
-              aria-label={orderTicket.controls.quantity.ariaLabel}
-              aria-describedby={orderTicket.controls.quantity.describedBy}
-              error={orderTicket.controls.quantity.invalid}
-              className="font-mono"
-              required={orderTicket.controls.quantity.required}
-            />
-          </div>
-          {orderTicket.controls.limitPrice && (
-            <div className="space-y-1">
-              <label htmlFor={orderTicket.controls.limitPrice.id} className={cn("text-xs font-medium text-muted-foreground", usesTrackedCaps(orderTicket.controls.limitPrice.label) && "type-label--caps")}>
-                {orderTicket.controls.limitPrice.label}
+          {[orderTicket.controls.quantity, orderTicket.controls.stopPrice, orderTicket.controls.limitPrice].map(control => control && (
+            <div className="space-y-1" key={control.field}>
+              <label htmlFor={control.id} className={cn("text-xs font-medium text-muted-foreground", usesTrackedCaps(control.label) && "type-label--caps")}>
+                {control.label}
               </label>
               <Input
-                id={orderTicket.controls.limitPrice.id}
-                type="number"
-                min={0}
-                step={0.01}
-                value={orderTicket.controls.limitPrice.value}
-                onChange={(e) => orderTicket.controls.limitPrice && orderTicket.updateField(orderTicket.controls.limitPrice.field, e.target.value)}
-                aria-label={orderTicket.controls.limitPrice.ariaLabel}
-                aria-describedby={orderTicket.controls.limitPrice.describedBy}
-                error={orderTicket.controls.limitPrice.invalid}
+                id={control.id}
+                type="text"
+                inputMode="decimal"
+                value={control.value}
+                onChange={(e) => orderTicket.updateField(control.field, e.target.value)}
+                aria-label={control.ariaLabel}
+                aria-describedby={control.describedBy}
+                error={control.invalid}
                 className="font-mono"
-                required={orderTicket.controls.limitPrice.required}
+                required={control.required}
               />
             </div>
-          )}
+          ))}
         </fieldset>
 
         <p id={orderTicket.requirementId} className="text-xs text-muted-foreground">
           {orderTicket.requirementText}
         </p>
+        {orderTicket.termsBlocker && (
+          <p className="text-xs text-warning" role="status">{orderTicket.termsBlocker}</p>
+        )}
         <span className="sr-only" aria-live="polite">{orderTicket.statusAnnouncement}</span>
 
         {orderTicket.phase !== "reconciliation" && preview}
