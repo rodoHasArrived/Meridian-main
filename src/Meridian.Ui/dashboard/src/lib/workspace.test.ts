@@ -112,11 +112,11 @@ describe("workspace metadata", () => {
 
   it("preserves legacy suffix, query, and hash when building redirects", () => {
     expect(legacyWorkspaceRedirect("/data-operations/backfills", "?provider=alpaca", "#queue")).toBe(
-      "/data/operations?provider=alpaca#queue"
+      "/data/backfills?provider=alpaca#queue"
     );
-    expect(legacyWorkspaceRedirect("/data/backfills", "?provider=alpaca", "#queue")).toBe(
-      "/data/operations?provider=alpaca#queue"
-    );
+    // /data/backfills is the mounted Backfill queue view, not a legacy alias.
+    expect(legacyWorkspaceRedirect("/data/backfills", "?provider=alpaca", "#queue")).toBeNull();
+    expect(normalizeLocalWorkstationRoute("/data/backfills?provider=alpaca#queue")).toBe("/data/backfills?provider=alpaca#queue");
     expect(legacyWorkspaceRedirect("/data/security-master/identity", "?query=GS", "#conflicts")).toBe(
       "/accounting/security-master/identity?query=GS#conflicts"
     );
@@ -221,8 +221,8 @@ describe("workspace metadata", () => {
     expect(resolveWorkstationRouteBreadcrumbLabel("/data/quotes", workspaceForKey("data"), "?view=options&symbol=XYZ"))
       .toBe("Options screening");
     expect(resolveWorkstationRouteBreadcrumbLabel("/data/quotes", workspaceForKey("data"), "?view=watchlist"))
-      .toBe("Market Data");
-    expect(resolveWorkstationRouteBreadcrumbLabel("/data/quotes", workspaceForKey("data"))).toBe("Market Data");
+      .toBe("Market data");
+    expect(resolveWorkstationRouteBreadcrumbLabel("/data/quotes", workspaceForKey("data"))).toBe("Market data");
   });
 
   it("resolves route breadcrumb labels from the centralized workstation route registry", () => {
@@ -230,16 +230,16 @@ describe("workspace metadata", () => {
       "Operations Record"
     );
     expect(resolveWorkstationRouteBreadcrumbLabel("/accounting/journal-entries/detail", workspaceForKey("accounting")))
-      .toBe("Journal Entries / Detail");
+      .toBe("Journal entry");
     expect(resolveWorkstationRouteBreadcrumbLabel("/accounting/approvals/inbox", workspaceForKey("accounting")))
-      .toBe("Approvals / Inbox");
+      .toBe("Approvals inbox");
     expect(resolveWorkstationRouteBreadcrumbLabel("/accounting/exceptions", workspaceForKey("accounting")))
       .toBe("Exceptions");
     expect(resolveWorkstationRouteBreadcrumbLabel("/accounting/configure", workspaceForKey("accounting")))
       .toBe("Configure");
     expect(resolveWorkstationRouteBreadcrumbLabel("/reporting/report-packs", workspaceForKey("reporting")))
       .toBe("Report Packs");
-    expect(resolveWorkstationRouteBreadcrumbLabel("/workstation/data/quotes", workspaceForKey("data"))).toBe("Market Data");
+    expect(resolveWorkstationRouteBreadcrumbLabel("/workstation/data/quotes", workspaceForKey("data"))).toBe("Market data");
     expect(resolveWorkstationRouteBreadcrumbLabel("/portfolio/custom-beta-route", workspaceForKey("portfolio"))).toBe(
       "Custom Beta Route"
     );

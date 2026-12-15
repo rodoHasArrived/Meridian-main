@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MetricPassport, validateMetricPassport } from "./metric-passport";
 import { apiGetJson } from "@/lib/api";
+import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { EvidencePacket, NumberPassportReference } from "@/types";
 
 vi.mock("@/lib/api", () => ({ apiGetJson: vi.fn() }));
@@ -44,6 +45,23 @@ describe("headline figure passports", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(document.activeElement).toBe(document.body);
+  });
+  it("closes before an enclosing sheet on Escape", () => {
+    const sheetChange = vi.fn();
+    render(
+      <Sheet open onOpenChange={sheetChange}>
+        <SheetContent aria-labelledby="passport-sheet-title">
+          <SheetHeader><SheetTitle id="passport-sheet-title">Holdings</SheetTitle></SheetHeader>
+          <SheetBody><MetricPassport metric={{ id: "nav", label: "NAV", value: "$100", delta: "", tone: "default" }} /></SheetBody>
+        </SheetContent>
+      </Sheet>
+    );
+    const trigger = screen.getByRole("button", { name: "Inspect NAV basis and evidence" });
+    fireEvent.focus(trigger);
+    expect(screen.getByRole("dialog", { name: "NAV figure context" })).toBeInTheDocument();
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "NAV figure context" })).not.toBeInTheDocument();
+    expect(sheetChange).not.toHaveBeenCalled();
   });
   it("withholds foreign scope, currency and subject packets", () => {
     expect(validateMetricPassport({ ...reference, scope: { ...reference.scope!, tenantId: "foreign" } }, packet()).error).toContain("scope");

@@ -22,13 +22,6 @@ public sealed class LeanIntegrationService
     }
 
     /// <summary>
-    /// Raised when backtest status changes.
-    /// </summary>
-#pragma warning disable CS0067 // Event is declared but never raised in this implementation
-    public event EventHandler<BacktestStatusChangedEventArgs>? BacktestStatusChanged;
-#pragma warning restore CS0067
-
-    /// <summary>
     /// Gets the current Lean integration status.
     /// </summary>
     public async Task<LeanStatus> GetStatusAsync(CancellationToken ct = default)
@@ -363,16 +356,6 @@ public sealed class LeanIntegrationService
     }
 }
 
-
-/// <summary>
-/// Supplies a backtest's identity, execution state, and progress for status notifications.
-/// </summary>
-public sealed class BacktestStatusChangedEventArgs : EventArgs
-{
-    public string BacktestId { get; set; } = string.Empty;
-    public BacktestState State { get; set; }
-    public double Progress { get; set; }
-}
 
 
 

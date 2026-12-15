@@ -141,6 +141,18 @@
         "<!-- END GENERATED ROUTE AUTHORIZATION: reconciliation -->"
       ]
     ],
+    "docs/reference/ledger-posting-close-api-authorization.md": [
+      [
+        "<!-- BEGIN GENERATED ROUTE AUTHORIZATION: posting-close -->",
+        "<!-- END GENERATED ROUTE AUTHORIZATION: posting-close -->"
+      ]
+    ],
+    "docs/reference/provider-acquisition-api-authorization.md": [
+      [
+        "<!-- BEGIN GENERATED ROUTE AUTHORIZATION: provider-acquisition -->",
+        "<!-- END GENERATED ROUTE AUTHORIZATION: provider-acquisition -->"
+      ]
+    ],
     "README.md": [
       [
         "<!-- BEGIN AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->",

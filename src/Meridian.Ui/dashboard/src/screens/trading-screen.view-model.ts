@@ -1097,7 +1097,8 @@ function resolveBrokerageSyncWorkItemHref(item: OperatorWorkItem, _sharedTargetH
     /\/api\/fund-accounts\/[^/]+\/brokerage-sync/i.test(item.targetRoute ?? "");
 
   return targetsAccount && item.fundAccountId
-    ? `/portfolio/accounts/${encodeURIComponent(item.fundAccountId)}`
+    // Brokerage sync is the account's sync page; the account is carried as the operating scope.
+    ? `${WORKSTATION_ROUTE_CATALOG.portfolioBrokerageSync}?fundAccountId=${encodeURIComponent(item.fundAccountId)}`
     : WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup;
 }
 
