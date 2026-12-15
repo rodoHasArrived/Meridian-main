@@ -2,9 +2,11 @@ import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type {
   ArrangementCallScenarioRequest,
+  ArrangementPrepaymentScenarioRequest,
   FinancialArrangementCallScenarios,
   FinancialArrangementComparison,
   FinancialArrangementFixingInventory,
+  FinancialArrangementPrepaymentScenario,
   FinancialArrangementComparisonRequest,
   FinancialArrangementPreview,
   FinancialArrangementPreviewRequest,
@@ -34,4 +36,9 @@ export function previewFinancialArrangementCallScenarios(request: ArrangementCal
 /** Reference-rate observations a floating arrangement needs, and whether each is observed or curve-covered. */
 export function listFinancialArrangementFixingRequirements(request: FinancialArrangementPreviewRequest, options: ApiRequestOptions = {}): Promise<FinancialArrangementFixingInventory> {
   return apiPostJson<FinancialArrangementFixingInventory>(UI_API_ROUTES.FinancialArrangementFixingRequirements, request, { ...options, allowDevelopmentFallback: false });
+}
+
+/** Contractual projection beside stated hypothetical prepayments; never prepays, records or settles anything. */
+export function previewFinancialArrangementPrepaymentScenario(request: ArrangementPrepaymentScenarioRequest, options: ApiRequestOptions = {}): Promise<FinancialArrangementPrepaymentScenario> {
+  return apiPostJson<FinancialArrangementPrepaymentScenario>(UI_API_ROUTES.FinancialArrangementPrepaymentScenario, request, { ...options, allowDevelopmentFallback: false });
 }

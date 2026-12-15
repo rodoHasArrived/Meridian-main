@@ -12,6 +12,8 @@ last_reviewed: 2026-11-23
 
 # src/Meridian.Wpf
 
+The Fund Accounts inspector includes the [decision study editor](../../docs/reference/decision-studies.md#connected-workstations). Its account-specific templates use decimal fractions and the shared host for valuation and confirmation.
+
 Archive Health composes the shared `AuditChainService` for its configured storage root and
 preserves requested cancellation through the audit action. The verifier streams a finite retained
 chain generation while checking every source hash and predecessor. File-backed service tests cover

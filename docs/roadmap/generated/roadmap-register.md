@@ -144,11 +144,11 @@ W1-DATA-DEDUP-001: planned; health yellow; evidence planned_evidence. The deskto
 | Priority | high |
 | Owner lane | Data Confidence and Validation |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-15 |
 
 ### Current Summary
 
-W1-DATA-OBS-001: in_progress; health green; evidence in_progress. Registered 2026-12-11 to anchor provider admission batches merged without a roadmap item: Alpaca (Batch K), Polygon options (Batch L), Tiingo and Yahoo corporate actions, and cross-provider source agreement. Batches M, N and O are open PRs. No provider certification is claimed.
+W1-DATA-OBS-001: in_progress; health green; evidence in_progress. Provider admission covers Alpaca (Batch K), Polygon options (Batch L), Tiingo and Yahoo corporate actions, and cross-provider source agreement. Batch AG adds offline Polygon stock aggregate identity, admission and receipt checks. Live conformance remains open.
 
 ### Status References
 
@@ -158,6 +158,8 @@ W1-DATA-OBS-001: in_progress; health green; evidence in_progress. Registered 202
 - Evidence: [tests/Meridian.Tests/Infrastructure/Providers/AlpacaHistoricalAdmissionTests.cs](../../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaHistoricalAdmissionTests.cs)
 - Evidence: [tests/Meridian.Tests/Infrastructure/Providers/ProviderCorporateActionObservationTests.cs](../../../tests/Meridian.Tests/Infrastructure/Providers/ProviderCorporateActionObservationTests.cs)
 - Evidence: [tests/Meridian.Tests/DataIntegration/Monitoring/DataQuality/SourceAgreementProjectorTests.cs](../../../tests/Meridian.Tests/DataIntegration/Monitoring/DataQuality/SourceAgreementProjectorTests.cs)
+- Evidence: [tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonAggregateIntegrityTests.cs](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonAggregateIntegrityTests.cs)
+- Evidence: [tests/Meridian.Tests/Infrastructure/Providers/PolygonHistoricalPaginationTests.cs](../../../tests/Meridian.Tests/Infrastructure/Providers/PolygonHistoricalPaginationTests.cs)
 
 
 ### Exit Criteria
@@ -182,11 +184,11 @@ W1-DATA-OBS-001: in_progress; health green; evidence in_progress. Registered 202
 | Priority | medium |
 | Owner lane | Data Confidence and Validation |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-15 |
 
 ### Current Summary
 
-W1-DATA-PROVCFG-001: in_progress; health green; evidence in_progress. Connection templates, effective configuration and quota-aware backfill are bounded implementation. Dec added a Setup Assistant (#4003, #4018), one-source provider capabilities (#4043), declarative daily-bar connectors (#4050, #4057) and modeled backfill cost (#4047, #4056). Acceptance open.
+W1-DATA-PROVCFG-001: in_progress; health green; evidence in_progress. Connection templates, effective configuration and quota-aware backfill are bounded implementation. Dec added a Setup Assistant (#4003, #4018), provider capabilities (#4043), declarative connectors (#4050, #4057), backfill cost (#4047, #4056) and acquisition completeness (Batch Z). Acceptance open.
 
 ### Status References
 
@@ -199,6 +201,8 @@ W1-DATA-PROVCFG-001: in_progress; health green; evidence in_progress. Connection
 - Evidence: [tests/Meridian.Tests/Application/Backfill/WorkstationBackfillQuotaTests.cs](../../../tests/Meridian.Tests/Application/Backfill/WorkstationBackfillQuotaTests.cs)
 - Evidence: [docs/operators/provider-credentials.md](../../operators/provider-credentials.md)
 - Evidence: [docs/operators/provider-backfill-operations.md](../../operators/provider-backfill-operations.md)
+- Evidence: [src/Meridian.ProviderSdk/HistoricalAcquisitionCompleteness.cs](../../../src/Meridian.ProviderSdk/HistoricalAcquisitionCompleteness.cs)
+- Evidence: [tests/Meridian.Tests/Infrastructure/Providers/Declarative/AcquisitionCompletenessTests.cs](../../../tests/Meridian.Tests/Infrastructure/Providers/Declarative/AcquisitionCompletenessTests.cs)
 
 
 ### Exit Criteria

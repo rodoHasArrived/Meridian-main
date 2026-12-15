@@ -18,6 +18,7 @@ import {
   appendOperatingScopeToRoute,
   buildOperatingScopeFromSearch,
   carryOperatingScopeIntoSearch,
+  carryScopeToSharedView,
   describeOperatingScopeForRoute,
   hasExplicitRecordScope,
   operatingScopeApplicabilityForRoute,
@@ -442,18 +443,38 @@ function AppShell({
   const previousHandoffRouteRef = useRef<string | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
-  const { hash, pathname, search, key: locationKey } = location;
+  const { hash, pathname, search: locationSearch, key: locationKey } = location;
+  // Keep complete scope in memory for plain screen links that omit the query.
+  // An empty selection is meaningful. Record handoffs still own their selectors.
+  const [visitScope, setVisitScope] = useState<AppShellOperatingScopeInput | null>(null);
+  const completeLink = new URLSearchParams(locationSearch).get("scopeMode") === "complete";
+  const recordWorkspaceContext = useMemo(() => readRecordWorkspaceContext(locationSearch), [locationSearch]);
+  const recordLink = hasExplicitRecordScope(locationSearch) || recordWorkspaceContext !== null;
+  const search = useMemo(() => {
+    if (!visitScope || recordLink || completeLink) return locationSearch;
+    const destination = new URL("https://workstation.invalid");
+    destination.pathname = pathname;
+    destination.search = locationSearch;
+    carryScopeToSharedView(destination, visitScope);
+    return destination.search;
+  }, [completeLink, locationSearch, pathname, recordLink, visitScope]);
   // Data loading still needs a workspace lane; the Daily Control Tower (no workspace) keeps the
   // Trading lane it has always loaded. Presentation reads shell.routePresentation instead.
   const activeWorkspace = resolveWorkstationRoutePresentation(pathname).workspaceKey ?? "trading";
   const routeOperatingScope = useMemo(() => readOperatingScopeFromSearch(search, pathname), [search, pathname]);
-  const recordWorkspaceContext = useMemo(() => readRecordWorkspaceContext(search), [search]);
-  const recordScopedRoute = hasExplicitRecordScope(search) || recordWorkspaceContext !== null;
-  const recordScopedRouteRef = useRef(recordScopedRoute);
-  recordScopedRouteRef.current = recordScopedRoute;
+  useEffect(() => {
+    if (completeLink && !recordLink && scopeReplacementLocationRef.current !== locationKey) {
+      setVisitScope(compactOperatingScope(routeOperatingScope));
+    }
+  }, [completeLink, recordLink, locationKey, routeOperatingScope]);
+  // A complete view, like a record handoff, owns every dimension for this visit.
+  // It must not inherit or overwrite the recipient's browser or host preferences.
+  const isolatedScope = recordLink || completeLink || visitScope !== null;
+  const isolatedScopeRef = useRef(isolatedScope);
+  isolatedScopeRef.current = isolatedScope;
   const operatingScopeInput = useMemo(
-    () => recordScopedRoute ? compactOperatingScope(routeOperatingScope) : mergeOperatingScopes(storedOperatingScope, routeOperatingScope),
-    [recordScopedRoute, storedOperatingScope, routeOperatingScope]
+    () => isolatedScope ? compactOperatingScope(routeOperatingScope) : mergeOperatingScopes(storedOperatingScope, routeOperatingScope),
+    [isolatedScope, storedOperatingScope, routeOperatingScope]
   );
   const operatingContextSymbol = operatingScopeInput.symbol ?? null;
   // C1: load the operator's default scope once. It is applied only when this session opened with
@@ -461,7 +482,7 @@ function AppShell({
   // chosen one since, so it never overrides a shared link or the operator's own choice.
   const openedUnscopedRef = useRef<boolean | null>(null);
   if (openedUnscopedRef.current === null) {
-    openedUnscopedRef.current = !recordScopedRoute && !hasExplicitlyClearedOperatingScope() && !hasOperatingScopeValues(operatingScopeInput);
+    openedUnscopedRef.current = !isolatedScope && !hasExplicitlyClearedOperatingScope() && !hasOperatingScopeValues(operatingScopeInput);
   }
   const currentOperatingScopeRef = useRef(operatingScopeInput);
   currentOperatingScopeRef.current = operatingScopeInput;
@@ -475,7 +496,7 @@ function AppShell({
       setDefaultScope(saved && hasOperatingScopeValues(saved) ? saved : null);
       if (
         openedUnscopedRef.current
-        && !recordScopedRouteRef.current
+        && !isolatedScopeRef.current
         && !operatorChoseScopeRef.current
         && !hasOperatingScopeValues(currentOperatingScopeRef.current)
         && saved
@@ -648,8 +669,8 @@ function AppShell({
       return;
     }
 
-    // Record links apply their route filters without replacing the operator's saved scope.
-    if (recordScopedRoute || dismissedHandoff || !hasOperatingScopeValues(routeOperatingScope)) {
+    // Record and complete view links apply their route filters without replacing the operator's saved scope.
+    if (isolatedScope || dismissedHandoff || !hasOperatingScopeValues(routeOperatingScope)) {
       return;
     }
 
@@ -660,24 +681,24 @@ function AppShell({
 
     writeStoredOperatingScope(nextScope);
     setStoredOperatingScope(nextScope);
-  }, [locationKey, pathname, search, recordScopedRoute, recordWorkspaceContext, routeOperatingScope, storedOperatingScope]);
+  }, [locationKey, pathname, search, isolatedScope, recordWorkspaceContext, routeOperatingScope, storedOperatingScope]);
 
   // Scope survives every in-app link (Phase 1, P2 step 1). A plain catalog link drops the query
   // string; screens that read the URL then lost their fund filter while the bar still showed it.
   // Routes render against the scoped location on the first render, so no screen fetches unscoped,
   // and the address bar is brought in line so copied links carry the same scope.
   const scopedSearch = useMemo(
-    () => recordScopedRoute ? search : carryOperatingScopeIntoSearch(pathname, search, storedOperatingScope),
-    [pathname, recordScopedRoute, search, storedOperatingScope]
+    () => isolatedScope ? search : carryOperatingScopeIntoSearch(pathname, search, storedOperatingScope),
+    [pathname, isolatedScope, search, storedOperatingScope]
   );
   const scopedLocation = useMemo(
-    () => (scopedSearch === search ? location : { ...location, search: scopedSearch }),
-    [location, scopedSearch, search]
+    () => (scopedSearch === locationSearch ? location : { ...location, search: scopedSearch }),
+    [location, scopedSearch, locationSearch]
   );
   useEffect(() => {
-    if (scopedSearch === search) return;
+    if (scopedSearch === locationSearch) return;
     navigate({ pathname, search: scopedSearch, hash }, { replace: true, state: location.state });
-  }, [hash, location.state, navigate, pathname, scopedSearch, search]);
+  }, [hash, location.state, navigate, pathname, scopedSearch, locationSearch]);
 
   // Replace the operating scope from the picker: persist it and reflect the
   // applicable dimensions into the current route so URL-reading screens filter,
@@ -685,6 +706,7 @@ function AppShell({
   const applyOperatingScope = (next: AppShellOperatingScopeInput) => {
     const compacted = compactOperatingScope(next);
     scopeReplacementLocationRef.current = locationKey;
+    setVisitScope(null);
     writeStoredOperatingScope(compacted);
     setStoredOperatingScope(compacted);
     setRecentScopes((current) => rememberRecentScope(compacted, current));
@@ -714,6 +736,7 @@ function AppShell({
     const compacted = compactOperatingScope(plan.operatingScope);
     operatorChoseScopeRef.current = true;
     scopeReplacementLocationRef.current = locationKey;
+    setVisitScope(null);
     writeStoredOperatingScope(compacted);
     setStoredOperatingScope(compacted);
 

@@ -17,9 +17,9 @@ const api = vi.mocked(arrangementApi);
 afterEach(() => vi.resetAllMocks());
 
 const templates: FinancialArrangementTemplate[] = [
-  { templateId: "fixed-rate-bullet", title: "Fixed-rate bullet (bond or loan)", description: "", floatingRate: false, repayments: ["Bullet"], calculableFees: ["Upfront"], allowsCalls: true, limitations: ["Hypothetical only: nothing is created."] },
-  { templateId: "fixed-rate-amortizing-loan", title: "Amortizing loan", description: "", floatingRate: false, repayments: ["EqualPrincipal"], calculableFees: ["Upfront", "AnnualOpeningBalance"], allowsCalls: false, limitations: [] },
-  { templateId: "floating-rate-loan", title: "Floating-rate loan", description: "", floatingRate: true, repayments: ["Bullet", "EqualPrincipal"], calculableFees: ["Upfront"], allowsCalls: false, limitations: [] }
+  { templateId: "fixed-rate-bullet", title: "Fixed-rate bullet (bond or loan)", description: "", floatingRate: false, repayments: ["Bullet"], calculableFees: ["Upfront"], allowsCalls: true, allowsPrepayment: false, limitations: ["Hypothetical only: nothing is created."] },
+  { templateId: "fixed-rate-amortizing-loan", title: "Amortizing loan", description: "", floatingRate: false, repayments: ["EqualPrincipal"], calculableFees: ["Upfront", "AnnualOpeningBalance"], allowsCalls: false, allowsPrepayment: true, limitations: [] },
+  { templateId: "floating-rate-loan", title: "Floating-rate loan", description: "", floatingRate: true, repayments: ["Bullet", "EqualPrincipal"], calculableFees: ["Upfront"], allowsCalls: false, allowsPrepayment: true, limitations: [] }
 ];
 
 const calculated = (name: string): FinancialArrangementPreview => ({
@@ -151,7 +151,7 @@ describe("FinancialArrangementBuilder", () => {
     const draft: ArrangementDraft = {
       templateId: "interest-only-then-amortizing-loan", name: " IO ", currency: "usd", startDate: "2026-01-01", maturityDate: "2030-01-01",
       principal: "100000", paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "6", indexName: "", spread: "", floor: "", cap: "",
-      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "InterestOnlyThenEqualPrincipal", interestOnlyPeriods: "2", upfrontFee: "1", firstCallDate: "", callPrice: "", chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", perspective: "Borrower"
+      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "InterestOnlyThenEqualPrincipal", interestOnlyPeriods: "2", upfrontFee: "1", firstCallDate: "", callPrice: "", chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", prepaymentPermitted: false, prepaymentFeeRate: "", perspective: "Borrower"
     };
     expect(toArrangementDefinition(draft, undefined)).toMatchObject({
       name: "IO", currency: "USD", repayment: { kind: "InterestOnlyThenEqualPrincipal", interestOnlyPeriods: 2 },
@@ -165,10 +165,24 @@ describe("FinancialArrangementBuilder", () => {
       templateId: "fixed-rate-bullet", name: "Callable", currency: "USD", startDate: "2026-01-01", maturityDate: "2029-01-01",
       principal: "100000", paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "6", indexName: "", spread: "", floor: "", cap: "",
       fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", upfrontFee: "", firstCallDate: "2027-01-01", callPrice: " 102 ",
-      chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", perspective: "Lender"
+      chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", prepaymentPermitted: false, prepaymentFeeRate: "", perspective: "Lender"
     };
     expect(toArrangementDefinition(draft, templates[0]).calls).toEqual([{ firstCallDate: "2027-01-01", cleanPricePercentOfPar: "102" }]);
     expect(toArrangementDefinition(draft, templates[1]).calls).toBeNull();
     expect(toArrangementDefinition({ ...draft, callPrice: "" }, templates[0]).calls).toBeNull();
+  });
+
+  it("states a prepayment right only when chosen on a template that accepts one", () => {
+    const draft: ArrangementDraft = {
+      templateId: "fixed-rate-amortizing-loan", name: "Prepayable", currency: "USD", startDate: "2026-01-01", maturityDate: "2031-01-01",
+      principal: "100000", paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "6", indexName: "", spread: "", floor: "", cap: "",
+      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "EqualPrincipal", interestOnlyPeriods: "", upfrontFee: "", firstCallDate: "", callPrice: "",
+      chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", prepaymentPermitted: true, prepaymentFeeRate: " 2 ", perspective: "Lender"
+    };
+    expect(toArrangementDefinition(draft, templates[1]).prepayment).toEqual({ feeRate: "2" });
+    expect(toArrangementDefinition({ ...draft, prepaymentFeeRate: "" }, templates[1]).prepayment).toEqual({ feeRate: null });
+    // Absent, not null: a definition without a right keeps its portable JSON and hash.
+    expect(toArrangementDefinition({ ...draft, prepaymentPermitted: false }, templates[1])).not.toHaveProperty("prepayment");
+    expect(toArrangementDefinition(draft, templates[0])).not.toHaveProperty("prepayment");
   });
 });

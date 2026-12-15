@@ -115,6 +115,29 @@ public sealed record OrderRequest
     public IReadOnlyDictionary<string, string>? Metadata { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public OrderSessionIntent? SessionIntent { get; init; }
+
+    /// <summary>
+    /// The price in the market event a strategy run was handling when it placed this order, and
+    /// that event's time. Absent for an order in another symbol or placed outside a market event.
+    /// Only a strategy run records this; an operator ticket that supplies one is refused. It is
+    /// evidence for measuring cost between decision and dispatch. It never prices, sizes, routes
+    /// or admits the order.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OrderMarketReference? DecisionReference { get; init; }
+}
+
+/// <summary>Which part of the market event a strategy run was handling gave its decision price.</summary>
+public static class OrderDecisionReferenceSources
+{
+    /// <summary>The price of the trade event.</summary>
+    public const string Trade = "strategy-event:trade";
+
+    /// <summary>The close of the bar event.</summary>
+    public const string BarClose = "strategy-event:bar-close";
+
+    /// <summary>The midpoint of the quote event, when both sides were positive and uncrossed.</summary>
+    public const string QuoteMidpoint = "strategy-event:quote-midpoint";
 }
 
 /// <summary>One leg in a multi-leg options order.</summary>

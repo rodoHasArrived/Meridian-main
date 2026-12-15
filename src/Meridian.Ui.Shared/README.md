@@ -23,6 +23,8 @@ apply before retrieving fills. The response separates quote coverage from comple
 coverage. The summary GET includes the FIFO cash reconciliation when supported.
 See [execution workflows](../../docs/engineering/execution-workflows.md#execution-quality).
 
+The [connected decision studies](../../docs/reference/decision-studies.md#connected-workstations) use linked portfolio observations and scoped run evidence. Only an explicitly confirmed short cover can reach the existing order manager.
+
 Retention diagnostics use the strategy-run store to enumerate retained backtests. A compatibility
 repository that cannot attest complete history can report known dependencies but cannot establish
 disposal eligibility. See [market-data disposal](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
@@ -182,6 +184,11 @@ explicit gateway declaration and a separate trigger. Browser tickets attach the 
 quote or unavailable revalidation returns a conflict before a new order is dispatched.
 Existing intent replay still retrieves retained outcomes. The revision grants no authority.
 See [execution workflows](../../docs/engineering/execution-workflows.md).
+
+The open-order list and order detail routes require account-scoped `ViewTrades` for every
+fund-owned order, including legacy orders without an intent. Broker orders also require
+visible fund ownership. An inaccessible order is omitted from the list and returns 404
+when requested by ID.
 
 ## Cancel-all incident reads
 

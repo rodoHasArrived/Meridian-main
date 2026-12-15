@@ -86,7 +86,8 @@ public sealed partial class IntercompanyNativeControlSmokeTests
             => Task.FromResult(ApiResponse<IntercompanyAgreementWorkQueueDto>.Ok(new(scope.AsOf, scope.ExpiryHorizonDays, RecordedAt, "Current", true,
                 "source-current", [_item], [new(Guid.NewGuid(), "G-1", "Synthetic guarantee", 1, SyntheticHash, Guid.NewGuid(), "Guarantor", Guid.NewGuid(), "Obligor",
                     "USD", "synthetic-bank", ExactBalance, new(2026, 1, 1), new(2027, 1, 1), null, IntercompanyAgreementStatusDto.Active,
-                    null, "Unavailable", "No reviewed underlying exposure mapping.")], []) { LedgerBookId = BookId, FundProfileId = "synthetic-fund", CanManage = true }));
+                    null, "Unavailable", "No reviewed underlying exposure mapping.")], [])
+            { LedgerBookId = BookId, FundProfileId = "synthetic-fund", CanManage = true }));
         public Task<ApiResponse<IntercompanyAgreementWorkItemDto>> ObserveAgreementWorkQueueAsync(IntercompanyObligationMonitorRequestDto scope,
             IntercompanyAgreementWorkQueueObserveRequestDto request, CancellationToken ct = default)
         {
@@ -102,9 +103,18 @@ public sealed partial class IntercompanyNativeControlSmokeTests
         private Task<ApiResponse<IntercompanyAgreementWorkItemDto>> Retain(Guid command, string action, string reason, string? owner)
         {
             var version = _item.Version + 1;
-            _item = _item with { Version = version, RecordHash = $"case-hash-{version}", IsTracked = true, Owner = owner, FirstSeenAtUtc = RecordedAt,
-                LastObservedAtUtc = RecordedAt, AgeDays = 0, History = [.. _item.History, new(command, version, $"case-hash-{version}", action,
-                    _item.State, "synthetic-operator", RecordedAt, reason, owner, null, [], ObservationDate, "source-current")] };
+            _item = _item with
+            {
+                Version = version,
+                RecordHash = $"case-hash-{version}",
+                IsTracked = true,
+                Owner = owner,
+                FirstSeenAtUtc = RecordedAt,
+                LastObservedAtUtc = RecordedAt,
+                AgeDays = 0,
+                History = [.. _item.History, new(command, version, $"case-hash-{version}", action,
+                    _item.State, "synthetic-operator", RecordedAt, reason, owner, null, [], ObservationDate, "source-current")]
+            };
             return Task.FromResult(ApiResponse<IntercompanyAgreementWorkItemDto>.Ok(_item));
         }
         public Task<ApiResponse<IntercompanyAgreementListDto>> ListAsync(IntercompanyAgreementQueryDto query, CancellationToken ct = default) => throw new NotSupportedException();

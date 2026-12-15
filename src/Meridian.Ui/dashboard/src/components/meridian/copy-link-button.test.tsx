@@ -58,8 +58,18 @@ describe("CopyLinkButton", () => {
     const record = "https://host/workstation/trading/orders?recordScope=1&runId=R#proof";
     expect(buildShareableLink(record, stored)).toBe(record);
     const link = "https://host/workstation/portfolio?accountId=B&asOf=2026-04-28#proof";
-    expect(buildShareableLink(link, stored)).toBe(link);
+    expect(buildShareableLink(link, stored)).toBe(link.replace("#proof", "&scopeMode=complete#proof"));
   });
+
+  it("marks an empty scope as complete", () => {
+    expect(buildShareableLink("https://host/workstation/portfolio", {})).toBe("https://host/workstation/portfolio?scopeMode=complete");
+  });
+
+  it.each(["?draft=private", "?access_token=secret", "?symbol=A&symbol=B", "#token=value", "?view=" + "x".repeat(2001)])(
+    "rejects unsafe or oversized view %#", suffix => {
+      expect(() => buildShareableLink("https://host/workstation/portfolio" + suffix, {})).toThrow();
+    }
+  );
 
   it("never overrides a scope value the URL already carries", () => {
     const link = buildShareableLink("https://host/workstation/trading?symbol=MSFT", { symbol: "AAPL" });

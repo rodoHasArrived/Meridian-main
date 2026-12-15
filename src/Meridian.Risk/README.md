@@ -11,7 +11,7 @@ last_reviewed: 2026-12-07
 
 # src/Meridian.Risk
 
-`DrawdownCircuitBreaker` is not composed by any host; the enforced drawdown guardrail is `Meridian.Ui.Shared.Services.DrawdownGuardrailRule`.
+The drawdown guardrail has one implementation: `Meridian.Ui.Shared.Services.DrawdownGuardrailRule`, which reports under the rule name `DrawdownCircuitBreaker`. The unused loss-since-inception `Meridian.Risk.Rules.DrawdownCircuitBreaker` class was removed on 2026-12-15.
 
 The enforced guardrail measures drawdown from a persisted equity high-water mark, not loss since
 inception. The peak is held as peak cumulative P&L (floored at zero, so deposits and withdrawals do

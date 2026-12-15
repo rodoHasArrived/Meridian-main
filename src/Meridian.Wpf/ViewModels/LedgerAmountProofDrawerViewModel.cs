@@ -162,14 +162,16 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
             var accountingDetails = AccountingPreparerAttestationPresentation.Describe(proof, out var accountingSummary,
                 selection.ReportScope is not null && reportContributorsMatch ? selection.JournalEntryIds : null);
             AccountingAttestationSummaryText = accountingSummary;
-            foreach (var detail in accountingDetails) AccountingAttestationDisclosures.Add(detail);
+            foreach (var detail in accountingDetails)
+                AccountingAttestationDisclosures.Add(detail);
             var preparerProjection = packet.PreparerAttestations;
             if (preparerProjection is not null && !PreparerAttestationEvidencePresentation.MatchesScope(
                 preparerProjection, proof.Scope.TenantId, proof.Scope.CompanyId, proof.Scope.LedgerBookId))
                 preparerProjection = null;
             var preparerDetails = PreparerAttestationEvidencePresentation.Describe(preparerProjection, out var preparerSummary);
             PreparerAttestationSummaryText = preparerSummary;
-            foreach (var detail in preparerDetails) PreparerAttestationDisclosures.Add(detail);
+            foreach (var detail in preparerDetails)
+                PreparerAttestationDisclosures.Add(detail);
             foreach (var warning in proof.Warnings)
             {
                 Warnings.Add(warning);
@@ -330,9 +332,12 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
             return;
         }
 
-        foreach (var approval in passport.Approvals) PassportApprovals.Add($"{approval.Label} ({approval.Kind})");
-        foreach (var reconciliation in passport.Reconciliations) PassportReconciliations.Add($"{reconciliation.Label} · {reconciliation.Id}");
-        foreach (var gap in passport.Gaps) PassportGaps.Add(gap);
+        foreach (var approval in passport.Approvals)
+            PassportApprovals.Add($"{approval.Label} ({approval.Kind})");
+        foreach (var reconciliation in passport.Reconciliations)
+            PassportReconciliations.Add($"{reconciliation.Label} · {reconciliation.Id}");
+        foreach (var gap in passport.Gaps)
+            PassportGaps.Add(gap);
         PassportChangeText = passport.Change is { } change
             && change.PriorPassport.Revision == passport.Reference.Identity.Revision
             && change.PriorPassport.Scope == passport.Reference.Identity.Scope
@@ -368,7 +373,8 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
         var observedJournals = new HashSet<Guid>();
         foreach (var item in proof.Evidence)
         {
-            if (item.Kind == "ledger-record") continue;
+            if (item.Kind == "ledger-record")
+                continue;
             var source = item.SourceScope;
             var parts = item.SourceSubjectId?.Split(':');
             if (source is null || source.TenantId != proof.Scope.TenantId || source.CompanyId != proof.Scope.CompanyId ||

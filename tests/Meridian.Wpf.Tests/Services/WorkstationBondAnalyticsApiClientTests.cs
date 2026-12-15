@@ -34,7 +34,8 @@ public sealed class WorkstationBondAnalyticsApiClientTests
 
         await new WorkstationSecurityMasterApiClient(api).GetBondAnalyticsAsync(new BondAnalyticsRequest(
             SecurityId, new BondCalculationContext(AsOf, new DateOnly(2026, 2, 15)), Yield: 0.03m,
-            YieldConvention: BondYieldConvention.NominalPeriodic) { CalculationVersion = version });
+            YieldConvention: BondYieldConvention.NominalPeriodic)
+        { CalculationVersion = version });
 
         query.Should().Contain("asOf=2026-02-15T00:00:00.0000000+00:00")
             .And.Contain("settlementDate=2026-02-15").And.Contain("yield=0.03").And.Contain("yieldConvention=NominalPeriodic");
@@ -50,7 +51,8 @@ public sealed class WorkstationBondAnalyticsApiClientTests
         using var api = new ApiClientService(new Factory(new Handler(_ => Json(Result()))));
 
         var response = await new WorkstationSecurityMasterApiClient(api).GetBondAnalyticsAsync(new BondAnalyticsRequest(
-            SecurityId, new BondCalculationContext(AsOf), Yield: 0.03m) { CalculationVersion = "bond-analytics-v3" });
+            SecurityId, new BondCalculationContext(AsOf), Yield: 0.03m)
+        { CalculationVersion = "bond-analytics-v3" });
 
         response.Success.Should().BeTrue(response.ErrorMessage);
         response.Data!.SpreadDv01.Should().Be(0.019512345678m);
@@ -69,7 +71,8 @@ public sealed class WorkstationBondAnalyticsApiClientTests
         {
             FloatingCoupon = new(new DateOnly(2026, 7, 15), false, "SOFR", 0.0212345678901234567890123456m, 100m,
                 0.0312345678901234567890123456m, "synthetic-sofr-forward")
-        }], [], [], [], [], []) { SpreadDv01 = 0.019512345678m };
+        }], [], [], [], [], [])
+    { SpreadDv01 = 0.019512345678m };
 
     private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK)
     {
