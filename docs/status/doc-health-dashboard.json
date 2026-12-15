@@ -1,11 +1,11 @@
 {
-  "total_files": 1184,
-  "orphaned_count": 349,
+  "total_files": 1183,
+  "orphaned_count": 348,
   "no_heading_count": 233,
   "stale_count": 0,
-  "todo_count": 295,
+  "todo_count": 300,
   "health_score": 84,
-  "signal_digest": "sha256:31b2a9766baab7557bd83eff1e14082d48b96649c7102570b4f564e0649808ba",
+  "signal_digest": "sha256:fee7c3b3d493421fa4f041561dc7cc744c5b6d9b00757c6139e91b81478e3bed",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -310,7 +310,6 @@
     "docs/engineering/documentation-review-2026-12-14-providers-retention.md",
     "docs/engineering/plans/security-master-review-2026-12-14.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
-    "docs/engineering/security-master-review-2026-12-08.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -2788,7 +2787,7 @@
     {
       "path": "docs/engineering/dead-code-inventory.md",
       "has_heading": true,
-      "todo_count": 3,
+      "todo_count": 8,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -3179,13 +3178,6 @@
     },
     {
       "path": "docs/engineering/plans/ui-shared-decomposition-plan.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/engineering/plans/web-ui-improvements-implementation-plan-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
