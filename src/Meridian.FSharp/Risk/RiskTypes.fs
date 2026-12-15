@@ -13,8 +13,6 @@ type RiskContext = {
     CurrentPositionQuantity: decimal
     MaxPositionSize: decimal option
     PortfolioValue: decimal option
-    InitialCapital: decimal option
-    MaxDrawdownPercent: decimal option
     RecentOrderRate: decimal option
     PortfolioExposure: decimal option
     /// Current gross market exposure for the order's symbol across the aggregated portfolio.

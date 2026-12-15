@@ -79,9 +79,7 @@ public sealed class PositionLimitRule : IRiskRule
             request,
             baseQuantity,
             maxPositionSize.Value,
-            portfolioValue: default,
-            initialCapital: default,
-            maxDrawdownPercent: default);
+            portfolioValue: default);
         var decision = Interop.RiskInterop.EvaluatePositionLimit(context);
 
         if (!decision.Approved)
