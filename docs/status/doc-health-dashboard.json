@@ -1,11 +1,11 @@
 {
-  "total_files": 1199,
+  "total_files": 1204,
   "orphaned_count": 349,
-  "no_heading_count": 237,
+  "no_heading_count": 241,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 84,
-  "signal_digest": "sha256:2bdfe932d90c4c1f80b2b84ead641f9ab104bde0d165e97af49c84f6f116f813",
+  "signal_digest": "sha256:13a31a9edd83dc7b7315d3e4bf6fdb71ac5b629403c9adb39c01157e9d162d78",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -379,6 +379,10 @@
     "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-report-github.md",
     "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-rerun-report-github.md",
     "benchmarks/results/latest-manual/results/Meridian.Benchmarks.WalChecksumBenchmarks-report-github.md",
+    "benchmarks/results/posted-ledger-and-attribution-2026-12-15/after-attribution-report-github.md",
+    "benchmarks/results/posted-ledger-and-attribution-2026-12-15/after-posted-ledger-report-github.md",
+    "benchmarks/results/posted-ledger-and-attribution-2026-12-15/before-attribution-report-github.md",
+    "benchmarks/results/posted-ledger-and-attribution-2026-12-15/before-posted-ledger-report-github.md",
     "benchmarks/results/reconciliation-run-projection-2026-12-14/after-report-github.md",
     "benchmarks/results/reconciliation-run-projection-2026-12-14/before-report-github.md",
     "benchmarks/results/short-run-short/results/Meridian.Benchmarks.WalChecksumBenchmarks-report-github.md",
@@ -1132,6 +1136,41 @@
     },
     {
       "path": "benchmarks/results/portfolio-reconstruction-2026-12-11/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/posted-ledger-and-attribution-2026-12-15/after-attribution-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/posted-ledger-and-attribution-2026-12-15/after-posted-ledger-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/posted-ledger-and-attribution-2026-12-15/before-attribution-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/posted-ledger-and-attribution-2026-12-15/before-posted-ledger-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/posted-ledger-and-attribution-2026-12-15/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
