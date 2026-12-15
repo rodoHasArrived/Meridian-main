@@ -74,6 +74,10 @@ public sealed record BacktestEngineMetadata(
     string ResultKind = BacktestResultKinds.Full,
     IReadOnlyList<string>? CoverageWarnings = null)
 {
+    /// <summary>Whether the imported summary supplied each input. Null on older results.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImportedMetricCoverage? ImportedMetrics { get; init; }
+
     /// <summary>Null on legacy runs or engines that cannot assess native replay inputs.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BacktestInputCoverage? InputCoverage { get; init; }
@@ -86,6 +90,9 @@ public sealed record BacktestEngineMetadata(
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public decimal? RunAttributedMarginInterest { get; init; }
 }
+
+/// <summary>Fields read from the external report before any compatibility defaults are applied.</summary>
+public sealed record ImportedMetricCoverage(bool StartingCapital, bool TotalReturn, bool SharpeRatio);
 
 public static class BacktestFinancingCoverageStatuses
 {

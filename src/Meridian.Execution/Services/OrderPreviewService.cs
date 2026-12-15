@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Numerics;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Execution.Interfaces;
@@ -14,6 +16,7 @@ public sealed class OrderPreviewService : IOrderPreviewService
 {
     private readonly IExecutionGateway _gateway;
     private readonly IOrderManager _orders;
+    private readonly Sdk.ExecutionMode _mode;
     private readonly IRiskValidator _risk;
     private readonly OrderAdmissionPolicy _admission;
     private readonly IOrderMarketReferenceSource _prices;
@@ -30,6 +33,8 @@ public sealed class OrderPreviewService : IOrderPreviewService
     {
         _gateway = gateway;
         _orders = orders;
+        _mode = gateway is IExecutionGatewayModeProvider provider
+            ? provider.ExecutionMode : BrokerageOrderPlacementGate.ResolveExecutionMode(configuration, gateway.GatewayId);
         _risk = risk;
         _prices = prices;
         _clock = clock ?? TimeProvider.System;
@@ -46,8 +51,8 @@ public sealed class OrderPreviewService : IOrderPreviewService
         var now = _clock.GetUtcNow();
         var checks = new List<OrderCheck>();
         var prepared = _admission.Prepare(request, request.ClientOrderId ?? "preview");
-        var normalized = prepared.SafeRequest;
         var decision = await _admission.EvaluatePreflightAsync(prepared, ct, observationOnly: true).ConfigureAwait(false);
+        var normalized = decision.ResolvedOrder?.Request ?? prepared.SafeRequest;
         if (decision.Refusal is { } refusal)
             checks.Add(new(refusal.ReasonCode ?? "ADMISSION_REJECTED", "blocked", refusal.Reason ?? "Admission refused."));
         else
@@ -86,7 +91,8 @@ public sealed class OrderPreviewService : IOrderPreviewService
             reference = null;
             checks.Add(new("REFERENCE_UNAVAILABLE", "blocked", "A fresh executable-side quote is required."));
         }
-        var supported = _coverage is not null && await _coverage.IsUsdEquityAsync(normalized, ct).ConfigureAwait(false)
+        var coveredId = _coverage is null ? null : await _coverage.ResolveUsdEquityIdAsync(normalized, ct).ConfigureAwait(false);
+        var supported = _coverage is not null && (coveredId.HasValue || await _coverage.IsUsdEquityAsync(normalized, ct).ConfigureAwait(false))
             && normalized.Legs is null or { Count: 0 }
             && normalized.OptionContract is null
             && normalized.Type is OrderType.Market or OrderType.Limit or OrderType.StopMarket or OrderType.StopLimit;
@@ -106,6 +112,9 @@ public sealed class OrderPreviewService : IOrderPreviewService
                 requiresApproval = risk.RequiresApproval;
                 foreach (var violation in risk.Violations)
                     checks.Add(new(violation.Code, risk.RequiresApproval ? "approval" : violation.IsBlocking ? "blocked" : "warning", violation.Message));
+                foreach (var message in risk.Warnings)
+                    if (!risk.Violations.Any(violation => violation.Message == message))
+                        checks.Add(new("RISK_WARNING", "warning", message));
                 if (!risk.IsApproved && !requiresApproval && !checks.Any(check => check.Status == "blocked"))
                     checks.Add(new(risk.Code ?? "RISK_REJECTED", "blocked", risk.RejectReason ?? "Risk evaluation refused this order."));
                 if (risk.IsApproved)
@@ -114,21 +123,98 @@ public sealed class OrderPreviewService : IOrderPreviewService
             else
                 checks.Add(new("RISK_PREVIEW_UNAVAILABLE", "unassessed", "The active risk validator does not support observation-only evaluation."));
         }
-        decimal? notional = null;
+        // Only the supported single-leg equity route establishes a USD/share basis. Never
+        // interpret broker-native dollars, face value, or an option count as shares.
+        var book = (_orders as OrderManagementSystem)?.PreviewBook(normalized.FundAccountId);
+        var securityId = decision.AccountingSecurityId ?? coveredId;
+        if (coveredId is { } identity && (identity == Guid.Empty || decision.AccountingSecurityId is { } admittedId && admittedId != identity ||
+            normalized.SecurityId is { } requestedId && requestedId != identity))
+        {
+            securityId = null;
+            checks.Add(new("PREVIEW_IDENTITY_CHANGED", "blocked", "Instrument identity changed. Resolve this ticket again."));
+        }
+        var quantityOrder = supported && securityId.HasValue && decision.ResolvedOrder?.Sizing is OrderSizing.Quantity;
+        decimal? current = null, projected = null, notional = null;
+        var multiplier = quantityOrder ? OrderRiskSizingPolicy.ResolveContractMultiplier(normalized) : 1m;
+        if (quantityOrder && normalized.FundAccountId is { } account && securityId is { } security)
+        {
+            current = book?.ReadEquityPreviewQuantity(account, security, normalized.Symbol);
+            if (current is { } held)
+            {
+                try
+                {
+                    var change = normalized.Side == OrderSide.Buy ? normalized.Quantity : -normalized.Quantity;
+                    var sum = checked(held + change);
+                    if (Units(sum) == Units(held) + Units(change))
+                        projected = sum;
+                    else
+                        checks.Add(new("POSITION_PRECISION_LOSS", "blocked", "The projected position cannot be represented exactly."));
+                }
+                catch (OverflowException)
+                {
+                    checks.Add(new("POSITION_OVERFLOW", "blocked", "Projected position exceeds decimal capacity."));
+                }
+            }
+        }
+
+        var canEstimate = quantityOrder && (book is null || current.HasValue);
         if (supported && reference is not null && normalized.Quantity > 0m)
         {
             try
             {
-                notional = decision.ResolvedOrder?.Sizing is OrderSizing.BrokerNotional dollars
-                ? dollars.Amount : checked(normalized.Quantity * (normalized.LimitPrice ?? reference.Price));
+                var price = normalized.LimitPrice ?? reference.Price;
+                notional = decision.ResolvedOrder?.Sizing switch
+                {
+                    OrderSizing.BrokerNotional dollars => dollars.Amount,
+                    OrderSizing.Quantity when canEstimate => OrderRiskSizingPolicy.MeasureOrderValue(normalized.Quantity,
+                        price, null, null, multiplier),
+                    _ => null
+                };
+                if (canEstimate && notional is { } estimate &&
+                    Units(estimate) * BigInteger.Pow(10, 56) != Units(normalized.Quantity) * Units(price) * Units(multiplier))
+                {
+                    notional = null;
+                    checks.Add(new("NOTIONAL_PRECISION_LOSS", "blocked", "The estimated notional cannot be represented exactly."));
+                }
             }
             catch (OverflowException) { checks.Add(new("NOTIONAL_OVERFLOW", "blocked", "Order notional exceeds decimal capacity.")); }
         }
         checks.Add(new("FEES_UNKNOWN", "warning", "Broker commissions and fees are not yet known. Estimated notional excludes costs."));
-        var expires = reference is null ? now : new[] { now.AddSeconds(30), reference.ObservedAt.AddSeconds(30) }.Min();
+        var expires = reference is null ? now : reference.ObservedAt.AddSeconds(30);
+        if (reference is not null && expires <= _clock.GetUtcNow())
+            checks.Add(new("REFERENCE_EXPIRED", "blocked", "The quote expired during evaluation. Run the checks again."));
         var fingerprint = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(normalized, ExecutionJsonContext.Default.OrderRequest));
-        return new(normalized, fingerprint, now, expires,
+        var impact = new OrderImpact(normalized.FundAccountId, normalized.Symbol, securityId,
+            normalized.Side.ToString(), normalized.Type.ToString(), _mode.ToString(),
+            Exact(normalized.Quantity)!, Exact(current), Exact(projected),
+            canEstimate && reference is not null ? Exact(normalized.LimitPrice ?? reference.Price) : null,
+            !canEstimate || reference is null ? null : normalized.LimitPrice.HasValue ? "Limit"
+                : normalized.Side == OrderSide.Buy ? "Ask" : "Bid",
+            reference?.ObservedAt, canEstimate ? "USD" : null, canEstimate ? "shares" : null,
+            canEstimate ? Exact(multiplier) : null, canEstimate ? Exact(notional) : null,
+            current is null ? "No verified equity position for this account and instrument."
+                : projected is null ? "Projected position is outside decimal precision." : null, "");
+        var result = new OrderPreviewResult(normalized, fingerprint, now, expires,
             checks.All(check => check.Status is not ("blocked" or "unassessed")), requiresApproval,
-            notional, null, reference, checks);
+            notional, null, reference, checks)
+        { Impact = impact };
+
+        // Exclude the changing evaluation clock. Keep ticket terms, account, book, route,
+        // instrument, quote timestamp/expiry, signed position and every risk check in scope.
+        var evidence = JsonSerializer.Serialize(result with { EvaluatedAt = default }, ExecutionJsonContext.Default.OrderPreviewResult);
+        var revision = Sha256Digest.ComputeUtf8($"{book?.BookId:D}:{_gateway.GatewayId}:{evidence}");
+        return result with { Impact = impact with { Revision = revision } };
     }
+
+    // Even checked decimal arithmetic can silently round. Compare the domain result with
+    // exact integer arithmetic in 10^-28 units. A product of three inputs carries two
+    // additional factors of 10^28 relative to the result.
+    private static BigInteger Units(decimal value)
+    {
+        var bits = decimal.GetBits(value);
+        var magnitude = (BigInteger)(uint)bits[0] | (BigInteger)(uint)bits[1] << 32 | (BigInteger)(uint)bits[2] << 64;
+        return (decimal.IsNegative(value) ? -magnitude : magnitude) * BigInteger.Pow(10, 28 - value.Scale);
+    }
+
+    private static string? Exact(decimal? value) => value?.ToString(CultureInfo.InvariantCulture);
 }

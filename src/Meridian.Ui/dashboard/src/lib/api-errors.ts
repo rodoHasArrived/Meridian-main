@@ -125,7 +125,7 @@ export function readOrderSubmissionRefusal(error: unknown): string | null {
   // The submit route reserves these responses for validation, authorization, rate limits,
   // and confirmed rejections. Timeouts and unqualified server errors carry no such proof.
   const refusalStatus = [400, 401, 403, 404, 405, 413, 415, 422, 429].includes(error.status);
-  if (!refusalStatus && error.status !== 503) {
+  if (!refusalStatus && error.status !== 503 && error.status !== 409) {
     return null;
   }
 
@@ -137,7 +137,8 @@ export function readOrderSubmissionRefusal(error: unknown): string | null {
   }
   const unavailableBeforeDispatch = error.status === 503
     && body?.type === "https://meridian.io/errors/execution-pre-dispatch-unavailable";
-  if ((!refusalStatus && !unavailableBeforeDispatch) || body?.requiresOrderReconciliation === true) {
+  const stalePreview = error.status === 409 && body?.type === "https://meridian.io/errors/execution-preview-changed";
+  if ((!refusalStatus && !unavailableBeforeDispatch && !stalePreview) || body?.requiresOrderReconciliation === true) {
     return null;
   }
 

@@ -16,7 +16,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// These are display figures over <see cref="IPosition"/>. They are not the enforced exposure
 /// snapshot (<c>Meridian.Risk.IPortfolioExposureProvider</c>, which also reserves open orders)
 /// and not the enforced drawdown guardrail (measured from a persisted high-water mark). The
-/// callers still choose the mark source and the wording.
+/// callers still choose the mark source and supply any authorized runtime risk evidence.
 /// </remarks>
 public static partial class WorkstationEndpoints
 {
@@ -29,6 +29,7 @@ public static partial class WorkstationEndpoints
     /// <summary>Display band for a filled book's total P&amp;L against its value.</summary>
     internal enum FilledBookRiskBand
     {
+        Unavailable,
         Healthy,
         Observe,
         Constrained
@@ -173,16 +174,40 @@ public static partial class WorkstationEndpoints
     /// </summary>
     internal static FilledBookRiskBand ClassifyFilledBookRisk(decimal totalPnl, decimal portfolioValue)
     {
-        var ratio = portfolioValue > 0m ? totalPnl / portfolioValue : 0m;
-        if (ratio < ConstrainedPnlToBookValue)
-        {
+        if (portfolioValue <= 0m)
+            return FilledBookRiskBand.Unavailable;
+        if (totalPnl < portfolioValue * ConstrainedPnlToBookValue)
             return FilledBookRiskBand.Constrained;
-        }
-
-        return ratio < ObservePnlToBookValue ? FilledBookRiskBand.Observe : FilledBookRiskBand.Healthy;
+        return totalPnl < portfolioValue * ObservePnlToBookValue ? FilledBookRiskBand.Observe : FilledBookRiskBand.Healthy;
     }
 
-    /// <summary>A ratio as a signed percentage, or a dash when the denominator is not positive.</summary>
-    internal static string FormatRatioOrDash(decimal numerator, decimal denominator) =>
-        denominator > 0m ? FormatPercent(numerator / denominator) : "—";
+    private static WorkstationTradingRiskState BuildBookRisk(
+        PortfolioBook? book, decimal gross, decimal net, bool includesCost, WorkstationRiskDescriptor? runtime)
+    {
+        // A single observation supports a loss band. Maximum drawdown requires a
+        // history of peaks and troughs, and available buying power has no usage denominator.
+        var band = book?.Realized is { } realized
+            ? ClassifyFilledBookRisk(realized + book.Unrealized, book.Value)
+            : FilledBookRiskBand.Unavailable;
+        var summary = runtime?.Summary ?? (band switch
+        {
+            FilledBookRiskBand.Healthy => "Book P&L is at least −2% of portfolio value.",
+            FilledBookRiskBand.Observe => "Book P&L is below −2% of portfolio value.",
+            FilledBookRiskBand.Constrained => "Book P&L is below −5% of portfolio value.",
+            _ => "Portfolio risk information is unavailable."
+        });
+        if (includesCost)
+            summary += " Risk exposure includes unmarked positions at cost.";
+
+        return new WorkstationTradingRiskState(
+            State: runtime?.State ?? band.ToString(),
+            Summary: summary,
+            NetExposure: book is not null ? FormatHoldingMoney(net, book.Currency) : "—",
+            GrossExposure: book is not null ? FormatHoldingMoney(gross, book.Currency) : "—",
+            Var95: "—",
+            MaxDrawdown: "—",
+            BuyingPowerUsed: "—",
+            ActiveGuardrails: runtime?.ActiveGuardrails ?? [],
+            Guardrails: runtime?.Guardrails ?? []);
+    }
 }

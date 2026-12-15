@@ -5,6 +5,7 @@ import {
   LoaderCircle
 } from "lucide-react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { OrderRecoveryProvider } from "@/hooks/order-recovery";
 import { useWorkstationOperator } from "@/hooks/use-workstation-operator";
 import "@/styles/app-shell.css";
 import { meridianBrandAssets } from "@/design-system/assets";
@@ -396,19 +397,20 @@ interface WorkspaceProps {
 
 function OperatorWorkspace(props: WorkspaceProps) {
   const operator = useWorkstationOperator();
-  if (operator.verificationFailed) {
-    return (
-      <main className="grid gap-3 p-4">
-        <p role="alert">Operator verification failed. Trading and workspace actions are unavailable.</p>
-        <Button type="button" className="justify-self-start" onClick={() => { void operator.verify(); }}>Retry operator verification</Button>
-      </main>
-    );
-  }
-  if (!operator.ready) return <WorkspaceRouteFallback title="Checking operator session" />;
+  if (!operator.ready && !operator.verificationFailed) return <WorkspaceRouteFallback title="Checking operator session" />;
   return (
-    <ActivityLogProvider key={operator.generation} storage={operator.storage}>
-      <AppShell {...props} operator={operator} />
-    </ActivityLogProvider>
+    <OrderRecoveryProvider key={operator.generation}>
+      {operator.verificationFailed ? (
+        <main className="grid gap-3 p-4">
+          <p role="alert">Operator verification failed. Trading and workspace actions are unavailable.</p>
+          <Button type="button" className="justify-self-start" onClick={() => { void operator.verify(); }}>Retry operator verification</Button>
+        </main>
+      ) : (
+        <ActivityLogProvider storage={operator.storage}>
+          <AppShell {...props} operator={operator} />
+        </ActivityLogProvider>
+      )}
+    </OrderRecoveryProvider>
   );
 }
 
@@ -512,6 +514,7 @@ function AppShell({
     providerRoutingBindings,
     providerRoutingTrustSnapshots,
     providerRoutingRefreshing,
+    providerAuthorityCurrent,
     rolePermissionCatalog,
     securityAssetProfiles,
     ledgerMappingWorkbench,
@@ -529,6 +532,8 @@ function AppShell({
     workspaceErrors,
     workspaceRefresh,
     tradingReadStatus,
+    accountingReadStatus,
+    reportingReadStatus,
     figureSourceLoadedAt,
     figureSourcesStale,
     figureSourceScope,
@@ -962,6 +967,7 @@ function AppShell({
   }, [hash, pathname, search, shell.routePresentation]);
   const dataRouteElement = (
     <DataScreen
+      canManageCredentials={operator.canManageCredentials && providerAuthorityCurrent}
       data={data}
       session={session}
       providerConnections={providerConnections}
@@ -1196,7 +1202,7 @@ function AppShell({
                   {TRADING_WORKSTATION_SCREEN_ROUTES.map((route) => (
                     <Route key={route} path={route} element={<TradingScreen
                       key={`${operatingScopeInput.fundAccountId ?? ""}/${trading?.scopedPaperOrderIntentKey ?? ""}`}
-                      operatorRecovery={operator.orderRecovery} readStatus={tradingReadStatus} data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                      readStatus={tradingReadStatus} data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
                   ))}
                   <Route path="/portfolio/family-office" element={<FamilyOfficeScreen />} />
                   <Route path="/portfolio/loan-book" element={<LoanBookScreen />} />
@@ -1239,7 +1245,10 @@ function AppShell({
                   <Route path="/accounting/*" element={<AccountingScreen data={accounting} multiAssetCoverage={portfolioMultiAssetCoverage} session={session} securityMasterReviewEnabled={isFeatureCapabilityEnabled(featureCapabilities, FEATURE_CAPABILITY_KEYS.securityMaster)} />} />
                   <Route path="/reporting/operations-record" element={<OperationsRecordReleaseScreen data={data} reporting={reporting} />} />
                   <Route path="/reporting/library" element={<ReportLibraryScreen data={reporting} />} />
-                  <Route path="/reporting/run" element={<ReportRunParametersScreen data={reporting} accounting={accounting} />} />
+                  <Route path="/reporting/run" element={<ReportRunParametersScreen
+                    data={reporting} accounting={accounting}
+                    accountingReadStatus={accountingReadStatus} reportingReadStatus={reportingReadStatus}
+                  />} />
                   <Route path="/reporting/preview" element={<ReportPreviewValidationScreen data={reporting} />} />
                   <Route path="/reporting/runs/detail" element={<ReportRunDetailScreen data={reporting} />} />
                   <Route path="/reporting/evidence" element={<EvidenceWorkbenchScreen />} />

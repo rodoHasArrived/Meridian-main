@@ -1035,6 +1035,7 @@ public static class UiApiRoutes
     public const string OperationsContinuityReopen = "/api/workstation/operations/continuity/{workflowId:guid}/reopen";
     public const string RunsCompare = "/api/workstation/runs/compare";
     public const string RunsDiff = "/api/workstation/runs/diff";
+    public const string RunsPortfolioStudy = "/api/workstation/runs/portfolio-study";
     public const string RunsEquityCurve = "/api/workstation/runs/{runId}/equity-curve";
     public const string RunsFills = "/api/workstation/runs/{runId}/fills";
     public const string RunsAttribution = "/api/workstation/runs/{runId}/attribution";
@@ -1048,6 +1049,8 @@ public static class UiApiRoutes
     public const string ReconciliationStatementRuns = "/api/workstation/reconciliation/statement-runs";
     public const string ReconciliationStatementRunById = "/api/workstation/reconciliation/statement-runs/{runId}";
     public const string ReconciliationStatementRunValidation = "/api/workstation/reconciliation/statement-runs/{runId}/validation";
+    public const string ReconciliationStatementRunBrokerCash = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash";
+    public const string ReconciliationStatementRunBrokerCashInvestigate = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash/investigate";
     public const string ReconciliationStatementRunBreaks = "/api/workstation/reconciliation/statement-runs/{runId}/breaks";
     public const string ReconciliationStatementRunManualMatch = "/api/workstation/reconciliation/statement-runs/{runId}/manual-match";
     public const string ReconciliationStatementRunReconcile = "/api/workstation/reconciliation/statement-runs/{runId}/reconcile";
@@ -1119,6 +1122,7 @@ public static class UiApiRoutes
     public const string RunsStrategyVersionDiff = "/api/workstation/runs/{runId}/strategy-version-diff";
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
     public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";
+    public const string RunsReviews = "/api/workstation/runs/{runId}/reviews";
     public const string RunsLedgerTrialBalance = "/api/workstation/runs/{runId}/ledger/trial-balance";
     public const string RunsLedgerExport = "/api/workstation/runs/{runId}/ledger/export";
     public const string RunsLedgerJournal = "/api/workstation/runs/{runId}/ledger/journal";
@@ -1444,6 +1448,7 @@ public static class UiApiRoutes
     public const string FundStructureNavTrend = "/api/fund-structure/nav-trend";
 
     // Fund account brokerage read-side sync endpoints
+    public const string FundAccountBrokerageSyncDiscovery = "/api/fund-accounts/brokerage-sync/discovery";
     public const string FundAccountBrokerageSyncAccounts = "/api/fund-accounts/brokerage-sync/accounts";
     public const string FundAccountBrokerageSyncStatus = "/api/fund-accounts/{accountId}/brokerage-sync/status";
     public const string FundAccountBrokerageSyncRun = "/api/fund-accounts/{accountId}/brokerage-sync/run";

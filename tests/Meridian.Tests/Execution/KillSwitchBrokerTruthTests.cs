@@ -22,7 +22,7 @@ public sealed class KillSwitchBrokerTruthTests
     [Fact]
     public async Task CancelAllAsync_CancelsBrokerOnlyOrders_AndCancelsSharedOrdersExactlyOnce()
     {
-        await using var gateway = new UnionSweepBrokerageGateway();
+        await using var gateway = new CompleteBookGateway();
         using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance);
         await oms.StartAsync();
 
@@ -64,6 +64,8 @@ public sealed class KillSwitchBrokerTruthTests
         sweep.Cancelled.Should().Be(2);
         sweep.StillWorking.Should().BeEmpty();
         sweep.BrokerViewUnavailable.Should().BeFalse();
+        sweep.BrokerVerified.Should().BeTrue();
+        sweep.LocalBookOnly.Should().BeFalse();
 
         gateway.CancelRequests.Should().ContainSingle(id => id == "broker-1",
             "the tracked path must cancel through the broker UUID from the matching broker row");
@@ -158,6 +160,45 @@ public sealed class KillSwitchBrokerTruthTests
     }
 
     [Fact]
+    public async Task CancelAllAsync_LostAcknowledgementsKeepRecoveryIdsWithoutPublishingTransportExceptions()
+    {
+        await using var gateway = new CompleteBookGateway();
+        using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance);
+        await oms.StartAsync();
+        var tracked = await oms.PlaceOrderAsync(new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 1m,
+            LimitPrice = 150m
+        });
+        tracked.Success.Should().BeTrue();
+        foreach (var id in new[] { "tracked-broker", "external-broker" })
+        {
+            gateway.BrokerOpenOrders.Add(new BrokerOrder
+            {
+                OrderId = id,
+                ClientOrderId = id == "tracked-broker" ? tracked.OrderId : "external-client",
+                Symbol = "AAPL",
+                Side = OrderSide.Buy,
+                Type = OrderType.Limit,
+                Quantity = 1m,
+                Status = OrderStatus.Accepted
+            });
+            gateway.LoseCancellationAcknowledgement.Add(id);
+        }
+
+        var sweep = await oms.CancelAllAsync();
+
+        sweep.StillWorking.Select(item => item.OrderId).Should().BeEquivalentTo(new[] { tracked.OrderId, "external-broker" });
+        sweep.StillWorking.Should().OnlyContain(item => item.Reason.Contains("before retrying"));
+        sweep.Describe().Should().NotContain("Broker cancellation acknowledgement was lost.");
+        sweep.BrokerVerified.Should().BeFalse();
+        sweep.RequiresOperatorAction.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task CancelAllAsync_WhenBrokerCancellationRemainsPending_DoesNotReportCompleted()
     {
         await using var gateway = new UnionSweepBrokerageGateway();
@@ -196,7 +237,7 @@ public sealed class KillSwitchBrokerTruthTests
     [Fact]
     public async Task CancelAllAsync_WhenAnOrderAppearsDuringConvergence_DoesNotReportCompleted()
     {
-        await using var gateway = new UnionSweepBrokerageGateway();
+        await using var gateway = new CompleteBookGateway();
         using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance);
         await oms.StartAsync();
 
@@ -232,6 +273,7 @@ public sealed class KillSwitchBrokerTruthTests
         var sweep = await oms.CancelAllAsync();
 
         sweep.Outcome.Should().NotBe(KillSwitchSweepOutcome.Completed);
+        sweep.BrokerVerified.Should().BeFalse();
         sweep.StillWorking.Should().ContainSingle(failure =>
             failure.OrderId == "late-broker-order"
             && failure.Symbol == "MSFT"
@@ -412,6 +454,49 @@ public sealed class KillSwitchBrokerTruthTests
         sweep.Describe().Should().Contain("broker", "the rendered verdict must carry the warning too");
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task CancelAllAsync_NullBrokerListingIsMissingEvidenceEvenWhenTheLocalBookIsEmpty(int missingRead)
+    {
+        await using var gateway = new CompleteBookGateway { MissingRead = missingRead };
+        using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance);
+        await oms.StartAsync();
+        if (missingRead == 2)
+        {
+            gateway.BrokerOpenOrders.Add(new BrokerOrder
+            {
+                OrderId = "residue",
+                Symbol = "AAPL",
+                Status = OrderStatus.Accepted,
+                Side = OrderSide.Buy,
+                Type = OrderType.Limit,
+                Quantity = 1m
+            });
+        }
+
+        var sweep = await oms.CancelAllAsync();
+
+        sweep.BrokerViewUnavailable.Should().BeTrue();
+        sweep.BrokerVerified.Should().BeFalse();
+        sweep.RequiresOperatorAction.Should().BeTrue();
+        sweep.StillWorking.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CancelAllAsync_VerifiedEmptyBrokerBookHasAffirmativeEvidence()
+    {
+        await using var gateway = new CompleteBookGateway();
+        using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance);
+        await oms.StartAsync();
+
+        var sweep = await oms.CancelAllAsync();
+
+        sweep.BrokerVerified.Should().BeTrue();
+        sweep.LocalBookOnly.Should().BeFalse();
+        sweep.Requested.Should().Be(0);
+    }
+
     [Fact]
     public async Task CancelAllAsync_OverAnEmptyInMemoryBook_WithAnUnreachableBroker_DoesNotClaimAVerifiedEmptyBook()
     {
@@ -590,12 +675,47 @@ public sealed class KillSwitchBrokerTruthTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelAllAsync_AnUncertifiedListingStillSweepsKnownOrdersWithoutVerifyingTheBook(bool hasKnownOrder)
+    {
+        await using var gateway = new UnionSweepBrokerageGateway();
+        using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance);
+        await oms.StartAsync();
+        if (hasKnownOrder)
+        {
+            gateway.BrokerOpenOrders.Add(new BrokerOrder
+            {
+                OrderId = "broker-known",
+                Symbol = "MSFT",
+                Side = OrderSide.Sell,
+                Type = OrderType.Limit,
+                Status = OrderStatus.Accepted,
+                Quantity = 1m
+            });
+        }
+
+        var sweep = await oms.CancelAllAsync();
+
+        sweep.Outcome.Should().Be(KillSwitchSweepOutcome.Completed);
+        sweep.Cancelled.Should().Be(hasKnownOrder ? 1 : 0);
+        gateway.OpenOrdersReadCount.Should().Be(hasKnownOrder ? 2 : 1);
+        sweep.StillWorking.Should().BeEmpty();
+        sweep.LocalBookOnly.Should().BeFalse();
+        sweep.BrokerVerified.Should().BeFalse("the adapter may have returned only a page or normalized missing data to []");
+    }
+
+    private sealed class CompleteBookGateway : UnionSweepBrokerageGateway, ICompleteOpenOrderBookGateway
+    {
+    }
+
     /// <summary>
     /// Brokerage gateway double with a configurable broker-side open-order book, so the tests can
     /// stage the exact disagreement between the broker's book and the OMS's in-memory dictionary
     /// that the union sweep exists to resolve.
     /// </summary>
-    internal sealed class UnionSweepBrokerageGateway :
+    internal class UnionSweepBrokerageGateway :
         IBrokerageGateway,
         IExecutionGatewayModeProvider,
         IExplicitOrderCancellationGateway,
@@ -609,6 +729,7 @@ public sealed class KillSwitchBrokerTruthTests
         public List<BrokerOrder> BrokerOpenOrders { get; } = new();
 
         public Exception? OpenOrdersFailure { get; init; }
+        public int? MissingRead { get; init; }
 
         public IReadOnlyList<BrokerOrder>? ChildOrdersOnSubmit { get; init; }
 
@@ -813,6 +934,8 @@ public sealed class KillSwitchBrokerTruthTests
         public async Task<IReadOnlyList<BrokerOrder>> GetOpenOrdersAsync(CancellationToken ct = default)
         {
             var readCount = Interlocked.Increment(ref _openOrdersReadCount);
+            if (readCount == MissingRead)
+                return null!;
             if (OpenOrdersFailure is { } failure)
             {
                 throw failure;

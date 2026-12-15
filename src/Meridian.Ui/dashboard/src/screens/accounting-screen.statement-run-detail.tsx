@@ -7,12 +7,13 @@
  * Breaks & Cases described breaks without showing one. The three per-run routes
  * were mapped the whole time and never called.
  *
- * This component owns the tab bodies. Validation and Breaks & Cases render the
- * server's rows; the remaining tabs keep their existing descriptive banner,
- * because no route on this run supplies their contents.
+ * Validation and Breaks & Cases render the statement service's rows. The Cash
+ * tab also opens an independent, account-scoped broker comparison. Its history
+ * and open findings stay separate from statement-to-book totals.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BrokerStatementCash } from "@/screens/broker-statement-cash";
 import { RefreshCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,6 +53,7 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
   // Validation and breaks are only ever read for the run they were served for. The
   // selected run can change while a read is in flight, and a verdict from the previous
   // run must never decide whether this run's Reconcile action is enabled.
+  const [activeTab, setActiveTab] = useState<string>(tabs[0]?.id ?? "");
   const currentRunId = useRef(runId);
   currentRunId.current = runId;
   const refreshRevision = useRef(0);
@@ -156,13 +158,13 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>Validation issues</span>
           <Badge variant={validationView.blocked ? "danger" : "outline"}>{validationView.countLabel}</Badge>
           <span>Breaks</span>
           <Badge variant={breaksView.breachedCount > 0 ? "danger" : "outline"}>{breaksView.countLabel}</Badge>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant="outline"
@@ -195,6 +197,9 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
 
       <Tabs
         id={panelId}
+        className="min-w-0 grid-cols-1"
+        value={activeTab}
+        onValueChange={setActiveTab}
         aria-label="Statement run detail tabs"
         tabs={tabs.map((tab) => ({
           ariaLabel: tab.ariaLabel,
@@ -206,7 +211,10 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
       >
         {tabs.map((tab) => (
           <TabPanel key={tab.id}>
-            {renderTabBody(tab, validationView, breaksView, loading)}
+            {tab.id === "cash" && runId && !tab.disabled
+              ? activeTab === "cash" && <BrokerStatementCash key={runId} runId={runId}
+                  validationReady={validationView.loaded && !validationView.blocked && !loading} />
+              : renderTabBody(tab, validationView, breaksView, loading)}
           </TabPanel>
         ))}
       </Tabs>

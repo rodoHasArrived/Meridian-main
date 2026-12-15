@@ -22,7 +22,8 @@ public sealed class StrategyRevisionAssessmentService(
     IStrategyRepository repository,
     StrategyVersionDiffService versions,
     IPromotionRecordStore? promotions = null,
-    StrategyLiveAuthorizationService? liveAuthorization = null)
+    StrategyLiveAuthorizationService? liveAuthorization = null,
+    StrategyRunReviewService? runReviews = null)
 {
     /// <summary>Most records listed per version for one kind. Counts are always complete.</summary>
     public const int MaxItemsPerSide = 10;
@@ -147,6 +148,10 @@ public sealed class StrategyRevisionAssessmentService(
                     $"Approved for live by {record.ApprovedBy ?? "an unrecorded reviewer"}"))
         };
 
+        // A host without the review service has no reviews to assign; the kind is then not listed.
+        if (runReviews is not null)
+            lines.Insert(4, await RunReviewLineAsync(runReviews, diff, runs, baseId, targetId, scope, ct).ConfigureAwait(false));
+
         lines.Add(await AuthorizationLineAsync(diff, approvals, baseId, targetId, VersionOf, ct).ConfigureAwait(false));
 
         // While some approvals could not be assigned, "none" is not established for an approval kind.
@@ -236,6 +241,34 @@ public sealed class StrategyRevisionAssessmentService(
 
         var baseItems = For(baseId);
         return Line(kind, label, diff, baseItems, diff.IsIdentical ? baseItems : For(targetId));
+    }
+
+    /// <summary>
+    /// The latest review of each paper or live run, counted for the version the review itself
+    /// retained. A review of one version says nothing about how another version traded.
+    /// </summary>
+    private static async Task<StrategyRevisionEvidenceLineDto> RunReviewLineAsync(
+        StrategyRunReviewService runReviews,
+        StrategyVersionDiffDto diff,
+        IReadOnlyList<StrategyRunEntry> runs,
+        string baseId,
+        string targetId,
+        StrategyRunReadScope scope,
+        CancellationToken ct)
+    {
+        const string Label = "Run review";
+        var reviews = await runReviews
+            .GetLatestReviewsAsync(runs.Where(static run => run.RunType != RunType.Backtest).Select(static run => run.RunId).ToArray(), scope, ct)
+            .ConfigureAwait(false);
+        StrategyRevisionEvidenceItemDto[] For(string version) => reviews
+            .Where(review => string.Equals(review.StrategyArtifactId, version, StringComparison.Ordinal))
+            .Select(static review => new StrategyRevisionEvidenceItemDto(
+                review.RunId, null, review.ReviewedAt,
+                $"Latest review of this {review.RunMode.ToLowerInvariant()} run, by {review.ReviewedBy}: {review.Conclusion}"))
+            .ToArray();
+
+        var baseItems = For(baseId);
+        return Line(Tokens.KindRunReview, Label, diff, baseItems, diff.IsIdentical ? baseItems : For(targetId));
     }
 
     private async Task<StrategyRevisionEvidenceLineDto> AuthorizationLineAsync(

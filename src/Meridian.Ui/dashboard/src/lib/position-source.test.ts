@@ -13,7 +13,15 @@ describe("position source labels", () => {
     expect(describeBrokerageSessionSource({ provider: "Alpaca", account: "DU1234567", environment: "paper" }))
       .toEqual({ kind: "paper-session", accountRef: "…4567", label: "Paper session (Alpaca …4567)" });
     expect(describeBrokerageSessionSource({ provider: "Alpaca", account: "LIVE-9", environment: "live" }).label).toBe("Live session (Alpaca …VE-9)");
-    expect(describeBrokerageSessionSource(null)).toEqual({ kind: "paper-session", accountRef: null, label: "Paper session" });
+    expect(describeBrokerageSessionSource({ environment: "simulation" }))
+      .toEqual({ kind: "simulation-session", accountRef: null, label: "Simulation session" });
+  });
+
+  it("withholds the routing mode when a gateway is unavailable", () => {
+    for (const source of [null, undefined, {}, { environment: "unknown" as const }]) {
+      expect(describeBrokerageSessionSource(source))
+        .toEqual({ kind: "unknown-session", accountRef: null, label: "Session mode unavailable" });
+    }
   });
 
   it("separates live holdings across accounts from retained run records", () => {

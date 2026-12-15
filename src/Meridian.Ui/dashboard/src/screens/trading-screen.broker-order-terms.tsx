@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { typeLabels } from "./trading-screen.order-rules";
 import { describeApiError } from "@/lib/api-errors";
 import { getExecutionOrderTerms, type ExecutionOrderTerms, type SessionIntent } from "@/lib/api/execution-workflows.api";
 
 const ORDER_TYPE_LABELS: Record<string, string> = {
-  Market: "Market", Limit: "Limit", StopMarket: "Stop", StopLimit: "Stop limit", MarketOnOpen: "Market on open",
+  ...typeLabels, MarketOnOpen: "Market on open",
   MarketOnClose: "Market on close", LimitOnOpen: "Limit on open", LimitOnClose: "Limit on close", TrailingStop: "Trailing stop"
 };
 const TIME_IN_FORCE_LABELS: Record<string, string> = {
@@ -18,18 +19,13 @@ function declared(value: boolean | null, yes: string, no: string): string {
   return value === null ? "Not declared" : value ? yes : no;
 }
 
-/** The ticket calls a stop order "Stop"; the gateway declares it as StopMarket. */
-export function ticketOrderTypeName(ticketType: string): string {
-  return ticketType === "Stop" ? "StopMarket" : ticketType;
-}
-
 /**
  * Terms of the draft order the declaration does not include. Advisory only: the server check on
  * the same declaration decides, and an empty declaration is not treated as a refusal.
  */
 export function draftTermsNotAccepted(terms: ExecutionOrderTerms, orderType: string, sessionIntent: SessionIntent): string[] {
   const issues: string[] = [];
-  const type = ticketOrderTypeName(orderType);
+  const type = orderType;
   if (terms.orderTypes.length > 0 && !terms.orderTypes.includes(type))
     issues.push(`${terms.brokerName} does not accept ${(ORDER_TYPE_LABELS[type] ?? type).toLowerCase()} orders.`);
   if (sessionIntent === "ExtendedHours" && terms.supportsExtendedHours === false)
@@ -37,26 +33,42 @@ export function draftTermsNotAccepted(terms: ExecutionOrderTerms, orderType: str
   return issues;
 }
 
-/**
- * What the gateway orders are routed through declares it accepts, shown before the order is
- * checked. It is the adapter's statement, not the account's permissions and not authority to trade.
- */
-export function BrokerOrderTermsPanel({ orderType, sessionIntent, api = {} }: {
-  orderType: string; sessionIntent: SessionIntent; api?: { load?: typeof getExecutionOrderTerms };
-}) {
-  const load = api.load ?? getExecutionOrderTerms;
-  const [terms, setTerms] = useState<ExecutionOrderTerms | null>(null);
-  const [error, setError] = useState<string | null>(null);
+interface TermsResult {
+  terms: ExecutionOrderTerms | null;
+  error: string | null;
+}
 
+/** One declaration supplies the selector, the submission gate and the displayed terms. */
+export function useBrokerOrderTerms(load: typeof getExecutionOrderTerms | undefined, scope: string) {
+  const key = useMemo(() => ({ load, scope }), [load, scope]);
+  const [result, setResult] = useState<(TermsResult & { key: typeof key }) | null>(null);
   useEffect(() => {
+    if (!key.load) return;
     const controller = new AbortController();
-    load({ signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) setTerms(result); })
+    key.load({ signal: controller.signal })
+      .then(terms => {
+        if (controller.signal.aborted) return;
+        if (!terms?.gatewayId || !terms.brokerName || !terms.mode
+          || ![terms.orderTypes, terms.timeInForce, terms.termsEnforcedAtAdmission].every(
+            values => Array.isArray(values) && values.every(value => typeof value === "string")
+          )) throw new Error("The broker returned incomplete order terms.");
+        setResult({ key, terms, error: null });
+      })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted) setError(describeApiError(reason, "The broker's accepted order terms were not returned.").summary);
+        if (!controller.signal.aborted) setResult({ key, terms: null,
+          error: describeApiError(reason, "The broker's accepted order terms were not returned.").summary });
       });
     return () => controller.abort();
-  }, [load]);
+  }, [key]);
+  return result?.key === key ? result : { terms: null, error: null };
+}
+
+export function BrokerOrderTermsPanel({ orderType, sessionIntent, api = {}, declaration }: {
+  orderType: string; sessionIntent: SessionIntent; api?: { load?: typeof getExecutionOrderTerms };
+  declaration?: TermsResult;
+}) {
+  const standalone = useBrokerOrderTerms(declaration ? undefined : api.load ?? getExecutionOrderTerms, "panel");
+  const { terms, error } = declaration ?? standalone;
 
   const issues = terms ? draftTermsNotAccepted(terms, orderType, sessionIntent) : [];
   return (

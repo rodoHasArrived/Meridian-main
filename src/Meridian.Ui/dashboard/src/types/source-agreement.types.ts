@@ -57,6 +57,9 @@ export interface SourceAgreementResponse {
   alertingDisagreementCount: number;
   informationalDifferenceCount: number;
   disagreementsReturned: number;
+  /** Detail scope only. Older hosts omit both fields. */
+  utcHour?: number | null;
+  hours?: { utcHour: number; alertCount: number; informationalCount: number }[];
   providers: SourceAgreementProvider[];
   disagreements: SourceAgreementDisagreement[];
   method: SourceAgreementMethod;

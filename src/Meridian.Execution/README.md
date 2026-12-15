@@ -286,6 +286,10 @@ source. Exact retries reuse the stored receipt and conflicting content is refuse
 snapshot sessions remain readable. The cutoff proof compares verified journal cash and an
 independent portfolio replay, including its lot and carrying-value checks.
 
+A broker balance with a missing cash field or an unresolved denomination leaves cash
+reconciliation open. A reported zero remains comparable. Execution alerts also require
+usable current equity and currency before measuring changes from the prior close.
+
 The daily reconciliation worker retains exchange-close comparisons. Trading operators can review
 the latest comparison for an authorized session in either workstation. A later change to that
 cutoff's journal evidence raises a coverage blocker and preserves the original receipt.
@@ -1047,6 +1051,13 @@ forces a rescan; incomplete fetches cannot move the checkpoint. Corrections requ
 provider activity ID/lineage; changed evidence under the same ID is refused. Explicit `Since`
 rescans discover late arrivals earlier than the watermark. The inbox retains evidence for the
 existing governed statement importer and does not authorize journal entries.
+
+`ImportWithHistoryAsync` returns `CoveredIntervals` independently of the retained event set.
+Only a complete cash-capable bounded read extends the interval union. Empty pages count if
+verified. A new checkpoint checksum binds the windows to the provider, account, cursor and
+activity index. Older checkpoints start without interval evidence. Contradictory rescans,
+inconsistent cursor counts and missing monetary rows block acceptance before any checkpoint
+advance. A failed import leaves the previous evidence available for investigation.
 
 Paper trade producers retain investing cash-flow attribution for gross acquisitions, disposals,
 short proceeds and covers; realized gain/loss and basis relief are not additional cash movements.

@@ -7,6 +7,8 @@ public static class StrategyRevisionAssessmentTokens
     public const string KindWalkForward = "walk-forward";
     public const string KindPaperApproval = "paper-approval";
     public const string KindPaperRun = "paper-run";
+    /// <summary>A retained review of a paper or live run beside its research.</summary>
+    public const string KindRunReview = "run-review";
     public const string KindLiveApproval = "live-approval";
     public const string KindLiveAuthorization = "live-authorization";
 

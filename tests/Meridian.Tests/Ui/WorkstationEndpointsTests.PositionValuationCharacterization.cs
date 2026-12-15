@@ -56,47 +56,46 @@ public sealed partial class WorkstationEndpointsTests
             var risk = payload.RootElement.GetProperty("risk");
             risk.GetProperty("grossExposure").GetString().Should().Be("35,000 · Currency unavailable", route);
             risk.GetProperty("netExposure").GetString().Should().Be("15,000 · Currency unavailable", route);
-            // Total P&L is the state's own -123.45 against a 250,000 book: -0.04938%. To one decimal
-            // that is zero, and the existing formatter drops the sign of a value that rounds to zero.
-            risk.GetProperty("maxDrawdown").GetString().Should().Be("0.0%", route);
-            // The fixture has no buying-power figure of its own, so it reports cash: 35,000 / 100,000.
-            risk.GetProperty("buyingPowerUsed").GetString().Should().Be("+35.0%", route);
+            risk.GetProperty("maxDrawdown").GetString().Should().Be("—", route);
+            risk.GetProperty("buyingPowerUsed").GetString().Should().Be("—", route);
             risk.GetProperty("state").GetString().Should().Be("Healthy", route);
         }
     }
 
     [Theory]
-    // Book value is 250,000. -5,000 is exactly -2% and -12,500 exactly -5%: both thresholds are strict.
-    [InlineData("-5000", "Healthy", "Portfolio and order-book exposure are within configured paper thresholds.", "Portfolio exposure is within configured paper thresholds.", "-2.0%")]
-    [InlineData("-5000.01", "Observe", "Exposure nearing guardrail limits. Monitoring intraday drawdown closely.", "Exposure nearing guardrail limits.", "-2.0%")]
-    [InlineData("-12500", "Observe", "Exposure nearing guardrail limits. Monitoring intraday drawdown closely.", "Exposure nearing guardrail limits.", "-5.0%")]
-    [InlineData("-12500.01", "Constrained", "Portfolio has breached the 5% drawdown threshold. Promotion to live is blocked.", "Portfolio has breached the 5% drawdown threshold.", "-5.0%")]
-    public async Task TradingAndPortfolio_LossAgainstBookValue_ClassifiesRiskStateAtTheSameStrictThresholds(
-        string unrealisedPnl, string expectedState, string tradingSummary, string portfolioSummary, string expectedRatio)
+    // At 250,000, losses of 5,000 and 12,500 are exactly 2% and 5%. Both thresholds are strict.
+    [InlineData("10000", 250000, "Healthy", "Book P&L is at least −2% of portfolio value.")]
+    [InlineData("-5000", 250000, "Healthy", "Book P&L is at least −2% of portfolio value.")]
+    [InlineData("-5000.01", 250000, "Observe", "Book P&L is below −2% of portfolio value.")]
+    [InlineData("-12500", 250000, "Observe", "Book P&L is below −2% of portfolio value.")]
+    [InlineData("-12500.01", 250000, "Constrained", "Book P&L is below −5% of portfolio value.")]
+    [InlineData("-5000", 0, "Unavailable", "Portfolio risk information is unavailable.")]
+    [InlineData("-5000", -1, "Unavailable", "Portfolio risk information is unavailable.")]
+    public async Task TradingAndPortfolio_DescribeBookLossWithoutInferringDrawdownOrBuyingPowerUsage(
+        string unrealisedPnl, int value, string expectedState, string expectedSummary)
     {
         var state = new LiveMarkTestPortfolioState(new ExecutionPosition(
-            "AAPL", 100, 150m, decimal.Parse(unrealisedPnl, System.Globalization.CultureInfo.InvariantCulture), 0m));
-
+            "AAPL", 100, 150m, decimal.Parse(unrealisedPnl, System.Globalization.CultureInfo.InvariantCulture), 0m))
+        {
+            PortfolioValue = value
+        };
         await using var app = await CreateAppAsync(services =>
         {
             RegisterRunReadServices(services);
             services.AddSingleton<IPortfolioState>(state);
         }, currentUserPermissions: UserPermission.ViewTrades);
-        var client = app.GetTestClient();
+        using var client = app.GetTestClient();
 
-        using var trading = await ReadJsonAsync(client, "/api/workstation/trading");
-        using var portfolio = await ReadJsonAsync(client, "/api/workstation/portfolio");
-        var tradingRisk = trading.RootElement.GetProperty("risk");
-        var portfolioRisk = portfolio.RootElement.GetProperty("risk");
-
-        tradingRisk.GetProperty("state").GetString().Should().Be(expectedState);
-        portfolioRisk.GetProperty("state").GetString().Should().Be(expectedState);
-        // The wording differs by page on purpose; only the classification is shared.
-        const string basis = " Risk exposure includes unmarked positions at cost.";
-        tradingRisk.GetProperty("summary").GetString().Should().Be(tradingSummary + basis);
-        portfolioRisk.GetProperty("summary").GetString().Should().Be(portfolioSummary + basis);
-        tradingRisk.GetProperty("maxDrawdown").GetString().Should().Be(expectedRatio);
-        portfolioRisk.GetProperty("maxDrawdown").GetString().Should().Be(expectedRatio);
+        foreach (var route in new[] { "/api/workstation/trading", "/api/workstation/portfolio" })
+        {
+            using var payload = await ReadJsonAsync(client, route);
+            var risk = payload.RootElement.GetProperty("risk");
+            risk.GetProperty("state").GetString().Should().Be(expectedState, route);
+            risk.GetProperty("summary").GetString().Should().Be(
+                expectedSummary + " Risk exposure includes unmarked positions at cost.", route);
+            risk.GetProperty("maxDrawdown").GetString().Should().Be("—", route);
+            risk.GetProperty("buyingPowerUsed").GetString().Should().Be("—", route);
+        }
     }
 
     private static MarketQuoteUpdate Quote(string symbol, decimal bid, decimal ask) => new(

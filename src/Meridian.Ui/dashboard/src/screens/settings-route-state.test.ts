@@ -37,6 +37,14 @@ describe("settings route state", () => {
     });
   });
 
+  it("preserves scoped connection IDs exactly and rejects duplicate parameters", () => {
+    const href = canonicalSettingsRouteForState({ view: "provider-setup", providerId: "polygon", connectionId: "Desk/A+2" });
+    expect(resolveSettingsRouteState(href)).toMatchObject({ providerId: "polygon", connectionId: "Desk/A+2" });
+    expect(resolveSettingsRouteState(href + "&connectionId=B")?.connectionId).toBe("");
+    expect(resolveSettingsRouteState("/settings", "#provider-databento")?.providerId).toBe("databento");
+    expect(resolveSettingsRouteState("/settings", "#provider-connection-center")?.view).toBe("providers");
+  });
+
   it("lets canonical object routes win over stale hashes", () => {
     expect(resolveSettingsRouteState("/settings/preferences", "#provider-connection-center")?.view).toBe("preferences");
     expect(resolveSettingsRouteState("/settings/providers", "#settings-overview")?.view).toBe("providers");

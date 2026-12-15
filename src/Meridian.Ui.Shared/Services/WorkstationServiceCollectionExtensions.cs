@@ -367,11 +367,20 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
             sp.GetRequiredService<ScopedStrategyDesignStore>()));
+        // Retained reviews of paper and live runs. The promotion service reads them through
+        // IPaperReviewPromotionEvidence; the review service itself decides nothing.
+        services.TryAddSingleton<IStrategyRunReviewStore>(sp => new JsonlStrategyRunReviewStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyRunReviewService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyRunReviewStore>(),
+            sp.GetService<TimeProvider>()));
+        services.TryAddSingleton<IPaperReviewPromotionEvidence>(sp => sp.GetRequiredService<StrategyRunReviewService>());
         services.TryAddSingleton(sp => new StrategyRevisionAssessmentService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<StrategyVersionDiffService>(),
             sp.GetService<IPromotionRecordStore>(),
-            sp.GetService<StrategyLiveAuthorizationService>()));
+            sp.GetService<StrategyLiveAuthorizationService>(),
+            sp.GetService<StrategyRunReviewService>()));
         services.TryAddSingleton(sp => new CostAndFillPresetStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new AnalyticalClassificationStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new PortfolioWatchConditionStore(ResolveConfigDataRoot(sp)));
@@ -1641,6 +1650,9 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IAccountQueryService>(),
                 sp.GetService<IFundProfileTenancyRegistry>(),
                 sp.GetService<IReconciliationBreakQueueRepository>()));
+        services.TryAddSingleton(sp => new FileBrokerStatementCashStore(ResolveWorkstationDataDirectory(sp)));
+        services.TryAddSingleton<IBrokerStatementCashSource>(sp => sp.GetRequiredService<BrokeragePortfolioSyncService>());
+        services.TryAddSingleton<BrokerStatementCashService>();
         services.TryAddSingleton<IStatementReconciliationIntakeAuthority>(sp =>
             new StatementReconciliationIntakeAuthority(
                 sp.GetService<IAccountQueryService>(),

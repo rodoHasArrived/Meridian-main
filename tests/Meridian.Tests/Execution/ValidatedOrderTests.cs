@@ -28,6 +28,23 @@ public sealed class ValidatedOrderTests
     }
 
     [Fact]
+    public void StopPricing_RetainsDistinctTriggerAndLimitWithoutRounding()
+    {
+        const decimal trigger = 189.99m;
+        const decimal limit = 190.000000000000000001m;
+        var request = Request(OrderType.StopLimit) with { StopPrice = trigger, LimitPrice = limit };
+
+        ValidatedOrder.TryCreate(request, out var order, out _).Should().BeTrue();
+        var pricing = order!.Pricing.Should().BeOfType<OrderPricing.StopLimit>().Which;
+        pricing.StopPrice.Should().Be(trigger);
+        pricing.LimitPrice.Should().Be(limit);
+
+        var market = request with { Type = OrderType.StopMarket, LimitPrice = null };
+        ValidatedOrder.TryCreate(market, out var stopMarket, out _).Should().BeTrue();
+        stopMarket!.Pricing.Should().BeOfType<OrderPricing.StopMarket>().Which.StopPrice.Should().Be(trigger);
+    }
+
+    [Fact]
     public void PercentageTrail_CarriesRequiredPercentage()
     {
         var request = Request(OrderType.TrailingStop) with { TrailPercent = 2.5m };

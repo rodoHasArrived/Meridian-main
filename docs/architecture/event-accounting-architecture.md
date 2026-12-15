@@ -124,8 +124,11 @@ accounting-policy id and version, periods, close status and postings.
   caller. `LedgerBookPolicyRevisionRules` refuses an effective date on or before the end of the book's
   latest closed period, on or before the date of any posting the book already holds, or not after the
   previous governed revision (`ledger-book.policy-revision-backdated`), and an effective date after today
-  (`ledger-book.policy-revision-future-dated`, because the current policy changes on save and posting
-  producers stamp the current policy, so a future date would refuse every posting before it), so closed periods and retained
+  (`ledger-book.policy-revision-future-dated`, because the current policy changes on save, before the date
+  it is meant to govern, and not every posting producer resolves the policy in force on its accounting
+  date; the posting-rule candidate service, asset event spine, manual journal workbench (posting, controlled
+  close and intercompany), security-key re-key and consolidation calculation do, and the remaining producers
+  are refused by storage for a back-dated posting rather than mislabelled), so closed periods and retained
   postings keep the methodology they were made under and nothing is restated. Migration `V_ledger_092`
   adds `effective_from`, `revised_by` and `revision_reason` to `ledger_book_identity_revisions`; older
   rows keep nulls (never inferred). At posting, a journal must carry the policy **in force on its
@@ -244,9 +247,14 @@ accounting-policy id and version, periods, close status and postings.
   soft and hard close, refuses to close a book's period while **that book** is missing an event dated
   inside the period that its own declaration requires and another book of the entity posted
   (`ledger-period.required-events-missing`). Another book must still hold an effective posting of the
-  event, so a book's own posting that it fully reversed is a cancellation, not a gap. The gate reads
-  outside the close transaction, so a posting or reversal committed between the check and the period
-  transition is not rechecked. Another book's gaps never block it, so period isolation
+  event, so a book's own posting that it fully reversed is a cancellation, not a gap. When the closing
+  book has a declaration, the close first takes an entity posting hold
+  (`ILedgerEntityPostingHoldStore`, a PostgreSQL session advisory lock on the fund profile and
+  structure node): it waits for the entity's in-flight appends, then every append to any of the
+  entity's books is refused with the retryable `ledger-entity.close-in-progress` until the period
+  transition commits, so no posting or reversal lands between the check and the close. Appends take
+  the lock in shared mode without waiting, so a hold never deadlocks with an append. A declaration
+  recorded while such a close is already past its declaration read is not held for. Another book's gaps never block it, so period isolation
   holds; an entity with no declarations, or a store that cannot hold them, closes exactly as before.
   Report-pack gating on coverage is not implemented.
 

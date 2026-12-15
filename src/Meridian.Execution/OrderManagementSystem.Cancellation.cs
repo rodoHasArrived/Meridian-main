@@ -236,7 +236,8 @@ public sealed partial class OrderManagementSystem
             await RecordCancellationEvidenceAsync(orderId,
                 () => RecordJournalOperationAsync(state, "CancelOutcomeUnconfirmed", CancellationToken.None,
                     detail: $"Cancellation acknowledgement for replacement candidate {candidateId} is unavailable.")).ConfigureAwait(false);
-            return $"Replacement candidate {candidateId} could not be cancelled: {ex.Message}";
+            _logger.LogError(ex, "Replacement cancellation was unconfirmed for order {OrderId}", LogSanitizer.Sanitize(orderId));
+            return $"Cancellation of replacement candidate {candidateId} could not be confirmed. Verify it at the broker.";
         }
         if (candidate.FilledQuantity > 0m)
         {
@@ -276,7 +277,8 @@ public sealed partial class OrderManagementSystem
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return $"Replacement {candidateRef} could not be reconciled before cancellation: {ex.Message}";
+            _logger.LogError(ex, "Replacement reconciliation failed for order {OrderId}", LogSanitizer.Sanitize(orderId));
+            return $"Replacement {candidateRef} could not be reconciled before cancellation. Verify it at the broker.";
         }
     }
 

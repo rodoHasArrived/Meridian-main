@@ -273,8 +273,10 @@ public sealed class OperatorTriageAccountScopeTests
                 .Returns(call => retainedAccounts.GetAccountAsync(call.Arg<Guid>(), call.Arg<CancellationToken>()));
             var store = new FileOperatorTriageStore(root);
             var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
-            tenancy.ResolveAsync(fundId.ToString("D"), Arg.Any<CancellationToken>()).Returns(Task.FromResult<FundProfileOwnership?>(
-                new(fundId.ToString("D"), ownerTenant ?? Scope.TenantId, ownerCompany ?? Scope.CompanyId)));
+            var owner = new FundProfileOwnership(fundId.ToString("D"), ownerTenant ?? Scope.TenantId, ownerCompany ?? Scope.CompanyId);
+            tenancy.ResolveAsync(owner.FundProfileId, Arg.Any<CancellationToken>()).Returns(Task.FromResult<FundProfileOwnership?>(owner));
+            tenancy.IsAccessibleAsync(owner.FundProfileId, Scope.TenantId, Scope.CompanyId, Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(owner.IsHeldBy(Scope.TenantId)));
             var queue = new FileReconciliationBreakQueueRepository(Path.Combine(root, "source"), NullLogger<FileReconciliationBreakQueueRepository>.Instance);
             if (!permissions.HasFlag(UserPermission.ViewTrades))
             {

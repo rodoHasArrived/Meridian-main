@@ -537,6 +537,7 @@ export function useSettingsProviderSectionState({ activeProviderId, activeTaskVi
 /** Provider connection center: filters, provider groups, runtime evidence, and OpenAPI import. */
 interface SettingsProviderSectionProps {
   vm: SettingsScreenViewModel;
+  requestedConnectionId?: string | undefined;
   showProviderSetupControls: boolean;
   inlineProviderManagementEnabled: ReturnType<typeof useSettingsProviderSectionState>["inlineProviderManagementEnabled"];
   showProviderAdvancedControls: ReturnType<typeof useSettingsProviderSectionState>["showProviderAdvancedControls"];
@@ -569,8 +570,9 @@ interface SettingsProviderSectionProps {
   resolveProviderRuntimeQuarantineRecord: ReturnType<typeof useSettingsProviderSectionState>["resolveProviderRuntimeQuarantineRecord"];
 }
 
-export function SettingsProviderSection({ vm, showProviderSetupControls, inlineProviderManagementEnabled, showProviderAdvancedControls, onProviderRoutingRefresh, showProviderFilters, providerSearch, setProviderSearch, providerCapabilityFilter, setProviderCapabilityFilter, providerHealthFilter, setProviderHealthFilter, providerVerificationFilter, setProviderVerificationFilter, providerSort, setProviderSort, activeProviderDisplayName, visibleProviderGroups, session, onRefresh, activeTaskView, providerRuntimeState, providerOpenApiImportState, updateProviderOpenApiImportState, submitProviderOpenApiImport, loadProviderRuntimeEvidence, setMutationConfirmation, runProviderRuntimeDueSync, createProviderRuntimeHandoff, replayProviderRuntimeQuarantine, resolveProviderRuntimeQuarantineRecord }: SettingsProviderSectionProps) {
+export function SettingsProviderSection({ requestedConnectionId, vm, showProviderSetupControls, inlineProviderManagementEnabled, showProviderAdvancedControls, onProviderRoutingRefresh, showProviderFilters, providerSearch, setProviderSearch, providerCapabilityFilter, setProviderCapabilityFilter, providerHealthFilter, setProviderHealthFilter, providerVerificationFilter, setProviderVerificationFilter, providerSort, setProviderSort, activeProviderDisplayName, visibleProviderGroups, session, onRefresh, activeTaskView, providerRuntimeState, providerOpenApiImportState, updateProviderOpenApiImportState, submitProviderOpenApiImport, loadProviderRuntimeEvidence, setMutationConfirmation, runProviderRuntimeDueSync, createProviderRuntimeHandoff, replayProviderRuntimeQuarantine, resolveProviderRuntimeQuarantineRecord }: SettingsProviderSectionProps) {
   const retryRouting = vm.providerConnectionCenter.refreshAction;
+  const scopedSetup = requestedConnectionId !== undefined;
   return (
     <Card id="provider-connection-center" className="panel-surface scroll-mt-6 border border-border/70">
       <CardHeader>
@@ -585,7 +587,7 @@ export function SettingsProviderSection({ vm, showProviderSetupControls, inlineP
               {vm.providerConnectionCenter.description}
               {showProviderSetupControls
                 ? inlineProviderManagementEnabled
-                  ? " Guided credential editing and verification are enabled for the selected provider."
+                  ? " Credential editing and verification require access to the selected connection."
                   : " Guided credential editing is disabled by capability flag."
                 : showProviderAdvancedControls
                   ? " Advanced integration and runtime evidence are isolated on this route."
@@ -683,6 +685,9 @@ export function SettingsProviderSection({ vm, showProviderSetupControls, inlineP
             <span>{activeProviderDisplayName ? `Focused provider: ${activeProviderDisplayName}` : "Choose a provider from the overview."}</span>
           </div>
         )}
+        {!showProviderFilters && !visibleProviderGroups.length ? (
+          <p role="status">Provider details are unavailable. Check your access or select a current provider from the overview.</p>
+        ) : null}
         <div className={cn("grid gap-4", visibleProviderGroups.length > 1 && "xl:grid-cols-2")}>
         {visibleProviderGroups.map((group) => (
           <section key={group.id} className="grid gap-3" aria-label={group.label}>
@@ -699,9 +704,11 @@ export function SettingsProviderSection({ vm, showProviderSetupControls, inlineP
                     className="rounded-md border border-border/70 bg-background/35 px-3 py-3"
                   >
                     {showProviderSetupControls && inlineProviderManagementEnabled ? (
-                      <OwnedProviderCredentialPanel row={row} session={session}
+                      <OwnedProviderCredentialPanel key={requestedConnectionId} requestedConnectionId={requestedConnectionId} row={row} session={session}
                         onRefresh={async () => { await onRefresh?.(); await onProviderRoutingRefresh?.(); }} />
                     ) : null}
+                    {/* The overview can describe another account in this provider family. */}
+                    {!scopedSetup && <>
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -753,6 +760,7 @@ export function SettingsProviderSection({ vm, showProviderSetupControls, inlineP
                       <SettingsFieldRow label="Readiness" value={row.readinessLabel} tone={row.readinessTone} />
                       <SettingsFieldRow label="Affected workflows" value={row.affectedWorkflowsLabel} tone="default" />
                     </dl>
+                    </>}
                     {showProviderAdvancedControls ? (
                     <ProviderIntegrationRuntimePanel
                       row={row}
