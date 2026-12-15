@@ -44,7 +44,7 @@ var from = $"""
     """;
 var columns = "v.curve_version_id, v.curve_id, c.curve_key, v.version, v.as_of, v.recorded_at, v.sourced_at, v.source, v.published_by";
 var full = $"select {columns}, v.points::text, v.content_sha256 {from}";
-var summary = $"select curve_version_id, curve_id, version, as_of, recorded_at, point_count, content_sha256 from {schema}.security_curve_versions where curve_id = @id";
+var summary = $"select v.curve_version_id, v.curve_id, v.version, v.as_of, v.recorded_at, v.content_sha256 {from}";
 
 foreach (var (size, id) in fixtures)
 {
@@ -52,7 +52,7 @@ foreach (var (size, id) in fixtures)
     {
         ["definition"] = $"select curve_id, curve_key, kind, currency, index_name, tenor, day_count, interpolation, source, description, created_by, created_at, rate_policy from {schema}.security_curves where curve_id = @id",
         ["full"] = full + " order by v.version",
-        ["summary"] = summary + " order by version",
+        ["summary"] = summary + " order by v.version",
         ["left"] = full + " and v.version = 199",
         ["right"] = full + " and v.version = 200"
     };
@@ -81,7 +81,7 @@ foreach (var (size, id) in fixtures)
         Task pending = phase switch
         {
             "full" => store.ListVersionsAsync(id, cancel.Token),
-            "summary" => store.ListVersionSummariesAsync(id, ct: cancel.Token),
+            "summary" => store.ListVersionHeadersAsync(id, ct: cancel.Token),
             _ => store.GetVersionAsync(id, 199, cancel.Token)
         };
         var timer = Stopwatch.StartNew();
@@ -128,12 +128,12 @@ app.MapGet("/bench.js", () => Results.File(Path.GetFullPath("obj/bench.js"), "te
 app.MapGet("/allocated", () => GC.GetTotalAllocatedBytes(true));
 const string route = "/api/security-master/curves";
 app.MapGet(route, async (CancellationToken ct) => Results.Json(await store.ListDefinitionsAsync(ct: ct), json));
-app.MapGet(route + "/{id:guid}/versions", async (Guid id, bool? summaries, DateTimeOffset? knownAt, CancellationToken ct) =>
+app.MapGet(route + "/{id:guid}/versions", async (Guid id, bool? headersOnly, DateTimeOffset? knownAt, CancellationToken ct) =>
 {
     if (!fixtures.ContainsValue(id) || await store.GetDefinitionAsync(id, ct) is null)
         return Results.NotFound();
-    if (summaries == true)
-        return Results.Json(await store.ListVersionSummariesAsync(id, knownAt: knownAt, ct: ct), json);
+    if (headersOnly == true)
+        return knownAt.HasValue ? Results.BadRequest() : Results.Json(await store.ListVersionHeadersAsync(id, ct), json);
     var rows = await store.ListVersionsAsync(id, ct);
     return Results.Json(knownAt.HasValue ? rows.Where(v => v.RecordedAt <= knownAt.Value).ToList() : rows, json);
 });

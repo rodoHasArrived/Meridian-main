@@ -1,6 +1,6 @@
 # Retained curve comparison benchmark
 
-The Accounting curve workbench requests the authorized history with `summaries=true`, then reads the two selected immutable versions concurrently. Selecting the same version twice needs one detail read. Other consumers can still request the full history. There is no schema change or persistent client cache.
+The Accounting curve workbench requests the authorized history with `headersOnly=true`, then reads the two selected immutable versions concurrently. Selecting the same version twice needs one detail read. Other consumers can still request the full history. There is no schema change or persistent client cache.
 
 ## Reproduce
 
@@ -27,7 +27,23 @@ Omit `CHROMIUM` to use Playwright's installed browser. The script writes plans a
 
 These measurements exclude application startup, sign-in, the rest of the Accounting screen, production middleware, human selection time and concurrent users. The harness mounts the actual workbench without the workstation stylesheet. A fresh selection now depends on the detail service. There is no automatic full-history retry on refusal or failure. Extra round trips matter most on small curves and repeated changes of selection.
 
-## Query plans and cancellation
+## Results after integrating the shared header API
+
+The initial study below compared full history with a metadata projection including point count. While the study was under review, [#4389](https://github.com/rodoHasArrived/Meridian-main/pull/4389) introduced a shared version header. This branch now uses that API, retaining the full-history baseline from before #4389. The header includes the curve ID, immutable version ID, version number, dates and content hash. Filtered history remains on the original API.
+
+The rerun used the same fixture and five alternating rounds while other CI processes were active. Absolute times varied. The results compare the two paths within each run. They do not measure an incremental speedup over #4389.
+
+| Pillars | Local ms | With 40 ms latency | DB ms | Local transfer bytes | Managed bytes allocated |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 30 | 203.1 → 203.4 | 225.9 → 186.9 | 2.471 → 0.294 | 481,168 → 59,976 | 2,690,432 → 117,536 |
+| 365 | 438.1 → 197.2 | 604.4 → 250.9 | 88.981 → 0.534 | 5,037,365 → 105,534 | 30,545,664 → 396,400 |
+| 3,650 | 2,550.0 → 392.7 | 2,793.2 → 310.1 | 374.091 → 2.784 | 49,713,578 → 552,309 | 299,837,928 → 3,142,912 |
+
+The smallest case has no reliable latency advantage. With 40 ms added, its selected-read samples ranged from 167.6 to 343.6 ms and its full-read samples from 142.3 to 262.4 ms. In the original run, coordination added 31.2 ms to the median. Both runs showed substantial savings on the two larger histories. All expanded comparisons matched again. Browser cancellation took 93.1 ms locally and 63.2 ms with added latency. See [local samples](results/headers-local.txt), [latency samples](results/headers-latency.txt) and [PostgreSQL plans and cancellation timings](results/headers-plans.txt).
+
+## Initial study at f0097cedb7
+
+### Query plans and cancellation
 
 On PostgreSQL 19.0 the full query scanned the 600-version table, joined the curve definition and sorted 200 rows containing point text. At 30 pillars the sort used 482 KiB of memory. At 365 and 3,650 it spilled 5,184 and 51,504 KiB respectively. The summary query scanned the same table and sorted 200 narrow rows in 53 KiB for every size. Each detail used the existing unique index on curve ID and version. [Plans and execution times](results/plans.txt) include buffer usage.
 
@@ -39,7 +55,7 @@ On PostgreSQL 19.0 the full query scanned the 600-version table, joined the curv
 
 Cancellation numbers are single observations per blocked statement, useful for verifying that the operation terminates. They do not estimate tail latency or CPU savings after response serialization begins.
 
-## Browser results and decision
+### Browser results and decision
 
 Chromium 151.0.7922.173, .NET 10 Release, PostgreSQL 19.0 on the same Linux machine. Each pair gives full history → summary plus selected versions. Bytes and allocations are from the local run. See [local samples](results/local.txt) and [40 ms samples](results/latency.txt).
 

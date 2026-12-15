@@ -19084,7 +19084,7 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveVersionSummaryDto"
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveVersionHeaderDto"
     },
     {
       "kind": "contract-set-member",
@@ -40120,7 +40120,7 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
-      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveVersionSummaryDto"
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveVersionHeaderDto"
     },
     {
       "kind": "contract-set-member",
@@ -84113,7 +84113,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "641bd5f931056bb762270a9fd502e587e4ebd5d6d44d4644628bd2771799c6b8",
+  "fingerprint": "65597694805866db89d37b51ba132df2294eb96f346b4da4551eb9bdb62ed9f6",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -103248,9 +103248,9 @@
     },
     {
       "classification": "dto",
-      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveVersionSummaryDto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveVersionHeaderDto",
       "kind": "contract-type",
-      "label": "Meridian.Contracts.SecurityMaster.SecurityCurveVersionSummaryDto"
+      "label": "Meridian.Contracts.SecurityMaster.SecurityCurveVersionHeaderDto"
     },
     {
       "classification": "class",

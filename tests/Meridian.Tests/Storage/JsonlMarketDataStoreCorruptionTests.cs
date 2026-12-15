@@ -23,6 +23,21 @@ namespace Meridian.Tests.Storage;
 public sealed class JsonlMarketDataStoreCorruptionTests : TempDirectoryTestBase
 {
     [Fact]
+    public async Task RangeQuery_CorruptionRemainsVisibleOnRepeatedOutOfRangeReads()
+    {
+        var trade = CreateTrade("AAPL", sequence: 1);
+        await File.WriteAllLinesAsync(Path.Combine(TestDataRoot, "trade.jsonl"), [SerializeEvent(trade), "{"]);
+        var store = new JsonlMarketDataStore(TestDataRoot);
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            var query = new MarketDataQuery(To: trade.Timestamp);
+            await foreach (var row in store.QueryAsync(query))
+                Assert.Fail($"Unexpected event at exclusive upper bound: {row.Timestamp}");
+            store.MalformedLinesSkipped.Should().Be(attempt);
+        }
+    }
+
+    [Fact]
     public async Task QueryAsync_MalformedLine_SkipsItReturnsIntactEventsAndCountsCorruption()
     {
         var lines = new[]

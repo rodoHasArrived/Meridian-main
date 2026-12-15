@@ -96,13 +96,13 @@ public static partial class SecurityMasterEndpoints
         /// <summary>
         /// Lists a curve's versions. With <c>asOf</c> (and optionally <c>knownAt</c>) the single latest
         /// match, as a list of one or none; with <c>knownAt</c> alone every version recorded on or
-        /// before the cutoff. With <c>summaries=true</c> return selection metadata only.
+        /// before the cutoff. Use headersOnly for unfiltered version selection.
         /// </summary>
         group.MapGet(UiApiRoutes.SecurityMasterCurveVersions, async (
             Guid curveId,
             DateOnly? asOf,
             DateTimeOffset? knownAt,
-            bool? summaries,
+            bool? headersOnly,
             HttpContext context,
             [FromServices] ISecurityCurveStore store,
             CancellationToken ct) =>
@@ -111,8 +111,12 @@ public static partial class SecurityMasterEndpoints
                 return Results.NotFound();
 
             context.Response.Headers.CacheControl = "private, no-store";
-            if (summaries == true)
-                return Results.Json(await store.ListVersionSummariesAsync(curveId, asOf, knownAt, ct).ConfigureAwait(false), jsonOptions);
+            if (headersOnly == true)
+            {
+                if (asOf.HasValue || knownAt.HasValue)
+                    return Results.BadRequest(new { error = "headersOnly cannot be combined with asOf or knownAt." });
+                return Results.Json(await store.ListVersionHeadersAsync(curveId, ct).ConfigureAwait(false), jsonOptions);
+            }
 
             if (asOf is { } date)
             {
@@ -129,6 +133,7 @@ public static partial class SecurityMasterEndpoints
         })
         .WithName("ListSecurityMasterCurveVersions").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
         .Produces<IReadOnlyList<SecurityCurveVersionDto>>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status404NotFound);
 
         /// <summary>Publishes a version of the curve. Identical content for the same as-of returns the retained version; an unknown curve is 404.</summary>

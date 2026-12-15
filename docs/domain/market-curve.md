@@ -71,10 +71,10 @@ version and evidence atomically, including when another version was published in
   (now when none is given), the same `as_of` and `recorded_at` predicate the pricing hierarchy uses.
   A version pinned by id on a valuation request is used as given; when it is dated after the
   valuation date or recorded after the knowledge cutoff, the valuation says so in a diagnostic.
-- **Comparing revisions.** The workbench requests `GET /api/security-master/curves/{curveId}/versions?summaries=true`
-  for the version selectors. The optional flag preserves the existing `asOf` and `knownAt` rules.
+- **Comparing revisions.** The workbench requests `GET /api/security-master/curves/{curveId}/versions?headersOnly=true`
+  for the version selectors. Filtered reads retain the full-history route. Header requests reject `asOf` and `knownAt` so a cutoff cannot be silently ignored.
   Each selection retrieves `versions/{version}` under the same curve and checks its immutable ID,
-  hash, dates and point count before displaying exact values. Both requests independently require
+  hash and dates before displaying exact values. Both requests independently require
   ViewSecurityMaster or ModifySecurityMaster. See the [PostgreSQL and browser benchmark](../../benchmarks/CurveHistory/README.md).
 - **Content is hashed.** The canonical SHA-256 over the as-of and the sorted points identifies the
   content whatever the input order; a projection or valuation records the curve key, version and

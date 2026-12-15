@@ -14,5 +14,3 @@ export interface SecurityCurveVersion {
 export type DefineSecurityCurveRequest = Omit<SecurityCurveDefinition, "curveId" | "createdBy" | "createdAt">;
 export interface PublishSecurityCurveRequest { curveId: string; asOf: string; points: SecurityCurvePoint[]; source: string; sourcedAt?: string | null }
 export interface ExactCurvePin { role: string; curveId: string; curveVersionId: string }
-export type SecurityCurveVersionSummary = Pick<SecurityCurveVersion,
-  "curveVersionId" | "curveId" | "version" | "asOf" | "recordedAt" | "contentSha256"> & { pointCount: number };

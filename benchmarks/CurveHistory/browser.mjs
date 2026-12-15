@@ -40,7 +40,7 @@ try {
   const api = base + "/api/security-master/curves";
   const [fixture] = await (await fetch(api, { headers: session })).json();
   const path = api + "/" + fixture.curveId + "/versions";
-  for (const suffix of ["", "?summaries=true", "/199"]) {
+  for (const suffix of ["", "?headersOnly=true", "/199"]) {
     const denied = await fetch(path + suffix, { headers: { "X-Bench-Session": "different-session" } });
     assert.equal(denied.status, 403);
     assert.equal(await denied.text(), "");
