@@ -375,26 +375,29 @@ public static partial class PortfolioCashLadderEngine
         decimal minimumCashThreshold,
         int bucketDays,
         DateTimeOffset generatedAt,
-        IReadOnlyList<string> blockingReasons)
+        IReadOnlyList<string> blockingReasons,
+        bool daily = false)
     {
         ArgumentNullException.ThrowIfNull(contributions);
         ArgumentNullException.ThrowIfNull(blockingReasons);
         var horizonDays = Math.Max(1, endDate.DayNumber - startDate.DayNumber + 1);
         var valid = blockingReasons.Count == 0;
+        var liquidity = valid && daily ? new DailyLiquidity(startDate, openingCash, minimumCashThreshold) : null;
         var rows = contributions.OrderBy(static row => row.DueDate)
             .ThenBy(static row => row.SourceEntityId, StringComparer.Ordinal).ToArray();
         return new PortfolioCashLadderDto(
             EngineVersion, startDate, horizonDays, baseCurrency, BaseScenarioId, openingCash,
             minimumCashThreshold,
             valid ? BuildBuckets(rows, startDate, startDate.AddDays(horizonDays), Math.Max(1, bucketDays),
-                openingCash, minimumCashThreshold) : [],
+                openingCash, minimumCashThreshold, liquidity) : [],
             rows, [ScenarioCatalog[0] with { Assumptions = [] }],
             ["Cash is recognized on the explicitly retained receipt date; expected rows are replaced by linked observed cash movements.",
              "Dated FX is declared in the retained account forecast inputs. This projection does not execute payments."],
             blockingReasons, generatedAt,
             rows.Select(static row => row.SecurityId).Where(static id => id != Guid.Empty).Distinct().Count(),
             rows.Select(static row => row.SecurityId).Where(static id => id != Guid.Empty).Distinct().Count(),
-            valid, blockingReasons);
+            valid, blockingReasons)
+        { Liquidity = liquidity?.Summary() };
     }
 
     private static PortfolioCashScenarioDto ResolveScenario(string? scenarioId, List<string> warnings)

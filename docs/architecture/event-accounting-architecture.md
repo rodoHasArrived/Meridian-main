@@ -189,6 +189,17 @@ accounting-policy id and version, periods, close status and postings.
   permanent non-recognition, so neither is assumed). Postings without an economic-event identity stay
   an explicit unexplained residual. The books are never forced to agree. Each result records the
   policy versions the included postings were made under and a deterministic content hash.
+  Each compared result also carries a statement-section `Bridge` (assets, liabilities, equity,
+  revenue, expenses and net assets = assets less liabilities): per section,
+  `primary + measurement + classification + recognition-or-timing + unexplained residual = comparison`,
+  exactly, summed from the same per-account attributions. It is derived from the account lines the
+  content hash already binds, so the hash and methodology version are unchanged; `Incompatible` and
+  `Unavailable` results carry no bridge. The browser Trial Balance screen offers **Compare with another
+  book** (`accounting-basis-reconciliation.tsx`), limited to other books of the same fund profile and
+  fund-structure node. It shows both books' basis, current policy and the policy versions the postings
+  were made under, the bridge and the account lines, and refuses (rather than redraws) a response whose
+  book ids, cutoff, exact-decimal amounts or bridge arithmetic do not check. The WPF workstation does
+  not yet have this panel; it consumes the same endpoint when added.
 - **Economic-event coverage across books.** `LedgerEconomicEventCoverage` and
   `LedgerEconomicEventCoverageService` (in `Meridian.Storage.Ledger`, served at
   `GET /api/ledger/economic-event-coverage?fundProfileId=&fundStructureNodeId=&asOf=&requiredBookId=…`)
@@ -214,9 +225,33 @@ accounting-policy id and version, periods, close status and postings.
   node (`consolidation-v1`…`v4`) are left out and named in `ExcludedConsolidationBookIds`; the endpoint
   authorizes every book of the entity before reading and refuses the whole entity if any is
   inaccessible. Required books outside the entity are refused, a population that changes between the
-  bracketed reads is `Unavailable`, and each result carries a deterministic content hash. The ledger
-  does not retain which books an event requires; that declaration remains the caller's (for example,
-  the targets of an `AccountingBasisProjectionSetService` request), and no output is blocked on it yet.
+  bracketed reads is `Unavailable`, and each result carries a deterministic content hash
+  (methodology `ledger-economic-event-coverage-v4`; each event's posted, missing and reversed books are
+  part of the hash, so results that differ only in which required book is missing never share one).
+- **Declared event recognition and the close gate.** Which source event types a book recognizes, and
+  therefore must post, is declared once per book **and policy version**
+  (`POST /api/ledger/books/{ledgerBookId}/event-recognition`, `AdminMaintenance`; read with `GET` on the
+  same route). Declarations live in `ledger_book_event_recognition_declarations` (migration
+  `V_ledger_093`, update/delete/truncate refused by trigger): an identical replay returns the retained
+  declaration, a different set for the same policy version is refused
+  (`ledger-book.event-recognition-conflict`), and a different set is declared under a revised policy
+  version, so past periods keep the requirement that applied then. The policy must be the book's
+  current or a retained prior version. Nothing is inferred: a book with no declaration for the policy
+  in force has an unknown requirement and never counts as missing. Coverage with
+  `requirementSource=Policy` takes each event's type from the `sourceEventType` tag its postings
+  retained and its accounting date from its earliest original posting, then requires every book whose
+  declaration for the policy **in force on that date** names the type; books without a declaration are
+  listed in `UndeclaredBookIds`, and an event with no retained type or conflicting types is
+  `NotEvaluated` with a reason. Caller-supplied `requiredBookId` values and the policy source cannot be
+  combined. `LedgerPeriodRequiredEventGate`, called by `PostgresLedgerBookService.ClosePeriodAsync` for
+  soft and hard close, refuses to close a book's period while **that book** is missing an event dated
+  inside the period that its own declaration requires and another book of the entity posted
+  (`ledger-period.required-events-missing`). Another book must still hold an effective posting of the
+  event, so a book's own posting that it fully reversed is a cancellation, not a gap. The gate reads
+  outside the close transaction, so a posting or reversal committed between the check and the period
+  transition is not rechecked. Another book's gaps never block it, so period isolation
+  holds; an entity with no declarations, or a store that cannot hold them, closes exactly as before.
+  Report-pack gating on coverage is not implemented.
 
 ## Instrument-to-Journal Boundary
 

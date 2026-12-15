@@ -113,7 +113,8 @@ export const ACCOUNTING_NAVIGATION_GROUPS: readonly AccountingNavigationGroupDef
       },
       {
         id: "casework",
-        label: "Casework",
+        // Primary name; "Casework" stays a search keyword (workstation-features.ts).
+        label: "Reconciliation",
         route: WORKSTATION_ROUTE_CATALOG.accountingReconciliation,
         match: "exact",
         activeRoutes: [
