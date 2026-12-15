@@ -403,7 +403,6 @@ public sealed class ProviderReadinessEndpointTests
         builder.Services.AddSingleton(NullLogger<ProviderConnectionLifecycleService>.Instance);
         builder.Services.AddSingleton<ProviderConnectionLifecycleService>();
         builder.Services.AddSingleton<ProviderReadinessService>();
-        builder.Services.AddSingleton<InstrumentCapabilityAvailabilityService>();
         configureServices?.Invoke(builder.Services);
         builder.Services.AddRateLimiter(options =>
         {

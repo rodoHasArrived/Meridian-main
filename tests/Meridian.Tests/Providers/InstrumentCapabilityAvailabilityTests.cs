@@ -2,17 +2,16 @@ using FluentAssertions;
 using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
-using Meridian.Ui.Shared.Services;
 using Xunit;
 
-namespace Meridian.Tests.Ui;
+namespace Meridian.Tests.Providers;
 
 /// <summary>
 /// The instrument availability report must never read an implemented adapter as a working one:
 /// a bond backfill through a keyless, enabled provider is available, an equity stream whose
 /// providers lack credentials is not, and a workflow served only by synthetic data says so.
 /// </summary>
-public sealed class InstrumentCapabilityAvailabilityServiceTests
+public sealed class InstrumentCapabilityAvailabilityTests
 {
     private static readonly DateTimeOffset AsOf = new(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
 
@@ -22,7 +21,7 @@ public sealed class InstrumentCapabilityAvailabilityServiceTests
         var matrix = Matrix(Row("ibkr", Cell("Bond", backfill: true)));
         var readiness = Readiness(Ready("ibkr", "Interactive Brokers", credentials: ProviderCredentialStateDto.NotRequired, connected: false));
 
-        var bond = Single(InstrumentCapabilityAvailabilityService.Compose(matrix, readiness, "bond", AsOf));
+        var bond = Single(InstrumentCapabilityAvailability.Compose(matrix, readiness, "bond", AsOf));
 
         Workflow(bond, InstrumentWorkflowNames.Backfill).State.Should().Be(InstrumentWorkflowAvailabilityStates.Available,
             "backfill is request-response and does not need a live connection");
@@ -43,7 +42,7 @@ public sealed class InstrumentCapabilityAvailabilityServiceTests
             Ready("alpaca", "Alpaca", credentials: ProviderCredentialStateDto.Missing, action: "Add Alpaca API keys."),
             Ready("polygon", "Polygon", connected: false, action: "Start the Polygon stream.", href: "/data#polygon"));
 
-        var equity = Single(InstrumentCapabilityAvailabilityService.Compose(matrix, readiness, "Equity", AsOf));
+        var equity = Single(InstrumentCapabilityAvailability.Compose(matrix, readiness, "Equity", AsOf));
 
         var stream = Workflow(equity, InstrumentWorkflowNames.Streaming);
         stream.State.Should().Be(InstrumentWorkflowAvailabilityStates.Impaired);
@@ -68,7 +67,7 @@ public sealed class InstrumentCapabilityAvailabilityServiceTests
             Ready("synthetic", "Synthetic", credentials: ProviderCredentialStateDto.NotRequired),
             Ready("tiingo", "Tiingo", credentials: ProviderCredentialStateDto.Missing, action: "Add a Tiingo API token."));
 
-        var backfill = Workflow(Single(InstrumentCapabilityAvailabilityService.Compose(matrix, readiness, null, AsOf)),
+        var backfill = Workflow(Single(InstrumentCapabilityAvailability.Compose(matrix, readiness, null, AsOf)),
             InstrumentWorkflowNames.Backfill);
 
         backfill.State.Should().Be(InstrumentWorkflowAvailabilityStates.Available);
@@ -90,7 +89,7 @@ public sealed class InstrumentCapabilityAvailabilityServiceTests
             Ready("twelvedata", "Twelve Data", enabled: false),
             Ready("alphavantage", "Alpha Vantage", credentials: ProviderCredentialStateDto.Invalid));
 
-        var backfill = Workflow(Single(InstrumentCapabilityAvailabilityService.Compose(matrix, readiness, "Crypto", AsOf)),
+        var backfill = Workflow(Single(InstrumentCapabilityAvailability.Compose(matrix, readiness, "Crypto", AsOf)),
             InstrumentWorkflowNames.Backfill);
 
         backfill.State.Should().Be(InstrumentWorkflowAvailabilityStates.Impaired);
@@ -107,7 +106,7 @@ public sealed class InstrumentCapabilityAvailabilityServiceTests
     {
         var matrix = Matrix(Row("ibkr", Cell("Bond", backfill: true)));
 
-        InstrumentCapabilityAvailabilityService.Compose(matrix, Readiness(), "Spaceship", AsOf).Should().BeNull();
+        InstrumentCapabilityAvailability.Compose(matrix, Readiness(), "Spaceship", AsOf).Should().BeNull();
     }
 
     [Fact]
@@ -115,7 +114,7 @@ public sealed class InstrumentCapabilityAvailabilityServiceTests
     {
         var matrix = Matrix(Row("alpaca", Cell("Equity", stream: true, backfill: true)));
 
-        var report = InstrumentCapabilityAvailabilityService.Compose(matrix, readiness: null, "Equity", AsOf)!;
+        var report = InstrumentCapabilityAvailability.Compose(matrix, readiness: null, "Equity", AsOf)!;
 
         report.ReadinessAsOf.Should().BeNull();
         report.InstrumentTypes.Single().Workflows
@@ -128,7 +127,7 @@ public sealed class InstrumentCapabilityAvailabilityServiceTests
     {
         var matrix = new ProviderInstrumentCapabilityMatrixService().GetMatrix();
 
-        var report = InstrumentCapabilityAvailabilityService.Compose(matrix, Readiness(), null, AsOf)!;
+        var report = InstrumentCapabilityAvailability.Compose(matrix, Readiness(), null, AsOf)!;
 
         report.InstrumentTypes.Select(i => i.InstrumentType).Should().Equal(matrix.InstrumentTypes);
         report.Limitations.Should().NotBeEmpty();

@@ -1,17 +1,17 @@
-using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
 using Meridian.DataIntegration.Credentials;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Application.ProviderRouting;
 
 /// <summary>
 /// Joins the provider capability matrix (what this build implements per instrument type) with
 /// provider readiness (what this installation has enabled, credentialed and connected) into one
-/// answer per instrument type and data workflow. It reads both existing seams and adds no
-/// declaration of its own, so the matrix and readiness stay the only sources of truth.
+/// answer per instrument type and data workflow. It is a pure function over both existing read
+/// models and adds no declaration of its own, so the matrix and readiness stay the only sources of
+/// truth. The workstation endpoint supplies the two reads.
 /// </summary>
-public sealed class InstrumentCapabilityAvailabilityService
+public static class InstrumentCapabilityAvailability
 {
     private const string SyntheticProviderId = "synthetic";
     private const string ProvidersHref = "/settings#providers";
@@ -23,30 +23,6 @@ public sealed class InstrumentCapabilityAvailabilityService
         "Synthetic data is never market evidence. A workflow served only by the synthetic provider is flagged syntheticOnly.",
         "Order routing is not covered here: read the execution order terms and gateway health. Accounting, pricing and valuation support per asset class is reported by multi-asset coverage."
     ];
-
-    private readonly IProviderInstrumentCapabilityMatrixService _matrix;
-    private readonly ProviderReadinessService _readiness;
-
-    public InstrumentCapabilityAvailabilityService(
-        ProviderReadinessService readiness,
-        IProviderInstrumentCapabilityMatrixService? matrix = null)
-    {
-        _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
-        _matrix = matrix ?? new ProviderInstrumentCapabilityMatrixService();
-    }
-
-    /// <summary>
-    /// Builds the report for every instrument type, or for one when <paramref name="instrumentType"/>
-    /// is given. Returns null when the instrument type is not one the build knows.
-    /// </summary>
-    public async Task<InstrumentCapabilityAvailabilityReportDto?> GetAvailabilityAsync(
-        string? instrumentType, CancellationToken ct = default)
-    {
-        // Catalog declarations only: tenant-scoped fixed-income connection evidence is not used here.
-        var matrix = _matrix.GetMatrix();
-        var readiness = await _readiness.GetReadinessAsync(ct).ConfigureAwait(false);
-        return Compose(matrix, readiness, instrumentType, DateTimeOffset.UtcNow);
-    }
 
     /// <summary>Pure join of the two read models; null when the instrument type is unknown.</summary>
     public static InstrumentCapabilityAvailabilityReportDto? Compose(

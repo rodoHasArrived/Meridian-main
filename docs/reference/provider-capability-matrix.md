@@ -28,7 +28,7 @@ Capability coverage, runtime availability, and acceptance have different evidenc
 | Which shared contracts does an adapter declare? | [`ProviderCapabilityDescriptorCatalog`](../../src/Meridian.Infrastructure/Adapters/Core/ProviderCapabilityDescriptorCatalog.cs), summarized below. |
 | What is the family's implementation state, owner, risk, and next action? | [Adapter readiness registry](../source/data/adapter-readiness.yml) and its [generated matrix](../source/generated/adapter-readiness-matrix.md). |
 | Can the configured host construct and use the capability? | Descriptor/module factories, [provider credentials](../operators/provider-credentials.md), and [`ProviderReadinessService`](../../src/Meridian.Ui.Shared/Services/ProviderReadinessService.cs). |
-| Is a workflow for an instrument type usable in this running installation now? | `GET /api/providers/instrument-availability`, the Data workspace "What works here now" panel and MCP `get_instrument_capability_availability` ([`InstrumentCapabilityAvailabilityService`](../../src/Meridian.Ui.Shared/Services/InstrumentCapabilityAvailabilityService.cs)); see below. |
+| Is a workflow for an instrument type usable in this running installation now? | `GET /api/providers/instrument-availability`, the Data workspace "What works here now" panel and MCP `get_instrument_capability_availability` ([`InstrumentCapabilityAvailability`](../../src/Meridian.Application/ProviderRouting/InstrumentCapabilityAvailability.cs)); see below. |
 | What validation and sign-off does a use require? | [Provider Validation Matrix](provider-validation-matrix.md) and [validation evidence schema](provider-validation-evidence-schema.md). |
 
 ### Checking what works in the running host
