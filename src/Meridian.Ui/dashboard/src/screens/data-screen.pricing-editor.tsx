@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { getJson, postJson } from "@/lib/api/http-client";
 import { ApiError } from "@/lib/api-errors";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
@@ -39,7 +40,6 @@ function summary(cost: AcquisitionCostEstimate | null) {
   return `${cost.currency} ${money(cost.incrementalCharge)} additional · ${money(cost.modeledPeriodTotal)} period total`;
 }
 
-const selectClass = "block min-h-9 w-full rounded-md border border-border bg-background px-2 text-sm";
 
 export function PricingEditor({ provider, requests }: { provider: string; requests: number }) {
   const [schedule, setSchedule] = useState<Schedule>();
@@ -131,26 +131,26 @@ export function PricingEditor({ provider, requests }: { provider: string; reques
             <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
               <legend className="mb-2 font-semibold">Pricing terms · UTC dates inclusive</legend>
               <label>Plan name<Input required name="planName" defaultValue={editing?.planName} /></label>
-              <label>Currency<Input required pattern="[A-Z]{3}" name="currency" defaultValue={editing?.currency ?? "USD"} /></label>
+              <label>Currency<Input required pattern="[A-Z]{3}" name="currency" defaultValue={editing?.currency ?? ""} /></label>
               <label>Effective from<Input required type="date" name="effectiveFrom" defaultValue={editing?.effectiveFrom ?? today} /></label>
               <label>Effective through<Input required type="date" name="effectiveTo" defaultValue={editing?.effectiveTo ?? ""} /></label>
-              <label>Billing period<select className={selectClass} name="billingPeriod" defaultValue={editing?.billingPeriod}>
+              <label>Billing period<Select name="billingPeriod" defaultValue={editing?.billingPeriod}>
                 <option>monthly</option><option>daily</option><option>annual</option>
-              </select></label>
+              </Select></label>
               <label>Fixed fee per period<Input type="number" min="0" step="any" name="fixedFeePerPeriod" defaultValue={editing?.fixedFeePerPeriod ?? ""} /></label>
-              <label>Usage unit<select className={selectClass} name="usageUnit" defaultValue={editing?.usageUnit}>
+              <label>Usage unit<Select name="usageUnit" defaultValue={editing?.usageUnit}>
                 <option>requests</option><option>credits</option>
-              </select></label>
+              </Select></label>
               <label>Units per request<Input required type="number" min="1" name="unitsPerHistoricalRequest" defaultValue={editing?.unitsPerHistoricalRequest ?? 1} /></label>
               <label>Included units<Input type="number" min="0" name="includedUnitsPerPeriod" defaultValue={editing?.includedUnitsPerPeriod ?? ""} /></label>
               <label>Units used this period<Input type="number" min="0" name="unitsUsedThisPeriod" defaultValue={editing?.unitsUsedThisPeriod ?? ""} /></label>
               <label>Usage timestamp (UTC)<Input type="datetime-local" step="any" name="usageAsOf" defaultValue={editing?.usageAsOf ? new Date(editing.usageAsOf).toISOString().slice(0, 23) : ""} /></label>
-              <label>Verification status<select className={selectClass} name="verification" defaultValue={editing?.verification}>
+              <label>Verification status<Select name="verification" defaultValue={editing?.verification}>
                 <option>unverified</option><option>user-configured</option><option>vendor-documented</option><option>estimated</option><option>verified</option>
-              </select></label>
-              <label>Overage allowed<select className={selectClass} name="overageAllowed" defaultValue={editing?.overageAllowed === false ? "no" : "yes"}>
+              </Select></label>
+              <label>Overage allowed<Select name="overageAllowed" defaultValue={editing?.overageAllowed === false ? "no" : "yes"}>
                 <option>yes</option><option>no</option>
-              </select></label>
+              </Select></label>
               <label>Overage price per unit<Input type="number" min="0" step="any" name="overageUnitPrice" defaultValue={editing?.overageUnitPrice ?? ""} /></label>
               <label>Sample requests<Input required type="number" min="0" name="sampleRequests" defaultValue={requests} /></label>
               <label>Sample date<Input required type="date" name="sampleDate" defaultValue={editing?.usageAsOf?.slice(0, 10) ?? today} /></label>

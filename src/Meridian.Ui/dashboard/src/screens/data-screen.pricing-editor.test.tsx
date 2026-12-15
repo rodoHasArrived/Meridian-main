@@ -20,6 +20,9 @@ it("keeps blank prices unknown and preserves the draft across a conflicting save
   fireEvent.click(screen.getByText("Manage pricing terms"));
   fireEvent.click(await screen.findByText("Add period"));
   const enter = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  expect(screen.getByLabelText("Currency")).toHaveValue("");
+  expect(screen.getByLabelText("Currency")).toBeInvalid();
+  enter("Currency", "USD");
   enter("Plan name", "Sample");
   enter("Effective from", "2026-12-01");
   enter("Effective through", "2026-12-31");
@@ -31,7 +34,7 @@ it("keeps blank prices unknown and preserves the draft across a conflicting save
   fireEvent.click(screen.getByText("Preview estimate"));
   await screen.findByText("Enter overage price");
   expect(postJson).toHaveBeenLastCalledWith("/api/backfill/pricing/preview?provider=sample",
-    expect.objectContaining({ terms: expect.objectContaining({ overageUnitPrice: null }) }));
+    expect.objectContaining({ terms: expect.objectContaining({ currency: "USD", overageUnitPrice: null }) }));
   expect(screen.getByRole("button", { name: "Save revision" })).toBeDisabled();
   enter("Overage price per unit", "2");
   fireEvent.click(screen.getByText("Preview estimate"));
