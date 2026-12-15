@@ -115,6 +115,7 @@ function account(fundAccountId: string, balance: ReturnType<typeof balances>): B
   return {
     fundAccountId, ...balance, providerId: "synthetic", externalAccountId: `paper-${currency}`,
     displayName: `${currency} paper account`, accountKind: "TaxableBrokerage", health: "Healthy",
+    hasDuplicateLink: false,
     buyingPower: 0, syncedAt: observedAtUtc, positionCount: 1, cashTransactionCount: 0, warnings: []
   };
 }

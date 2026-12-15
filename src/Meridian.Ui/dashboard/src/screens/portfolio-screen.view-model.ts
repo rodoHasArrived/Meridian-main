@@ -1479,13 +1479,14 @@ function buildBrokerageAccountOptions(
   ];
 
   for (const account of accounts) {
-    const label = accountKindLabel(account.accountKind);
+    const kind = accountKindLabel(account.accountKind);
+    const identity = [account.environment, account.hasDuplicateLink ? account.displayName : null].filter(Boolean).join(" · ");
     options.push({
       key: account.fundAccountId,
-      label,
+      label: identity ? `${kind} · ${identity}` : kind,
       isSelected: selectedKey === account.fundAccountId,
       tabIndex: selectedKey === account.fundAccountId ? 0 : -1,
-      ariaLabel: `Show ${providerLabel} ${label} account`
+      ariaLabel: `Show ${providerLabel} ${kind} account${identity ? ` · ${identity}` : ""}`
     });
   }
 
@@ -1500,9 +1501,10 @@ function toBrokerageAccountRow(
   const isSelected = account.fundAccountId === selectedAccountKey;
   const warningCount = account.warnings.length;
   const amounts = brokerageAccountAmounts(account);
+  const label = account.environment ? `${account.displayName} · ${account.environment}` : account.displayName;
   return {
     id: account.fundAccountId,
-    label: account.displayName,
+    label,
     kind,
     health: account.health,
     healthBadgeVariant: brokerageAccountHealthBadgeVariant(account.health),
@@ -1517,7 +1519,7 @@ function toBrokerageAccountRow(
     expanded: isSelected,
     detailPanelId: "portfolio-brokerage-account-detail",
     selectAriaLabel: `Filter brokerage positions to ${kind} account`,
-    ariaLabel: `${kind} brokerage account ${account.displayName}: ${account.health}, equity ${amounts.equity}, cash ${amounts.cash}, buying power ${amounts.buyingPower}, ${formatCountLabel(warningCount, "warning")}`
+    ariaLabel: `${kind} brokerage account ${label}: ${account.health}, equity ${amounts.equity}, cash ${amounts.cash}, buying power ${amounts.buyingPower}, ${formatCountLabel(warningCount, "warning")}`
   };
 }
 
@@ -1578,6 +1580,7 @@ function buildSelectedBrokerageAccountDetail(
     fields: [
       { label: "Fund account", value: account.fundAccountId, tone: "muted" },
       { label: "External account", value: account.externalAccountId, tone: "muted" },
+      { label: "Environment", value: account.environment ?? VALUE_STATE_LABELS.unavailable, tone: "muted" },
       { label: "Equity", value: amounts.equity, tone: "default" },
       { label: "Cash", value: amounts.cash, tone: "default" },
       { label: "Buying power", value: amounts.buyingPower, tone: "default" },
@@ -1824,11 +1827,15 @@ function brokerageProviderLabel(
   portfolio: BrokerageHouseholdPortfolio | null | undefined
 ): string {
   const displayName = connection?.displayName?.trim();
-  if (displayName) {
+  // An active paper connection cannot label a household containing live or other provider rows.
+  const differs = portfolio?.accounts.some(account =>
+    account.providerId !== connection?.providerId || (account.environment && account.environment !== connection?.environment));
+  if (displayName && !differs) {
     return displayName;
   }
 
   const providerId = portfolio?.providerId?.trim();
+  if (providerId === "all") return "All brokers";
   if (providerId) {
     return humanizeProviderId(providerId);
   }

@@ -21,8 +21,10 @@ public static class ExecutionEquityEvidence
         AccountInfo balance, BrokerageActivitySnapshotDto activity)
     {
         var canonical = activity.Activities?.Where(item => item.EffectiveAt > previousClose && item.EffectiveAt < cutoff).ToArray();
+        var equityAvailable = balance.EquityEvidenceComplete == true
+            && (balance.Gaps & (BrokerageBalanceGaps.Equity | BrokerageBalanceGaps.Currency)) == 0;
         var complete = activity.Cursor?.IsComplete == true && canonical is not null
-            && balance.PreviousCloseEquity.HasValue && balance.EquityEvidenceComplete == true
+            && balance.PreviousCloseEquity.HasValue && equityAvailable
             && balance.Currency == "USD" && cutoff >= readStarted;
         var ambiguous = activity.Activities?.Any(item =>
             (item.Category is BrokerageActivityCategory.Transfer or BrokerageActivityCategory.Journal or BrokerageActivityCategory.Other
@@ -33,7 +35,7 @@ public static class ExecutionEquityEvidence
         decimal? flows = complete && !ambiguous ? canonical!
             .Where(item => item.Subtype is BrokerageActivitySubtype.CashDeposit or BrokerageActivitySubtype.CashWithdrawal)
             .Sum(item => item.NetAmount) : null;
-        return new(account, scope, date, cutoff, balance.EquityEvidenceComplete == true ? balance.Equity : null,
+        return new(account, scope, date, cutoff, equityAvailable ? balance.Equity : null,
             balance.PreviousCloseEquity, flows, complete && !ambiguous,
             complete && !ambiguous ? null : "Prior-close equity or a complete, unambiguous external cash-flow window is unavailable.", balance.Currency);
     }

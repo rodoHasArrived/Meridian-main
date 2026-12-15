@@ -20,6 +20,9 @@ executions through Meridian's existing brokerage activity seam (`IBrokerageAccou
 `IBrokerageActivitySync`). Reconciliation, activity import and position checks can then use FIX
 executions as broker evidence without a new integration path.
 
+Drop copy sets `CashTransactionsSupported` to false. A complete execution stream cannot
+establish cash activity or a zero cash flow for performance measurement.
+
 ## Purpose
 
 Receive a broker's FIX 4.4 drop copy for one account, without ever sending orders, and make the
