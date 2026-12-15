@@ -236,7 +236,7 @@ public static class AcquisitionCostModel
 
         // Whole-period total: fixed fee plus every unit beyond the allowance this period.
         long? periodBeyond = terms.Included is { } periodAllowance && terms.Used is { } periodUsed
-            ? Math.Max(0, checked(periodUsed + units) - periodAllowance)
+            ? checked(Math.Max(0, periodUsed - periodAllowance) + beyondMin)
             : null;
         var periodBeyondMin = periodBeyond ?? beyondMin;
         var overageKnown = terms.OverageAllowed && terms.OveragePrice is { } knownPrice ? periodBeyondMin * knownPrice : 0m;

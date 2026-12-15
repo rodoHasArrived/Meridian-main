@@ -155,6 +155,7 @@ export function PricingEditor({ provider, requests }: { provider: string; reques
               <label>Sample requests<Input required type="number" min="0" name="sampleRequests" defaultValue={requests} /></label>
               <label>Sample date<Input required type="date" name="sampleDate" defaultValue={editing?.usageAsOf?.slice(0, 10) ?? today} /></label>
               {comparison && <div role="status" className="rounded-md bg-secondary/40 p-3 sm:col-span-2">
+                <p>Sample estimates use recorded operator usage. Backfill previews can also use daily usage observed by the host.</p>
                 <p>Current estimate · {summary(comparison.current)}</p>
                 <p className="font-semibold">Proposed estimate · {summary(comparison.proposed)}</p>
                 {comparison.incompleteReason && <p>{comparison.incompleteReason}</p>}
