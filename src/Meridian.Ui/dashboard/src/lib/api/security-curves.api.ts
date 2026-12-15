@@ -15,3 +15,14 @@ export function defineSecurityCurve(request: DefineSecurityCurveRequest, options
 export function publishSecurityCurve(request: PublishSecurityCurveRequest, options: ApiRequestOptions = {}): Promise<SecurityCurveVersion> {
   return apiPostJson(versionsPath(request.curveId), request, { ...options, allowDevelopmentFallback: false });
 }
+
+export type CurveVersionHeader = Pick<SecurityCurveVersion,
+  "curveVersionId" | "curveId" | "version" | "asOf" | "recordedAt" | "contentSha256">;
+
+export function listCurveVersionHeaders(curveId: string, options: ApiRequestOptions = {}): Promise<CurveVersionHeader[]> {
+  return apiGetJson(versionsPath(curveId) + "?headersOnly=true", { ...options, allowDevelopmentFallback: false });
+}
+
+export function getCurveVersion(header: CurveVersionHeader, options: ApiRequestOptions = {}): Promise<SecurityCurveVersion> {
+  return apiGetJson(versionsPath(header.curveId) + "/" + encodeURIComponent(header.version), { ...options, allowDevelopmentFallback: false });
+}
