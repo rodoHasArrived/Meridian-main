@@ -1,6 +1,8 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Backtesting.Sdk;
+using Meridian.FSharp;
+using Meridian.FSharp.Promotion;
 using Meridian.Strategies.Live;
 using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Serialization;
@@ -114,7 +116,33 @@ public sealed class LiveRunMetricsTrackerTests
             "BrokerPaper", new HashSet<string>(), 900m, new MeridianLedger(), StartedAt.AddDays(4));
         result = result with { Metrics = metrics };
         var criteria = new PromotionCriteria(0.0, 0.25m, 0m);
-        var decision = new BacktestToLivePromoter().EvaluatePromotionThresholds(result, criteria);
+        // The policy input PromotionService builds for a completed run with a paper target:
+        // only the Sharpe, drawdown and total-return thresholds can fail.
+        var decision = Interop.PromotionInterop.EvaluatePromotionPolicy(new PromotionPolicy.PromotionPolicyInput(
+            isRunCompleted: true,
+            hasMetrics: true,
+            sharpeRatio: result.Metrics.SharpeRatio,
+            maxDrawdownPercent: result.Metrics.MaxDrawdownPercent,
+            totalReturn: result.Metrics.TotalReturn,
+            minSharpeRatio: criteria.MinSharpeRatio,
+            maxAllowedDrawdownPercent: criteria.MaxAllowedDrawdownPercent,
+            minTotalReturn: criteria.MinTotalReturn,
+            isLiveTarget: false,
+            hasCompleteTrustEvidence: true,
+            hasFreshTrustEvidence: true,
+            isLiveExecutionEnabled: true,
+            isCircuitBreakerOpen: false,
+            hasConflictingOverride: false,
+            hasActiveLivePromotionOverride: true,
+            requiredManualOverrideKind: string.Empty,
+            requireWalkForwardEvidence: false,
+            hasWalkForwardEvidence: false,
+            outOfSampleSharpeRatio: 0.0,
+            walkForwardDegradationRatio: 0.0,
+            minOutOfSampleSharpe: 0.0,
+            minWalkForwardDegradationRatio: 0.0,
+            outOfSampleMaxDrawdownPercent: 0m,
+            maxOutOfSampleDrawdownPercent: 1m));
         decision.Eligible.Should().BeFalse(
             "the 50% historical loss must reject promotion even after a later higher-dollar 10% decline");
         decision.Reasons.Should().ContainSingle(reason => reason.Contains("Max drawdown", StringComparison.Ordinal));
