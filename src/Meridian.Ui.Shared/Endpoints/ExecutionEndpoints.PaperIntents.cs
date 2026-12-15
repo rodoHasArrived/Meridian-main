@@ -49,10 +49,19 @@ public static partial class ExecutionEndpoints
                 ErrorMessage = "The scoped paper ticket requires an active equity in Security Master."
             }, jsonOptions, statusCode: StatusCodes.Status400BadRequest);
 
-        var result = await submitter.SubmitIntentAsync(
-                new OrderIntent(intentId, scope.TenantId!, scope.CompanyId!, accountId, actor, request),
-                context.RequestAborted)
-            .ConfigureAwait(false);
+        var intent = new OrderIntent(intentId, scope.TenantId!, scope.CompanyId!, accountId, actor, request);
+        // A retained intent may only return its previous receipt or conflict. New ticket
+        // restrictions must not strand an operator recovering an uncertain prior outcome.
+        if (oms is not OrderManagementSystem manager ||
+            !await manager.HasRetainedPaperIntentAsync(intent, context.RequestAborted).ConfigureAwait(false))
+        {
+            if (RejectInvalidTicket(request, context, jsonOptions) is { } invalid)
+                return invalid;
+            if (await RejectChangedPreviewAsync(request, context, jsonOptions).ConfigureAwait(false) is { } changed)
+                return changed;
+        }
+
+        var result = await submitter.SubmitIntentAsync(intent, context.RequestAborted).ConfigureAwait(false);
         var status = result.IntentStatus switch
         {
             OrderIntentStatus.Conflict => StatusCodes.Status409Conflict,

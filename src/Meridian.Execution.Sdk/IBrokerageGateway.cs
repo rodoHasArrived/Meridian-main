@@ -33,6 +33,16 @@ public interface IBrokerageGateway : IExecutionGateway, IAsyncDisposable
 }
 
 /// <summary>
+/// Opt-in guarantee that every successful <see cref="IBrokerageGateway.GetOpenOrdersAsync"/>
+/// lists the complete current working book for the configured broker scope. This includes
+/// all pages and working child orders. Missing, malformed, stale or partial responses must
+/// fail the read. An empty list from such a gateway positively establishes an empty book.
+/// </summary>
+public interface ICompleteOpenOrderBookGateway : IBrokerageGateway
+{
+}
+
+/// <summary>
 /// Describes the brokerage-specific capabilities exposed by a gateway.
 /// </summary>
 public sealed record BrokerageCapabilities

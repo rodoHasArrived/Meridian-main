@@ -242,6 +242,7 @@ public sealed class ReportingRunReadinessDependencyEvaluator : IReportingRunRead
                 parameters.Scope.FundProfileId,
                 parameters.LedgerBook.LedgerBookId,
                 ct,
+                tenantId: accessContext?.TenantId,
                 companyId: accessContext?.CompanyId).ConfigureAwait(false);
             var unresolved = workbench.Drafts
                 .Where(draft => string.Equals(draft.PeriodId, parameters.PeriodId, StringComparison.OrdinalIgnoreCase))
@@ -305,6 +306,7 @@ public sealed class ReportingRunReadinessDependencyEvaluator : IReportingRunRead
                     parameters.Scope.FundProfileId,
                     parameters.LedgerBook.LedgerBookId,
                     MapAccountingBasis(parameters.AccountingBasis),
+                    TenantId: accessContext?.TenantId,
                     CompanyId: accessContext?.CompanyId),
                 ct).ConfigureAwait(false);
             var status = result.Status switch

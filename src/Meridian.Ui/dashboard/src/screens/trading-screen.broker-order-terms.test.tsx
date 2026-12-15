@@ -20,7 +20,7 @@ describe("broker order terms on the ticket", () => {
     expect(panel).toHaveTextContent("extended-hours or fractional-share terms is refused before it is sent.");
     expect(panel).toHaveTextContent("Short sales are shown as declared and left to the account's permissions and the broker.");
     expect(panel).toHaveTextContent("This is not the account's permissions.");
-    expect(screen.getByText("Order types").nextSibling).toHaveTextContent("Market, Limit, Stop, Stop limit");
+    expect(screen.getByText("Order types").nextSibling).toHaveTextContent("Market, Limit, Stop market, Stop limit");
     expect(screen.getByText("Short sales").nextSibling).toHaveTextContent("Not accepted");
     expect(screen.getByText("Fractional shares").nextSibling).toHaveTextContent("Accepted");
     expect(screen.getByText("Amending a working order").nextSibling).toHaveTextContent("Cancel and resubmit");
@@ -52,10 +52,13 @@ describe("broker order terms on the ticket", () => {
     expect(screen.queryByText("Order types")).not.toBeInTheDocument();
   });
 
-  it("maps the ticket's Stop to the declared StopMarket and does not treat an empty declaration as a refusal", () => {
-    expect(draftTermsNotAccepted(robinhood(), "Stop", "RegularOnly")).toEqual([]);
-    expect(draftTermsNotAccepted(robinhood({ orderTypes: ["Market", "Limit"] }), "Stop", "RegularOnly"))
-      .toEqual(["Robinhood (unofficial) does not accept stop orders."]);
-    expect(draftTermsNotAccepted(robinhood({ orderTypes: [] }), "Stop", "RegularOnly")).toEqual([]);
+  it("compares stop market and stop limit independently without treating a generic stop as supported", () => {
+    expect(draftTermsNotAccepted(robinhood(), "StopMarket", "RegularOnly")).toEqual([]);
+    expect(draftTermsNotAccepted(robinhood(), "StopLimit", "RegularOnly")).toEqual([]);
+    expect(draftTermsNotAccepted(robinhood(), "Stop", "RegularOnly")).toHaveLength(1);
+    expect(draftTermsNotAccepted(robinhood({ orderTypes: ["StopLimit"] }), "StopMarket", "RegularOnly"))
+      .toEqual(["Robinhood (unofficial) does not accept stop market orders."]);
+    expect(draftTermsNotAccepted(robinhood({ orderTypes: ["StopMarket"] }), "StopLimit", "RegularOnly"))
+      .toEqual(["Robinhood (unofficial) does not accept stop limit orders."]);
   });
 });

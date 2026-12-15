@@ -274,7 +274,7 @@ function SettingsScreenContent({
     trading,
     workspaceErrors
   ]);
-  const resolvedRouteState = resolveSettingsRouteState(location.pathname, location.hash);
+  const resolvedRouteState = resolveSettingsRouteState(location.pathname, location.hash, location.search);
   const activeTaskView = resolvedRouteState?.view ?? inferredTaskView;
   const activeProviderId = resolvedRouteState?.providerId
     ?? (activeTaskView === "provider-setup" || activeTaskView === "provider-advanced"
@@ -449,9 +449,10 @@ function SettingsScreenContent({
   const showBacktestCostsSection = activeTaskView === "backtest-costs";
   const showProviderSection = activeTaskView === "providers" || activeTaskView === "provider-setup" || activeTaskView === "provider-advanced";
   const showProviderSetupControls = activeTaskView === "provider-setup" || legacyEmbeddedSettingsView;
-  const showDataProviderModulesSection = showProviderSetupControls && (activeProviderId === "data" || legacyEmbeddedSettingsView);
-  const showAlpacaSection = showProviderSetupControls && (activeProviderId === "alpaca" || legacyEmbeddedSettingsView);
-  const showRobinhoodSection = showProviderSetupControls && (activeProviderId === "robinhood" || legacyEmbeddedSettingsView);
+  const showProviderWideSetup = showProviderSetupControls && resolvedRouteState?.connectionId === undefined;
+  const showDataProviderModulesSection = showProviderWideSetup && (activeProviderId === "data" || legacyEmbeddedSettingsView);
+  const showAlpacaSection = showProviderWideSetup && (activeProviderId === "alpaca" || legacyEmbeddedSettingsView);
+  const showRobinhoodSection = showProviderWideSetup && (activeProviderId === "robinhood" || legacyEmbeddedSettingsView);
   const showDiagnosticsSection = activeTaskView === "diagnostics" || activeTaskView === "diagnostics-advanced";
   const showAdvancedDiagnosticsSection = activeTaskView === "diagnostics-advanced";
   const showRuntimeSection = showAdvancedDiagnosticsSection;
@@ -726,7 +727,7 @@ function SettingsScreenContent({
       ) : null}
 
       {showProviderSection ? (
-      <SettingsProviderSection vm={vm} showProviderSetupControls={showProviderSetupControls} inlineProviderManagementEnabled={inlineProviderManagementEnabled} showProviderAdvancedControls={showProviderAdvancedControls} onProviderRoutingRefresh={onProviderRoutingRefresh} showProviderFilters={showProviderFilters} providerSearch={providerSearch} setProviderSearch={setProviderSearch} providerCapabilityFilter={providerCapabilityFilter} setProviderCapabilityFilter={setProviderCapabilityFilter} providerHealthFilter={providerHealthFilter} setProviderHealthFilter={setProviderHealthFilter} providerVerificationFilter={providerVerificationFilter} setProviderVerificationFilter={setProviderVerificationFilter} providerSort={providerSort} setProviderSort={setProviderSort} activeProviderDisplayName={activeProviderDisplayName} visibleProviderGroups={visibleProviderGroups} session={session} onRefresh={onRefresh} activeTaskView={activeTaskView} providerRuntimeState={providerRuntimeState} providerOpenApiImportState={providerOpenApiImportState} updateProviderOpenApiImportState={updateProviderOpenApiImportState} submitProviderOpenApiImport={submitProviderOpenApiImport} loadProviderRuntimeEvidence={loadProviderRuntimeEvidence} setMutationConfirmation={setMutationConfirmation} runProviderRuntimeDueSync={runProviderRuntimeDueSync} createProviderRuntimeHandoff={createProviderRuntimeHandoff} replayProviderRuntimeQuarantine={replayProviderRuntimeQuarantine} resolveProviderRuntimeQuarantineRecord={resolveProviderRuntimeQuarantineRecord} />
+      <SettingsProviderSection requestedConnectionId={resolvedRouteState?.connectionId} vm={vm} showProviderSetupControls={showProviderSetupControls} inlineProviderManagementEnabled={inlineProviderManagementEnabled} showProviderAdvancedControls={showProviderAdvancedControls} onProviderRoutingRefresh={onProviderRoutingRefresh} showProviderFilters={showProviderFilters} providerSearch={providerSearch} setProviderSearch={setProviderSearch} providerCapabilityFilter={providerCapabilityFilter} setProviderCapabilityFilter={setProviderCapabilityFilter} providerHealthFilter={providerHealthFilter} setProviderHealthFilter={setProviderHealthFilter} providerVerificationFilter={providerVerificationFilter} setProviderVerificationFilter={setProviderVerificationFilter} providerSort={providerSort} setProviderSort={setProviderSort} activeProviderDisplayName={activeProviderDisplayName} visibleProviderGroups={visibleProviderGroups} session={session} onRefresh={onRefresh} activeTaskView={activeTaskView} providerRuntimeState={providerRuntimeState} providerOpenApiImportState={providerOpenApiImportState} updateProviderOpenApiImportState={updateProviderOpenApiImportState} submitProviderOpenApiImport={submitProviderOpenApiImport} loadProviderRuntimeEvidence={loadProviderRuntimeEvidence} setMutationConfirmation={setMutationConfirmation} runProviderRuntimeDueSync={runProviderRuntimeDueSync} createProviderRuntimeHandoff={createProviderRuntimeHandoff} replayProviderRuntimeQuarantine={replayProviderRuntimeQuarantine} resolveProviderRuntimeQuarantineRecord={resolveProviderRuntimeQuarantineRecord} />
       ) : null}
 
       {showDataProviderModulesSection ? (

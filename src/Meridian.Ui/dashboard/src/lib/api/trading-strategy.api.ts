@@ -6,6 +6,7 @@ import type { EquityCurveSummary, LedgerJournalLine, LedgerSummary, LedgerTrialB
 import { EXECUTION_API_ENDPOINTS, PROMOTION_API_ENDPOINTS, REPLAY_API_ENDPOINTS, executionManualOverrideClearEndpoint, executionOrderCancelEndpoint, executionPositionCloseEndpoint, executionSessionCloseEndpoint, riskRuleConfigEndpoint, riskRuleStatusEndpoint, portfolioRunCashFlowsEndpoint, promotionEvaluateEndpoint, replayFilesEndpoint, replaySessionActionEndpoint, strategyActionEndpoint, workstationRunAttributionEndpoint, workstationRunCompareEndpoint, workstationRunContinuityEndpoint, workstationRunDiffEndpoint, workstationRunEquityCurveEndpoint, workstationRunFillsEndpoint, workstationRunHistoryEndpoint, workstationRunLedgerEndpoint, workstationRunLedgerJournalEndpoint, workstationRunLedgerTrialBalanceEndpoint, workstationRunReconciliationEndpoint, workstationRunReconciliationHistoryEndpoint, workstationRunReviewPacketEndpoint, workstationRunSweepsEndpoint, workstationRunTimelineEndpoint, RISK_API_ENDPOINTS, type LedgerJournalQueryOptions, type LedgerTrialBalanceQueryOptions } from "@/lib/workstation-endpoints";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import { isApiError } from "@/lib/api-errors";
+import { orderRequestBody } from "@/lib/order-request";
 import { getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
 import { sendForOperationReceipt } from "@/lib/api/verified-operation-receipt";
 import { strategyInterventionPreviewEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
@@ -39,9 +40,9 @@ export function revokeLiveAuthorization(authorizationId: string, reason: string)
 
 export async function submitOrder(request: OrderSubmitRequest): Promise<OrderResult> {
   try {
-    return await postJson<OrderResult>(EXECUTION_API_ENDPOINTS.ordersSubmit, { ...request,
-      type: request.type === "Stop" ? "StopMarket" : request.type,
-      ...(request.type === "Stop" ? { stopPrice: request.limitPrice, limitPrice: null } : {}) });
+    return await postJson<OrderResult>(EXECUTION_API_ENDPOINTS.ordersSubmit, orderRequestBody(request), {
+      previewRevision: request.previewRevision
+    });
   } catch (error) {
     if (request.intentId && isApiError(error) && error.responseBody && (error.status === 400 || error.status === 409)) {
       try {
@@ -59,8 +60,28 @@ export function cancelOrder(orderId: string) {
   return postJson<TradingActionResult>(executionOrderCancelEndpoint(orderId));
 }
 
-export function cancelAllOrders() {
-  return postJson<TradingActionResult>(EXECUTION_API_ENDPOINTS.ordersCancelAll);
+export async function cancelAllOrders(): Promise<TradingActionResult> {
+  try {
+    return await postJson<TradingActionResult>(EXECUTION_API_ENDPOINTS.ordersCancelAll);
+  } catch (error) {
+    // A failed sweep can return a structured recovery receipt. Never infer completion
+    // from a failed HTTP response or turn a permission denial into an action result.
+    if (isApiError(error) && error.responseBody && [409, 502].includes(error.status)) {
+      let receipt: Partial<TradingActionResult> | null;
+      try {
+        receipt = JSON.parse(error.responseBody);
+      } catch {
+        throw error;
+      }
+      if (typeof receipt?.actionId === "string" && receipt.actionId.trim()
+        && typeof receipt.occurredAt === "string" && typeof receipt.message === "string"
+        && (receipt.status === "Partial" || receipt.status === "Failed" || receipt.status === "Unknown")
+        && Array.isArray(receipt.stillWorking)) {
+        return receipt as TradingActionResult;
+      }
+    }
+    throw error;
+  }
 }
 
 export function closePosition(positionKey: string, fundAccountId?: string | null) {

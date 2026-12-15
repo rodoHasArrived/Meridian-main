@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using Meridian.Contracts.Integrity;
+using Meridian.Execution;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Identity.Auth;
@@ -9,6 +11,7 @@ using Meridian.Ui.Shared.Streaming;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -16,22 +19,31 @@ public static partial class ExecutionEndpoints
 {
     private static void MapExecutionWorkflowEndpoints(WebApplication app, JsonSerializerOptions jsonOptions)
     {
-        app.MapPost("/api/execution/orders/preview", async (OrderRequest request, HttpContext context) =>
+        app.MapPost("/api/execution/orders/preview", async (JsonElement ticket, HttpContext context) =>
         {
             if (!HasExecutionTradingPermission(context, UserPermission.ManageOrders))
                 return EndpointHelpers.Forbidden();
+            if (!TryReadTicket(ticket, out var request))
+                return InvalidTicketBinding(jsonOptions);
+            if (!string.IsNullOrWhiteSpace(context.Request.Query["paperSessionId"]))
+                return Results.BadRequest("Ticket previews apply only to the account default paper session.");
             if (request.FundAccountId is not { } account || account == Guid.Empty)
                 return Results.BadRequest("Select an execution account before previewing.");
             if (await RequireExecutionFundAccountAccessAsync(account, UserPermission.ManageOrders, context, jsonOptions).ConfigureAwait(false) is { } failure)
                 return failure;
             if (TryRejectClientControlledExecutionMetadata(request, jsonOptions) is { } metadataFailure)
                 return metadataFailure;
+            if (RejectInvalidTicket(request, context, jsonOptions) is { } invalid)
+                return invalid;
+            if (!await CanReadPreviewBookAsync(context, request.FundAccountId).ConfigureAwait(false))
+                return ExecutionFundAccountForbidden(jsonOptions);
             var preview = context.RequestServices.GetService<IOrderPreviewService>();
             if (preview is null)
                 return Results.StatusCode(503);
-            var result = await preview.PreviewAsync(request, context.RequestAborted).ConfigureAwait(false);
+            var result = await preview.PreviewAsync(PreviewTerms(request), context.RequestAborted).ConfigureAwait(false);
             return Results.Json(result, ExecutionWorkflowJsonContext.Default.OrderPreviewResult);
-        }).RequirePermission(UserPermission.ManageOrders).RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+        }).Accepts<OrderRequest>("application/json").RequirePermission(UserPermission.ManageOrders)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
         var group = app.MapGroup("/api/execution/journal");
         app.MapGet("/api/execution/strategy-parity", async (Guid accountId, string runId, HttpContext context) =>
@@ -184,5 +196,66 @@ public static partial class ExecutionEndpoints
             return Results.StatusCode(503);
         context.Items[WorkflowScopeKey] = scope;
         return null;
+    }
+
+    private const string PreviewRevisionHeader = "X-Meridian-Preview-Revision";
+
+    // Replay IDs and optional audit annotations can be supplied after review. Exclude them
+    // from both reads, while preserving the original submission (and its client order ID).
+    private static OrderRequest PreviewTerms(OrderRequest request)
+    {
+        var metadata = request.Metadata?.Where(pair => !string.Equals(pair.Key,
+                ExecutionOrderMetadataPolicy.OperatorRationaleKey, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        return request with { IntentId = null, Metadata = metadata is { Count: > 0 } ? metadata : null };
+    }
+
+    private static async Task<bool> CanReadPreviewBookAsync(HttpContext context, Guid? account) =>
+        context.RequestServices.GetService<IOrderManager>() is not OrderManagementSystem { ScopedPaperBook: { } paper }
+        || account == paper.FundAccountId && await CanAccessScopedPaperBookAsync(context, paper, UserPermission.ViewTrades).ConfigureAwait(false);
+
+    // A reviewed browser ticket opts into an additional refusal, never additional authority.
+    // The OMS still repeats its admission and risk checks for all clients, including legacy ones.
+    private static async Task<IResult?> RejectChangedPreviewAsync(
+        OrderRequest request, HttpContext context, JsonSerializerOptions jsonOptions)
+    {
+        if (!context.Request.Headers.TryGetValue(PreviewRevisionHeader, out var supplied))
+            return null;
+        if (!await CanReadPreviewBookAsync(context, request.FundAccountId).ConfigureAwait(false))
+            return ExecutionFundAccountForbidden(jsonOptions);
+
+        // The preview covers the default account book. A different journal/session target
+        // was never reviewed, even if it belongs to the same authorized account.
+        if (string.IsNullOrWhiteSpace(context.Request.Query["paperSessionId"]) &&
+            supplied.Count == 1 && Sha256Digest.IsCanonical(supplied[0]) &&
+            context.RequestServices.GetService<IOrderPreviewService>() is { } service)
+        {
+            try
+            {
+                var refreshed = await service.PreviewAsync(PreviewTerms(request), context.RequestAborted).ConfigureAwait(false);
+                var now = (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
+                if (refreshed.CanSubmit && refreshed.Impact is { } impact &&
+                    impact.FundAccountId == request.FundAccountId && refreshed.EvaluatedAt <= now &&
+                    refreshed.ExpiresAt > now && Sha256Digest.FixedEquals(impact.Revision, supplied[0]))
+                    return null;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !context.RequestAborted.IsCancellationRequested)
+            {
+                GetLogger(context.RequestServices).LogWarning(ex, "Could not verify the reviewed order before dispatch.");
+            }
+        }
+
+        const string detail = "Order evidence changed, expired or could not be verified. Run the checks again and review before submitting.";
+        return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+            type: "https://meridian.io/errors/execution-preview-changed", detail: detail,
+            extensions: new Dictionary<string, object?>
+            {
+                ["orderId"] = request.ClientOrderId ?? "blocked",
+                ["success"] = false,
+                ["errorMessage"] = detail,
+                ["intentId"] = request.IntentId,
+                ["intentStatus"] = request.IntentId.HasValue ? OrderIntentStatus.Blocked : null
+            });
     }
 }

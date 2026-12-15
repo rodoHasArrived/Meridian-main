@@ -47,3 +47,10 @@ it("distinguishes company and permission changes without relying on permission o
   expect((await getSignedInOperator())?.identity).not.toBe(operator?.identity);
   expect((await getSignedInOperator())?.identity).not.toBe(operator?.identity);
 });
+
+it("uses explicit credential permission, independent of the displayed role", async () => {
+  get.mockResolvedValueOnce({ username: "reader", role: "Admin", permissionNames: ["ViewData"] })
+    .mockResolvedValueOnce({ username: "manager", role: "Operator", permissionNames: ["ManageCredentials"] });
+  expect((await getSignedInOperator())?.canManageCredentials).toBe(false);
+  expect((await getSignedInOperator())?.canManageCredentials).toBe(true);
+});

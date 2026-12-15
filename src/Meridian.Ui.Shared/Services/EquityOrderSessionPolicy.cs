@@ -11,13 +11,22 @@ public sealed class EquityOrderSessionPolicy(
     ISecurityIdentityQueryService? securities = null, TimeProvider? clock = null) : IOrderSessionPolicy, IOrderInstrumentCoverageSource
 {
     private readonly TradingCalendar _calendar = new();
-    public async Task<bool> IsUsdEquityAsync(OrderRequest request, CancellationToken ct = default)
+    public async Task<bool> IsUsdEquityAsync(OrderRequest request, CancellationToken ct = default) =>
+        await GetUsdEquityAsync(request, ct).ConfigureAwait(false) is not null;
+
+    public async Task<Guid?> ResolveUsdEquityIdAsync(OrderRequest request, CancellationToken ct = default) =>
+        await GetUsdEquityAsync(request, ct).ConfigureAwait(false) is { Status: SecurityStatusDto.Active } security
+            && security.SecurityId != Guid.Empty ? security.SecurityId : null;
+
+    private async Task<SecurityDetailDto?> GetUsdEquityAsync(OrderRequest request, CancellationToken ct)
     {
         if (securities is null || request.Legs is { Count: > 0 } || request.OptionContract is not null)
-            return false;
+            return null;
         var security = await securities.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, request.Symbol, null, ct).ConfigureAwait(false);
-        return security is not null && security.Currency.Equals("USD", StringComparison.OrdinalIgnoreCase)
-            && SecurityAssetClassCatalog.TryGet(security.AssetClass, out var descriptor) && descriptor.SupportsEquityClassification;
+        return security is not null &&
+            security.Currency.Equals("USD", StringComparison.OrdinalIgnoreCase) &&
+            SecurityAssetClassCatalog.TryGet(security.AssetClass, out var descriptor) && descriptor.SupportsEquityClassification
+                ? security : null;
     }
 
     public async Task<OrderCheck> EvaluateAsync(OrderRequest request, CancellationToken ct = default)

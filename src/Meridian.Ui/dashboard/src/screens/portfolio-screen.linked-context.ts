@@ -24,15 +24,16 @@ export function buildPortfolioLinkedContextItem(
     });
   }
 
-  if (portfolio.risk.state === "Constrained") {
+  if (portfolio.risk.state === "Constrained" || portfolio.risk.state === "Unavailable") {
+    const constrained = portfolio.risk.state === "Constrained";
     return buildLinkedContextItem({
       id: "portfolio-exposure",
       label: "Portfolio exposure",
       detail: portfolio.risk.summary,
       route,
       workspaceLabel: "Portfolio",
-      statusLabel: "Risk constrained",
-      tone: "blocked"
+      statusLabel: constrained ? "Risk constrained" : "Risk unavailable",
+      tone: constrained ? "blocked" : "review"
     });
   }
 
