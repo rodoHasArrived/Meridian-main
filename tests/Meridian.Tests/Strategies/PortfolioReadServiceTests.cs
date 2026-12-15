@@ -413,6 +413,43 @@ public sealed partial class PortfolioReadServiceTests
         json.Should().Contain("vehicleScopeDisplayName");
     }
 
+    [Fact]
+    public async Task BuildSummaryAsync_PreparesBoundedGroupsOfLedgerIdentities()
+    {
+        var symbols = Enumerable.Range(0, 258).Select(index => $"Ticker{index}").ToArray();
+        var entry = BuildCompletedRunMultiPosition(symbols, 120_000m);
+        var ledger = new LedgerImpl();
+        var cash = new LedgerAccount("Cash", Meridian.Ledger.LedgerAccountType.Asset);
+        var ids = symbols.ToDictionary(symbol => symbol, _ => Guid.NewGuid());
+        foreach (var (symbol, id) in ids)
+        {
+            var gains = new LedgerAccount("Gains " + symbol, Meridian.Ledger.LedgerAccountType.Revenue, Symbol: symbol);
+            ledger.PostLines(DateTimeOffset.UnixEpoch, "close-run", [(cash, 100m, 0m), (gains, 0m, 100m)],
+                metadata: new JournalEntryMetadata(Symbol: symbol, SecurityId: id));
+        }
+        entry = entry with { Metrics = entry.Metrics! with { Ledger = ledger } };
+        var lookup = Substitute.For<IBatchSecurityReferenceLookup>();
+        var prepared = Substitute.For<ISecurityReferenceLookup>();
+        var groups = new List<Guid[]>();
+        lookup.PrepareAsync(Arg.Any<IReadOnlyCollection<Guid>>(), default).Returns(call =>
+        {
+            groups.Add(call.Arg<IReadOnlyCollection<Guid>>().ToArray());
+            return prepared;
+        });
+        prepared.GetByCanonicalAsync(Arg.Any<SecurityReferenceLookupRequest>(), default).Returns(call =>
+        {
+            var request = call.Arg<SecurityReferenceLookupRequest>();
+            return new WorkstationSecurityReference(request.SecurityId!.Value, request.Symbol!, "Equity", "USD",
+                SecurityStatusDto.Active, request.Symbol);
+        });
+
+        var summary = await new PortfolioReadService(lookup).BuildSummaryAsync(entry);
+
+        groups.Select(group => group.Length).Should().Equal(256, 2);
+        groups.SelectMany(group => group).Should().BeEquivalentTo(ids.Values);
+        summary!.Positions.Should().OnlyContain(position => position.Security!.SecurityId == ids[position.Symbol]);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     private static StrategyRunEntry BuildCompletedRun(

@@ -114,11 +114,34 @@ accounting-policy id and version, periods, close status and postings.
   refused by trigger) with the prior policy id/version and the journal count at that moment. Books that
   existed before the migration start at a `LegacyBaseline` revision; earlier changes were never retained
   and are not reconstructed. The history is served read-only at
-  `GET /api/ledger/books/{ledgerBookId}/identity-revisions`. Revisions record what and when, not who:
-  there is no governed book-revision command yet, and whether a policy revision needs an effective date
-  or approval record is an open policy decision.
-- **Policy revisions are forward-only.** Revising a book's policy version applies to later postings;
-  each retained journal keeps the policy id and version it was posted under, and nothing is restated.
+  `GET /api/ledger/books/{ledgerBookId}/identity-revisions`.
+- **Policy revisions are governed, effective-dated and forward-only.** Before a book's first posting
+  its policy may be corrected by a plain save. After it, `SaveLedgerBookAsync` refuses a policy change
+  (`ledger-book.policy-revision-governed`); the policy changes only through
+  `ReviseLedgerBookPolicyAsync` (`POST /api/ledger/books/{ledgerBookId}/policy-revisions`,
+  `AdminMaintenance`), which states the policy the caller reviewed as current (a stale view is refused),
+  the new policy, the first accounting date it governs, and a reason; the actor is the authenticated
+  caller. `LedgerBookPolicyRevisionRules` refuses an effective date on or before the end of the book's
+  latest closed period, on or before the date of any posting the book already holds, or not after the
+  previous governed revision (`ledger-book.policy-revision-backdated`), and an effective date after today
+  (`ledger-book.policy-revision-future-dated`, because the current policy changes on save and posting
+  producers stamp the current policy, so a future date would refuse every posting before it), so closed periods and retained
+  postings keep the methodology they were made under and nothing is restated. Migration `V_ledger_092`
+  adds `effective_from`, `revised_by` and `revision_reason` to `ledger_book_identity_revisions`; older
+  rows keep nulls (never inferred). At posting, a journal must carry the policy **in force on its
+  accounting date** (the UTC journal date the period guard also uses): a date before the first
+  governed revision resolves to that revision's prior policy, so a late posting into an earlier open
+  period stays under the earlier version. A book with no governed revision resolves to its current
+  policy, as before. A revision must also take effect on the **start date of one of the book's open
+  periods** and may not fall inside any other period of the book, since periods may overlap
+  (`ledger-book.policy-revision-not-period-start`); a period created or re-dated later may not span a
+  governed revision date either. So exactly one policy version governs each period. Period records report the policy in force at their start, and
+  `ILedgerBookService.GetBookAsOfAsync(bookId, accountingDate)` returns the book with the policy in
+  force on that date. The posting-rule candidate service and the asset accounting event spine load the
+  book that way for the posting's accounting date, so a late posting into an earlier open period is
+  checked against, and stamped with, the policy then in force. Storage-specialized paths that still
+  compare with the book's current policy (amortization, FX settlement, corporate actions, factor paydown,
+  lot reference authority) refuse such a posting rather than misattribute it.
 - **Shared economic event, separate postings.** One economic event may be posted once per book. The
   book is the posting aggregate, so source-event and idempotency collisions are book-scoped: a replay
   in one book has no second effect and does not suppress the other book's posting. Trade-fill
@@ -163,6 +186,17 @@ accounting-policy id and version, periods, close status and postings.
   permanent non-recognition, so neither is assumed). Postings without an economic-event identity stay
   an explicit unexplained residual. The books are never forced to agree. Each result records the
   policy versions the included postings were made under and a deterministic content hash.
+  Each compared result also carries a statement-section `Bridge` (assets, liabilities, equity,
+  revenue, expenses and net assets = assets less liabilities): per section,
+  `primary + measurement + classification + recognition-or-timing + unexplained residual = comparison`,
+  exactly, summed from the same per-account attributions. It is derived from the account lines the
+  content hash already binds, so the hash and methodology version are unchanged; `Incompatible` and
+  `Unavailable` results carry no bridge. The browser Trial Balance screen offers **Compare with another
+  book** (`accounting-basis-reconciliation.tsx`), limited to other books of the same fund profile and
+  fund-structure node. It shows both books' basis, current policy and the policy versions the postings
+  were made under, the bridge and the account lines, and refuses (rather than redraws) a response whose
+  book ids, cutoff, exact-decimal amounts or bridge arithmetic do not check. The WPF workstation does
+  not yet have this panel; it consumes the same endpoint when added.
 - **Economic-event coverage across books.** `LedgerEconomicEventCoverage` and
   `LedgerEconomicEventCoverageService` (in `Meridian.Storage.Ledger`, served at
   `GET /api/ledger/economic-event-coverage?fundProfileId=&fundStructureNodeId=&asOf=&requiredBookId=…`)

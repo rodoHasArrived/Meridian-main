@@ -611,6 +611,9 @@ erDiagram
         bigint retained_journal_count
         timestamp_with_time_zone recorded_at_utc
         text tenant_id
+        date effective_from
+        text revised_by
+        text revision_reason
     }
     ledger_ledger_books {
         uuid ledger_book_id PK
