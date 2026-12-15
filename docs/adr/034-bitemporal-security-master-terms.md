@@ -83,9 +83,27 @@ store, which registers `ISecurityTermsValidTimeReader`; other hosts keep "latest
      because a receipt pins the terms it was computed from.
 2. **Accrual.** `SecurityMasterAccountingEventSourceAdapter` reads the terms valid at the end of the
    reconciliation period.
-   - When those economics equal the latest recorded economics, it reads the projection row exactly as before.
+   - When the projection still matches the governing economics, only its identifiers and display
+     name supplement the historical definition. Classification and factor provenance stay with the
+     governing stream version.
    - If different economics took effect inside the period, `SecurityMasterAccountingEventService` raises
      `SM_TERMS_CHANGED_IN_PERIOD` (Medium). The single-terms accrual does not split the period.
+   - The accounting request and reconciliation detail expose `TermsCoverage` per security for
+     `[PeriodStart, PeriodEnd)` in UTC. `History` distinguishes complete coverage, partial history,
+     no applicable definition and a missing reader. `Unknown` covers absent or inconsistent evidence.
+     `UsedCompatibilityFallback` records whether the latest definition supplied missing terms.
+     `SourceVersion` identifies the governing stream version or the fallback version, and stays null
+     when no definition was found. All reads use the existing ADR-034 timeline and projection.
+   - Set `StrictHistoricalPreview` on the reconciliation request before close to withhold expected
+     events, accruals and journal previews for unsupported securities. A high-severity
+     `SM_HISTORICAL_TERMS_UNSUPPORTED` issue explains each refusal. The default compatibility
+     calculation retains the period-end approximation and projection fallback.
+   - For the December 14 historical coverage proposal, count distinct affected securities per run
+     with `UnsupportedHistoricalPreviewCount` in either mode. Use the latest preview per period
+     when tracking unresolved cases before close. A run without coverage rows supplies no proof of
+     completeness. Retire missing-reader and fallback handling only after deployment validation
+     guarantees continuous history for every held security and supported period. In-period changes
+     still require split accruals.
 3. **Restatement routing.** `PeriodAwareRestatementResolver` bounds a published term change by the next
    later valid-from.
    - The decision carries `GovernedFrom` and `GovernedUntil`, and the persisted change-outbox decision

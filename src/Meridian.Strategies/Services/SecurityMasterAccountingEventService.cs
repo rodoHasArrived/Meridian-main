@@ -31,6 +31,9 @@ public sealed record SecurityMasterAccountingEventRequest(
     IReadOnlyList<SecurityActualCashActivity>? ActualActivity = null,
     decimal AmountTolerance = 0.01m)
 {
+    public bool StrictHistoricalPreview { get; init; }
+    public IReadOnlyList<SecurityAccountingTermsCoverage> TermsCoverage { get; init; } = [];
+
     /// <summary>Retained input coverage failures, even when no safe position can be calculated.</summary>
     public IReadOnlyList<SecurityMasterAccountingIssueDto> SourceCoverageIssues { get; init; } = [];
 }
@@ -174,7 +177,11 @@ public sealed record SecurityMasterAccountingEventResult(
     IReadOnlyList<ExpectedAccountingEventDto> ExpectedEvents,
     IReadOnlyList<AccrualCalculationResultDto> AccrualCalculations,
     IReadOnlyList<ExpectedJournalPreviewDto> JournalPreviews,
-    IReadOnlyList<SecurityMasterAccountingIssueDto> Issues);
+    IReadOnlyList<SecurityMasterAccountingIssueDto> Issues)
+{
+    public IReadOnlyList<SecurityAccountingTermsCoverage> TermsCoverage { get; init; } = [];
+    public int UnsupportedHistoricalPreviewCount => TermsCoverage.Count(static row => !row.SupportsSingleTermsPreview);
+}
 
 /// <summary>Indicates that no Security Master accounting-event request is available from the configured source.</summary>
 /// <summary>
@@ -228,6 +235,11 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
         var previews = new List<ExpectedJournalPreviewDto>();
         var issues = new List<SecurityMasterAccountingIssueDto>(request.SourceCoverageIssues);
 
+        var exclusiveEnd = new DateTimeOffset(request.PeriodEnd.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var coverage = request.TermsCoverage
+            .Where(row => row.PeriodStart == request.PeriodStart && row.PeriodEnd == request.PeriodEnd)
+            .ToDictionary(static row => row.SecurityId);
+
         foreach (var position in request.Positions)
         {
             // SHORT positions fail closed BEFORE any generation: the position magnitudes are
@@ -248,6 +260,30 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             }
 
             var security = ResolveSecurity(position, securities, securitiesBySymbol);
+            var id = position.SecurityId ?? security?.SecurityId;
+            var evidence = id is Guid key ? coverage.GetValueOrDefault(key) : null;
+            if (id is Guid heldId && (evidence is null ||
+                (evidence.SupportsSingleTermsPreview && !MatchesValidity(evidence, security?.TermsValidity, exclusiveEnd))))
+            {
+                evidence = new(heldId, request.PeriodStart, request.PeriodEnd, SecurityTermsHistoryStatus.Unknown, null, false);
+                coverage[heldId] = evidence;
+            }
+
+            if (request.StrictHistoricalPreview && evidence?.SupportsSingleTermsPreview != true)
+            {
+                var reason = evidence?.ChangedWithinPeriodAt is { } change
+                    ? $"Economics changed at {change:O}."
+                    : $"History is {evidence?.History ?? SecurityTermsHistoryStatus.Unknown}.";
+                if (evidence?.UsedCompatibilityFallback == true)
+                    reason += " The current projection is a compatibility fallback.";
+                issues.Add(CreateIssue("SM_HISTORICAL_TERMS_UNSUPPORTED", "security-master",
+                    position.Symbol, position.AccountId,
+                    $"Withheld preview for security '{id}' (source version {evidence?.SourceVersion?.ToString() ?? "unknown"}) " +
+                    $"for [{request.PeriodStart:yyyy-MM-dd}, {request.PeriodEnd:yyyy-MM-dd}). {reason}",
+                    ReconciliationBreakSeverity.High));
+                continue;
+            }
+
             if (security is null)
             {
                 issues.Add(CreateIssue(
@@ -344,8 +380,19 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             previews,
             issues
                 .DistinctBy(static issue => $"{issue.Code}|{issue.Source}|{issue.Symbol}|{issue.AccountId}|{issue.Reason}", StringComparer.OrdinalIgnoreCase)
-                .ToArray());
+                .ToArray())
+        {
+            TermsCoverage = coverage.Values.ToArray()
+        };
     }
+
+    // Identifier-only revisions can start inside the period. The timeline assessment supplies
+    // continuity, while the final segment must govern the instant just before the exclusive end.
+    private static bool MatchesValidity(SecurityAccountingTermsCoverage evidence,
+        SecurityAccountingTermsValidity? validity, DateTimeOffset exclusiveEnd)
+        => validity is { ChangedWithinPeriodAt: null } &&
+            validity.StreamVersion == evidence.SourceVersion && validity.ValidFrom < exclusiveEnd &&
+            (validity.ValidTo is null || validity.ValidTo >= exclusiveEnd);
 
     private static SecurityMasterAccountingSecurity? ResolveSecurity(
         SecurityMasterAccountingPosition position,
