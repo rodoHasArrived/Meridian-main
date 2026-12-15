@@ -26,10 +26,10 @@ recognises a workbook from its content, not its file name.
 | Header | The first non-empty row is the header. Its cells must be plain text. Formatted but empty cells after the last named column are not columns. |
 | Row numbers | Diagnostics use the worksheet's own row numbers. Empty rows are skipped. |
 | Text cells | Read exactly, so leading zeros are kept. SpreadsheetML escapes (`_x000D_` for a carriage return, `_x005F_` protecting literal escape-looking text) are decoded to the cell's real value; the export protects literal escape-looking text the same way. |
-| Number cells | Read from the stored literal, never through a rounded display. Under a `Comma` profile the decimal point is written as a comma before the profile reads it. |
+| Number cells | Read from the stored literal, never through a rounded display. A whole number stored with a fraction (`1.0`) reads as the integer (`1`), so version and revision fields accept it. Under a `Comma` profile the decimal point is written as a comma before the profile reads it. |
 | Inexact numbers | A stored value with more than 15 significant digits (for example `0.30000000000000004`, the binary result of `0.1 + 0.2`) is refused with `InexactNumber`. Meridian does not round financial values. A literal that cannot be held as an exact decimal (for example `1E-29`, which would otherwise read as zero) is refused the same way. |
 | Large numbers | A number at or above 10^15 is refused with `NumberBeyondSpreadsheetPrecision`: a spreadsheet keeps 15 significant digits, so an identifier or amount that large may already have lost digits. Store it as text. |
-| Date cells | A cell with a date number format (built-in or custom, 1900 or 1904 date system) becomes a calendar date in the profile's date format. A time of day is refused with `DateTimeCell`; the non-existent 1900-02-29 is refused. A date typed as text is read as text under the profile's date format. |
+| Date cells | A cell with a date number format (built-in or custom, 1900 or 1904 date system) becomes a calendar date in the profile's date format. A time of day is refused with `DateTimeCell`; the non-existent 1900-02-29 is refused. An ISO date cell keeps its own calendar date and clock whatever its offset; the server's time zone never shifts it. A date typed as text is read as text under the profile's date format. |
 | Formulas | Refused with `FormulaCell`, even when the cached result looks right. Paste values instead. The rejection export shows the formula, neutralized so it cannot run. |
 | Errors | Error cells (`#N/A`, `#DIV/0!` …) are refused with `CellError`. |
 | Booleans | Read as `TRUE` / `FALSE` text. |
@@ -44,7 +44,7 @@ rejection export.
 | Macros, external links | Never read or run. Their presence is noted on the stage. |
 | Entity expansion, external entities | Document type definitions are prohibited; no external resource is resolved. |
 | Decompression bombs | Decompressed bytes are counted as they are read, never taken from the archive's own size fields. The worksheet is streamed and limited to 512 MiB (well above the largest supported export); every other part is limited to 64 MiB, and all buffered parts together to 160 MiB. The compressed upload limit (16 MiB) and the 200,000-row limit still apply. |
-| Oversized content | At most 512 archive parts, 1,024 columns, 2,000,000 shared strings, 32,767 characters per cell and 10,000,000 cells across all data rows (sparse rows count at the header's width). |
+| Oversized content | At most 512 archive parts, 1,024 columns, 2,000,000 shared strings, 32,767 characters per cell (enforced while the text is read) and 10,000,000 cells across all data rows (sparse rows count at the header's width). |
 | Non-workbook archives | A ZIP without `xl/workbook.xml` is refused with `UnsupportedWorkbook`. |
 
 ## Export

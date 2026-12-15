@@ -357,6 +357,48 @@ public sealed class ExchangeWorkbookTests : IDisposable
         StageActivity(workbook).Rows.Select(r => r.SourceTransactionId).Should().BeEquivalentTo("TX\r123", "A_x0041_");
     }
 
+    [Fact]
+    public void OversizedTextCells_AreRefusedWhileStreamingTheirText()
+    {
+        // 40,000 characters exceed the 32,767-character cell limit; the reader stops at the limit
+        // instead of materializing the whole value first.
+        var huge = new string('A', 40_000);
+        var stage = StageActivity(Xlsx(Header(ActivityColumns),
+            Row(2, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("10"), S("USD"), new CellSpec($"t=\"inlineStr\"><is><t>{huge}</t></is>"), N("1"))));
+
+        stage.Status.Should().Be(ActivityStageStatus.Blocked);
+        stage.Diagnostics.Should().Contain(d => d.Code == "WorkbookLimitExceeded");
+    }
+
+    [Fact]
+    public void WholeNumbersStoredWithAFraction_ReadAsTheIntegerForVersionAndRevisionFields()
+    {
+        // Some writers store 1 as "1.0". schema_version and source_revision are integers.
+        var stage = StageActivity(Xlsx(Header(ActivityColumns),
+            Row(2, N("1.0"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("10.00"), S("USD"), S("D-1"), N("2.0"))));
+
+        stage.Status.Should().Be(ActivityStageStatus.Ready);
+        var row = stage.Rows.Single();
+        (row.SourceRevision, row.NetCashAmount).Should().Be((2, 10m));
+    }
+
+    [Fact]
+    public void IsoDateCellsKeepTheSourceCalendarDateWhateverTheOffset()
+    {
+        // 19:00 at -05:00 is a time of day in the source, even though it is midnight UTC the next day.
+        // Midnight at +09:00 is the source's 2 December, even though it is 1 December in UTC.
+        var stage = StageActivity(Xlsx(Header(ActivityColumns),
+            Row(2, S("1"), S("deposit"), S("ACCT-001"), new CellSpec("t=\"d\"><v>2026-12-01T19:00:00-05:00</v>"), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("10"), S("USD"), S("D-1"), N("1")),
+            Row(3, S("1"), S("deposit"), S("ACCT-001"), new CellSpec("t=\"d\"><v>2026-12-02T00:00:00+09:00</v>"), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("20"), S("USD"), S("D-2"), N("1"))));
+
+        stage.Diagnostics.Should().Contain(d => d.RowNumber == 2 && d.Code == "DateTimeCell");
+        stage.Rows.Single(r => r.Disposition == ActivityRowDisposition.Accepted).TradeDate.Should().Be(new DateOnly(2026, 12, 2));
+    }
+
     // ---- workbook fixtures, assembled from raw sheet XML ----
 
     private static readonly string[] ActivityColumns = ActivityHeader.Split(',');

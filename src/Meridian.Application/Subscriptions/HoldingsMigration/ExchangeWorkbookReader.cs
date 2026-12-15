@@ -227,10 +227,10 @@ public static partial class ExchangeWorkbookReader
                         switch (reader.LocalName)
                         {
                             case "v":
-                                value = Bounded(reader.ReadElementContentAsString(), cellRef);
+                                value = ReadBoundedContent(reader, cellRef);
                                 continue;
                             case "f":
-                                formula = Bounded(reader.ReadElementContentAsString(), cellRef);
+                                formula = ReadBoundedContent(reader, cellRef);
                                 continue;
                             case "is":
                                 inline = ReadRichText(reader);
@@ -265,11 +265,13 @@ public static partial class ExchangeWorkbookReader
             case "e":
                 return new(value ?? string.Empty, Issue(cellRef, "CellError", $"Cell {cellRef} holds the spreadsheet error {value}."));
             case "d":
-                if (!DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var stamp))
+                // DateTimeOffset keeps the source's own calendar date and clock, whatever its offset,
+                // so neither the check nor the date depends on the server's time zone.
+                if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var stamp))
                     return new(value ?? string.Empty, Issue(cellRef, "UnreadableCell", $"Cell {cellRef} holds a date that could not be read."));
                 return stamp.TimeOfDay != TimeSpan.Zero
                     ? new(value!, Issue(cellRef, "DateTimeCell", $"Cell {cellRef} holds a date with a time of day; the field takes a date only."))
-                    : FormatDate(cellRef, DateOnly.FromDateTime(stamp), context);
+                    : FormatDate(cellRef, DateOnly.FromDateTime(stamp.DateTime), context);
             case null or "n":
                 break;
             default:
@@ -290,7 +292,9 @@ public static partial class ExchangeWorkbookReader
         if (Math.Abs(number) >= SpreadsheetPrecisionLimit)
             return new(value, Issue(cellRef, "NumberBeyondSpreadsheetPrecision",
                 $"Cell {cellRef} stores {value}. Spreadsheets keep only 15 significant digits, so a value this large (an identifier or amount) may already have lost digits; store it as text."));
-        var text = number.ToString(CultureInfo.InvariantCulture);
+        // A whole number is written without a fractional part ("1.0" → "1"), so integer fields such as
+        // schema_version and source_revision read as the integer the cell holds. Values are unchanged.
+        var text = (number == decimal.Truncate(number) ? decimal.Truncate(number) : number).ToString(CultureInfo.InvariantCulture);
         return new(context.Conventions.DecimalConvention == HoldingsDecimalConvention.Comma ? text.Replace('.', ',') : text, null);
     }
 
@@ -364,9 +368,7 @@ public static partial class ExchangeWorkbookReader
                 phoneticDepth = -1;
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "t" && phoneticDepth < 0)
             {
-                builder.Append(reader.ReadElementContentAsString());
-                if (builder.Length > MaxCellLength)
-                    throw new WorkbookRejectedException("WorkbookLimitExceeded", $"A workbook text value is longer than {MaxCellLength} characters.");
+                AppendBoundedContent(reader, builder, "A workbook text value");
                 continue;
             }
             reader.Read();
@@ -548,10 +550,44 @@ public static partial class ExchangeWorkbookReader
         return name;
     }
 
-    private static string Bounded(string text, string cellRef)
-        => text.Length > MaxCellLength
-            ? throw new WorkbookRejectedException("WorkbookLimitExceeded", $"Cell {cellRef} is longer than {MaxCellLength} characters.")
-            : text;
+    private static string ReadBoundedContent(XmlReader reader, string cellRef)
+    {
+        var builder = new StringBuilder();
+        AppendBoundedContent(reader, builder, $"Cell {cellRef}");
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// Appends an element's text in bounded chunks, refusing as soon as the cell-length limit is
+    /// crossed, so a huge (highly compressible) text node is never materialized. Like
+    /// <see cref="XmlReader.ReadElementContentAsString()"/>, it ends past the element.
+    /// </summary>
+    private static void AppendBoundedContent(XmlReader reader, StringBuilder builder, string what)
+    {
+        if (reader.IsEmptyElement)
+        {
+            reader.Read();
+            return;
+        }
+        var depth = reader.Depth;
+        var chunk = new char[4096];
+        reader.Read();
+        while (!reader.EOF && !(reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth))
+        {
+            if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+            {
+                int read;
+                while ((read = reader.ReadValueChunk(chunk, 0, chunk.Length)) > 0)
+                {
+                    if (builder.Length + read > MaxCellLength)
+                        throw new WorkbookRejectedException("WorkbookLimitExceeded", $"{what} is longer than {MaxCellLength} characters.");
+                    builder.Append(chunk, 0, read);
+                }
+            }
+            reader.Read();
+        }
+        reader.Read();
+    }
 
     private static ExchangeTableIssue Issue(string cellRef, string code, string message) => new(null, cellRef, code, message);
 
