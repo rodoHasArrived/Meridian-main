@@ -223,6 +223,67 @@ public sealed class ExecutionGovernanceEndpointsTests
             because: "opening the breaker is the kill switch and must sweep the open book with an audited outcome");
     }
 
+    [Theory]
+    [InlineData("uncertified", false)]
+    [InlineData("uncertified", true)]
+    [InlineData("certified", false)]
+    [InlineData("certified", true)]
+    [InlineData("paper", false)]
+    public async Task CircuitBreaker_UncertifiedBrokerListing_RequiresManualVerification(string book, bool hasKnownOrder)
+    {
+        var tempRoot = CreateTempRoot();
+        // The OMS-level derivation of these flags from the gateway is covered by
+        // KillSwitchBrokerTruthTests in the execution assembly. Here the endpoint must carry them
+        // into the response and the audit trail without reading the uncertified case as emptied.
+        var known = hasKnownOrder ? 1 : 0;
+        var sweepResult = KillSwitchSweepResult.From(known, known, []) with
+        {
+            BrokerVerified = book == "certified",
+            LocalBookOnly = book == "paper",
+            BrokerListingUncertified = book == "uncertified"
+        };
+        var oms = Substitute.For<IOrderManager>();
+        oms.GetOpenOrders().Returns(Array.Empty<OrderState>());
+        oms.CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>()).Returns(sweepResult);
+
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(new ExecutionAuditTrailOptions(Path.Combine(tempRoot, "audit")));
+            services.AddSingleton(new ExecutionOperatorControlOptions(Path.Combine(tempRoot, "controls")));
+            services.AddSingleton<ExecutionAuditTrailService>();
+            services.AddSingleton<ExecutionOperatorControlService>();
+            services.AddSingleton(oms);
+        });
+        var client = app.GetTestClient();
+
+        var response = await client.PostAsync(
+            "/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = true, reason = "manual halt" }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var sweep = body.RootElement.GetProperty("sweep");
+        var uncertified = book == "uncertified";
+
+        // Known cancellations and broker convergence are separate facts: the former succeeds
+        // either way, the latter is proven only by a certified listing or a local paper book.
+        sweep.GetProperty("outcome").GetInt32().Should().Be((int)KillSwitchSweepOutcome.Completed);
+        sweep.GetProperty("cancelled").GetInt32().Should().Be(hasKnownOrder ? 1 : 0);
+        sweep.GetProperty("brokerVerified").GetBoolean().Should().Be(book == "certified");
+        sweep.GetProperty("localBookOnly").GetBoolean().Should().Be(book == "paper");
+        sweep.GetProperty("brokerListingUncertified").GetBoolean().Should().Be(uncertified);
+        sweep.GetProperty("requiresOperatorAction").GetBoolean().Should().Be(uncertified);
+
+        // The public audit projection redacts sweep prose; read the retained entry itself.
+        var retained = await app.Services.GetRequiredService<ExecutionAuditTrailService>().GetRecentAsync(10);
+        var audit = retained.Single(entry => entry.Action == "CircuitBreakerCancelAll");
+        audit.Outcome.Should().Be(nameof(KillSwitchSweepOutcome.Completed));
+        if (uncertified)
+            audit.Message.Should().ContainEquivalentOf("verify", "the audit must not read as an emptied broker book");
+        else
+            audit.Message.Should().NotContainEquivalentOf("verify");
+    }
+
     [Fact]
     public async Task CancelAll_SweepsUnderKillSwitchAuthorityCorrelatedToTheAction()
     {

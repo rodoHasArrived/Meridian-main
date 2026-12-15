@@ -19,7 +19,7 @@ requirements for every customer.
 
 Strategy formulation, order management, and governed execution are explicit objectives alongside
 financial operations. The [strategy, order, and execution dictionary](../../domain/strategy-order-execution.md)
-owns their business meanings. The [expanded-objective tracker](../../product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives)
+owns their business meanings. The [expanded-objective tracker](../../product/history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives)
 owns remaining work; a scope decision is not implementation, acceptance, or live authority.
 
 ## Meridian Evidence Rules

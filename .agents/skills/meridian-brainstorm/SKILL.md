@@ -54,7 +54,7 @@ Every brainstorming task follows this 4-step workflow:
 
 ### 4 — COMPLETE
 
-- When repository edits are part of the authorized task, append session themes to `brainstorm-history.jsonl` and register a requested durable artifact as a dated working design input, not a status source
+- When repository edits are part of the authorized task, append session themes to `brainstorm-history.jsonl` and record new open ideas in the brainstorm register (`docs/product/brainstorms/README.md`) as a working design input, not a status source
 - For chat-only ideation, return the ideas and next steps without creating repository artifacts
 - Create GitHub issues or discussions only when the user request or existing session authorizes publishing; otherwise provide issue-ready proposals
 

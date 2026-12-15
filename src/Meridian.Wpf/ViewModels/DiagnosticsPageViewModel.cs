@@ -7,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
-using Meridian.Contracts.Services;
 using Meridian.DataIntegration.Monitoring;
 using Meridian.Platform.Performance;
 using Meridian.Ui.Services;
@@ -33,15 +32,12 @@ public sealed class DiagnosticCheckResult
 
 /// <summary>
 /// ViewModel for the Diagnostics page.
-/// Holds connectivity state, colocation profile status, and latency metrics.
+/// Holds colocation profile status, latency metrics, diagnostic checks and bundle export.
 /// </summary>
 public sealed class DiagnosticsPageViewModel : BindableBase, IDisposable
 {
-    private readonly IConnectivityProbeService? _connectivityProbe;
     private readonly ICoLocationProfileActivator? _coLocationProfileActivator;
     private readonly ProviderLatencyService? _latencyService;
-    private bool _isOnline;
-    private string _connectivityStatus = "Unknown";
     private bool _coLocationActive;
     private string _p50Ms = "—";
     private string _p95Ms = "—";
@@ -84,24 +80,6 @@ public sealed class DiagnosticsPageViewModel : BindableBase, IDisposable
     private const string ConfigFileName = "appsettings.json";
     private const string DefaultStoragePath = "data";
     private const string DefaultLogsPath = "logs";
-
-    /// <summary>
-    /// Gets or sets whether the system is online.
-    /// </summary>
-    public bool IsOnline
-    {
-        get => _isOnline;
-        private set => SetProperty(ref _isOnline, value);
-    }
-
-    /// <summary>
-    /// Gets or sets the connectivity status string ("Online" / "Offline" / "Unknown").
-    /// </summary>
-    public string ConnectivityStatus
-    {
-        get => _connectivityStatus;
-        private set => SetProperty(ref _connectivityStatus, value);
-    }
 
     /// <summary>
     /// Gets or sets whether the CoLocation profile is active.
@@ -347,7 +325,6 @@ public sealed class DiagnosticsPageViewModel : BindableBase, IDisposable
         => _openBundleFolderCommand ??= new RelayCommand(OpenBundleFolder, () => HasSavedBundle);
 
     public DiagnosticsPageViewModel(
-        IConnectivityProbeService? connectivityProbe = null,
         ICoLocationProfileActivator? coLocationProfileActivator = null,
         ProviderLatencyService? latencyService = null,
         Func<DiagnosticBundleRequest, string, CancellationToken, Task<DiagnosticBundleExportOutcome>>? exportBundle = null,
@@ -357,23 +334,8 @@ public sealed class DiagnosticsPageViewModel : BindableBase, IDisposable
         _bundleSaveDirectory = string.IsNullOrWhiteSpace(bundleSaveDirectory)
             ? DiagnosticBundleApiClient.DefaultSaveDirectory
             : bundleSaveDirectory;
-        _connectivityProbe = connectivityProbe;
         _coLocationProfileActivator = coLocationProfileActivator;
         _latencyService = latencyService;
-
-        if (_connectivityProbe != null)
-        {
-            // Initial state
-            IsOnline = _connectivityProbe.IsOnline;
-            ConnectivityStatus = IsOnline ? "Online" : "Offline";
-
-            // Subscribe to connectivity changes
-            _connectivityProbe.ConnectivityChanged += OnConnectivityChanged;
-        }
-        else
-        {
-            ConnectivityStatus = "Unknown";
-        }
 
         // Initialize colocation status
         CoLocationActive = _coLocationProfileActivator?.IsActive ?? false;
@@ -383,15 +345,6 @@ public sealed class DiagnosticsPageViewModel : BindableBase, IDisposable
 
         // Populate system info properties
         PopulateSystemInfo();
-    }
-
-    /// <summary>
-    /// Handles connectivity state changes from the probe service.
-    /// </summary>
-    private void OnConnectivityChanged(object? sender, bool isOnline)
-    {
-        IsOnline = isOnline;
-        ConnectivityStatus = isOnline ? "Online" : "Offline";
     }
 
     /// <summary>
@@ -829,11 +782,6 @@ public sealed class DiagnosticsPageViewModel : BindableBase, IDisposable
     {
         if (_disposed)
             return;
-
-        if (_connectivityProbe != null)
-        {
-            _connectivityProbe.ConnectivityChanged -= OnConnectivityChanged;
-        }
 
         _disposed = true;
     }

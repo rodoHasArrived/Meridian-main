@@ -333,6 +333,21 @@ public sealed class ConfigurationUnificationTests
     }
 
     [Fact]
+    public void ConfigurationPipeline_RetiredOfflineFirstMode_LoadsWithWarning()
+    {
+        // OfflineFirstMode never took effect (no host registered a connectivity probe) and was
+        // retired. Existing files that set it must still load, with a warning that it is ignored.
+        var pipeline = new ConfigurationPipeline();
+        var options = PipelineOptions.Default with { ApplySelfHealing = false, ValidateConfig = false };
+
+        var withSwitch = pipeline.Process(new AppConfig(OfflineFirstMode: true), options);
+        var withoutSwitch = pipeline.Process(new AppConfig(), options);
+
+        withSwitch.Warnings.Should().Contain(ConfigurationPipeline.OfflineFirstModeIgnoredWarning);
+        withoutSwitch.Warnings.Should().NotContain(ConfigurationPipeline.OfflineFirstModeIgnoredWarning);
+    }
+
+    [Fact]
     public void ConfigurationPipeline_Production_RefusesWarnLevelFixes()
     {
         // Empty symbols list is a Warn-level fix.
