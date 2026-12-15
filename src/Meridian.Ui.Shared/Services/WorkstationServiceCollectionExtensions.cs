@@ -384,6 +384,13 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton(sp => new CostAndFillPresetStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new AnalyticalClassificationStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new PortfolioWatchConditionStore(ResolveConfigDataRoot(sp)));
+        // Retained investment theses. A research record only: promotion, live authorization and
+        // order admission do not read it.
+        services.TryAddSingleton<IInvestmentThesisStore>(sp => new JsonlInvestmentThesisStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new InvestmentThesisService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IInvestmentThesisStore>(),
+            sp.GetService<TimeProvider>()));
         services.TryAddSingleton(sp => new DesignerBacktestService(
             ResolveConfigDataRoot(sp),
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
@@ -1482,6 +1489,7 @@ public static partial class WorkstationServiceCollectionExtensions
                         sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())
                     : null));
         services.TryAddSingleton<Meridian.Application.Subscriptions.HoldingsMigration.HoldingsMigrationService>();
+        services.TryAddSingleton<Meridian.Application.Subscriptions.HoldingsMigration.AccountActivityExchangeService>();
         services.TryAddSingleton(AutomatedJournalEvidencePolicy.Default);
         services.TryAddSingleton(sp =>
             new AutomatedJournalDraftIntakeService(

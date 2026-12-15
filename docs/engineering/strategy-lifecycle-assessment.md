@@ -8,7 +8,7 @@ The canonical strategy artifact binds the authoring route, source revision, effe
 
 | Stage and operator outcome | Inputs → retained or observable output and owner | Surface, maturity, exit condition and next gap |
 |---|---|---|
-| 1. Assess the opportunity | Economic thesis, universe, horizon and benchmark → intended research question | A general retained thesis-to-variant relationship was unverified. Capture the rationale before testing. |
+| 1. Assess the opportunity | Economic thesis, universe, horizon and benchmark → retained thesis with measurable criteria and the strategy versions put forward to test it | A thesis can be retained over the run library and read on each candidate version's backtest and latest paper or live run (see [Stating a thesis and reading it on its candidates](#stating-a-thesis-and-reading-it-on-its-candidates)). A Strategy Builder definition keeps its own thesis; the two records are not joined. Benchmark-relative criteria and a preliminary cost or capacity estimate are not implemented. |
 | 2. Define rules | Code, Designer or script inputs → source-revision-bound artifact | Strategy authoring and artifact registry implemented. Domain-specific route equivalence requires fixtures. |
 | 3. Prepare research | Dataset references, source mix, symbols and realism → run inputs and evidence | Covered Call Studio has a bounded governed evidence loop. For a Strategy Builder definition, a comparison across stored data sources can be retained per revision and is read by the readiness review (see [Strategy builder research evidence](strategy-builder-research-evidence.md)). Universal point-in-time eligibility across providers remains unverified. |
 | 4. Simulate history | Eligible data, artifact, capital and effective parameters → backtest run and retained metrics | Backtesting engine, Strategy run library and API implemented. Summary-only engines can lack fill or ledger detail. |
@@ -213,6 +213,56 @@ What the reading does and does not establish:
 - A live authorization's state is read at the time of the request. Without the authorization service the grant is listed with its state unread. When its revocation or version record cannot be read, the grant is listed with its state unverified; an unreadable record is never taken as no revocation.
 - Nothing is invalidated, revoked or carried over by this reading. The existing checks do that: promotion refuses a changed design, and a live authorization blocks when the run's version differs from the one approved.
 
+## Stating a thesis and reading it on its candidates
+
+Reviewed source baseline `47605037`. A thesis records why a strategy is being researched and what would count against it, before or beside the runs that test it. It is a research record. Promotion, live authorization and order admission do not read it, and recording or concluding one approves nothing.
+
+Before this, the run library held results with no retained reason for them. A reviewer comparing two variants had to know from memory that they tested the same idea, and nothing recorded how many variants had been tried. The Strategy Builder keeps a thesis on one saved definition (see [Strategy builder research evidence](strategy-builder-research-evidence.md)); registered and Designer strategies had none, and no record spanned several versions.
+
+| Route | Effect |
+|---|---|
+| `POST /api/workstation/theses` | State a thesis: title, rationale, optional return source, universe, horizon, benchmark, what would count against it, and up to 12 criteria. Optionally names the first candidate. |
+| `GET /api/workstation/theses`, `GET /api/workstation/theses/{thesisId}` | List theses; read one with the evidence retained for its candidates now. |
+| `POST …/{thesisId}/revisions` | Add a wording. Needs the current revision number and a reason. Earlier wordings are kept. |
+| `POST …/{thesisId}/candidates`, `POST …/{thesisId}/candidate-withdrawals` | Link a strategy version by naming the backtest that is its research; withdraw a candidate with a reason. |
+| `POST …/{thesisId}/conclusions` | Record a conclusion on the reading the caller saw. |
+| `GET /api/workstation/runs/{runId}/theses` | The theses a run's strategy version was researched under. |
+
+Reads need `ViewStrategies` or `ManageStrategies`; writes need `ManageStrategies` and name the signed-in caller. A thesis is visible only in the tenant and company that recorded it, and reads only runs visible there. The browser Strategy screen shows the panel on a selected run: the rationale, each criterion read per candidate, the trial counts and the conclusion. From a backtest it can state a thesis, link the backtest to a thesis of the same strategy, and record a conclusion. Revising and withdrawing are API-only.
+
+### Criteria
+
+| Measure | Read on | Meets when | Unavailable when |
+|---|---|---|---|
+| `total-return` | research, deployed | retained net return ≥ threshold | the run retained no result |
+| `annualized-return` | research | ≥ threshold | the run retained no result |
+| `max-drawdown` | research, deployed | fraction of peak ≤ threshold | an imported summary, which carries a placeholder zero |
+| `sharpe-ratio` | research | ≥ threshold | not finite, or zero on an imported summary |
+| `fill-count` | research, deployed | fills ≥ threshold | the result retains no fill evidence |
+| `out-of-sample-sharpe`, `walk-forward-degradation` | research | ≥ threshold | no walk-forward evidence is recorded on the backtest |
+
+Returns and drawdown are fractions. A figure equal to its threshold meets it. Research criteria are read on the backtest named for the candidate. Deployed criteria are read on the most recently started paper or live run of the same artifact identifier; a version with none shows no deployed reading, which is not an unmet criterion. Sharpe and annualized figures are not read on a paper or live result because that result does not carry a figure that can be relied on for them.
+
+### What the reading discloses
+
+- **Trials.** The number of candidate versions, the retained backtests of those versions, how many of each version's backtests meet every research criterion, and the retained backtests of the same strategies that belong to other versions. The counts are stated; no multiple-testing adjustment is applied.
+- **Criteria written after the result.** When the criteria now in force were stated after a candidate's research backtest ended, the reading says so. Rewording the thesis without changing its criteria does not move that date.
+- **One backtest per version.** A version already linked cannot be linked again through a different backtest. The candidate has to be withdrawn first, and the withdrawal stays in the history.
+- **Unreadable records.** A stored line that cannot be read is counted and reported. It is never treated as absent.
+
+### Conclusions
+
+A conclusion is one of `supported-so-far`, `not-supported`, `inconclusive` or `withdrawn`, with a reason. It carries the fingerprint of the reading the caller saw; if the thesis, its candidates or their figures changed in between, it is refused. `supported-so-far` is also refused unless a candidate meets every research criterion and has no deployed criterion unmet, the thesis states at least one research criterion, and every stored record can be read. After a conclusion, a new revision, a changed candidate set, a new backtest of a candidate version or a new deployed result marks it `conclusion-superseded`; the conclusion itself stays as recorded.
+
+Limits a reader should keep in mind:
+
+- Meeting the criteria describes retained results. It does not establish that the thesis is true, and it is not a statistical test.
+- A revised strategy has a new artifact identifier. From its run the thesis is found as `same-strategy-other-version`, and its criteria are not read on it until its own backtest is linked. The rationale carries forward; the evidence does not.
+- A run with no artifact identifier is matched only as the named backtest or a run started directly from it.
+- Thresholds are absolute. There is no benchmark-relative or cost-adjusted criterion, and the benchmark field is text.
+- The conclusion identifier and the fingerprint are unkeyed hashes. They detect change and damage, not a deliberate rewrite of the file.
+- Storage is the append-only file `strategies/theses/theses.jsonl` under the data root. There is no migration; an older binary ignores the file.
+
 ## Planning a rebalance across sleeves
 
 Reviewed source baseline `cbd04c74`. `POST /api/fund-structure/sleeves/rebalance/preview` answers the step between a strategy's signal and an order: given what each sleeve wants to hold, what should the shared account trade? It needs `ViewStrategies`, `ManageFundStructure` or `ViewLedgerReports`, is declared non-mutating, reads no account, and creates, reserves and authorizes nothing. `SleeveTargetRebalancePlanner` (`src/Meridian.Contracts/FundStructure/SleeveTargetRebalancePlanner.cs`) does the arithmetic beside `SleeveCapitalReservationPlanner`. Portfolio → **Rebalance plan across strategy sleeves** is the browser consumer.
@@ -330,13 +380,14 @@ The list below is kept as written for the revision-assessment change. The sleeve
 3. **Next: builder definitions in the shared artifact identity**, so the revision assessment and the promotion checklist can read builder research. Today the builder's readiness review and the governed lane's promotion evidence are separate.
 4. **Later: bounds from research.** Derive the paper comparison's ranges from the backtest's own period-to-period variation. Research runs retain totals only, so this needs a retained per-period series first.
 5. **Later: trial ledger.** Count every study run on a builder definition. The study routes take a posted definition with no identifier and are declared non-mutating, so this changes their contract.
-6. **Later: WPF.** The preview, the research comparison, the revision assessment and the builder evidence panel have no desktop consumer.
+6. **Later: WPF.** The preview, the research comparison, the revision assessment the builder evidence panel and the thesis panel have no desktop consumer.
+7. **Next: one thesis record.** Join the Strategy Builder's per-definition thesis with the run-library thesis once builder definitions carry the shared artifact identity (item 3). Until then a builder definition's thesis is not a candidate link.
+8. **Next: thesis in the revision assessment and review packet.** List the thesis a version is a candidate of beside its other evidence, and raise a review item when a concluded thesis is superseded by a deployed result. Browser revise and withdraw forms belong with this.
+9. **Later: relative and cost-aware criteria.** Benchmark-relative return, net-of-cost break-even and capacity need a retained benchmark series and a per-period result series first.
 
 ## Remaining priorities after the pause/stop preview and research comparison (superseded)
 
 The list below is kept as written for that change. Item 1 is addressed by [What a revised version must earn again](#what-a-revised-version-must-earn-again); the read half of item 2 by the held-order reading above.
-
-
 
 1. **Next: revision assessment.** `StrategyVersionDiffService` lists what changed between two versions and whether an approval can be reused. It does not yet list which retained evidence and approvals belong to the earlier version (walk-forward evidence, paper review, live authorization) and therefore have to be produced again.
 2. **Next: intervention follow-through.** The preview names the orders a stop leaves open, and cannot list the run's orders waiting for risk approval because the order manager exposes them only through the escalation queue. A run-scoped read of that queue would close the gap. A run-scoped cancel, with per-order outcomes, would let the operator act on that list from the same place; today cancellation is per order or the whole book.

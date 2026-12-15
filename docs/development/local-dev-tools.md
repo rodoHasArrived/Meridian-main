@@ -2,9 +2,10 @@
 
 These `buildctl` commands cover jobs that used to need tribal knowledge: running the PostgreSQL
 suites without Docker, knowing which of those suites your change needs, running just the tests that
-name what you changed, finding an existing synthetic fixture, reproducing a pinned financial defect,
-keeping several tasks apart in linked worktrees, reclaiming build output on any platform, and
-turning a red CI run into the failing tests and the commands that rerun them. All
+name what you changed, seeing which projects and review lanes consume a changed type, finding an existing
+synthetic fixture, reproducing a pinned financial defect, keeping several tasks apart in linked worktrees,
+reclaiming build output on any platform, and turning a red CI run into the failing tests and the commands
+that rerun them. All
 are plain Python in the existing tooling; nothing new to install.
 
 | Job | Command | Side effects |
@@ -13,6 +14,7 @@ are plain Python in the existing tooling; nothing new to install.
 | Export it for tests | `eval "$(python build/python/cli/buildctl.py dev-db env)"` (PowerShell: `... dev-db env --shell pwsh \| Invoke-Expression`) | Prints one command; sets nothing itself |
 | Check connection targets | `python build/python/cli/buildctl.py dev-db check` | Read-only |
 | Gated tests for a change | `python build/python/cli/buildctl.py gated-tests --base origin/main` | Read-only (runs `docker info` unless `--no-docker-probe`) |
+| Who names what you changed | `python build/python/cli/buildctl.py impact --base origin/main [--verbose]` | Read-only |
 | Tests that name your change | `python build/python/cli/buildctl.py first-ring --from-git --explain [--run]` | Read-only; `--run` runs `buildctl test` per project |
 | Find a fixture | `python build/python/cli/buildctl.py fixtures accrual 30/360` | Read-only |
 | Reproduce a pinned defect | `python build/python/cli/buildctl.py defects SCH-DEF-007 [--run]` | Read-only; `--run` runs `buildctl test` |
@@ -22,9 +24,9 @@ are plain Python in the existing tooling; nothing new to install.
 | Failing tests of a red CI run | `python build/python/cli/buildctl.py ci-failures [--pr N\|--run ID] [--run-local] [--find-prs]` | GitHub GET requests only; caches the failed jobs' artifacts under `artifacts/ci-failures/<run>/`; `--run-local` runs `buildctl test` or Vitest |
 
 Make wrappers: `make dev-db-up`, `make dev-db-down`, `make dev-db-status`, `make fixtures Q="..."`,
-`make defects Q=...`, `make gated-tests BASE=origin/main`, `make first-ring [BASE=origin/main] [RUN=1]`,
-`make worktrees [SIZES=1]`, `make worktree-add TOPIC=... [PREFIX=codex]`, `make clean-generated [EXECUTE=1]`,
-`make ci-failures [PR=N|RUN=ID] [LOCAL=1] [FIND_PRS=1]`.
+`make defects Q=...`, `make gated-tests BASE=origin/main`, `make impact [FILE=...] [BASE=origin/main]`,
+`make first-ring [BASE=origin/main] [RUN=1]`, `make worktrees [SIZES=1]`, `make worktree-add TOPIC=... [PREFIX=codex]`,
+`make clean-generated [EXECUTE=1]`, `make ci-failures [PR=N|RUN=ID] [LOCAL=1] [FIND_PRS=1]`.
 
 ## Isolated PostgreSQL without Docker (`dev-db`)
 
@@ -66,6 +68,59 @@ Isolation rules the command enforces:
 `dev-db check` classifies every `MERIDIAN_*CONNECTION_STRING` in the environment (or the strings you
 pass) as loopback, socket or remote, prints them with passwords masked, and exits 2 if any points at
 another machine. Run it before a local test run when you are unsure what your shell exported.
+
+## Who names what you changed (`impact`)
+
+`first-ring` finds the *tests* that name a changed type. `impact` answers the same question for
+source. It lists the projects, WPF files and browser files that name each type a change declares or
+removes, and the review lanes they reach:
+
+```text
+$ python build/python/cli/buildctl.py impact --file src/Meridian.Storage/Ledger/ILedgerJournalStore.cs
+Changed src/Meridian.Storage/Ledger/ILedgerJournalStore.cs
+  project:   Meridian.Storage.Accounting  [accounting-operations]
+Removed or renamed types (no longer declared in the owning project):
+  LedgerPostingIdentity: still named by 9 file(s) — a break unless updated in this change
+    Meridian.Execution: src/Meridian.Execution/Events/AutomatedTradeFillAccountingService.cs, ...
+Review hints (advice from docs/ai/solo-developer-workflow.md; you set the tier):
+  - Level 2 row "ledger and accounting rules": Accounting preparation, reconciliation, and close (owns the change).
+```
+
+- **Selection.** Paths come from `--file` (repeatable), `--from-git` (staged, unstaged, untracked)
+  or `--base REF` (since the merge base, plus local changes). With no option it uses `--from-git`.
+  Only C# and F# files under `src/` contribute type names. Other paths produce a warning that points
+  to `recommend-validation`, never a silent "no impact".
+- **Ownership.** A file belongs to the project that compiles it. `Meridian.Storage` removes
+  `Ledger/**`, `SecurityMaster/**` and other folders, and `Meridian.Storage.Accounting` links them
+  in, so those files report `Meridian.Storage.Accounting` and its subsystem. Subsystems, titles and
+  skills come from the generated `docs/ai/generated/repo-navigation.json`. Without that file,
+  projects are named by directory and a warning says how to regenerate it.
+- **Consumers.** Files under `src/` (`.cs`, `.fs`, `.xaml`, `.ts`, `.tsx`; not `bin`, `obj`,
+  `node_modules`, `wwwroot` or `dist`) that name the type as a whole word. A .NET project that
+  cannot reference the declaring project is listed as "same name, no project reference": that is a
+  different type, a comment or a string. Names under eight characters are not searched. A name used
+  by more than 150 files is shown as counts per project unless you pass `--verbose`.
+- **Removed types.** Types the diff stops declaring, and that no file in the owning project still
+  declares, are listed first with every file that still names them, including files in the same
+  project. A same-named type in an unrelated project does not hide the removal. Rule 13 applies:
+  merge current `main`, run `pr-overlap` for open-PR uses, and get a green run before merging.
+- **Compile ring.** The `src/` projects that reference the owning project directly or transitively,
+  grouped by subsystem. These are the projects that recompile.
+- **Browser and WPF.** Registered C#/TypeScript pairs from
+  `build/config/contracts/type-parity-registry.json` are named with
+  `check-contract-type-parity.py`. WPF consumers produce a reminder that only a Windows
+  `--full-wpf-build` and `tests/Meridian.Wpf.Tests` prove them.
+- **Review hints.** These quote the rows of the
+  [tier table](../ai/solo-developer-workflow.md#verification-tiers) that the reached subsystems
+  match: ledger and accounting, Security Master, providers and storage, execution, governed reports,
+  and shared contracts. They are advice. You set the tier.
+- `--json` emits the same structure for agents. `--history` adds the recent-commits view that
+  `impact` printed before this change.
+
+This is a word-boundary text search. It does not see reflection, DI registration by convention,
+serialized property names or string-keyed routes. Follow it with `first-ring`,
+`recommend-validation` and `gated-tests`; it prints all three with the same selection. Hosted
+`Meridian CI / quality-gate` remains the merge authority.
 
 ## Tests that name your change (`first-ring`)
 
