@@ -403,9 +403,14 @@ public static partial class ExecutionEndpoints
             if (oms is null)
                 return Results.Problem("Order management system is not active.", statusCode: StatusCodes.Status503ServiceUnavailable);
 
-            // This endpoint has no filter parameters. Refuse an apparent narrower command.
+            // This endpoint has no filter parameters. Refuse an apparent narrower command, whether
+            // it arrives as a query string or as a request body (for example a JSON
+            // fundAccountId or sessionId): ignoring either would turn an operator's one-account
+            // intent into a manager-wide sweep of every account's working orders.
             if (context.Request.Query.Count != 0)
                 return Results.BadRequest(new { error = "Cancel all applies to the configured order manager. Filters are unsupported." });
+            if (await HasRequestBodyAsync(context.Request, context.RequestAborted).ConfigureAwait(false))
+                return Results.BadRequest(new { error = "Cancel all applies to the configured order manager. Filters are unsupported; send no request body." });
 
             // A preview grants no authority. Check the current principal and manager again
             // even if the client has just displayed a snapshot for the same account.
@@ -532,9 +537,11 @@ public static partial class ExecutionEndpoints
                     if (sweep.RequiresOperatorAction)
                     {
                         GetLogger(context.RequestServices).LogError(
-                            "Circuit breaker opened by {Actor} but the cancel-all sweep left {StillWorking} order(s) working; manual cancellation is required",
+                            "Circuit breaker opened by {Actor} but the cancel-all sweep did not establish an empty broker book: {StillWorking} order(s) still working, broker view unavailable: {BrokerViewUnavailable}, broker listing uncertified: {BrokerListingUncertified}; manual cancellation or broker verification is required",
                             actor,
-                            sweep.StillWorking.Count);
+                            sweep.StillWorking.Count,
+                            sweep.BrokerViewUnavailable,
+                            sweep.BrokerListingUncertified);
                     }
                     else
                     {

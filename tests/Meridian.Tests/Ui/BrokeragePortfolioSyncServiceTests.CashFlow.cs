@@ -219,6 +219,58 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
                 tooWide.Warnings.Should().Contain(message => message.Contains("endpoints"));
             }, activity => activity.Window = new(CashEnd.AddDays(-3), CashEnd.AddDays(-2)));
 
+    /// <summary>
+    /// Withdrawals and transfers are external capital, not investment results. Each movement
+    /// exactly explains the equity change from USD 120,000, so every return must be zero; a typed
+    /// row whose amount disagrees with its cash row cannot be classified and blocks the figures.
+    /// </summary>
+    [Theory]
+    [InlineData("CSW", BrokerageActivitySubtype.CashWithdrawal, -5_000, 115_000, "Withdrawal", false)]
+    [InlineData("TRANS", BrokerageActivitySubtype.CashTransfer, 5_000, 125_000, "Transfer", false)]
+    [InlineData("ACATC", BrokerageActivitySubtype.AcatsCash, -5_000, 115_000, "Transfer", false)]
+    [InlineData("CSW", BrokerageActivitySubtype.CashWithdrawal, -5_000, 115_000, "Other", true)]
+    [InlineData("TRANS", BrokerageActivitySubtype.CashTransfer, 5_000, 125_000, "Other", true)]
+    [InlineData("ACATC", BrokerageActivitySubtype.AcatsCash, -5_000, 115_000, "Other", true)]
+    public Task TypedExternalCashMovement_IsExcludedFromInvestmentPerformance_AfterReplay(
+        string code, BrokerageActivitySubtype subtype, int amount, int closingEquity, string category, bool mismatched)
+        => WithCashHistoryAsync([], async (service, id, activity, ct) =>
+        {
+            var typedCategory = subtype == BrokerageActivitySubtype.CashWithdrawal
+                ? BrokerageActivityCategory.Cash : BrokerageActivityCategory.Transfer;
+            activity.Rows = [new("move", code, amount, "USD", CashClose)];
+            activity.Events = [new("move", code, typedCategory, subtype, CashClose, "USD", mismatched ? amount + 0.01m : amount)];
+            await service.RunSyncAsync(id, ct: ct);
+            // The provider replays the same identifiers; the retained history must not double them.
+            await service.RunSyncAsync(id, ct: ct);
+            var restarted = new BrokeragePortfolioSyncService(
+                new BrokeragePortfolioSyncOptions(activity.Root, TimeSpan.FromHours(1), activity.ProviderId),
+                [], [new FixedPortfolioAdapter(activity.ProviderId, CashClose, equity: closingEquity)], [activity], activity.Services,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<BrokeragePortfolioSyncService>.Instance);
+
+            var flow = await restarted.GetCashFlowAsync(id, null, null, ct);
+            flow.Entries.Should().ContainSingle().Which.Category.Should().Be(category);
+            var total = flow.CurrencyTotals.Should().ContainSingle().Which;
+            total.NetCashFlow.Should().Be(amount);
+            var performance = await restarted.GetPerformanceAsync(id, null, null, ct);
+            performance.Coverage!.Status.Should().Be("Covered");
+            var twr = performance.ReturnFigures.Should().ContainSingle(row => row.Convention == "TimeWeighted").Which;
+            if (mismatched)
+            {
+                total.ExternalCapital.Should().Be(0m);
+                total.Unclassified.Should().Be(amount);
+                performance.ReturnFigures.Should().OnlyContain(figure => figure.Status == "ReviewRequired" && figure.Value == null);
+            }
+            else
+            {
+                total.ExternalCapital.Should().Be(amount);
+                total.OtherActivity.Should().Be(0m);
+                total.Unclassified.Should().Be(0m);
+                performance.CashAdjustedReturn.Should().Be(0m);
+                twr.Status.Should().Be("Reported");
+                twr.Value.Should().Be(0m, $"the change from USD 120,000 to USD {closingEquity:N0} is external capital");
+            }
+        }, closingEquity: closingEquity);
+
     [Theory]
     [InlineData(null, "Unverified")]
     [InlineData(false, "Unsupported")]
@@ -309,7 +361,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
     private static async Task WithCashHistoryAsync(
         IReadOnlyList<BrokerageCashTransactionDto> rows,
         Func<BrokeragePortfolioSyncService, Guid, CashWindowAdapter, CancellationToken, Task> verify,
-        Action<CashWindowAdapter>? arrange = null)
+        Action<CashWindowAdapter>? arrange = null,
+        decimal closingEquity = 125_000m)
     {
         var root = CreateTempRoot();
         try
@@ -319,7 +372,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             var activity = new CashWindowAdapter { Rows = rows };
             arrange?.Invoke(activity);
             var time = new FixedTimeProvider(CashEnd.AddMinutes(-1));
-            var (service, services) = CreateService(root, new FixedPortfolioAdapter("alpaca", CashClose),
+            var (service, services) = CreateService(root, new FixedPortfolioAdapter("alpaca", CashClose, equity: closingEquity),
                 activity, includeSecurityLookup: true, timeProvider: time);
             await using var provider = services;
             var accounts = provider.GetRequiredService<IFundAccountService>();

@@ -1,0 +1,64 @@
+name: Ledger Write
+
+# Scheduled Claude runs may push only to their own claude/<name> branch, so they write the
+# scheduled-task ledger through this workflow instead: build/scripts/ci/ledger-write.py
+# `submit` dispatches it with the edited ledger/ files, and `apply` merges them onto
+# claude/scheduled-task-ledger and pushes. Overlapping edits fail the run; nothing is
+# overwritten.
+#
+# No concurrency group: GitHub keeps only one pending run per group and cancels the rest,
+# which would drop writes. Concurrent runs instead retry the push on the new tip.
+
+run-name: Ledger write ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: "Request id, shown in the run name so the submitter can find this run."
+        required: true
+      payload:
+        description: "gzip+base64 request written by ledger-write.py submit."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  write-ledger:
+    name: Write scheduled-task ledger
+    # Run only the reviewed workflow and script from main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out the ledger write script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: build/scripts/ci/ledger-write.py
+          sparse-checkout-cone-mode: false
+
+      - name: Check out the ledger branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/scheduled-task-ledger
+          path: ledger-branch
+          persist-credentials: false
+          sparse-checkout: ledger
+          fetch-depth: 1
+
+      - name: Apply and push the ledger edits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEDGER_PAYLOAD: ${{ inputs.payload }}
+          REQUEST_ID: ${{ inputs.request_id }}
+        run: |
+          set -euo pipefail
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -C ledger-branch config --local http.https://github.com/.extraheader "$auth"
+          python3 build/scripts/ci/ledger-write.py apply \
+            --repo-dir ledger-branch --request-id "$REQUEST_ID"
