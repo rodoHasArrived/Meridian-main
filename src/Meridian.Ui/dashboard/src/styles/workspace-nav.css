@@ -14,7 +14,7 @@
 }
 
 .operator-rail {
-  width: 14rem;
+  width: var(--shell-rail-width);
   min-height: 0;
   overflow: auto;
   display: flex;

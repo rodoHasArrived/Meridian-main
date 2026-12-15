@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useOverlayStackEntry } from "@/components/ui/overlay-stack";
 import { cn } from "@/lib/utils";
 
 export interface ContextMenuItem {
@@ -36,6 +37,8 @@ export interface ContextMenuProps {
 
 export function ContextMenu({ className, items, label = "Context menu", onClose, open, position }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
+  // Registered (non-modal) so a Dialog or Sheet that opened this menu leaves its Escape to the menu.
+  useOverlayStackEntry(open && position !== null, "context-menu", false);
 
   useLayoutEffect(() => {
     if (!open || !position || !menuRef.current || typeof window === "undefined") {

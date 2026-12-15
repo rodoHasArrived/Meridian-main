@@ -220,6 +220,10 @@ export function ScopePicker({
     if (evidence.status === "required") return `Required for ${evidence.dataset}`;
     return fields.some((field) => scope[field]) ? `Applied to ${evidence.dataset}` : `Available for ${evidence.dataset}`;
   };
+  // A field cleared on its own (null) stays listed so the operator sees the staged change and can
+  // keep it; Clear scope resets the whole draft (undefined) and removes the section.
+  const showRetained = (key: (typeof RETAINED_FIELDS)[number][0]) =>
+    Boolean(retained[key]) || (retained[key] === null && Boolean(scope[key]));
   const apply = () => {
     onApply(draftScope());
     onOpenChange(false);
@@ -379,17 +383,35 @@ export function ScopePicker({
             <p id={`${id}-provider-help`} className="mt-1 text-xs text-muted-foreground">{applicability("provider")}</p>
           </div>
           {scopeApplicability?.runId.status === "required" ? (
-            <p className="text-xs text-muted-foreground">Select a run in Strategy to view its ledger.</p>
+            <p className="text-xs text-muted-foreground">Choose a run in the Run ledger's Strategy run field; this picker only keeps or clears a run.</p>
           ) : null}
-          {RETAINED_FIELDS.some(([key]) => retained[key]) ? (
+          {RETAINED_FIELDS.some(([key]) => showRetained(key)) ? (
             <section aria-label="Retained scope" className="rounded-sm border border-border p-3">
               <h3 className="text-sm font-medium">Retained scope</h3>
-              <p className="mt-1 text-xs text-muted-foreground">Read-only here. Use the originating workflow to change this value.</p>
+              <p className="mt-1 text-xs text-muted-foreground">Set by the originating workflow. You can clear it here without changing the other scope fields.</p>
               <dl className="mt-2 space-y-2 text-xs">
-                {RETAINED_FIELDS.filter(([key]) => retained[key]).map(([key, label, dimension]) => (
+                {RETAINED_FIELDS.filter(([key]) => showRetained(key)).map(([key, label, dimension]) => (
                   <div key={key} className="grid grid-cols-[4rem_minmax(0,1fr)] gap-x-2">
                     <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="break-words"><span className="font-mono">{retained[key]}</span><span className="mt-0.5 block text-muted-foreground">{applicability(dimension)}</span></dd>
+                    <dd className="break-words">
+                      <span className="flex items-start justify-between gap-2">
+                        {retained[key] ? <span className="font-mono">{retained[key]}</span> : <span className="text-muted-foreground">Cleared</span>}
+                        {retained[key] ? (
+                          <Button type="button" size="sm" variant="ghost" aria-label={`Clear ${label.toLowerCase()} ${retained[key]}`}
+                            onClick={() => setRetained((previous) => ({ ...previous, [key]: null }))}>
+                            Clear {label.toLowerCase()}
+                          </Button>
+                        ) : (
+                          <Button type="button" size="sm" variant="ghost" aria-label={`Keep ${label.toLowerCase()} ${scope[key]}`}
+                            onClick={() => setRetained((previous) => ({ ...previous, [key]: scope[key] }))}>
+                            Keep
+                          </Button>
+                        )}
+                      </span>
+                      <span className="mt-0.5 block text-muted-foreground">
+                        {retained[key] ? applicability(dimension) : "Pending change. Apply scope to save, or Keep to restore it."}
+                      </span>
+                    </dd>
                   </div>
                 ))}
               </dl>
