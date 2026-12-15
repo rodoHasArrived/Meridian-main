@@ -1,11 +1,11 @@
 {
-  "total_files": 1201,
+  "total_files": 1198,
   "orphaned_count": 348,
   "no_heading_count": 233,
   "stale_count": 0,
   "todo_count": 300,
   "health_score": 85,
-  "signal_digest": "sha256:661ff384a91748de0d3db9c31d45a826574f8c8616fb5b834de63aa149b75d03",
+  "signal_digest": "sha256:8d99cc3ebc2cdae80ee9ffcf3f9aca98006118d63fe63649f4125ebc2b14e9f2",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2043,6 +2043,13 @@
       "stale": false
     },
     {
+      "path": "docs/development/cleanup-and-maintenance.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/development/codex-workflow.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3913,34 +3920,6 @@
     },
     {
       "path": "docs/integrations/tastytrade-endpoint-coverage.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operations/cleanup-and-maintenance.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operations/live-execution-controls.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operations/operator-runbook.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operations/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

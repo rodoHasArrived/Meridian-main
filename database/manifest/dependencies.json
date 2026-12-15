@@ -20344,12 +20344,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Services.IConnectivityProbeService"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Services.IEntityLifecycleProjectionSink"
     },
     {
@@ -83813,7 +83807,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "7da818a852b9e64b3c48d2ec2fa5671ffbdd0b22ae8d8d79f5594195d9a94b80",
+  "fingerprint": "3da00783bcd5c0f7043b0dd2be458cc317f63648371db14871bd37e15da5ebc3",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -104208,12 +104202,6 @@
     },
     {
       "classification": "service_contract",
-      "id": "contract:Meridian.Contracts.Services.IConnectivityProbeService",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Services.IConnectivityProbeService"
-    },
-    {
-      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.Services.IEntityLifecycleProjectionSink",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Services.IEntityLifecycleProjectionSink"
@@ -123162,10 +123150,10 @@
   ],
   "summary": {
     "contract_references": 5181,
-    "contract_set_memberships": 6887,
-    "edges": 13928,
+    "contract_set_memberships": 6886,
+    "edges": 13927,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6822
+    "nodes": 6821
   }
 }
