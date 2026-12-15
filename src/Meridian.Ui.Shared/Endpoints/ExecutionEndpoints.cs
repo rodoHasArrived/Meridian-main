@@ -16,7 +16,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using SdkOrderStatus = Meridian.Execution.Sdk.OrderStatus;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -131,13 +130,8 @@ public static partial class ExecutionEndpoints
             if (oms is null)
                 return Results.Problem("Order management system is not active.", statusCode: StatusCodes.Status503ServiceUnavailable);
 
-            var orders = oms.GetOpenOrders();
-            var scopedAccounts = orders.Where(static order => order.IntentId.HasValue && order.FundAccountId.HasValue)
-                .Select(static order => order.FundAccountId!.Value).Distinct().ToArray();
-            var allowed = await EndpointAuthorization.AuthorizeScopedManyAsync(context, UserPermission.ViewTrades,
-                AccessScopeKindDto.Account, scopedAccounts, context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(orders.Where(order => !order.IntentId.HasValue ||
-                (order.FundAccountId is { } account && allowed.Contains(account))).ToArray(), jsonOptions);
+            var visible = await ReadVisibleOrdersAsync(context, oms.GetOpenOrders()).ConfigureAwait(false);
+            return Results.Json(visible, jsonOptions);
         })
         .WithName("GetOpenOrders").RequirePermission(UserPermission.ViewTrades)
         .Produces<IReadOnlyList<OrderState>>(200)
@@ -150,14 +144,9 @@ public static partial class ExecutionEndpoints
                 return Results.Problem("Order management system is not active.", statusCode: StatusCodes.Status503ServiceUnavailable);
 
             var order = oms.GetOrder(orderId);
-            if (order is ({ IntentId: not null } or { Status: SdkOrderStatus.AwaitingApproval, FundAccountId: not null })
-                && (order.FundAccountId is not { } accountId ||
-                !await EndpointAuthorization.HasScopedPermissionAsync(context, UserPermission.ViewTrades,
-                    AccessScopeKindDto.Account, accountId, context.RequestAborted).ConfigureAwait(false)))
+            if (order is null || (await ReadVisibleOrdersAsync(context, [order]).ConfigureAwait(false)).Count == 0)
                 return Results.NotFound();
-            return order is null
-                ? Results.NotFound()
-                : Results.Json(order, jsonOptions);
+            return Results.Json(order, jsonOptions);
         })
         .WithName("GetOrderById").RequirePermission(UserPermission.ViewTrades)
         .Produces<OrderState>(200)

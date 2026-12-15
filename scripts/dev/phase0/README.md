@@ -25,6 +25,11 @@ No workstation host, account credentials or provider connection are needed.
 
 ## Browser matrix
 
+The [Windows browser workflow](../../../.github/workflows/phase0-browser.yml) runs on
+pull requests changing the Phase 0 browser scripts or workflow and supports manual runs.
+Each browser publishes its own evidence for 14 days, including failed runs. Review each
+browser's reports against the tested commit before release.
+
 On Windows run each installed browser with a separate output directory. For PowerShell use
 
 ```powershell

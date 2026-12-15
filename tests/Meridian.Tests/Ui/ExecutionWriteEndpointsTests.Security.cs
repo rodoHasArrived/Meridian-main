@@ -3,6 +3,7 @@ using FluentAssertions;
 using Meridian.Contracts.Api;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Tests.TestHelpers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,48 @@ namespace Meridian.Tests.Ui;
 
 public sealed partial class ExecutionWriteEndpointsTests
 {
+    [Fact]
+    public async Task OrderReads_UseTheSameAccountScopeEvenWithoutAnIntent()
+    {
+        var owner = Guid.NewGuid();
+        var foreign = Guid.NewGuid();
+        var missing = Guid.NewGuid();
+        var paper = CreateOrderState("paper", "AAPL", 1m);
+        OrderState[] orders =
+        [
+            paper,
+            paper with { OrderId = "mine", FundAccountId = owner },
+            paper with { OrderId = "foreign", FundAccountId = foreign },
+            paper with { OrderId = "missing", FundAccountId = Guid.Empty },
+            paper with { OrderId = "intent", IntentId = Guid.NewGuid() },
+            paper with { OrderId = "broker", BrokerAccountId = "unbound" },
+            paper with { OrderId = "unverified", FundAccountId = missing, BrokerAccountId = "broker-1" },
+            paper with { OrderId = "verified", FundAccountId = owner, BrokerAccountId = "broker-2" }
+        ];
+        var manager = Substitute.For<IOrderManager>();
+        manager.GetOpenOrders().Returns(orders);
+        foreach (var order in orders)
+            manager.GetOrder(order.OrderId).Returns(order);
+
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(manager);
+            services.AddSingleton<IAccountQueryService>(new StubAccountQueryService(owner));
+        }, allowedAccountScopes: [owner, missing, Guid.Empty]);
+        using var client = app.GetTestClient();
+        const string path = "/api/execution/orders";
+        using var response = await client.GetAsync(path);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var visible = await ReadAsync<OrderState[]>(response);
+        visible.Select(order => order.OrderId).Should().Equal("paper", "mine", "verified");
+        foreach (var order in orders)
+        {
+            using var detail = await client.GetAsync($"{path}/{order.OrderId}");
+            detail.StatusCode.Should().Be(order.OrderId is "paper" or "mine" or "verified"
+                ? HttpStatusCode.OK : HttpStatusCode.NotFound, order.OrderId);
+        }
+    }
+
     [Theory]
     [InlineData(UiApiRoutes.ExecutionPositionActionClose, 0)]
     [InlineData(UiApiRoutes.ExecutionPositionActionClose, -1)]
