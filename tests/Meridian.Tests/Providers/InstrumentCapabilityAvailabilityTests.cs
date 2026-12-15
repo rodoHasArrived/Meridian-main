@@ -3,6 +3,7 @@ using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
 using Meridian.Core.Config;
+using Meridian.Infrastructure.Adapters.InteractiveBrokers;
 using Xunit;
 
 namespace Meridian.Tests.Providers;
@@ -28,13 +29,56 @@ public sealed class InstrumentCapabilityAvailabilityTests
         var bond = Single(InstrumentCapabilityAvailability.Compose(matrix, readiness, "bond", AsOf));
 
         var backfill = Workflow(bond, InstrumentWorkflowNames.Backfill);
-        backfill.State.Should().Be(workflowState);
-        backfill.Providers.Should().ContainSingle().Which.State.Should().Be(providerState);
+        backfill.State.Should().Be(IBMarketDataClient.IsSimulationBuild
+            ? InstrumentWorkflowAvailabilityStates.NotConfigured : workflowState);
+        backfill.Providers.Should().ContainSingle().Which.State.Should().Be(IBMarketDataClient.IsSimulationBuild
+            ? InstrumentWorkflowProviderStates.Blocked : providerState);
         var stream = Workflow(bond, InstrumentWorkflowNames.Streaming);
         stream.State.Should().Be(InstrumentWorkflowAvailabilityStates.Unsupported);
         stream.Providers.Should().BeEmpty();
         stream.RecommendedAction.Should().BeNull("no configuration change can make an unimplemented workflow work");
         bond.Summary.Should().Contain("4 unsupported");
+    }
+
+    [Fact]
+    public void ConnectedIbkrStream_ReflectsBuildSimulationMode()
+    {
+        var matrix = Matrix(Row("ibkr", Cell("Equity", stream: true)));
+        var readiness = Readiness(Ready("ibkr", "Interactive Brokers", credentials: ProviderCredentialStateDto.NotRequired));
+
+        var stream = Workflow(Single(InstrumentCapabilityAvailability.Compose(matrix, readiness, "Equity", AsOf)),
+            InstrumentWorkflowNames.Streaming);
+
+        stream.State.Should().Be(InstrumentWorkflowAvailabilityStates.Available);
+        stream.SyntheticOnly.Should().Be(IBMarketDataClient.IsSimulationBuild);
+    }
+
+    [Fact]
+    public void SymbolSearchUsesItsOwnEnablementAndCredentialRules()
+    {
+        var both = Cell("Equity", backfill: true) with { SymbolSearch = true };
+        var matrix = Matrix(Row("alpaca", both), Row("fred", both), Row("nasdaq", both), Row("robinhood", both));
+        var readiness = Readiness(Ready("alpaca", "Alpaca"), Ready("fred", "FRED"),
+            Ready("nasdaq", "Nasdaq", credentials: ProviderCredentialStateDto.Missing),
+            Ready("robinhood", "Robinhood", credentials: ProviderCredentialStateDto.Missing));
+        var config = new AppConfig(Backfill: new BackfillConfig(Providers: new BackfillProvidersConfig(
+            Alpaca: new AlpacaBackfillConfig(Enabled: false), Robinhood: new RobinhoodConfig(Enabled: true))));
+        var equity = Single(InstrumentCapabilityAvailability.Compose(matrix, readiness, "Equity", AsOf, config));
+
+        Workflow(equity, InstrumentWorkflowNames.SymbolSearch).Providers
+            .Select(provider => (provider.ProviderId, provider.State)).Should().BeEquivalentTo([
+                ("alpaca", InstrumentWorkflowProviderStates.Disabled),
+                ("fred", InstrumentWorkflowProviderStates.Ready),
+                ("nasdaq", InstrumentWorkflowProviderStates.CredentialsMissing),
+                ("robinhood", InstrumentWorkflowProviderStates.Ready)
+            ]);
+        Workflow(equity, InstrumentWorkflowNames.Backfill).Providers
+            .Select(provider => (provider.ProviderId, provider.State)).Should().BeEquivalentTo([
+                ("alpaca", InstrumentWorkflowProviderStates.Disabled),
+                ("fred", InstrumentWorkflowProviderStates.Disabled),
+                ("nasdaq", InstrumentWorkflowProviderStates.Ready),
+                ("robinhood", InstrumentWorkflowProviderStates.CredentialsMissing)
+            ]);
     }
 
     [Theory]

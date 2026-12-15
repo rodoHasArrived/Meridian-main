@@ -115,7 +115,11 @@ public sealed record DeclarativeAcquisitionReceipt(
     string Currency,
     string AdmittedBarsDigest,
     string? ResponseDigest,
-    DateTimeOffset ReceivedAtUtc);
+    DateTimeOffset ReceivedAtUtc)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<HistoricalAggregatePage>? AggregatePages { get; init; }
+}
 
 /// <summary>A page of retained receipts.</summary>
 /// <param name="Receipts">Receipts, oldest first.</param>

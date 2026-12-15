@@ -227,6 +227,8 @@ public sealed partial class FundAccountsViewModel : BindableBase
     private int BlockedRoutePreviewCount
         => RoutePreviews.Count(preview => string.Equals(preview.StatusLabel, "Blocked", StringComparison.OrdinalIgnoreCase));
 
+    public DecisionStudyPanelViewModel? StudyPanel { get; private set; }
+
     private AccountSummaryDto? _selectedAccount;
     public AccountSummaryDto? SelectedAccount
     {
@@ -235,6 +237,9 @@ public sealed partial class FundAccountsViewModel : BindableBase
         {
             if (SetProperty(ref _selectedAccount, value))
             {
+                StudyPanel?.Reset();
+                StudyPanel = value is null ? null : new DecisionStudyPanelViewModel(value.AccountId, ApiClientService.Instance);
+                RaisePropertyChanged(nameof(StudyPanel));
                 UpdateDetailsCommand.NotifyCanExecuteChanged();
                 RecordSnapshotCommand.NotifyCanExecuteChanged();
                 ReconcileCommand.NotifyCanExecuteChanged();

@@ -2,6 +2,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
+using Meridian.Infrastructure.Adapters.InteractiveBrokers;
 
 namespace Meridian.Application.ProviderRouting;
 
@@ -20,7 +21,7 @@ public static class InstrumentCapabilityAvailability
     [
         "Availability comes from provider readiness: enablement, credentials and the latest connection evidence. It does not prove a symbol is entitled or that a request will return data.",
         "Streaming and Interactive Brokers backfill require reported connection evidence. The report does not probe individual adapters or verify anonymous vendor access.",
-        "Synthetic data is never market evidence. A workflow served only by the synthetic provider is flagged syntheticOnly.",
+        "A workflow served only by simulation is flagged syntheticOnly. Simulated data is never market evidence.",
         "Order routing is not covered here: read the execution order terms and gateway health. Accounting, pricing and valuation support per asset class is reported by multi-asset coverage."
     ];
 
@@ -103,7 +104,7 @@ public static class InstrumentCapabilityAvailability
         var ready = providers.Where(static p => p.State == InstrumentWorkflowProviderStates.Ready).ToArray();
         if (ready.Length > 0)
         {
-            var syntheticOnly = ready.All(static p => IsSynthetic(p.ProviderId));
+            var syntheticOnly = ready.All(p => IsSynthetic(p.ProviderId, workflow));
             var names = string.Join(", ", ready.Select(static p => p.DisplayName));
             if (!syntheticOnly)
             {
@@ -113,10 +114,10 @@ public static class InstrumentCapabilityAvailability
                     RecommendedAction: null, ActionHref: null, providers);
             }
 
-            var market = providers.FirstOrDefault(static p => !IsSynthetic(p.ProviderId));
+            var market = providers.FirstOrDefault(p => !IsSynthetic(p.ProviderId, workflow));
             return new InstrumentWorkflowAvailabilityDto(
                 workflow, InstrumentWorkflowAvailabilityStates.Available, SyntheticOnly: true,
-                $"{label} for {instrumentType} is available only from the synthetic provider; it produces generated data, not market evidence.",
+                $"{label} for {instrumentType} is available only through simulation ({names}). The generated observations are not market evidence.",
                 market is null
                     ? null
                     : market.RecommendedAction ?? $"Configure {market.DisplayName} to get market data for {label}.",
@@ -151,7 +152,14 @@ public static class InstrumentCapabilityAvailability
         }
 
         var (state, detail) = ResolveProviderState(workflow, row, config);
-        var action = state == InstrumentWorkflowProviderStates.Ready ? null : NonEmpty(row.RecommendedAction);
+        var action = state switch
+        {
+            InstrumentWorkflowProviderStates.Ready => null,
+            InstrumentWorkflowProviderStates.Disabled when row.IsEnabled => $"Enable {Label(workflow)} for this provider.",
+            InstrumentWorkflowProviderStates.Blocked when IsIbHistoricalSimulation(providerId, workflow) =>
+                "Use an Interactive Brokers vendor API build for backfill.",
+            _ => NonEmpty(row.RecommendedAction)
+        };
         var href = state == InstrumentWorkflowProviderStates.Ready ? null : NonEmpty(row.ActionHref) ?? ProvidersHref;
         return new InstrumentWorkflowProviderDto(
             row.ProviderId,
@@ -172,13 +180,21 @@ public static class InstrumentCapabilityAvailability
         if (workflow == InstrumentWorkflowNames.Backfill && config is not null && !BackfillEnabled(providerId, config))
             return (InstrumentWorkflowProviderStates.Disabled, "Backfill is disabled for this provider.");
 
+        if (workflow == InstrumentWorkflowNames.SymbolSearch && config is not null && !SymbolSearchEnabled(providerId, config))
+            return (InstrumentWorkflowProviderStates.Disabled, "Symbol search is disabled for this provider.");
+
+        if (IsIbHistoricalSimulation(providerId, workflow))
+            return (InstrumentWorkflowProviderStates.Blocked, "Interactive Brokers backfill requires a build with the vendor API.");
+
         if (row.Status == ProviderReadinessStatusDto.Blocked
             || row.CredentialState is ProviderCredentialStateDto.Partial or ProviderCredentialStateDto.Invalid
             || row.VerificationState == ProviderVerificationStateDto.Failed)
             return (InstrumentWorkflowProviderStates.Blocked,
                 $"Blocked: credentials are {row.CredentialState}, verification {row.VerificationState}.");
 
-        if (row.CredentialState == ProviderCredentialStateDto.Missing)
+        var supportsAnonymousAccess = (workflow, providerId) is
+            (InstrumentWorkflowNames.Backfill, "nasdaq") or (InstrumentWorkflowNames.SymbolSearch, "robinhood");
+        if (row.CredentialState == ProviderCredentialStateDto.Missing && !supportsAnonymousAccess)
             return (InstrumentWorkflowProviderStates.CredentialsMissing, "Credentials are missing.");
 
         if (row.Status == ProviderReadinessStatusDto.Degraded)
@@ -189,6 +205,12 @@ public static class InstrumentCapabilityAvailability
             || (workflow == InstrumentWorkflowNames.Backfill && providerId == "ibkr");
         if (requiresConnection && !row.IsConnected)
             return (InstrumentWorkflowProviderStates.NotConnected, "Configured, but no live connection is reported.");
+
+        if (providerId == "ibkr" && IsSynthetic(providerId, workflow))
+            return (InstrumentWorkflowProviderStates.Ready, "Enabled and connected in Interactive Brokers simulation mode.");
+
+        if (supportsAnonymousAccess && row.CredentialState == ProviderCredentialStateDto.Missing)
+            return (InstrumentWorkflowProviderStates.Ready, "Enabled; anonymous access is supported.");
 
         return (InstrumentWorkflowProviderStates.Ready, requiresConnection
             ? "Enabled; provider connection reported."
@@ -209,6 +231,17 @@ public static class InstrumentCapabilityAvailability
             "nasdaq" => BackfillProviderCatalog.Read(providers, "nasdaqdatalink").Enabled,
             _ => !BackfillProviderCatalog.Providers.Any(provider => provider.Id == providerId)
                 || BackfillProviderCatalog.Read(providers, providerId).Enabled
+        };
+    }
+
+    private static bool SymbolSearchEnabled(string providerId, AppConfig config)
+    {
+        var providers = config.Backfill?.Providers ?? new BackfillProvidersConfig();
+        return providerId switch
+        {
+            "fred" => providers.Fred?.Enabled != false,
+            "edgar" => true,
+            _ => BackfillEnabled(providerId, config)
         };
     }
 
@@ -275,8 +308,16 @@ public static class InstrumentCapabilityAvailability
         _ => 6
     };
 
-    private static bool IsSynthetic(string providerId)
-        => string.Equals(ProviderCredentialCatalog.NormalizeProviderId(providerId), SyntheticProviderId, StringComparison.OrdinalIgnoreCase);
+    private static bool IsSynthetic(string providerId, string workflow)
+        => ProviderCredentialCatalog.NormalizeProviderId(providerId) switch
+        {
+            SyntheticProviderId => true,
+            "ibkr" => workflow == InstrumentWorkflowNames.Streaming && IBMarketDataClient.IsSimulationBuild,
+            _ => false
+        };
+
+    private static bool IsIbHistoricalSimulation(string providerId, string workflow)
+        => providerId == "ibkr" && workflow == InstrumentWorkflowNames.Backfill && IBMarketDataClient.IsSimulationBuild;
 
     private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

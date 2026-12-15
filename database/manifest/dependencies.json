@@ -6856,6 +6856,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.HistoricalAggregateWindow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.HistoricalAuction"
     },
     {
@@ -48100,6 +48106,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.AdjustedHistoricalBar",
+      "target": "contract:Meridian.Contracts.Domain.Models.HistoricalAggregateWindow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.AdjustedHistoricalBar",
       "target": "contract:Meridian.Contracts.Domain.Models.HistoricalPriceBasis"
     },
     {
@@ -48173,6 +48185,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.HistoricalBar",
       "target": "contract:Meridian.Contracts.Domain.Events.MarketEventPayload"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.HistoricalBar",
+      "target": "contract:Meridian.Contracts.Domain.Models.HistoricalAggregateWindow"
     },
     {
       "kind": "contract-reference",
@@ -84107,7 +84125,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "791db1ee1e5d0e236e1581a6fd66a0ef70aed92400359da3565b7444899c7c94",
+  "fingerprint": "6f3e6514a34f0f31b170f422858295d903ab7233ad9f7928b4418a73190769b8",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -91011,6 +91029,12 @@
       "id": "contract:Meridian.Contracts.Domain.Models.GreeksSnapshot",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.GreeksSnapshot"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Domain.Models.HistoricalAggregateWindow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.HistoricalAggregateWindow"
     },
     {
       "classification": "record",
@@ -123593,11 +123617,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5207,
-    "contract_set_memberships": 6910,
-    "edges": 13977,
+    "contract_references": 5209,
+    "contract_set_memberships": 6911,
+    "edges": 13980,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6845
+    "nodes": 6846
   }
 }

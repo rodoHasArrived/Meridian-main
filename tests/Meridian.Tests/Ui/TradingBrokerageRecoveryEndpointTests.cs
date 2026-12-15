@@ -27,7 +27,7 @@ using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
-public sealed class TradingBrokerageRecoveryEndpointTests
+public sealed partial class TradingBrokerageRecoveryEndpointTests
 {
     private const UserPermission TradingPermissions = UserPermission.ViewTrades | UserPermission.ExecuteTrades;
     private const string LinkedExternalAccount = "PA-RETAINED-LINK";
@@ -433,7 +433,7 @@ public sealed class TradingBrokerageRecoveryEndpointTests
             bool hasCompany = true,
             string linkedProvider = "alpaca",
             bool registerBrokerPortfolio = false,
-            Guid? additionalAuthorizedAccount = null)
+            Guid? additionalAuthorizedAccount = null, bool study = false)
         {
             var accountId = Guid.NewGuid();
             var accountService = new InMemoryFundAccountService();
@@ -459,7 +459,25 @@ public sealed class TradingBrokerageRecoveryEndpointTests
                 new BrokerageAccountSnapshotDto("alpaca", LinkedExternalAccount, now, "USD", "active",
                     BrokerageMarginRegime.RegulationT, 10_000m, 10_500m, 20_000m, TradingBlocked: false),
                 IsComplete: true);
-            var gateway = Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync>();
+            var gateway = study
+                ? Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync, IBrokerageConnectionState>()
+                : Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync>();
+            if (study)
+            {
+                var state = (IBrokerageConnectionState)gateway;
+                state.IsExecutionStreamHealthy.Returns(true);
+                state.ScopeIdentity.Returns("paper:" + LinkedExternalAccount);
+                snapshot = snapshot with
+                {
+                    Balance = snapshot.Balance with { Equity = 9500m },
+                    AccountSnapshot = snapshot.AccountSnapshot! with
+                    {
+                        Equity = 9500m,
+                        SourceAttributes = new Dictionary<string, string> { ["environment"] = "paper" }
+                    },
+                    Positions = [snapshot.Positions[0] with { Quantity = -5m, MarketValue = -500m }]
+                };
+            }
             gateway.GatewayId.Returns("alpaca");
             gateway.BrokerDisplayName.Returns("Alpaca Markets");
             gateway.IsConnected.Returns(true);
@@ -471,6 +489,16 @@ public sealed class TradingBrokerageRecoveryEndpointTests
             ((IBrokeragePortfolioSync)gateway).GetPortfolioSnapshotAsync(
                     Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(snapshot));
+            var adapter = Substitute.For<IBrokeragePortfolioSync>();
+            adapter.ProviderId.Returns(linkedProvider);
+            adapter.GetPortfolioSnapshotAsync(LinkedExternalAccount, Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(snapshot with
+                {
+                    Account = snapshot.Account with { ProviderId = linkedProvider },
+                    // The read-only adapter has no session environment. Do not inherit
+                    // the execution gateway's paper-session evidence.
+                    AccountSnapshot = snapshot.AccountSnapshot! with { ProviderId = linkedProvider, SourceAttributes = null }
+                }));
             var oms = Substitute.For<IOrderManager>();
             oms.GetOpenOrders().Returns(Array.Empty<OrderState>());
             oms.GetCompletedOrders(Arg.Any<int>()).Returns(Array.Empty<OrderState>());
@@ -479,7 +507,7 @@ public sealed class TradingBrokerageRecoveryEndpointTests
             // Tests registering the same service types reuse one compiled route graph; each keeps
             // its own services and caller identity.
             var app = await SharedEndpointGraph.CreateAsync(
-                graphVariant: $"trading-brokerage-recovery:execution={registerBrokerPortfolio}",
+                graphVariant: $"trading-brokerage-recovery:execution={registerBrokerPortfolio}:study={study}",
                 createBuilder: static () => WebApplication.CreateBuilder(new WebApplicationOptions
                 {
                     EnvironmentName = Environments.Development
@@ -490,13 +518,29 @@ public sealed class TradingBrokerageRecoveryEndpointTests
                     services.AddSingleton<IFundAccountService>(accountService);
                     services.AddSingleton<IScopedAuthorizationService>(new AccountAuthorization(
                         hasAccountGrant ? accountId : Guid.NewGuid(), scopedPermissions, additionalAuthorizedAccount));
+                    if (study)
+                    {
+                        services.AddSingleton<IExecutionGateway>(gateway);
+                        services.AddSingleton(_ => new RiskEscalationQueueService(NullLogger<RiskEscalationQueueService>.Instance));
+                        services.AddSingleton(new BrokerageConfiguration
+                        {
+                            Gateway = "alpaca",
+                            LiveExecutionEnabled = true,
+                            ProductionRoutingPhaseEnabled = true,
+                            ReadOnlyVerificationPassed = true,
+                            PaperLifecycleTestsPassed = true,
+                            ReplayEvidencePassed = true,
+                            BrokerFlows = { ["alpaca"] = new() { ProductionOrderRoutingEnabled = true } },
+                            ValidationGates = new() { RequireValidationArtifactsForOrderPlacement = false }
+                        });
+                    }
                     services.AddSingleton<IBrokerageGateway>(gateway);
                     services.AddSingleton<IOrderManager>(oms);
                     services.AddSingleton(new BrokerageExecutionReconciliationService(
                         NullLogger<BrokerageExecutionReconciliationService>.Instance));
                     services.AddSingleton(provider => new BrokeragePortfolioSyncService(
                         new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
-                        [], [], [], provider, NullLogger<BrokeragePortfolioSyncService>.Instance));
+                        [], study ? [adapter] : [], [], provider, NullLogger<BrokeragePortfolioSyncService>.Instance));
                     services.AddSingleton(provider => new LiveBrokeragePortfolioSyncService(
                         () => gateway, () => oms, provider.GetRequiredService<BrokerageExecutionReconciliationService>()));
                     if (registerBrokerPortfolio)
@@ -521,6 +565,8 @@ public sealed class TradingBrokerageRecoveryEndpointTests
                 configureGraph: graph =>
                 {
                     graph.MapWorkstationEndpoints(JsonOptions);
+                    if (study)
+                        graph.MapRiskEndpoints(JsonOptions);
                     if (registerBrokerPortfolio)
                         graph.MapExecutionEndpoints(JsonOptions);
                 });
