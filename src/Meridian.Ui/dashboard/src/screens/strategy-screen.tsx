@@ -7,6 +7,7 @@ import { Sparkline } from "@/components/charts/Sparkline";
 import { RunReviewSourceList, useRunComparisonNavigation, useRunReviewNavigation } from "./strategy-screen.review-sources";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyRunResearchComparisonPanel } from "./strategy-screen.research-comparison";
+import { StrategyRunReviewPanel } from "./strategy-screen.run-review";
 import { StrategyRunThesisPanel } from "./strategy-screen.thesis";
 import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
 import { StrategyReplayProvenance } from "./strategy-screen.replay-provenance";
@@ -1205,6 +1206,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
 
             <StrategyRunParityPanel key={`${fundAccountId}:${vm.selectedRunDetail.runId}`} accountId={fundAccountId} runId={vm.selectedRunDetail.runId} />
             {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunResearchComparisonPanel runId={vm.selectedRunDetail.runId} /> : null}
+            {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunReviewPanel key={vm.selectedRunDetail.runId} runId={vm.selectedRunDetail.runId} /> : null}
             <StrategyRunThesisPanel runId={vm.selectedRunDetail.runId} isBacktest={vm.selectedRunDetail.modeBadgeVariant === "research"} />
 
             {vm.selectedRunDetail.modeBadgeVariant === "research" || vm.selectedRunDetail.replayProvenance?.dataQualityWarnings != null ? (

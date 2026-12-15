@@ -102,7 +102,9 @@ export function fieldLabel(field: string): string {
 
 /** Truncation is disclosed so a partial list is never mistaken for every recorded difference. */
 export function disagreementCoverage(response: SourceAgreementResponse): string | null {
-  const recorded = response.alertingDisagreementCount + response.informationalDifferenceCount;
+  const hour = response.hours?.find(item => item.utcHour === response.utcHour);
+  const recorded = response.utcHour == null ? response.alertingDisagreementCount + response.informationalDifferenceCount
+    : (hour?.alertCount ?? 0) + (hour?.informationalCount ?? 0);
   return response.disagreementsReturned < recorded
     ? `Showing ${response.disagreementsReturned} of ${recorded} recorded differences, alerts first and newest first.`
     : null;
@@ -110,5 +112,6 @@ export function disagreementCoverage(response: SourceAgreementResponse): string 
 
 export function utcTime(value: string): string {
   const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? "Time not recorded" : `${new Date(parsed).toISOString().slice(11, 19)} UTC`;
+  const fraction = value.match(/(\.\d+)(?:Z|[+-]\d\d:\d\d)$/i)?.[1] ?? "";
+  return Number.isNaN(parsed) ? "Time not recorded" : `${new Date(parsed).toISOString().slice(11, 19)}${fraction} UTC`;
 }

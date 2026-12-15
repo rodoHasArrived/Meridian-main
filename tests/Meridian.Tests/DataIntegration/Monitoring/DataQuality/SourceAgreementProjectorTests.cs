@@ -56,6 +56,7 @@ public sealed class SourceAgreementProjectorTests
         agreement.Status.Should().Be(SourceAgreementStatuses.WithinTolerance);
         agreement.ComparisonsPerformed.Should().Be(1);
         agreement.Disagreements.Should().BeEmpty();
+        agreement.StatusExplanation.Should().Contain("no alerting differences remain in memory");
         agreement.StatusExplanation.Should().Contain("not proof that either value is correct");
     }
 
@@ -173,6 +174,38 @@ public sealed class SourceAgreementProjectorTests
             .Concat(typeof(SourceAgreementProviderResponse).GetProperties().Select(p => p.Name));
 
         properties.Should().NotContain(name => name.Contains("Recommend") || name.Contains("Latency") || name.Contains("Score"));
+    }
+
+    [Fact]
+    public void EarlierHour_RevealsTiedDifferencesHiddenBehindTheDailyLimit()
+    {
+        using var service = new CrossProviderComparisonService(Window);
+        var trigger = DateTimeOffset.Parse("2026-07-02T01:00:00.1234567+02:00", System.Globalization.CultureInfo.InvariantCulture);
+        var price = new ProviderDiscrepancy(trigger, "PriceDifference", "A", "B", "Price",
+            "99.0000", "100.0000", 1, DiscrepancySeverity.Low);
+        var volume = price with { Field = "Volume", IsInformational = true };
+        var earlier = price with { Timestamp = trigger.AddHours(-23) };
+        var comparison = new CrossProviderComparison("ABC", new DateOnly(2026, 7, 1), "Trade", [],
+            [.. Enumerable.Repeat(price, 251), volume with { Timestamp = earlier.Timestamp }, earlier, earlier],
+            "", trigger)
+        { ComparisonCount = 253 };
+        var policy = service.ResolvePolicy("ABC");
+
+        var day = SourceAgreementProjector.Project(comparison, Window, policy);
+        day.Disagreements.Should().HaveCount(250).And.OnlyContain(row => row.ObservedAt == trigger);
+        day.Hours.Should().Equal(new SourceAgreementHour(0, 2, 1), new SourceAgreementHour(23, 251, 0));
+
+        var midnight = SourceAgreementProjector.Project(comparison, Window, policy, 0);
+        midnight.UtcHour.Should().Be(0);
+        midnight.Hours.Should().Equal(day.Hours);
+        midnight.AlertingDisagreementCount.Should().Be(253);
+        midnight.InformationalDifferenceCount.Should().Be(1);
+        midnight.Disagreements.Select(row => row.Field).Should().Equal("Price", "Price", "Volume");
+        midnight.Disagreements.Should().OnlyContain(row => row.ObservedAt == earlier.Timestamp);
+        SourceAgreementProjector.Project(comparison, Window, policy, 23).DisagreementsReturned.Should().Be(250);
+        var empty = SourceAgreementProjector.Project(comparison, Window, policy, 12);
+        empty.Disagreements.Should().BeEmpty();
+        empty.Status.Should().Be(SourceAgreementStatuses.DisagreementRecorded);
     }
 
     private static SourceAgreementResponse Project(CrossProviderComparisonService service, string symbol, DateOnly date, string eventType)

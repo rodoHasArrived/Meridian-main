@@ -24,6 +24,11 @@ export function workstationRunPortfolioStudyEndpoint(): string {
   return UI_API_ROUTES.RunsPortfolioStudy;
 }
 
+/** The reviews retained for a paper or live run. GET reads them; POST records one. */
+export function workstationRunReviewsEndpoint(runId: string, maxAgeDays?: number | null): string {
+  return `${routeWithParam(UI_API_ROUTES.RunsReviews, "runId", runId)}${queryString({ maxAgeDays })}`;
+}
+
 /** The investment theses a run's strategy version was researched under. */
 export function workstationRunThesesEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.RunsTheses, "runId", runId);

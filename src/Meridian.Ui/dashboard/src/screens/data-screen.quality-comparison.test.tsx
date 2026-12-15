@@ -134,7 +134,62 @@ describe("Data quality comparison", () => {
     expect(screen.getByText("No alerting differences")).toBeVisible();
   });
 
+  it("finds an earlier trigger outside the day sample, keeps filters and returns without mutation", async () => {
+    const hours = [{ utcHour: 22, alertCount: 0, informationalCount: 1 }, { utcHour: 23, alertCount: 250, informationalCount: 0 }];
+    const late = { ...difference, observedAt: "2026-07-01T23:02:01Z" };
+    const day = { ...answer, hours, alertingDisagreementCount: 250, informationalDifferenceCount: 1,
+      comparisonsPerformed: 300, disagreementsReturned: 250, disagreements: Array(250).fill(late) };
+    const early = { ...difference, informational: true, observedAt: "2026-07-02T00:02:01.1234567+02:00" };
+    vi.mocked(apiGetJson).mockResolvedValueOnce(day).mockResolvedValueOnce({ ...day, utcHour: 22,
+      disagreementsReturned: 1, disagreements: [early] }).mockResolvedValue(day);
+    const { user, dialog, mutate } = await open("gap");
+    const button = await screen.findByRole("button", { name: /22:00 UTC · Exception start.*Alerts 0.*Info 1/ });
+    expect(screen.getByText(/Showing 250 of 251/)).toBeVisible();
+    await user.click(screen.getByLabelText("Alerts only"));
+    button.focus();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("button", { name: "Return to full day" });
+    expect(apiGetJson).toHaveBeenLastCalledWith("/api/quality/source-agreement/ABC?date=2026-07-01&eventType=Quote&utcHour=22", expect.anything());
+    expect(screen.getByText(/0 of 1 returned/)).toBeVisible();
+    expect(screen.getByLabelText("Alerts only")).toBeChecked();
+    await user.click(screen.getByText("Clear filters"));
+    expect(screen.getByText("22:02:01.1234567 UTC")).toBeVisible();
+    expect(screen.queryByText(/Showing 1 of 251/)).toBeNull();
+    expect((await axe(dialog)).violations).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Return to full day" }));
+    expect(await screen.findByText(/Showing 250 of 251/)).toBeVisible();
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it("rejects a silently ignored hour, retries the same scope and distinguishes absence from agreement", async () => {
+    const day = { ...answer, hours: [{ utcHour: 23, alertCount: 3, informationalCount: 0 }],
+      disagreements: answer.disagreements.map(row => ({ ...row, observedAt: "2026-07-01T23:01:00Z" })) };
+    vi.mocked(apiGetJson).mockResolvedValueOnce(day).mockResolvedValueOnce(day)
+      .mockResolvedValue({ ...day, utcHour: 22, disagreements: [], disagreementsReturned: 0 });
+    const { user } = await open("gap");
+    await user.click(await screen.findByRole("button", { name: /Exception start/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("did not confirm");
+    expect(screen.queryByRole("table")).toBeNull();
+    await user.click(screen.getByText("Retry"));
+    expect(await screen.findByText(/No retained differences in the hour/)).toBeVisible();
+    expect(screen.getByText("Disagreement recorded")).toBeVisible();
+    expect(apiGetJson).toHaveBeenLastCalledWith(expect.stringContaining("utcHour=22"), expect.anything());
+  });
+
+  it("does not infer agreement when comparisons outlive the retained detail", async () => {
+    vi.mocked(apiGetJson).mockResolvedValue({ ...answer, status: "within-tolerance",
+      statusExplanation: "No alerting differences remain in memory.", hours: [], disagreements: [],
+      disagreementsReturned: 0, alertingDisagreementCount: 0 });
+    await open("gap");
+    expect(await screen.findByText("No retained alerts")).toBeVisible();
+    expect(screen.queryByText("Within tolerance")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Exception start/ })).toBeNull();
+  });
+
   it.each([
+    { hours: [{ utcHour: 22, alertCount: 2, informationalCount: 0 }] },
+    { hours: [{ utcHour: 21, alertCount: 3, informationalCount: 0 }] },
+    { hours: [{ utcHour: 22, alertCount: 3, informationalCount: 0 }], utcHour: 22 },
     { disagreementsReturned: 4 },
     { alertingDisagreementCount: 0 },
     { disagreements: [{ ...difference, informational: undefined }], disagreementsReturned: 1 }
