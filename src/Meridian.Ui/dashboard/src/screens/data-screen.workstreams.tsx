@@ -362,9 +362,25 @@ export function DataQueryWorkstream({
               Query library
             </summary>
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              Load recent SQL or save the current read-only statement without crowding the editor and run controls.
+              Recipes use synthetic data. Selecting one replaces the editor text. Review the inputs and checks before running it.
             </p>
             <div className="mt-3 grid gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              {queryPanel.recipes.length === 0 ? (
+                <Button type="button" variant="outline" size="sm" disabled={queryPanel.busy} onClick={queryPanel.browseRecipes}>
+                  Browse decimal recipes
+                </Button>
+              ) : (
+                <Select aria-label="Decimal recipe" disabled={queryPanel.busy} defaultValue="" onChange={(event) => {
+                  const recipe = queryPanel.recipes.find((item) => item.name === event.currentTarget.value);
+                  if (recipe) queryPanel.loadQuery(recipe.sql);
+                  event.currentTarget.value = "";
+                }}>
+                  <option value="">Choose a decimal recipe</option>
+                  {queryPanel.recipes.map(({ name, policy }) => (
+                    <option key={name} value={name}>{policy}</option>
+                  ))}
+                </Select>
+              )}
               <label className="grid gap-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Recent queries
                 <Select
