@@ -19,6 +19,34 @@ This is Meridian's single active implementation list for evolving the product an
 
 The original implementation audit covered the modular-monolith host, contracts and shared services, accounting and financial operations, portfolio and reference data, execution and strategy, providers and ingestion, storage and audit, browser and WPF workstations, tests, release workflows, deployment manifests, security material, operator guidance, generated status output, and tracked duplicate/deprecation candidates. The current refresh reconciles bounded source progress and remaining work; the historical certification baseline and acceptance decisions retain their recorded scope.
 
+### Merged-source follow-up (2026-12-15)
+
+Added after the migration snapshot. Reviewed against `1773916f`, covering pull requests merged on `main`
+from 2026-12-08 (after #4086) through #4323, both merge commits and squash merges. No release status
+changes, and no release commit is frozen. Row changes:
+
+- `PRD-002` stays `in_progress`. #4230 makes the API config writer require explicit credential ownership,
+  rejects plaintext Alpaca updates with a pointer to the owned-credential store, redacts credentials in
+  logs and diagnostics, and launches WPF/QuantScript workers through `WorkerProcessLauncher`. This
+  hardens writes, logs and workers; browser and WPF/setup ownership, migration and rollback remain open.
+- `PRD-102` stays `open`. #4057 adds append-only, digest-verified declarative connector revisions and
+  sealed acquisition receipts. It versions provider definitions; catalog and lineage ownership remain open.
+- `PRD-106` moves `open` → `in_progress`. #4110 gives WPF and hosted runs one Backtesting-owned engine
+  construction path, forwards caller cancellation and scopes journals per batch variant and walk-forward
+  phase. WPF does not yet route through `BacktestStudioRunOrchestrator`, and durable intent,
+  terminal outbox/retry and crash recovery remain open.
+- `PRD-204` moves `open` → `in_progress`. #4110 removes the static WPF `BacktestService` singleton.
+  #4242 removes the translated `IOrderGateway` order-update stream, the duplicate Execution
+  `ExecutionMode`/`OrderStatus` models and `PositionLotSelector`. `StrategyLifecycleManager`, which
+  `LiveTradingEngine` still constructs, and the promotion scaffolds remain.
+
+Checked with no change: every other P0, P1 and P2 row. Close calls that were not counted: #4323/#4327
+(new close-gate features, not the hard-close gate), #4298 (projection equivalence, not replay
+determinism), #4236 (restore-target refusals without `objectiveStatus=proven`), #4163/#4238 (display
+of excess amounts, not term-driven allocation). Known discrepancy, not changed: the historical
+sections record closure candidates for `PRD-018`, `PRD-019` and `PRD-020`, while their rows stay
+`open`. That predates this review and needs a separate source re-verification.
+
 ### Merged-source follow-up (2026-12-08)
 
 Added after the migration snapshot. Reviewed against `4edbdc86`, covering pull requests merged
