@@ -1,11 +1,11 @@
 {
-  "total_files": 1203,
+  "total_files": 1204,
   "orphaned_count": 349,
   "no_heading_count": 241,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 84,
-  "signal_digest": "sha256:a653d8e22a1601f2f0a902ca6d2b9ecbeb545f6dbc91563732f561790efa091b",
+  "signal_digest": "sha256:5dec3fcf3bb6347455b2faa88640843a97e36e34c50d8254801f7506d3b3f871",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -968,6 +968,13 @@
     },
     {
       "path": "benchmarks/Meridian.ArrowExport.Probe/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/Meridian.CashActivity.Probe/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
