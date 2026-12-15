@@ -70,6 +70,11 @@ public sealed class LedgerApiClient
         "api/providers/capability-matrix",
         "api/providers/instrument-availability",
         "api/workstation/portfolio/multi-asset-coverage",
+        "api/portfolio/aggregate",
+        "api/portfolio/exposure",
+        "api/portfolio/symbols/{symbol}/exposure",
+        "api/workstation/trading/readiness",
+        "api/portfolio/cash-ladder/scenarios",
     };
 
     /// <summary>

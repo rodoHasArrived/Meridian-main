@@ -20,12 +20,16 @@ export interface FinancialArrangementTemplate {
   repayments: ArrangementRepaymentKind[];
   calculableFees: ArrangementFeeKind[];
   allowsCalls: boolean;
+  /** Whether a voluntary prepayment right and its early-repayment fee are accepted. */
+  allowsPrepayment: boolean;
   limitations: string[];
 }
 
 /** Bermudan issuer call from the first call date at a clean price in percent of par; never assumed exercised. */
 export interface ArrangementCallProvision { firstCallDate: string; cleanPricePercentOfPar: string | number }
 export interface ArrangementFee { feeId: string; kind: ArrangementFeeKind; basis: ArrangementFeeBasis; amount: string | number }
+/** Voluntary prepayment right on scheduled payment dates; feeRate is on prepaid principal in the definition's rate unit. Never assumed exercised. */
+export interface ArrangementPrepaymentTerms { feeRate?: string | number | null; feeId?: string | null }
 export interface ArrangementRateFixing { resetDate: string; rate: string | number; source: string }
 export interface ArrangementFloatingRateTerms {
   indexName: string;
@@ -51,6 +55,8 @@ export interface FinancialArrangementDefinition {
   floating?: ArrangementFloatingRateTerms | null;
   fees?: ArrangementFee[] | null;
   calls?: ArrangementCallProvision[] | null;
+  /** Omitted when no prepayment right is stated, so earlier definitions keep their hashes. */
+  prepayment?: ArrangementPrepaymentTerms | null;
   perspective?: ArrangementPerspective;
   schemaVersion?: number;
 }
@@ -214,4 +220,69 @@ export interface FinancialArrangementFixingInventory {
   missingObservationCount: number;
   forwardCurveRequiredCount: number;
   complete: boolean;
+}
+
+export type ArrangementPrepaymentApplication = "PreserveInstallments" | "RecastInstallments";
+export interface ArrangementPrepaymentElection { date: string; amount: string | number }
+
+export interface ArrangementPrepaymentScenarioRequest {
+  definition: FinancialArrangementDefinition;
+  prepayments: ArrangementPrepaymentElection[];
+  /** Required: the agreement's election is never assumed. */
+  application: ArrangementPrepaymentApplication | null;
+  asOfDate?: string | null;
+  discountRate?: string | number | null;
+  discountRateUnit?: ArrangementRateUnit | null;
+}
+
+export interface ArrangementPrepaymentProjection {
+  cashFlows: ArrangementCashFlowLine[];
+  totals: ArrangementCashFlowTotals;
+  presentValue: BondDecimal | null;
+  effectiveAnnualRate: BondDecimal | null;
+  engineOutputHash: string;
+}
+
+export interface ArrangementPrepaymentApplied {
+  date: string;
+  amount: BondDecimal;
+  balanceBefore: BondDecimal;
+  balanceAfter: BondDecimal;
+  fee: BondDecimal;
+  repaysInFull: boolean;
+}
+
+export interface ArrangementCashDelta {
+  date: string;
+  component: ArrangementCashFlowComponent;
+  original: BondDecimal;
+  amended: BondDecimal;
+  delta: BondDecimal;
+}
+
+/** The contractual projection beside stated hypothetical prepayments; never a confirmed prepayment. */
+export interface FinancialArrangementPrepaymentScenario {
+  definitionHash: string;
+  asOfDate: string;
+  application: ArrangementPrepaymentApplication | null;
+  discountRateFraction: BondDecimal | null;
+  methodology: string;
+  contractual: ArrangementPrepaymentProjection | null;
+  prepaid: ArrangementPrepaymentProjection | null;
+  applied: ArrangementPrepaymentApplied[];
+  deltas: ArrangementCashDelta[];
+  interestDelta: BondDecimal | null;
+  feesDelta: BondDecimal | null;
+  totalPaymentsDelta: BondDecimal | null;
+  presentValueDelta: BondDecimal | null;
+  weightedAverageLifeDeltaYears: BondDecimal | null;
+  contractualFinalPaymentDate: string | null;
+  prepaidFinalPaymentDate: string | null;
+  diagnostics: ArrangementDiagnostic[];
+  isHypothetical: boolean;
+  isConfirmedPrepayment: boolean;
+  isFairValue: boolean;
+  isPostable: boolean;
+  grantsTransactionAuthority: boolean;
+  isCalculated: boolean;
 }

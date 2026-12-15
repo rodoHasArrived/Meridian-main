@@ -122,9 +122,15 @@ public sealed partial class WorkstationEndpointsTests
     public async Task McpOperationsTools_EveryAllowlistedRouteIsAMappedGetEndpoint()
     {
         using var artifacts = Meridian.Testing.TestArtifactDirectory.Create(nameof(McpOperationsTools_EveryAllowlistedRouteIsAMappedGetEndpoint));
+        var configPath = Path.Combine(artifacts.RootPath, "appsettings.json");
         await using var app = await CreateMcpAuthenticationHostAsync(Guid.NewGuid(), Guid.NewGuid(), new int[1],
-            configureServices: services => services.AddSingleton(sp => new SetupAssistantService(
-                new Meridian.Application.UI.ConfigStore(Path.Combine(artifacts.RootPath, "appsettings.json")), sp)),
+            configureServices: services =>
+            {
+                services.AddSingleton(new Meridian.Application.UI.ConfigStore(configPath));
+                services.AddSingleton(new Meridian.Ui.Shared.Services.ConfigStore(configPath));
+                services.AddSingleton<Meridian.Ui.Shared.Services.ProviderReadinessService>();
+                services.AddSingleton<SetupAssistantService>();
+            },
             mapEndpoints: app =>
             {
                 app.MapExecutionEndpoints(ServerJsonOptions);
@@ -132,11 +138,12 @@ public sealed partial class WorkstationEndpointsTests
                 app.MapSetupAssistantEndpoints();
                 app.MapProviderModuleEndpoints(ServerJsonOptions);
                 app.MapProviderEndpoints(ServerJsonOptions);
+                app.MapPortfolioCashLadderEndpoints(ServerJsonOptions);
             });
         var getRoutes = app.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()
             .Where(endpoint => endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") == true)
-            .Select(endpoint => NormalizeRoute(endpoint.RoutePattern.RawText!))
+            .Select(endpoint => NormalizeRoute(endpoint.RoutePattern.RawText!).TrimEnd('/'))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         LedgerApiClient.OperationsReadRoutes.Select(route => "/" + route)

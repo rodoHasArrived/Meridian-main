@@ -1,7 +1,9 @@
 // Meridian chart card — the ChartCardStyle wrapper: header row (title + optional small-caps
 // OHLC/stat readout + actions) over a framed plot area. Hosts CandleChart / EquityCurve panes.
 // Flat Concrete surface: white panel, hairline border, no shadow.
-import type { CSSProperties, ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
+import { VALUE_STATE_LABELS } from "@/lib/format";
+import "@/styles/financial-charts.css";
 
 export interface ChartReadoutItem {
   label: string;
@@ -27,84 +29,30 @@ export interface ChartCardProps {
 }
 
 export function ChartCard({ title, subtitle, readout, actions, height = 320, children, style = {} }: ChartCardProps) {
+  const id = useId();
   return (
-    <div
-      style={{
-        background: "var(--card-surface, var(--panel, #F8F7F3))",
-        border: "1px solid var(--border-color, #D2CDC3)",
-        borderRadius: "var(--radius-card, 2px)",
-        display: "flex",
-        flexDirection: "column",
-        overflow: "hidden",
-        ...style
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          padding: "12px 14px",
-          borderBottom: "1px solid var(--border-color, #D2CDC3)"
-        }}
-      >
-        <div style={{ minWidth: 0 }}>
-          <div
-            style={{
-              fontFamily: "var(--font-display, inherit)",
-              fontSize: 14,
-              fontWeight: 600,
-              color: "var(--text-primary, #20252B)"
-            }}
-          >
-            {title}
-          </div>
-          {subtitle && <div style={{ fontSize: 11, color: "var(--text-muted, #606870)", marginTop: 1 }}>{subtitle}</div>}
+    <figure className="financial-chart" style={style} aria-labelledby={id}>
+      <figcaption className="financial-chart-header">
+        <div className="financial-chart-heading">
+          <strong id={id}>{title}</strong>
+          {subtitle && <div className="financial-chart-subtitle">{subtitle}</div>}
         </div>
-        {readout && (
-          <div style={{ display: "flex", gap: 16, marginLeft: 8, flexWrap: "wrap" }}>
-            {readout.map((r, i) => (
-              <div key={i} style={{ display: "flex", flexDirection: "column" }}>
-                <span
-                  style={{
-                    fontFamily: "var(--font-body, inherit)",
-                    fontSize: 9,
-                    fontVariant: "all-small-caps",
-                    letterSpacing: ".03em",
-                    color: "var(--text-muted, #606870)"
-                  }}
-                >
-                  {r.label}
-                </span>
-                <span
-                  style={{
-                    fontFamily: "var(--font-data, monospace)",
-                    fontSize: 12,
-                    fontVariantNumeric: "tabular-nums",
-                    color: r.color || "var(--text-primary, #20252B)"
-                  }}
-                >
-                  {r.value}
-                </span>
+        {readout && readout.length > 0 && (
+          <dl className="financial-chart-readout">
+            {readout.map(({ label, value, color }, index) => (
+              <div key={index}>
+                <dt>{label}</dt>
+                <dd style={{ color }}>{value ?? VALUE_STATE_LABELS.unavailable}</dd>
               </div>
             ))}
-          </div>
+          </dl>
         )}
-        <div style={{ flex: 1 }} />
-        {actions}
-      </div>
-      <div
-        style={{
-          height: height ?? undefined,
-          flex: height == null ? 1 : undefined,
-          minHeight: 0,
-          padding: 8,
-          background: "var(--chart-plot, #F8F7F3)"
-        }}
-      >
+        {actions && <div className="financial-chart-actions">{actions}</div>}
+      </figcaption>
+      <div className="financial-chart-plot" style={height == null ? { flex: 1 } : { height }}>
         {children}
       </div>
-    </div>
+    </figure>
   );
 }
 

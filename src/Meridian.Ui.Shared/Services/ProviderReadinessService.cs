@@ -25,13 +25,16 @@ public sealed class ProviderReadinessService
         _configStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
     }
 
-    public async Task<ProviderReadinessSummaryDto> GetReadinessAsync(CancellationToken ct = default)
+    public Task<ProviderReadinessSummaryDto> GetReadinessAsync(CancellationToken ct = default)
+        => GetReadinessAsync(null, ct);
+
+    internal async Task<ProviderReadinessSummaryDto> GetReadinessAsync(AppConfig? config, CancellationToken ct)
     {
         var asOf = DateTimeOffset.UtcNow;
         var connections = await GetConnectionRowsAsync(ct).ConfigureAwait(false);
         var plaidItems = await GetPlaidItemsAsync(ct).ConfigureAwait(false);
         var plaidAccounts = await GetPlaidAccountsAsync(ct).ConfigureAwait(false);
-        var cfg = _configStore.Load();
+        var cfg = config ?? _configStore.Load();
         var metrics = _configStore.TryLoadProviderMetrics();
         var configuredProviders = cfg.DataSources?.Sources ?? [];
         var scorer = _services.GetService<ProviderDegradationScorer>();

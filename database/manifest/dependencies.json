@@ -4372,6 +4372,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentApplication"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentApplied"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentElection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentProjection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentScenarioRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRateFixing"
     },
     {
@@ -4511,6 +4547,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPeriodComparison"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPrepaymentScenario"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPrepayments"
     },
     {
       "kind": "contract-set-member",
@@ -15269,6 +15317,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.PreparerAttestationApprovalBoundary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.ProviderCrossValidationDiscrepancy"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.ProviderCrossValidationResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.ProviderCrossValidationStatus"
     },
     {
       "kind": "contract-set-member",
@@ -45789,6 +45855,54 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentProjection",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCashFlowLine"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentProjection",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCashFlowTotals"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentScenarioRequest",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentApplication"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentScenarioRequest",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentElection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentScenarioRequest",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRateUnit"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentScenarioRequest",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementDefinition"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentScenarioRequest",
+      "target": "contract:Meridian.Contracts.CashFlows.CashFlowCurvePin"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentScenarioRequest",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRepaymentTerms",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRepaymentKind"
     },
@@ -45911,6 +46025,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementDefinition",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPerspective"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementDefinition",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentTerms"
     },
     {
       "kind": "contract-reference",
@@ -46073,6 +46193,36 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPeriodComparison",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementComparison"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPrepaymentScenario",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCashDelta"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPrepaymentScenario",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDiagnostic"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPrepaymentScenario",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentApplication"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPrepaymentScenario",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentApplied"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPrepaymentScenario",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentProjection"
     },
     {
       "kind": "contract-reference",
@@ -57749,6 +57899,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Operations.OperationalCaseHistoryRecord",
       "target": "contract:Meridian.Contracts.Operations.VerifiedOperationOutcome"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Operations.ProviderCrossValidationResult",
+      "target": "contract:Meridian.Contracts.Operations.ProviderCrossValidationDiscrepancy"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Operations.ProviderProvenanceReceipt",
+      "target": "contract:Meridian.Contracts.Operations.ProviderCrossValidationResult"
     },
     {
       "kind": "contract-reference",
@@ -83945,7 +84107,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "131ce131ffddba348051b70c8b0a8f44c53ebb6bd8909624e180650dae76a467",
+  "fingerprint": "791db1ee1e5d0e236e1581a6fd66a0ef70aed92400359da3565b7444899c7c94",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -88367,6 +88529,42 @@
       "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementPerspective"
     },
     {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentApplication",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentApplication"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentApplied",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentApplied"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentElection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentElection"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentProjection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentProjection"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentScenarioRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentScenarioRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentTerms",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentTerms"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRateFixing",
       "kind": "contract-type",
@@ -88509,6 +88707,18 @@
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPeriodComparison",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPeriodComparison"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPrepaymentScenario",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPrepaymentScenario"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPrepayments",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPrepayments"
     },
     {
       "classification": "record",
@@ -99267,6 +99477,24 @@
       "id": "contract:Meridian.Contracts.Operations.PreparerAttestationApprovalBoundary",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Operations.PreparerAttestationApprovalBoundary"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Operations.ProviderCrossValidationDiscrepancy",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.ProviderCrossValidationDiscrepancy"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.Operations.ProviderCrossValidationResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.ProviderCrossValidationResult"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Operations.ProviderCrossValidationStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.ProviderCrossValidationStatus"
     },
     {
       "classification": "record",
@@ -123365,11 +123593,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5191,
-    "contract_set_memberships": 6899,
-    "edges": 13950,
+    "contract_references": 5207,
+    "contract_set_memberships": 6910,
+    "edges": 13977,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6834
+    "nodes": 6845
   }
 }

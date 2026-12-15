@@ -10,7 +10,7 @@ The current [design charter](../product/meridian-design-document.md) covers fina
 strategy formulation and validation, order management, and governed strategy execution. These
 objectives reuse the source owners below; naming them does not establish complete operator
 coverage or release acceptance. Their additional delivery work is tracked under the
-[expanded strategy and order-management objectives](../product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives).
+[expanded strategy and order-management objectives](../product/history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives).
 
 For complete product design document adaptation, use
 [`design-document-adaptation.md`](design-document-adaptation.md). For the physical bounded-context

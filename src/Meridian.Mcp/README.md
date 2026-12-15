@@ -214,6 +214,24 @@ same rules below.
 | Whether streaming, backfill, symbol search, corporate actions or an options chain for an instrument type works in this installation now (Available, Impaired, NotConfigured, Unsupported), which providers implement it and the next step for the closest one; flags workflows served only by synthetic data | `get_instrument_capability_availability` | none (`instrumentType` optional) |
 | Which asset classes are ready for pricing, corporate actions, accruals, valuation and accounting, and what blocks the rest | `get_multi_asset_coverage` | none (`fundAccountId`, `entity`, `assetClass` optional) |
 
+#### Portfolio tool routing
+
+`PortfolioTools` answer "what do we hold, how exposed are we, is the desk ready, and what does cash
+look like?" with the same server-computed figures the Portfolio and Trading workspaces show. They
+read through the same allowlist and operator session and follow the rules below. Every route
+requires ViewTrades, and the server removes contributions from accounts the operator cannot see.
+
+| Question | Tool | Required inputs |
+|---|---|---|
+| Which positions the operator's accounts hold across strategy runs, with each run's own contribution | `get_portfolio_positions` | none |
+| Gross, net, long and short exposure and the top concentrations, on the basis pre-trade risk enforces (cost basis times multiplier, not a market valuation) | `get_portfolio_exposure` | none |
+| How much of one symbol is already held, net and gross, before proposing an order | `get_symbol_exposure` | `symbol` |
+| Whether the desk is ready for paper or live operation, and which gates and blockers stand in the way | `get_trading_readiness` | none (`fundAccountId` optional) |
+| Which cash-ladder stress scenarios exist and what each models and assumes | `get_cash_ladder_scenarios` | none |
+
+MCP exposes the scenario catalog. Cash projections require a fund-account scoped service before
+they can be exposed through MCP. These tools only read data.
+
 Behavior an assistant can rely on:
 
 - **Read-only by construction.** `LedgerApiClient.OperationsReadRoutes` is the allowlist of GET
@@ -233,7 +251,7 @@ Behavior an assistant can rely on:
   in their own account and basis; do not add them across accounts or currencies. The close-readiness
   score is a weighted summary; explain readiness from its blockers.
 
-`OperationsToolsTests` covers routes, encoding, refusals and validation. The workstation endpoint
+`OperationsToolsTests` and `PortfolioToolsTests` cover routes, encoding, refusals and validation. The workstation endpoint
 tests run the tools through a real operator session against the real endpoints, including the
 company boundary, and check that every allowlisted route is a mapped GET endpoint.
 

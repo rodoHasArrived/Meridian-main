@@ -2,34 +2,62 @@ using FluentAssertions;
 using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
+using Meridian.Core.Config;
 using Xunit;
 
 namespace Meridian.Tests.Providers;
 
 /// <summary>
 /// The instrument availability report must never read an implemented adapter as a working one:
-/// a bond backfill through a keyless, enabled provider is available, an equity stream whose
+/// Interactive Brokers bond backfill requires a gateway connection, an equity stream whose
 /// providers lack credentials is not, and a workflow served only by synthetic data says so.
 /// </summary>
 public sealed class InstrumentCapabilityAvailabilityTests
 {
     private static readonly DateTimeOffset AsOf = new(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
 
-    [Fact]
-    public void BondBackfill_ThroughAnEnabledProviderWithoutAConnection_IsAvailable_ButNoProviderStreamsBonds()
+    [Theory]
+    [InlineData(false, InstrumentWorkflowAvailabilityStates.Impaired, InstrumentWorkflowProviderStates.NotConnected)]
+    [InlineData(true, InstrumentWorkflowAvailabilityStates.Available, InstrumentWorkflowProviderStates.Ready)]
+    public void BondBackfill_RequiresAnIbkrConnection_ButNoProviderStreamsBonds(
+        bool connected, string workflowState, string providerState)
     {
         var matrix = Matrix(Row("ibkr", Cell("Bond", backfill: true)));
-        var readiness = Readiness(Ready("ibkr", "Interactive Brokers", credentials: ProviderCredentialStateDto.NotRequired, connected: false));
+        var readiness = Readiness(Ready("ibkr", "Interactive Brokers", credentials: ProviderCredentialStateDto.NotRequired, connected: connected));
 
         var bond = Single(InstrumentCapabilityAvailability.Compose(matrix, readiness, "bond", AsOf));
 
-        Workflow(bond, InstrumentWorkflowNames.Backfill).State.Should().Be(InstrumentWorkflowAvailabilityStates.Available,
-            "backfill is request-response and does not need a live connection");
+        var backfill = Workflow(bond, InstrumentWorkflowNames.Backfill);
+        backfill.State.Should().Be(workflowState);
+        backfill.Providers.Should().ContainSingle().Which.State.Should().Be(providerState);
         var stream = Workflow(bond, InstrumentWorkflowNames.Streaming);
         stream.State.Should().Be(InstrumentWorkflowAvailabilityStates.Unsupported);
         stream.Providers.Should().BeEmpty();
         stream.RecommendedAction.Should().BeNull("no configuration change can make an unimplemented workflow work");
-        bond.Summary.Should().StartWith("Bond: 1 of 5 workflows available now (backfill)").And.Contain("4 unsupported");
+        bond.Summary.Should().Contain("4 unsupported");
+    }
+
+    [Theory]
+    [InlineData(false, false, InstrumentWorkflowProviderStates.Disabled, InstrumentWorkflowProviderStates.Disabled)]
+    [InlineData(true, false, InstrumentWorkflowProviderStates.Ready, InstrumentWorkflowProviderStates.Disabled)]
+    [InlineData(false, true, InstrumentWorkflowProviderStates.Disabled, InstrumentWorkflowProviderStates.Ready)]
+    public void BackfillHonorsProviderSettingsEvenWhenFamilyReadinessIsEnabled(
+        bool stooqEnabled, bool syntheticEnabled, string stooqState, string syntheticState)
+    {
+        var matrix = Matrix(Row("stooq", Cell("Equity", backfill: true)), Row("synthetic", Cell("Equity", backfill: true)));
+        var readiness = Readiness(
+            Ready("stooq", "Stooq", connected: false, credentials: ProviderCredentialStateDto.NotRequired),
+            Ready("synthetic", "Synthetic", connected: false, credentials: ProviderCredentialStateDto.NotRequired));
+        var config = new AppConfig(Backfill: new BackfillConfig(Providers: new BackfillProvidersConfig(
+            Stooq: new StooqConfig(Enabled: stooqEnabled),
+            Synthetic: syntheticEnabled ? new SyntheticMarketDataConfig(Enabled: true) : null)));
+
+        var equity = Single(InstrumentCapabilityAvailability.Compose(matrix, readiness, "Equity", AsOf, config));
+        var backfill = Workflow(equity, InstrumentWorkflowNames.Backfill);
+
+        backfill.Providers.Select(provider => (provider.ProviderId, provider.State)).Should().BeEquivalentTo([
+            ("stooq", stooqState), ("synthetic", syntheticState)
+        ]);
     }
 
     [Fact]

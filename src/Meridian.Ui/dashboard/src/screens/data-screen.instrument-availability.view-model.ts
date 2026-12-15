@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getInstrumentCapabilityAvailability } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
 import type {
@@ -101,28 +101,52 @@ export function useInstrumentAvailabilityPanel(
   initialInstrumentType = "Equity",
   fetchAvailability: InstrumentAvailabilityFetcher = getInstrumentCapabilityAvailability
 ): InstrumentAvailabilityViewModel {
-  const [instrumentType, setInstrumentType] = useState(initialInstrumentType);
+  const [instrumentType, setSelectedType] = useState(initialInstrumentType);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [model, setModel] = useState<InstrumentAvailabilityModel | null>(null);
+  const activeRequest = useRef<AbortController | null>(null);
+
+  function setInstrumentType(value: string) {
+    if (value === instrumentType) return;
+    activeRequest.current?.abort();
+    setModel(null);
+    setError(null);
+    setSelectedType(value);
+  }
 
   const refresh = useCallback(async () => {
     if (!enabled) return;
+    activeRequest.current?.abort();
+    const request = new AbortController();
+    const { signal } = request;
+    activeRequest.current = request;
     setLoading(true);
     setError(null);
     try {
-      setModel(buildInstrumentAvailabilityModel(await fetchAvailability(instrumentType)));
+      const report = await fetchAvailability(instrumentType, { signal });
+      if (!signal.aborted) setModel(buildInstrumentAvailabilityModel(report));
     } catch (fetchError) {
-      setError(describeApiError(fetchError, "Instrument availability is unavailable.").summary);
-      setModel(null);
+      if (!signal.aborted) {
+        setError(describeApiError(fetchError, "Instrument availability is unavailable.").summary);
+        setModel(null);
+      }
     } finally {
-      setLoading(false);
+      if (!signal.aborted) {
+        activeRequest.current = null;
+        setLoading(false);
+      }
     }
   }, [enabled, instrumentType, fetchAvailability]);
 
   useEffect(() => {
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
     void refresh();
-  }, [refresh]);
+    return () => activeRequest.current?.abort();
+  }, [enabled, refresh]);
 
   return { instrumentType, setInstrumentType, loading, error, model, refresh };
 }

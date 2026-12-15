@@ -958,6 +958,77 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
 
     // aggregate: also implement IHistoricalAggregateBarProvider. Only the tests that opt in get it,
     // because the composite routes intraday requests by that interface.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetDailyBarsAsync_CrossValidation_RecordsTypedOutcomeOnReceiptOnlyWhenEnabled(bool enabled)
+    {
+        var bars = CreateBars("SPY", 3, HistoricalPriceBasis.Raw);
+        var primary = CreateMockProvider("p1", priority: 1);
+        primary.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
+        var comparison = CreateMockProvider("p2", priority: 2);
+        comparison.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars.Select(bar => new HistoricalBar(bar.Symbol, bar.SessionDate, bar.Open, bar.High, bar.Low,
+                bar.Close * 1.005m, bar.Volume, "p2", bar.SequenceNumber, PriceBasis: bar.PriceBasis)).ToArray());
+        using var composite = new CompositeHistoricalDataProvider(
+            new[] { primary, comparison },
+            enableCrossValidation: enabled,
+            enableRateLimitRotation: false,
+            crossValidationPolicy: () => new Meridian.Core.Config.CrossProviderTolerancePolicy(BackfillCloseTolerancePercent: 0.1));
+        var capture = new BackfillProvenanceCapture(composite, DataGranularity.Daily, symbolTimelineResolution: false);
+
+        await composite.GetDailyBarsAsync("SPY", null, null, capture, CancellationToken.None);
+        var receipt = capture.Complete(
+            BackfillProvenanceCapture.DescribeRequest(null, null, ["SPY"], DataGranularity.Daily, 1),
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+
+        receipt.ValidationProfile.CrossValidation.Should().Be(enabled);
+        receipt.ValidationProfile.CrossValidationCloseTolerancePercent.Should().Be(enabled ? 0.1 : null,
+            "a clone must be refused when the comparison tolerance has changed");
+        receipt.ValidationProfile.CrossValidationBarsToCompare.Should().Be(enabled ? 5 : null);
+        if (!enabled)
+        {
+            receipt.CrossValidationResults.Should().BeNull("receipts are unchanged unless validation ran");
+            _ = comparison.DidNotReceive().GetDailyBarsAsync(
+                Arg.Any<string>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
+            return;
+        }
+
+        var outcome = receipt.CrossValidationResults!.Value.Should().ContainSingle().Subject;
+        outcome.Symbol.Should().Be("SPY");
+        outcome.SourceProviderId.Should().Be(Meridian.Contracts.Operations.ProviderProvenanceLabels.ProviderId("p1"));
+        outcome.ComparisonProviderId.Should().Be(Meridian.Contracts.Operations.ProviderProvenanceLabels.ProviderId("p2"));
+        outcome.Status.Should().Be(Meridian.Contracts.Operations.ProviderCrossValidationStatus.Discrepant);
+        outcome.BarsCompared.Should().Be(3);
+        outcome.Discrepancies.Should().Be(3);
+        outcome.Samples.Should().OnlyContain(sample => sample.DifferenceBps > 49m && sample.DifferenceBps < 50m);
+    }
+
+    [Fact]
+    public void ProviderProvenanceReceipt_WithoutCrossValidationField_StillDeserializes()
+    {
+        var primary = CreateMockProvider("p1", priority: 1);
+        using var composite = CreateComposite(primary);
+        var capture = new BackfillProvenanceCapture(composite, DataGranularity.Daily, symbolTimelineResolution: false);
+        capture.RecordCrossValidation(new Meridian.Contracts.Operations.ProviderCrossValidationResult(
+            "SPY", "stooq", "tiingo", Meridian.Contracts.Operations.ProviderCrossValidationStatus.Discrepant, 1, 1, 0.1, 5,
+            [new(new DateOnly(2026, 10, 1), 100m, 100.5m, 49.88m)]));
+        var receipt = capture.Complete(
+            BackfillProvenanceCapture.DescribeRequest(null, null, ["SPY"], DataGranularity.Daily, 1),
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+
+        var json = System.Text.Json.JsonSerializer.Serialize(receipt, options);
+        var roundTripped = System.Text.Json.JsonSerializer.Deserialize<Meridian.Contracts.Operations.ProviderProvenanceReceipt>(json, options)!;
+        roundTripped.CrossValidationResults!.Value.Single().Samples.Single().DifferenceBps.Should().Be(49.88m);
+
+        var legacy = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+        legacy.Remove("crossValidationResults");
+        System.Text.Json.JsonSerializer.Deserialize<Meridian.Contracts.Operations.ProviderProvenanceReceipt>(legacy.ToJsonString(), options)!
+            .CrossValidationResults.Should().BeNull();
+    }
+
     private IHistoricalDataProvider CreateMockProvider(string name, int priority, bool aggregate = false)
     {
         var mock = aggregate
@@ -983,7 +1054,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
             enableRateLimitRotation: false);
     }
 
-    private static IReadOnlyList<HistoricalBar> CreateBars(string symbol, int count)
+    private static IReadOnlyList<HistoricalBar> CreateBars(string symbol, int count, HistoricalPriceBasis basis = HistoricalPriceBasis.Unknown)
     {
         return Enumerable.Range(0, count)
             .Select(i => new HistoricalBar(
@@ -992,7 +1063,8 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
                 100m + i, 105m + i, 95m + i, 102m + i,
                 1000L * (i + 1),
                 "test",
-                i))
+                i,
+                PriceBasis: basis))
             .ToArray();
     }
 

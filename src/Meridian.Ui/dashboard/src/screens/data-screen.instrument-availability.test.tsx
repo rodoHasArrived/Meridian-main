@@ -1,4 +1,4 @@
-import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { InstrumentAvailabilityRegion } from "./data-screen.instrument-availability";
@@ -8,6 +8,16 @@ import {
   type InstrumentAvailabilityViewModel
 } from "./data-screen.instrument-availability.view-model";
 import type { InstrumentCapabilityAvailabilityReport } from "@/types";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((complete, fail) => {
+    resolve = complete;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
 
 function report(): InstrumentCapabilityAvailabilityReport {
   return {
@@ -62,8 +72,30 @@ describe("instrument availability", () => {
     const { result } = renderHook(() => useInstrumentAvailabilityPanel(true, "Bond", fetcher));
 
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(fetcher).toHaveBeenCalledWith("Bond");
+    expect(fetcher).toHaveBeenCalledWith("Bond", { signal: expect.any(AbortSignal) });
     expect(result.current.model?.instrumentType).toBe("Equity");
+  });
+
+  it.each(["success", "error"])("ignores a superseded request's late %s", async (outcome) => {
+    const first = deferred<InstrumentCapabilityAvailabilityReport>();
+    const second = deferred<InstrumentCapabilityAvailabilityReport>();
+    const fetcher = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const { result } = renderHook(() => useInstrumentAvailabilityPanel(true, "Equity", fetcher));
+
+    act(() => result.current.setInstrumentType("Bond"));
+    expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
+    await act(async () => {
+      const equity = report();
+      second.resolve({ ...equity, instrumentTypes: [{ ...equity.instrumentTypes[0], instrumentType: "Bond" }] });
+    });
+    await act(async () => {
+      if (outcome === "success") first.resolve(report());
+      else first.reject(new Error("old request failed"));
+    });
+
+    expect(result.current.model?.instrumentType).toBe("Bond");
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
   });
 
   it("renders each workflow with its state and the next step as a link", () => {

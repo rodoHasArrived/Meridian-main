@@ -57,7 +57,11 @@ public sealed class PostedLedgerAccountReconciliationSource(ILedgerJournalStore 
         string Label(LedgerAccount a) => a.SecurityId is { } id
             ? brokerSecurityBySymbol.FirstOrDefault(pair => pair.Value.Contains(id)).Key ?? a.Symbol ?? id.ToString("D")
             : a.Symbol!;
-        var symbols = providerBySymbol.Keys.Concat(positionAccounts.Select(Label))
+        // Each account's label, origin lookups and the journals touching each account are built once
+        // per comparison rather than rescanned for every symbol and lot.
+        var accountsByLabel = positionAccounts.ToLookup(Label, StringComparer.Ordinal);
+        var journalIndex = new EligibleJournalIndex(eligible);
+        var symbols = providerBySymbol.Keys.Concat(accountsByLabel.Select(static g => g.Key))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
         foreach (var symbol in symbols)
         {
@@ -73,7 +77,7 @@ public sealed class PostedLedgerAccountReconciliationSource(ILedgerJournalStore 
                     throw new InvalidOperationException("Later journal activity prevents using current open lots at the earlier broker cutoff; capture a fresh broker snapshot.");
                 var brokerSecurity = brokerSecurityBySymbol.TryGetValue(symbol, out var ids) && ids.Length == 1 ? ids[0] : (Guid?)null;
                 var defaultKey = LedgerSecurityKey.From(brokerSecurity, symbol);
-                var accounts = positionAccounts.Where(a => string.Equals(Label(a), symbol, StringComparison.Ordinal))
+                var accounts = accountsByLabel[symbol]
                     .Concat(new[] { LedgerAccounts.Securities(defaultKey, account), LedgerAccounts.ShortSecuritiesPayable(defaultKey, account) })
                     .Distinct().ToArray();
                 var lots = new List<LedgerTaxLotRecord>();
@@ -94,7 +98,7 @@ public sealed class PostedLedgerAccountReconciliationSource(ILedgerJournalStore 
                 if (canonical.Any(l => !string.Equals(l.Acquisition.FunctionalCurrency, book.BaseCurrency, StringComparison.OrdinalIgnoreCase)) ||
                     (brokerRows ?? []).Any(p => !string.Equals(p.Currency ?? provider.Balance?.Currency, book.BaseCurrency, StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException("Position cost comparison requires the same currency or retained FX conversion evidence.");
-                EnsureAcquisitionCoverage(book, symbol, eligible, accounts, lots, brokerRows ?? []);
+                EnsureAcquisitionCoverage(book, symbol, journalIndex, accounts, lots, brokerRows ?? []);
                 quantity = canonical.Sum(l => l.Acquisition.Direction == OpenLotDirection.Short ? -l.OpenQuantity : l.OpenQuantity);
                 cost = canonical.Sum(l => l.OpenFunctionalCostBasis);
                 reason += " Quantity and cost use canonical acquisitions covering every retained position origin; validated valuation marks do not change acquisition basis.";
@@ -115,7 +119,7 @@ public sealed class PostedLedgerAccountReconciliationSource(ILedgerJournalStore 
     }
 
     private static void EnsureAcquisitionCoverage(LedgerBookDto book, string symbol,
-        IReadOnlyList<LedgerJournalEntryRecord> records, IReadOnlyCollection<LedgerAccount> accounts,
+        EligibleJournalIndex records, IReadOnlyCollection<LedgerAccount> accounts,
         IReadOnlyList<LedgerTaxLotRecord> lots, IReadOnlyList<FundAccountBrokeragePositionDto> brokerRows)
     {
         // A nonempty open-lot subset is not proof of the account's total position. Do not invent
@@ -129,8 +133,8 @@ public sealed class PostedLedgerAccountReconciliationSource(ILedgerJournalStore 
 
         foreach (var lot in lots)
         {
-            var origins = records.Where(r => r.Entry.JournalEntryId == lot.SourceJournalEntryId).ToArray();
-            if (origins.Length != 1)
+            var origins = records.WithJournalId(lot.SourceJournalEntryId);
+            if (origins.Count != 1)
                 throw new InvalidOperationException("A canonical lot lacks one retained acquisition origin in the selected book and cutoff.");
             var origin = origins[0].Entry;
             // A lot re-keyed onto its SecurityId account (Security Master review F2) keeps its origin
@@ -147,7 +151,9 @@ public sealed class PostedLedgerAccountReconciliationSource(ILedgerJournalStore 
                 throw new InvalidOperationException("Canonical acquisition direction does not match its securities account.");
         }
 
-        foreach (var record in records)
+        // Only journals with a line on one of the accounts can form a component; the rest were
+        // skipped by the component loop below, so visiting them in journal order is unchanged.
+        foreach (var record in records.TouchingAny(accounts))
         {
             var entry = record.Entry;
             // The governed re-key reclass moves the same open basis between the two keys of one
@@ -200,6 +206,51 @@ public sealed class PostedLedgerAccountReconciliationSource(ILedgerJournalStore 
             entry.Metadata.Tags?.GetValueOrDefault(ValuationMarkEvidenceGuard.EvidenceTag), book.FundProfileId,
             entry.Metadata.EffectiveDate ?? DateOnly.FromDateTime(entry.Timestamp.UtcDateTime), securityId,
             account.FinancialAccountId, symbol, entry.Metadata.Tags?.GetValueOrDefault(ValuationMarkEvidenceGuard.DigestTag), entityIds[0]) is null;
+    }
+
+    /// <summary>
+    /// The eligible journals indexed by id (every record kept, so a repeated id stays ambiguous) and
+    /// by each account their lines touch (each journal once per account, in journal order).
+    /// </summary>
+    private sealed class EligibleJournalIndex
+    {
+        private readonly IReadOnlyList<LedgerJournalEntryRecord> _records;
+        private readonly Dictionary<Guid, List<LedgerJournalEntryRecord>> _byJournalId = [];
+        private readonly Dictionary<LedgerAccount, List<int>> _byAccount = [];
+
+        public EligibleJournalIndex(IReadOnlyList<LedgerJournalEntryRecord> records)
+        {
+            _records = records;
+            for (var i = 0; i < records.Count; i++)
+            {
+                var entry = records[i].Entry;
+                if (!_byJournalId.TryGetValue(entry.JournalEntryId, out var sameId))
+                    _byJournalId[entry.JournalEntryId] = sameId = new List<LedgerJournalEntryRecord>(1);
+                sameId.Add(records[i]);
+                foreach (var line in entry.Lines)
+                {
+                    if (!_byAccount.TryGetValue(line.Account, out var touching))
+                        _byAccount[line.Account] = touching = [];
+                    if (touching.Count == 0 || touching[^1] != i)
+                        touching.Add(i);
+                }
+            }
+        }
+
+        public IReadOnlyList<LedgerJournalEntryRecord> WithJournalId(Guid? journalEntryId) =>
+            journalEntryId is { } id && _byJournalId.TryGetValue(id, out var records) ? records : [];
+
+        /// <summary>The journals with a line on any of <paramref name="accounts"/>, each once, in journal order.</summary>
+        public IEnumerable<LedgerJournalEntryRecord> TouchingAny(IEnumerable<LedgerAccount> accounts)
+        {
+            var indices = new SortedSet<int>();
+            foreach (var account in accounts)
+            {
+                if (_byAccount.TryGetValue(account, out var touching))
+                    indices.UnionWith(touching);
+            }
+            return indices.Select(i => _records[i]);
+        }
     }
 
     private static ProviderShadowBookComparisonLineDto Compare(string dimension, string label, decimal? ledger,

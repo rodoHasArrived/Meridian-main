@@ -9,6 +9,7 @@ boundaries of their runtime exposure. The matrix covers the 26 direct folders un
 [`src/Meridian.Infrastructure/Adapters/`](../../src/Meridian.Infrastructure/Adapters/).
 The source and test definitions were inspected at `fcd72ec33307770b3f432e48daaf22bff25c2f8f`.
 The `Declarative`, `AlphaVantage` and `Finnhub` rows were re-checked at `384f8f29` (2026-12-14).
+The `Declarative` row's acquisition-completeness evidence was re-checked at `a6b7b044` (2026-12-15).
 This review does not establish a successful live-provider session or operator acceptance.
 `python3 build/scripts/docs/check-provider-capability-matrix.py` fails when a folder has no row,
 a row names no folder, the folder count above is stale, or a family the catalog excludes shows **Yes**.
@@ -100,7 +101,7 @@ currently enabled.
 | `Alpaca` (`alpaca`) | Yes | Yes | Yes | Yes | Yes | Yes | Feed, asset class, credentials, and paper/live environment are separately selected; all 16 Market Data corporate-action families are mapped to review-only observations with bounded coverage and retained raw evidence. |
 | `AlphaVantage` (`alphavantage`) | — | Yes | Yes | — | Yes | — | Credential/enable-gated history and keyword search; adjusted-daily dividend/split projection is review-only. Intraday acquisition by New York calendar month returns bars and window evidence in memory only; no production caller routes it into backfill storage, strategies or fills. |
 | `Core` | — | — | — | — | — | — | Shared factories, contracts, pacing, and orchestration; not an independent provider family. |
-| `Declarative` | — | — | — | — | — | — | Excluded from the catalog. Each instance configured under `Backfill.DeclarativeConnectors` becomes its own historical provider (daily bars from JSON or CSV responses) and, when its definition declares `corporateActions`, an always review-only corporate-action provider. See [Declarative Connectors](../development/declarative-connectors.md). |
+| `Declarative` | — | — | — | — | — | — | Excluded from the catalog. Each instance configured under `Backfill.DeclarativeConnectors` becomes its own historical provider (daily bars from JSON or CSV responses) and, when its definition declares `corporateActions`, an always review-only corporate-action provider. Each daily-bar acquisition is attested `Complete`, `Partial` or `Empty` with its refusals, unrequested windows and retained receipt ID (`IHistoricalAcquisitionEvidenceProvider`); compiled adapters are `Unattested`. See [Declarative Connectors](../development/declarative-connectors.md#acquisition-completeness). |
 | `Ecb` (`ecb`) | — | — | — | — | — | — | Euro reference FX publisher for dated fixings, not a market-data provider family; see [Reference Rate Sources](../operators/reference-rate-sources.md). |
 | `Edgar` (`edgar`) | — | — | Yes | — | — | — | SEC company/ticker discovery; filing and Security Master ingestion use separate contracts. |
 | `Failover` | — | — | — | — | — | — | Composite streaming orchestration over catalogued providers; no independent family descriptor. |

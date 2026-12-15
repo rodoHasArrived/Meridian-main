@@ -62,6 +62,8 @@ public sealed class ProviderReadinessEndpointTests
         equity.Workflows.Select(w => w.Workflow).Should().Equal(InstrumentWorkflowNames.All);
         report.ReadinessAsOf.Should().NotBeNull();
         var backfill = equity.Workflows.Single(w => w.Workflow == InstrumentWorkflowNames.Backfill);
+        backfill.Providers.Should().Contain(p => p.ProviderId == "synthetic" && p.State == InstrumentWorkflowProviderStates.Disabled,
+            "the default configuration does not opt into synthetic backfill");
         backfill.Providers.Should().Contain(p => p.ProviderId == "alpaca" && p.State == InstrumentWorkflowProviderStates.CredentialsMissing,
             "a cleared environment leaves Alpaca without keys");
         backfill.Providers.Where(p => p.State == InstrumentWorkflowProviderStates.Ready).Should().NotContain(p => p.ProviderId == "alpaca");

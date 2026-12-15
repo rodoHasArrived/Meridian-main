@@ -12,7 +12,8 @@ const unavailable = new Set([
   "/api/execution/journal/execution-quality", "/api/execution/journal/orders",
   "/api/execution/journal/summary", "/api/execution/notifications", "/api/execution/notifications/stream",
   "/api/maintenance/executions", "/api/maintenance/schedules/summary", "/api/maintenance/statistics",
-  "/api/maintenance/status", "/api/maintenance/task-types", "/api/storage/working-sets"
+  "/api/maintenance/status", "/api/maintenance/task-types", "/api/storage/working-sets",
+  "/api/storage/lifecycle/storage-usage"
 ]);
 
 async function installFixtures({ routes, loadModule, intercept }) {
@@ -120,7 +121,12 @@ async function verifyOrders({ page, base, requests, capture, audit, check }, sta
   assert.ok(requests.some(request => request.method === "GET" && request.url === tradingPath));
   const picker = page.locator("[data-scope-bar-account-picker]");
   await picker.waitFor();
-  assert.ok(await picker.evaluate(el => el.getBoundingClientRect().right <= innerWidth), "Account picker extends past viewport");
+  assert.ok(await picker.evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    const actions = el.closest(".workstation-header-row").querySelector(".workstation-header-actions").getBoundingClientRect();
+    return bounds.left >= 0 && bounds.right <= innerWidth &&
+      (bounds.right <= actions.left || bounds.top >= actions.bottom || bounds.bottom <= actions.top);
+  }), "Account picker extends past viewport or overlaps header actions");
   await capture("06-retained");
   await audit(scopeBar, "06-retained");
   await checkContrast(picker.locator("input:placeholder-shown"), "::placeholder", 4.5);
@@ -200,6 +206,10 @@ async function verifyToday({ page, base, capture, audit, check }, state) {
   const [newer] = (await status.json()).recentEvents;
   assert.equal(newer.source, "Trading");
   assert.equal(newer.timestamp, "2026-05-03T12:00:00Z");
+  // Other workspace signals can outrank this break. Select it before inspecting its proof.
+  const cash = page.getByRole("row", { name: "Cash variance needs review", exact: true });
+  await cash.getByRole("gridcell", { name: /Review Cash variance needs review/ }).click();
+  assert.equal(await cash.getAttribute("aria-selected"), "true");
   const evidence = page.locator("#daily-control-tower-evidence-detail");
   await evidence.getByText("2026-05-01 10:15 UTC", { exact: true }).waitFor();
   assert.match(await evidence.innerText(), /Accounting/);

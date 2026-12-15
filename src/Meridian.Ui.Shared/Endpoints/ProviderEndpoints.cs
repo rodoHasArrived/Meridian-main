@@ -437,6 +437,7 @@ public static class ProviderEndpoints
         // GET /api/providers/instrument-availability[?instrumentType=Bond] — implemented vs ready, per workflow
         group.MapGet(UiApiRoutes.ProviderInstrumentAvailability, async (
             HttpContext context,
+            ConfigStore store,
             [FromServices] ProviderReadinessService readinessService,
             [FromServices] IProviderInstrumentCapabilityMatrixService? matrixService,
             string? instrumentType,
@@ -447,8 +448,9 @@ public static class ProviderEndpoints
 
             // Catalog declarations only: tenant-scoped fixed-income connection evidence is not used here.
             var matrix = (matrixService ?? new ProviderInstrumentCapabilityMatrixService()).GetMatrix();
-            var readiness = await readinessService.GetReadinessAsync(ct).ConfigureAwait(false);
-            var report = InstrumentCapabilityAvailability.Compose(matrix, readiness, instrumentType, DateTimeOffset.UtcNow);
+            var config = store.Load();
+            var readiness = await readinessService.GetReadinessAsync(config, ct).ConfigureAwait(false);
+            var report = InstrumentCapabilityAvailability.Compose(matrix, readiness, instrumentType, DateTimeOffset.UtcNow, config);
             if (report is null)
             {
                 var known = string.Join(", ", Meridian.Contracts.SecurityMaster.InstrumentTypeDescriptorCatalog.All.Select(static d => d.InstrumentType.ToString()));

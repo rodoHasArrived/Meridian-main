@@ -5,6 +5,7 @@ using Meridian.Application.Composition.Startup.StartupModels;
 using Meridian.Application.Monitoring;
 using Meridian.Application.Pipeline;
 using Meridian.Contracts.Backfill;
+using Meridian.Core.Config;
 using Meridian.Platform.Results;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Core.SymbolResolution;
@@ -123,7 +124,8 @@ public sealed class BackfillModeRunner
             {
                 composite = routing is null
                     ? _compositeProviderFactory(backfillHost, backfillProviders)
-                    : routing.CreateComposite([], backfillHost.GetService<ISymbolResolver>(), _log, null, attempts.Enqueue);
+                    : routing.CreateComposite([], backfillHost.GetService<ISymbolResolver>(), _log, null, attempts.Enqueue,
+                        () => CrossProviderTolerancePolicy.FromConfig(ctx.Config));
                 if (routing is not null)
                     backfillRequest = backfillRequest with { Provider = composite.Name };
                 providersArray = [composite];

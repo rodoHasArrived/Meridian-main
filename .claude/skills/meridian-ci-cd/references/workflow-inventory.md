@@ -40,6 +40,7 @@ on a trigger or purpose stated here.
 | CI Concurrency Benchmark | `ci-concurrency-benchmark.yml` |
 | Desktop Workflow Runner | `desktop-workflow-runner.yml` |
 | Robinhood Options Smoke | `robinhood-options-smoke.yml` |
+| Ledger Write | `ledger-write.yml` (scheduled Claude runs write `claude/scheduled-task-ledger` through it) |
 
 ## Scheduled operations
 

@@ -506,7 +506,7 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
                     {
                         ProviderName = group.Key,
                         RequestCount = group.Count(),
-                        SuccessCount = group.Count(attempt => attempt.Reason == "completed"),
+                        SuccessCount = group.Count(attempt => attempt.Reason is "completed" or "completed-partial"),
                         FailureCount = group.Count(attempt => attempt.Reason == "failed"),
                         RateLimitHits = group.Count(attempt => attempt.Reason == "rate-limited"),
                         BarsRetrieved = finalJob.Statistics.BarsByProvider.GetValueOrDefault(group.Key)

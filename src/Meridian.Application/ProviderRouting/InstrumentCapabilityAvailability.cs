@@ -1,5 +1,6 @@
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
+using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 
 namespace Meridian.Application.ProviderRouting;
@@ -7,9 +8,8 @@ namespace Meridian.Application.ProviderRouting;
 /// <summary>
 /// Joins the provider capability matrix (what this build implements per instrument type) with
 /// provider readiness (what this installation has enabled, credentialed and connected) into one
-/// answer per instrument type and data workflow. It is a pure function over both existing read
-/// models and adds no declaration of its own, so the matrix and readiness stay the only sources of
-/// truth. The workstation endpoint supplies the two reads.
+/// answer per instrument type and data workflow. The workstation supplies the same configuration
+/// snapshot it used to read readiness so provider-specific workflow settings also apply.
 /// </summary>
 public static class InstrumentCapabilityAvailability
 {
@@ -19,17 +19,18 @@ public static class InstrumentCapabilityAvailability
     internal static readonly IReadOnlyList<string> Limitations =
     [
         "Availability comes from provider readiness: enablement, credentials and the latest connection evidence. It does not prove a symbol is entitled or that a request will return data.",
-        "Request-response workflows (backfill, symbol search, corporate actions, options chain) count as available without a live connection; streaming needs one.",
+        "Streaming and Interactive Brokers backfill require reported connection evidence. The report does not probe individual adapters or verify anonymous vendor access.",
         "Synthetic data is never market evidence. A workflow served only by the synthetic provider is flagged syntheticOnly.",
         "Order routing is not covered here: read the execution order terms and gateway health. Accounting, pricing and valuation support per asset class is reported by multi-asset coverage."
     ];
 
-    /// <summary>Pure join of the two read models; null when the instrument type is unknown.</summary>
+    /// <summary>Combines capabilities, readiness and workflow configuration; null for an unknown instrument type.</summary>
     public static InstrumentCapabilityAvailabilityReportDto? Compose(
         ProviderInstrumentCapabilityMatrixDto matrix,
         ProviderReadinessSummaryDto? readiness,
         string? instrumentType,
-        DateTimeOffset asOf)
+        DateTimeOffset asOf,
+        AppConfig? config = null)
     {
         ArgumentNullException.ThrowIfNull(matrix);
 
@@ -48,7 +49,7 @@ public static class InstrumentCapabilityAvailability
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
 
         var instruments = selected
-            .Select(type => BuildInstrument(type, matrix, readinessById))
+            .Select(type => BuildInstrument(type, matrix, readinessById, config))
             .ToArray();
 
         return new InstrumentCapabilityAvailabilityReportDto(
@@ -62,10 +63,11 @@ public static class InstrumentCapabilityAvailability
     private static InstrumentCapabilityAvailabilityDto BuildInstrument(
         string instrumentType,
         ProviderInstrumentCapabilityMatrixDto matrix,
-        IReadOnlyDictionary<string, ProviderReadinessRowDto> readinessById)
+        IReadOnlyDictionary<string, ProviderReadinessRowDto> readinessById,
+        AppConfig? config)
     {
         var workflows = InstrumentWorkflowNames.All
-            .Select(workflow => BuildWorkflow(instrumentType, workflow, matrix, readinessById))
+            .Select(workflow => BuildWorkflow(instrumentType, workflow, matrix, readinessById, config))
             .ToArray();
         return new InstrumentCapabilityAvailabilityDto(instrumentType, Summarize(instrumentType, workflows), workflows);
     }
@@ -74,7 +76,8 @@ public static class InstrumentCapabilityAvailability
         string instrumentType,
         string workflow,
         ProviderInstrumentCapabilityMatrixDto matrix,
-        IReadOnlyDictionary<string, ProviderReadinessRowDto> readinessById)
+        IReadOnlyDictionary<string, ProviderReadinessRowDto> readinessById,
+        AppConfig? config)
     {
         var providers = matrix.Providers
             .Where(row => row.Cells.Any(cell =>
@@ -82,7 +85,7 @@ public static class InstrumentCapabilityAvailability
             .Select(row =>
             {
                 readinessById.TryGetValue(ProviderCredentialCatalog.NormalizeProviderId(row.ProviderId), out var readinessRow);
-                return DescribeProvider(row.ProviderId, workflow, readinessRow);
+                return DescribeProvider(row.ProviderId, workflow, readinessRow, config);
             })
             .OrderBy(provider => ProviderStatePriority(provider.State))
             .ThenBy(provider => provider.ProviderId, StringComparer.OrdinalIgnoreCase)
@@ -137,7 +140,7 @@ public static class InstrumentCapabilityAvailability
     }
 
     internal static InstrumentWorkflowProviderDto DescribeProvider(
-        string providerId, string workflow, ProviderReadinessRowDto? row)
+        string providerId, string workflow, ProviderReadinessRowDto? row, AppConfig? config)
     {
         if (row is null)
         {
@@ -147,7 +150,7 @@ public static class InstrumentCapabilityAvailability
                 "Review the provider in Settings > Providers.", ProvidersHref);
         }
 
-        var (state, detail) = ResolveProviderState(workflow, row);
+        var (state, detail) = ResolveProviderState(workflow, row, config);
         var action = state == InstrumentWorkflowProviderStates.Ready ? null : NonEmpty(row.RecommendedAction);
         var href = state == InstrumentWorkflowProviderStates.Ready ? null : NonEmpty(row.ActionHref) ?? ProvidersHref;
         return new InstrumentWorkflowProviderDto(
@@ -160,10 +163,14 @@ public static class InstrumentCapabilityAvailability
             href);
     }
 
-    private static (string State, string Detail) ResolveProviderState(string workflow, ProviderReadinessRowDto row)
+    private static (string State, string Detail) ResolveProviderState(string workflow, ProviderReadinessRowDto row, AppConfig? config)
     {
         if (!row.IsEnabled)
             return (InstrumentWorkflowProviderStates.Disabled, "Disabled in configuration.");
+
+        var providerId = ProviderCredentialCatalog.NormalizeProviderId(row.ProviderId);
+        if (workflow == InstrumentWorkflowNames.Backfill && config is not null && !BackfillEnabled(providerId, config))
+            return (InstrumentWorkflowProviderStates.Disabled, "Backfill is disabled for this provider.");
 
         if (row.Status == ProviderReadinessStatusDto.Blocked
             || row.CredentialState is ProviderCredentialStateDto.Partial or ProviderCredentialStateDto.Invalid
@@ -178,14 +185,31 @@ public static class InstrumentCapabilityAvailability
             return (InstrumentWorkflowProviderStates.Degraded,
                 row.FallbackActive ? "Degraded; failover is active." : "Degraded by recent connection or quality evidence.");
 
-        if (workflow == InstrumentWorkflowNames.Streaming && !row.IsConnected)
+        var requiresConnection = workflow == InstrumentWorkflowNames.Streaming
+            || (workflow == InstrumentWorkflowNames.Backfill && providerId == "ibkr");
+        if (requiresConnection && !row.IsConnected)
             return (InstrumentWorkflowProviderStates.NotConnected, "Configured, but no live connection is reported.");
 
-        return (InstrumentWorkflowProviderStates.Ready, workflow == InstrumentWorkflowNames.Streaming
-            ? "Enabled and connected."
+        return (InstrumentWorkflowProviderStates.Ready, requiresConnection
+            ? "Enabled; provider connection reported."
             : row.CredentialState == ProviderCredentialStateDto.NotRequired
                 ? "Enabled; no credentials required."
                 : $"Enabled; credentials {row.CredentialState}.");
+    }
+
+    private static bool BackfillEnabled(string providerId, AppConfig config)
+    {
+        var providers = config.Backfill?.Providers ?? new BackfillProvidersConfig();
+        return providerId switch
+        {
+            "ibkr" => config.IB is not null || config.DataSource == DataSourceKind.IB,
+            "synthetic" => providers.Synthetic?.Enabled == true,
+            "robinhood" => providers.Robinhood?.Enabled == true,
+            "fred" => providers.Fred?.Enabled == true,
+            "nasdaq" => BackfillProviderCatalog.Read(providers, "nasdaqdatalink").Enabled,
+            _ => !BackfillProviderCatalog.Providers.Any(provider => provider.Id == providerId)
+                || BackfillProviderCatalog.Read(providers, providerId).Enabled
+        };
     }
 
     private static bool Implements(ProviderInstrumentCapabilityCellDto cell, string workflow) => workflow switch

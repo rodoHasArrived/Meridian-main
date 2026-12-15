@@ -85,7 +85,7 @@ fabricate a strategy run to satisfy today's strategy-linked live-admission gate.
 must retain one supported formulation-to-result-to-promotion-to-execution path. Both build on the
 existing OMS, strategy lifecycle, risk, and gateway services and require their own operator evidence.
 See [strategy, orders, and execution](../domain/strategy-order-execution.md) for shared concepts and
-[implementation follow-up](../product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives)
+[implementation follow-up](../product/history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives)
 for concrete work.
 
 ### First Trusted Close
