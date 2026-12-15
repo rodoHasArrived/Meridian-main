@@ -64,6 +64,6 @@
   gap: .25rem 1rem;
   padding-top: .25rem;
 }
-@media (max-width: 1050px) {
+@media (max-width: 1279px) {
   .close-overview { grid-template-columns: minmax(0, 1fr); }
 }
