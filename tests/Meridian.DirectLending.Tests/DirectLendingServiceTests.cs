@@ -145,6 +145,131 @@ public sealed class DirectLendingServiceTests
         exception.Error.Message.Should().Contain("Commitment amount");
     }
 
+    [Fact]
+    public async Task FacilityPreview_ReplaysServicingAndRestatesOnlyAfterCorrectionIsKnown()
+    {
+        var service = new InMemoryDirectLendingService();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+        var id = loan.LoanId;
+        var day = loan.EffectiveDate.AddDays(1);
+        await service.ActivateLoanAsync(id, new(day));
+        await service.BookDrawdownAsync(id, new(800_000m, day, day, "draw"));
+        await service.ApplyPrincipalPaymentAsync(id, new(500_000m, day.AddDays(1), "repay"));
+        await service.BookDrawdownAsync(id, new(400_000m, day.AddDays(2), day.AddDays(2), "redraw"));
+        var history = (await service.GetHistoryAsync(id)).ToList();
+        var payment = history.Single(e => e.EventType == "loan.principal-payment-applied");
+        var recorded = history.Max(e => e.RecordedAt).AddHours(1);
+        var corrected = recorded.AddDays(1);
+        var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        history.Add(new(Guid.NewGuid(), 6, "loan.commitment-cancelled", 1, day.AddDays(3), recorded,
+            System.Text.Json.JsonSerializer.Serialize(new CommitmentCancellation(id, 100_000m), json),
+            null, null, null, "servicing", false));
+        history.Add(new(Guid.NewGuid(), 7, "loan.amount-corrected", 1, payment.EffectiveDate, corrected,
+            System.Text.Json.JsonSerializer.Serialize(new FacilityAmountCorrection(id, payment.EventId, 600_000m), json),
+            null, null, null, "servicing", false));
+
+        FacilityPreview At(int days, DateTimeOffset known) =>
+            FacilityPreviewCalculator.Calculate(loan, history, new(day.AddDays(days), known), corrected);
+        var draw = At(0, recorded);
+        (draw.FundedPrincipal, draw.UnusedCommitment).Should().Be((800_000m, 200_000m));
+        var repayment = At(1, recorded);
+        (repayment.FundedPrincipal, repayment.UnusedCommitment).Should().Be((300_000m, 700_000m));
+        var redraw = At(2, recorded);
+        (redraw.FundedPrincipal, redraw.UnusedCommitment).Should().Be((700_000m, 300_000m));
+        var reduced = At(3, recorded);
+        (reduced.FundedPrincipal, reduced.UnusedCommitment).Should().Be((700_000m, 200_000m));
+        var restated = At(3, corrected);
+        (restated.FundedPrincipal, restated.UnusedCommitment).Should().Be((600_000m, 300_000m));
+        restated.DailyCommitmentFee.Should().Be(25m);
+        restated.SourceEventIds.Should().HaveCount(5);
+        At(3, recorded).Should().BeEquivalentTo(reduced);
+        (await service.GetHistoryAsync(id)).Should().HaveCount(5);
+        (await service.GetServicingStateAsync(id))!.Balances.PrincipalOutstanding.Should().Be(700_000m);
+    }
+
+    [Fact]
+    public async Task FacilityDraft_RequiresVersionReasonAndValidWindow_AndNeverAmends()
+    {
+        var service = new InMemoryDirectLendingService();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+        var version = loan.TermsVersions.Single();
+        var date = loan.EffectiveDate;
+        await service.ActivateLoanAsync(loan.LoanId, new(date));
+        var history = await service.GetHistoryAsync(loan.LoanId);
+        var draft = new FacilityDraft(1, version.TermsHash, 900_000m, date, date.AddDays(30), 0.02m, "Shorter window");
+        FacilityPreview Preview(FacilityDraft edit, int days = 0) =>
+            FacilityPreviewCalculator.Calculate(loan, history, new(date.AddDays(days), Draft: edit), DateTimeOffset.UtcNow);
+        Preview(draft, 30).AvailableToDraw.Should().Be(900_000m);
+        var expired = Preview(draft, 31);
+        expired.AvailableToDraw.Should().Be(0);
+        expired.UnusedCommitment.Should().Be(900_000m);
+        expired.DailyCommitmentFee.Should().Be(0);
+        Assert.Throws<ArgumentException>(() => Preview(draft with { ExpectedVersion = 2 }));
+        Assert.Throws<ArgumentException>(() => Preview(draft with { ExpectedTermsHash = "stale" }));
+        Assert.Throws<ArgumentException>(() => Preview(draft with { Reason = " " }));
+        Assert.Throws<ArgumentException>(() => Preview(draft with { AvailableThrough = date.AddDays(-1) }));
+        Assert.Throws<ArgumentException>(() => Preview(draft with { AnnualUnusedFeeRate = -1 }));
+        (await service.GetLoanAsync(loan.LoanId))!.TermsVersions.Should().ContainSingle().Which.Should().Be(version);
+    }
+
+    [Fact]
+    public async Task FacilityPreview_MatchesMixedPrincipalAndCashAccrual_AndRejectsInconsistentHistory()
+    {
+        var service = new InMemoryDirectLendingService();
+        var request = BuildCreateRequest();
+        var loan = await service.CreateLoanAsync(request with
+        {
+            Terms = request.Terms with
+            {
+                InterestOnlyMonths = 12,
+                ExcessPaymentApplication = ExcessPaymentApplication.PrincipalPrepayment
+            }
+        });
+        var id = loan.LoanId;
+        var day = loan.EffectiveDate;
+        await service.ActivateLoanAsync(id, new(day));
+        await service.BookDrawdownAsync(id, new(150_000m, day, day, "wire"));
+        var live = await service.ApplyMixedPaymentAsync(id, new(50_000m, day.AddDays(1), null, "prepay"));
+        var accrual = await service.PostDailyAccrualAsync(id, new(day.AddDays(2)));
+        var history = await service.GetHistoryAsync(id);
+        FacilityPreview Preview(IReadOnlyList<LoanEventLineageDto> events) =>
+            FacilityPreviewCalculator.Calculate(loan, events, new(day.AddDays(2)), DateTimeOffset.UtcNow);
+        var result = Preview(history);
+        result.FundedPrincipal.Should().Be(100_000m);
+        result.FundedPrincipal.Should().Be(live!.Balances.PrincipalOutstanding);
+        result.DailyCommitmentFee.Should().Be(accrual!.CommitmentFeeAmount);
+        var draw = history.Single(e => e.EventType == "loan.drawdown-booked");
+        Assert.Throws<ArgumentException>(() => Preview([.. history, draw]));
+        Assert.Throws<ArgumentException>(() => Preview(history.Where(e => e != draw).ToArray()));
+        Assert.Throws<ArgumentException>(() => Preview([.. history, draw with
+        {
+            EventId = Guid.NewGuid(), AggregateVersion = 6, PayloadJson = draw.PayloadJson.Replace(id.ToString(), Guid.NewGuid().ToString())
+        }]));
+    }
+
+    [Fact]
+    public async Task FacilityPreview_ResolvesRecordedVersionAndSecurityWithNoBalanceCopy()
+    {
+        var service = new InMemoryDirectLendingService();
+        var request = BuildCreateRequest();
+        var security = new DirectLendingSecurityMasterReferenceDto(Guid.NewGuid(), "NW", "test", "approved", "map");
+        var loan = await service.CreateLoanAsync(request with { Terms = request.Terms with { SecurityMasterReference = security } });
+        var amendment = await service.AmendTermsAsync(loan.LoanId,
+            new(loan.CurrentTerms with { CommitmentAmount = 800_000m }, "Reduce limit"));
+        var events = await service.GetHistoryAsync(loan.LoanId);
+        var now = DateTimeOffset.UtcNow;
+        var before = events.First().RecordedAt;
+        var reference = FacilityPreviewCalculator.Calculate(amendment!, events, new(loan.EffectiveDate), now).Reference;
+        reference.Version.Should().Be(2);
+        reference.CommittedLimit.Should().Be(800_000m);
+        reference.SecurityId.Should().Be(security.SecurityId);
+        var initial = FacilityPreviewCalculator.Calculate(amendment!, events, new(loan.EffectiveDate, before), now);
+        initial.Reference.Version.Should().Be(1);
+        initial.UnusedCommitment.Should().Be(1_000_000m);
+        Assert.Throws<ArgumentException>(() =>
+            FacilityPreviewCalculator.Calculate(amendment!, [], new(loan.EffectiveDate), now));
+    }
+
     private static CreateLoanRequest BuildCreateRequest(RateTypeKind rateTypeKind = RateTypeKind.Fixed) =>
         new(
             LoanId: Guid.NewGuid(),

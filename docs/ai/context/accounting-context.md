@@ -75,3 +75,6 @@ copy of an executed workflow or calculate authoritative due dates in a workstati
 - Is source evidence retained or referenced?
 - Are period locks, idempotency, and stale-version/concurrency concerns represented where postings can affect balances?
 - Can an auditor explain how the balance was produced?
+
+For [revolving facility previews](../../domain/contractual-cash-flow-projection.md#revolving-facility-preview),
+Lending replays servicing facts against versioned loan terms. Keep draft fees and balances out of the ledger.
