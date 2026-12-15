@@ -190,7 +190,7 @@ describe("MarketDataRetentionSafety", () => {
     expect(within(table).getByText("Preserved by hold")).toBeInTheDocument();
     expect(within(table).getByText("Hold: Vendor price challenge")).toBeInTheDocument();
     const runLink = within(table).getByRole("link", { name: "Retained backtest run" });
-    expect(runLink).toHaveAttribute("href", "/strategy/runs?runId=run-7");
+    expect(runLink).toHaveAttribute("href", "/strategy/promotions?runId=run-7");
     expect(runLink.closest("li")).toHaveAttribute("title", "strategy-run:run-7");
     expect(screen.getByText("Receipts do not make deleted files recoverable.")).toBeInTheDocument();
     expect(api.getMarketDataDispositionPreview).toHaveBeenCalledWith(undefined);
