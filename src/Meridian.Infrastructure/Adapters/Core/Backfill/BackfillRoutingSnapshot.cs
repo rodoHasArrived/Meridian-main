@@ -43,6 +43,7 @@ public sealed class BackfillRoutingSnapshot
     public DateTimeOffset AppliedAtUtc { get; }
     public bool FallbackEnabled => _settings.EnableFallback;
     public bool RotationEnabled => _settings.EnableRateLimitRotation;
+    public bool CrossValidationEnabled => _settings.EnableCrossValidation;
 
     public IReadOnlyList<BackfillRoutingProvider> DefaultOrder => SelectProviders([]);
 
@@ -104,6 +105,7 @@ public sealed class BackfillRoutingSnapshot
         return new CompositeHistoricalDataProvider(
             candidates,
             _settings.EnableSymbolResolution ? symbolResolver : null,
+            enableCrossValidation: CrossValidationEnabled,
             enableRateLimitRotation: RotationEnabled,
             rateLimitRotationThreshold: _settings.RateLimitRotationThreshold,
             log: log,

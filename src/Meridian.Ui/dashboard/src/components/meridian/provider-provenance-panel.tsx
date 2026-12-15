@@ -4,6 +4,8 @@ import { getBackfillClonePlan, runBackfillClone } from "@/lib/api";
 import { isApiError } from "@/lib/api-errors";
 import type {
   BackfillClonePlan,
+  ProviderCrossValidationResult,
+  ProviderCrossValidationStatus,
   ProviderProvenanceReceipt,
   ProviderProvenanceRequest,
   ProviderProvenanceSource,
@@ -35,6 +37,8 @@ const exportKeys = [
   "responsesWithData", "unavailable", "emptyResponses", "staleResponses", "staleResponsesAccepted", "replayEvents",
   "from", "to", "symbols", "granularity", "maxConcurrentSymbols", "symbolPriorities", "symbol", "resumeFromCheckpoint",
   "initialCash", "adjustForCorporateActions", "failOnUnknownSymbols", "withheldSymbolCount", "usesDiscoveredUniverse", "skipExistingData", "fillGapsOnly",
+  "crossValidationResults", "sourceProviderId", "comparisonProviderId", "status", "barsCompared", "discrepancies", "tolerancePercent",
+  "barsToCompare", "samples", "sessionDate", "sourceClose", "comparisonClose", "differenceBps",
   ...Object.keys(validationFields)
 ];
 
@@ -91,6 +95,36 @@ function providerFields(source: ProviderProvenanceSource): Field[] {
   return fields;
 }
 
+const crossValidationStatusLabels = {
+  Agreed: "Agreed",
+  Discrepant: "Discrepant",
+  NoComparisonProvider: "No comparison provider",
+  ComparisonEmpty: "Comparison returned no bars",
+  ComparisonFailed: "Comparison failed",
+  NotCompared: "No overlapping sessions"
+} satisfies Record<ProviderCrossValidationStatus, string>;
+
+function crossValidationLabel(result: ProviderCrossValidationResult): string {
+  return `Cross-validation ${result.symbol} · ${crossValidationStatusLabels[result.status] ?? result.status}`;
+}
+
+function crossValidationFields(result: ProviderCrossValidationResult): Field[] {
+  const worst = result.samples.reduce<number | null>((max, sample) => (max == null || sample.differenceBps > max ? sample.differenceBps : max), null);
+  const fields: Field[] = [
+    ["Source provider", result.sourceProviderId],
+    ["Comparison provider", result.comparisonProviderId ?? "None"],
+    ["Close tolerance (%)", result.tolerancePercent],
+    ["Bars to compare", result.barsToCompare ?? "Every bar"],
+    ["Sessions compared", result.barsCompared],
+    ["Discrepancies", result.discrepancies],
+    ["Largest sampled difference (bps vs midpoint)", worst]
+  ];
+  for (const sample of result.samples) {
+    fields.push([`Session ${sample.sessionDate}`, `${sample.sourceClose} vs ${sample.comparisonClose} (${sample.differenceBps} bps)`]);
+  }
+  return fields.filter((field) => field[1] != null);
+}
+
 function profileFields(profile: ProviderProvenanceValidation): Field[] {
   return (Object.keys(validationFields) as (keyof ProviderProvenanceValidation)[])
     .filter((key) => profile[key] != null)
@@ -105,6 +139,7 @@ export function serializeProviderProvenance(receipt: ProviderProvenanceReceipt, 
     "Provider provenance receipt", "", ...lines(receiptFields(receipt)), "",
     ...receipt.providers.flatMap((source) => [`Provider ${source.providerId}`, ...lines(providerFields(source)), ""]),
     "Request", ...lines(requestFields(receipt.request)), "", "Validation profile", ...lines(profileFields(receipt.validationProfile)),
+    ...(receipt.crossValidationResults ?? []).flatMap((result) => ["", crossValidationLabel(result), ...lines(crossValidationFields(result))]),
     ...(receipt.reproductionUnavailableReason ? ["", "Reproduction unavailable", receipt.reproductionUnavailableReason] : []), ""
   ].join("\n");
 }
@@ -242,6 +277,9 @@ export function ProviderProvenancePanel({ receipt, onBackfillCompleted }: {
         ))}
         <ReceiptDetails label="Saved request" fields={requestFields(receipt.request)} />
         <ReceiptDetails label={`Validation profile · ${receipt.validationProfile.version}`} fields={profileFields(receipt.validationProfile)} />
+        {(receipt.crossValidationResults ?? []).map((result, index) => (
+          <ReceiptDetails key={`cross-validation-${result.symbol}-${index}`} label={crossValidationLabel(result)} fields={crossValidationFields(result)} />
+        ))}
         {receipt.reproductionUnavailableReason ? (
           <p className="text-xs text-muted-foreground">Reproduction unavailable. {receipt.reproductionUnavailableReason}</p>
         ) : null}

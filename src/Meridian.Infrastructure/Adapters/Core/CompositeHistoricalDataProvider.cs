@@ -228,7 +228,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                 return BindDailyBars(bars, symbol, resolved, provider.Name);
             },
             onSuccessAsync: _enableCrossValidation
-                ? (bars, provider, token) => _validator.ValidateAsync(bars, symbol, from, to, provider.Name, token)
+                ? (bars, provider, token) => CrossValidateAsync(bars, symbol, from, to, provider, capture, token)
                 : null,
             allFailedMessageFactory: summary => $"All providers failed for {symbol}: {summary}",
             rangeStart: from,
@@ -238,6 +238,15 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
             capture: capture,
             ct: ct,
             captureAttempt: captureAttempt).ConfigureAwait(false);
+    }
+
+    // Best-effort: the validator never throws except for caller cancellation. The typed outcome is
+    // retained on the run's provenance capture so a receipt shows what the comparison found.
+    private async Task CrossValidateAsync(IReadOnlyList<HistoricalBar> bars, string symbol, DateOnly? from, DateOnly? to,
+        IHistoricalDataProvider provider, BackfillProvenanceCapture? capture, CancellationToken ct)
+    {
+        var outcome = await _validator.ValidateAsync(bars, symbol, from, to, provider.Name, ct).ConfigureAwait(false);
+        capture?.RecordCrossValidation(outcome);
     }
 
     public Task<IReadOnlyList<AggregateBar>> GetAggregateBarsAsync(

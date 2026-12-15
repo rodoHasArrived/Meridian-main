@@ -18,10 +18,61 @@ public sealed record ProviderProvenanceReceipt(
     DateTimeOffset CompletedUtc,
     string DataSemantics,
     string? ReproductionUnavailableReason = null,
-    bool RoutingHistoryComplete = true)
+    bool RoutingHistoryComplete = true,
+    ImmutableArray<ProviderCrossValidationResult>? CrossValidationResults = null)
 {
     public const int CurrentSchemaVersion = 1;
 }
+
+/// <summary>
+/// Outcome labels for a cross-provider comparison of one symbol's daily bars. Each label is distinct:
+/// a missing comparison is never recorded as agreement.
+/// </summary>
+public static class ProviderCrossValidationStatus
+{
+    /// <summary>Every compared session was within tolerance.</summary>
+    public const string Agreed = "Agreed";
+
+    /// <summary>At least one compared session exceeded tolerance.</summary>
+    public const string Discrepant = "Discrepant";
+
+    /// <summary>No other provider was configured to compare against.</summary>
+    public const string NoComparisonProvider = "NoComparisonProvider";
+
+    /// <summary>The comparison provider returned no bars.</summary>
+    public const string ComparisonEmpty = "ComparisonEmpty";
+
+    /// <summary>The comparison provider failed; the source data was still accepted.</summary>
+    public const string ComparisonFailed = "ComparisonFailed";
+
+    /// <summary>The comparison provider returned bars, but none shared a session with the source.</summary>
+    public const string NotCompared = "NotCompared";
+}
+
+/// <summary>
+/// Retained evidence of one cross-provider close comparison. <see cref="Samples"/> is bounded to
+/// <see cref="MaxSamples"/> entries; <see cref="Discrepancies"/> is the full count.
+/// </summary>
+public sealed record ProviderCrossValidationResult(
+    string Symbol,
+    string SourceProviderId,
+    string? ComparisonProviderId,
+    string Status,
+    int BarsCompared,
+    int Discrepancies,
+    double TolerancePercent,
+    int? BarsToCompare,
+    ImmutableArray<ProviderCrossValidationDiscrepancy> Samples)
+{
+    public const int MaxSamples = 20;
+}
+
+/// <summary>One out-of-tolerance session. <see cref="DifferenceBps"/> is measured against the midpoint of both closes.</summary>
+public sealed record ProviderCrossValidationDiscrepancy(
+    DateOnly SessionDate,
+    decimal SourceClose,
+    decimal ComparisonClose,
+    decimal DifferenceBps);
 
 public sealed record ProviderProvenanceSource(
     string ProviderId,

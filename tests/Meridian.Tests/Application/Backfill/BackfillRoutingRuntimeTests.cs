@@ -98,6 +98,21 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
         admission.GetStatus("first")!.RequestsInWindow.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SnapshotCompositeFollowsConfiguredCrossValidation(bool enabled)
+    {
+        var provider = new RecordingProvider("alternative", _ => [Bar("alternative")]);
+        using var admission = new BackfillRoutingAdmission([provider], perProvider: 1);
+        var snapshot = new BackfillRoutingSnapshot([new(provider, 0)], new BackfillConfig(EnableCrossValidation: enabled),
+            admission, DateTimeOffset.UtcNow);
+        using var route = snapshot.CreateComposite([], null, Serilog.Log.Logger, null);
+
+        snapshot.CrossValidationEnabled.Should().Be(enabled);
+        route.CrossValidates.Should().Be(enabled);
+    }
+
     [Fact]
     public async Task UnavailableFirstPreferenceWithoutFallbackFailsBeforeFetch()
     {

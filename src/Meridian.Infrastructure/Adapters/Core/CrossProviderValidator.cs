@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Operations;
 using Meridian.Core.Config;
 using Meridian.Execution.Logging;
 using Serilog;
@@ -7,7 +9,8 @@ namespace Meridian.Infrastructure.Adapters.Core;
 
 /// <summary>
 /// Cross-validates bars returned by one provider against a second provider for the
-/// <see cref="CompositeHistoricalDataProvider"/>, logging any material price discrepancies.
+/// <see cref="CompositeHistoricalDataProvider"/>, logging any material price discrepancies and returning a typed
+/// <see cref="ProviderCrossValidationResult"/> for the run's provenance receipt.
 /// Extracted so the composite provider does not own validation logic directly
 /// (single-responsibility collaborator). Validation is best-effort: failures are logged and
 /// never propagate to the data path.
@@ -33,11 +36,15 @@ internal sealed class CrossProviderValidator
 
     /// <summary>
     /// Validate <paramref name="bars"/> (from <paramref name="sourceProvider"/>) against the first
-    /// other available provider, logging close-price discrepancies above the policy's backfill close
-    /// tolerance on the policy's number of bars (default: first 5 bars, 1%).
+    /// other available provider, comparing closes on the policy's number of bars (default: first 5
+    /// bars, 1%) against the policy's backfill close tolerance.
     /// </summary>
-    /// <returns>The number of compared bars whose close differed by more than the tolerance.</returns>
-    public async Task<int> ValidateAsync(
+    /// <returns>
+    /// A typed outcome. A missing, empty, failed or non-overlapping comparison is reported as such and
+    /// never as agreement. Symbols that fail the receipt symbol allowlist are recorded as
+    /// <see cref="WithheldSymbol"/>.
+    /// </returns>
+    public async Task<ProviderCrossValidationResult> ValidateAsync(
         IReadOnlyList<HistoricalBar> bars,
         string symbol,
         DateOnly? from,
@@ -45,11 +52,21 @@ internal sealed class CrossProviderValidator
         string sourceProvider,
         CancellationToken ct)
     {
+        var policy = _policy();
+        var receiptSymbol = ProviderProvenanceLabels.IsSymbol(symbol) ? symbol : WithheldSymbol;
+        var sourceId = ProviderProvenanceLabels.ProviderId(sourceProvider);
+
+        ProviderCrossValidationResult Result(string? comparisonId, string status, int compared = 0, int discrepancies = 0,
+            ImmutableArray<ProviderCrossValidationDiscrepancy>? samples = null) =>
+            new(receiptSymbol, sourceId, comparisonId, status, compared, discrepancies,
+                policy.BackfillCloseTolerancePercent, policy.BackfillBarsToCompare, samples ?? []);
+
         // Try to validate with a different provider
         var validationProvider = _providers.FirstOrDefault(p => p.Name != sourceProvider);
         if (validationProvider is null)
-            return 0;
+            return Result(null, ProviderCrossValidationStatus.NoComparisonProvider);
 
+        var comparisonId = ProviderProvenanceLabels.ProviderId(validationProvider.Name);
         try
         {
             // Resolve the symbol for the validation provider too — providers can use
@@ -58,37 +75,44 @@ internal sealed class CrossProviderValidator
             var resolvedSymbol = await _resolveSymbolForProvider(symbol, validationProvider.Name, ct).ConfigureAwait(false);
             var validationBars = await validationProvider.GetDailyBarsAsync(resolvedSymbol, from, to, ct).ConfigureAwait(false);
 
-            var discrepancies = 0;
-            if (validationBars.Count > 0)
-            {
-                var policy = _policy();
-                var tolerance = (decimal)policy.BackfillCloseTolerancePercent / 100m;
-                var compared = policy.BackfillBarsToCompare is { } limit ? bars.Take(limit) : bars;
-                var bySession = validationBars
-                    .GroupBy(b => b.SessionDate)
-                    .ToDictionary(g => g.Key, g => g.First());
-                foreach (var bar in compared)
-                {
-                    if (bySession.TryGetValue(bar.SessionDate, out var matchingBar) && bar.Close != 0)
-                    {
-                        var closeDiff = Math.Abs(bar.Close - matchingBar.Close) / bar.Close;
-                        if (closeDiff > tolerance)
-                        {
-                            discrepancies++;
-                            _log.Debug("Price discrepancy on {Date}: {Provider1}={Price1}, {Provider2}={Price2}",
-                                bar.SessionDate, sourceProvider, bar.Close, validationProvider.Name, matchingBar.Close);
-                        }
-                    }
-                }
+            if (validationBars.Count == 0)
+                return Result(comparisonId, ProviderCrossValidationStatus.ComparisonEmpty);
 
-                if (discrepancies > 0)
-                {
-                    _log.Warning("Found {Count} price discrepancies between {Provider1} and {Provider2} for {Symbol} above {TolerancePercent}%",
-                        discrepancies, sourceProvider, validationProvider.Name, LogSanitizer.Sanitize(symbol), policy.BackfillCloseTolerancePercent);
-                }
+            var tolerance = (decimal)policy.BackfillCloseTolerancePercent / 100m;
+            var compared = policy.BackfillBarsToCompare is { } limit ? bars.Take(limit) : bars;
+            var bySession = validationBars
+                .GroupBy(b => b.SessionDate)
+                .ToDictionary(g => g.Key, g => g.First());
+            var barsCompared = 0;
+            var discrepancies = 0;
+            var samples = ImmutableArray.CreateBuilder<ProviderCrossValidationDiscrepancy>();
+            foreach (var bar in compared)
+            {
+                if (!bySession.TryGetValue(bar.SessionDate, out var matchingBar) || bar.Close == 0)
+                    continue;
+
+                barsCompared++;
+                var closeDiff = Math.Abs(bar.Close - matchingBar.Close) / bar.Close;
+                if (closeDiff <= tolerance)
+                    continue;
+
+                discrepancies++;
+                if (samples.Count < ProviderCrossValidationResult.MaxSamples)
+                    samples.Add(new(bar.SessionDate, bar.Close, matchingBar.Close, MidpointBps(bar.Close, matchingBar.Close)));
+                _log.Debug("Price discrepancy on {Date}: {Provider1}={Price1}, {Provider2}={Price2}",
+                    bar.SessionDate, sourceProvider, bar.Close, validationProvider.Name, matchingBar.Close);
             }
 
-            return discrepancies;
+            if (discrepancies > 0)
+            {
+                _log.Warning("Found {Count} price discrepancies between {Provider1} and {Provider2} for {Symbol} above {TolerancePercent}%",
+                    discrepancies, sourceProvider, validationProvider.Name, LogSanitizer.Sanitize(symbol), policy.BackfillCloseTolerancePercent);
+            }
+
+            var status = barsCompared == 0
+                ? ProviderCrossValidationStatus.NotCompared
+                : discrepancies > 0 ? ProviderCrossValidationStatus.Discrepant : ProviderCrossValidationStatus.Agreed;
+            return Result(comparisonId, status, barsCompared, discrepancies, samples.ToImmutable());
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -97,7 +121,17 @@ internal sealed class CrossProviderValidator
         catch (Exception ex)
         {
             _log.Debug(ex, "Cross-validation failed for {Symbol}", LogSanitizer.Sanitize(symbol));
-            return 0;
+            return Result(comparisonId, ProviderCrossValidationStatus.ComparisonFailed);
         }
+    }
+
+    /// <summary>Symbol label recorded when the requested symbol fails the receipt allowlist.</summary>
+    public const string WithheldSymbol = "withheld";
+
+    /// <summary>Absolute close difference in basis points against the midpoint of both closes.</summary>
+    internal static decimal MidpointBps(decimal source, decimal comparison)
+    {
+        var midpoint = (source + comparison) / 2m;
+        return midpoint == 0m ? 0m : Math.Round(Math.Abs(source - comparison) / midpoint * 10_000m, 2);
     }
 }

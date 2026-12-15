@@ -31,6 +31,11 @@ namespace Meridian.Core.Config;
 /// Operator-declared commercial pricing plans keyed by historical provider ID. Used only to model
 /// acquisition cost in previews and receipts; never to purchase, change, or enforce a subscription.
 /// </param>
+/// <param name="EnableCrossValidation">
+/// When true, every daily composite backfill compares the serving provider's closes against the next
+/// configured provider under <c>CrossProviderTolerancePolicy</c> and records a typed outcome on the
+/// run's provenance receipt. Off by default: it adds one comparison request per symbol.
+/// </param>
 public sealed record BackfillConfig(
     bool Enabled = false,
     string Provider = "composite",
@@ -55,7 +60,8 @@ public sealed record BackfillConfig(
     Dictionary<string, BackfillOperationalBudgetConfig>? OperationalBudgets = null,
     DeclarativeConnectorInstanceConfig[]? DeclarativeConnectors = null,
     HistoricalSourceDeclarationConfig[]? SourceDeclarations = null,
-    Dictionary<string, ProviderPricingPlanConfig[]>? PricingPlans = null
+    Dictionary<string, ProviderPricingPlanConfig[]>? PricingPlans = null,
+    bool EnableCrossValidation = false
 );
 
 /// <summary>

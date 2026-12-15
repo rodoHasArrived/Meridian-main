@@ -16,7 +16,7 @@ Object rows introduce the child keys below them. Array-object fields retain thei
 (for example `DataSources.Sources[0].Id`); the index identifies an example, not a fixed runtime slot.
 Sensitive-key values are redacted. Only the tracked sample is read; local configuration and environment values are never read.
 
-Explicit sample keys: **332**. Regenerate with:
+Explicit sample keys: **333**. Regenerate with:
 
 ```bash
 python3 build/scripts/docs/generate-configuration-reference.py
@@ -126,7 +126,7 @@ python3 build/scripts/docs/generate-configuration-reference.py --check
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Backfill` | object | `object (17 keys)` | Pull free end-of-day bars from multiple providers with automatic failover. Supports: Alpaca, Yahoo Finance, Polygon.io, Tiingo, Finnhub, Stooq, Alpha Vantage (intraday), FRED economic data, and Nasdaq Data Link (Quandl). | [line 173](../../config/appsettings.sample.json#L173) |
+| `Backfill` | object | `object (18 keys)` | Pull free end-of-day bars from multiple providers with automatic failover. Supports: Alpaca, Yahoo Finance, Polygon.io, Tiingo, Finnhub, Stooq, Alpha Vantage (intraday), FRED economic data, and Nasdaq Data Link (Quandl). | [line 173](../../config/appsettings.sample.json#L173) |
 | `Backfill.Enabled` | boolean | `false` | Enable backfill mode (pulls historical data instead of live streaming) | [line 175](../../config/appsettings.sample.json#L175) |
 | `Backfill.Provider` | string | `"composite"` | Provider to use: "composite" (auto-failover), "synthetic", "alpaca", "yahoo", "stooq", "nasdaq" | [line 178](../../config/appsettings.sample.json#L178) |
 | `Backfill.Symbols` | array | `["SPY", "QQQ", "AAPL"]` | Symbols to backfill | [line 181](../../config/appsettings.sample.json#L181) |
@@ -140,338 +140,339 @@ python3 build/scripts/docs/generate-configuration-reference.py --check
 | `Backfill.ProviderPriority` | null | `null` | Custom provider priority order (optional, lower = tried first) Default: ["alpaca", "yahoo", "stooq", "nasdaq"] (alpaca only if credentials available) | [line 205](../../config/appsettings.sample.json#L205) |
 | `Backfill.EnableRateLimitRotation` | boolean | `true` | Enable rate-limit aware provider rotation When enabled, automatically switches to alternate providers when approaching rate limits | [line 209](../../config/appsettings.sample.json#L209) |
 | `Backfill.RateLimitRotationThreshold` | number | `0.8` | Threshold (0.0-1.0) at which to start rotating to other providers Default: 0.8 (start rotating when 80% of rate limit is used) | [line 213](../../config/appsettings.sample.json#L213) |
-| `Backfill.SkipExistingData` | boolean | `true` | Check existing archives and skip dates that already have data | [line 216](../../config/appsettings.sample.json#L216) |
-| `Backfill.FillGapsOnly` | boolean | `true` | Only fill detected gaps in existing data (vs. full backfill) | [line 219](../../config/appsettings.sample.json#L219) |
-| `Backfill.Jobs` | object | `object (11 keys)` | Job management configuration | [line 222](../../config/appsettings.sample.json#L222) |
-| `Backfill.Jobs.PersistJobs` | boolean | `true` | Persist job state to disk for resume after restart | [line 224](../../config/appsettings.sample.json#L224) |
-| `Backfill.Jobs.JobsDirectory` | string | `"_backfill_jobs"` | Directory for job state files (relative to DataRoot) | [line 227](../../config/appsettings.sample.json#L227) |
-| `Backfill.Jobs.MaxConcurrentRequests` | integer | `3` | Maximum concurrent requests across all providers | [line 230](../../config/appsettings.sample.json#L230) |
-| `Backfill.Jobs.MaxConcurrentPerProvider` | integer | `2` | Maximum concurrent requests per provider | [line 233](../../config/appsettings.sample.json#L233) |
-| `Backfill.Jobs.MaxRetries` | integer | `3` | Maximum retries for failed requests | [line 236](../../config/appsettings.sample.json#L236) |
-| `Backfill.Jobs.RetryDelaySeconds` | integer | `5` | Delay between retries in seconds | [line 239](../../config/appsettings.sample.json#L239) |
-| `Backfill.Jobs.BatchSizeDays` | integer | `365` | Maximum days per request batch | [line 242](../../config/appsettings.sample.json#L242) |
-| `Backfill.Jobs.AutoPauseOnRateLimit` | boolean | `true` | Automatically pause job when all providers are rate-limited | [line 245](../../config/appsettings.sample.json#L245) |
-| `Backfill.Jobs.AutoResumeAfterRateLimit` | boolean | `true` | Automatically resume after rate limit window expires | [line 248](../../config/appsettings.sample.json#L248) |
-| `Backfill.Jobs.MaxRateLimitWaitMinutes` | integer | `5` | Maximum minutes to wait for rate limit before pausing | [line 251](../../config/appsettings.sample.json#L251) |
-| `Backfill.Jobs.Scheduling` | object | `object (8 keys)` | Scheduled backfill configuration | [line 254](../../config/appsettings.sample.json#L254) |
-| `Backfill.Jobs.Scheduling.Enabled` | boolean | `false` | Enable scheduled backfill service | [line 256](../../config/appsettings.sample.json#L256) |
-| `Backfill.Jobs.Scheduling.ScheduleCheckIntervalSeconds` | integer | `60` | How often to check for due schedules (seconds) | [line 259](../../config/appsettings.sample.json#L259) |
-| `Backfill.Jobs.Scheduling.MaxExecutionDurationHours` | integer | `6` | Maximum duration for a single execution (hours) | [line 262](../../config/appsettings.sample.json#L262) |
-| `Backfill.Jobs.Scheduling.CatchUpMissedSchedules` | boolean | `true` | Catch up missed schedules on startup | [line 265](../../config/appsettings.sample.json#L265) |
-| `Backfill.Jobs.Scheduling.CatchUpWindowHours` | integer | `24` | How far back to look for missed schedules (hours) | [line 268](../../config/appsettings.sample.json#L268) |
-| `Backfill.Jobs.Scheduling.MaxConcurrentExecutions` | integer | `1` | Maximum concurrent scheduled executions | [line 271](../../config/appsettings.sample.json#L271) |
-| `Backfill.Jobs.Scheduling.PauseDuringMarketHours` | boolean | `false` | Pause executions during market hours | [line 274](../../config/appsettings.sample.json#L274) |
-| `Backfill.Jobs.Scheduling.DefaultSchedules` | array | `[]` | Default schedules to create on first startup (optional) Presets available: "daily", "weekly", "eod", "monthly" | [line 278](../../config/appsettings.sample.json#L278) |
-| `Backfill.Providers` | object | `object (12 keys)` | Individual provider configuration | [line 302](../../config/appsettings.sample.json#L302) |
-| `Backfill.Providers.Synthetic` | object | `object (11 keys)` | Priority is LAST-RESORT on purpose (lower = tried first, and the composite selector takes the first success). At priority 1 the fabricated provider always succeeded first, so adding real API keys still produced synthetic bars. Real vendors must outrank fabricated data; synthetic only serves when every real provider is unavailable. | [line 314](../../config/appsettings.sample.json#L314) |
-| `Backfill.Providers.Synthetic.Enabled` | boolean | `true` | — | [line 315](../../config/appsettings.sample.json#L315) |
-| `Backfill.Providers.Synthetic.Priority` | integer | `99` | — | [line 316](../../config/appsettings.sample.json#L316) |
-| `Backfill.Providers.Synthetic.Seed` | integer | `1729` | — | [line 317](../../config/appsettings.sample.json#L317) |
-| `Backfill.Providers.Synthetic.HistoricalTradeDensityPerDay` | integer | `120` | — | [line 318](../../config/appsettings.sample.json#L318) |
-| `Backfill.Providers.Synthetic.HistoricalQuoteDensityPerDay` | integer | `180` | — | [line 319](../../config/appsettings.sample.json#L319) |
-| `Backfill.Providers.Synthetic.DefaultDepthLevels` | integer | `10` | — | [line 320](../../config/appsettings.sample.json#L320) |
-| `Backfill.Providers.Synthetic.IncludeCorporateActions` | boolean | `true` | — | [line 321](../../config/appsettings.sample.json#L321) |
-| `Backfill.Providers.Synthetic.IncludeReferenceData` | boolean | `true` | — | [line 322](../../config/appsettings.sample.json#L322) |
-| `Backfill.Providers.Synthetic.UniverseSymbols` | array | `["AAPL", "MSFT", "SPY", "NVDA", "XOM"]` | — | [line 323](../../config/appsettings.sample.json#L323) |
-| `Backfill.Providers.Synthetic.DefaultHistoryStart` | string | `"2024-01-02"` | — | [line 324](../../config/appsettings.sample.json#L324) |
-| `Backfill.Providers.Synthetic.DefaultHistoryEnd` | string | `"2024-12-31"` | — | [line 325](../../config/appsettings.sample.json#L325) |
-| `Backfill.Providers.Alpaca` | object | `object (5 keys)` | Alpaca Markets - Highest priority when credentials are available See: https://docs.alpaca.markets/reference/stockbars Credentials: Set ALPACA_KEY_ID and ALPACA_SECRET_KEY environment variables | [line 331](../../config/appsettings.sample.json#L331) |
-| `Backfill.Providers.Alpaca.Enabled` | boolean | `true` | — | [line 332](../../config/appsettings.sample.json#L332) |
-| `Backfill.Providers.Alpaca.Feed` | string | `"iex"` | Data feed: "iex" (free), "sip" (paid), or "delayed_sip" (free, 15-min delay) | [line 334](../../config/appsettings.sample.json#L334) |
-| `Backfill.Providers.Alpaca.Adjustment` | string | `"all"` | Price adjustment: "raw", "split", "dividend", or "all" (recommended) | [line 336](../../config/appsettings.sample.json#L336) |
-| `Backfill.Providers.Alpaca.Priority` | integer | `5` | — | [line 337](../../config/appsettings.sample.json#L337) |
-| `Backfill.Providers.Alpaca.RateLimitPerMinute` | integer | `200` | — | [line 338](../../config/appsettings.sample.json#L338) |
-| `Backfill.Providers.Yahoo` | object | `object (3 keys)` | Yahoo Finance - Broad free coverage, but unofficial API No API key required; keep as low-priority resilience fallback | [line 343](../../config/appsettings.sample.json#L343) |
-| `Backfill.Providers.Yahoo.Enabled` | boolean | `true` | — | [line 344](../../config/appsettings.sample.json#L344) |
-| `Backfill.Providers.Yahoo.Priority` | integer | `22` | — | [line 345](../../config/appsettings.sample.json#L345) |
-| `Backfill.Providers.Yahoo.RateLimitPerHour` | integer | `2000` | — | [line 346](../../config/appsettings.sample.json#L346) |
-| `Backfill.Providers.Polygon` | object | `object (3 keys)` | Polygon.io - High-quality data with 2-year history on free tier See: https://polygon.io/docs/stocks/get_v2_aggs_ticker__stocksticker__range__multiplier___timespan___from___to Free tier: 5 API calls/minute, delayed data Credentials: Set POLYGON_API_KEY environment variable | [line 353](../../config/appsettings.sample.json#L353) |
-| `Backfill.Providers.Polygon.Enabled` | boolean | `true` | — | [line 354](../../config/appsettings.sample.json#L354) |
-| `Backfill.Providers.Polygon.Priority` | integer | `12` | — | [line 355](../../config/appsettings.sample.json#L355) |
-| `Backfill.Providers.Polygon.RateLimitPerMinute` | integer | `5` | — | [line 356](../../config/appsettings.sample.json#L356) |
-| `Backfill.Providers.Tiingo` | object | `object (3 keys)` | Tiingo - Best for dividend-adjusted OHLCV with corporate actions See: https://api.tiingo.com/documentation/end-of-day Free tier: 1,000 requests/day, 50 requests/hour Credentials: Set TIINGO_API_TOKEN environment variable | [line 363](../../config/appsettings.sample.json#L363) |
-| `Backfill.Providers.Tiingo.Enabled` | boolean | `true` | — | [line 364](../../config/appsettings.sample.json#L364) |
-| `Backfill.Providers.Tiingo.Priority` | integer | `15` | — | [line 365](../../config/appsettings.sample.json#L365) |
-| `Backfill.Providers.Tiingo.RateLimitPerHour` | integer | `50` | — | [line 366](../../config/appsettings.sample.json#L366) |
-| `Backfill.Providers.Finnhub` | object | `object (3 keys)` | Finnhub - Generous free tier with fundamentals data See: https://finnhub.io/docs/api/stock-candles Free tier: 60 API calls/minute Credentials: Set FINNHUB_API_KEY environment variable | [line 373](../../config/appsettings.sample.json#L373) |
-| `Backfill.Providers.Finnhub.Enabled` | boolean | `true` | — | [line 374](../../config/appsettings.sample.json#L374) |
-| `Backfill.Providers.Finnhub.Priority` | integer | `18` | — | [line 375](../../config/appsettings.sample.json#L375) |
-| `Backfill.Providers.Finnhub.RateLimitPerMinute` | integer | `60` | — | [line 376](../../config/appsettings.sample.json#L376) |
-| `Backfill.Providers.Stooq` | object | `object (3 keys)` | Stooq - Reliable free EOD data for US equities No API key required | [line 381](../../config/appsettings.sample.json#L381) |
-| `Backfill.Providers.Stooq.Enabled` | boolean | `true` | — | [line 382](../../config/appsettings.sample.json#L382) |
-| `Backfill.Providers.Stooq.Priority` | integer | `20` | — | [line 383](../../config/appsettings.sample.json#L383) |
-| `Backfill.Providers.Stooq.DefaultMarket` | string | `"us"` | — | [line 384](../../config/appsettings.sample.json#L384) |
-| `Backfill.Providers.AlphaVantage` | object | `object (4 keys)` | Alpha Vantage - Unique intraday historical data See: https://www.alphavantage.co/documentation/ Free tier: 25 requests/day (very limited), 5 calls/minute Disabled by default due to severely limited free tier Credentials: Set ALPHA_VANTAGE_API_KEY environment variable | [line 392](../../config/appsettings.sample.json#L392) |
-| `Backfill.Providers.AlphaVantage.Enabled` | boolean | `false` | — | [line 393](../../config/appsettings.sample.json#L393) |
-| `Backfill.Providers.AlphaVantage.Priority` | integer | `25` | — | [line 394](../../config/appsettings.sample.json#L394) |
-| `Backfill.Providers.AlphaVantage.RateLimitPerMinute` | integer | `5` | — | [line 395](../../config/appsettings.sample.json#L395) |
-| `Backfill.Providers.AlphaVantage.RateLimitPerDay` | integer | `25` | — | [line 396](../../config/appsettings.sample.json#L396) |
-| `Backfill.Providers.Fred` | object | `object (3 keys)` | FRED - Federal Reserve Economic Data time series Uses FRED series IDs such as GDP, UNRATE, CPIAUCSL as backfill symbols Observations are mapped into synthetic daily bars (OHLC all equal to the observation value) Credentials: Set FRED_API_KEY environment variable | [line 403](../../config/appsettings.sample.json#L403) |
-| `Backfill.Providers.Fred.Enabled` | boolean | `false` | — | [line 404](../../config/appsettings.sample.json#L404) |
-| `Backfill.Providers.Fred.Priority` | integer | `28` | — | [line 405](../../config/appsettings.sample.json#L405) |
-| `Backfill.Providers.Fred.RateLimitPerMinute` | integer | `120` | — | [line 406](../../config/appsettings.sample.json#L406) |
-| `Backfill.Providers.Nasdaq` | object | `object (3 keys)` | Nasdaq Data Link (formerly Quandl) - Alternative/financial datasets Credentials: Set NASDAQ_DATA_LINK_API_KEY (or NASDAQ__APIKEY) (optional, higher rate limits) | [line 411](../../config/appsettings.sample.json#L411) |
-| `Backfill.Providers.Nasdaq.Enabled` | boolean | `true` | — | [line 412](../../config/appsettings.sample.json#L412) |
-| `Backfill.Providers.Nasdaq.Database` | string | `"WIKI"` | — | [line 413](../../config/appsettings.sample.json#L413) |
-| `Backfill.Providers.Nasdaq.Priority` | integer | `30` | — | [line 414](../../config/appsettings.sample.json#L414) |
-| `Backfill.Providers.Robinhood` | object | `object (3 keys)` | Robinhood - Unofficial API, daily OHLCV for US equities IMPORTANT: No official public API — use at your own risk. Credentials: Set ROBINHOOD_ACCESS_TOKEN environment variable (personal Bearer token) Disabled by default; enable only after reading the disclaimer in the provider docs. | [line 421](../../config/appsettings.sample.json#L421) |
-| `Backfill.Providers.Robinhood.Enabled` | boolean | `false` | — | [line 422](../../config/appsettings.sample.json#L422) |
-| `Backfill.Providers.Robinhood.Priority` | integer | `35` | — | [line 423](../../config/appsettings.sample.json#L423) |
-| `Backfill.Providers.Robinhood.RateLimitPerHour` | integer | `100` | — | [line 424](../../config/appsettings.sample.json#L424) |
-| `Backfill.Providers.OpenFigi` | object | `object (2 keys)` | OpenFIGI symbol resolver - Normalizes symbols across providers Credentials: Set OPENFIGI_API_KEY environment variable (optional, higher rate limits) | [line 429](../../config/appsettings.sample.json#L429) |
-| `Backfill.Providers.OpenFigi.Enabled` | boolean | `true` | — | [line 430](../../config/appsettings.sample.json#L430) |
-| `Backfill.Providers.OpenFigi.CacheResults` | boolean | `true` | — | [line 431](../../config/appsettings.sample.json#L431) |
+| `Backfill.EnableCrossValidation` | boolean | `false` | Compare each daily composite backfill against the next configured provider (DataQuality cross-provider tolerances) and record the typed outcome on the run's provenance receipt. Adds one request per symbol. | [line 217](../../config/appsettings.sample.json#L217) |
+| `Backfill.SkipExistingData` | boolean | `true` | Check existing archives and skip dates that already have data | [line 220](../../config/appsettings.sample.json#L220) |
+| `Backfill.FillGapsOnly` | boolean | `true` | Only fill detected gaps in existing data (vs. full backfill) | [line 223](../../config/appsettings.sample.json#L223) |
+| `Backfill.Jobs` | object | `object (11 keys)` | Job management configuration | [line 226](../../config/appsettings.sample.json#L226) |
+| `Backfill.Jobs.PersistJobs` | boolean | `true` | Persist job state to disk for resume after restart | [line 228](../../config/appsettings.sample.json#L228) |
+| `Backfill.Jobs.JobsDirectory` | string | `"_backfill_jobs"` | Directory for job state files (relative to DataRoot) | [line 231](../../config/appsettings.sample.json#L231) |
+| `Backfill.Jobs.MaxConcurrentRequests` | integer | `3` | Maximum concurrent requests across all providers | [line 234](../../config/appsettings.sample.json#L234) |
+| `Backfill.Jobs.MaxConcurrentPerProvider` | integer | `2` | Maximum concurrent requests per provider | [line 237](../../config/appsettings.sample.json#L237) |
+| `Backfill.Jobs.MaxRetries` | integer | `3` | Maximum retries for failed requests | [line 240](../../config/appsettings.sample.json#L240) |
+| `Backfill.Jobs.RetryDelaySeconds` | integer | `5` | Delay between retries in seconds | [line 243](../../config/appsettings.sample.json#L243) |
+| `Backfill.Jobs.BatchSizeDays` | integer | `365` | Maximum days per request batch | [line 246](../../config/appsettings.sample.json#L246) |
+| `Backfill.Jobs.AutoPauseOnRateLimit` | boolean | `true` | Automatically pause job when all providers are rate-limited | [line 249](../../config/appsettings.sample.json#L249) |
+| `Backfill.Jobs.AutoResumeAfterRateLimit` | boolean | `true` | Automatically resume after rate limit window expires | [line 252](../../config/appsettings.sample.json#L252) |
+| `Backfill.Jobs.MaxRateLimitWaitMinutes` | integer | `5` | Maximum minutes to wait for rate limit before pausing | [line 255](../../config/appsettings.sample.json#L255) |
+| `Backfill.Jobs.Scheduling` | object | `object (8 keys)` | Scheduled backfill configuration | [line 258](../../config/appsettings.sample.json#L258) |
+| `Backfill.Jobs.Scheduling.Enabled` | boolean | `false` | Enable scheduled backfill service | [line 260](../../config/appsettings.sample.json#L260) |
+| `Backfill.Jobs.Scheduling.ScheduleCheckIntervalSeconds` | integer | `60` | How often to check for due schedules (seconds) | [line 263](../../config/appsettings.sample.json#L263) |
+| `Backfill.Jobs.Scheduling.MaxExecutionDurationHours` | integer | `6` | Maximum duration for a single execution (hours) | [line 266](../../config/appsettings.sample.json#L266) |
+| `Backfill.Jobs.Scheduling.CatchUpMissedSchedules` | boolean | `true` | Catch up missed schedules on startup | [line 269](../../config/appsettings.sample.json#L269) |
+| `Backfill.Jobs.Scheduling.CatchUpWindowHours` | integer | `24` | How far back to look for missed schedules (hours) | [line 272](../../config/appsettings.sample.json#L272) |
+| `Backfill.Jobs.Scheduling.MaxConcurrentExecutions` | integer | `1` | Maximum concurrent scheduled executions | [line 275](../../config/appsettings.sample.json#L275) |
+| `Backfill.Jobs.Scheduling.PauseDuringMarketHours` | boolean | `false` | Pause executions during market hours | [line 278](../../config/appsettings.sample.json#L278) |
+| `Backfill.Jobs.Scheduling.DefaultSchedules` | array | `[]` | Default schedules to create on first startup (optional) Presets available: "daily", "weekly", "eod", "monthly" | [line 282](../../config/appsettings.sample.json#L282) |
+| `Backfill.Providers` | object | `object (12 keys)` | Individual provider configuration | [line 306](../../config/appsettings.sample.json#L306) |
+| `Backfill.Providers.Synthetic` | object | `object (11 keys)` | Priority is LAST-RESORT on purpose (lower = tried first, and the composite selector takes the first success). At priority 1 the fabricated provider always succeeded first, so adding real API keys still produced synthetic bars. Real vendors must outrank fabricated data; synthetic only serves when every real provider is unavailable. | [line 318](../../config/appsettings.sample.json#L318) |
+| `Backfill.Providers.Synthetic.Enabled` | boolean | `true` | — | [line 319](../../config/appsettings.sample.json#L319) |
+| `Backfill.Providers.Synthetic.Priority` | integer | `99` | — | [line 320](../../config/appsettings.sample.json#L320) |
+| `Backfill.Providers.Synthetic.Seed` | integer | `1729` | — | [line 321](../../config/appsettings.sample.json#L321) |
+| `Backfill.Providers.Synthetic.HistoricalTradeDensityPerDay` | integer | `120` | — | [line 322](../../config/appsettings.sample.json#L322) |
+| `Backfill.Providers.Synthetic.HistoricalQuoteDensityPerDay` | integer | `180` | — | [line 323](../../config/appsettings.sample.json#L323) |
+| `Backfill.Providers.Synthetic.DefaultDepthLevels` | integer | `10` | — | [line 324](../../config/appsettings.sample.json#L324) |
+| `Backfill.Providers.Synthetic.IncludeCorporateActions` | boolean | `true` | — | [line 325](../../config/appsettings.sample.json#L325) |
+| `Backfill.Providers.Synthetic.IncludeReferenceData` | boolean | `true` | — | [line 326](../../config/appsettings.sample.json#L326) |
+| `Backfill.Providers.Synthetic.UniverseSymbols` | array | `["AAPL", "MSFT", "SPY", "NVDA", "XOM"]` | — | [line 327](../../config/appsettings.sample.json#L327) |
+| `Backfill.Providers.Synthetic.DefaultHistoryStart` | string | `"2024-01-02"` | — | [line 328](../../config/appsettings.sample.json#L328) |
+| `Backfill.Providers.Synthetic.DefaultHistoryEnd` | string | `"2024-12-31"` | — | [line 329](../../config/appsettings.sample.json#L329) |
+| `Backfill.Providers.Alpaca` | object | `object (5 keys)` | Alpaca Markets - Highest priority when credentials are available See: https://docs.alpaca.markets/reference/stockbars Credentials: Set ALPACA_KEY_ID and ALPACA_SECRET_KEY environment variables | [line 335](../../config/appsettings.sample.json#L335) |
+| `Backfill.Providers.Alpaca.Enabled` | boolean | `true` | — | [line 336](../../config/appsettings.sample.json#L336) |
+| `Backfill.Providers.Alpaca.Feed` | string | `"iex"` | Data feed: "iex" (free), "sip" (paid), or "delayed_sip" (free, 15-min delay) | [line 338](../../config/appsettings.sample.json#L338) |
+| `Backfill.Providers.Alpaca.Adjustment` | string | `"all"` | Price adjustment: "raw", "split", "dividend", or "all" (recommended) | [line 340](../../config/appsettings.sample.json#L340) |
+| `Backfill.Providers.Alpaca.Priority` | integer | `5` | — | [line 341](../../config/appsettings.sample.json#L341) |
+| `Backfill.Providers.Alpaca.RateLimitPerMinute` | integer | `200` | — | [line 342](../../config/appsettings.sample.json#L342) |
+| `Backfill.Providers.Yahoo` | object | `object (3 keys)` | Yahoo Finance - Broad free coverage, but unofficial API No API key required; keep as low-priority resilience fallback | [line 347](../../config/appsettings.sample.json#L347) |
+| `Backfill.Providers.Yahoo.Enabled` | boolean | `true` | — | [line 348](../../config/appsettings.sample.json#L348) |
+| `Backfill.Providers.Yahoo.Priority` | integer | `22` | — | [line 349](../../config/appsettings.sample.json#L349) |
+| `Backfill.Providers.Yahoo.RateLimitPerHour` | integer | `2000` | — | [line 350](../../config/appsettings.sample.json#L350) |
+| `Backfill.Providers.Polygon` | object | `object (3 keys)` | Polygon.io - High-quality data with 2-year history on free tier See: https://polygon.io/docs/stocks/get_v2_aggs_ticker__stocksticker__range__multiplier___timespan___from___to Free tier: 5 API calls/minute, delayed data Credentials: Set POLYGON_API_KEY environment variable | [line 357](../../config/appsettings.sample.json#L357) |
+| `Backfill.Providers.Polygon.Enabled` | boolean | `true` | — | [line 358](../../config/appsettings.sample.json#L358) |
+| `Backfill.Providers.Polygon.Priority` | integer | `12` | — | [line 359](../../config/appsettings.sample.json#L359) |
+| `Backfill.Providers.Polygon.RateLimitPerMinute` | integer | `5` | — | [line 360](../../config/appsettings.sample.json#L360) |
+| `Backfill.Providers.Tiingo` | object | `object (3 keys)` | Tiingo - Best for dividend-adjusted OHLCV with corporate actions See: https://api.tiingo.com/documentation/end-of-day Free tier: 1,000 requests/day, 50 requests/hour Credentials: Set TIINGO_API_TOKEN environment variable | [line 367](../../config/appsettings.sample.json#L367) |
+| `Backfill.Providers.Tiingo.Enabled` | boolean | `true` | — | [line 368](../../config/appsettings.sample.json#L368) |
+| `Backfill.Providers.Tiingo.Priority` | integer | `15` | — | [line 369](../../config/appsettings.sample.json#L369) |
+| `Backfill.Providers.Tiingo.RateLimitPerHour` | integer | `50` | — | [line 370](../../config/appsettings.sample.json#L370) |
+| `Backfill.Providers.Finnhub` | object | `object (3 keys)` | Finnhub - Generous free tier with fundamentals data See: https://finnhub.io/docs/api/stock-candles Free tier: 60 API calls/minute Credentials: Set FINNHUB_API_KEY environment variable | [line 377](../../config/appsettings.sample.json#L377) |
+| `Backfill.Providers.Finnhub.Enabled` | boolean | `true` | — | [line 378](../../config/appsettings.sample.json#L378) |
+| `Backfill.Providers.Finnhub.Priority` | integer | `18` | — | [line 379](../../config/appsettings.sample.json#L379) |
+| `Backfill.Providers.Finnhub.RateLimitPerMinute` | integer | `60` | — | [line 380](../../config/appsettings.sample.json#L380) |
+| `Backfill.Providers.Stooq` | object | `object (3 keys)` | Stooq - Reliable free EOD data for US equities No API key required | [line 385](../../config/appsettings.sample.json#L385) |
+| `Backfill.Providers.Stooq.Enabled` | boolean | `true` | — | [line 386](../../config/appsettings.sample.json#L386) |
+| `Backfill.Providers.Stooq.Priority` | integer | `20` | — | [line 387](../../config/appsettings.sample.json#L387) |
+| `Backfill.Providers.Stooq.DefaultMarket` | string | `"us"` | — | [line 388](../../config/appsettings.sample.json#L388) |
+| `Backfill.Providers.AlphaVantage` | object | `object (4 keys)` | Alpha Vantage - Unique intraday historical data See: https://www.alphavantage.co/documentation/ Free tier: 25 requests/day (very limited), 5 calls/minute Disabled by default due to severely limited free tier Credentials: Set ALPHA_VANTAGE_API_KEY environment variable | [line 396](../../config/appsettings.sample.json#L396) |
+| `Backfill.Providers.AlphaVantage.Enabled` | boolean | `false` | — | [line 397](../../config/appsettings.sample.json#L397) |
+| `Backfill.Providers.AlphaVantage.Priority` | integer | `25` | — | [line 398](../../config/appsettings.sample.json#L398) |
+| `Backfill.Providers.AlphaVantage.RateLimitPerMinute` | integer | `5` | — | [line 399](../../config/appsettings.sample.json#L399) |
+| `Backfill.Providers.AlphaVantage.RateLimitPerDay` | integer | `25` | — | [line 400](../../config/appsettings.sample.json#L400) |
+| `Backfill.Providers.Fred` | object | `object (3 keys)` | FRED - Federal Reserve Economic Data time series Uses FRED series IDs such as GDP, UNRATE, CPIAUCSL as backfill symbols Observations are mapped into synthetic daily bars (OHLC all equal to the observation value) Credentials: Set FRED_API_KEY environment variable | [line 407](../../config/appsettings.sample.json#L407) |
+| `Backfill.Providers.Fred.Enabled` | boolean | `false` | — | [line 408](../../config/appsettings.sample.json#L408) |
+| `Backfill.Providers.Fred.Priority` | integer | `28` | — | [line 409](../../config/appsettings.sample.json#L409) |
+| `Backfill.Providers.Fred.RateLimitPerMinute` | integer | `120` | — | [line 410](../../config/appsettings.sample.json#L410) |
+| `Backfill.Providers.Nasdaq` | object | `object (3 keys)` | Nasdaq Data Link (formerly Quandl) - Alternative/financial datasets Credentials: Set NASDAQ_DATA_LINK_API_KEY (or NASDAQ__APIKEY) (optional, higher rate limits) | [line 415](../../config/appsettings.sample.json#L415) |
+| `Backfill.Providers.Nasdaq.Enabled` | boolean | `true` | — | [line 416](../../config/appsettings.sample.json#L416) |
+| `Backfill.Providers.Nasdaq.Database` | string | `"WIKI"` | — | [line 417](../../config/appsettings.sample.json#L417) |
+| `Backfill.Providers.Nasdaq.Priority` | integer | `30` | — | [line 418](../../config/appsettings.sample.json#L418) |
+| `Backfill.Providers.Robinhood` | object | `object (3 keys)` | Robinhood - Unofficial API, daily OHLCV for US equities IMPORTANT: No official public API — use at your own risk. Credentials: Set ROBINHOOD_ACCESS_TOKEN environment variable (personal Bearer token) Disabled by default; enable only after reading the disclaimer in the provider docs. | [line 425](../../config/appsettings.sample.json#L425) |
+| `Backfill.Providers.Robinhood.Enabled` | boolean | `false` | — | [line 426](../../config/appsettings.sample.json#L426) |
+| `Backfill.Providers.Robinhood.Priority` | integer | `35` | — | [line 427](../../config/appsettings.sample.json#L427) |
+| `Backfill.Providers.Robinhood.RateLimitPerHour` | integer | `100` | — | [line 428](../../config/appsettings.sample.json#L428) |
+| `Backfill.Providers.OpenFigi` | object | `object (2 keys)` | OpenFIGI symbol resolver - Normalizes symbols across providers Credentials: Set OPENFIGI_API_KEY environment variable (optional, higher rate limits) | [line 433](../../config/appsettings.sample.json#L433) |
+| `Backfill.Providers.OpenFigi.Enabled` | boolean | `true` | — | [line 434](../../config/appsettings.sample.json#L434) |
+| `Backfill.Providers.OpenFigi.CacheResults` | boolean | `true` | — | [line 435](../../config/appsettings.sample.json#L435) |
 
 ## `DataQuality`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `DataQuality` | object | `object (1 keys)` | How far two vendors may disagree before a discrepancy is flagged. Values are percent (0.05 = 5 bps). Defaults reproduce the built-in thresholds. Bounds: price, quote and close 0-5%, volume 0-50%. Edit from Data -&gt; data-quality watch so loosening records a reason and an audit entry; saved values apply to the running host without a restart. | [line 453](../../config/appsettings.sample.json#L453) |
-| `DataQuality.CrossProvider` | object | `object (7 keys)` | — | [line 454](../../config/appsettings.sample.json#L454) |
-| `DataQuality.CrossProvider.PriceTolerancePercent` | number | `0.5` | — | [line 455](../../config/appsettings.sample.json#L455) |
-| `DataQuality.CrossProvider.QuoteTolerancePercent` | number | `0.5` | — | [line 456](../../config/appsettings.sample.json#L456) |
-| `DataQuality.CrossProvider.VolumeTolerancePercent` | number | `10.0` | — | [line 457](../../config/appsettings.sample.json#L457) |
-| `DataQuality.CrossProvider.VolumeMode` | string | `"Alert"` | Alert, Informational (recorded, not counted as an alert) or Off | [line 459](../../config/appsettings.sample.json#L459) |
-| `DataQuality.CrossProvider.BackfillBarsToCompare` | integer | `5` | Backfill cross-validation (when enabled): bars compared per request (null = every bar) | [line 461](../../config/appsettings.sample.json#L461) |
-| `DataQuality.CrossProvider.BackfillCloseTolerancePercent` | number | `1.0` | — | [line 462](../../config/appsettings.sample.json#L462) |
-| `DataQuality.CrossProvider.AssetClassOverrides` | object | `object (1 keys)` | Optional per-asset-class overrides; unset fields inherit the values above. | [line 464](../../config/appsettings.sample.json#L464) |
-| `DataQuality.CrossProvider.AssetClassOverrides.preferred` | object | `object (2 keys)` | — | [line 465](../../config/appsettings.sample.json#L465) |
-| `DataQuality.CrossProvider.AssetClassOverrides.preferred.PriceTolerancePercent` | number | `2.0` | — | [line 465](../../config/appsettings.sample.json#L465) |
-| `DataQuality.CrossProvider.AssetClassOverrides.preferred.VolumeMode` | string | `"Informational"` | — | [line 465](../../config/appsettings.sample.json#L465) |
+| `DataQuality` | object | `object (1 keys)` | How far two vendors may disagree before a discrepancy is flagged. Values are percent (0.05 = 5 bps). Defaults reproduce the built-in thresholds. Bounds: price, quote and close 0-5%, volume 0-50%. Edit from Data -&gt; data-quality watch so loosening records a reason and an audit entry; saved values apply to the running host without a restart. | [line 457](../../config/appsettings.sample.json#L457) |
+| `DataQuality.CrossProvider` | object | `object (7 keys)` | — | [line 458](../../config/appsettings.sample.json#L458) |
+| `DataQuality.CrossProvider.PriceTolerancePercent` | number | `0.5` | — | [line 459](../../config/appsettings.sample.json#L459) |
+| `DataQuality.CrossProvider.QuoteTolerancePercent` | number | `0.5` | — | [line 460](../../config/appsettings.sample.json#L460) |
+| `DataQuality.CrossProvider.VolumeTolerancePercent` | number | `10.0` | — | [line 461](../../config/appsettings.sample.json#L461) |
+| `DataQuality.CrossProvider.VolumeMode` | string | `"Alert"` | Alert, Informational (recorded, not counted as an alert) or Off | [line 463](../../config/appsettings.sample.json#L463) |
+| `DataQuality.CrossProvider.BackfillBarsToCompare` | integer | `5` | Backfill cross-validation (when enabled): bars compared per request (null = every bar) | [line 465](../../config/appsettings.sample.json#L465) |
+| `DataQuality.CrossProvider.BackfillCloseTolerancePercent` | number | `1.0` | — | [line 466](../../config/appsettings.sample.json#L466) |
+| `DataQuality.CrossProvider.AssetClassOverrides` | object | `object (1 keys)` | Optional per-asset-class overrides; unset fields inherit the values above. | [line 468](../../config/appsettings.sample.json#L468) |
+| `DataQuality.CrossProvider.AssetClassOverrides.preferred` | object | `object (2 keys)` | — | [line 469](../../config/appsettings.sample.json#L469) |
+| `DataQuality.CrossProvider.AssetClassOverrides.preferred.PriceTolerancePercent` | number | `2.0` | — | [line 469](../../config/appsettings.sample.json#L469) |
+| `DataQuality.CrossProvider.AssetClassOverrides.preferred.VolumeMode` | string | `"Informational"` | — | [line 469](../../config/appsettings.sample.json#L469) |
 
 ## `DataSources`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `DataSources` | object | `object (9 keys)` | Configure multiple simultaneous data providers with automatic failover. This replaces the single DataSource setting when enabled. NOTE: Credentials are resolved from environment variables - do NOT add them here. NOTE: In a running collector (with --watch-config or a workstation save), failover rule thresholds, backup order among providers that already have a live client, the health-check interval and Sources[*].Enabled for those providers apply without a restart. Provider kinds, IDs, credentials, endpoints, new rules and EnableFailover still need a host restart; each save reports which is which. | [line 481](../../config/appsettings.sample.json#L481) |
-| `DataSources.Sources` | array | `array (3 items; fields below)` | List of configured data sources | [line 483](../../config/appsettings.sample.json#L483) |
-| `DataSources.Sources[0].Id` | string | `"synthetic-local"` | — | [line 491](../../config/appsettings.sample.json#L491) |
-| `DataSources.Sources[0].Name` | string | `"Synthetic (offline)"` | — | [line 492](../../config/appsettings.sample.json#L492) |
-| `DataSources.Sources[0].Provider` | string | `"Synthetic"` | — | [line 493](../../config/appsettings.sample.json#L493) |
-| `DataSources.Sources[0].Enabled` | boolean | `true` | — | [line 494](../../config/appsettings.sample.json#L494) |
-| `DataSources.Sources[0].Type` | string | `"Both"` | — | [line 495](../../config/appsettings.sample.json#L495) |
-| `DataSources.Sources[0].Priority` | integer | `1` | — | [line 496](../../config/appsettings.sample.json#L496) |
-| `DataSources.Sources[0].Description` | string | `"Credential-free generated market data; matches the top-level DataSource"` | — | [line 497](../../config/appsettings.sample.json#L497) |
-| `DataSources.Sources[1].Id` | string | `"alpaca-primary"` | — | [line 502](../../config/appsettings.sample.json#L502) |
-| `DataSources.Sources[1].Name` | string | `"Alpaca Primary"` | — | [line 503](../../config/appsettings.sample.json#L503) |
-| `DataSources.Sources[1].Provider` | string | `"Alpaca"` | — | [line 504](../../config/appsettings.sample.json#L504) |
-| `DataSources.Sources[1].Enabled` | boolean | `true` | — | [line 505](../../config/appsettings.sample.json#L505) |
-| `DataSources.Sources[1].Type` | string | `"RealTime"` | — | [line 506](../../config/appsettings.sample.json#L506) |
-| `DataSources.Sources[1].Priority` | integer | `10` | — | [line 507](../../config/appsettings.sample.json#L507) |
-| `DataSources.Sources[1].Description` | string | `"Primary real-time feed from Alpaca"` | — | [line 508](../../config/appsettings.sample.json#L508) |
-| `DataSources.Sources[1].Alpaca` | object | `object (1 keys)` | — | [line 509](../../config/appsettings.sample.json#L509) |
-| `DataSources.Sources[1].Alpaca.Feed` | string | `"sip"` | — | [line 510](../../config/appsettings.sample.json#L510) |
-| `DataSources.Sources[2].Id` | string | `"ib-backup"` | — | [line 516](../../config/appsettings.sample.json#L516) |
-| `DataSources.Sources[2].Name` | string | `"Interactive Brokers Backup"` | — | [line 517](../../config/appsettings.sample.json#L517) |
-| `DataSources.Sources[2].Provider` | string | `"IB"` | — | [line 518](../../config/appsettings.sample.json#L518) |
-| `DataSources.Sources[2].Enabled` | boolean | `true` | — | [line 519](../../config/appsettings.sample.json#L519) |
-| `DataSources.Sources[2].Type` | string | `"RealTime"` | — | [line 520](../../config/appsettings.sample.json#L520) |
-| `DataSources.Sources[2].Priority` | integer | `20` | — | [line 521](../../config/appsettings.sample.json#L521) |
-| `DataSources.Sources[2].Description` | string | `"Backup feed via Interactive Brokers"` | — | [line 522](../../config/appsettings.sample.json#L522) |
-| `DataSources.Sources[2].IB` | object | `object (3 keys)` | — | [line 523](../../config/appsettings.sample.json#L523) |
-| `DataSources.Sources[2].IB.Host` | string | `"127.0.0.1"` | — | [line 524](../../config/appsettings.sample.json#L524) |
-| `DataSources.Sources[2].IB.Port` | integer | `7497` | — | [line 525](../../config/appsettings.sample.json#L525) |
-| `DataSources.Sources[2].IB.ClientId` | integer | `1` | — | [line 526](../../config/appsettings.sample.json#L526) |
-| `DataSources.DefaultRealTimeSourceId` | string | `"synthetic-local"` | Default data source ID for real-time streaming Points at the keyless Synthetic source so routing previews agree with the tape the collector actually runs. Switch to "alpaca-primary" once ALPACA_KEY_ID and ALPACA_SECRET_KEY are set. | [line 535](../../config/appsettings.sample.json#L535) |
-| `DataSources.DefaultHistoricalSourceId` | string | `"synthetic-local"` | Default data source ID for historical data requests | [line 538](../../config/appsettings.sample.json#L538) |
-| `DataSources.EnableFailover` | boolean | `false` | Enable automatic failover between providers Disabled by default so copying this sample honours the documented "DataSource": "Synthetic" default. With failover on, CollectorModeRunner catches the Alpaca constructor failure of a keyless install but still creates ib-backup, and a non-empty provider map wins over the top-level selector - so the sample would quietly run IB (simulation in a normal build, a TWS connection attempt under IBAPI) instead of Synthetic. Turn this on once at least one listed source has real credentials. | [line 551](../../config/appsettings.sample.json#L551) |
-| `DataSources.FailoverTimeoutSeconds` | integer | `30` | Timeout in seconds before failover to next provider | [line 554](../../config/appsettings.sample.json#L554) |
-| `DataSources.HealthCheckIntervalSeconds` | integer | `10` | Health check interval in seconds | [line 557](../../config/appsettings.sample.json#L557) |
-| `DataSources.AutoRecover` | boolean | `true` | Automatically recover to primary provider when it becomes healthy | [line 560](../../config/appsettings.sample.json#L560) |
-| `DataSources.FailoverRules` | array | `array (1 items; fields below)` | Failover rules - define primary/backup chains | [line 563](../../config/appsettings.sample.json#L563) |
-| `DataSources.FailoverRules[0].Id` | string | `"realtime-failover"` | — | [line 565](../../config/appsettings.sample.json#L565) |
-| `DataSources.FailoverRules[0].PrimaryProviderId` | string | `"alpaca-primary"` | — | [line 566](../../config/appsettings.sample.json#L566) |
-| `DataSources.FailoverRules[0].BackupProviderIds` | array | `["ib-backup"]` | Every id here must match a configured DataSources.Sources entry: CollectorModeRunner falls back to the top-level DataSource for an unknown id, which would silently create a client under a misleading identity and promote it after real feeds fail. | [line 570](../../config/appsettings.sample.json#L570) |
-| `DataSources.FailoverRules[0].FailoverThreshold` | integer | `3` | — | [line 571](../../config/appsettings.sample.json#L571) |
-| `DataSources.FailoverRules[0].RecoveryThreshold` | integer | `5` | — | [line 572](../../config/appsettings.sample.json#L572) |
-| `DataSources.FailoverRules[0].DataQualityThreshold` | integer | `70` | — | [line 573](../../config/appsettings.sample.json#L573) |
-| `DataSources.FailoverRules[0].MaxLatencyMs` | integer | `100` | — | [line 574](../../config/appsettings.sample.json#L574) |
-| `DataSources.SymbolMappings` | object | `object (4 keys)` | Map canonical symbols to provider-specific symbols | [line 582](../../config/appsettings.sample.json#L582) |
-| `DataSources.SymbolMappings.PersistencePath` | string | `"data/_config/symbol-mappings.json"` | Path to persist symbol mappings | [line 584](../../config/appsettings.sample.json#L584) |
-| `DataSources.SymbolMappings.ResolutionMode` | string | `"Compare"` | Migration mode: Legacy, Compare (observe only), or Canonical. | [line 587](../../config/appsettings.sample.json#L587) |
-| `DataSources.SymbolMappings.ReportMismatches` | boolean | `true` | Retain bounded mismatch evidence for the operator registry panel. | [line 590](../../config/appsettings.sample.json#L590) |
-| `DataSources.SymbolMappings.Mappings` | array | `array (2 items; fields below)` | Pre-configured mappings for common edge cases | [line 593](../../config/appsettings.sample.json#L593) |
-| `DataSources.SymbolMappings.Mappings[0].CanonicalSymbol` | string | `"BRK.B"` | — | [line 595](../../config/appsettings.sample.json#L595) |
-| `DataSources.SymbolMappings.Mappings[0].IbSymbol` | string | `"BRK B"` | — | [line 596](../../config/appsettings.sample.json#L596) |
-| `DataSources.SymbolMappings.Mappings[0].AlpacaSymbol` | string | `"BRK.B"` | — | [line 597](../../config/appsettings.sample.json#L597) |
-| `DataSources.SymbolMappings.Mappings[0].PolygonSymbol` | string | `"BRK.B"` | — | [line 598](../../config/appsettings.sample.json#L598) |
-| `DataSources.SymbolMappings.Mappings[0].YahooSymbol` | string | `"BRK-B"` | — | [line 599](../../config/appsettings.sample.json#L599) |
-| `DataSources.SymbolMappings.Mappings[0].Name` | string | `"Berkshire Hathaway Class B"` | — | [line 600](../../config/appsettings.sample.json#L600) |
-| `DataSources.SymbolMappings.Mappings[1].CanonicalSymbol` | string | `"BRK.A"` | — | [line 603](../../config/appsettings.sample.json#L603) |
-| `DataSources.SymbolMappings.Mappings[1].IbSymbol` | string | `"BRK A"` | — | [line 604](../../config/appsettings.sample.json#L604) |
-| `DataSources.SymbolMappings.Mappings[1].AlpacaSymbol` | string | `"BRK.A"` | — | [line 605](../../config/appsettings.sample.json#L605) |
-| `DataSources.SymbolMappings.Mappings[1].PolygonSymbol` | string | `"BRK.A"` | — | [line 606](../../config/appsettings.sample.json#L606) |
-| `DataSources.SymbolMappings.Mappings[1].YahooSymbol` | string | `"BRK-A"` | — | [line 607](../../config/appsettings.sample.json#L607) |
-| `DataSources.SymbolMappings.Mappings[1].Name` | string | `"Berkshire Hathaway Class A"` | — | [line 608](../../config/appsettings.sample.json#L608) |
+| `DataSources` | object | `object (9 keys)` | Configure multiple simultaneous data providers with automatic failover. This replaces the single DataSource setting when enabled. NOTE: Credentials are resolved from environment variables - do NOT add them here. NOTE: In a running collector (with --watch-config or a workstation save), failover rule thresholds, backup order among providers that already have a live client, the health-check interval and Sources[*].Enabled for those providers apply without a restart. Provider kinds, IDs, credentials, endpoints, new rules and EnableFailover still need a host restart; each save reports which is which. | [line 485](../../config/appsettings.sample.json#L485) |
+| `DataSources.Sources` | array | `array (3 items; fields below)` | List of configured data sources | [line 487](../../config/appsettings.sample.json#L487) |
+| `DataSources.Sources[0].Id` | string | `"synthetic-local"` | — | [line 495](../../config/appsettings.sample.json#L495) |
+| `DataSources.Sources[0].Name` | string | `"Synthetic (offline)"` | — | [line 496](../../config/appsettings.sample.json#L496) |
+| `DataSources.Sources[0].Provider` | string | `"Synthetic"` | — | [line 497](../../config/appsettings.sample.json#L497) |
+| `DataSources.Sources[0].Enabled` | boolean | `true` | — | [line 498](../../config/appsettings.sample.json#L498) |
+| `DataSources.Sources[0].Type` | string | `"Both"` | — | [line 499](../../config/appsettings.sample.json#L499) |
+| `DataSources.Sources[0].Priority` | integer | `1` | — | [line 500](../../config/appsettings.sample.json#L500) |
+| `DataSources.Sources[0].Description` | string | `"Credential-free generated market data; matches the top-level DataSource"` | — | [line 501](../../config/appsettings.sample.json#L501) |
+| `DataSources.Sources[1].Id` | string | `"alpaca-primary"` | — | [line 506](../../config/appsettings.sample.json#L506) |
+| `DataSources.Sources[1].Name` | string | `"Alpaca Primary"` | — | [line 507](../../config/appsettings.sample.json#L507) |
+| `DataSources.Sources[1].Provider` | string | `"Alpaca"` | — | [line 508](../../config/appsettings.sample.json#L508) |
+| `DataSources.Sources[1].Enabled` | boolean | `true` | — | [line 509](../../config/appsettings.sample.json#L509) |
+| `DataSources.Sources[1].Type` | string | `"RealTime"` | — | [line 510](../../config/appsettings.sample.json#L510) |
+| `DataSources.Sources[1].Priority` | integer | `10` | — | [line 511](../../config/appsettings.sample.json#L511) |
+| `DataSources.Sources[1].Description` | string | `"Primary real-time feed from Alpaca"` | — | [line 512](../../config/appsettings.sample.json#L512) |
+| `DataSources.Sources[1].Alpaca` | object | `object (1 keys)` | — | [line 513](../../config/appsettings.sample.json#L513) |
+| `DataSources.Sources[1].Alpaca.Feed` | string | `"sip"` | — | [line 514](../../config/appsettings.sample.json#L514) |
+| `DataSources.Sources[2].Id` | string | `"ib-backup"` | — | [line 520](../../config/appsettings.sample.json#L520) |
+| `DataSources.Sources[2].Name` | string | `"Interactive Brokers Backup"` | — | [line 521](../../config/appsettings.sample.json#L521) |
+| `DataSources.Sources[2].Provider` | string | `"IB"` | — | [line 522](../../config/appsettings.sample.json#L522) |
+| `DataSources.Sources[2].Enabled` | boolean | `true` | — | [line 523](../../config/appsettings.sample.json#L523) |
+| `DataSources.Sources[2].Type` | string | `"RealTime"` | — | [line 524](../../config/appsettings.sample.json#L524) |
+| `DataSources.Sources[2].Priority` | integer | `20` | — | [line 525](../../config/appsettings.sample.json#L525) |
+| `DataSources.Sources[2].Description` | string | `"Backup feed via Interactive Brokers"` | — | [line 526](../../config/appsettings.sample.json#L526) |
+| `DataSources.Sources[2].IB` | object | `object (3 keys)` | — | [line 527](../../config/appsettings.sample.json#L527) |
+| `DataSources.Sources[2].IB.Host` | string | `"127.0.0.1"` | — | [line 528](../../config/appsettings.sample.json#L528) |
+| `DataSources.Sources[2].IB.Port` | integer | `7497` | — | [line 529](../../config/appsettings.sample.json#L529) |
+| `DataSources.Sources[2].IB.ClientId` | integer | `1` | — | [line 530](../../config/appsettings.sample.json#L530) |
+| `DataSources.DefaultRealTimeSourceId` | string | `"synthetic-local"` | Default data source ID for real-time streaming Points at the keyless Synthetic source so routing previews agree with the tape the collector actually runs. Switch to "alpaca-primary" once ALPACA_KEY_ID and ALPACA_SECRET_KEY are set. | [line 539](../../config/appsettings.sample.json#L539) |
+| `DataSources.DefaultHistoricalSourceId` | string | `"synthetic-local"` | Default data source ID for historical data requests | [line 542](../../config/appsettings.sample.json#L542) |
+| `DataSources.EnableFailover` | boolean | `false` | Enable automatic failover between providers Disabled by default so copying this sample honours the documented "DataSource": "Synthetic" default. With failover on, CollectorModeRunner catches the Alpaca constructor failure of a keyless install but still creates ib-backup, and a non-empty provider map wins over the top-level selector - so the sample would quietly run IB (simulation in a normal build, a TWS connection attempt under IBAPI) instead of Synthetic. Turn this on once at least one listed source has real credentials. | [line 555](../../config/appsettings.sample.json#L555) |
+| `DataSources.FailoverTimeoutSeconds` | integer | `30` | Timeout in seconds before failover to next provider | [line 558](../../config/appsettings.sample.json#L558) |
+| `DataSources.HealthCheckIntervalSeconds` | integer | `10` | Health check interval in seconds | [line 561](../../config/appsettings.sample.json#L561) |
+| `DataSources.AutoRecover` | boolean | `true` | Automatically recover to primary provider when it becomes healthy | [line 564](../../config/appsettings.sample.json#L564) |
+| `DataSources.FailoverRules` | array | `array (1 items; fields below)` | Failover rules - define primary/backup chains | [line 567](../../config/appsettings.sample.json#L567) |
+| `DataSources.FailoverRules[0].Id` | string | `"realtime-failover"` | — | [line 569](../../config/appsettings.sample.json#L569) |
+| `DataSources.FailoverRules[0].PrimaryProviderId` | string | `"alpaca-primary"` | — | [line 570](../../config/appsettings.sample.json#L570) |
+| `DataSources.FailoverRules[0].BackupProviderIds` | array | `["ib-backup"]` | Every id here must match a configured DataSources.Sources entry: CollectorModeRunner falls back to the top-level DataSource for an unknown id, which would silently create a client under a misleading identity and promote it after real feeds fail. | [line 574](../../config/appsettings.sample.json#L574) |
+| `DataSources.FailoverRules[0].FailoverThreshold` | integer | `3` | — | [line 575](../../config/appsettings.sample.json#L575) |
+| `DataSources.FailoverRules[0].RecoveryThreshold` | integer | `5` | — | [line 576](../../config/appsettings.sample.json#L576) |
+| `DataSources.FailoverRules[0].DataQualityThreshold` | integer | `70` | — | [line 577](../../config/appsettings.sample.json#L577) |
+| `DataSources.FailoverRules[0].MaxLatencyMs` | integer | `100` | — | [line 578](../../config/appsettings.sample.json#L578) |
+| `DataSources.SymbolMappings` | object | `object (4 keys)` | Map canonical symbols to provider-specific symbols | [line 586](../../config/appsettings.sample.json#L586) |
+| `DataSources.SymbolMappings.PersistencePath` | string | `"data/_config/symbol-mappings.json"` | Path to persist symbol mappings | [line 588](../../config/appsettings.sample.json#L588) |
+| `DataSources.SymbolMappings.ResolutionMode` | string | `"Compare"` | Migration mode: Legacy, Compare (observe only), or Canonical. | [line 591](../../config/appsettings.sample.json#L591) |
+| `DataSources.SymbolMappings.ReportMismatches` | boolean | `true` | Retain bounded mismatch evidence for the operator registry panel. | [line 594](../../config/appsettings.sample.json#L594) |
+| `DataSources.SymbolMappings.Mappings` | array | `array (2 items; fields below)` | Pre-configured mappings for common edge cases | [line 597](../../config/appsettings.sample.json#L597) |
+| `DataSources.SymbolMappings.Mappings[0].CanonicalSymbol` | string | `"BRK.B"` | — | [line 599](../../config/appsettings.sample.json#L599) |
+| `DataSources.SymbolMappings.Mappings[0].IbSymbol` | string | `"BRK B"` | — | [line 600](../../config/appsettings.sample.json#L600) |
+| `DataSources.SymbolMappings.Mappings[0].AlpacaSymbol` | string | `"BRK.B"` | — | [line 601](../../config/appsettings.sample.json#L601) |
+| `DataSources.SymbolMappings.Mappings[0].PolygonSymbol` | string | `"BRK.B"` | — | [line 602](../../config/appsettings.sample.json#L602) |
+| `DataSources.SymbolMappings.Mappings[0].YahooSymbol` | string | `"BRK-B"` | — | [line 603](../../config/appsettings.sample.json#L603) |
+| `DataSources.SymbolMappings.Mappings[0].Name` | string | `"Berkshire Hathaway Class B"` | — | [line 604](../../config/appsettings.sample.json#L604) |
+| `DataSources.SymbolMappings.Mappings[1].CanonicalSymbol` | string | `"BRK.A"` | — | [line 607](../../config/appsettings.sample.json#L607) |
+| `DataSources.SymbolMappings.Mappings[1].IbSymbol` | string | `"BRK A"` | — | [line 608](../../config/appsettings.sample.json#L608) |
+| `DataSources.SymbolMappings.Mappings[1].AlpacaSymbol` | string | `"BRK.A"` | — | [line 609](../../config/appsettings.sample.json#L609) |
+| `DataSources.SymbolMappings.Mappings[1].PolygonSymbol` | string | `"BRK.A"` | — | [line 610](../../config/appsettings.sample.json#L610) |
+| `DataSources.SymbolMappings.Mappings[1].YahooSymbol` | string | `"BRK-A"` | — | [line 611](../../config/appsettings.sample.json#L611) |
+| `DataSources.SymbolMappings.Mappings[1].Name` | string | `"Berkshire Hathaway Class A"` | — | [line 612](../../config/appsettings.sample.json#L612) |
 
 ## `IB`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `IB` | object | `object (7 keys)` | Used for real-time streaming, historical data, and native order routing. Prerequisites: 1. Install IB TWS or IB Gateway 2. Enable API connections in TWS: File -&gt; Global Configuration -&gt; API -&gt; Settings 3. Ensure "Enable ActiveX and Socket Clients" is checked 4. Note the port (default 7497 for TWS paper, 7496 for live) See docs/operators/provider-onboarding-interactive-brokers.md for detailed setup instructions. | [line 624](../../config/appsettings.sample.json#L624) |
-| `IB.Host` | string | `"127.0.0.1"` | — | [line 625](../../config/appsettings.sample.json#L625) |
-| `IB.Port` | integer | `7497` | — | [line 626](../../config/appsettings.sample.json#L626) |
-| `IB.ClientId` | integer | `1` | — | [line 627](../../config/appsettings.sample.json#L627) |
-| `IB.UsePaperTrading` | boolean | `true` | — | [line 628](../../config/appsettings.sample.json#L628) |
-| `IB.SubscribeDepth` | boolean | `true` | — | [line 629](../../config/appsettings.sample.json#L629) |
-| `IB.DepthLevels` | integer | `10` | — | [line 630](../../config/appsettings.sample.json#L630) |
-| `IB.TickByTick` | boolean | `true` | — | [line 631](../../config/appsettings.sample.json#L631) |
+| `IB` | object | `object (7 keys)` | Used for real-time streaming, historical data, and native order routing. Prerequisites: 1. Install IB TWS or IB Gateway 2. Enable API connections in TWS: File -&gt; Global Configuration -&gt; API -&gt; Settings 3. Ensure "Enable ActiveX and Socket Clients" is checked 4. Note the port (default 7497 for TWS paper, 7496 for live) See docs/operators/provider-onboarding-interactive-brokers.md for detailed setup instructions. | [line 628](../../config/appsettings.sample.json#L628) |
+| `IB.Host` | string | `"127.0.0.1"` | — | [line 629](../../config/appsettings.sample.json#L629) |
+| `IB.Port` | integer | `7497` | — | [line 630](../../config/appsettings.sample.json#L630) |
+| `IB.ClientId` | integer | `1` | — | [line 631](../../config/appsettings.sample.json#L631) |
+| `IB.UsePaperTrading` | boolean | `true` | — | [line 632](../../config/appsettings.sample.json#L632) |
+| `IB.SubscribeDepth` | boolean | `true` | — | [line 633](../../config/appsettings.sample.json#L633) |
+| `IB.DepthLevels` | integer | `10` | — | [line 634](../../config/appsettings.sample.json#L634) |
+| `IB.TickByTick` | boolean | `true` | — | [line 635](../../config/appsettings.sample.json#L635) |
 
 ## `IBClientPortal`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `IBClientPortal` | object | `object (3 keys)` | Separate from the socket/TWS connection above. Leave disabled unless you use portfolio import or other Client Portal HTTP endpoints. | [line 639](../../config/appsettings.sample.json#L639) |
-| `IBClientPortal.Enabled` | boolean | `false` | — | [line 640](../../config/appsettings.sample.json#L640) |
-| `IBClientPortal.BaseUrl` | string | `"https://localhost:5000"` | — | [line 641](../../config/appsettings.sample.json#L641) |
-| `IBClientPortal.AllowSelfSignedCertificates` | boolean | `true` | — | [line 642](../../config/appsettings.sample.json#L642) |
+| `IBClientPortal` | object | `object (3 keys)` | Separate from the socket/TWS connection above. Leave disabled unless you use portfolio import or other Client Portal HTTP endpoints. | [line 643](../../config/appsettings.sample.json#L643) |
+| `IBClientPortal.Enabled` | boolean | `false` | — | [line 644](../../config/appsettings.sample.json#L644) |
+| `IBClientPortal.BaseUrl` | string | `"https://localhost:5000"` | — | [line 645](../../config/appsettings.sample.json#L645) |
+| `IBClientPortal.AllowSelfSignedCertificates` | boolean | `true` | — | [line 646](../../config/appsettings.sample.json#L646) |
 
 ## `Alpaca`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Alpaca` | object | `object (3 keys)` | Required when DataSource is set to "Alpaca" Credentials: Set ALPACA_KEY_ID and ALPACA_SECRET_KEY environment variables | [line 650](../../config/appsettings.sample.json#L650) |
-| `Alpaca.Feed` | string | `"iex"` | Data feed to use: "iex" (free) or "sip" (paid, requires subscription) IEX provides 15-min delayed data for free accounts SIP provides real-time consolidated data (requires Alpaca paid plan) | [line 654](../../config/appsettings.sample.json#L654) |
-| `Alpaca.UseSandbox` | boolean | `false` | Use sandbox environment for testing (paper trading) | [line 657](../../config/appsettings.sample.json#L657) |
-| `Alpaca.SubscribeQuotes` | boolean | `false` | Subscribe to quote data (BBO updates) in addition to trades | [line 660](../../config/appsettings.sample.json#L660) |
+| `Alpaca` | object | `object (3 keys)` | Required when DataSource is set to "Alpaca" Credentials: Set ALPACA_KEY_ID and ALPACA_SECRET_KEY environment variables | [line 654](../../config/appsettings.sample.json#L654) |
+| `Alpaca.Feed` | string | `"iex"` | Data feed to use: "iex" (free) or "sip" (paid, requires subscription) IEX provides 15-min delayed data for free accounts SIP provides real-time consolidated data (requires Alpaca paid plan) | [line 658](../../config/appsettings.sample.json#L658) |
+| `Alpaca.UseSandbox` | boolean | `false` | Use sandbox environment for testing (paper trading) | [line 661](../../config/appsettings.sample.json#L661) |
+| `Alpaca.SubscribeQuotes` | boolean | `false` | Subscribe to quote data (BBO updates) in addition to trades | [line 664](../../config/appsettings.sample.json#L664) |
 
 ## `PaperTrading`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `PaperTrading` | object | `object (1 keys)` | Cost model applied to every paper fill (commission, fees, and slippage). The code default for SlippageBasisPoints is 0 while backtests default to 5 bps (BacktestRequest.SlippageBasisPoints), so an unconfigured paper session systematically flatters the backtest it is supposed to validate. This sample ships the backtest-matching 5 bps; set values to 0 explicitly only when you intend to simulate free, frictionless execution. | [line 672](../../config/appsettings.sample.json#L672) |
-| `PaperTrading.Costs` | object | `object (6 keys)` | — | [line 673](../../config/appsettings.sample.json#L673) |
-| `PaperTrading.Costs.CommissionKind` | string | `"PerShare"` | Commission computation: "PerShare", "BasisPointsOfNotional", or "FixedPerOrder" | [line 675](../../config/appsettings.sample.json#L675) |
-| `PaperTrading.Costs.CommissionRate` | number | `0.005` | Interpreted per CommissionKind: currency per share/contract, basis points of notional, or currency per order (default: 0.005 per share) | [line 679](../../config/appsettings.sample.json#L679) |
-| `PaperTrading.Costs.CommissionMinimum` | number | `1.0` | Minimum commission per order (default: 1.00) | [line 682](../../config/appsettings.sample.json#L682) |
-| `PaperTrading.Costs.FeePerOrder` | integer | `0` | Flat regulatory/exchange fee charged per order (default: 0) | [line 685](../../config/appsettings.sample.json#L685) |
-| `PaperTrading.Costs.FeeBasisPoints` | integer | `0` | Fee in basis points of fill notional (default: 0) | [line 688](../../config/appsettings.sample.json#L688) |
-| `PaperTrading.Costs.SlippageBasisPoints` | integer | `5` | Slippage in basis points of fill notional, charged as an explicit cash cost on every fill; 5 matches the backtest engine's default so paper and backtest economics agree | [line 692](../../config/appsettings.sample.json#L692) |
+| `PaperTrading` | object | `object (1 keys)` | Cost model applied to every paper fill (commission, fees, and slippage). The code default for SlippageBasisPoints is 0 while backtests default to 5 bps (BacktestRequest.SlippageBasisPoints), so an unconfigured paper session systematically flatters the backtest it is supposed to validate. This sample ships the backtest-matching 5 bps; set values to 0 explicitly only when you intend to simulate free, frictionless execution. | [line 676](../../config/appsettings.sample.json#L676) |
+| `PaperTrading.Costs` | object | `object (6 keys)` | — | [line 677](../../config/appsettings.sample.json#L677) |
+| `PaperTrading.Costs.CommissionKind` | string | `"PerShare"` | Commission computation: "PerShare", "BasisPointsOfNotional", or "FixedPerOrder" | [line 679](../../config/appsettings.sample.json#L679) |
+| `PaperTrading.Costs.CommissionRate` | number | `0.005` | Interpreted per CommissionKind: currency per share/contract, basis points of notional, or currency per order (default: 0.005 per share) | [line 683](../../config/appsettings.sample.json#L683) |
+| `PaperTrading.Costs.CommissionMinimum` | number | `1.0` | Minimum commission per order (default: 1.00) | [line 686](../../config/appsettings.sample.json#L686) |
+| `PaperTrading.Costs.FeePerOrder` | integer | `0` | Flat regulatory/exchange fee charged per order (default: 0) | [line 689](../../config/appsettings.sample.json#L689) |
+| `PaperTrading.Costs.FeeBasisPoints` | integer | `0` | Fee in basis points of fill notional (default: 0) | [line 692](../../config/appsettings.sample.json#L692) |
+| `PaperTrading.Costs.SlippageBasisPoints` | integer | `5` | Slippage in basis points of fill notional, charged as an explicit cash cost on every fill; 5 matches the backtest engine's default so paper and backtest economics agree | [line 696](../../config/appsettings.sample.json#L696) |
 
 ## `Storage`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Storage` | object | `object (8 keys)` | — | [line 699](../../config/appsettings.sample.json#L699) |
-| `Storage.NamingConvention` | string | `"BySymbol"` | File naming convention: "Flat"     - {root}/{symbol}_{type}_{date}.jsonl "BySymbol" - {root}/{symbol}/{type}/{date}.jsonl (DEFAULT, RECOMMENDED) "ByDate"   - {root}/{date}/{symbol}/{type}.jsonl "ByType"   - {root}/{type}/{symbol}/{date}.jsonl | [line 705](../../config/appsettings.sample.json#L705) |
-| `Storage.DatePartition` | string | `"Daily"` | Date partitioning: "None"    - Single file per symbol/type "Daily"   - One file per day (DEFAULT) "Hourly"  - One file per hour (for high-volume scenarios) "Monthly" - One file per month (for long-term storage) | [line 712](../../config/appsettings.sample.json#L712) |
-| `Storage.IncludeProvider` | boolean | `false` | Include provider name in file path | [line 715](../../config/appsettings.sample.json#L715) |
-| `Storage.FilePrefix` | null | `null` | Optional prefix for all file names | [line 718](../../config/appsettings.sample.json#L718) |
-| `Storage.Profile` | null | `null` | Optional storage profile preset: Research, LowLatency, Archival | [line 721](../../config/appsettings.sample.json#L721) |
-| `Storage.RetentionDays` | null | `null` | Market-data JSONL age limit in days, enforced only through preservation holds and retained dependents (docs/operators/market-data-retention.md). null: the JSONL writer deletes nothing by age (the Archival profile substitutes 3650 days and 2 TiB), but a RetentionEnforcement maintenance run (scheduled, or Apply Retention) uses 365 days | [line 727](../../config/appsettings.sample.json#L727) |
-| `Storage.MaxTotalMegabytes` | null | `null` | Market-data JSONL capacity in MB (null = unlimited). When exceeded, the writer deletes the oldest eligible files; held or depended-on files still count, so storage can stay over budget | [line 731](../../config/appsettings.sample.json#L731) |
-| `Storage.Sinks` | null | `null` | Active storage sink plugins (null = use legacy EnableParquetSink flag). List the IDs of [StorageSink]-decorated classes you want to activate. Built-in IDs: "jsonl" (always on by default), "parquet" (columnar analytics). Example: ["jsonl", "parquet"] Custom sinks: add [StorageSink("clickhouse", "ClickHouse")] to your sink class, ensure the assembly is scanned at startup, then list it here. | [line 739](../../config/appsettings.sample.json#L739) |
+| `Storage` | object | `object (8 keys)` | — | [line 703](../../config/appsettings.sample.json#L703) |
+| `Storage.NamingConvention` | string | `"BySymbol"` | File naming convention: "Flat"     - {root}/{symbol}_{type}_{date}.jsonl "BySymbol" - {root}/{symbol}/{type}/{date}.jsonl (DEFAULT, RECOMMENDED) "ByDate"   - {root}/{date}/{symbol}/{type}.jsonl "ByType"   - {root}/{type}/{symbol}/{date}.jsonl | [line 709](../../config/appsettings.sample.json#L709) |
+| `Storage.DatePartition` | string | `"Daily"` | Date partitioning: "None"    - Single file per symbol/type "Daily"   - One file per day (DEFAULT) "Hourly"  - One file per hour (for high-volume scenarios) "Monthly" - One file per month (for long-term storage) | [line 716](../../config/appsettings.sample.json#L716) |
+| `Storage.IncludeProvider` | boolean | `false` | Include provider name in file path | [line 719](../../config/appsettings.sample.json#L719) |
+| `Storage.FilePrefix` | null | `null` | Optional prefix for all file names | [line 722](../../config/appsettings.sample.json#L722) |
+| `Storage.Profile` | null | `null` | Optional storage profile preset: Research, LowLatency, Archival | [line 725](../../config/appsettings.sample.json#L725) |
+| `Storage.RetentionDays` | null | `null` | Market-data JSONL age limit in days, enforced only through preservation holds and retained dependents (docs/operators/market-data-retention.md). null: the JSONL writer deletes nothing by age (the Archival profile substitutes 3650 days and 2 TiB), but a RetentionEnforcement maintenance run (scheduled, or Apply Retention) uses 365 days | [line 731](../../config/appsettings.sample.json#L731) |
+| `Storage.MaxTotalMegabytes` | null | `null` | Market-data JSONL capacity in MB (null = unlimited). When exceeded, the writer deletes the oldest eligible files; held or depended-on files still count, so storage can stay over budget | [line 735](../../config/appsettings.sample.json#L735) |
+| `Storage.Sinks` | null | `null` | Active storage sink plugins (null = use legacy EnableParquetSink flag). List the IDs of [StorageSink]-decorated classes you want to activate. Built-in IDs: "jsonl" (always on by default), "parquet" (columnar analytics). Example: ["jsonl", "parquet"] Custom sinks: add [StorageSink("clickhouse", "ClickHouse")] to your sink class, ensure the assembly is scanned at startup, then list it here. | [line 743](../../config/appsettings.sample.json#L743) |
 
 ## `Symbols`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Symbols` | array | `array (3 items; fields below)` | Array of symbols to subscribe to. Each symbol can have its own settings. | [line 746](../../config/appsettings.sample.json#L746) |
-| `Symbols[0].Symbol` | string | `"SPY"` | — | [line 749](../../config/appsettings.sample.json#L749) |
-| `Symbols[0].SubscribeTrades` | boolean | `true` | — | [line 750](../../config/appsettings.sample.json#L750) |
-| `Symbols[0].SubscribeDepth` | boolean | `true` | — | [line 751](../../config/appsettings.sample.json#L751) |
-| `Symbols[0].DepthLevels` | integer | `10` | — | [line 752](../../config/appsettings.sample.json#L752) |
-| `Symbols[0].SecurityType` | string | `"STK"` | IB-specific contract fields (ignored for Alpaca) | [line 755](../../config/appsettings.sample.json#L755) |
-| `Symbols[0].Exchange` | string | `"SMART"` | — | [line 756](../../config/appsettings.sample.json#L756) |
-| `Symbols[0].Currency` | string | `"USD"` | — | [line 757](../../config/appsettings.sample.json#L757) |
-| `Symbols[0].PrimaryExchange` | string | `"ARCA"` | — | [line 758](../../config/appsettings.sample.json#L758) |
-| `Symbols[1].Symbol` | string | `"AAPL"` | — | [line 763](../../config/appsettings.sample.json#L763) |
-| `Symbols[1].SubscribeTrades` | boolean | `true` | — | [line 764](../../config/appsettings.sample.json#L764) |
-| `Symbols[1].SubscribeDepth` | boolean | `false` | — | [line 765](../../config/appsettings.sample.json#L765) |
-| `Symbols[1].DepthLevels` | integer | `10` | — | [line 766](../../config/appsettings.sample.json#L766) |
-| `Symbols[1].SecurityType` | string | `"STK"` | — | [line 767](../../config/appsettings.sample.json#L767) |
-| `Symbols[1].Exchange` | string | `"SMART"` | — | [line 768](../../config/appsettings.sample.json#L768) |
-| `Symbols[1].Currency` | string | `"USD"` | — | [line 769](../../config/appsettings.sample.json#L769) |
-| `Symbols[1].PrimaryExchange` | string | `"NASDAQ"` | — | [line 770](../../config/appsettings.sample.json#L770) |
-| `Symbols[2].Symbol` | string | `"PCG-PA"` | — | [line 775](../../config/appsettings.sample.json#L775) |
-| `Symbols[2].SubscribeTrades` | boolean | `true` | — | [line 776](../../config/appsettings.sample.json#L776) |
-| `Symbols[2].SubscribeDepth` | boolean | `true` | — | [line 777](../../config/appsettings.sample.json#L777) |
-| `Symbols[2].DepthLevels` | integer | `10` | — | [line 778](../../config/appsettings.sample.json#L778) |
-| `Symbols[2].SecurityType` | string | `"STK"` | — | [line 779](../../config/appsettings.sample.json#L779) |
-| `Symbols[2].Exchange` | string | `"SMART"` | — | [line 780](../../config/appsettings.sample.json#L780) |
-| `Symbols[2].Currency` | string | `"USD"` | — | [line 781](../../config/appsettings.sample.json#L781) |
-| `Symbols[2].PrimaryExchange` | string | `"NYSE"` | — | [line 782](../../config/appsettings.sample.json#L782) |
-| `Symbols[2].LocalSymbol` | string | `"PCG PRA"` | — | [line 783](../../config/appsettings.sample.json#L783) |
+| `Symbols` | array | `array (3 items; fields below)` | Array of symbols to subscribe to. Each symbol can have its own settings. | [line 750](../../config/appsettings.sample.json#L750) |
+| `Symbols[0].Symbol` | string | `"SPY"` | — | [line 753](../../config/appsettings.sample.json#L753) |
+| `Symbols[0].SubscribeTrades` | boolean | `true` | — | [line 754](../../config/appsettings.sample.json#L754) |
+| `Symbols[0].SubscribeDepth` | boolean | `true` | — | [line 755](../../config/appsettings.sample.json#L755) |
+| `Symbols[0].DepthLevels` | integer | `10` | — | [line 756](../../config/appsettings.sample.json#L756) |
+| `Symbols[0].SecurityType` | string | `"STK"` | IB-specific contract fields (ignored for Alpaca) | [line 759](../../config/appsettings.sample.json#L759) |
+| `Symbols[0].Exchange` | string | `"SMART"` | — | [line 760](../../config/appsettings.sample.json#L760) |
+| `Symbols[0].Currency` | string | `"USD"` | — | [line 761](../../config/appsettings.sample.json#L761) |
+| `Symbols[0].PrimaryExchange` | string | `"ARCA"` | — | [line 762](../../config/appsettings.sample.json#L762) |
+| `Symbols[1].Symbol` | string | `"AAPL"` | — | [line 767](../../config/appsettings.sample.json#L767) |
+| `Symbols[1].SubscribeTrades` | boolean | `true` | — | [line 768](../../config/appsettings.sample.json#L768) |
+| `Symbols[1].SubscribeDepth` | boolean | `false` | — | [line 769](../../config/appsettings.sample.json#L769) |
+| `Symbols[1].DepthLevels` | integer | `10` | — | [line 770](../../config/appsettings.sample.json#L770) |
+| `Symbols[1].SecurityType` | string | `"STK"` | — | [line 771](../../config/appsettings.sample.json#L771) |
+| `Symbols[1].Exchange` | string | `"SMART"` | — | [line 772](../../config/appsettings.sample.json#L772) |
+| `Symbols[1].Currency` | string | `"USD"` | — | [line 773](../../config/appsettings.sample.json#L773) |
+| `Symbols[1].PrimaryExchange` | string | `"NASDAQ"` | — | [line 774](../../config/appsettings.sample.json#L774) |
+| `Symbols[2].Symbol` | string | `"PCG-PA"` | — | [line 779](../../config/appsettings.sample.json#L779) |
+| `Symbols[2].SubscribeTrades` | boolean | `true` | — | [line 780](../../config/appsettings.sample.json#L780) |
+| `Symbols[2].SubscribeDepth` | boolean | `true` | — | [line 781](../../config/appsettings.sample.json#L781) |
+| `Symbols[2].DepthLevels` | integer | `10` | — | [line 782](../../config/appsettings.sample.json#L782) |
+| `Symbols[2].SecurityType` | string | `"STK"` | — | [line 783](../../config/appsettings.sample.json#L783) |
+| `Symbols[2].Exchange` | string | `"SMART"` | — | [line 784](../../config/appsettings.sample.json#L784) |
+| `Symbols[2].Currency` | string | `"USD"` | — | [line 785](../../config/appsettings.sample.json#L785) |
+| `Symbols[2].PrimaryExchange` | string | `"NYSE"` | — | [line 786](../../config/appsettings.sample.json#L786) |
+| `Symbols[2].LocalSymbol` | string | `"PCG PRA"` | — | [line 787](../../config/appsettings.sample.json#L787) |
 
 ## `Derivatives`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Derivatives` | object | `object (10 keys)` | Configure options chain tracking for underlyings. This enables automatic discovery and subscription to option contracts near the current price for the specified underlyings. | [line 839](../../config/appsettings.sample.json#L839) |
-| `Derivatives.Enabled` | boolean | `false` | Enable derivatives tracking | [line 841](../../config/appsettings.sample.json#L841) |
-| `Derivatives.Underlyings` | array | `["SPY", "QQQ", "AAPL"]` | Underlying symbols to track options for | [line 844](../../config/appsettings.sample.json#L844) |
-| `Derivatives.MaxDaysToExpiration` | integer | `90` | Only track contracts expiring within this many days (0 = no limit) | [line 847](../../config/appsettings.sample.json#L847) |
-| `Derivatives.StrikeRange` | integer | `20` | Number of strikes above and below ATM to track (0 = all) | [line 850](../../config/appsettings.sample.json#L850) |
-| `Derivatives.CaptureGreeks` | boolean | `true` | Capture greeks (delta, gamma, theta, vega, rho, IV) | [line 853](../../config/appsettings.sample.json#L853) |
-| `Derivatives.CaptureChainSnapshots` | boolean | `false` | Capture periodic chain snapshots | [line 856](../../config/appsettings.sample.json#L856) |
-| `Derivatives.ChainSnapshotIntervalSeconds` | integer | `300` | Interval between chain snapshots in seconds (300 = 5 min) | [line 859](../../config/appsettings.sample.json#L859) |
-| `Derivatives.CaptureOpenInterest` | boolean | `true` | Capture daily open interest updates | [line 862](../../config/appsettings.sample.json#L862) |
-| `Derivatives.ExpirationFilter` | array | `["Weekly", "Monthly"]` | Filter by expiration type: "Weekly", "Monthly", "Quarterly", "LEAPS", "All" | [line 865](../../config/appsettings.sample.json#L865) |
-| `Derivatives.IndexOptions` | object | `object (5 keys)` | Index options (European-style, cash-settled) | [line 868](../../config/appsettings.sample.json#L868) |
-| `Derivatives.IndexOptions.Enabled` | boolean | `false` | — | [line 869](../../config/appsettings.sample.json#L869) |
-| `Derivatives.IndexOptions.Indices` | array | `["SPX", "NDX", "RUT", "VIX"]` | — | [line 870](../../config/appsettings.sample.json#L870) |
-| `Derivatives.IndexOptions.IncludeWeeklies` | boolean | `true` | — | [line 871](../../config/appsettings.sample.json#L871) |
-| `Derivatives.IndexOptions.IncludeAmSettled` | boolean | `true` | — | [line 872](../../config/appsettings.sample.json#L872) |
-| `Derivatives.IndexOptions.IncludePmSettled` | boolean | `true` | — | [line 873](../../config/appsettings.sample.json#L873) |
+| `Derivatives` | object | `object (10 keys)` | Configure options chain tracking for underlyings. This enables automatic discovery and subscription to option contracts near the current price for the specified underlyings. | [line 843](../../config/appsettings.sample.json#L843) |
+| `Derivatives.Enabled` | boolean | `false` | Enable derivatives tracking | [line 845](../../config/appsettings.sample.json#L845) |
+| `Derivatives.Underlyings` | array | `["SPY", "QQQ", "AAPL"]` | Underlying symbols to track options for | [line 848](../../config/appsettings.sample.json#L848) |
+| `Derivatives.MaxDaysToExpiration` | integer | `90` | Only track contracts expiring within this many days (0 = no limit) | [line 851](../../config/appsettings.sample.json#L851) |
+| `Derivatives.StrikeRange` | integer | `20` | Number of strikes above and below ATM to track (0 = all) | [line 854](../../config/appsettings.sample.json#L854) |
+| `Derivatives.CaptureGreeks` | boolean | `true` | Capture greeks (delta, gamma, theta, vega, rho, IV) | [line 857](../../config/appsettings.sample.json#L857) |
+| `Derivatives.CaptureChainSnapshots` | boolean | `false` | Capture periodic chain snapshots | [line 860](../../config/appsettings.sample.json#L860) |
+| `Derivatives.ChainSnapshotIntervalSeconds` | integer | `300` | Interval between chain snapshots in seconds (300 = 5 min) | [line 863](../../config/appsettings.sample.json#L863) |
+| `Derivatives.CaptureOpenInterest` | boolean | `true` | Capture daily open interest updates | [line 866](../../config/appsettings.sample.json#L866) |
+| `Derivatives.ExpirationFilter` | array | `["Weekly", "Monthly"]` | Filter by expiration type: "Weekly", "Monthly", "Quarterly", "LEAPS", "All" | [line 869](../../config/appsettings.sample.json#L869) |
+| `Derivatives.IndexOptions` | object | `object (5 keys)` | Index options (European-style, cash-settled) | [line 872](../../config/appsettings.sample.json#L872) |
+| `Derivatives.IndexOptions.Enabled` | boolean | `false` | — | [line 873](../../config/appsettings.sample.json#L873) |
+| `Derivatives.IndexOptions.Indices` | array | `["SPX", "NDX", "RUT", "VIX"]` | — | [line 874](../../config/appsettings.sample.json#L874) |
+| `Derivatives.IndexOptions.IncludeWeeklies` | boolean | `true` | — | [line 875](../../config/appsettings.sample.json#L875) |
+| `Derivatives.IndexOptions.IncludeAmSettled` | boolean | `true` | — | [line 876](../../config/appsettings.sample.json#L876) |
+| `Derivatives.IndexOptions.IncludePmSettled` | boolean | `true` | — | [line 877](../../config/appsettings.sample.json#L877) |
 
 ## `Settings`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Settings` | object | `object (18 keys)` | Settings specific to the Windows desktop application. These control the connection to the core Meridian service. | [line 882](../../config/appsettings.sample.json#L882) |
-| `Settings.Theme` | string | `"System"` | Theme: "System", "Light", or "Dark" | [line 884](../../config/appsettings.sample.json#L884) |
-| `Settings.AccentColor` | string | `"System"` | Accent color: "System" or a hex color (e.g., "#0078D4") | [line 887](../../config/appsettings.sample.json#L887) |
-| `Settings.CompactMode` | boolean | `false` | Use compact mode for UI elements | [line 890](../../config/appsettings.sample.json#L890) |
-| `Settings.NotificationsEnabled` | boolean | `true` | Enable Windows toast notifications | [line 893](../../config/appsettings.sample.json#L893) |
-| `Settings.NotifyConnectionStatus` | boolean | `true` | Notification types | [line 896](../../config/appsettings.sample.json#L896) |
-| `Settings.NotifyErrors` | boolean | `true` | — | [line 897](../../config/appsettings.sample.json#L897) |
-| `Settings.NotifyBackfillComplete` | boolean | `true` | — | [line 898](../../config/appsettings.sample.json#L898) |
-| `Settings.NotifyDataGaps` | boolean | `true` | — | [line 899](../../config/appsettings.sample.json#L899) |
-| `Settings.NotifyStorageWarnings` | boolean | `true` | — | [line 900](../../config/appsettings.sample.json#L900) |
-| `Settings.QuietHoursEnabled` | boolean | `false` | Quiet hours for notifications | [line 903](../../config/appsettings.sample.json#L903) |
-| `Settings.QuietHoursStart` | string | `"22:00"` | — | [line 904](../../config/appsettings.sample.json#L904) |
-| `Settings.QuietHoursEnd` | string | `"07:00"` | — | [line 905](../../config/appsettings.sample.json#L905) |
-| `Settings.AutoReconnectEnabled` | boolean | `true` | Auto-reconnection settings | [line 908](../../config/appsettings.sample.json#L908) |
-| `Settings.MaxReconnectAttempts` | integer | `10` | — | [line 909](../../config/appsettings.sample.json#L909) |
-| `Settings.StatusRefreshIntervalSeconds` | integer | `2` | Status refresh interval in seconds | [line 912](../../config/appsettings.sample.json#L912) |
-| `Settings.ServiceUrl` | string | `"http://localhost:8080"` | URL of the Meridian service Change this if running the service on a different host or port | [line 920](../../config/appsettings.sample.json#L920) |
-| `Settings.ServiceTimeoutSeconds` | integer | `30` | Timeout in seconds for API requests to the service | [line 923](../../config/appsettings.sample.json#L923) |
-| `Settings.BackfillTimeoutMinutes` | integer | `60` | Timeout in minutes for long-running backfill operations | [line 926](../../config/appsettings.sample.json#L926) |
+| `Settings` | object | `object (18 keys)` | Settings specific to the Windows desktop application. These control the connection to the core Meridian service. | [line 886](../../config/appsettings.sample.json#L886) |
+| `Settings.Theme` | string | `"System"` | Theme: "System", "Light", or "Dark" | [line 888](../../config/appsettings.sample.json#L888) |
+| `Settings.AccentColor` | string | `"System"` | Accent color: "System" or a hex color (e.g., "#0078D4") | [line 891](../../config/appsettings.sample.json#L891) |
+| `Settings.CompactMode` | boolean | `false` | Use compact mode for UI elements | [line 894](../../config/appsettings.sample.json#L894) |
+| `Settings.NotificationsEnabled` | boolean | `true` | Enable Windows toast notifications | [line 897](../../config/appsettings.sample.json#L897) |
+| `Settings.NotifyConnectionStatus` | boolean | `true` | Notification types | [line 900](../../config/appsettings.sample.json#L900) |
+| `Settings.NotifyErrors` | boolean | `true` | — | [line 901](../../config/appsettings.sample.json#L901) |
+| `Settings.NotifyBackfillComplete` | boolean | `true` | — | [line 902](../../config/appsettings.sample.json#L902) |
+| `Settings.NotifyDataGaps` | boolean | `true` | — | [line 903](../../config/appsettings.sample.json#L903) |
+| `Settings.NotifyStorageWarnings` | boolean | `true` | — | [line 904](../../config/appsettings.sample.json#L904) |
+| `Settings.QuietHoursEnabled` | boolean | `false` | Quiet hours for notifications | [line 907](../../config/appsettings.sample.json#L907) |
+| `Settings.QuietHoursStart` | string | `"22:00"` | — | [line 908](../../config/appsettings.sample.json#L908) |
+| `Settings.QuietHoursEnd` | string | `"07:00"` | — | [line 909](../../config/appsettings.sample.json#L909) |
+| `Settings.AutoReconnectEnabled` | boolean | `true` | Auto-reconnection settings | [line 912](../../config/appsettings.sample.json#L912) |
+| `Settings.MaxReconnectAttempts` | integer | `10` | — | [line 913](../../config/appsettings.sample.json#L913) |
+| `Settings.StatusRefreshIntervalSeconds` | integer | `2` | Status refresh interval in seconds | [line 916](../../config/appsettings.sample.json#L916) |
+| `Settings.ServiceUrl` | string | `"http://localhost:8080"` | URL of the Meridian service Change this if running the service on a different host or port | [line 924](../../config/appsettings.sample.json#L924) |
+| `Settings.ServiceTimeoutSeconds` | integer | `30` | Timeout in seconds for API requests to the service | [line 927](../../config/appsettings.sample.json#L927) |
+| `Settings.BackfillTimeoutMinutes` | integer | `60` | Timeout in minutes for long-running backfill operations | [line 930](../../config/appsettings.sample.json#L930) |
 
 ## `Canonicalization`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Canonicalization` | object | `object (5 keys)` | See: docs/architecture/deterministic-canonicalization.md | [line 937](../../config/appsettings.sample.json#L937) |
-| `Canonicalization.Enabled` | boolean | `false` | Master switch - set true to enable canonicalization pipeline | [line 939](../../config/appsettings.sample.json#L939) |
-| `Canonicalization.Version` | integer | `1` | Mapping version stamped on enriched events. Bump when mapping tables change. | [line 942](../../config/appsettings.sample.json#L942) |
-| `Canonicalization.PilotSymbols` | array | `[]` | Pilot mode: canonicalize only these symbols. Empty/null = all symbols. Use for incremental rollout validation before full enablement. | [line 946](../../config/appsettings.sample.json#L946) |
-| `Canonicalization.EnableDualWrite` | boolean | `false` | Dual-write: persist both raw and enriched events for parity validation. Doubles write volume; use only during Phase 2 validation. | [line 950](../../config/appsettings.sample.json#L950) |
-| `Canonicalization.UnresolvedAlertThresholdPercent` | number | `0.1` | Alert threshold (%) for unresolved mapping rate per provider. | [line 953](../../config/appsettings.sample.json#L953) |
+| `Canonicalization` | object | `object (5 keys)` | See: docs/architecture/deterministic-canonicalization.md | [line 941](../../config/appsettings.sample.json#L941) |
+| `Canonicalization.Enabled` | boolean | `false` | Master switch - set true to enable canonicalization pipeline | [line 943](../../config/appsettings.sample.json#L943) |
+| `Canonicalization.Version` | integer | `1` | Mapping version stamped on enriched events. Bump when mapping tables change. | [line 946](../../config/appsettings.sample.json#L946) |
+| `Canonicalization.PilotSymbols` | array | `[]` | Pilot mode: canonicalize only these symbols. Empty/null = all symbols. Use for incremental rollout validation before full enablement. | [line 950](../../config/appsettings.sample.json#L950) |
+| `Canonicalization.EnableDualWrite` | boolean | `false` | Dual-write: persist both raw and enriched events for parity validation. Doubles write volume; use only during Phase 2 validation. | [line 954](../../config/appsettings.sample.json#L954) |
+| `Canonicalization.UnresolvedAlertThresholdPercent` | number | `0.1` | Alert threshold (%) for unresolved mapping rate per provider. | [line 957](../../config/appsettings.sample.json#L957) |
 
 ## `Serilog`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Serilog` | object | `object (2 keys)` | Read at startup. Sinks are configured in code (console, &lt;DataRoot&gt;/_logs/meridian-.log with daily rolling, 16 MiB / 30-file bounds); a WriteTo block here is ignored with a warning. MDC_DEBUG and MDC_LOG_LEVEL override Default. | [line 966](../../config/appsettings.sample.json#L966) |
-| `Serilog.MinimumLevel` | object | `object (2 keys)` | — | [line 967](../../config/appsettings.sample.json#L967) |
-| `Serilog.MinimumLevel.Default` | string | `"Information"` | — | [line 968](../../config/appsettings.sample.json#L968) |
-| `Serilog.MinimumLevel.Override` | object | `object (2 keys)` | — | [line 969](../../config/appsettings.sample.json#L969) |
-| `Serilog.MinimumLevel.Override.Microsoft` | string | `"Warning"` | — | [line 970](../../config/appsettings.sample.json#L970) |
-| `Serilog.MinimumLevel.Override.System` | string | `"Warning"` | — | [line 971](../../config/appsettings.sample.json#L971) |
-| `Serilog.JsonFile` | boolean | `false` | true also writes newline-delimited JSON (all properties, TraceId, SpanId) to &lt;DataRoot&gt;/_logs/meridian-.json for log shippers. MDC_LOG_JSON=true does the same. | [line 976](../../config/appsettings.sample.json#L976) |
+| `Serilog` | object | `object (2 keys)` | Read at startup. Sinks are configured in code (console, &lt;DataRoot&gt;/_logs/meridian-.log with daily rolling, 16 MiB / 30-file bounds); a WriteTo block here is ignored with a warning. MDC_DEBUG and MDC_LOG_LEVEL override Default. | [line 970](../../config/appsettings.sample.json#L970) |
+| `Serilog.MinimumLevel` | object | `object (2 keys)` | — | [line 971](../../config/appsettings.sample.json#L971) |
+| `Serilog.MinimumLevel.Default` | string | `"Information"` | — | [line 972](../../config/appsettings.sample.json#L972) |
+| `Serilog.MinimumLevel.Override` | object | `object (2 keys)` | — | [line 973](../../config/appsettings.sample.json#L973) |
+| `Serilog.MinimumLevel.Override.Microsoft` | string | `"Warning"` | — | [line 974](../../config/appsettings.sample.json#L974) |
+| `Serilog.MinimumLevel.Override.System` | string | `"Warning"` | — | [line 975](../../config/appsettings.sample.json#L975) |
+| `Serilog.JsonFile` | boolean | `false` | true also writes newline-delimited JSON (all properties, TraceId, SpanId) to &lt;DataRoot&gt;/_logs/meridian-.json for log shippers. MDC_LOG_JSON=true does the same. | [line 980](../../config/appsettings.sample.json#L980) |
 
 ## `ProviderQuotas`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `ProviderQuotas` | object | `object (2 keys)` | Restart-required vendor account declarations; no credential values belong here. Capabilities sharing a credential share these limits. Set actual paid account limits explicitly. | [line 981](../../config/appsettings.sample.json#L981) |
-| `ProviderQuotas.TwelveData` | object | `object (4 keys)` | Basic: 8 credits/minute and 800 credits per UTC day. Fundamentals endpoints each cost 20. FundamentalsEntitled must be explicit for Grow/Venture access; more capacity alone grants none. Set NoDailyLimit only for an account whose vendor plan has no daily limit. | [line 985](../../config/appsettings.sample.json#L985) |
-| `ProviderQuotas.TwelveData.CreditsPerMinute` | integer | `8` | — | [line 986](../../config/appsettings.sample.json#L986) |
-| `ProviderQuotas.TwelveData.DailyCredits` | integer | `800` | — | [line 987](../../config/appsettings.sample.json#L987) |
-| `ProviderQuotas.TwelveData.FundamentalsEntitled` | boolean | `false` | — | [line 988](../../config/appsettings.sample.json#L988) |
-| `ProviderQuotas.TwelveData.NoDailyLimit` | boolean | `false` | — | [line 989](../../config/appsettings.sample.json#L989) |
-| `ProviderQuotas.AlphaVantage` | object | `object (3 keys)` | Free defaults. The daily limit is conservative rolling 24 hours; no vendor reset is assumed. | [line 992](../../config/appsettings.sample.json#L992) |
-| `ProviderQuotas.AlphaVantage.RequestsPerMinute` | integer | `5` | — | [line 993](../../config/appsettings.sample.json#L993) |
-| `ProviderQuotas.AlphaVantage.DailyRequests` | integer | `25` | — | [line 994](../../config/appsettings.sample.json#L994) |
-| `ProviderQuotas.AlphaVantage.NoDailyLimit` | boolean | `false` | — | [line 995](../../config/appsettings.sample.json#L995) |
+| `ProviderQuotas` | object | `object (2 keys)` | Restart-required vendor account declarations; no credential values belong here. Capabilities sharing a credential share these limits. Set actual paid account limits explicitly. | [line 985](../../config/appsettings.sample.json#L985) |
+| `ProviderQuotas.TwelveData` | object | `object (4 keys)` | Basic: 8 credits/minute and 800 credits per UTC day. Fundamentals endpoints each cost 20. FundamentalsEntitled must be explicit for Grow/Venture access; more capacity alone grants none. Set NoDailyLimit only for an account whose vendor plan has no daily limit. | [line 989](../../config/appsettings.sample.json#L989) |
+| `ProviderQuotas.TwelveData.CreditsPerMinute` | integer | `8` | — | [line 990](../../config/appsettings.sample.json#L990) |
+| `ProviderQuotas.TwelveData.DailyCredits` | integer | `800` | — | [line 991](../../config/appsettings.sample.json#L991) |
+| `ProviderQuotas.TwelveData.FundamentalsEntitled` | boolean | `false` | — | [line 992](../../config/appsettings.sample.json#L992) |
+| `ProviderQuotas.TwelveData.NoDailyLimit` | boolean | `false` | — | [line 993](../../config/appsettings.sample.json#L993) |
+| `ProviderQuotas.AlphaVantage` | object | `object (3 keys)` | Free defaults. The daily limit is conservative rolling 24 hours; no vendor reset is assumed. | [line 996](../../config/appsettings.sample.json#L996) |
+| `ProviderQuotas.AlphaVantage.RequestsPerMinute` | integer | `5` | — | [line 997](../../config/appsettings.sample.json#L997) |
+| `ProviderQuotas.AlphaVantage.DailyRequests` | integer | `25` | — | [line 998](../../config/appsettings.sample.json#L998) |
+| `ProviderQuotas.AlphaVantage.NoDailyLimit` | boolean | `false` | — | [line 999](../../config/appsettings.sample.json#L999) |

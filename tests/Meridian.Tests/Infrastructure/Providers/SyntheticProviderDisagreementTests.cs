@@ -76,7 +76,7 @@ public sealed class SyntheticProviderDisagreementTests
         => Validate(ToBars(scenario.ReferenceBars[symbol], SyntheticScenario.ReferenceProvider),
             ToBars(scenario.SecondaryBars[symbol], SyntheticScenario.SecondaryProvider), policy);
 
-    private static Task<int> Validate(IReadOnlyList<HistoricalBar> reference, IReadOnlyList<HistoricalBar> secondary, CrossProviderTolerancePolicy policy)
+    private static async Task<int> Validate(IReadOnlyList<HistoricalBar> reference, IReadOnlyList<HistoricalBar> secondary, CrossProviderTolerancePolicy policy)
     {
         var source = Substitute.For<IHistoricalDataProvider>();
         source.Name.Returns(SyntheticScenario.ReferenceProvider);
@@ -89,7 +89,8 @@ public sealed class SyntheticProviderDisagreementTests
             (symbol, _, _) => Task.FromResult(symbol),
             Log.Logger,
             () => policy);
-        return validator.ValidateAsync(reference, reference[0].Symbol, null, null, SyntheticScenario.ReferenceProvider, CancellationToken.None);
+        return (await validator.ValidateAsync(reference, reference[0].Symbol, null, null, SyntheticScenario.ReferenceProvider, CancellationToken.None))
+            .Discrepancies;
     }
 
     private static IReadOnlyList<HistoricalBar> ToBars(IReadOnlyList<SyntheticBar> bars, string source)
