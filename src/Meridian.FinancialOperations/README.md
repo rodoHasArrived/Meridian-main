@@ -6,10 +6,17 @@ module_id: SRC-DESIGN-FINANCIAL-OPERATIONS
 path: src/Meridian.FinancialOperations
 status: active
 owner_lane: Accounting and Ledger
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.FinancialOperations
+
+`BrokerStatementCashService` verifies completed statement artifacts and consumes scoped
+broker observations. `FileBrokerStatementCashStore` retains comparisons and claims.
+`BrokerStatementCashMatcher` pairs statement transactions with a single broker cash delivery.
+It compares original signed amounts within currency, preserves ambiguous and unmatched legs,
+and separates trade, settlement and UTC posting dates. It never creates an accounting instruction.
+See the [matching rules](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
 `FinancingCostReadService` can retain the latest 50 events per visible account and currency
 from the same population as the full-period totals. Only charged events affect charged net.
