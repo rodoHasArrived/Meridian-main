@@ -18,7 +18,8 @@ public sealed class CrossProviderValidatorTests
 {
     private const int Sessions = 10;
 
-    private static IReadOnlyList<HistoricalBar> Bars(string source, decimal closeMultiplier, string symbol = "SPY", int offsetDays = 0)
+    private static IReadOnlyList<HistoricalBar> Bars(string source, decimal closeMultiplier, string symbol = "SPY",
+        int offsetDays = 0, HistoricalPriceBasis basis = HistoricalPriceBasis.Raw)
         => Enumerable.Range(0, Sessions)
             .Select(i => new HistoricalBar(
                 symbol,
@@ -26,7 +27,7 @@ public sealed class CrossProviderValidatorTests
                 100m + i, 105m + i, 95m + i, Math.Round((102m + i) * closeMultiplier, 4),
                 1000L * (i + 1),
                 source,
-                i))
+                i, PriceBasis: basis))
             .ToArray();
 
     private static CrossProviderValidator Create(CrossProviderTolerancePolicy? policy,
@@ -157,6 +158,58 @@ public sealed class CrossProviderValidatorTests
         result.BarsCompared.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData("SPY", HistoricalPriceBasis.SplitAdjusted)]
+    [InlineData("SPY", HistoricalPriceBasis.Unknown)]
+    [InlineData("QQQ", HistoricalPriceBasis.Raw)]
+    public async Task IncompatibleBasisOrInstrument_IsNotEvidenceOfAgreement(string symbol, HistoricalPriceBasis basis)
+    {
+        var validator = Create(null, comparison =>
+        {
+            comparison.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+                .Returns(Bars("tiingo", 1m, symbol, basis: basis));
+            return comparison;
+        });
+
+        var result = await Validate(validator);
+
+        result.Status.Should().Be(ProviderCrossValidationStatus.NotCompared);
+        result.BarsCompared.Should().Be(0);
+        result.Samples.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnObservedSource_IsNotComparedAgainstASimulatedProvider()
+    {
+        var validator = Create(null, comparison =>
+        {
+            comparison.IsSimulated.Returns(true);
+            return comparison;
+        });
+
+        var result = await Validate(validator);
+
+        result.Status.Should().Be(ProviderCrossValidationStatus.NoComparisonProvider);
+    }
+
+    [Fact]
+    public async Task DuplicateSourceAndComparisonSessions_AreExcluded()
+    {
+        var primary = Bars("stooq", 1m);
+        var secondary = Bars("tiingo", 1m);
+        var validator = Create(new CrossProviderTolerancePolicy(BackfillBarsToCompare: null), comparison =>
+        {
+            comparison.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+                .Returns(secondary.Append(secondary[1]).ToArray());
+            return comparison;
+        });
+
+        var result = await validator.ValidateAsync(primary.Append(primary[0]).ToArray(), "SPY", null, null, "stooq", CancellationToken.None);
+
+        result.Status.Should().Be(ProviderCrossValidationStatus.Agreed);
+        result.BarsCompared.Should().Be(Sessions - 2);
+    }
+
     [Fact]
     public async Task Samples_AreBoundedButDiscrepanciesAreCountedInFull()
     {
@@ -166,7 +219,8 @@ public sealed class CrossProviderValidatorTests
         comparison.Name.Returns("tiingo");
         var sessions = ProviderCrossValidationResult.MaxSamples + 5;
         HistoricalBar[] Make(string provider, decimal close) => Enumerable.Range(0, sessions)
-            .Select(i => new HistoricalBar("SPY", new DateOnly(2026, 1, 1).AddDays(i), close, close, close, close, 1, provider, i))
+            .Select(i => new HistoricalBar("SPY", new DateOnly(2026, 1, 1).AddDays(i), close, close, close, close, 1, provider, i,
+                PriceBasis: HistoricalPriceBasis.Raw))
             .ToArray();
         comparison.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .Returns(Make("tiingo", 110m));

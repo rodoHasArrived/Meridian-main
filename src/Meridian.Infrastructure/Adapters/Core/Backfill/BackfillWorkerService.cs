@@ -1090,7 +1090,8 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
 
             if (!_jobProvenance.TryGetValue(job, out var evidence))
             {
-                using var composite = routing?.CreateComposite(job.PreferredProviders, _symbolResolver, _log, _progressTracker);
+                using var composite = routing?.CreateComposite(job.PreferredProviders, _symbolResolver, _log, _progressTracker,
+                    crossValidationPolicy: () => CrossProviderTolerancePolicy.FromConfig(_appConfig));
                 evidence = GetJobProvenance(job, composite ?? _provider);
             }
 
@@ -1118,7 +1119,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
     private async Task WriteBarsToStorageAsync(BackfillRequest request, IReadOnlyList<HistoricalBar> bars, CancellationToken ct)
     {
         var successful = request.RoutingAttempts.LastOrDefault(attempt =>
-            attempt.Reason is "completed" or "stale-data-accepted")?.ProviderId ?? "unknown";
+            attempt.Reason is "completed" or "completed-partial" or "stale-data-accepted")?.ProviderId ?? "unknown";
         var normalized = bars.Select(bar =>
         {
             var source = string.IsNullOrWhiteSpace(bar.Source) || string.Equals(bar.Source, "composite", StringComparison.OrdinalIgnoreCase)

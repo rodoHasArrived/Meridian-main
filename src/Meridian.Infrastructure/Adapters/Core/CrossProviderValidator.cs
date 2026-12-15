@@ -75,8 +75,10 @@ internal sealed class CrossProviderValidator
             new(receiptSymbol, sourceId, comparisonId, status, compared, discrepancies,
                 policy.BackfillCloseTolerancePercent, policy.BackfillBarsToCompare, samples ?? []);
 
-        // Try to validate with a different provider
-        var validationProvider = _providers.FirstOrDefault(p => p.Name != sourceProvider);
+        var sourceIsSimulated = _providers.FirstOrDefault(p =>
+            string.Equals(p.Name, sourceProvider, StringComparison.OrdinalIgnoreCase))?.IsSimulated ?? false;
+        var validationProvider = _providers.FirstOrDefault(p =>
+            !string.Equals(p.Name, sourceProvider, StringComparison.OrdinalIgnoreCase) && p.IsSimulated == sourceIsSimulated);
         if (validationProvider is null)
             return Result(null, ProviderCrossValidationStatus.NoComparisonProvider);
 
@@ -106,16 +108,20 @@ internal sealed class CrossProviderValidator
                 return Result(comparisonId, ProviderCrossValidationStatus.ComparisonEmpty);
 
             var tolerance = (decimal)policy.BackfillCloseTolerancePercent / 100m;
-            var compared = policy.BackfillBarsToCompare is { } limit ? bars.Take(limit) : bars;
-            var bySession = validationBars
-                .GroupBy(b => b.SessionDate)
-                .ToDictionary(g => g.Key, g => g.First());
+            var sourceBars = UniqueSessions(bars.Where(bar => string.Equals(bar.Symbol, symbol, StringComparison.OrdinalIgnoreCase)));
+            var compared = policy.BackfillBarsToCompare is { } limit ? sourceBars.Take(limit) : sourceBars;
+            var bySession = UniqueSessions(validationBars
+                .Where(bar => string.Equals(bar.Symbol, resolvedSymbol, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(bar.Symbol, symbol, StringComparison.OrdinalIgnoreCase)))
+                .ToDictionary(bar => bar.SessionDate);
             var barsCompared = 0;
             var discrepancies = 0;
             var samples = ImmutableArray.CreateBuilder<ProviderCrossValidationDiscrepancy>();
             foreach (var bar in compared)
             {
-                if (!bySession.TryGetValue(bar.SessionDate, out var matchingBar) || bar.Close == 0)
+                if (!bySession.TryGetValue(bar.SessionDate, out var matchingBar) ||
+                    bar.PriceBasis == HistoricalPriceBasis.Unknown || !Enum.IsDefined(bar.PriceBasis) ||
+                    bar.PriceBasis != matchingBar.PriceBasis || bar.Close == 0)
                     continue;
 
                 barsCompared++;
@@ -151,6 +157,11 @@ internal sealed class CrossProviderValidator
             return Result(comparisonId, ProviderCrossValidationStatus.ComparisonFailed);
         }
     }
+
+    private static IEnumerable<HistoricalBar> UniqueSessions(IEnumerable<HistoricalBar> bars)
+        => bars.GroupBy(bar => bar.SessionDate)
+            .Where(group => group.Count() == 1)
+            .Select(group => group.Single());
 
     private sealed class NoLease : IDisposable
     {

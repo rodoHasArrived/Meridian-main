@@ -32,9 +32,9 @@ namespace Meridian.Core.Config;
 /// acquisition cost in previews and receipts; never to purchase, change, or enforce a subscription.
 /// </param>
 /// <param name="EnableCrossValidation">
-/// When true, every daily composite backfill compares the serving provider's closes against the next
-/// configured provider under <c>CrossProviderTolerancePolicy</c> and records a typed outcome on the
-/// run's provenance receipt. Off by default: it adds one comparison request per symbol.
+/// Compares fresh daily composite results with another provider of the same evidence type under
+/// <c>CrossProviderTolerancePolicy</c> and records the outcome on the run's provenance receipt.
+/// Off by default. When eligible, it adds one comparison request per symbol.
 /// </param>
 public sealed record BackfillConfig(
     bool Enabled = false,

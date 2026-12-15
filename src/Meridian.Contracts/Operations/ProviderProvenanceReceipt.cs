@@ -36,7 +36,7 @@ public static class ProviderCrossValidationStatus
     /// <summary>At least one compared session exceeded tolerance.</summary>
     public const string Discrepant = "Discrepant";
 
-    /// <summary>No other provider was configured to compare against.</summary>
+    /// <summary>No other provider of the same evidence type was configured to compare against.</summary>
     public const string NoComparisonProvider = "NoComparisonProvider";
 
     /// <summary>The comparison provider returned no bars.</summary>
@@ -45,7 +45,7 @@ public static class ProviderCrossValidationStatus
     /// <summary>The comparison provider failed; the source data was still accepted.</summary>
     public const string ComparisonFailed = "ComparisonFailed";
 
-    /// <summary>The comparison provider returned bars, but none shared a session with the source.</summary>
+    /// <summary>No shared session had an unambiguous instrument identity and a common known price basis.</summary>
     public const string NotCompared = "NotCompared";
 
     /// <summary>

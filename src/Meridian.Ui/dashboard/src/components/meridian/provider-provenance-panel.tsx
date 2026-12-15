@@ -103,7 +103,7 @@ const crossValidationStatusLabels = {
   NoComparisonProvider: "No comparison provider",
   ComparisonEmpty: "Comparison returned no bars",
   ComparisonFailed: "Comparison failed",
-  NotCompared: "No overlapping sessions",
+  NotCompared: "No eligible overlapping sessions",
   ComparisonSkipped: "Comparison skipped (provider busy or rate limited)"
 } satisfies Record<ProviderCrossValidationStatus, string>;
 

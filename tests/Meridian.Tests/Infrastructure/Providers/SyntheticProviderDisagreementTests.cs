@@ -64,8 +64,10 @@ public sealed class SyntheticProviderDisagreementTests
     {
         // Reference 100.00, secondary 101.50: relative difference 1.50 / 100.00 = 1.5% > 1%.
         var day = new DateOnly(2026, 2, 2);
-        var reference = new[] { new HistoricalBar("ZZSYN901", day, 100m, 100m, 100m, 100.00m, 1_000, SyntheticScenario.ReferenceProvider) };
-        var secondary = new[] { new HistoricalBar("ZZSYN901", day, 100m, 101.50m, 100m, 101.50m, 1_000, SyntheticScenario.SecondaryProvider) };
+        var reference = new[] { new HistoricalBar("ZZSYN901", day, 100m, 100m, 100m, 100.00m, 1_000,
+            SyntheticScenario.ReferenceProvider, PriceBasis: HistoricalPriceBasis.Raw) };
+        var secondary = new[] { new HistoricalBar("ZZSYN901", day, 100m, 101.50m, 100m, 101.50m, 1_000,
+            SyntheticScenario.SecondaryProvider, PriceBasis: HistoricalPriceBasis.Raw) };
 
         (await Validate(reference, secondary, new CrossProviderTolerancePolicy(BackfillCloseTolerancePercent: 1.0, BackfillBarsToCompare: null))).Should().Be(1);
         (await Validate(reference, secondary, new CrossProviderTolerancePolicy(BackfillCloseTolerancePercent: 1.5, BackfillBarsToCompare: null))).Should().Be(0,

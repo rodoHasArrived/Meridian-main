@@ -183,6 +183,11 @@ quote or unavailable revalidation returns a conflict before a new order is dispa
 Existing intent replay still retrieves retained outcomes. The revision grants no authority.
 See [execution workflows](../../docs/engineering/execution-workflows.md).
 
+The open-order list and order detail routes require account-scoped `ViewTrades` for every
+fund-owned order, including legacy orders without an intent. Broker orders also require
+visible fund ownership. An inaccessible order is omitted from the list and returns 404
+when requested by ID.
+
 ## Cancel-all incident reads
 
 The `cancelAll` field on `GET /api/execution/controls` describes caller eligibility and

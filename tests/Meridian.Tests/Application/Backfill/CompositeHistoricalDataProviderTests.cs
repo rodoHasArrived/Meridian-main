@@ -963,14 +963,14 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     [InlineData(false)]
     public async Task GetDailyBarsAsync_CrossValidation_RecordsTypedOutcomeOnReceiptOnlyWhenEnabled(bool enabled)
     {
-        var bars = CreateBars("SPY", 3);
+        var bars = CreateBars("SPY", 3, HistoricalPriceBasis.Raw);
         var primary = CreateMockProvider("p1", priority: 1);
         primary.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .Returns(bars);
         var comparison = CreateMockProvider("p2", priority: 2);
         comparison.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .Returns(bars.Select(bar => new HistoricalBar(bar.Symbol, bar.SessionDate, bar.Open, bar.High, bar.Low,
-                bar.Close * 1.005m, bar.Volume, "p2", bar.SequenceNumber)).ToArray());
+                bar.Close * 1.005m, bar.Volume, "p2", bar.SequenceNumber, PriceBasis: bar.PriceBasis)).ToArray());
         using var composite = new CompositeHistoricalDataProvider(
             new[] { primary, comparison },
             enableCrossValidation: enabled,
@@ -1054,7 +1054,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
             enableRateLimitRotation: false);
     }
 
-    private static IReadOnlyList<HistoricalBar> CreateBars(string symbol, int count)
+    private static IReadOnlyList<HistoricalBar> CreateBars(string symbol, int count, HistoricalPriceBasis basis = HistoricalPriceBasis.Unknown)
     {
         return Enumerable.Range(0, count)
             .Select(i => new HistoricalBar(
@@ -1063,7 +1063,8 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
                 100m + i, 105m + i, 95m + i, 102m + i,
                 1000L * (i + 1),
                 "test",
-                i))
+                i,
+                PriceBasis: basis))
             .ToArray();
     }
 

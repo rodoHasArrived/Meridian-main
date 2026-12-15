@@ -75,9 +75,8 @@ public sealed partial class StrategyRunReadService
         }
 
         // Cumulative P&L per symbol at the close of each boundary day.
-        var closedLots = snapshots[^1].Accounts.Values
-            .SelectMany(static account => account.ClosedLots ?? [])
-            .ToArray();
+        var closedLots = ClosedLotsBySymbol.Create(snapshots[^1].Accounts.Values
+            .SelectMany(static account => account.ClosedLots ?? []));
         var atCurrentEnd = CumulativePnlAsOf(snapshots, closedLots, end);
         var atBaselineEnd = CumulativePnlAsOf(snapshots, closedLots, baselineEnd);
         var atBaselineStart = CumulativePnlAsOf(snapshots, closedLots, baselineStart.AddDays(-1));
@@ -136,7 +135,7 @@ public sealed partial class StrategyRunReadService
     /// realized P&amp;L plus the realized result of the lots closed after that snapshot, up to the day.
     /// Before the first snapshot every symbol is zero.
     /// </summary>
-    private static Dictionary<string, decimal> CumulativePnlAsOf(IReadOnlyList<PortfolioSnapshot> ordered, IReadOnlyList<ClosedLot> closedLots, DateOnly day)
+    private static Dictionary<string, decimal> CumulativePnlAsOf(IReadOnlyList<PortfolioSnapshot> ordered, ClosedLotsBySymbol closedLots, DateOnly day)
     {
         var lastSeen = new Dictionary<string, (DateTimeOffset At, decimal Realized, decimal Total)>(StringComparer.OrdinalIgnoreCase);
         PortfolioSnapshot? latest = null;
@@ -164,27 +163,68 @@ public sealed partial class StrategyRunReadService
         {
             cumulative[symbol] = latest.Positions.ContainsKey(symbol)
                 ? seen.Total
-                : seen.Realized + ClosedLotPnl(closedLots, symbol, after: seen.At, day);
+                : seen.Realized + closedLots.RealizedPnl(symbol, after: seen.At, day);
         }
 
         // A symbol opened and closed between two snapshots never appears in one.
-        foreach (var symbol in closedLots.Select(static lot => lot.Symbol).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var symbol in closedLots.Symbols)
         {
             if (!lastSeen.ContainsKey(symbol))
             {
-                cumulative[symbol] = ClosedLotPnl(closedLots, symbol, after: DateTimeOffset.MinValue, day);
+                cumulative[symbol] = closedLots.RealizedPnl(symbol, after: DateTimeOffset.MinValue, day);
             }
         }
 
         return cumulative;
     }
 
-    private static decimal ClosedLotPnl(IReadOnlyList<ClosedLot> closedLots, string symbol, DateTimeOffset after, DateOnly day) =>
-        closedLots
-            .Where(lot => string.Equals(lot.Symbol, symbol, StringComparison.OrdinalIgnoreCase)
-                && lot.ClosedAt > after
-                && DateOnly.FromDateTime(lot.ClosedAt.UtcDateTime) <= day)
-            .Sum(static lot => lot.RealizedPnl);
+    /// <summary>
+    /// The run's closed lots grouped by symbol (case-insensitive), each group in the run's lot order,
+    /// so a flat symbol reads only its own lots. <see cref="Symbols"/> lists each symbol once, with
+    /// its first spelling, in order of first appearance.
+    /// </summary>
+    private sealed class ClosedLotsBySymbol
+    {
+        private readonly Dictionary<string, List<ClosedLot>> _lots = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<string> _symbols = [];
+
+        public IReadOnlyList<string> Symbols => _symbols;
+
+        public static ClosedLotsBySymbol Create(IEnumerable<ClosedLot> lots)
+        {
+            var index = new ClosedLotsBySymbol();
+            foreach (var lot in lots)
+            {
+                if (!index._lots.TryGetValue(lot.Symbol, out var group))
+                {
+                    index._lots[lot.Symbol] = group = [];
+                    index._symbols.Add(lot.Symbol);
+                }
+
+                group.Add(lot);
+            }
+
+            return index;
+        }
+
+        /// <summary>The realized P&amp;L of the symbol's lots closed after <paramref name="after"/> and on or before <paramref name="day"/>, summed in lot order.</summary>
+        public decimal RealizedPnl(string symbol, DateTimeOffset after, DateOnly day)
+        {
+            var total = 0m;
+            if (_lots.TryGetValue(symbol, out var group))
+            {
+                foreach (var lot in group)
+                {
+                    if (lot.ClosedAt > after && DateOnly.FromDateTime(lot.ClosedAt.UtcDateTime) <= day)
+                    {
+                        total += lot.RealizedPnl;
+                    }
+                }
+            }
+
+            return total;
+        }
+    }
 
     private static decimal EquityAsOf(IReadOnlyList<PortfolioSnapshot> ordered, DateOnly day, decimal initialEquity)
     {

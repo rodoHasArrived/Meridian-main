@@ -51,10 +51,10 @@ appended to the evidence reference after `&crossCheck=`; `ValuationMarkCorrectio
 references with that suffix stripped. Focused coverage: `CrossCheckedMarkPriceSourceTests`.
 
 Historical backfill can apply the same idea to research bars. `Backfill.EnableCrossValidation`
-(off by default; it adds one comparison request per symbol) makes every daily composite backfill,
-whether built by `BackfillCoordinator`, `ProviderFactory`, a `BackfillRoutingSnapshot` or the
-background worker, compare the serving provider's closes with the next configured provider under
-`CrossProviderTolerancePolicy`. `CrossProviderValidator` returns a typed
+(off by default) compares fresh daily composite results with another configured provider under
+`CrossProviderTolerancePolicy`. Comparisons require matching instrument identity and a known common
+price basis. Observed and simulated bars are compared only within the same evidence type. Stale
+fallbacks carry their existing routing status. `CrossProviderValidator` returns a typed
 `ProviderCrossValidationResult` (`Agreed`, `Discrepant`, `NoComparisonProvider`, `ComparisonEmpty`,
 `ComparisonFailed`, `NotCompared`, `ComparisonSkipped`) with bounded per-session samples measured in
 basis points against the midpoint. A missing or failed comparison is never recorded as agreement.
