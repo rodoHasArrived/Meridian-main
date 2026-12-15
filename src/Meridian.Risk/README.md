@@ -58,7 +58,7 @@ This layer owns risk decision logic and reusable rules. It should stay independe
   the synchronized brokerage account is not entitled to. An unreported or stale permission is
   unknown: it refuses on a live account and only warns on a paper account.
 - `Scenarios/` - margin stress scenarios (`MarginStressScenarioService`, `LinearAccountStressModel`,
-  `MarginStressRunStore`).
+  `MarginStressProposalModel`, `MarginStressRunStore`).
 - `KillSwitchSweepTripHandler.cs` - the production circuit-breaker trip handler: sweeps open orders
   through the order manager's kill-switch cancel-all and audits the sweep's actual outcome.
 - `PortfolioExposure.cs` - `IPortfolioExposureProvider` and the exposure snapshot the
@@ -274,4 +274,12 @@ adapts the Margin Control Center read), and `MarginStressRunStore` retains runs 
 reads, so verification can recompute a retained run and report evidence drift. Nothing here
 creates orders, transfers, borrowing, journal entries or certifications; the model id and version
 are retained with every run, and a model change must raise `ModelVersion`.
+
+Model v3 adds two hypothetical decision aids. `LinearAccountStressModel.SolveCure` reports, per
+scenario, the cash deposit and the pro-rata reduction of revalued longs at which headroom (after
+horizon financing when known) is exactly zero, solved piecewise on whether the loan is fully
+repaid. `MarginStressProposalModel` applies deposits, withdrawals, reductions and additions to a
+copy of one baseline and evaluates it under the run's scenarios beside the current result. Trades
+are at reported value with no costs; proceeds repay the loan first and any borrowing a proposal
+needs is an assumption. Verification of v1/v2 runs ignores the cure fields they never produced.
 
