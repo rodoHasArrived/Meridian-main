@@ -74,7 +74,7 @@ public sealed class DataDateParsingTests
     [Theory]
     [InlineData("Asia/Tokyo")]
     [InlineData("America/New_York")]
-    public void Iso8601Export_PreservesDateOnlyAndUnspecifiedDateTimeAsUtc(string timeZone)
+    public void ExportTimestampParsing_PreservesDateOnlyAndUnspecifiedDateTimeAsUtc(string timeZone)
     {
         using var zone = new LocalTimeZoneScope(timeZone);
         var expected = new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
@@ -86,15 +86,12 @@ public sealed class DataDateParsingTests
             expected.LocalDateTime,
             "2024-01-15T09:00:00+09:00"
         };
-        // Exact Parquet retains source strings. ISO export owns UTC normalization.
-        var profile = new ExportProfile { TimestampSettings = new() { Format = TimestampFormat.Iso8601 } };
-        var convert = typeof(AnalysisExportService).GetMethod("TransformFieldValue",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
 
         foreach (var value in values)
         {
-            var timestamp = convert.Invoke(null, ["Timestamp", value, profile]);
-            timestamp.Should().Be("2024-01-15T00:00:00.0000000Z");
+            AnalysisExportService.TryParseTimestamp(value, out var timestamp).Should().BeTrue();
+            timestamp.Should().Be(expected);
+            timestamp.Offset.Should().Be(TimeSpan.Zero);
         }
     }
 

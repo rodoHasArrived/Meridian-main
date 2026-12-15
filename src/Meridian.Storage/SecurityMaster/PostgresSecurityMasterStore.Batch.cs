@@ -1,3 +1,4 @@
+using System.Data;
 using Meridian.Contracts.SecurityMaster;
 using Npgsql;
 
@@ -16,19 +17,23 @@ public sealed partial class PostgresSecurityMasterStore
         if (ids.Length == 0)
             return results;
 
-        // Only the mutation's own ID may observe its uncommitted projection. Preserve the
-        // existing per-ID connection ownership and serialized lease for mixed-scope reads.
-        if (ids.Any(id => PostgresSecurityMasterMutation.IsActiveFor(_options, id)))
+        // Only the mutation's own ID may see its uncommitted projection. Release its
+        // serialized lease before reading any other IDs on an independent connection.
+        var local = Array.FindIndex(ids, id => PostgresSecurityMasterMutation.IsActiveFor(_options, id));
+        if (local >= 0)
         {
-            foreach (var id in ids)
-            {
-                if (await GetDetailAsync(id, ct).ConfigureAwait(false) is { } detail)
-                    results.Add(id, detail);
-            }
-            return results;
+            var id = ids[local];
+            if (await ReadMutationDetailAsync(id, ct).ConfigureAwait(false) is { } detail)
+                results.Add(id, detail);
+            if (ids.Length == 1)
+                return results;
+            ids = ids.Where(other => other != id).ToArray();
         }
 
+        // READ COMMITTED takes a fresh snapshot per statement, even on one connection.
+        // Keep terms, identifiers, alias revision stamps and aliases on the same snapshot.
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var snapshot = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct).ConfigureAwait(false);
         var projections = new Dictionary<Guid, SecurityProjectionRecord>();
         await ReadAsync($"""
             select security_id, asset_class, status, display_name, currency,
@@ -68,6 +73,8 @@ public sealed partial class PostgresSecurityMasterStore
             aliases[id].Add(ReadCurrentAlias(reader, id));
         }).ConfigureAwait(false);
 
+        await snapshot.CommitAsync(ct).ConfigureAwait(false);
+
         foreach (var (id, projection) in projections)
         {
             ct.ThrowIfCancellationRequested();
@@ -82,11 +89,36 @@ public sealed partial class PostgresSecurityMasterStore
         async Task ReadAsync(string sql, Action<NpgsqlDataReader> consume)
         {
             await using var command = connection.CreateCommand();
+            command.Transaction = snapshot;
             command.CommandText = sql;
             command.Parameters.AddWithValue("ids", ids);
             await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
                 consume(reader);
         }
+    }
+
+    private async Task<SecurityDetailDto?> ReadMutationDetailAsync(Guid id, CancellationToken ct)
+    {
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        // The caller owns a READ COMMITTED transaction. Every projection replacement and
+        // standalone alias write touches the parent, even when its event version is unchanged.
+        // Compare xmin only within this lease. Never replay the enclosing mutation.
+        await using var stamp = lease.Connection.CreateCommand();
+        stamp.Transaction = lease.Transaction;
+        stamp.CommandText = $"select xmin from {Qualified("securities")} where security_id = @id";
+        stamp.Parameters.AddWithValue("id", id);
+        var before = await stamp.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            if (before is null)
+                return null;
+            var projection = await GetProjectionCoreAsync(lease.Connection, id, ct).ConfigureAwait(false);
+            var after = await stamp.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            if (Equals(before, after))
+                return projection is null ? null : SecurityMasterDbMapper.ToDetail(projection);
+            before = after;
+        }
+        throw new SecurityMasterMutationConflictException(id);
     }
 }
