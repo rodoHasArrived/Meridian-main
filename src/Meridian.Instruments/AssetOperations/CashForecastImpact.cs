@@ -44,22 +44,24 @@ public sealed record CashForecastImpact(
         var confirmed = new List<ForecastDependency>();
         var possible = new List<ForecastDependency>();
         var replacements = new List<ProposedForecastReplacement>();
-        var candidates = rows.Where(r => r.Flow.SecurityId == anchor.SecurityId).ToArray();
-        // Flow versions are unique only within a retained forecast window.
-        var matches = candidates.Where(r => SameInput(anchor, r.Flow))
-            .Select(r => (r.Snapshot.Inputs.PeriodStart, r.Snapshot.Inputs.PeriodEnd, r.Flow.FlowId, r.Flow.VersionId)).ToHashSet();
-        var proposed = new HashSet<(DateOnly, DateOnly, string, string)>();
+        var candidates = rows.Where(r => r.Flow.SecurityId == anchor.SecurityId);
+        // In append order each correction can itself be superseded within the same window and flow.
+        var linked = new HashSet<(DateOnly Start, DateOnly End, string FlowId, string VersionId)>();
         foreach (var (snapshot, flow) in candidates)
         {
+            var version = (snapshot.Inputs.PeriodStart, snapshot.Inputs.PeriodEnd, flow.FlowId, flow.VersionId);
             ForecastDependency Link(string reason) => new(snapshot.SnapshotId, snapshot.Inputs.RunId, flow,
                 calendar.Where(p => p.StartDate <= flow.EconomicDate && flow.EconomicDate <= p.EndDate).ToArray(), reason);
 
             if (SameInput(anchor, flow))
-                confirmed.Add(Link(anchor.FlowType == "FactorPaydown" ? "Same factor source, date and digest" : "Same instrument revision"));
-            else if (flow.SupersedesVersionId is { } prior &&
-                matches.Contains((snapshot.Inputs.PeriodStart, snapshot.Inputs.PeriodEnd, flow.FlowId, prior)))
             {
-                if (proposed.Add((snapshot.Inputs.PeriodStart, snapshot.Inputs.PeriodEnd, flow.FlowId, flow.VersionId)))
+                linked.Add(version);
+                confirmed.Add(Link(anchor.FlowType == "FactorPaydown" ? "Same factor source, date and digest" : "Same instrument revision"));
+            }
+            else if (flow.SupersedesVersionId is { } prior &&
+                linked.Contains((snapshot.Inputs.PeriodStart, snapshot.Inputs.PeriodEnd, flow.FlowId, prior)))
+            {
+                if (linked.Add(version))
                     replacements.Add(new(prior, Link("Explicitly supersedes the retained expectation")));
             }
             else if (flow.EconomicDate >= anchor.EconomicDate &&

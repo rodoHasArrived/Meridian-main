@@ -6,7 +6,7 @@ import { investigateCashForecast } from "@/lib/api/account-oversight.api";
 import type { AccountCashForecastSnapshot, CashForecastImpact, ForecastDependency, OversightScope } from "@/types/account-oversight";
 
 interface InvestigationNavigation {
-  onInspect: (snapshotId: string) => void;
+  onInspect: ((snapshotId: string) => void) | undefined;
 }
 
 export function ForecastImpact({ scope, snapshot, onInspect }: InvestigationNavigation & {
@@ -74,7 +74,8 @@ function Results({ title, rows, revised, onInspect }: InvestigationNavigation & 
           <p>Snapshot {snapshotId} · Expectation {flow.versionId} {flow.supersedesVersionId && `· Supersedes ${flow.supersedesVersionId}`}</p>
           <p>Projection {flow.projectionRunId ?? "unavailable"} · {flow.projectionEngineVersion ?? "Engine unavailable"}</p>
           <p>Security {flow.securityId} · Input {flow.termsVersionId ?? flow.provenance.sourceEntityId} · Evidence {evidence.evidenceId} · {flow.provenance.sourceContentHash}</p>
-          <Button variant="outline" size="sm" onClick={() => onInspect(snapshotId)}>Inspect retained run {runId}</Button>
+          <Button variant="outline" size="sm" disabled={!onInspect} disabledReason="Finish or cancel preparation before switching runs."
+            onClick={() => onInspect?.(snapshotId)}>Inspect retained run {runId}</Button>
         </details>
       </div>;
     })}

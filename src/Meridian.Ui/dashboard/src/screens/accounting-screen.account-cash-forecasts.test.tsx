@@ -229,6 +229,36 @@ describe("AccountCashForecastsPanel", () => {
     expect(api.captureCashForecast).not.toHaveBeenCalled();
   });
 
+  it("locks investigation navigation until retained input preparation ends", async () => {
+    const user = userEvent.setup();
+    const earlier = snapshot();
+    const latest = snapshot(request({ runId: "latest" }), { snapshotId: "snapshot-2" });
+    const expectation = earlier.inputs.flows[0];
+    api.listCashForecasts.mockResolvedValue([earlier, latest]);
+    api.getCashForecast.mockResolvedValue(earlier);
+    api.investigateCashForecast.mockResolvedValue({
+      scope: latest.inputs.scope, versionId: expectation.versionId,
+      confirmed: [earlier, latest].map(run => ({
+        snapshotId: run.snapshotId, runId: run.inputs.runId, expectation, periods: [], reason: "Same instrument revision"
+      })),
+      possible: [], proposedReplacements: [], firstAffectedPeriod: null, completeDependencies: 0,
+      requiresAccountingReview: true, canPost: false, canRecalculate: false
+    });
+    render(view());
+    await user.click(await screen.findByRole("button", { name: "Investigate impact" }));
+    await user.click((await screen.findAllByText("Calculation and retained evidence"))[0]);
+    const inspect = () => screen.getByRole("button", { name: "Inspect retained run cash-run-1" });
+    await user.click(screen.getByRole("button", { name: "Prepare from retained inputs" }));
+    await user.type(screen.getByLabelText("Correction rationale"), "Keep this draft");
+    expect(inspect()).toBeDisabled();
+    await user.click(inspect());
+    expect(api.getCashForecast).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Correction rationale")).toHaveValue("Keep this draft");
+    await user.click(screen.getByRole("button", { name: "Cancel preparation" }));
+    await user.click(inspect());
+    expect(api.getCashForecast).toHaveBeenCalledWith(scope, earlier.snapshotId, { signal: expect.any(AbortSignal) });
+  });
+
   it("retains earlier predictions when a linked factor correction is inspected", async () => {
     const user = userEvent.setup();
     const original = snapshot();

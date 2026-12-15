@@ -93,7 +93,7 @@ function ScopedCashForecastsPanel({ scope, context, onDirtyChange }: AccountCash
   }, [accountId, ledgerBookId, baseCurrency, revision]);
 
   async function inspect(snapshotId: string) {
-    if (operation.current || busy || !snapshotId) return;
+    if (operation.current || busy || preparing || !snapshotId) return;
     const controller = new AbortController();
     operation.current = controller;
     setBusy("detail");
@@ -182,7 +182,7 @@ function ScopedCashForecastsPanel({ scope, context, onDirtyChange }: AccountCash
       {loading ? <p role="status" className="text-sm">Loading authoritative cash forecast history…</p> : null}
       {!loading && !error && history.length === 0 ? <p role="status" className="text-sm">No cash forecasts retained for this account and book.</p> : null}
       {busy === "detail" ? <p role="status" className="text-sm">Reading the selected immutable forecast…</p> : null}
-      {selected && !loading && historyAvailable && !busy ? <ForecastImpact key={selected.snapshotId} scope={scope} snapshot={selected} onInspect={inspect} /> : null}
+      {selected && !loading && historyAvailable && !busy ? <ForecastImpact key={`impact-${selected.snapshotId}`} scope={scope} snapshot={selected} onInspect={preparing ? undefined : inspect} /> : null}
       {selected ? <ForecastSnapshot key={selected.snapshotId} scope={scope} snapshot={selected} /> : null}
       {context.canWrite ? <section aria-label="Prepare account cash forecast" className="space-y-3">
         {!preparing ? <>

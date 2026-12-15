@@ -471,6 +471,26 @@ public sealed class AccountCashForecastTests : IDisposable
         allRuns.Should().HaveCount(3);
         CashForecastImpact.Investigate(Scope, allRuns, [], first.SnapshotId, original.VersionId)
             .ProposedReplacements.Should().ContainSingle();
+
+        var latestSource = Provenance("factor-v3", AccountCashEvidenceRole.Projection, factor.EffectiveDate);
+        var latest = AccountCashForecastProjectionAdapter.FromFactorPaydown(Scope, original.FlowId, factor with
+        {
+            CurrentFactor = .5m,
+            SourceEntityId = latestSource.SourceEntityId,
+            SourceContentHash = latestSource.SourceContentHash,
+            EvidenceLinks = [latestSource.Evidence.EvidenceUri]
+        }, Start.AddDays(2), Start.AddDays(4), latestSource, revised.VersionId);
+        await restarted.CaptureAsync(Request([latest], 100m) with
+        {
+            ClosingCash = null,
+            RunId = "second-restatement",
+            PreviousSnapshotId = repeated.SnapshotId,
+            CorrectionRationale = "Servicer corrected the same observation again."
+        });
+        var chain = CashForecastImpact.Investigate(Scope, await restarted.GetHistoryAsync(Scope), [], first.SnapshotId, original.VersionId);
+        chain.ProposedReplacements.Select(p => p.OriginalVersionId).Should().Equal(original.VersionId, revised.VersionId);
+        chain.ProposedReplacements.Select(p => p.RetainedRevision.Expectation).Should().Equal(revised, latest);
+        chain.Possible.Should().BeEmpty();
     }
 
     [Fact]
