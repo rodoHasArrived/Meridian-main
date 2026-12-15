@@ -87,8 +87,10 @@ public sealed partial class EvidenceWorkbenchViewModel
         get => _selectedAttestationDocument;
         set
         {
-            if (!CanEditAttestationInputs) return;
-            if (SetProperty(ref _selectedAttestationDocument, value)) ClearAttestationPreview();
+            if (!CanEditAttestationInputs)
+                return;
+            if (SetProperty(ref _selectedAttestationDocument, value))
+                ClearAttestationPreview();
         }
     }
 
@@ -158,7 +160,8 @@ public sealed partial class EvidenceWorkbenchViewModel
     {
         if (!CanEditAttestationInputs || !HasAttestationReason(AttestationRevocationReason)
             || _attestationWorkspace is not { } workspace || SelectedAttestationReceipt is null
-            || !Guid.TryParse(SelectedAttestationReceipt.ReceiptId, out var receiptId)) return false;
+            || !Guid.TryParse(SelectedAttestationReceipt.ReceiptId, out var receiptId))
+            return false;
         var receipt = workspace.State.Receipts.FirstOrDefault(item => item.ReceiptId == receiptId);
         var mayModify = receipt?.ActionId == SinglePrincipalAttestationPolicy.DraftCheck
             ? workspace.CanRevokeDrafts : receipt?.ActionId == SinglePrincipalAttestationPolicy.EvidenceAcknowledgment && workspace.CanRevoke;
@@ -221,19 +224,22 @@ public sealed partial class EvidenceWorkbenchViewModel
         }
         var details = PreparerAttestationEvidencePresentation.Describe(projection, out var summary);
         PacketAttestationSummaryText = summary;
-        foreach (var detail in details) PacketAttestationDisclosures.Add(detail);
+        foreach (var detail in details)
+            PacketAttestationDisclosures.Add(detail);
     }
 
     public async Task PreviewAttestationAsync(CancellationToken ct = default)
     {
-        if (_isDisposed || !CanPreviewAttestation() || SelectedAttestationDocument is not { } document) return;
+        if (_isDisposed || !CanPreviewAttestation() || SelectedAttestationDocument is not { } document)
+            return;
         ClearAttestationPreview();
         var revision = _attestationPreviewRevision;
         IsAttestationBusy = true;
         try
         {
             var response = await _apiClient.GetAttestationSubjectAsync(document.VaultId, document.DocumentId, ct).ConfigureAwait(true);
-            if (_isDisposed || revision != _attestationPreviewRevision) return;
+            if (_isDisposed || revision != _attestationPreviewRevision)
+                return;
             if (!response.Success || response.Data is not { } snapshot)
             {
                 AttestationActionStatus = response.ErrorMessage ?? "The exact evidence snapshot is unavailable.";
@@ -249,7 +255,8 @@ public sealed partial class EvidenceWorkbenchViewModel
             }
             _attestationPreview = snapshot;
             AttestationPreviewText = $"{snapshot.SubjectId}\nRevision: {snapshot.Revision}\nSource SHA-256: {snapshot.SourceHash}\nSource provenance: {snapshot.SourceProvenance}\nSource actor: {snapshot.SourceActor ?? "unrecorded"}";
-            foreach (var check in snapshot.Checks) AttestationChecks.Add(check);
+            foreach (var check in snapshot.Checks)
+                AttestationChecks.Add(check);
             AttestationActionStatus = snapshot.Eligible
                 ? "Exact retained source inspected. Confirm preparer responsibility; this does not approve the document or any financial action."
                 : "This source is not eligible. Resolve its retained evidence checks before attesting.";
@@ -261,7 +268,8 @@ public sealed partial class EvidenceWorkbenchViewModel
 
     public Task ChangeAttestationDeclarationAsync(CancellationToken ct = default)
     {
-        if (_isDisposed || !CanChangeAttestationDeclaration() || _attestationWorkspace is not { } workspace) return Task.CompletedTask;
+        if (_isDisposed || !CanChangeAttestationDeclaration() || _attestationWorkspace is not { } workspace)
+            return Task.CompletedTask;
         return SubmitAttestationCommandAsync(new(AttestationScopeKey(workspace), new ChangeSinglePrincipalDeclarationRequestDto(
             Guid.NewGuid(), workspace.State.Declaration?.Revision ?? 0, RequiresDeclarationRefresh || workspace.State.Declaration?.Enabled != true,
             workspace.Actor, workspace.State.PolicyVersion, DeclarationReason.Trim())), ct);
@@ -269,7 +277,8 @@ public sealed partial class EvidenceWorkbenchViewModel
 
     public Task RecordAttestationAsync(CancellationToken ct = default)
     {
-        if (_isDisposed || !CanRecordAttestation() || _attestationWorkspace is not { } workspace || _attestationPreview is not { } preview) return Task.CompletedTask;
+        if (_isDisposed || !CanRecordAttestation() || _attestationWorkspace is not { } workspace || _attestationPreview is not { } preview)
+            return Task.CompletedTask;
         return SubmitAttestationCommandAsync(new(AttestationScopeKey(workspace), new RecordPreparerAttestationRequestDto(
             Guid.NewGuid(), workspace.State.Declaration!.Revision, SinglePrincipalAttestationPolicy.EvidenceAcknowledgment,
             preview.SubjectKind, preview.SubjectId, preview.Revision, preview.Hash, AttestationReason.Trim(), workspace.State.Confirmation)), ct);
@@ -277,7 +286,8 @@ public sealed partial class EvidenceWorkbenchViewModel
 
     public Task RevokeAttestationAsync(CancellationToken ct = default)
     {
-        if (_isDisposed || !CanRevokeAttestation() || _attestationWorkspace is not { } workspace) return Task.CompletedTask;
+        if (_isDisposed || !CanRevokeAttestation() || _attestationWorkspace is not { } workspace)
+            return Task.CompletedTask;
         return SubmitAttestationCommandAsync(new(AttestationScopeKey(workspace), new RevokePreparerAttestationRequestDto(
             Guid.NewGuid(), Guid.Parse(SelectedAttestationReceipt!.ReceiptId), 1, AttestationRevocationReason.Trim())), ct);
     }
@@ -288,20 +298,23 @@ public sealed partial class EvidenceWorkbenchViewModel
     public async Task ReadAttestationProofExportAsync(CancellationToken ct = default)
     {
         if (_isDisposed || !CanReadAttestationProofExport()
-            || !Guid.TryParse(SelectedAttestationReceipt?.ReceiptId, out var receiptId)) return;
+            || !Guid.TryParse(SelectedAttestationReceipt?.ReceiptId, out var receiptId))
+            return;
         var revision = _loadRevision;
         AttestationExportText = string.Empty;
         IsAttestationBusy = true;
         try
         {
             var response = await _apiClient.ReadAttestationProofExportAsync(receiptId, ct).ConfigureAwait(true);
-            if (_isDisposed || revision != _loadRevision) return;
+            if (_isDisposed || revision != _loadRevision)
+                return;
             if (response.Success && response.Data is not null)
             {
                 AttestationExportText = response.Data;
                 AttestationActionStatus = "Original retained receipt proof loaded. Current revocation and applicability remain separate from this frozen JSON.";
             }
-            else AttestationActionStatus = response.ErrorMessage ?? "Original retained proof is unavailable.";
+            else
+                AttestationActionStatus = response.ErrorMessage ?? "Original retained proof is unavailable.";
         }
         catch (Exception) { AttestationActionStatus = "Original retained proof is unavailable. No history was changed."; }
         finally { IsAttestationBusy = false; }
@@ -309,7 +322,8 @@ public sealed partial class EvidenceWorkbenchViewModel
 
     private async Task SubmitAttestationCommandAsync(PendingAttestationCommand pending, CancellationToken ct)
     {
-        if (IsBusy || _attestationWorkspace is not { } workspace || AttestationScopeKey(workspace) != pending.ScopeKey) return;
+        if (IsBusy || _attestationWorkspace is not { } workspace || AttestationScopeKey(workspace) != pending.ScopeKey)
+            return;
         _pendingAttestationCommand = pending;
         var revision = _loadRevision;
         IsAttestationBusy = true;
@@ -323,7 +337,8 @@ public sealed partial class EvidenceWorkbenchViewModel
                 RevokePreparerAttestationRequestDto request => Outcome(await _apiClient.RevokeAttestationAsync(request, ct).ConfigureAwait(true)),
                 _ => new AttestationMutationOutcome(false, 400, "Unsupported preparer command.")
             };
-            if (_isDisposed) return;
+            if (_isDisposed)
+                return;
             if (revision != _loadRevision || _attestationWorkspace is null || AttestationScopeKey(_attestationWorkspace) != pending.ScopeKey)
             {
                 var uncertain = outcome.StatusCode is 0 or 408 || outcome.StatusCode >= 500;

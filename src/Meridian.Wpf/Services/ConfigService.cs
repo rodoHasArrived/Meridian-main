@@ -374,7 +374,8 @@ public sealed class ConfigService : ConfigServiceBase
             await FirstRunService.Instance.PersistConfigurationAsync(json, ct).ConfigureAwait(false);
             RememberDataRoot(config);
             Volatile.Write(ref _hasUnverifiedLocalChanges, true);
-            try { ConfigurationSaved?.Invoke(this, EventArgs.Empty); }
+            try
+            { ConfigurationSaved?.Invoke(this, EventArgs.Empty); }
             catch (Exception observerError) { LogError("Configuration status refresh failed after a successful save", observerError); }
         }
         catch (Exception ex)

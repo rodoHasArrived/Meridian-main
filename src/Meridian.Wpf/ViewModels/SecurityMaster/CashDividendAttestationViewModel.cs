@@ -98,8 +98,10 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
         get => _selectedCase;
         set
         {
-            if (!CanChooseCase || (_pending is not null && value?.CaseId != _pending.CaseId)) return;
-            if (SetProperty(ref _selectedCase, value)) { ++_revision; ClearWorkspace(); NotifyCommands(); }
+            if (!CanChooseCase || (_pending is not null && value?.CaseId != _pending.CaseId))
+                return;
+            if (SetProperty(ref _selectedCase, value))
+            { ++_revision; ClearWorkspace(); NotifyCommands(); }
         }
     }
     public string Reason { get => _reason; set { if (SetProperty(ref _reason, value)) NotifyCommands(); } }
@@ -111,7 +113,8 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
 
     public void SetSecurity(Guid? securityId)
     {
-        if (_disposed || securityId == _securityId) return;
+        if (_disposed || securityId == _securityId)
+            return;
         _securityId = securityId == Guid.Empty ? null : securityId;
         ++_revision;
         Cases.Clear();
@@ -126,7 +129,8 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
 
     public async Task LoadCasesAsync(CancellationToken ct = default)
     {
-        if (_disposed || IsBusy || _securityId is not { } securityId) return;
+        if (_disposed || IsBusy || _securityId is not { } securityId)
+            return;
         var revision = ++_revision;
         ClearWorkspace();
         Cases.Clear();
@@ -136,10 +140,12 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
         try
         {
             var response = await _client.ListCashDividendCasesAsync(securityId, ct).ConfigureAwait(true);
-            if (_disposed || revision != _revision) return;
+            if (_disposed || revision != _revision)
+                return;
             if (!response.Success || response.Data is null || response.Data.Any(item => item.SecurityId != securityId))
             { Status = response.ErrorMessage ?? "Retained cases are unavailable or do not match the selected security."; return; }
-            foreach (var item in response.Data) Cases.Add(new(item.CaseId, $"{item.State} · book {item.Scope.LedgerBookId ?? "unassigned"} · case {item.CaseId:D}"));
+            foreach (var item in response.Data)
+                Cases.Add(new(item.CaseId, $"{item.State} · book {item.Scope.LedgerBookId ?? "unassigned"} · case {item.CaseId:D}"));
             Status = $"Loaded {Cases.Count} retained case(s), bounded to the first 100. Select a case and refresh its server-owned C2 workspace.";
         }
         catch (Exception) { Status = "Retained cases are unavailable. No authority was inferred."; }
@@ -148,14 +154,16 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
 
     public async Task RefreshWorkspaceAsync(CancellationToken ct = default)
     {
-        if (_disposed || IsBusy || SelectedCase is not { } selected || _securityId is not { } securityId) return;
+        if (_disposed || IsBusy || SelectedCase is not { } selected || _securityId is not { } securityId)
+            return;
         var revision = ++_revision;
         ClearWorkspace();
         IsBusy = true;
         try
         {
             var response = await _client.GetCashDividendWorkspaceAsync(selected.CaseId, ct).ConfigureAwait(true);
-            if (_disposed || revision != _revision) return;
+            if (_disposed || revision != _revision)
+                return;
             if (!response.Success || response.Data is not { } workspace)
             { Status = response.ErrorMessage ?? "The cash-dividend workspace is unavailable."; return; }
             if (workspace.SchemaVersion != 1 || workspace.Case.CaseId != selected.CaseId || workspace.Case.SecurityId != securityId
@@ -163,7 +171,8 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
                 || string.IsNullOrWhiteSpace(workspace.Scope.CompanyId) || string.IsNullOrWhiteSpace(workspace.Actor))
             { Status = "The workspace does not match this exact case and scope. No command is available."; return; }
             _workspace = workspace;
-            foreach (var blocker in workspace.Blockers) Blockers.Add(blocker);
+            foreach (var blocker in workspace.Blockers)
+                Blockers.Add(blocker);
             Status = workspace.Availability != "Available" ? "The C2 service is unavailable; retained facts establish no new authority."
                 : workspace.PolicyEnabled ? "Server-owned workspace loaded. Inspect its exact projection, role binding and retained decision."
                 : "Economic attestation policy is disabled. New attestations and postings remain unavailable.";
@@ -183,9 +192,11 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
     {
         get
         {
-            if (_workspace is not { } workspace || workspace.Declaration is not { Enabled: true } declaration) return true;
+            if (_workspace is not { } workspace || workspace.Declaration is not { Enabled: true } declaration)
+                return true;
             var sameBookPrincipal = declaration.LedgerBookId == BookId && SameActor(declaration.PrincipalId, workspace.Actor);
-            if (sameBookPrincipal && (!workspace.PolicyEnabled || !KnownPolicy)) return false;
+            if (sameBookPrincipal && (!workspace.PolicyEnabled || !KnownPolicy))
+                return false;
             return !sameBookPrincipal || declaration.PolicyVersion != workspace.PolicyVersion || declaration.PolicyHash != workspace.PolicyHash;
         }
     }
@@ -208,7 +219,8 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
 
     public Task ChangeDeclarationAsync(CancellationToken ct = default)
     {
-        if (!CanChangeDeclaration() || _workspace is not { } workspace) return Task.CompletedTask;
+        if (!CanChangeDeclaration() || _workspace is not { } workspace)
+            return Task.CompletedTask;
         var enabled = WantsEnableDeclaration;
         var id = Guid.NewGuid();
         var request = new ChangeCashDividendAttestationDeclarationRequestDto(id, workspace.Declaration?.Revision ?? 0,
@@ -218,7 +230,8 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
     }
     public Task AttestAsync(CancellationToken ct = default)
     {
-        if (!CanAttest() || _workspace is not { } workspace) return Task.CompletedTask;
+        if (!CanAttest() || _workspace is not { } workspace)
+            return Task.CompletedTask;
         var id = Guid.NewGuid().ToString("D");
         var request = new AttestCorporateActionCashDividendRequestDto(workspace.Case.CaseId, workspace.Case.Version, id,
             workspace.Scope.TenantId, workspace.Scope.CompanyId, workspace.Preview!.Projection.ProjectionId, workspace.Declaration!.Revision,
@@ -228,7 +241,8 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
     }
     public Task PostAsync(CancellationToken ct = default)
     {
-        if (!CanPost() || _workspace is not { } workspace) return Task.CompletedTask;
+        if (!CanPost() || _workspace is not { } workspace)
+            return Task.CompletedTask;
         var id = Guid.NewGuid().ToString("D");
         var request = new PostAttestedCorporateActionCashDividendRequestDto(workspace.Case.CaseId, workspace.Case.Version, id,
             workspace.Scope.TenantId, workspace.Scope.CompanyId, workspace.Attestation!.ProjectionId, workspace.Attestation.AttestationId,
@@ -240,7 +254,8 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
 
     private async Task SubmitAsync(PendingCommand pending, CancellationToken ct)
     {
-        if (_disposed || IsBusy || _workspace is null || ContextKey(_workspace) != pending.Context) return;
+        if (_disposed || IsBusy || _workspace is null || ContextKey(_workspace) != pending.Context)
+            return;
         var revision = _revision;
         _pending = pending;
         IsConfirmed = IsPostingConfirmed = IsRoleBindingConfirmed = false;
@@ -254,11 +269,13 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
                 PostAttestedCorporateActionCashDividendRequestDto request => Result(await _client.PostAttestedCashDividendAsync(request, ct).ConfigureAwait(true)),
                 _ => new Outcome(false, 400, "Unsupported C2 command")
             };
-            if (_disposed) return;
+            if (_disposed)
+                return;
             var uncertain = outcome.Status is 0 or 408 || outcome.Status >= 500;
             if (revision != _revision || _workspace is null || ContextKey(_workspace) != pending.Context)
             {
-                if (!uncertain) _pending = null;
+                if (!uncertain)
+                    _pending = null;
                 Status = "The original case command completed or remains uncertain in its original context. No outcome was applied to the current case; inspect its original retained history.";
                 return;
             }
@@ -292,14 +309,22 @@ public sealed class CashDividendAttestationViewModel : BindableBase, IDisposable
     private void NotifyWorkspace()
     {
         foreach (var name in new[] { nameof(Workspace), nameof(ScopeText), nameof(LimitsText), nameof(ProjectionText), nameof(RoleBindingText),
-                     nameof(DeclarationText), nameof(ReceiptText), nameof(PostingText), nameof(Confirmation), nameof(DeclarationAction) }) OnPropertyChanged(name);
+                     nameof(DeclarationText), nameof(ReceiptText), nameof(PostingText), nameof(Confirmation), nameof(DeclarationAction) })
+            OnPropertyChanged(name);
         NotifyCommands();
     }
     private void NotifyCommands()
     {
-        OnPropertyChanged(nameof(CanEdit)); OnPropertyChanged(nameof(CanChooseCase)); OnPropertyChanged(nameof(HasPendingCommand)); OnPropertyChanged(nameof(PendingCommandText));
-        LoadCasesCommand?.NotifyCanExecuteChanged(); RefreshWorkspaceCommand?.NotifyCanExecuteChanged(); ChangeDeclarationCommand?.NotifyCanExecuteChanged();
-        AttestCommand?.NotifyCanExecuteChanged(); PostCommand?.NotifyCanExecuteChanged(); RetryCommand?.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanEdit));
+        OnPropertyChanged(nameof(CanChooseCase));
+        OnPropertyChanged(nameof(HasPendingCommand));
+        OnPropertyChanged(nameof(PendingCommandText));
+        LoadCasesCommand?.NotifyCanExecuteChanged();
+        RefreshWorkspaceCommand?.NotifyCanExecuteChanged();
+        ChangeDeclarationCommand?.NotifyCanExecuteChanged();
+        AttestCommand?.NotifyCanExecuteChanged();
+        PostCommand?.NotifyCanExecuteChanged();
+        RetryCommand?.NotifyCanExecuteChanged();
     }
     public void Dispose() { if (_disposed) return; _disposed = true; ++_revision; _cts.Cancel(); _cts.Dispose(); NotifyCommands(); }
     private static bool SameActor(string? left, string? right) => !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right)

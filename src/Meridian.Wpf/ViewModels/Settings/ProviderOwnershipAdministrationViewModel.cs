@@ -65,7 +65,8 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
         get => _providerId;
         set
         {
-            if (!SetProperty(ref _providerId, value)) return;
+            if (!SetProperty(ref _providerId, value))
+                return;
             OwnedConnections.Clear();
             _selectedConnection = null;
             RaisePropertyChanged(nameof(SelectedConnection));
@@ -117,8 +118,10 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
         try
         {
             var response = await _client.GetConnectionsAsync(_operation!.Token).ConfigureAwait(true);
-            if (generation != _generation) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("Owned connections are unavailable", response); return; }
+            if (generation != _generation)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("Owned connections are unavailable", response); return; }
             var family = ProviderCredentialCatalog.NormalizeProviderId(ProviderId);
             var owned = response.Data
                 .Where(row => string.Equals(ProviderCredentialCatalog.NormalizeProviderId(row.ProviderFamilyId), family, StringComparison.Ordinal)
@@ -128,7 +131,8 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
                 .Select(group => group.First())
                 .ToArray();
             OwnedConnections.Clear();
-            foreach (var row in owned) OwnedConnections.Add(row);
+            foreach (var row in owned)
+                OwnedConnections.Add(row);
             SelectedConnection = null;
             StatusText = owned.Length == 0 ? "No complete owned connection exists for this provider. Create one below." : "Select an owned connection.";
         }
@@ -151,8 +155,10 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
                 new CreateProviderConnectionRequest(NewConnectionId.Trim(), ProviderId.Trim(), NewDisplayName.Trim(), ExternalAccountId: NewExternalAccountId.Trim()),
                 NewEnvironment.Trim());
             var response = await _client.CreateOwnedConnectionAsync(request, _operation!.Token).ConfigureAwait(true);
-            if (generation != _generation) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("The owned connection was not created", response); return; }
+            if (generation != _generation)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("The owned connection was not created", response); return; }
             NewConnectionId = string.Empty;
             NewDisplayName = string.Empty;
             NewExternalAccountId = string.Empty;
@@ -165,13 +171,16 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
 
     private async Task PreviewMigrationAsync()
     {
-        if (SelectedConnection is not { } connection) return;
+        if (SelectedConnection is not { } connection)
+            return;
         var generation = Begin("Previewing retained vault status…");
         try
         {
             var response = await _client.PreviewMigrationAsync(connection.ConnectionId, ProviderId.Trim(), _operation!.Token).ConfigureAwait(true);
-            if (generation != _generation) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("Migration preview is unavailable", response); return; }
+            if (generation != _generation)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("Migration preview is unavailable", response); return; }
             _preview = response.Data;
             _receipt = null;
             RaiseResultChanged();
@@ -186,14 +195,17 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
 
     private async Task MigrateAsync()
     {
-        if (SelectedConnection is not { } connection || ExpectedGeneration is not { } expected) return;
+        if (SelectedConnection is not { } connection || ExpectedGeneration is not { } expected)
+            return;
         var generation = Begin("Migrating credential ownership…");
         try
         {
             var request = new ProviderCredentialMigrationRequest(ProviderId.Trim(), _migrationId, expected);
             var response = await _client.MigrateAsync(connection.ConnectionId, request, _operation!.Token).ConfigureAwait(true);
-            if (generation != _generation) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("The migration was refused", response); return; }
+            if (generation != _generation)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("The migration was refused", response); return; }
             if (!string.Equals(response.Data.Scope.ConnectionId, connection.ConnectionId, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The receipt names another connection.");
             _receipt = response.Data;
@@ -207,13 +219,16 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
 
     private async Task FinalizeAsync()
     {
-        if (SelectedConnection is not { } connection || _receipt is not { RolledBack: false, FinalizedAt: null } receipt) return;
+        if (SelectedConnection is not { } connection || _receipt is not { RolledBack: false, FinalizedAt: null } receipt)
+            return;
         var generation = Begin("Finalizing migration…");
         try
         {
             var response = await _client.FinalizeAsync(connection.ConnectionId, new ProviderCredentialMigrationRequest(ProviderId.Trim(), receipt.MigrationId), _operation!.Token).ConfigureAwait(true);
-            if (generation != _generation) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("The migration could not be finalized", response); return; }
+            if (generation != _generation)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("The migration could not be finalized", response); return; }
             _receipt = response.Data;
             RaisePropertyChanged(nameof(Receipt));
             RaisePropertyChanged(nameof(ReceiptText));
@@ -226,14 +241,17 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
 
     private async Task RollbackAsync()
     {
-        if (SelectedConnection is not { } connection || _receipt is not { RolledBack: false } receipt) return;
+        if (SelectedConnection is not { } connection || _receipt is not { RolledBack: false } receipt)
+            return;
         var generation = Begin("Rolling back migration…");
         try
         {
             var request = new ProviderCredentialMigrationRequest(ProviderId.Trim(), receipt.MigrationId);
             var response = await _client.RollbackAsync(connection.ConnectionId, request, _operation!.Token).ConfigureAwait(true);
-            if (generation != _generation) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("The rollback was refused", response); return; }
+            if (generation != _generation)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("The rollback was refused", response); return; }
             _receipt = response.Data;
             _migrationId = Guid.NewGuid().ToString("N");
             RaiseResultChanged();
@@ -246,17 +264,21 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
 
     private async Task BindAsync()
     {
-        if (SelectedConnection is not { } connection) return;
+        if (SelectedConnection is not { } connection)
+            return;
         var generation = Begin("Binding host runtime credential…");
         try
         {
             var response = await _client.BindRuntimeCredentialAsync(connection.ConnectionId, new BindProviderRuntimeCredentialRequest(ProviderId.Trim()), _operation!.Token).ConfigureAwait(true);
-            if (generation != _generation) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("The binding was refused", response); return; }
+            if (generation != _generation)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("The binding was refused", response); return; }
             if (!string.Equals(response.Data.ConnectionId, connection.ConnectionId, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The binding names another connection.");
             var status = await _client.GetRuntimeCredentialStatusAsync(connection.ConnectionId, ProviderId.Trim(), _operation!.Token).ConfigureAwait(true);
-            if (generation != _generation) return;
+            if (generation != _generation)
+                return;
             SetApplication(status.Success ? status.Data : null);
             StatusText = $"Host runtime credentials for {response.Data.ProviderId} now select {response.Data.ConnectionId} in tenant {response.Data.TenantId}. Running instances keep their current credentials until applied or restarted.";
         }
@@ -267,13 +289,16 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
 
     private async Task CheckRuntimeAsync()
     {
-        if (SelectedConnection is not { } connection) return;
+        if (SelectedConnection is not { } connection)
+            return;
         var generation = Begin("Checking running instances…");
         try
         {
             var response = await _client.GetRuntimeCredentialStatusAsync(connection.ConnectionId, ProviderId.Trim(), _operation!.Token).ConfigureAwait(true);
-            if (generation != _generation) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("Runtime status is unavailable", response); return; }
+            if (generation != _generation)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("Runtime status is unavailable", response); return; }
             SetApplication(response.Data);
             StatusText = response.Data.Detail;
         }
@@ -284,13 +309,16 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
 
     private async Task ApplyRuntimeAsync()
     {
-        if (SelectedConnection is not { } connection || _application is not { PendingRestart: true }) return;
+        if (SelectedConnection is not { } connection || _application is not { PendingRestart: true })
+            return;
         var generation = Begin("Applying binding to running instances…");
         try
         {
             var response = await _client.ApplyRuntimeCredentialAsync(connection.ConnectionId, new ApplyProviderRuntimeCredentialRequest(ProviderId.Trim()), _operation!.Token).ConfigureAwait(true);
-            if (generation != _generation) return;
-            if (!response.Success || response.Data is null) { StatusText = Refused("The binding could not be applied", response); return; }
+            if (generation != _generation)
+                return;
+            if (!response.Success || response.Data is null)
+            { StatusText = Refused("The binding could not be applied", response); return; }
             SetApplication(response.Data);
             StatusText = response.Data.PendingRestart
                 ? "This host has no in-process provider recycle; the binding stays pending until the host is deliberately restarted."
@@ -325,7 +353,8 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
 
     private void End(long generation)
     {
-        if (generation != _generation) return;
+        if (generation != _generation)
+            return;
         _operation = null;
         IsBusy = false;
     }
