@@ -69,6 +69,10 @@ public sealed record HistoricalBar : MarketEventPayload
     [JsonConverter(typeof(HistoricalPriceBasisJsonConverter))]
     public HistoricalPriceBasis PriceBasis { get; }
 
+    /// <summary>Optional provider window evidence. SessionDate remains the daily storage identity.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HistoricalAggregateWindow? AggregateWindow { get; init; }
+
     /// <summary>
     /// Initializes a new instance of the <see cref="HistoricalBar"/> record.
     /// </summary>
