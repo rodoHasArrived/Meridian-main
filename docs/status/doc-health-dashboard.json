@@ -5,7 +5,7 @@
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:7e0a8495f09710464b87b528b602c0d6d69186f823d86fe5a2d6da5ef76c8af8",
+  "signal_digest": "sha256:7b389fd04fca0a728224bdd608da6e5ca1e9da7312ca20c11935b0921d32592d",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4074,13 +4074,6 @@
       "stale": false
     },
     {
-      "path": "docs/operators/operator-worklists.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/operators/plaid-provider-operations.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4707,6 +4700,13 @@
       "path": "docs/README.md",
       "has_heading": true,
       "todo_count": 2,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/account-activity-exchange.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

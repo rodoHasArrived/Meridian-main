@@ -14,6 +14,8 @@ public interface IFinancialArrangementWorkbenchService
     FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request);
     Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     FinancialArrangementEvidenceReplay ReplayEvidence(string packageJson, CancellationToken ct = default);
+    Task<FinancialArrangementPeriodComparison> ComparePeriodsAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default);
+    Task<FinancialArrangementObligationLadder> BuildObligationLadderAsync(FinancialArrangementObligationLadderRequest request, CancellationToken ct = default);
     FinancialArrangementCallScenarios CallScenarios(ArrangementCallScenarioRequest request, CancellationToken ct = default);
     Task<FinancialArrangementFixingInventory> FixingRequirementsAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
 }
@@ -51,6 +53,34 @@ public sealed class FinancialArrangementWorkbenchService(
         var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, currency, asOf, request.KnowledgeCutoff, ct).ConfigureAwait(false);
         var comparison = FinancialArrangementAnalysis.Compare(request, calendars, curves);
         return issues.Count == 0 ? comparison : comparison with { Diagnostics = [.. issues, .. comparison.Diagnostics] };
+    }
+
+    /// <summary>The comparison explained date by date; it resolves curves exactly as <see cref="CompareAsync"/> does.</summary>
+    public async Task<FinancialArrangementPeriodComparison> ComparePeriodsAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var alternatives = request.Alternatives ?? [];
+        var asOf = request.AsOfDate ?? (alternatives.Count > 0 && alternatives.All(a => a is not null) ? alternatives.Min(a => a.StartDate) : default);
+        var currency = alternatives.FirstOrDefault(a => a is not null)?.Currency ?? "";
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, currency, asOf, request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var result = FinancialArrangementObligations.ComparePeriods(request, calendars, curves);
+        return issues.Count == 0 ? result : result with { Diagnostics = [.. issues, .. result.Diagnostics] };
+    }
+
+    /// <summary>
+    /// Several arrangements on one dated ladder. Pins are resolved once without a currency filter;
+    /// each arrangement then receives only the pinned curves in its own currency.
+    /// </summary>
+    public async Task<FinancialArrangementObligationLadder> BuildObligationLadderAsync(FinancialArrangementObligationLadderRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.AsOfDate is not { } asOf)
+            return FinancialArrangementObligations.Ladder(request, calendars);
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, null, asOf, request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var ladder = FinancialArrangementObligations.Ladder(request, calendars, curves);
+        return issues.Count == 0 ? ladder : ladder with { Diagnostics = [.. issues, .. ladder.Diagnostics] };
     }
 
     public FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request)
@@ -109,7 +139,7 @@ public sealed class FinancialArrangementWorkbenchService(
     }
 
     private async Task<(IReadOnlyList<CashFlowCurveSnapshot> Curves, IReadOnlyList<ArrangementDiagnostic> Issues)> ResolveCurvesAsync(
-        IReadOnlyList<CashFlowCurvePin>? pins, string currency, DateOnly asOf, DateTimeOffset? cutoff, CancellationToken ct)
+        IReadOnlyList<CashFlowCurvePin>? pins, string? currency, DateOnly asOf, DateTimeOffset? cutoff, CancellationToken ct)
     {
         var curves = new List<CashFlowCurveSnapshot>();
         var issues = new List<ArrangementDiagnostic>();
@@ -134,7 +164,7 @@ public sealed class FinancialArrangementWorkbenchService(
                 issues.Add(new("PinnedCurveUnavailable", ArrangementDiagnosticSeverity.Error, "curvePins", $"Pinned curve {pin.BenchmarkKey} or its version is unavailable."));
             else if (version.AsOf > asOf || version.RecordedAt > knowledgeCutoff)
                 issues.Add(new("CurveOutsideCutoff", ArrangementDiagnosticSeverity.Error, "curvePins", $"Pinned curve {pin.BenchmarkKey} is after the as-of date or knowledge cutoff; future observations are never used."));
-            else if (!string.Equals(definition.Currency, currency, StringComparison.OrdinalIgnoreCase))
+            else if (currency is not null && !string.Equals(definition.Currency, currency, StringComparison.OrdinalIgnoreCase))
                 issues.Add(new("CurveCurrencyMismatch", ArrangementDiagnosticSeverity.Error, "curvePins", $"Pinned curve {pin.BenchmarkKey} is not in the arrangement currency."));
             else
                 curves.Add(new(definition, version));

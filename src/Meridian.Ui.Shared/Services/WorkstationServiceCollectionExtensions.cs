@@ -1480,6 +1480,7 @@ public static partial class WorkstationServiceCollectionExtensions
                         sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())
                     : null));
         services.TryAddSingleton<Meridian.Application.Subscriptions.HoldingsMigration.HoldingsMigrationService>();
+        services.TryAddSingleton<Meridian.Application.Subscriptions.HoldingsMigration.AccountActivityExchangeService>();
         services.TryAddSingleton(AutomatedJournalEvidencePolicy.Default);
         services.TryAddSingleton(sp =>
             new AutomatedJournalDraftIntakeService(
