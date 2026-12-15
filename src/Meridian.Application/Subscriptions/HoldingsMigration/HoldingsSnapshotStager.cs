@@ -466,11 +466,11 @@ public static class HoldingsSnapshotStager
         return false;
     }
 
-    private static string SafeFileName(string? fileName)
+    internal static string SafeFileName(string? fileName, string fallback = "holdings.csv")
     {
         var name = Path.GetFileName(fileName ?? string.Empty).Trim();
         if (name.Length == 0)
-            return "holdings.csv";
+            return fallback;
         var safe = new string(name.Where(c => !char.IsControl(c)).ToArray());
         return safe.Length > 128 ? safe[..128] : safe;
     }
