@@ -55,6 +55,7 @@ public sealed class BrokerActivityImportService(string rootDirectory)
             if (!string.Equals(checkpoint.ProviderId, provider.ProviderId, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(checkpoint.AccountId, accountId, StringComparison.Ordinal))
                 throw new InvalidDataException("The broker activity checkpoint has a different account or provider.");
+            ValidateCoverage(checkpoint);
         }
 
         var retained = new Dictionary<string, BrokerActivityImportRecord>(StringComparer.Ordinal);
@@ -72,6 +73,8 @@ public sealed class BrokerActivityImportService(string rootDirectory)
                 throw new InvalidDataException("Retained broker activity does not match its accepted checksum.");
             var row = JsonSerializer.Deserialize(json, ExecutionJsonContext.Default.BrokerActivityImportRecord)
                 ?? throw new InvalidDataException("Retained broker activity is empty.");
+            if (row.Activity is { } activity && ConflictsWithAccount(activity, accountId))
+                throw new InvalidDataException("Retained broker activity has conflicting account evidence.");
             if (row.EventId != id || !retained.TryAdd(id, row))
                 throw new InvalidDataException("The broker activity checkpoint contains conflicting identities.");
         }
@@ -90,11 +93,13 @@ public sealed class BrokerActivityImportService(string rootDirectory)
         if (resumeSince is null && checkpoint?.Cursor is { IsComplete: true, HighWatermark: { } watermark })
             resumeSince = watermark == DateTimeOffset.MinValue ? watermark : watermark.AddTicks(-1);
         var incoming = await provider.GetActivitySnapshotAsync(accountId, resumeSince, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         if (!string.Equals(incoming.ProviderId, provider.ProviderId, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(incoming.AccountId, accountId, StringComparison.Ordinal))
             throw new InvalidDataException("The broker activity response has a different account or provider.");
 
         var candidates = BuildRecords(incoming);
+        var coveredIntervals = AcceptCoverage(checkpoint?.CoveredIntervals ?? [], incoming, retained.Values, candidates);
         if (incoming.Cursor is { IsComplete: true, HighWatermark: { } reportedWatermark } cursorEvidence)
         {
             var timestamps = incoming.Fills.Select(row => row.FilledAt)
@@ -128,7 +133,9 @@ public sealed class BrokerActivityImportService(string rootDirectory)
             cursor = checkpoint!.Cursor;
         var accepted = new BrokerActivityImportCheckpoint(provider.ProviderId, accountId,
             cursor, retained.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                .ToDictionary(pair => pair.Key, pair => Hash(Serialize(pair.Value)), StringComparer.Ordinal));
+                .ToDictionary(pair => pair.Key, pair => Hash(Serialize(pair.Value)), StringComparer.Ordinal),
+            coveredIntervals);
+        accepted = accepted with { CoverageChecksum = CoverageChecksum(accepted) };
         await AtomicFileWriter.WriteAsync(checkpointPath,
             JsonSerializer.Serialize(accepted, ExecutionJsonContext.Default.BrokerActivityImportCheckpoint), ct).ConfigureAwait(false);
 
@@ -142,10 +149,105 @@ public sealed class BrokerActivityImportService(string rootDirectory)
             CorporateActions = rows.Where(row => row.CorporateAction is not null).Select(row => row.CorporateAction!).ToArray(),
             Activities = rows.Where(row => row.Activity is not null).Select(row => row.Activity!).ToArray(),
             // Retrieval completeness describes this fetch; never relabel an incomplete response.
-            Cursor = incoming.Cursor
+            Cursor = incoming.Cursor,
+            // The composite can contain gaps and records outside the latest retrieval.
+            Coverage = null
         };
-        return new BrokerActivityImportResult(incoming, history);
+        return new BrokerActivityImportResult(incoming, history) { CoveredIntervals = coveredIntervals };
     }
+
+    // Bind the intervals to the same scope, resume cursor and ordered activity index.
+    // Deleting an earlier cash ID must invalidate coverage even if the watermark survives.
+    private static string CoverageChecksum(BrokerActivityImportCheckpoint checkpoint)
+        => Hash(JsonSerializer.Serialize(checkpoint with { CoverageChecksum = null },
+            ExecutionJsonContext.Default.BrokerActivityImportCheckpoint));
+
+    private static void ValidateCoverage(BrokerActivityImportCheckpoint checkpoint)
+    {
+        // Legacy checkpoints contain activity IDs and a resume cursor but no evidence of a period.
+        if (checkpoint is { CoveredIntervals: null, CoverageChecksum: null })
+            return;
+        if (checkpoint.CoveredIntervals is not { } intervals || checkpoint.CoverageChecksum != CoverageChecksum(checkpoint))
+            throw new InvalidDataException("The broker cash coverage checkpoint has an invalid checksum.");
+
+        var previousEnd = DateTimeOffset.MinValue;
+        foreach (var interval in intervals)
+        {
+            if (interval is null || interval.FromInclusive <= previousEnd || interval.FromInclusive >= interval.UntilExclusive
+                || interval.FromInclusive.Offset != TimeSpan.Zero || interval.UntilExclusive.Offset != TimeSpan.Zero)
+                throw new InvalidDataException("The broker cash coverage checkpoint has invalid intervals.");
+            previousEnd = interval.UntilExclusive;
+        }
+    }
+
+    private static IReadOnlyList<BrokerageActivityCoverageDto> AcceptCoverage(
+        IReadOnlyList<BrokerageActivityCoverageDto> previous,
+        BrokerageActivitySnapshotDto incoming,
+        IEnumerable<BrokerActivityImportRecord> retained,
+        IReadOnlyDictionary<string, BrokerActivityImportRecord> candidates)
+    {
+        // A late typed-only deposit would invalidate the original coverage even when the
+        // latest page declares no interval. Refuse it before advancing the durable cursor.
+        if (previous.Count > 0 && candidates.Values.Any(row => MissingCashRow(row)
+            && previous.Any(read => row.Activity!.EffectiveAt >= read.FromInclusive && row.Activity.EffectiveAt < read.UntilExclusive)))
+            throw new InvalidDataException("A late monetary broker activity has no matching cash transaction.");
+
+        if (incoming.Coverage is not { } window)
+            return previous;
+
+        var from = window.FromInclusive.ToUniversalTime();
+        var until = window.UntilExclusive.ToUniversalTime();
+        if (from == default || from >= until || until > incoming.RetrievedAt
+            || incoming.CashTransactions.Any(row => row.PostedAt < from || row.PostedAt >= until))
+            throw new InvalidDataException("Broker cash activity does not support the declared coverage interval.");
+        if (incoming.CashTransactionsSupported != true || incoming.Cursor is not { IsComplete: true } cursor)
+            return previous;
+
+        // Counts describe provider records. A single source event can also produce a
+        // separate fill, corporate action or canonical activity alongside its cash row.
+        if (cursor.PageCount <= 0 || cursor.SourceRecordCount < candidates.Values.Count(row => row.Cash is not null)
+            || cursor.SourceRecordCount > 0 && candidates.Count == 0
+            || cursor.LastEventId is { } lastId && !candidates.ContainsKey(lastId))
+            throw new InvalidDataException("The broker cash coverage cursor is inconsistent with the returned activity.");
+        if (candidates.Values.Any(MissingCashRow))
+            throw new InvalidDataException("A monetary broker activity has no matching cash transaction.");
+
+        // A complete rescan cannot silently erase a previously accepted cash movement.
+        foreach (var record in retained)
+        {
+            if (record.Activity is { } activity && activity.EffectiveAt >= from && activity.EffectiveAt < until
+                && MissingCashRow(record))
+                throw new InvalidDataException("A retained monetary broker activity has no matching cash transaction.");
+            if (record.Cash is { } cash && cash.PostedAt >= from && cash.PostedAt < until
+                && (!candidates.TryGetValue(record.EventId, out var candidate) || candidate.Cash is null))
+                throw new InvalidDataException("A complete broker cash interval omits previously accepted activity.");
+        }
+
+        var merged = new List<BrokerageActivityCoverageDto>(previous.Count + 1);
+        foreach (var interval in previous.Append(new(from, until)).OrderBy(item => item.FromInclusive))
+        {
+            if (merged.Count == 0 || merged[^1].UntilExclusive < interval.FromInclusive)
+                merged.Add(interval);
+            else if (merged[^1].UntilExclusive < interval.UntilExclusive)
+                merged[^1] = merged[^1] with { UntilExclusive = interval.UntilExclusive };
+        }
+        return merged;
+    }
+
+    // The cash projection joins typed activities by provider ID. A fill's consideration
+    // or a transfer of securities does not by itself imply a separate cash movement.
+    private static bool MissingCashRow(BrokerActivityImportRecord row)
+        => row.Cash is null && row.Activity is { } activity
+            && (activity.Category is BrokerageActivityCategory.Cash or BrokerageActivityCategory.Fee
+                    or BrokerageActivityCategory.Interest or BrokerageActivityCategory.Tax
+                || activity.Category == BrokerageActivityCategory.Dividend && activity.Subtype != BrokerageActivitySubtype.StockDividend
+                || activity.Subtype is BrokerageActivitySubtype.CashDeposit or BrokerageActivitySubtype.CashWithdrawal
+                    or BrokerageActivitySubtype.CashTransfer or BrokerageActivitySubtype.AcatsCash
+                    or BrokerageActivitySubtype.CashJournal or BrokerageActivitySubtype.BorrowFee or BrokerageActivitySubtype.BorrowRebate);
+
+    private static bool ConflictsWithAccount(BrokerageActivityEventDto activity, string accountId)
+        => activity.Metadata?.TryGetValue(BrokerageActivityMetadataKeys.AccountId, out var owner) == true
+            && !string.Equals(owner, accountId, StringComparison.Ordinal);
 
     private static Dictionary<string, BrokerActivityImportRecord> BuildRecords(BrokerageActivitySnapshotDto snapshot)
     {
@@ -167,6 +269,8 @@ public sealed class BrokerActivityImportService(string rootDirectory)
                 : throw new InvalidDataException("Duplicate corporate action ID contains conflicting economics."));
         foreach (var source in snapshot.Activities ?? [])
         {
+            if (source is null || ConflictsWithAccount(source, snapshot.AccountId))
+                throw new InvalidDataException("The broker activity has missing or conflicting account evidence.");
             var activity = source with
             {
                 Metadata = source.Metadata?.OrderBy(pair => pair.Key, StringComparer.Ordinal)
@@ -202,7 +306,11 @@ public sealed class BrokerActivityImportService(string rootDirectory)
 /// <summary>The current provider observation and the checksum-verified accepted activity history.</summary>
 public sealed record BrokerActivityImportResult(
     BrokerageActivitySnapshotDto Current,
-    BrokerageActivitySnapshotDto Retained);
+    BrokerageActivitySnapshotDto Retained)
+{
+    /// <summary>Complete provider-declared cash periods in UTC, coalesced without filling gaps.</summary>
+    public IReadOnlyList<BrokerageActivityCoverageDto> CoveredIntervals { get; init; } = [];
+}
 
 internal sealed record BrokerActivityImportRecord(
     string EventId,
@@ -215,4 +323,6 @@ internal sealed record BrokerActivityImportCheckpoint(
     string ProviderId,
     string AccountId,
     BrokerageActivityCursorDto? Cursor,
-    IReadOnlyDictionary<string, string> ActivityHashes);
+    IReadOnlyDictionary<string, string> ActivityHashes,
+    IReadOnlyList<BrokerageActivityCoverageDto>? CoveredIntervals = null,
+    string? CoverageChecksum = null);

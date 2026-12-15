@@ -377,6 +377,21 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
                 var report = await _reconciliation.ReconcileOpenOrdersAsync(gateway, oms, fundAccountId, ct).ConfigureAwait(false);
                 var brokerOrdersUnchanged = initialReport.BrokerOrderSnapshotFingerprint is { } initialBrokerOrders
                     && string.Equals(initialBrokerOrders, report.BrokerOrderSnapshotFingerprint, StringComparison.Ordinal);
+                // Neither the host portfolio nor the exposure snapshot can represent an absent
+                // balance. Keep the prior observation for display and revoke readiness on a gap
+                // in either read, even if compatibility defaults agree and appear to reconcile.
+                if (HasBalanceGap(before) || HasBalanceGap(snapshot))
+                {
+                    _entries[fundAccountId] = pendingEntry with
+                    {
+                        Status = pending with
+                        {
+                            IsConsistent = false,
+                            BlockingReasons = ["Broker cash, equity, buying power or currency is missing. Refresh the portfolio and reconcile again."]
+                        }
+                    };
+                    return GetStatus(fundAccountId);
+                }
                 var observedContracts = await ResolveContractMultipliersAsync(snapshot, ct).ConfigureAwait(false);
                 var initialContracts = await ResolveContractMultipliersAsync(before, ct).ConfigureAwait(false);
                 var capturedOrders = ReadOrders(oms).Where(o => o.FundAccountId == fundAccountId).ToArray();
@@ -496,6 +511,10 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
             issues.Add("Broker cash plus holdings does not reconcile to account equity.");
         return issues;
     }
+
+    private static bool HasBalanceGap(BrokeragePortfolioSnapshotDto snapshot) =>
+        snapshot.Balance is not { Gaps: BrokerageBalanceGaps.None, ReportedCurrency: not null }
+        || snapshot.AccountSnapshot is { Gaps: not BrokerageBalanceGaps.None };
 
     private bool IsFresh(BrokeragePortfolioSnapshotDto snapshot)
     {

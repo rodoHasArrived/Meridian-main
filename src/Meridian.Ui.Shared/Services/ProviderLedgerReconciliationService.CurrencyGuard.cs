@@ -44,6 +44,14 @@ public sealed partial class ProviderLedgerReconciliationService
                 null,
                 $"Cash balances are not compared across currencies: {balanceCurrencyConflict}");
         }
+        else if (balance.Cash is not { } cash)
+        {
+            AddBreak(runId, lifecycle, checks, breaks, "cash-balance", "Cash balance",
+                ProviderLedgerReconciliationCheckStatusDto.Blocked, "PROVIDER_CASH_BALANCE_MISSING",
+                ReconciliationBreakCategory.MissingPortfolioCoverage, ReconciliationBreakSeverity.High,
+                "internal-ledger", "provider-sync", internalSnapshot.CashBalance, null,
+                "The provider did not report a usable cash balance.");
+        }
         else
         {
             AddAmountCheck(
@@ -56,7 +64,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 ReconciliationBreakCategory.CashMismatch,
                 "CASH_BALANCE_MISMATCH",
                 internalSnapshot.CashBalance,
-                balance.Cash,
+                cash,
                 tolerance,
                 ReconciliationBreakSeverity.High,
                 "internal-ledger",
@@ -143,6 +151,14 @@ public sealed partial class ProviderLedgerReconciliationService
                 null,
                 $"Total equity is not compared across currencies: {balanceCurrencyConflict}");
         }
+        else if (balance.Equity is not { } equity)
+        {
+            AddBreak(runId, lifecycle, checks, breaks, "total-equity", "Total equity",
+                ProviderLedgerReconciliationCheckStatusDto.Blocked, "PROVIDER_TOTAL_EQUITY_MISSING",
+                ReconciliationBreakCategory.MissingPortfolioCoverage, ReconciliationBreakSeverity.High,
+                "internal-ledger", "provider-sync", internalEquity, null,
+                "The provider did not report usable total equity.");
+        }
         else
         {
             AddAmountCheck(
@@ -155,7 +171,7 @@ public sealed partial class ProviderLedgerReconciliationService
                 ReconciliationBreakCategory.AmountMismatch,
                 "TOTAL_EQUITY_MISMATCH",
                 internalEquity,
-                balance.Equity,
+                equity,
                 tolerance,
                 ReconciliationBreakSeverity.High,
                 "internal-ledger",

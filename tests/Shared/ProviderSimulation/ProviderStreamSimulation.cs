@@ -313,9 +313,13 @@ internal sealed class ProviderStreamSimulation : IDisposable, IAsyncDisposable
                             await connection.WebSocket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure,
                                 "synthetic-dispose", CancellationToken.None).WaitAsync(shutdown.Token).ConfigureAwait(false);
                     }
-                    catch (Exception exception) when (exception is ObjectDisposedException or WebSocketException)
+                    catch (Exception exception) when (exception is ObjectDisposedException or WebSocketException
+                        || (exception is OperationCanceledException { InnerException: ObjectDisposedException }
+                            && !shutdown.IsCancellationRequested))
                     {
                         // Already-closed peers leave the registry when WireMock finishes its request.
+                        // ManagedWebSocket reports a close frame written to a completed response as a
+                        // cancellation wrapping ObjectDisposedException; a real shutdown timeout still fails.
                     }
                 }
                 await Task.Delay(10, shutdown.Token).ConfigureAwait(false);

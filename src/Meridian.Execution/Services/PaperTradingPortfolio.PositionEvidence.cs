@@ -43,6 +43,52 @@ public sealed partial class PaperTradingPortfolio
         }
     }
 
+    /// <summary>
+    /// Called only for the account bound to this OMS. Inspect exact quantities and identities under
+    /// the same fill lock. In particular, a ticker change must not turn an existing position into zero.
+    /// </summary>
+    internal decimal? ReadEquityPreviewQuantity(Guid accountId, Guid securityId, string symbol)
+    {
+        lock (_lock)
+        {
+            if (_accounts.Count != 1 || securityId == Guid.Empty || accountId == Guid.Empty)
+                return null;
+            var account = _accounts[_primaryAccountId];
+            if (account.AccountId != DefaultAccountId &&
+                (!Guid.TryParse(account.AccountId, out var owner) || owner != accountId))
+                return null;
+            if (_positionEvidenceAccountScope is { } bound &&
+                (!Guid.TryParse(bound, out var scope) || scope != accountId))
+                return null;
+
+            decimal? quantity = null;
+            foreach (var position in account.Positions.Values)
+            {
+                if (position.IsFlatWithoutLots && !position.HasOwnerExposure)
+                    continue;
+                if (position.OwnerQuantities.Any(pair => !Guid.TryParse(pair.Key, out var id) ||
+                    id != accountId || pair.Value != position.Quantity))
+                    return null;
+
+                // Identity-less positions cannot prove absence after a ticker rename.
+                if (position.SecurityId is not { } heldId || heldId == Guid.Empty)
+                    return null;
+                if (heldId != securityId)
+                {
+                    if (string.Equals(position.Symbol, symbol, StringComparison.OrdinalIgnoreCase))
+                        return null;
+                    continue;
+                }
+                if (quantity.HasValue || position.LotUnit != Meridian.Contracts.SecurityMaster.SecurityLotUnitKind.Shares ||
+                    position.EconomicMultiplier != 1m || position.ContractMultiplier != 1m)
+                    return null;
+                quantity = position.Quantity;
+            }
+
+            return quantity ?? 0m;
+        }
+    }
+
     /// <summary>Binds read-side evidence to an already authorized book; grants no execution or posting authority.</summary>
     internal void BindPositionAccountingEvidenceScope(string financialAccountId, string functionalCurrency,
         DateTimeOffset? capturedAsOf = null)

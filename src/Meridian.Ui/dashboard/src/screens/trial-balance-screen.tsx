@@ -11,6 +11,7 @@ import { ledgerAccountIdentity, LedgerFundIdentity } from "@/screens/ledger-reco
 import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
 import { usePostedLedgerRouteScope } from "@/screens/posted-ledger-route-scope";
 import { AccountingPeriodComparison } from "@/screens/accounting-period-comparison";
+import { AccountingBasisReconciliation } from "@/screens/accounting-basis-reconciliation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -360,6 +361,8 @@ export function TrialBalanceScreen() {
         enabled={postedLedger.periodsSettled && !restoringReturnedBasis && !pendingScopeChange}
         periodOptions={periodOptions}
       />
+      <AccountingBasisReconciliation book={postedLedger.selectedBook} books={postedLedger.books}
+        enabled={postedLedger.booksSettled && !pendingScopeChange} />
       <OperationalTrustSummary
         source={{ value: "Posted journal", tone: postedLedger.view.trialBalance.state === "error" ? "blocked" : "ready" }}
         scope={{ value: selectedPeriodLabel ?? "No period selected", detail: selectedBasisLabel, tone: selectedPeriodId ? "ready" : "unknown" }}

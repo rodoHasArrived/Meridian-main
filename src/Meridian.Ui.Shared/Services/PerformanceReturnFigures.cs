@@ -18,7 +18,10 @@ public static class PerformanceReturnFigures
     private static readonly HashSet<string> ExternalCategories =
         new(StringComparer.Ordinal) { "Deposit", "Withdrawal", "Transfer" };
 
-    private const string UnclassifiedCategory = "Other";
+    internal const string UnclassifiedCategory = "Other";
+
+    internal static bool IsExternalCapital(BrokerageCashFlowEntryDto entry)
+        => ExternalCategories.Contains(entry.Category);
 
     public static PerformanceReturnFigureDto ToDto(ReturnFigure figure, string source)
     {
@@ -60,7 +63,7 @@ public static class PerformanceReturnFigures
             .ToArray();
         var entries = cashEntries as IReadOnlyCollection<BrokerageCashFlowEntryDto> ?? cashEntries.ToArray();
         var flows = entries
-            .Where(static e => ExternalCategories.Contains(e.Category))
+            .Where(IsExternalCapital)
             .Select(static e => new ReturnExternalFlow(
                 DateOnly.FromDateTime(e.PostedAt.UtcDateTime), e.Amount, e.Currency, ReturnInputBasis.Posted))
             .ToArray();

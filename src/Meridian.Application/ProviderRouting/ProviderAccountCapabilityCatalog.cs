@@ -1,0 +1,167 @@
+using Meridian.Contracts.Plaid;
+using Meridian.Execution.Sdk;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
+using Meridian.FinancialOperations.Reconciliation.Connectors.IbFlex;
+using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Infrastructure.Adapters.Plaid;
+using Meridian.Infrastructure.Adapters.Robinhood;
+using Meridian.ProviderSdk;
+
+namespace Meridian.Application.ProviderRouting;
+
+/// <summary>
+/// One account capability a provider family declares, and the adapter type and contract that back
+/// the declaration. A declaration says this build contains code for the capability. It is not
+/// evidence that an institution grants it to an account, and it authorizes nothing.
+/// </summary>
+/// <param name="ProviderFamilyId">The provider family, as connections name it.</param>
+/// <param name="Capability">The declared capability.</param>
+/// <param name="Implementation">The adapter type that implements <paramref name="Contract"/>.</param>
+/// <param name="Contract">The contract whose implementation is the declaration.</param>
+/// <param name="Meaning">What the contract delivers for this capability, in plain words.</param>
+public sealed record ProviderAccountCapabilityDeclaration(
+    string ProviderFamilyId,
+    ProviderCapabilityKind Capability,
+    Type Implementation,
+    Type Contract,
+    string Meaning)
+{
+    /// <summary>The declaration as the operator's report states it, for example "AlpacaBrokerageGateway implements IBrokeragePortfolioSync".</summary>
+    public string Evidence => $"{Implementation.Name} implements {Contract.Name}";
+}
+
+/// <summary>
+/// What each provider family's adapters declare about accounts: order execution, balances,
+/// positions, execution history, cash transactions, bank statements and the reconciliation feed.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Brokerage families are read from the types the provider capability catalog already names: a
+/// gateway that implements <see cref="IBrokeragePortfolioSync"/> declares balances and positions
+/// without a second registration. A family whose account access is not a brokerage gateway (a bank
+/// aggregator, a statement feed) is listed here with the type and contract that back it.
+/// </para>
+/// <para>
+/// A family with at least one declaration is described completely: an account capability it does
+/// not declare is one it does not offer, whatever the connection's type suggests. A family with no
+/// declaration is unknown to this catalog and keeps the older assumption from its connection type.
+/// </para>
+/// </remarks>
+public static class ProviderAccountCapabilityCatalog
+{
+    private sealed record ContractRule(Type Contract, ProviderCapabilityKind Capability, string Meaning);
+
+    // The reconciliation feed is the broker's own statement of positions and balances that the
+    // ledger is compared with, which is what a portfolio sync reads.
+    private static readonly ContractRule[] BrokerageContractRules =
+    [
+        new(typeof(IBrokerageGateway), ProviderCapabilityKind.OrderExecution, "Submits, modifies and cancels orders."),
+        new(typeof(IBrokeragePortfolioSync), ProviderCapabilityKind.AccountBalances, "Reads the account's broker-reported balances."),
+        new(typeof(IBrokeragePortfolioSync), ProviderCapabilityKind.AccountPositions, "Reads the account's broker-reported positions."),
+        new(typeof(IBrokeragePortfolioSync), ProviderCapabilityKind.ReconciliationFeed, "Reads the broker's positions and balances that the ledger is reconciled against."),
+        new(typeof(IBrokerageActivitySync), ProviderCapabilityKind.ExecutionHistory, "Reads the account's fills and order activity."),
+        new(typeof(IBrokerageActivitySync), ProviderCapabilityKind.CashTransactions, "Reads the account's cash activity: dividends, interest, fees and transfers.")
+    ];
+
+    // Account-sync types of a brokerage family that are not its order gateway.
+    private static readonly IReadOnlyDictionary<string, Type[]> AdditionalBrokerageTypes =
+        new Dictionary<string, Type[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["robinhood"] = [typeof(RobinhoodReadOnlyBrokerageSyncAdapter)]
+        };
+
+    // A contract can be implemented without delivering everything it can carry. The Interactive
+    // Brokers gateway reads executions from the connected session and returns no cash activity;
+    // its Flex statements are the source for cash, dividends, interest and fees.
+    private static readonly HashSet<(string Family, ProviderCapabilityKind Capability)> NotDelivered =
+    [
+        ("ibkr", ProviderCapabilityKind.CashTransactions)
+    ];
+
+    private static readonly ProviderAccountCapabilityDeclaration[] NonBrokerageDeclarations =
+    [
+        new("plaid", ProviderCapabilityKind.AccountBalances, typeof(PlaidHttpClient), typeof(IPlaidClient),
+            "Reads current and available balances for consented deposit accounts."),
+        new("plaid", ProviderCapabilityKind.CashTransactions, typeof(PlaidHttpClient), typeof(IPlaidClient),
+            "Syncs posted and pending transactions for consented accounts."),
+        new("plaid", ProviderCapabilityKind.BankStatements, typeof(PlaidHttpClient), typeof(IPlaidClient),
+            "Synced transactions are retained as bank statement lines. Plaid's statement documents are not fetched."),
+        new("plaid", ProviderCapabilityKind.ReconciliationFeed, typeof(PlaidHttpClient), typeof(IPlaidClient),
+            "Retained bank lines are the external side of cash reconciliation."),
+
+        new("ib-flex", ProviderCapabilityKind.AccountBalances, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
+            "Reads cash balances from the Flex statement's cash report."),
+        new("ib-flex", ProviderCapabilityKind.AccountPositions, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
+            "Reads open positions from the Flex statement."),
+        new("ib-flex", ProviderCapabilityKind.ExecutionHistory, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
+            "Reads trades from the Flex statement."),
+        new("ib-flex", ProviderCapabilityKind.CashTransactions, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
+            "Reads cash transactions, interest, fees and dividends from the Flex statement."),
+        new("ib-flex", ProviderCapabilityKind.ReconciliationFeed, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
+            "The Flex statement is the broker's own record that the ledger is reconciled against.")
+    ];
+
+    private static readonly Lazy<IReadOnlyDictionary<string, IReadOnlyList<ProviderAccountCapabilityDeclaration>>> ByFamily =
+        new(Build, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    /// <summary>Every declaration, ordered by family then capability.</summary>
+    public static IReadOnlyList<ProviderAccountCapabilityDeclaration> Declarations
+        => ByFamily.Value.Values.SelectMany(static declarations => declarations).ToArray();
+
+    /// <summary>The capabilities a declaration can name. Any other capability is outside this catalog.</summary>
+    public static bool Covers(ProviderCapabilityKind capability)
+        => capability is ProviderCapabilityKind.OrderExecution or
+            ProviderCapabilityKind.ExecutionHistory or
+            ProviderCapabilityKind.AccountBalances or
+            ProviderCapabilityKind.AccountPositions or
+            ProviderCapabilityKind.CashTransactions or
+            ProviderCapabilityKind.BankStatements or
+            ProviderCapabilityKind.ReconciliationFeed;
+
+    /// <summary>The family's declarations, or an empty list when the catalog does not know the family.</summary>
+    public static IReadOnlyList<ProviderAccountCapabilityDeclaration> ForFamily(string? providerFamilyId)
+        => providerFamilyId is not null && ByFamily.Value.TryGetValue(providerFamilyId.Trim(), out var declarations)
+            ? declarations
+            : [];
+
+    /// <summary>True when the family declares at least one account capability, so its declarations are complete.</summary>
+    public static bool Describes(string? providerFamilyId) => ForFamily(providerFamilyId).Count > 0;
+
+    /// <summary>The family's declaration for one capability, or null.</summary>
+    public static ProviderAccountCapabilityDeclaration? Find(string? providerFamilyId, ProviderCapabilityKind capability)
+        => ForFamily(providerFamilyId).FirstOrDefault(declaration => declaration.Capability == capability);
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<ProviderAccountCapabilityDeclaration>> Build()
+    {
+        var declarations = new List<ProviderAccountCapabilityDeclaration>();
+        foreach (var descriptor in ProviderCapabilityDescriptorCatalog.Descriptors)
+        {
+            if (descriptor.Brokerage is null)
+                continue;
+
+            var types = AdditionalBrokerageTypes.TryGetValue(descriptor.ProviderId, out var additional)
+                ? [descriptor.Brokerage, .. additional]
+                : new[] { descriptor.Brokerage };
+            foreach (var rule in BrokerageContractRules)
+            {
+                // The order gateway comes first, so it backs a capability both types could.
+                var implementation = types.FirstOrDefault(rule.Contract.IsAssignableFrom);
+                if (implementation is not null &&
+                    !NotDelivered.Contains((descriptor.ProviderId.ToLowerInvariant(), rule.Capability)))
+                    declarations.Add(new(descriptor.ProviderId, rule.Capability, implementation, rule.Contract, rule.Meaning));
+            }
+        }
+
+        declarations.AddRange(NonBrokerageDeclarations);
+
+        return declarations
+            .GroupBy(static declaration => declaration.ProviderFamilyId, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(static group => group.Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                static group => group.Key,
+                static group => (IReadOnlyList<ProviderAccountCapabilityDeclaration>)group
+                    .OrderBy(static declaration => declaration.Capability)
+                    .ToArray(),
+                StringComparer.OrdinalIgnoreCase);
+    }
+}

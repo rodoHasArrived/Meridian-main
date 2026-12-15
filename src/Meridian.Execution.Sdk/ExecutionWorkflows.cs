@@ -7,7 +7,21 @@ public sealed record OrderMarketReference(decimal Price, DateTimeOffset Observed
 public sealed record OrderPreviewResult(
     OrderRequest Request, string Fingerprint, DateTimeOffset EvaluatedAt, DateTimeOffset ExpiresAt,
     bool CanSubmit, bool RequiresApproval, decimal? EstimatedNotional, decimal? EstimatedFees,
-    OrderMarketReference? Reference, IReadOnlyList<OrderCheck> Checks);
+    OrderMarketReference? Reference, IReadOnlyList<OrderCheck> Checks)
+{
+    /// <summary>Exact, read-only evidence for this ticket. A missing holding quantity does not mean flat.</summary>
+    public OrderImpact? Impact { get; init; }
+}
+
+/// <summary>
+/// Signed position quantities describe a complete fill. Estimated notional is unsigned and excludes
+/// costs. Decimal strings use invariant notation. Revision compares evidence and grants no authority.
+/// </summary>
+public sealed record OrderImpact(
+    Guid? FundAccountId, string Symbol, Guid? SecurityId, string Side, string OrderType, string ExecutionMode,
+    string Quantity, string? CurrentQuantity, string? ProjectedQuantity, string? Price, string? PriceBasis,
+    DateTimeOffset? ObservedAt, string? Currency, string? Unit, string? ContractMultiplier,
+    string? EstimatedNotional, string? UnavailableReason, string Revision);
 
 public interface IOrderPreviewService
 {
@@ -28,6 +42,10 @@ public interface IOrderMarketReferenceSource
 public interface IOrderInstrumentCoverageSource
 {
     Task<bool> IsUsdEquityAsync(OrderRequest request, CancellationToken ct = default);
+
+    /// <summary>Only an authoritative identity may link a reviewed ticket to an existing holding.</summary>
+    Task<Guid?> ResolveUsdEquityIdAsync(OrderRequest request, CancellationToken ct = default) =>
+        Task.FromResult<Guid?>(null);
 }
 
 /// <summary>Broker observations for the currently bound account. Available units exclude working sells.</summary>

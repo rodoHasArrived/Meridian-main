@@ -874,6 +874,10 @@ export interface AccountingSystemReconciliationSummary {
 }
 
 export interface BrokerageHouseholdAccount {
+  linkId?: string | null;
+  environment?: string | null;
+  /** A potential duplicate in the authorized household still applies after narrowing the view. */
+  hasDuplicateLink: boolean;
   cashValue?: WorkstationFinancialValueDto | null;
   equityValue?: WorkstationFinancialValueDto | null;
   buyingPowerValue?: WorkstationFinancialValueDto | null;
@@ -955,17 +959,46 @@ export interface BrokerageCashFlowEntry {
   description: string | null;
 }
 
+export interface BrokerageCashFlowCurrencyTotal {
+  currency: string;
+  transactionCount: number;
+  totalInflows: string;
+  totalOutflows: string;
+  netCashFlow: string;
+  externalCapital: string;
+  otherActivity: string;
+  unclassified: string;
+}
+
+/** UTC instants are half-open. Preserve the server's sub-second precision at each boundary. */
+export interface BrokerageActivityInterval {
+  fromInclusive: string;
+  untilExclusive: string;
+}
+
+export interface BrokerageActivityCoverage {
+  status: "Covered" | "Gaps" | "Unverified" | "Incomplete" | "Unsupported" | "NoWindow";
+  fromInclusive: string | null;
+  untilExclusive: string | null;
+  coveredIntervals: BrokerageActivityInterval[];
+  missingIntervals: BrokerageActivityInterval[];
+}
+
 export interface BrokerageCashFlowSummary {
+  linkId?: string | null;
+  syncedAt?: string | null;
+  coverage?: BrokerageActivityCoverage | null;
+  currencyTotals?: BrokerageCashFlowCurrencyTotal[];
   fundAccountId: string;
   providerId: string | null;
   externalAccountId: string | null;
   accountKind: BrokerageAccountKind;
   from: string | null;
   to: string | null;
-  totalInflows: number;
-  totalOutflows: number;
-  netCashFlow: number;
-  currency: string;
+  totalInflows: number | null;
+  totalOutflows: number | null;
+  netCashFlow: number | null;
+  currency: string | null;
   transactionCount: number;
   entries: BrokerageCashFlowEntry[];
   warnings: string[];
@@ -1052,9 +1085,14 @@ export interface OrderSubmitRequest {
   sessionIntent?: "RegularOnly" | "QueueNextSession" | "ExtendedHours";
   symbol: string;
   side: "Buy" | "Sell";
-  type: "Market" | "Limit" | "Stop";
-  quantity: number;
-  limitPrice?: number | null;
+  type: "Market" | "Limit" | "StopMarket" | "StopLimit";
+  securityId?: string | null;
+  /** The browser preserves typed decimal strings. Older callers can supply numeric values. */
+  quantity: string | number;
+  limitPrice?: string | number | null;
+  stopPrice?: string | number | null;
+  /** Sent separately as a precondition on submission, never a routing instruction. */
+  previewRevision?: string;
   fundAccountId?: string | null;
   intentId?: string;
   /** Client metadata; `operatorRationale` carries the reason the operator gave (at most 1000 characters). */
@@ -1132,6 +1170,9 @@ export interface StrategyBriefingRun {
   totalReturn: number | null;
   finalEquity: number | null;
   drillIn: StrategyRunDrillInLinks;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
+  sharpeMethodology?: string | null;
 }
 
 export interface StrategySavedComparisonMode {
@@ -1141,6 +1182,8 @@ export interface StrategySavedComparisonMode {
   netPnl: number | null;
   totalReturn: number | null;
   drillIn: StrategyRunDrillInLinks;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
 }
 
 export interface StrategySavedComparison {
@@ -1497,8 +1540,8 @@ export interface TradingRiskState {
 export interface BrokerageWiringStatus {
   provider: string;
   account: string;
-  environment: "paper" | "live";
-  connection: "Connected" | "Degraded" | "Disconnected";
+  environment: "paper" | "live" | "simulation" | "unknown";
+  connection: "Connected" | "Degraded" | "Disconnected" | "Unknown";
   lastHeartbeat: string;
   orderIngress: string;
   fillFeed: string;
@@ -1543,6 +1586,9 @@ export interface PortfolioRunRow {
   lastUpdated: string;
   notes: string;
   promotionState: string | null;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
+  sharpeMethodology?: string | null;
 }
 
 export interface PortfolioWorkspaceResponse {

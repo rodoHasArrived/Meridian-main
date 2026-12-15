@@ -205,6 +205,7 @@ public sealed class OnboardingComparisonSourceTests
         var book = new LedgerBookDto(scope.LedgerBookId, scope.FundProfileId, accountId,
             FundStructureNodeKindDto.Account, "Account book", "USD", created, created);
         fixture.Books.GetBookAsync(scope.LedgerBookId, Arg.Any<CancellationToken>()).Returns(book);
+        fixture.Books.GetBookAsOfAsync(scope.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(book);
         fixture.Books.ListBooksAsync(Arg.Any<LedgerBookQuery>(), Arg.Any<CancellationToken>()).Returns([book]);
         var fundAccounts = Substitute.For<IFundAccountService>();
         fundAccounts.GetAccountAsync(accountId, Arg.Any<CancellationToken>()).Returns(account);

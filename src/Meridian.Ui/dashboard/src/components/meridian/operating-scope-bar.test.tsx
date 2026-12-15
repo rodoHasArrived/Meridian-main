@@ -1,7 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { buildOperatingScopeFromSearch, operatingScopeApplicabilityForRoute, operatingScopeDimensionsForRoute } from "@/app-shell.operating-scope";
+import {
+  buildOperatingScopeFromSearch,
+  operatingScopeApplicabilityForRoute,
+  operatingScopeDimensionsForRoute,
+  STRATEGY_RUN_LEDGER_RUN_SELECT_ID
+} from "@/app-shell.operating-scope";
 import { OperatingScopeBar } from "@/components/meridian/operating-scope-bar";
 
 describe("OperatingScopeBar", () => {
@@ -9,7 +14,7 @@ describe("OperatingScopeBar", () => {
     render(<OperatingScopeBar operatingScope={buildOperatingScopeFromSearch("")} onEditOperatingScope={vi.fn()} />);
 
     const bar = screen.getByRole("button", { name: "Operating scope: All authorized scopes" });
-    expect(bar).toHaveTextContent(/^ScopeAll authorized scopes$/);
+    expect(bar).toHaveTextContent(/^Scope All authorized scopes$/);
     expect(within(bar).getByText("All authorized scopes").closest("[title]")).toHaveAttribute(
       "title",
       "Not narrowed: covers everything you are authorized to see, and each screen's default date range"
@@ -32,7 +37,7 @@ describe("OperatingScopeBar", () => {
       name: "Operating scope: Account fund-1, Subject MSFT, Provider Alpaca, Period 2026-05-01 to 2026-05-15"
     });
     // Only the fields that are set are listed.
-    expect(bar).toHaveTextContent(/^ScopeAccountfund-1›SubjectMSFT›ProviderAlpaca›Period2026-05-01 to 2026-05-15$/);
+    expect(bar).toHaveTextContent(/^Scope Account fund-1 › Subject MSFT › Provider Alpaca › Period 2026-05-01 to 2026-05-15$/);
 
     await user.click(bar);
     expect(onEdit).toHaveBeenCalledTimes(1);
@@ -47,7 +52,7 @@ describe("OperatingScopeBar", () => {
       />
     );
 
-    const bar = screen.getByRole("button", { name: /^Operating scope: Account fund-1, Subject MSFT/ });
+    const bar = screen.getByRole("button", { name: "Operating scope: Account fund-1 Retained, Subject MSFT" });
     expect(bar).toHaveAccessibleDescription("Applied on this screen: Subject MSFT. Retained for other screens: Account fund-1.");
     expect(within(bar).getByText("fund-1").closest("[title]")).toHaveAttribute("title", "Account: carried, but not applied on this screen");
     expect(within(bar).getByText("MSFT").closest("[title]")).toHaveAttribute("title", "Subject: applied here");
@@ -63,6 +68,7 @@ describe("OperatingScopeBar", () => {
     const bar = screen.getByRole("group", { name: /^Operating scope:/ });
     expect(within(bar).getAllByText("Retained")).toHaveLength(2);
     expect(within(bar).getByText("Not available")).toBeVisible();
+    expect(bar).toHaveAccessibleName("Operating scope: Account invalid-account Not available, Subject ZZTEST Retained, Period as of 2026-04-28 Retained");
     expect(bar).toHaveAccessibleDescription(/Retained for other screens: Subject ZZTEST, Period as of 2026-04-28. Scope unavailable: Account invalid-account/);
   });
 
@@ -84,7 +90,7 @@ describe("OperatingScopeBar", () => {
     );
 
     const bar = screen.getByRole("button", {
-      name: "Operating scope: Entity Meridian Holdings LP, Fund Growth Fund I, Period 2026-11-01 to 2026-11-14"
+      name: "Operating scope: Entity Meridian Holdings LP, Fund Growth Fund I Retained, Period 2026-11-01 to 2026-11-14"
     });
     expect(within(bar).getByText("Growth Fund I").closest("[title]")).toHaveAttribute("title", "Fund: carried, but not applied on this screen");
     expect(bar).toHaveAccessibleDescription(
@@ -121,5 +127,67 @@ describe("OperatingScopeBar", () => {
     expect(bar).toHaveAccessibleDescription(
       "No selected scope dimensions apply on this screen. Retained for other screens: Entity entity-1, Fund fund-9."
     );
+  });
+
+  it("states a required run beside the bar and moves focus to the screen's run selector", async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+    const route = "/strategy/run-ledger";
+    render(<>
+      <OperatingScopeBar
+        operatingScope={buildOperatingScopeFromSearch("")}
+        onEditOperatingScope={onEdit}
+        scopeApplicability={operatingScopeApplicabilityForRoute(route)}
+      />
+      <label htmlFor={STRATEGY_RUN_LEDGER_RUN_SELECT_ID}>Strategy run</label>
+      <input id={STRATEGY_RUN_LEDGER_RUN_SELECT_ID} />
+    </>);
+
+    const region = screen.getByRole("region", { name: "Operating scope bar" });
+    expect(within(region).getByText("Run required for Run ledger")).toBeVisible();
+    await user.click(within(region).getByRole("button", { name: "Choose run: Run required for Run ledger" }));
+    // The picker cannot choose a run; the action lands where one can be chosen.
+    expect(screen.getByRole("textbox", { name: "Strategy run" })).toHaveFocus();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it("states an unavailable account beside the bar with a Review scope action", () => {
+    const route = "/trading/orders?fundAccountId=invalid-account";
+    render(<OperatingScopeBar
+      operatingScope={buildOperatingScopeFromSearch(route.split("?")[1])}
+      onEditOperatingScope={vi.fn()}
+      scopeApplicability={operatingScopeApplicabilityForRoute(route)}
+    />);
+
+    const region = screen.getByRole("region", { name: "Operating scope bar" });
+    expect(within(region).getByText("Selected account unavailable")).toBeVisible();
+    expect(within(region).getByRole("button", { name: "Review scope: Selected account unavailable" })).toBeInTheDocument();
+    expect(within(region).getByText("invalid-account").closest(".operating-scope-bar-segment"))
+      .toHaveClass("operating-scope-bar-segment-unavailable");
+  });
+
+  it("says an account is required to trade and leaves the action to the inline account picker", () => {
+    const { rerender } = render(<OperatingScopeBar
+      operatingScope={buildOperatingScopeFromSearch("")}
+      onEditOperatingScope={vi.fn()}
+      accountRequiredTo="trade"
+      accountPicker={<button type="button">Choose account</button>}
+    />);
+
+    const region = screen.getByRole("region", { name: "Operating scope bar" });
+    expect(within(region).getByText("Account required to trade")).toBeVisible();
+    expect(within(region).queryByRole("button", { name: /^Select account/ })).toBeNull();
+
+    // Without an inline picker the bar offers its own action.
+    rerender(<OperatingScopeBar operatingScope={buildOperatingScopeFromSearch("")} onEditOperatingScope={vi.fn()} accountRequiredTo="trade" />);
+    expect(screen.getByRole("button", { name: "Select account: Account required to trade" })).toBeInTheDocument();
+
+    // `all` spans every account, so it does not satisfy the need for one.
+    rerender(<OperatingScopeBar operatingScope={buildOperatingScopeFromSearch("?fundAccountId=ALL")} onEditOperatingScope={vi.fn()} accountRequiredTo="trade" />);
+    expect(screen.getByText("Account required to trade")).toBeVisible();
+
+    // Once an account is in scope the requirement is met.
+    rerender(<OperatingScopeBar operatingScope={buildOperatingScopeFromSearch("?fundAccountId=fund-1")} onEditOperatingScope={vi.fn()} accountRequiredTo="trade" />);
+    expect(screen.queryByText("Account required to trade")).toBeNull();
   });
 });

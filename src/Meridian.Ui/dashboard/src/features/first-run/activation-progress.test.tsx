@@ -6,7 +6,8 @@ import { ActivationHeaderProgress } from "./activation-progress";
 import { resetActivationProgressForTests } from "@/lib/first-run/activation";
 import type { FirstRunStatus } from "./types";
 
-vi.mock("@/lib/api", () => ({ apiPostJson: vi.fn().mockResolvedValue({}) }));
+const apiPostJson = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+vi.mock("@/lib/api", () => ({ apiPostJson }));
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("react-router-dom", async () => ({
@@ -101,8 +102,8 @@ describe("ActivationHeaderProgress", () => {
     expect(screen.getByRole("region", { name: "Workspace safety context" })).toHaveTextContent("Sample data only. No live trading or production accounting.");
   });
 
-  it("hides the trigger once every step is done but keeps the desktop launch", () => {
-    renderWithRouter(<ActivationHeaderProgress status={status({
+  it("leaves the masthead entirely once every step is done; desktop launch lives in utilities", () => {
+    const { container } = renderWithRouter(<ActivationHeaderProgress status={status({
       workspace: {
         id: "sample",
         name: "Meridian Sample Workspace",
@@ -119,6 +120,15 @@ describe("ActivationHeaderProgress", () => {
 
     expect(screen.queryByRole("button", { name: /Getting started/ })).not.toBeInTheDocument();
     expect(screen.queryByText("SAMPLE · PAPER")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open desktop workstation" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open desktop workstation" })).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("never sends the desktop launch request", async () => {
+    const user = userEvent.setup();
+    renderWithRouter(<ActivationHeaderProgress status={status()} />);
+    await user.click(screen.getByRole("button", { name: /Getting started/ }));
+
+    expect(apiPostJson).not.toHaveBeenCalled();
   });
 });

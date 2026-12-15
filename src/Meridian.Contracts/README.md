@@ -6,10 +6,14 @@ module_id: SRC-CONTRACTS
 path: src/Meridian.Contracts
 status: active
 owner_lane: Contract Compatibility
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-14
 ---
 
 # src/Meridian.Contracts
+
+The broker cash review in `Reconciliation/BrokerStatementCashDtos.cs` keeps signed decimal
+amounts as strings on the wire. Each row retains nullable statement and broker legs, independent
+dates and a nullable broker-minus-statement difference. Claiming a row preserves its classification.
 
 In `Workstation/FinancingCostDtos.cs`, optional account and currency evidence carries
 signed decimal strings for the three full-period totals and each retained event. Absent
@@ -56,6 +60,14 @@ instrument classification; absent legacy fields remain omitted.
 
 
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
+
+Workstation consumers use `WorkstationFinancialValueDto` to distinguish exact monetary amounts,
+units, coverage and observation times from legacy labels. Complete coverage alone does not
+establish valuation freshness. Missing positions or unavailable balances cannot establish zero.
+
+`QualityGapRemediationResponse` carries the optional dashboard version and the exact gap start
+and end times. The provider's backfill dates can span more than one gap. Consumers should retain
+the gap identity and distinguish request acceptance from completion and verified recovery.
 
 `Operations/MarketDataInputEvidence.cs` retains observation-time provider, dataset/checkpoint,
 repair and range-bound quality facts through fills and journal tags. Versioned tags use
@@ -750,8 +762,18 @@ fund or entity that exists but is not visible to the caller; they never carry it
 `Workstation/PerformanceReturnDtos.cs` defines `PerformanceReturnFigureDto`, the single labeled
 return figure (W10-PERF-001): convention, status (`Reported`, `ProForma`, `ReviewRequired`),
 period, currency, source and reasons, with a null `Value` whenever no single number may be shown.
-`BrokeragePortfolioPerformanceDto` carries it as the optional trailing `ReturnFigures` list rather
-than a parallel performance contract; `CashAdjustedReturn` keeps its original arithmetic.
+`BrokeragePortfolioPerformanceDto` carries `ReturnFigures` alongside cash-adjusted change. Both
+require comparable amounts within one currency. `BrokerageCashFlowSummaryDto.CurrencyTotals`
+carries signed components and decimal-string amounts by currency. Read the nullable legacy
+totals only when present. `FundAccountBrokerageBalanceSnapshotDto` distinguishes absent cash,
+equity and buying power from zero. See [brokerage sync](../../docs/operators/brokerage-account-sync.md)
+for link, discovery and activity coverage semantics.
+
+`BrokerageActivityCoverageReportDto` describes observed reads with half-open UTC intervals.
+`Covered` applies to a bounded interval only. Other states distinguish incomplete and unsupported
+reads, missing evidence, explicit gaps and open-ended requests. Per-account
+`HasDuplicateLink` applies to the authorized household returned by that request. Browser
+clients must respect withheld currency totals even when narrowing the visible rows.
 
 `Workstation/RecurringJournalDtos.cs` publishes one exact-scope occurrence projection for browser
 and WPF Accounting queues. It carries retained schedule/template versions, source evidence

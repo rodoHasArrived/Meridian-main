@@ -1,3 +1,4 @@
+import { buildOrderPreview } from "./trading-screen.order-impact";
 import { presentMarkFreshness, type MarkFreshnessPresentation } from "@/lib/mark-freshness";
 import { formatAuthorityRefusal, manualOrderEntryDisabledReason, orderOriginLabel } from "@/screens/trading-screen.order-authority";
 import { buildFillDetail, buildOrderDetail, buildPositionDetail } from "@/screens/trading-screen.blotter-details";
@@ -29,21 +30,25 @@ export type {
   BuildOrderTicketStateOptions
 } from "./trading-screen.order-ticket-state";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
-import { getJournalOrder, previewExecutionOrder, type ServerOrderPreview, type SessionIntent } from "@/lib/api/execution-workflows.api";
+import { useOrderRecovery } from "@/hooks/order-recovery";
+import { useOrderReview } from "./trading-screen.order-review";
+import { getExecutionOrderTerms, getJournalOrder, previewExecutionOrder, type ServerOrderPreview, type SessionIntent } from "@/lib/api/execution-workflows.api";
 import { useRequestLifecycle, type RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
-import { hasTradingOrders, matchesReadinessScope, readTradingPositions, type TradingPositionSource } from "@/lib/trading-book-availability";
+import { hasTradingOrders, matchesReadinessScope, readTradingPositions } from "@/lib/trading-book-availability";
 import { findUniqueRecord, positionRecordIdentity, positionReference, type RecordIdentity } from "@/lib/record-workspace-context";
 import * as workstationApi from "@/lib/api";
 import {
   clearPendingPaperIntent,
+  paperIntentKey,
   readPendingPaperIntent,
   unresolvedPaperIntentMessage
 } from "./trading-screen.pending-paper-intent";
-import { formatCurrency, formatDecimal, formatMoney as formatMoneyValue, formatPercent, formatQuantity as formatQuantityValue, pluralizeCount, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
+import { formatCurrency, formatDecimal, formatPercent, VALUE_STATE_LABELS } from "@/lib/format";
 import { buildExecutionAuditRow, type ExecutionAuditRow, type ExecutionEvidenceTone } from "./trading-screen.execution-audit-rows";
 import { normalizeFundAccountGuid, FundAccountScopeError } from "@/lib/fund-account-scope";
 import { isApiError } from "@/lib/api-errors";
-import { readCancelAllPreview, type CancelAllPreview } from "./trading-screen.cancel-preview";
+import { cancelAllResultPanel, type CancellationRecovery } from "./trading-screen.cancel-result";
+import { cancelAllDisabledReason, describeCancelAll, executeReviewedCancellation, loadCancelAllReview, readCancelAllPreview, type CancelAllPreview } from "./trading-screen.cancel-preview";
 import { interventionConfirmBlock, loadInterventionPreview, readStrategyInterventionPreview, type InterventionPreviewLoad } from "./trading-screen.intervention-preview";
 import { strategyLifecycleActionResult } from "./trading-screen.lifecycle-receipt";
 import { useBrokerageRecoveryObservation } from "./trading-screen.brokerage-recovery-state";
@@ -559,9 +564,6 @@ export interface TradingBlotterViewModel {
   positionEmptyText: string;
   orderEmptyText: string;
   fillEmptyText: string;
-  cancelAllDisabled: boolean;
-  cancelAllDisabledReason: string | null;
-  cancelAllAriaLabel: string;
   selectPosition: (id: string) => void;
   selectOrder: (id: string) => void;
   selectFill: (id: string) => void;
@@ -823,9 +825,6 @@ export function buildTradingBlotterViewModel({
       : "No open positions.",
     orderEmptyText,
     fillEmptyText,
-    cancelAllDisabled: orderRows.length === 0,
-    cancelAllDisabledReason: !ordersAvailable ? "Open orders unavailable." : orderRows.length === 0 ? "No open orders require cancellation." : null,
-    cancelAllAriaLabel: !ordersAvailable ? "Open orders unavailable" : orderRows.length === 0 ? "No open orders to cancel" : `Cancel all ${pluralizeCount(orderRows.length, "open order")}`,
     selectPosition,
     selectOrder,
     selectFill
@@ -1097,7 +1096,8 @@ function resolveBrokerageSyncWorkItemHref(item: OperatorWorkItem, _sharedTargetH
     /\/api\/fund-accounts\/[^/]+\/brokerage-sync/i.test(item.targetRoute ?? "");
 
   return targetsAccount && item.fundAccountId
-    ? `/portfolio/accounts/${encodeURIComponent(item.fundAccountId)}`
+    // Brokerage sync is the account's sync page; the account is carried as the operating scope.
+    ? `${WORKSTATION_ROUTE_CATALOG.portfolioBrokerageSync}?fundAccountId=${encodeURIComponent(item.fundAccountId)}`
     : WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup;
 }
 
@@ -2801,12 +2801,14 @@ export interface TradingConfirmState {
   error: string | null;
   acknowledged: boolean;
   cancelAllPreview?: CancelAllPreview | null;
+  refreshWarning?: string;
   previewLoading?: boolean;
   /** What a pause or stop would affect. Advisory: a failed load leaves the command available. */
   interventionPreview?: InterventionPreviewLoad | null;
 }
 
 export interface TradingConfirmResultPanel {
+  cancellation?: CancellationRecovery;
   status: string;
   message: string;
   actionId: string;
@@ -2887,9 +2889,11 @@ export function useTradingConfirmViewModel({
   onActionSettled,
   positionsAvailable = true,
   blotter,
+  cancellationBlock,
   fundAccountId
 }: {
   services?: TradingConfirmServices;
+  cancellationBlock?: string | null;
   positionsAvailable?: boolean;
   blotter?: Pick<TradingBlotterViewModel, "positionRows" | "orderRows" | "ordersAvailable">;
   onActionSettled?: () => Promise<void> | void;
@@ -2898,6 +2902,11 @@ export function useTradingConfirmViewModel({
   const [state, setState] = useState<TradingConfirmState>(() => createTradingConfirmState());
   const executingRef = useRef(false);
   const previewRevisionRef = useRef(0);
+  useLayoutEffect(() => () => { previewRevisionRef.current += 1; }, [fundAccountId]);
+
+  useLayoutEffect(() => {
+    if (state.action?.kind === "cancel-all" && cancellationBlock) previewRevisionRef.current += 1;
+  }, [state.action, cancellationBlock]);
 
   const [scope, setScope] = useState(fundAccountId);
   const targetAvailable = useCallback((action: TradingConfirmAction) => {
@@ -2911,37 +2920,42 @@ export function useTradingConfirmViewModel({
     if (action.kind === "cancel-order" && blotter) {
       return blotter.ordersAvailable && blotter.orderRows.filter((row) => row.orderId === action.orderId).length === 1;
     }
-    return action.kind !== "cancel-all" || !blotter || blotter.ordersAvailable;
+    // The manager-wide command has its own server scope and read before dispatch.
+    return true;
   }, [blotter, positionsAvailable]);
 
-  // An unsubmitted action belongs to exactly one account and visible record.
+  // An unsubmitted action belongs to one review context.
   // Keep the receipt for a completed command in its own scope even if the row has gone.
   if (scope !== fundAccountId) {
     setScope(fundAccountId);
     setState(createTradingConfirmState());
+  } else if (state.action?.kind === "cancel-all" && cancellationBlock && !state.busy && !state.result && !state.error) {
+    setState({ ...createTradingConfirmState(state.action), error: cancellationBlock });
   } else if (state.action && !state.busy && !state.result && !targetAvailable(state.action)) {
     setState(createTradingConfirmState());
   }
 
   // A callback retained by a dialog cannot execute a review that has since been revoked.
-  const reviewedAction = useRef<TradingConfirmAction | null>(null);
+  const reviewedState = useRef<TradingConfirmState | null>(null);
   useLayoutEffect(() => {
-    reviewedAction.current = state.acknowledged && !state.busy && !state.result ? state.action : null;
-    return () => { reviewedAction.current = null; };
+    reviewedState.current = state.acknowledged && !state.busy && !state.result ? state : null;
+    return () => { reviewedState.current = null; };
   }, [state]);
 
   const openConfirm = useCallback((action: TradingConfirmAction) => {
-    if (executingRef.current || !targetAvailable(action)) return;
+    if (executingRef.current || !targetAvailable(action) || (action.kind === "cancel-all" && cancellationBlock)) return;
+    reviewedState.current = null;
     const revision = ++previewRevisionRef.current;
-    setState((current) => current.busy ? current : createTradingConfirmState(action));
+    setState((current) => current.busy ? current : { ...createTradingConfirmState(action), previewLoading: action.kind === "cancel-all" });
     if (action.kind === "cancel-all") {
-      setState((current) => ({ ...current, previewLoading: true }));
-      (services.getCancelAllPreview ? services.getCancelAllPreview() : Promise.reject(new Error("OMS preview service is unavailable."))).then((preview) => {
+      void loadCancelAllReview(services.getCancelAllPreview).then((preview) => {
         if (revision !== previewRevisionRef.current) return;
-        setState((current) => current.action?.kind === "cancel-all" ? { ...current, cancelAllPreview: preview, previewLoading: false } : current);
+        setState((current) => current.action === action ? { ...current, cancelAllPreview: preview, previewLoading: false } : current);
       }).catch((failure: unknown) => {
         if (revision !== previewRevisionRef.current) return;
-        setState((current) => ({ ...current, previewLoading: false, error: failure instanceof Error ? failure.message : "The OMS open-order population could not be verified." }));
+        setState((current) => current.action === action ? {
+          ...current, previewLoading: false, error: toErrorMessage(failure, "Cancellation scope could not be verified.")
+        } : current);
       });
     }
     const readIntervention = services.getStrategyInterventionPreview;
@@ -2953,17 +2967,18 @@ export function useTradingConfirmViewModel({
         setState((current) => current.action === action ? { ...current, interventionPreview: load } : current);
       });
     }
-  }, [targetAvailable, services]);
+  }, [targetAvailable, services, cancellationBlock]);
 
   const closeConfirm = useCallback(() => {
     if (executingRef.current) return;
+    reviewedState.current = null;
     previewRevisionRef.current += 1;
     setState((current) => current.busy ? current : createTradingConfirmState());
   }, []);
 
   const setReviewAcknowledged = useCallback((value: boolean) => {
     setState((current) => {
-      if (!current.action || current.busy || current.result) {
+      if (buildTradingConfirmAcknowledgementDisabledReason(current, !!current.result)) {
         return current;
       }
 
@@ -2973,14 +2988,29 @@ export function useTradingConfirmViewModel({
 
   const executeConfirm = useCallback(async () => {
     const action = state.action;
-    if (!action || action !== reviewedAction.current || !targetAvailable(action) || !state.acknowledged || state.busy || state.result || executingRef.current || (action.kind === "cancel-all" && (!state.cancelAllPreview || state.previewLoading)) || interventionConfirmBlock(state.interventionPreview)) {
+    if (!action || state !== reviewedState.current || !targetAvailable(action) || executingRef.current ||
+      buildTradingConfirmDisabledReason(state, !!state.result)) {
       return;
     }
 
     executingRef.current = true;
+    reviewedState.current = null;
     setState((current) => ({ ...current, busy: true, result: null, error: null }));
 
     try {
+      if (action.kind === "cancel-all") {
+        const revision = previewRevisionRef.current;
+        const result = await executeReviewedCancellation(
+          state.cancelAllPreview!, services, () => revision === previewRevisionRef.current
+        );
+        // Publish the receipt even if a subsequent evidence refresh fails or stalls.
+        setState(current => current.action === action ? { ...current, busy: false, result } : current);
+        void Promise.resolve().then(onActionSettled).catch(() => {
+          setState(current => current.action === action
+            ? { ...current, refreshWarning: "Refresh failed. Verify current order status before further action." } : current);
+        });
+        return;
+      }
       const result = await executeTradingConfirmAction(action, services, fundAccountId);
       await onActionSettled?.();
       setState((current) => current.action === action ? { ...current, busy: false, result } : current);
@@ -2988,6 +3018,7 @@ export function useTradingConfirmViewModel({
       setState((current) => current.action === action ? {
         ...current,
         busy: false,
+        acknowledged: action.kind === "cancel-all" ? false : current.acknowledged,
         error: toErrorMessage(err, "Action failed.")
       } : current);
     } finally {
@@ -3019,16 +3050,16 @@ export function createTradingConfirmState(action: TradingConfirmAction | null = 
 
 export function buildTradingConfirmDialogState(state: TradingConfirmState): TradingConfirmDialogState {
   const title = state.action ? tradingConfirmActionLabel(state.action) : "";
-  const description = state.action?.kind === "cancel-all"
-    ? `${tradingConfirmActionDescription(state.action)} ${state.cancelAllPreview ? `OMS snapshot: ${state.cancelAllPreview.orderIds.length} open order(s), received in the browser at ${state.cancelAllPreview.observedAt}. The open book can change before execution; the result reports surviving orders.` : "The current OMS population must be verified before confirmation."}`
+  const cancelAll = state.action?.kind === "cancel-all";
+  const description = cancelAll && !state.result && !state.error ? describeCancelAll(state.cancelAllPreview)
     : state.action ? tradingConfirmActionDescription(state.action) : "";
-  const isCompleted = state.result !== null;
+  const isCompleted = state.result !== null || (cancelAll && !!state.error);
   const actionId = state.action ? sanitizeDomId(tradingConfirmActionDomKey(state.action)) : "none";
-  const resultPanel = state.result ? buildTradingConfirmResultPanel(state.result) : null;
-  const errorPanel = state.error ? { text: state.error, ariaLabel: `Confirmation action failed: ${state.error}` } : null;
+  const resultPanel = state.result ? (cancelAll ? cancelAllResultPanel(state.result) : buildTradingConfirmResultPanel(state.result)) : null;
+  const errorPanel = state.error ? { text: state.error, ariaLabel: cancelAll ? state.error : `Confirmation action failed: ${state.error}` } : null;
   const confirmDisabledReason = buildTradingConfirmDisabledReason(state, isCompleted);
   const acknowledgementDisabledReason = buildTradingConfirmAcknowledgementDisabledReason(state, isCompleted);
-  const canConfirm = Boolean(state.action) && !state.busy && !isCompleted && state.acknowledged && !(state.action?.kind === "cancel-all" && (!state.cancelAllPreview || state.previewLoading)) && !interventionConfirmBlock(state.interventionPreview);
+  const canConfirm = confirmDisabledReason === null;
 
   return {
     open: state.action !== null,
@@ -3036,7 +3067,8 @@ export function buildTradingConfirmDialogState(state: TradingConfirmState): Trad
     description,
     dialogTitleId: `trading-confirm-${actionId}-title`,
     dialogDescriptionId: `trading-confirm-${actionId}-description`,
-    statusAnnouncement: buildTradingConfirmStatusAnnouncement({ title, busy: state.busy, result: state.result, error: state.error }),
+    statusAnnouncement: (cancelAll && (resultPanel?.ariaLabel || state.error))
+      || buildTradingConfirmStatusAnnouncement({ title, busy: state.busy, result: state.result, error: state.error }),
     cancelButtonLabel: "Cancel",
     confirmButtonLabel: state.busy ? "Processing..." : "Confirm",
     confirmButtonVariant: isDestructiveTradingAction(state.action) ? "destructive" : "default",
@@ -3077,12 +3109,13 @@ function buildTradingConfirmDisabledReason(state: TradingConfirmState, isComplet
     return "Wait for this trading action to finish.";
   }
 
-  if (state.action.kind === "cancel-all" && (!state.cancelAllPreview || state.previewLoading)) {
-    return state.previewLoading ? "Loading the current OMS open-order population." : "Verify the current OMS open-order population before confirming.";
-  }
-
   if (isCompleted) {
     return "This trading action already has a result.";
+  }
+
+  if (state.action.kind === "cancel-all") {
+    const block = cancelAllReviewBlock(state);
+    if (block) return block;
   }
 
   const interventionBlock = interventionConfirmBlock(state.interventionPreview);
@@ -3110,7 +3143,12 @@ function buildTradingConfirmAcknowledgementDisabledReason(state: TradingConfirmS
     return "This trading action already has a result.";
   }
 
-  return null;
+  return state.action.kind === "cancel-all" ? cancelAllReviewBlock(state) : null;
+}
+
+function cancelAllReviewBlock(state: TradingConfirmState): string | null {
+  return state.previewLoading ? "Checking cancellation scope and permissions."
+    : state.error || cancelAllDisabledReason(state.cancelAllPreview);
 }
 
 function buildTradingConfirmResultPanel(result: TradingActionResult): TradingConfirmResultPanel {
@@ -3126,16 +3164,12 @@ function buildTradingConfirmResultPanel(result: TradingActionResult): TradingCon
 }
 
 async function executeTradingConfirmAction(
-  action: TradingConfirmAction,
+  action: Exclude<TradingConfirmAction, { kind: "cancel-all" }>,
   services: TradingConfirmServices,
   fundAccountId?: string | null
 ): Promise<TradingActionResult> {
   if (action.kind === "cancel-order") {
     return services.cancelOrder(action.orderId);
-  }
-
-  if (action.kind === "cancel-all") {
-    return services.cancelAllOrders();
   }
 
   if (action.kind === "close-position") {
@@ -3175,7 +3209,7 @@ function tradingConfirmActionDescription(action: TradingConfirmAction): string {
     case "cancel-order":
       return "This will request cancellation of the selected order. Partial fills that already occurred are not reversed.";
     case "cancel-all":
-      return "This requests cancellation across the entire active OMS open book, including other accounts and strategies. The selected account and table filters do not limit this action. Partial fills that already occurred are not reversed.";
+      return "This action covers the configured order manager. Account, session and table filters do not narrow its scope.";
     case "close-position":
       return "A market order will be submitted to flatten the full position at the next available price. You will remain responsible for the resulting fill.";
     case "pause-strategy":
@@ -3194,7 +3228,7 @@ function tradingConfirmAcknowledgementDescription(action: TradingConfirmAction):
     case "cancel-order":
       return `Cancel order ${action.orderId} after reviewing partial-fill risk.`;
     case "cancel-all":
-      return "Cancel the entire OMS open book across accounts and strategies after reviewing the affected identities and partial-fill risk.";
+      return "Review all orders in the configured manager, including other accounts and strategies, and the risk of partial fills.";
     case "close-position":
       return `Flatten ${action.symbol} with a market order after reviewing fill risk.`;
     case "pause-strategy":
@@ -3263,14 +3297,13 @@ function capitalizeWord(value: string): string {
 
 export interface OrderTicketServices {
   submitOrder: (request: OrderSubmitRequest) => Promise<OrderResult>;
+  loadOrderTerms?: typeof getExecutionOrderTerms;
   previewOrder?: (request: OrderSubmitRequest, signal?: AbortSignal) => Promise<ServerOrderPreview>;
 }
 
-export type OrderSubmissionIdentity = { account: string; id: string };
-export type OrderRecovery = { scopeKey: string; pending: Map<string, OrderSubmissionIdentity> };
-
 const defaultOrderTicketServices: OrderTicketServices = {
   previewOrder: previewExecutionOrder,
+  loadOrderTerms: getExecutionOrderTerms,
   submitOrder: (request) => workstationApi.submitOrder(request)
 };
 
@@ -3279,10 +3312,10 @@ export function useOrderTicketViewModel({
   onOrderAccepted,
   fundAccountId,
   scopedPaperIntentKey,
-  recovery,
   positions = null,
   positionsAvailable,
   ordersAvailable,
+  controls,
   risk = null,
   manualOrderEntry = null
 }: {
@@ -3290,113 +3323,99 @@ export function useOrderTicketViewModel({
   onOrderAccepted?: () => Promise<void> | void;
   fundAccountId?: string | null;
   scopedPaperIntentKey?: string | null;
-  recovery?: OrderRecovery;
   positions?: TradingPosition[] | null;
   positionsAvailable?: boolean;
   ordersAvailable?: boolean;
+  controls?: ExecutionControlSnapshot | null;
   risk?: TradingRiskState | null;
   /** The server's verdict on manual orders for the active routing path (refused live). */
   manualOrderEntry?: TradingManualOrderEntry | null;
 } = {}) {
-  const normalizedAccountScope = normalizeFundAccountGuid(fundAccountId) ?? null;
-  const paperIntentStorageKey = scopedPaperIntentKey && normalizedAccountScope
-    ? `meridian.workstation.paper-order-intent.v1.${scopedPaperIntentKey}.${normalizedAccountScope}`
-    : null;
-  const [restoredRequest] = useState(() => readPendingPaperIntent(paperIntentStorageKey, normalizedAccountScope));
-  const pendingPaperIntent = useRef<OrderSubmitRequest | null>(restoredRequest);
-  const [form, setForm] = useState<OrderSubmitRequest>(restoredRequest ?? emptyOrderTicketForm);
-  const [open, setOpen] = useState(restoredRequest !== null);
-  const [phase, setPhase] = useState<OrderTicketPhase>(restoredRequest ? "reconciliation" : "idle");
+  const account = normalizeFundAccountGuid(fundAccountId)?.toLowerCase();
+  const normalizedAccountScope = account && account !== "00000000-0000-0000-0000-000000000000" ? account : null;
+  const paperIntentStorageKey = useMemo(() => paperIntentKey(scopedPaperIntentKey, normalizedAccountScope),
+    [scopedPaperIntentKey, normalizedAccountScope]);
+  // The server's paper key includes the tenant, company, account and authenticated operator.
+  const scope = JSON.stringify([normalizedAccountScope, paperIntentStorageKey]);
+  const [pending, setPending] = useState(() => readPendingPaperIntent(paperIntentStorageKey, normalizedAccountScope));
+  const [draftForm, setForm] = useState<OrderSubmitRequest>(pending ?? emptyOrderTicketForm);
+  const [open, setOpen] = useState(pending !== null);
+  const [phase, setPhase] = useState<OrderTicketPhase>(pending ? "reconciliation" : "idle");
   const [escalationId, setEscalationId] = useState<string | null>(null);
   const [riskWarnings, setRiskWarnings] = useState<string[]>([]);
   const [orderId, setOrderId] = useState<string | null>(null);
-  const [errorText, setErrorText] = useState<string | null>(restoredRequest ? unresolvedPaperIntentMessage : null);
-  const [editor, setEditor] = useState<{
-    scope: string | null;
-    values: Partial<Record<"quantity" | "limitPrice", string>>;
-    acknowledged: boolean;
-  }>(() => ({ scope: normalizedAccountScope, values: {}, acknowledged: false }));
-  const editorMatchesScope = editor.scope === normalizedAccountScope;
-  const acknowledged = editorMatchesScope && editor.acknowledged;
-  const editorValues = editorMatchesScope ? editor.values : {};
-  // Scope-bound derivation withholds the old text and acknowledgement in the first render.
-  // Discard the stored session too, so returning to that account cannot revive its review.
-  if (!editorMatchesScope) {
-    setEditor({ scope: normalizedAccountScope, values: {}, acknowledged: false });
-  }
-  const submittingRef = useRef(false);
-  const [unconfirmedSubmission, setUnconfirmedSubmission] = useState<OrderSubmissionIdentity | null>(
-    () => recovery?.pending.get(recovery.scopeKey) ?? null
-  );
-  const unconfirmedSubmissionRef = useRef(unconfirmedSubmission);
-  const [serverPreview, setServerPreview] = useState<ServerOrderPreview | null>(null);
-  const [serverPreviewError, setServerPreviewError] = useState<string | null>(null);
-  const [serverPreviewLoading, setServerPreviewLoading] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(pending ? unresolvedPaperIntentMessage : null);
   const [sessionIntent, setSessionIntent] = useState<SessionIntent>("RegularOnly");
   const [previewRevision, setPreviewRevision] = useState(0);
-  const [previewNow, setPreviewNow] = useState(Date.now());
-  const draftClientId = useRef<string | null>(null);
-  const serverPreviewExpired = serverPreview !== null && Date.parse(serverPreview.expiresAt) <= previewNow;
-  const serverPreviewBlocked = unconfirmedSubmission !== null
-    || (Boolean(services.previewOrder) && (serverPreviewLoading || !serverPreview?.canSubmit || serverPreviewExpired));
+  const [editor, setEditor] = useState<{
+    scope: string;
+    values: Partial<Record<"quantity" | "limitPrice" | "stopPrice", string>>;
+    reviewed: string | null;
+  }>(() => ({ scope, values: {}, reviewed: null }));
+  const editorMatchesScope = editor.scope === scope;
+  const form = editorMatchesScope ? draftForm : emptyOrderTicketForm;
+  const editorValues = editorMatchesScope ? editor.values : {};
+  if (!editorMatchesScope) {
+    const restored = readPendingPaperIntent(paperIntentStorageKey, normalizedAccountScope);
+    setEditor({ scope, values: {}, reviewed: null });
+    setPending(restored);
+    setForm(restored ?? emptyOrderTicketForm);
+    setOpen(restored !== null);
+    setPhase(restored ? "reconciliation" : "idle");
+    setSessionIntent("RegularOnly");
+    setErrorText(restored ? unresolvedPaperIntentMessage : null);
+    setOrderId(null);
+    setRiskWarnings([]);
+    setEscalationId(null);
+  }
+  const submittingRef = useRef(false);
+  // Journal lookups stay bound to the original account, including responses that
+  // become uncertain while that account is off-screen.
+  const { unconfirmed, retain: retainSubmission, clear: clearRecovery } = useOrderRecovery(normalizedAccountScope);
+  const unconfirmedSubmission = phase === "submitting" ? null : unconfirmed;
   const bookUnavailable = positionsAvailable === false || ordersAvailable === false;
   const manualEntryDisabledReason = manualOrderEntryDisabledReason(manualOrderEntry)
     ?? (bookUnavailable ? "Current positions and open orders must be verified before submission." : null)
-    ?? (services.previewOrder && !normalizedAccountScope ? "Select a fund account before submitting a Paper ticket." : null);
-  const scopedTermsBlocker = paperIntentStorageKey &&
-    (form.type !== "Market" || !Number.isSafeInteger(form.quantity) || sessionIntent !== "RegularOnly")
-    ? "This paper book supports regular-session market orders in whole shares."
-    : null;
+    ?? ((services.previewOrder || fundAccountId != null || scopedPaperIntentKey) && !normalizedAccountScope
+      ? "Select a fund account before submitting a Paper ticket." : null)
+    ?? (controls?.circuitBreaker.isOpen ? "The circuit breaker is open. Review the execution controls." : null);
+  // Rows never price the order. A changed book or risk decision invalidates server evidence
+  // for the existing draft, even when its symbol and account have stayed the same.
+  const evidence = JSON.stringify([scope, positionsAvailable, ordersAvailable, open ? positions : null,
+    risk, manualOrderEntry, controls?.version, controls?.circuitBreaker]);
+  const review = useOrderReview({
+    services, active: open && !pending && editorMatchesScope && !unconfirmedSubmission,
+    account: normalizedAccountScope, scopedPaper: Boolean(paperIntentStorageKey), bookUnavailable,
+    form, sessionIntent, evidence, revision: previewRevision
+  });
+  const { serverPreview, serverPreviewError, serverPreviewLoading, serverPreviewExpired, termsBlocker, clientOrderId } = review;
+  const serverPreviewBlocked = unconfirmedSubmission !== null || review.blocked;
+  const reviewBlocker = manualEntryDisabledReason ?? termsBlocker
+    ?? (serverPreviewBlocked ? "Current authoritative order checks are required." : null);
+  const reviewKey = services.previewOrder ? clientOrderId : evidence;
+  const acknowledged = editorMatchesScope && !!reviewKey && editor.reviewed === reviewKey && !reviewBlocker;
   const setAcknowledged = useCallback((next: SetStateAction<boolean>) => {
-    setEditor((current) => {
-      const sameScope = current.scope === normalizedAccountScope;
-      const previous = sameScope && current.acknowledged;
-      return {
-        scope: normalizedAccountScope,
-        values: sameScope ? current.values : {},
-        acknowledged: typeof next === "function" ? next(previous) : next
-      };
+    setEditor(current => {
+      if (current.scope !== scope) return current;
+      const checked = typeof next === "function" ? next(!!reviewKey && current.reviewed === reviewKey) : next;
+      return { ...current, reviewed: checked && !reviewBlocker ? reviewKey ?? null : null };
     });
-  }, [normalizedAccountScope]);
+  }, [reviewBlocker, reviewKey, scope]);
 
-  useEffect(() => {
-    setServerPreview(null); setServerPreviewError(null);
-    if (bookUnavailable) setServerPreviewLoading(false);
-    if (services.previewOrder || bookUnavailable) setAcknowledged(false);
-    draftClientId.current = null;
-  }, [form, fundAccountId, sessionIntent, services.previewOrder, bookUnavailable, setAcknowledged]);
-  useEffect(() => {
-    if (!open || bookUnavailable || pendingPaperIntent.current || !services.previewOrder || validateOrderTicketForm(form) || !normalizeFundAccountGuid(fundAccountId)) return;
-    const controller = new AbortController();
-    setServerPreviewLoading(true); setServerPreviewError(null);
-    const timer = window.setTimeout(() => {
-      draftClientId.current ??= `meridian-${crypto.randomUUID()}`;
-      void services.previewOrder!({ ...buildOrderSubmitRequest(form, fundAccountId), sessionIntent, clientOrderId: draftClientId.current }, controller.signal)
-        .then((result) => { if (!controller.signal.aborted) { setServerPreview(result); setAcknowledged(false); setPreviewNow(Date.now()); } })
-        .catch((error: unknown) => { if (!controller.signal.aborted) { setServerPreview(null); setServerPreviewError(toErrorMessage(error, "Authoritative preview is unavailable.")); } })
-        .finally(() => { if (!controller.signal.aborted) setServerPreviewLoading(false); });
-    }, 250);
-    return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [form, fundAccountId, open, services, sessionIntent, previewRevision, bookUnavailable, setAcknowledged]);
-  useEffect(() => {
-    if (!open || !services.previewOrder) return;
-    const timer = window.setInterval(() => setPreviewNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [open, services.previewOrder]);
+  // A temporary loss of the book also retires review on a path without a preview service.
+  useLayoutEffect(() => {
+    setEditor(current => current.reviewed && (current.reviewed !== reviewKey || reviewBlocker)
+      ? { ...current, reviewed: null } : current);
+  }, [reviewKey, reviewBlocker]);
 
   const resetEditor = useCallback(() => {
-    setEditor({ scope: normalizedAccountScope, values: {}, acknowledged: false });
-  }, [normalizedAccountScope]);
+    setEditor({ scope, values: {}, reviewed: null });
+  }, [scope]);
 
-  const state = useMemo(
-    () => buildOrderTicketState({ form, open, phase, orderId, errorText, escalationId, riskWarnings, acknowledged }),
-    [acknowledged, errorText, escalationId, form, open, orderId, phase, riskWarnings]
-  );
-
-  const preview = useMemo(
-    () => buildOrderPreview({ form, positions, positionsAvailable, risk }),
-    [form, positions, positionsAvailable, risk]
-  );
+  const state = buildOrderTicketState({ form, open, phase, orderId, errorText, escalationId, riskWarnings,
+    acknowledged, availableTypes: review.availableTypes });
+  const preview = buildOrderPreview({ form, positionsAvailable, risk,
+    fundAccountId: normalizedAccountScope, serverPreview });
 
   const openTicket = useCallback(() => {
     setOpen(true);
@@ -3433,32 +3452,32 @@ export function useOrderTicketViewModel({
   }, [closeTicket, open, openTicket]);
 
   const updateField = useCallback((field: OrderTicketField, value: string) => {
-    if (pendingPaperIntent.current) return;
-    setForm((current) => updateOrderTicketForm(current, field, value));
-    // Keep local editor text such as "188.0" while the existing model parses it as 188.
-    // Rendering String(188) after that keystroke would make the next "5" become 1885.
-    setEditor((current) => {
-      const values = current.scope === normalizedAccountScope ? current.values : {};
+    if (pending) return;
+    setForm(current => updateOrderTicketForm(current, field, value));
+    // Keep partially typed values visible without allowing them into a request.
+    setEditor(current => {
+      if (current.scope !== scope) return current;
+      const values = current.values;
       return {
-        scope: normalizedAccountScope,
-        values: field === "quantity" || field === "limitPrice"
+        scope,
+        values: field === "quantity" || field === "limitPrice" || field === "stopPrice"
           ? { ...values, [field]: value }
-          : field === "symbol" || field === "type" ? {} : values,
-        acknowledged: false
+          : field === "type" ? { quantity: values.quantity } : values,
+        reviewed: null
       };
     });
-    setPhase((current) => current === "submitted" ? "idle" : current);
+    setPhase(current => current === "submitted" ? "idle" : current);
     setOrderId(null);
     setErrorText(null);
-  }, [normalizedAccountScope]);
+  }, [pending, scope]);
 
   const normalizeSymbol = useCallback(() => {
-    if (pendingPaperIntent.current) return;
-    setForm((current) => ({
-      ...current,
-      symbol: normalizeOrderSymbol(current.symbol)
-    }));
-  }, []);
+    if (pending) return;
+    setForm(current => {
+      const symbol = normalizeOrderSymbol(current.symbol);
+      return symbol === current.symbol ? current : { ...current, symbol };
+    });
+  }, [pending]);
 
   // The post-submit refresh must never rewrite the submission outcome. By the time it runs
   // the server has already accepted or durably parked the order, so a failed refresh is a
@@ -3474,14 +3493,25 @@ export function useOrderTicketViewModel({
     }
   }, [onOrderAccepted]);
 
+  // Keep any unresolved paper intent in the originating operator/account storage slot.
+  // Late replies must not mutate the next operator's editor, even after an A → B → A change.
+  const submissionOwner = useMemo(() => ({ scope }), [scope]);
+  const currentOwner = useRef<typeof submissionOwner | null>(submissionOwner);
+  const journalLookup = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    currentOwner.current = submissionOwner;
+    return () => {
+      currentOwner.current = null;
+      journalLookup.current?.abort();
+    };
+  }, [submissionOwner]);
   const currentSubmission = useRef<(() => Promise<void>) | null>(null);
   const submitOrderTicket = useCallback(async function submit() {
-    if (currentSubmission.current !== submit || phase === "submitting" || submittingRef.current || unconfirmedSubmissionRef.current || manualEntryDisabledReason) {
+    if (currentSubmission.current !== submit || phase === "submitting" || submittingRef.current || unconfirmedSubmission || manualEntryDisabledReason) {
       return;
     }
 
-    const pending = pendingPaperIntent.current;
-    const validationError = pending ? null : scopedTermsBlocker ?? validateOrderTicketForm(form);
+    const validationError = pending ? null : termsBlocker ?? validateOrderTicketForm(form);
     if (validationError) {
       setPhase("error");
       setOrderId(null);
@@ -3496,8 +3526,7 @@ export function useOrderTicketViewModel({
       return;
     }
 
-    const draft = buildOrderSubmitRequest(form, fundAccountId);
-    const clientOrderId = services.previewOrder ? draftClientId.current : null;
+    const draft = pending ?? buildOrderSubmitRequest(form, normalizedAccountScope);
     const submission = clientOrderId && draft.fundAccountId ? { account: draft.fundAccountId, id: clientOrderId } : null;
     if (!pending && services.previewOrder && (!submission || serverPreviewBlocked || !serverPreview || Date.parse(serverPreview.expiresAt) <= Date.now())) {
       setErrorText("Run checks again and review the authoritative order checks before submitting.");
@@ -3511,18 +3540,20 @@ export function useOrderTicketViewModel({
     setRiskWarnings([]);
     setErrorText(null);
 
-    const request = pending ?? (submission ? { ...draft, sessionIntent, clientOrderId: submission.id } : draft);
+    const request = pending ?? (submission ? {
+      ...draft, sessionIntent, clientOrderId: submission.id,
+      ...(serverPreview?.impact?.revision ? { previewRevision: serverPreview.impact.revision } : {})
+    } : draft);
     let refusal: string;
     let submitted = false;
     try {
       if (!pending && paperIntentStorageKey) {
         request.intentId = crypto.randomUUID();
         window.sessionStorage.setItem(paperIntentStorageKey, JSON.stringify(request));
-        pendingPaperIntent.current = request;
       }
-      // The read boundary can unmount this ticket before the response arrives.
-      // Scoped intents have their own durable recovery path.
-      if (submission && !request.intentId && recovery) recovery.pending.set(recovery.scopeKey, submission);
+      if (!request.intentId && submission) {
+        retainSubmission(submission.id);
+      }
       submitted = true;
       const result = await services.submitOrder(request);
       if (typeof result?.success !== "boolean") {
@@ -3531,10 +3562,12 @@ export function useOrderTicketViewModel({
       if (result.requiresOrderReconciliation) {
         throw new Error(result.errorMessage ?? "Order submission requires reconciliation.");
       }
-      if (recovery && recovery.pending.get(recovery.scopeKey) === submission) recovery.pending.delete(recovery.scopeKey);
+      if (!request.intentId && submission) clearRecovery(submission.id);
+      if (currentOwner.current !== submissionOwner) return;
       if (request.intentId) {
         const resolved = result.intentStatus === "Retained" || (!pending && result.intentStatus === "Blocked");
         if (!resolved) {
+          setPending(request);
           setPhase("reconciliation");
           setOrderId(result.orderId);
           setErrorText(result.errorMessage ?? unresolvedPaperIntentMessage);
@@ -3542,7 +3575,7 @@ export function useOrderTicketViewModel({
           return;
         }
         clearPendingPaperIntent(paperIntentStorageKey);
-        pendingPaperIntent.current = null;
+        setPending(null);
       }
       if (result.success) {
         setPhase("submitted");
@@ -3577,36 +3610,35 @@ export function useOrderTicketViewModel({
 
       refusal = formatAuthorityRefusal(result.authorityDecision) ?? result.errorMessage ?? result.reason ?? "Order failed.";
     } catch (err) {
-      if (pendingPaperIntent.current) {
+      const confirmedRefusal = workstationApi.readOrderSubmissionRefusal(err);
+      if (submission && !request.intentId && confirmedRefusal !== null) clearRecovery(submission.id);
+      if (currentOwner.current !== submissionOwner) return;
+      if (pending || (submitted && request.intentId && !confirmedRefusal)) {
+        setPending(request);
+        setAcknowledged(false);
         setPhase("reconciliation");
         setErrorText(unresolvedPaperIntentMessage);
         return;
       }
-      const confirmedRefusal = workstationApi.readOrderSubmissionRefusal(err);
+      if (submitted && request.intentId && confirmedRefusal) clearPendingPaperIntent(paperIntentStorageKey);
       if (submitted && submission && confirmedRefusal === null) {
-        unconfirmedSubmissionRef.current = submission;
-        setUnconfirmedSubmission(submission);
         setPhase("error");
         setErrorText(`Submission outcome is unconfirmed for ${submission.id}. Inspect the journal and use Run checks again before another submission.`);
         return;
       }
-      if (recovery && recovery.pending.get(recovery.scopeKey) === submission) recovery.pending.delete(recovery.scopeKey);
       refusal = !submitted && paperIntentStorageKey ? "The browser could not save the paper intent. Enable session storage to submit it."
         : confirmedRefusal ?? toErrorMessage(err, "Order submission failed.");
     } finally {
       submittingRef.current = false;
     }
 
-    if (submission && draftClientId.current === submission.id) {
-      // Retire the refused identity so its journal evidence cannot settle a later attempt.
-      draftClientId.current = null;
-      setServerPreview(null);
-      setAcknowledged(false);
+    setAcknowledged(false);
+    if (submission) {
       setPreviewRevision((value) => value + 1);
     }
     setPhase("error");
     setErrorText(refusal);
-  }, [acknowledged, form, fundAccountId, manualEntryDisabledReason, paperIntentStorageKey, recovery, refreshAfterSettledOutcome, phase, resetEditor, scopedTermsBlocker, services, serverPreviewBlocked, serverPreview, sessionIntent, setAcknowledged]);
+  }, [submissionOwner, retainSubmission, clearRecovery, unconfirmedSubmission, acknowledged, clientOrderId, form, normalizedAccountScope, manualEntryDisabledReason, paperIntentStorageKey, pending, refreshAfterSettledOutcome, phase, resetEditor, termsBlocker, services, serverPreviewBlocked, serverPreview, sessionIntent, setAcknowledged]);
 
   // A delayed handler from the previous account or a revoked review must not send a ticket.
   useLayoutEffect(() => {
@@ -3619,35 +3651,53 @@ export function useOrderTicketViewModel({
     controls: {
       ...state.controls,
       quantity: { ...state.controls.quantity, value: editorValues.quantity ?? state.controls.quantity.value },
+      stopPrice: state.controls.stopPrice
+        ? { ...state.controls.stopPrice, value: editorValues.stopPrice ?? state.controls.stopPrice.value }
+        : null,
       limitPrice: state.controls.limitPrice
         ? { ...state.controls.limitPrice, value: editorValues.limitPrice ?? state.controls.limitPrice.value }
         : null
     },
     preview,
     ticketAccountId: normalizedAccountScope,
-    serverPreview, serverPreviewError: unconfirmedSubmission ? `Submission ${unconfirmedSubmission.id} is unconfirmed. Run checks again to inspect its retained outcome; do not resubmit.` : serverPreviewError,
+    declaration: review.declaration,
+    termsBlocker,
+    acknowledgement: reviewBlocker && !state.validationError
+      ? { ...state.acknowledgement, checked: false, disabled: true, disabledReason: reviewBlocker }
+      : state.acknowledgement,
+    statusAnnouncement: unconfirmedSubmission ? "Submission unconfirmed. Check the journal before submitting another order." : state.statusAnnouncement,
+    serverPreview, serverPreviewError: unconfirmedSubmission ? `Submission ${unconfirmedSubmission.id} is unconfirmed. Run checks again to inspect its retained outcome. Do not resubmit.` : serverPreviewError,
     serverPreviewLoading, serverPreviewExpired, sessionIntent,
-    setSessionIntent,
+    setSessionIntent: (intent: SessionIntent) => {
+      if (pending || submittingRef.current) return;
+      setSessionIntent(intent);
+      setAcknowledged(false);
+    },
     refreshServerPreview: () => {
-      const submission = unconfirmedSubmissionRef.current;
-      if (!submission) { setPreviewRevision((value) => value + 1); return; }
-      void getJournalOrder(submission.account, submission.id).then((order) => {
-        if (unconfirmedSubmissionRef.current !== submission || order.orderId !== submission.id
+      const submission = unconfirmedSubmission;
+      if (currentOwner.current !== submissionOwner) return;
+      if (!submission) { setAcknowledged(false); setPreviewRevision((value) => value + 1); return; }
+      journalLookup.current?.abort();
+      const lookup = new AbortController();
+      journalLookup.current = lookup;
+      void getJournalOrder(submission.account, submission.id, { signal: lookup.signal }).then((order) => {
+        if (lookup.signal.aborted || currentOwner.current !== submissionOwner || order.orderId !== submission.id
+          || order.accountId?.toLowerCase() !== submission.account.toLowerCase()
           || !["Filled", "Cancelled", "Rejected", "Expired"].includes(order.status)) return;
-        if (recovery && recovery.pending.get(recovery.scopeKey) === submission) recovery.pending.delete(recovery.scopeKey);
-        unconfirmedSubmissionRef.current = null;
-        setUnconfirmedSubmission(null); setForm(emptyOrderTicketForm); setAcknowledged(false);
+        clearRecovery(submission.id);
+        setForm(emptyOrderTicketForm);
+        resetEditor();
         setOrderId(order.orderId); setPhase(order.status === "Filled" ? "submitted" : "error");
         setErrorText(`Retained outcome for ${order.orderId}: ${order.status}. Review its journal before creating a new order.`);
         void refreshAfterSettledOutcome();
       }).catch(() => { /* Absence is not proof that nothing reached the broker. */ });
     },
-    canSubmit: manualEntryDisabledReason === null && (phase === "reconciliation" ||
-      (state.canSubmit && !serverPreviewBlocked && scopedTermsBlocker === null)),
+    canSubmit: manualEntryDisabledReason === null && (phase === "reconciliation"
+      ? Boolean(pending && editorMatchesScope) : state.canSubmit && !reviewBlocker),
     // The manual-entry verdict comes first: on a live routing path no check the operator can run
     // makes a manual order routable.
-    submitDisabledReason: manualEntryDisabledReason ?? (phase === "reconciliation" ? null : scopedTermsBlocker
-      ?? (serverPreviewBlocked ? "Current authoritative order checks are required." : state.submitDisabledReason)),
+    submitDisabledReason: manualEntryDisabledReason ?? (phase === "reconciliation" ? null
+      : state.validationError ?? reviewBlocker ?? state.submitDisabledReason),
     manualEntryDisabledReason,
     openTicket,
     closeTicket,
@@ -3659,399 +3709,11 @@ export function useOrderTicketViewModel({
   };
 }
 
-export type OrderPreviewLevel = "info" | "warning" | "danger";
-export type OrderPreviewPriceSource = "limit" | "stop" | "mark" | "average" | "none";
-export type OrderPreviewEffect =
-  | "open-long"
-  | "open-short"
-  | "add-long"
-  | "add-short"
-  | "reduce-long"
-  | "reduce-short"
-  | "close-long"
-  | "close-short"
-  | "flip-to-short"
-  | "flip-to-long";
-
-export interface OrderPreviewWarning {
-  id: string;
-  level: OrderPreviewLevel;
-  message: string;
-}
-
-export interface OrderPreviewExistingPosition {
-  symbol: string;
-  side: TradingPosition["side"];
-  signedQuantity: number;
-  averagePrice: number | null;
-  markPrice: number | null;
-}
-
-export interface OrderPreview {
-  available: boolean;
-  symbol: string;
-  side: OrderSubmitRequest["side"];
-  type: OrderSubmitRequest["type"];
-  quantity: number;
-  referencePrice: number | null;
-  referencePriceLabel: string;
-  priceSource: OrderPreviewPriceSource;
-  priceSourceLabel: string;
-  notional: number | null;
-  notionalLabel: string;
-  existing: OrderPreviewExistingPosition | null;
-  effect: OrderPreviewEffect | null;
-  effectLabel: string;
-  effectDetail: string;
-  resultingSignedQuantity: number | null;
-  resultingPositionLabel: string;
-  warnings: OrderPreviewWarning[];
-  riskNote: string | null;
-  summaryLine: string;
-  ariaSummary: string;
-}
-
-export interface BuildOrderPreviewOptions extends TradingPositionSource {
-  form: OrderSubmitRequest;
-  risk: TradingRiskState | null;
-}
-
-export function buildOrderPreview(options: BuildOrderPreviewOptions): OrderPreview {
-  const { form, risk } = options;
-  const positions = readTradingPositions(options);
-  const symbol = normalizeOrderSymbol(form.symbol);
-  const quantity = Number.isFinite(form.quantity) && form.quantity > 0 ? form.quantity : 0;
-  if (!positions) {
-    const detail = "Position impact is unavailable because the position book could not be verified.";
-    return {
-      available: false, symbol, side: form.side, type: form.type, quantity,
-      referencePrice: null, referencePriceLabel: VALUE_STATE_LABELS.unavailable,
-      priceSource: "none", priceSourceLabel: describePriceSourceLabel("none"),
-      notional: null, notionalLabel: VALUE_STATE_LABELS.unavailable,
-      existing: null, effect: null, effectLabel: "Position impact unavailable", effectDetail: detail,
-      resultingSignedQuantity: null, resultingPositionLabel: VALUE_STATE_LABELS.unavailable,
-      warnings: [], riskNote: risk?.state === "Constrained" || risk?.state === "Observe" ? risk.summary : null,
-      summaryLine: detail, ariaSummary: detail
-    };
-  }
-  const existing = symbol ? findExistingPosition(positions, symbol) : null;
-  const referencePriceInfo = pickReferencePrice(form, existing);
-  const referencePrice = referencePriceInfo.price;
-  const priceSource = referencePriceInfo.source;
-  const notional = referencePrice !== null && quantity > 0 ? referencePrice * quantity : null;
-  const available = symbol.length > 0 && quantity > 0;
-
-  const signedDelta = form.side === "Buy" ? quantity : -quantity;
-  const existingSigned = existing?.signedQuantity ?? 0;
-  const resultingSignedQuantity = available ? existingSigned + signedDelta : existingSigned;
-  const effect = available ? deriveOrderEffect(existingSigned, signedDelta) : null;
-  const effectLabel = effect ? describeOrderEffectLabel(effect) : "Awaiting symbol and quantity";
-  const effectDetail = available
-    ? describeOrderEffectDetail(effect, existingSigned, signedDelta, resultingSignedQuantity, symbol)
-    : "Enter a symbol and quantity to preview the position impact.";
-
-  const warnings = available
-    ? collectOrderPreviewWarnings({ form, quantity, referencePrice, priceSource, existing, effect, risk })
-    : [];
-
-  const riskNote = buildOrderPreviewRiskNote(risk);
-  const referencePriceLabel = referencePrice === null ? VALUE_STATE_LABELS.unavailable : formatPrice(referencePrice);
-  const notionalLabel = notional === null ? VALUE_STATE_LABELS.unavailable : formatMoneyValue(notional, { context: "trading", decimals: 2 });
-  const resultingPositionLabel = available
-    ? describeResultingPosition(resultingSignedQuantity, symbol)
-    : VALUE_STATE_LABELS.unavailable;
-  const summaryLine = available
-    ? buildOrderPreviewSummary({ symbol, side: form.side, type: form.type, quantity, referencePrice, priceSource })
-    : "Order preview will appear once a symbol and quantity are entered.";
-  const ariaSummary = available
-    ? `${summaryLine}. ${effectLabel}.${warnings.length > 0 ? ` ${warnings.length} warning${warnings.length === 1 ? "" : "s"}.` : ""}`
-    : summaryLine;
-
-  return {
-    available,
-    symbol,
-    side: form.side,
-    type: form.type,
-    quantity,
-    referencePrice,
-    referencePriceLabel,
-    priceSource,
-    priceSourceLabel: describePriceSourceLabel(priceSource),
-    notional,
-    notionalLabel,
-    existing,
-    effect,
-    effectLabel,
-    effectDetail,
-    resultingSignedQuantity,
-    resultingPositionLabel,
-    warnings,
-    riskNote,
-    summaryLine,
-    ariaSummary
-  };
-}
-
-function findExistingPosition(positions: TradingPosition[], symbol: string): OrderPreviewExistingPosition | null {
-  const match = positions.find((position) => normalizeOrderSymbol(position.symbol) === symbol);
-  if (!match) {
-    return null;
-  }
-
-  const magnitude = parseLooseNumber(match.quantity) ?? 0;
-  const signedQuantity = match.side === "Short" ? -magnitude : magnitude;
-  return {
-    symbol: match.symbol,
-    side: match.side,
-    signedQuantity,
-    averagePrice: parseLooseNumber(match.averagePrice),
-    markPrice: parseLooseNumber(match.markPrice)
-  };
-}
-
-function pickReferencePrice(
-  form: OrderSubmitRequest,
-  existing: OrderPreviewExistingPosition | null
-): { price: number | null; source: OrderPreviewPriceSource } {
-  if (form.type === "Limit" && form.limitPrice && form.limitPrice > 0) {
-    return { price: form.limitPrice, source: "limit" };
-  }
-
-  if (form.type === "Stop" && form.limitPrice && form.limitPrice > 0) {
-    return { price: form.limitPrice, source: "stop" };
-  }
-
-  if (existing?.markPrice && existing.markPrice > 0) {
-    return { price: existing.markPrice, source: "mark" };
-  }
-
-  if (existing?.averagePrice && existing.averagePrice > 0) {
-    return { price: existing.averagePrice, source: "average" };
-  }
-
-  return { price: null, source: "none" };
-}
-
-function deriveOrderEffect(existingSigned: number, delta: number): OrderPreviewEffect {
-  if (existingSigned === 0) {
-    return delta > 0 ? "open-long" : "open-short";
-  }
-
-  const target = existingSigned + delta;
-  if (target === 0) {
-    return existingSigned > 0 ? "close-long" : "close-short";
-  }
-
-  const sameSign = (existingSigned > 0 && target > 0) || (existingSigned < 0 && target < 0);
-  if (sameSign) {
-    const grew = Math.abs(target) > Math.abs(existingSigned);
-    if (existingSigned > 0) {
-      return grew ? "add-long" : "reduce-long";
-    }
-    return grew ? "add-short" : "reduce-short";
-  }
-
-  return existingSigned > 0 ? "flip-to-short" : "flip-to-long";
-}
-
-function describeOrderEffectLabel(effect: OrderPreviewEffect): string {
-  switch (effect) {
-    case "open-long":
-      return "Opens new long position";
-    case "open-short":
-      return "Opens new short position";
-    case "add-long":
-      return "Adds to existing long position";
-    case "add-short":
-      return "Adds to existing short position";
-    case "reduce-long":
-      return "Reduces existing long position";
-    case "reduce-short":
-      return "Reduces existing short position";
-    case "close-long":
-      return "Closes existing long position";
-    case "close-short":
-      return "Closes existing short position";
-    case "flip-to-short":
-      return "Flips long position to short";
-    case "flip-to-long":
-      return "Flips short position to long";
-  }
-}
-
-function describeOrderEffectDetail(
-  effect: OrderPreviewEffect | null,
-  existingSigned: number,
-  delta: number,
-  resultingSigned: number,
-  symbol: string
-): string {
-  if (!effect) {
-    return "";
-  }
-
-  const before = describePositionLine(existingSigned, symbol);
-  const after = describePositionLine(resultingSigned, symbol);
-  const deltaLabel = `${delta > 0 ? "+" : ""}${formatQuantity(delta)} units`;
-  return `${before} → ${after} (${deltaLabel}).`;
-}
-
-function describePositionLine(signedQuantity: number, symbol: string): string {
-  if (signedQuantity === 0) {
-    return `flat ${symbol}`;
-  }
-  const direction = signedQuantity > 0 ? "long" : "short";
-  return `${formatQuantity(Math.abs(signedQuantity))} ${symbol} ${direction}`;
-}
-
-function describeResultingPosition(signedQuantity: number, symbol: string): string {
-  if (signedQuantity === 0) {
-    return `Flat ${symbol}`;
-  }
-  const direction = signedQuantity > 0 ? "Long" : "Short";
-  return `${direction} ${formatQuantity(Math.abs(signedQuantity))} ${symbol}`;
-}
-
-function describePriceSourceLabel(source: OrderPreviewPriceSource): string {
-  switch (source) {
-    case "limit":
-      return "Limit price";
-    case "stop":
-      return "Stop trigger";
-    case "mark":
-      return "Last mark";
-    case "average":
-      return "Position avg";
-    case "none":
-      return "No reference price";
-  }
-}
-
-function collectOrderPreviewWarnings({
-  form,
-  quantity,
-  referencePrice,
-  priceSource,
-  existing,
-  effect,
-  risk
-}: {
-  form: OrderSubmitRequest;
-  quantity: number;
-  referencePrice: number | null;
-  priceSource: OrderPreviewPriceSource;
-  existing: OrderPreviewExistingPosition | null;
-  effect: OrderPreviewEffect | null;
-  risk: TradingRiskState | null;
-}): OrderPreviewWarning[] {
-  const warnings: OrderPreviewWarning[] = [];
-
-  if (form.type === "Market" && referencePrice === null) {
-    warnings.push({
-      id: "no-reference-price",
-      level: "warning",
-      message: "No mark or limit price available — notional cannot be estimated before fills."
-    });
-  }
-
-  if (priceSource === "average" && form.type === "Market") {
-    warnings.push({
-      id: "stale-reference-price",
-      level: "info",
-      message: "Reference price is the position average; live mark is not available."
-    });
-  }
-
-  if (effect && effect.startsWith("flip-")) {
-    const existingMagnitude = existing ? Math.abs(existing.signedQuantity) : 0;
-    const overshoot = quantity - existingMagnitude;
-    warnings.push({
-      id: "position-flip",
-      level: "danger",
-      message: existingMagnitude > 0
-        ? `Quantity exceeds open position by ${formatQuantity(overshoot)} — this order will reverse the position.`
-        : "Order will open a new opposite-side position."
-    });
-  }
-
-  if (effect === "open-short" || effect === "add-short") {
-    warnings.push({
-      id: "short-exposure",
-      level: "info",
-      message: "Order increases short exposure — confirm the strategy permits short selling."
-    });
-  }
-
-  if (risk?.state === "Constrained") {
-    warnings.push({
-      id: "risk-constrained",
-      level: "danger",
-      message: `Risk state is Constrained: ${risk.summary || "guardrails are blocking new exposure"}.`
-    });
-  } else if (risk?.state === "Observe") {
-    warnings.push({
-      id: "risk-observe",
-      level: "warning",
-      message: `Risk state is Observe: ${risk.summary || "review guardrails before submitting"}.`
-    });
-  }
-
-  return warnings;
-}
-
-function buildOrderPreviewRiskNote(risk: TradingRiskState | null): string | null {
-  if (!risk) {
-    return null;
-  }
-  const buyingPower = risk.buyingPowerUsed ? `Buying power used ${risk.buyingPowerUsed}` : null;
-  const state = `Risk ${risk.state}`;
-  return [state, buyingPower].filter(Boolean).join(" • ");
-}
-
-function buildOrderPreviewSummary({
-  symbol,
-  side,
-  type,
-  quantity,
-  referencePrice,
-  priceSource
-}: {
-  symbol: string;
-  side: OrderSubmitRequest["side"];
-  type: OrderSubmitRequest["type"];
-  quantity: number;
-  referencePrice: number | null;
-  priceSource: OrderPreviewPriceSource;
-}): string {
-  const qtyText = formatQuantity(quantity);
-  const priceText = referencePrice !== null
-    ? ` ≈ ${formatMoneyValue(referencePrice * quantity, { context: "trading", decimals: 2 })} @ ${formatPrice(referencePrice)}${priceSource === "limit" || priceSource === "stop" ? "" : " (" + describePriceSourceLabel(priceSource).toLowerCase() + ")"}`
-    : "";
-  return `${side} ${qtyText} ${symbol} ${type.toLowerCase()}${priceText}`;
-}
-
-function parseLooseNumber(value: string | null | undefined): number | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  const stripped = String(value).replace(/[\s,$%]/g, "");
-  if (isUnavailableLabel(stripped) || stripped === "-") {
-    return null;
-  }
-  const parsed = Number(stripped);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function formatPrice(value: number): string {
-  return formatQuantityValue(value, { minDecimals: 2, maxDecimals: 2 });
-}
-
-function formatQuantity(value: number): string {
-  if (!Number.isFinite(value)) {
-    return "0";
-  }
-  return formatQuantityValue(Math.abs(value), { maxDecimals: 4 });
-}
+export { buildOrderPreview } from "./trading-screen.order-impact";
+export type {
+  BuildOrderPreviewOptions, OrderPreview, OrderPreviewLevel, OrderPreviewEffect, OrderPreviewWarning,
+  OrderPreviewPriceSource, OrderPreviewExistingPosition
+} from "./trading-screen.order-impact";
 
 export type PromotionGatePhase = "idle" | "evaluating" | "approving" | "rejecting";
 export type PromotionOutcomeLevel = "success" | "warning" | "danger";

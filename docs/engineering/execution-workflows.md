@@ -6,6 +6,20 @@ Implemented scope: single-leg USD US equities, the existing local paper simulato
 
 `POST /api/execution/orders/preview` accepts the same `OrderRequest` as submission. It requires an execution fund account, global order-management permission and account-scoped authorization. The browser waits for a successful, current preview and operator acknowledgement. A client order ID is assigned to the draft and reused for its submission. Changing the draft invalidates its preview.
 
+Trading submits Market without prices, Limit with a limit price, Stop Market with a trigger
+and Stop Limit with both. Stop orders require explicit route support. The browser keeps
+decimal values as strings. The optional `impact` response contains exact quantities and
+amounts, price basis and time, execution mode, account, instrument and a revision.
+Only a verified position in the matching scoped paper book can establish a projected holding.
+A missing holding in an unverified book cannot establish a zero balance. The service can price
+a supported USD equity order independently of position evidence when the instrument is resolved.
+
+The browser sends `X-Meridian-Preview-Revision` with the reviewed submission. The server
+recomputes the revision over the terms, quote, position evidence, gateway, book and checks.
+Changes or expiry require another review. Quick Trade can supply an operator rationale for the order
+record without changing the economic terms. Existing SDK clients without
+the header retain the ordinary admission checks.
+
 The ticket captures the submitted account and client order ID before sending the request. A definitive refusal, such as authorization failure or rate limiting, retires that ID and requires a fresh preview before another submission. An unconfirmed response holds the ticket even when the draft or selected account changes. Select **Refresh checks** to look up the submitted identity. The ticket clears the hold when the journal reports a terminal outcome for that order.
 
 The response contains the normalized request, fingerprint, evaluation/expiry timestamps, executable-side quote and source, estimated notional, nullable estimated fees, approval requirement and explicit checks. A preview lasts at most 30 seconds and never outlives its quote. Unsupported instruments, unknown classification, stale quotes, unavailable risk observation and unassessed live readiness cannot yield a green result. Fees remain unknown until evidence exists.

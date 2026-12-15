@@ -30,7 +30,8 @@ interface Editor {
 const emptyEditor: Editor = { connectionId: "", choices: [], status: null, values: {}, editing: false, busy: null, message: "", acknowledged: false, confirmClear: false, draftStatus: null };
 
 /** Credential targets come only from the authenticated server's retained connection inventory. */
-export function OwnedProviderCredentialPanel({ row, session, onRefresh }: {
+export function OwnedProviderCredentialPanel({ row, session, requestedConnectionId, onRefresh }: {
+  requestedConnectionId?: string | undefined;
   row: SettingsProviderConnectionRow;
   session?: SessionInfo | null;
   onRefresh?: () => void | Promise<void>;
@@ -42,7 +43,9 @@ export function OwnedProviderCredentialPanel({ row, session, onRefresh }: {
   const selected = editor.choices.find(choice => choice.connectionId === editor.connectionId);
   const fields = editor.status?.credentialFields ?? [];
   const sessionIdentity = session ? JSON.stringify([session.displayName, session.role, session.environment]) : null;
-  const ready = Boolean(sessionIdentity && selected && editor.status);
+  const ready = Boolean(sessionIdentity && selected && editor.status &&
+    (requestedConnectionId === undefined || requestedConnectionId === selected.connectionId));
+  const showOwnership = sessionIdentity && (requestedConnectionId === undefined || ready);
   const busy = editor.busy !== null;
   const scopeKey = selected ? credentialOwnershipKey(selected) : "";
   const acknowledgementEnvironment = selected?.credentialEnvironment?.trim().toLowerCase();
@@ -72,6 +75,15 @@ export function OwnedProviderCredentialPanel({ row, session, onRefresh }: {
       const rows = await getProviderRoutingConnections(options(token));
       if (!current(token)) return;
       const choices = ownedCredentialConnections(rows, row.providerId);
+      if (requestedConnectionId !== undefined) {
+        const requested = choices.find(choice => choice.connectionId === requestedConnectionId);
+        if (!requested) {
+          setEditor({ ...emptyEditor, message: "Requested connection is unavailable. Return to the provider overview to choose another connection." });
+          return;
+        }
+        await selectConnection(requestedConnectionId, [requested]);
+        return;
+      }
       setEditor({ ...emptyEditor, choices, message: choices.length ? "Select an owned connection before editing credentials." : "No owned connection is available. Ask your provider administrator to establish the account and environment before setup." });
     } catch (error) {
       if (current(token)) { setFailed(true); setEditor({ ...emptyEditor, message: describeApiError(error, "Owned connections are unavailable. Credential actions are blocked.").summary }); }
@@ -108,7 +120,7 @@ export function OwnedProviderCredentialPanel({ row, session, onRefresh }: {
     // Exposed session attributes are a UI cache discriminator, never ownership evidence.
     // Ordinary data refreshes replace SessionInfo objects; retained authority is rechecked server-side.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [row.providerId, sessionIdentity]);
+  }, [row.providerId, requestedConnectionId, sessionIdentity]);
 
   async function readStatus(choice: ProviderRoutingConnection, token: ReturnType<typeof begin>) {
     const rows = await getProviderConnections(options(token, choice.connectionId));
@@ -117,10 +129,10 @@ export function OwnedProviderCredentialPanel({ row, session, onRefresh }: {
       throw new Error("Credential status does not match the selected retained account and environment.");
     return rows[0];
   }
-  async function selectConnection(id: string) {
+  async function selectConnection(id: string, choices = editor.choices) {
     const token = begin();
-    const choice = editor.choices.find(item => item.connectionId === id);
-    setEditor(previous => ({ ...emptyEditor, choices: previous.choices, connectionId: choice?.connectionId ?? "", busy: choice ? "status" : null }));
+    const choice = choices.find(item => item.connectionId === id);
+    setEditor({ ...emptyEditor, choices, connectionId: choice?.connectionId ?? "", busy: choice ? "status" : null });
     if (!choice) return;
     try {
       const status = await readStatus(choice, token);
@@ -194,7 +206,7 @@ export function OwnedProviderCredentialPanel({ row, session, onRefresh }: {
   return <section className="mb-3 grid gap-3 rounded-md border border-border/70 bg-secondary/20 px-3 py-3" aria-label={`${row.displayName} inline provider actions`}>
     <div className="flex flex-wrap items-end gap-2">
       <label className="grid gap-1 text-xs font-medium text-muted-foreground">Owned connection
-        <Select aria-label={`${row.displayName} owned connection`} className="h-9 text-sm"
+        <Select disabled={requestedConnectionId !== undefined} aria-label={`${row.displayName} owned connection`} className="h-9 text-sm"
           value={editor.connectionId} onChange={event => void selectConnection(event.target.value)}>
           <option value="">Select an owned connection</option>
           {editor.choices.map(choice => <option key={choice.connectionId} value={choice.connectionId}>{choice.displayName} · {choice.externalAccountId} · {choice.credentialEnvironment}</option>)}
@@ -238,8 +250,8 @@ export function OwnedProviderCredentialPanel({ row, session, onRefresh }: {
     <div role="status" aria-live="polite" className="text-xs text-muted-foreground">{editor.busy ? "Loading selected connection…" : editor.message}</div>
     <div className="text-xs text-muted-foreground" aria-label={`${row.displayName} readiness checks`}>Readiness checks. Provider overview: <span>Verification freshness: {row.freshnessStatus === "delayed" ? "Delayed" : row.freshnessStatus === "stale" ? "Stale" : row.freshnessStatus === "current" ? "Current" : "Not reported"}</span>. Selected connection: {editor.status ? `${editor.status.credentialState} · ${editor.status.verificationState}` : "Select a current owned connection; provider-wide readiness does not authorize credential changes."}</div>
     <p className="text-xs text-muted-foreground">Impact summary: {row.affectedWorkflowsLabel}. Changes apply only to the selected retained connection.</p>
-    {sessionIdentity ? <ConnectionCapabilitiesPanel displayName={row.displayName} connection={selected ?? null} /> : null}
-    {sessionIdentity ? <InstitutionRelationshipPanel displayName={row.displayName} connection={selected ?? null} /> : null}
-    {sessionIdentity ? <ProviderOwnershipPanel providerId={row.providerId} displayName={row.displayName} connection={selected ?? null} onChanged={async () => { await refreshOwnership(); await onRefresh?.(); }} /> : null}
+    {showOwnership ? <ConnectionCapabilitiesPanel displayName={row.displayName} connection={selected ?? null} /> : null}
+    {showOwnership ? <InstitutionRelationshipPanel displayName={row.displayName} connection={selected ?? null} /> : null}
+    {showOwnership ? <ProviderOwnershipPanel providerId={row.providerId} displayName={row.displayName} connection={selected ?? null} onChanged={async () => { await refreshOwnership(); await onRefresh?.(); }} /> : null}
   </section>;
 }

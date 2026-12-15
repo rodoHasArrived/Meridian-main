@@ -18,6 +18,7 @@ import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 import { DENSE_VIRTUALIZATION_THRESHOLD } from "@/lib/dense-table-virtualization";
 import { cn } from "@/lib/utils";
 import { workstationRunLedgerExportEndpoint } from "@/lib/workstation-endpoints";
+import { STRATEGY_RUN_LEDGER_RUN_SELECT_ID } from "@/app-shell.operating-scope";
 import {
   buildAccountingLedgerJournalEvidenceViewState,
   buildAccountingTrialBalanceViewState,
@@ -267,7 +268,7 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
         <div className="flex flex-wrap items-start gap-4" role="group" aria-label="Run ledger scope">
           <FormRow
             label="Strategy run"
-            labelFor="strategy-run-ledger-run-select"
+            labelFor={STRATEGY_RUN_LEDGER_RUN_SELECT_ID}
             className="w-full max-w-sm"
             hint={<span id="run-ledger-run-help">{explorerError
               ? "Run choices could not be loaded. Refresh this page to try again."
@@ -278,7 +279,7 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
                   : "Choose a run to load its simulated ledger and trial balance."}</span>}
           >
             <Combobox
-              id="strategy-run-ledger-run-select"
+              id={STRATEGY_RUN_LEDGER_RUN_SELECT_ID}
               value={runId ?? ""}
               onChange={selectRun}
               options={runId ? [{ value: "", label: "Select a run…" }, ...runOptions] : runOptions}

@@ -8,6 +8,20 @@ namespace Meridian.Backtesting.Tests;
 
 public sealed class CanonicalBacktestResultNormalizerTests
 {
+    [Theory]
+    [InlineData("{}", false, false, false)]
+    [InlineData("""{"Portfolio":{"StartingCapital":"100000"},"Statistics":{"Total Return":"0%","Sharpe Ratio":"0.00"}}""", true, true, true)]
+    [InlineData("""{"Statistics":{"Total Return":"5%","Sharpe Ratio":"NaN"}}""", false, true, false)]
+    [InlineData("""{"Portfolio":{"StartingCapital":null},"Statistics":{"Total Return":"missing","Sharpe Ratio":"1.20"}}""", false, false, true)]
+    public void FromLeanResult_RetainsFieldPresenceBeforeCompatibilityDefaults(
+        string report, bool hasCapital, bool hasReturn, bool hasSharpe)
+    {
+        using var doc = JsonDocument.Parse(report);
+        var result = CanonicalBacktestResultNormalizer.FromLeanResult(doc.RootElement, "lean-presence", "Synthetic");
+        var metadata = JsonSerializer.Deserialize<BacktestEngineMetadata>(JsonSerializer.Serialize(result.EngineMetadata));
+        metadata!.ImportedMetrics.Should().Be(new ImportedMetricCoverage(hasCapital, hasReturn, hasSharpe));
+    }
+
     [Fact]
     public void FromLeanResult_NormalizesSummaryMetricsAndCoverageMetadata()
     {

@@ -2,6 +2,15 @@ using System.Text.Json.Serialization;
 
 namespace Meridian.Execution.Sdk;
 
+/// <summary>
+/// For read adapters whose endpoint can switch between environments. This is the adapter's
+/// current request destination, not permission to submit an order or an account entitlement.
+/// </summary>
+public interface IBrokerageSyncEnvironment
+{
+    string SyncEnvironment { get; }
+}
+
 /// <summary>Opaque connection epoch; changes revoke portfolio evidence without exposing credentials.</summary>
 public interface IBrokerageConnectionState
 {
@@ -115,6 +124,24 @@ public sealed record BrokeragePortfolioSnapshotDto(
     bool IsComplete = false,
     IReadOnlyList<string>? CompletenessIssues = null);
 
+/// <summary>
+/// Missing or invalid provider evidence. The legacy numeric fields remain non-nullable for
+/// wire compatibility. A flagged field is a placeholder even when its numeric value is zero.
+/// </summary>
+[Flags]
+public enum BrokerageBalanceGaps
+{
+    None = 0,
+    Cash = 1,
+    Equity = 2,
+    BuyingPower = 4,
+    Currency = 8
+}
+
+/// <summary>
+/// Use the reported values for financial reads. Without a denomination, none of the amounts
+/// can be attributed to a currency. Legacy snapshots carry no field-level gap evidence.
+/// </summary>
 /// <param name="MarginBalance">
 /// The broker margin debit (amount owed), positive. Null means the broker's figures do not show
 /// it, which is not the same as owing nothing; only a broker report of no debit is zero.
@@ -124,7 +151,22 @@ public sealed record BrokerageBalanceSnapshotDto(
     decimal Equity,
     decimal BuyingPower,
     string Currency,
-    decimal? MarginBalance = null);
+    decimal? MarginBalance = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public BrokerageBalanceGaps Gaps { get; init; }
+
+    [JsonIgnore] public string? ReportedCurrency => Gaps.HasFlag(BrokerageBalanceGaps.Currency) || string.IsNullOrWhiteSpace(Currency) ? null : Currency;
+    [JsonIgnore] public decimal? ReportedCash => ReportedCurrency is null || Gaps.HasFlag(BrokerageBalanceGaps.Cash) ? null : Cash;
+    [JsonIgnore] public decimal? ReportedEquity => ReportedCurrency is null || Gaps.HasFlag(BrokerageBalanceGaps.Equity) ? null : Equity;
+    [JsonIgnore] public decimal? ReportedBuyingPower => ReportedCurrency is null || Gaps.HasFlag(BrokerageBalanceGaps.BuyingPower) ? null : BuyingPower;
+
+    public static BrokerageBalanceGaps IdentifyGaps(decimal? cash, decimal? equity, decimal? buyingPower, string? currency) =>
+        (cash.HasValue ? BrokerageBalanceGaps.None : BrokerageBalanceGaps.Cash)
+        | (equity.HasValue ? BrokerageBalanceGaps.None : BrokerageBalanceGaps.Equity)
+        | (buyingPower.HasValue ? BrokerageBalanceGaps.None : BrokerageBalanceGaps.BuyingPower)
+        | (string.IsNullOrWhiteSpace(currency) ? BrokerageBalanceGaps.Currency : BrokerageBalanceGaps.None);
+}
 
 public sealed record BrokeragePositionSnapshotDto(
     string Symbol,
@@ -156,6 +198,10 @@ public sealed record BrokeragePositionSnapshotDto(
 /// <summary>Whether the value is an observed mark or a cost-derived placeholder.</summary>
 public enum BrokeragePositionValuationBasis { Unavailable, ProviderReported, CostDerived }
 
+/// <summary>UTC bounds actually read by the provider, including the start and excluding the end.
+/// This is retrieval evidence, independent of event watermarks, posting finality and settlement.</summary>
+public sealed record BrokerageActivityCoverageDto(DateTimeOffset FromInclusive, DateTimeOffset UntilExclusive);
+
 public sealed record BrokerageActivitySnapshotDto(
     string ProviderId,
     string AccountId,
@@ -165,7 +211,16 @@ public sealed record BrokerageActivitySnapshotDto(
     IReadOnlyList<BrokerageCashTransactionDto> CashTransactions,
     IReadOnlyList<BrokerageCorporateActionSnapshotDto>? CorporateActions = null,
     IReadOnlyList<BrokerageActivityEventDto>? Activities = null,
-    BrokerageActivityCursorDto? Cursor = null);
+    BrokerageActivityCursorDto? Cursor = null)
+{
+    /// <summary>False for execution-only feeds. An empty fill feed cannot attest to zero cash movements.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CashTransactionsSupported { get; init; }
+
+    /// <summary>Only complete, explicitly cash-capable reads may establish a bounded history window.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BrokerageActivityCoverageDto? Coverage { get; init; }
+}
 
 /// <summary>Broker-neutral margin regime reported for an external account.</summary>
 public enum BrokerageMarginRegime
@@ -211,7 +266,17 @@ public sealed record BrokerageAccountSnapshotDto(
     int? OptionsApprovedLevel = null,
     int? OptionsTradingLevel = null,
     IReadOnlyList<string>? Restrictions = null,
-    IReadOnlyDictionary<string, string>? SourceAttributes = null);
+    IReadOnlyDictionary<string, string>? SourceAttributes = null)
+{
+    /// <summary>Balance gaps do not erase independently reported account restrictions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public BrokerageBalanceGaps Gaps { get; init; }
+
+    [JsonIgnore] public string? ReportedCurrency => Gaps.HasFlag(BrokerageBalanceGaps.Currency) || string.IsNullOrWhiteSpace(Currency) ? null : Currency;
+    [JsonIgnore] public decimal? ReportedCash => ReportedCurrency is null || Gaps.HasFlag(BrokerageBalanceGaps.Cash) ? null : Cash;
+    [JsonIgnore] public decimal? ReportedEquity => ReportedCurrency is null || Gaps.HasFlag(BrokerageBalanceGaps.Equity) ? null : Equity;
+    [JsonIgnore] public decimal? ReportedBuyingPower => ReportedCurrency is null || Gaps.HasFlag(BrokerageBalanceGaps.BuyingPower) ? null : BuyingPower;
+}
 
 /// <summary>High-level economic category shared by provider activity feeds.</summary>
 public enum BrokerageActivityCategory

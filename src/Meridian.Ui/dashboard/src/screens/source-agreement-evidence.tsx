@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TableWorkbench, type TableWorkbenchColumn } from "@/components/meridian/table-workbench";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import type { SourceAgreementDisagreement, SourceAgreementEventType, SourceAgree
 import {
   disagreementCoverage, fieldLabel, formatPercent, formatToleranceMultiple, sourceAgreementStatus, toleranceMultiple, utcTime
 } from "./instrument-dossier.source-agreement.view-model";
+import { hourLabel, SourceAgreementHours } from "./source-agreement-hours";
 
 type LoadState = { kind: "idle" } | { kind: "loading" } | { kind: "ready"; response: SourceAgreementResponse } | { kind: "error"; message: string };
 
@@ -16,6 +17,7 @@ interface Scope {
   symbol: string;
   utcDate: string;
   eventType: SourceAgreementEventType;
+  exceptionHour?: number;
 }
 
 // Changing scope must remove the previous answer even before the next read effect runs.
@@ -23,36 +25,51 @@ export function SourceAgreementEvidence(props: Scope) {
   return <AgreementRead key={JSON.stringify([props.symbol, props.utcDate, props.eventType])} {...props} />;
 }
 
-function AgreementRead({ symbol, utcDate, eventType }: Scope) {
+function pairKey(row: SourceAgreementDisagreement) {
+  return JSON.stringify([row.provider1, row.provider2].sort());
+}
+
+function AgreementRead({ symbol, utcDate, eventType, exceptionHour }: Scope) {
+  const [hour, setHour] = useState<number>();
+  const [pair, setPair] = useState("");
+  const [field, setField] = useState("");
+  const [alertsOnly, setAlertsOnly] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [state, setState] = useState<LoadState>({ kind: "idle" });
   const [reload, setReload] = useState(0);
   useEffect(() => {
     if (!symbol) return undefined;
     const controller = new AbortController();
     setState({ kind: "loading" });
-    getSourceAgreement(symbol, utcDate, eventType, { signal: controller.signal })
+    getSourceAgreement(symbol, utcDate, eventType, { signal: controller.signal, ...(hour == null ? {} : { utcHour: hour }) })
       .then(response => { if (!controller.signal.aborted) setState({ kind: "ready", response }); })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setState({ kind: "error", message: error instanceof Error ? error.message : "Source agreement could not be loaded." });
       });
     return () => controller.abort();
-  }, [symbol, utcDate, eventType, reload]);
+  }, [symbol, utcDate, eventType, reload, hour]);
 
-  return <>
-    {state.kind === "loading" || state.kind === "idle" ? <p role="status">Loading source agreement…</p> : null}
-    {state.kind === "error" ? <div role="alert" className="space-y-2"><p>{state.message} Nothing is inferred about agreement.</p><Button variant="outline" size="sm" onClick={() => setReload(value => value + 1)}>Retry</Button></div> : null}
-    {state.kind === "ready" ? <SourceAgreementResult response={state.response} /> : null}
-  </>;
-}
+  function select(next?: number) {
+    heading.current?.focus();
+    if (hour === next) return;
+    setState({ kind: "loading" });
+    setHour(next);
+  }
 
-function pairKey(row: SourceAgreementDisagreement) {
-  return JSON.stringify([row.provider1, row.provider2].sort());
-}
+  const detailScope = hour == null ? "Full UTC day" : `Hour starting ${hourLabel(hour)}`;
+  const title = <h3 tabIndex={-1} ref={heading} className="text-sm font-semibold focus-visible:outline" aria-live="polite">
+    Difference detail · {detailScope}
+  </h3>;
+  if (state.kind !== "ready") return <div className="space-y-4">
+    {title}
+    {state.kind === "error" ? <div role="alert" className="space-y-2">
+      <p>{state.message} Nothing is inferred about agreement.</p>
+      <Button variant="outline" size="sm" onClick={() => { heading.current?.focus(); setReload(value => value + 1); }}>Retry</Button>
+    </div> : <p role="status">Loading source agreement…</p>}
+    {hour != null && <Button variant="outline" size="sm" onClick={() => select()}>Return to full day</Button>}
+  </div>;
 
-function SourceAgreementResult({ response }: { response: SourceAgreementResponse }) {
-  const [pair, setPair] = useState("");
-  const [field, setField] = useState("");
-  const [alertsOnly, setAlertsOnly] = useState(false);
+  const response = state.response;
   // Preserve the server's order, direction and repeated records, including timestamp ties.
   const rows = response.disagreements.map((row, index) => ({ ...row, index }));
   const pairs = new Map<string, number>();
@@ -65,20 +82,22 @@ function SourceAgreementResult({ response }: { response: SourceAgreementResponse
     && (!alertsOnly || !row.informational));
   const alerts = matches.filter(row => !row.informational).length;
   const informationalOnly = response.status === "within-tolerance" && response.informationalDifferenceCount > 0;
-  const status = informationalOnly
+  const status = response.hours && response.status === "within-tolerance"
+    ? { label: "No retained alerts", badge: "outline" as const, meaning: "Older differences may have been displaced. Verify the underlying observations before use." }
+    : informationalOnly
     ? { label: "No alerting differences", badge: "outline" as const, meaning: "Informational differences do not trigger alerts. Review the recorded values before use." }
     : sourceAgreementStatus(response.status);
   const coverage = disagreementCoverage(response);
   const method = response.method;
   const providerColumns: TableWorkbenchColumn<SourceAgreementProvider>[] = [
     { id: "provider", label: "Provider", rowHeader: true, render: row => row.provider, exportValue: row => row.provider },
-    { id: "observations", label: "Observations", numeric: true, render: row => formatCount(row.observationCount), exportValue: row => row.observationCount },
+    { id: "observations", label: "Day observations", numeric: true, render: row => formatCount(row.observationCount), exportValue: row => row.observationCount },
     { id: "first", label: "First observed", render: row => <time dateTime={row.firstObservedAt}>{utcTime(row.firstObservedAt)}</time>, exportValue: row => row.firstObservedAt },
     { id: "last", label: "Last observed", render: row => <time dateTime={row.lastObservedAt}>{utcTime(row.lastObservedAt)}</time>, exportValue: row => row.lastObservedAt },
     { id: "intervals", label: `Intervals over ${method.gapThresholdSeconds}s`, numeric: true, render: row => row.intervalsOverGapThreshold, exportValue: row => row.intervalsOverGapThreshold }
   ];
   const disagreementColumns: TableWorkbenchColumn<typeof rows[number]>[] = [
-    { id: "time", label: "Observed", rowHeader: true, render: row => <time dateTime={row.observedAt}>{utcTime(row.observedAt)}</time>, exportValue: row => row.observedAt },
+    { id: "time", label: "Trigger time", rowHeader: true, render: row => <time dateTime={row.observedAt}>{utcTime(row.observedAt)}</time>, exportValue: row => row.observedAt },
     { id: "field", label: "Field", render: row => fieldLabel(row.field), exportValue: row => row.field },
     { id: "first", label: "First source", render: row => <span className="font-mono">{row.provider1} {row.value1}</span>, exportValue: row => `${row.provider1} ${row.value1}` },
     { id: "second", label: "Second source", render: row => <span className="font-mono">{row.provider2} {row.value2}</span>, exportValue: row => `${row.provider2} ${row.value2}` },
@@ -90,18 +109,20 @@ function SourceAgreementResult({ response }: { response: SourceAgreementResponse
   const key = JSON.stringify([response.symbol, response.utcDate, response.eventType]);
   const scope = `${response.symbol} · ${response.eventType} · ${response.utcDate} UTC · compared ${response.comparedAt}`;
   return <div className="space-y-4" data-source-agreement-status={response.status}>
+    {title}
     <section aria-label="Agreement outcome" aria-live="polite" className="space-y-1 rounded-[2px] border border-border p-3">
       <div className="flex flex-wrap items-center gap-2"><Badge variant={status.badge}>{status.label}</Badge>
-        <span className="text-sm text-muted-foreground">{response.eventType} observations · {response.utcDate} (UTC date) · {formatCount(response.comparisonsPerformed)} comparison(s) made</span></div>
+        <span className="text-sm text-muted-foreground">Day total · {response.eventType} observations · {response.utcDate} (UTC date) · {formatCount(response.comparisonsPerformed)} comparison(s) made</span></div>
       <p className="text-sm">{informationalOnly ? `${response.informationalDifferenceCount} difference(s) recorded for information only.` : response.statusExplanation}</p>
       <p className="text-xs text-muted-foreground">{status.meaning}</p>
-      <p className="text-xs text-muted-foreground">Compared <time dateTime={response.comparedAt}>{formatUtcTimestamp(new Date(response.comparedAt), { precision: "second" })}</time> · {method.retention}</p>
+      <p className="text-xs text-muted-foreground">Compared <time dateTime={response.comparedAt}>{formatUtcTimestamp(new Date(response.comparedAt), { precision: "second" })}</time> · {method.retention} The monitor keeps up to 1,000 differences per ticker and event type across dates. Older rows may be missing.</p>
     </section>
     {response.providers.length > 0 ? <TableWorkbench workbenchId="instrument-dossier-source-providers" sourceKey={key} rows={response.providers} getRowId={row => row.provider}
       columns={providerColumns} ariaLabel="Observations recorded by each provider" emptyText="No provider observations."
       sourceDescription={`Streaming observations retained by this host · ${scope}`} completePopulation exportLabel="Export provider observations" /> : null}
+    <SourceAgreementHours response={response} exceptionHour={exceptionHour} select={select} />
     {response.disagreements.length > 0 ? <div className="space-y-2">
-      <h3 className="text-sm font-semibold">Recorded differences</h3>
+      <h3 className="text-sm font-semibold">Recorded differences · {detailScope}</h3>
       {coverage ? <p className="text-xs text-muted-foreground">{coverage} Export is unavailable for partial results.</p> : null}
       <div className="flex flex-wrap items-end gap-3 text-sm">
         <label>Provider pair
@@ -125,7 +146,7 @@ function SourceAgreementResult({ response }: { response: SourceAgreementResponse
         {matches.length} of {rows.length} returned · {alerts} {alerts === 1 ? "alert" : "alerts"} · {matches.length - alerts} informational.
         {" "}Filters apply only to returned rows. Source values use four decimal places.
       </p>
-      <TableWorkbench workbenchId="instrument-dossier-source-disagreements" sourceKey={key} rows={matches}
+      <TableWorkbench workbenchId="instrument-dossier-source-disagreements" sourceKey={JSON.stringify([key, hour])} rows={matches}
         filterState={{ pair, field, alertsOnly: String(alertsOnly) }}
         onRestoreFilters={filters => {
           setPair(filters.pair ?? "");
@@ -134,12 +155,12 @@ function SourceAgreementResult({ response }: { response: SourceAgreementResponse
         }}
         getRowId={row => String(row.index)} columns={disagreementColumns}
         ariaLabel="Differences recorded between providers" emptyText="No returned differences match the filters. Clear filters to see all returned rows."
-        sourceDescription={`${scope} · latest observations within ${method.comparisonWindowSeconds}s · pair ${pair || "all"} · field ${field || "all"} · ${alertsOnly ? "alerts only" : "all classifications"}`} completePopulation={!coverage} exportLabel="Export recorded differences" />
+        sourceDescription={`${scope} · ${detailScope} by trigger time · monitor lookback ${method.comparisonWindowSeconds}s · pair ${pair || "all"} · field ${field || "all"} · ${alertsOnly ? "alerts only" : "all classifications"}`} completePopulation={!coverage} exportLabel="Export recorded differences" />
     </div> : null}
     <details className="text-xs text-muted-foreground">
       <summary className="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">How sources were compared</summary>
       <ul className="mt-2 list-disc space-y-1 pl-5">
-        <li>Each provider's latest observation is compared with every other provider's when both arrived within {method.comparisonWindowSeconds} seconds.</li>
+        <li>The monitor compares the latest eligible observations using a {method.comparisonWindowSeconds}-second lookback. Trigger time identifies the event that caused the check. Individual timestamps for both sources are unavailable. The same pair can be checked repeatedly.</li>
         <li>Difference is the absolute difference divided by the larger value. Tolerances in force now{method.assetClass ? ` for asset class ${method.assetClass}` : ""}: price {formatPercent(method.priceTolerancePercent, 3)}, quote {formatPercent(method.quoteTolerancePercent, 3)}, volume {formatPercent(method.volumeTolerancePercent, 3)} ({method.volumeMode}). Each row shows the tolerance in force when it was recorded.</li>
         <li>Intervals over {method.gapThresholdSeconds}s count quiet periods between consecutive observations; a quiet market produces them too, so they are not a count of missing data.</li>
       </ul>

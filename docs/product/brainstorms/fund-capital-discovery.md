@@ -4,6 +4,9 @@
 **Owner:** core-team
 **Reviewed:** 2026-12-14
 
+> Indexed in the [brainstorm register](README.md), which tracks the state of this document's "next"
+> opportunities (`CAP-1`…`CAP-5`) at its latest source baseline.
+
 Review basis: Git source tree at `e6a5f794be583abea1ecffafd88c94f31b9f84e2`. The scenarios below are source inspections and independent financial expectations. Executed test evidence belongs in the pull request. Paths are relative to the indicated project under `src/` or suite under `tests/Meridian.Tests/`.
 
 ## Capital lifecycle and authority

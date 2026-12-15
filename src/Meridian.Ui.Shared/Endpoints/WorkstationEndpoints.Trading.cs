@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
 using Meridian.Identity.Auth;
+using GatewayMode = Meridian.Execution.Sdk.ExecutionMode;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -21,7 +22,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// nor the strategy run read service is registered the builder returns null and the route responds
 /// 503 — fabricated fixture data is never served as live. The inline trading route lambda and the
 /// shared helpers (GetTradingOperatorReadinessAsync, NormalizeOperatorInboxToken,
-/// BuildTradingBrokerageNotes, ResolveLiveMark, ResolveRuntimeRiskDescriptorAsync,
+/// ResolveRuntimeRiskDescriptorAsync,
 /// BuildModeComparisons, BuildRunDrillInLinks, FormatCurrency/FormatPercent) remain in core and are
 /// reached across the partial.
 /// </summary>
@@ -114,7 +115,8 @@ public static partial class WorkstationEndpoints
         if (portfolio is null && oms is null && readService is null)
             return null;
 
-        if (!await CanReadTradingBookAsync(oms, brokerPortfolio, fundAccountId, context).ConfigureAwait(false))
+        var canReadBook = await CanReadTradingBookAsync(oms, brokerPortfolio, fundAccountId, context).ConfigureAwait(false);
+        if (!canReadBook)
         {
             // Preserve the account selection and recovery UI without treating a
             // different account's singleton broker or paper book as a flat book.
@@ -142,15 +144,13 @@ public static partial class WorkstationEndpoints
                 ?? runs.FirstOrDefault();
         }
 
-        var brokerageValidation = BrokerageValidationEvaluator.Evaluate(brokerageConfiguration);
-
         // Keep the account selection and recovery panels usable when the selected
         // portfolio is unavailable. No strategy run can stand in for the book.
         var book = portfolio is not null
             ? await ReadPortfolioBookAsync(context, fundAccountId, oms).ConfigureAwait(false) : null;
         var (holdings, grossExposure, netExposureValue) = ValuePortfolioBook(book, context);
         var positions = holdings.Select(static holding => holding.Row).ToArray();
-        var totalPnl = book?.Realized + book?.Unrealized;
+
         // --- Open orders (live OMS when available) — PR-03: typed rows ---
         WorkstationTradingOrderRow[] openOrders;
         var allOrdersVisible = true;
@@ -165,7 +165,7 @@ public static partial class WorkstationEndpoints
                 Side: order.Side.ToString(),
                 Type: order.Type.ToString(),
                 Quantity: order.Quantity.ToString(CultureInfo.InvariantCulture),
-                LimitPrice: order.LimitPrice.HasValue ? order.LimitPrice.Value.ToString("F2", CultureInfo.InvariantCulture) : "—",
+                LimitPrice: FormatOrderPrice(order.LimitPrice),
                 Status: order.Status.ToString(),
                 SubmittedAt: order.CreatedAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " UTC",
                 Origin: order.Origin?.ToString())).ToArray();
@@ -175,45 +175,10 @@ public static partial class WorkstationEndpoints
             openOrders = [];
         }
 
-        // --- Risk state (derived from live portfolio when available) ---
-        var riskState = "Healthy";
-        var riskSummary = "Portfolio and order-book exposure are within configured paper thresholds.";
-        // Guardrails come exclusively from the live rule registry below — no synthetic
-        // placeholder entries when the runtime service is unavailable.
-        IReadOnlyList<string> activeGuardrails = [];
-        IReadOnlyList<WorkstationRiskGuardrail> guardrails = [];
-
-        if (book is not null && totalPnl.HasValue)
-        {
-            switch (ClassifyFilledBookRisk(totalPnl.Value, book.Value))
-            {
-                case FilledBookRiskBand.Constrained:
-                    riskState = "Constrained";
-                    riskSummary = "Portfolio has breached the 5% drawdown threshold. Promotion to live is blocked.";
-                    break;
-                case FilledBookRiskBand.Observe:
-                    riskState = "Observe";
-                    riskSummary = "Exposure nearing guardrail limits. Monitoring intraday drawdown closely.";
-                    break;
-            }
-        }
-        else
-        {
-            riskState = "Unavailable";
-            riskSummary = "Portfolio risk information is unavailable.";
-        }
-
         // Runtime guardrails describe the aggregate host. A selected account must
         // never inherit another account's exposure or risk posture.
         var runtimeRisk = !fundAccountId.HasValue && allOrdersVisible && book is not null
             ? await ResolveRuntimeRiskDescriptorAsync(context).ConfigureAwait(false) : null;
-        if (runtimeRisk is not null)
-        {
-            riskState = runtimeRisk.State;
-            riskSummary = runtimeRisk.Summary;
-            activeGuardrails = runtimeRisk.ActiveGuardrails;
-            guardrails = runtimeRisk.Guardrails;
-        }
 
         // The guardrail meters measure the same snapshot the pre-trade rules enforce
         // against, which reserves accepted-but-unfilled orders. Displaying filled-only
@@ -224,24 +189,14 @@ public static partial class WorkstationEndpoints
         var exposureSnapshot = !fundAccountId.HasValue && allOrdersVisible ? exposureProvider?.GetSnapshot()
             : brokerPortfolio is not null && exposureProvider is IAccountScopedPortfolioExposureProvider scoped
                 ? scoped.GetSnapshot(fundAccountId) : null;
+        var includesCost = holdings.Any(static holding => !holding.MarketValue.HasValue);
         if (exposureSnapshot is { IsComplete: true } && exposureSnapshot.FundAccountId == fundAccountId &&
             exposureSnapshot.AsOf != DateTimeOffset.MinValue)
         {
             grossExposure = exposureSnapshot.GrossExposure;
             netExposureValue = exposureSnapshot.NetExposure;
+            includesCost = false;
         }
-        else if (holdings.Any(static h => !h.MarketValue.HasValue))
-        {
-            riskSummary += " Risk exposure includes unmarked positions at cost.";
-        }
-
-        var maxDrawdownDisplay = book is not null && totalPnl.HasValue
-            ? FormatRatioOrDash(totalPnl.Value, book.Value)
-            : "—";
-
-        var buyingPowerUsedDisplay = book is not null
-            ? FormatRatioOrDash(grossExposure, book.BuyingPower)
-            : "—";
 
         // --- Fills (completed orders from OMS) — PR-03: typed rows ---
         WorkstationTradingFillRow[] fills;
@@ -257,10 +212,8 @@ public static partial class WorkstationEndpoints
                 Symbol: order.Symbol,
                 Side: order.Side.ToString(),
                 Quantity: order.FilledQuantity.ToString(CultureInfo.InvariantCulture),
-                Price: order.AverageFillPrice.HasValue
-                    ? order.AverageFillPrice.Value.ToString("F2", CultureInfo.InvariantCulture)
-                    : "—",
-                Venue: "Paper",
+                Price: FormatOrderPrice(order.AverageFillPrice),
+                Venue: "—",
                 Timestamp: (order.LastUpdatedAt ?? order.CreatedAt).ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " UTC")).ToArray();
         }
         else
@@ -271,6 +224,8 @@ public static partial class WorkstationEndpoints
         var readiness = await GetTradingOperatorReadinessAsync(fundAccountId, context).ConfigureAwait(false);
         var intentKey = await ResolvePaperIntentStorageKeyAsync(oms, context).ConfigureAwait(false);
 
+        var gateway = canReadBook ? context.RequestServices.GetService<IExecutionGateway>() : null;
+        var (brokerage, mode) = BuildBrokerageState(gateway, brokerageConfiguration, book, run);
         var metrics = BuildPortfolioMetrics(book, holdings, null);
         WorkstationMetricCard TradingMetric(string source, string destination) =>
             metrics.Single(metric => metric.Id == source) with { Id = destination };
@@ -287,31 +242,12 @@ public static partial class WorkstationEndpoints
             Positions: positions,
             OpenOrders: openOrders,
             Fills: fills,
-            Risk: new WorkstationTradingRiskState(
-                State: riskState,
-                Summary: riskSummary,
-                NetExposure: book is not null ? FormatHoldingMoney(netExposureValue, book.Currency) : "—",
-                GrossExposure: book is not null ? FormatHoldingMoney(grossExposure, book.Currency) : "—",
-                Var95: "—",
-                MaxDrawdown: maxDrawdownDisplay,
-                BuyingPowerUsed: buyingPowerUsedDisplay,
-                ActiveGuardrails: activeGuardrails,
-                Guardrails: guardrails),
-            Brokerage: new WorkstationTradingBrokerageState(
-                Provider: brokerageValidation.GatewayDisplayName,
-                Account: run is not null && !string.IsNullOrWhiteSpace(run.PortfolioId) ? run.PortfolioId : "—",
-                Environment: run?.Mode == StrategyRunMode.Live ? "live" : "paper",
-                Connection: portfolio is not null && (brokerPortfolio?.IsConnected ?? true) ? "Connected" : "Disconnected",
-                LastHeartbeat: portfolio is not null ? "live" : "—",
-                OrderIngress: oms is not null ? "healthy" : "—",
-                FillFeed: portfolio is not null && (brokerPortfolio?.IsConnected ?? true) ? "healthy" : "—",
-                Notes: [BuildTradingBrokerageNotes(run, portfolio is not null, brokerageConfiguration)]),
+            Risk: BuildBookRisk(book, grossExposure, netExposureValue, includesCost, runtimeRisk),
+            Brokerage: brokerage,
             Readiness: readiness,
             Comparisons: run is null ? Array.Empty<WorkstationModeComparisonGroup>() : BuildModeComparisons([run]),
             DrillIn: run is null ? null : BuildRunDrillInLinks(run),
-            ManualOrderEntry: oms is null
-                ? null
-                : ResolveManualOrderEntry(context.RequestServices.GetService<IExecutionGateway>(), brokerageConfiguration),
+            ManualOrderEntry: oms is null ? null : ManualEntryForMode(mode),
             ScopedPaperOrderIntentKey: intentKey)
         {
             PositionsAvailable = book is not null,
@@ -320,21 +256,66 @@ public static partial class WorkstationEndpoints
         };
     }
 
+    // Keep two display places for whole prices and every significant SDK decimal beyond cents.
+    private static string FormatOrderPrice(decimal? price) =>
+        price?.ToString("0.00##########################", CultureInfo.InvariantCulture) ?? "—";
+
+    // The order ticket and the brokerage card must describe the same gateway observation.
+    // A retained run, portfolio balance or registered OMS cannot establish feed health.
+    private static (WorkstationTradingBrokerageState State, GatewayMode? Mode) BuildBrokerageState(
+        IExecutionGateway? gateway, BrokerageConfiguration? configuration, PortfolioBook? book,
+        StrategyRunSummary? run = null)
+    {
+        var mode = ResolveGatewayMode(gateway, configuration);
+        var validation = BrokerageValidationEvaluator.Evaluate(configuration);
+        var provider = gateway is not null && !string.IsNullOrWhiteSpace(gateway.GatewayId)
+            && !string.Equals(gateway.GatewayId, validation.GatewayId, StringComparison.OrdinalIgnoreCase)
+            ? gateway.GatewayId : validation.GatewayDisplayName;
+        var notes = new List<string>
+        {
+            book is null ? "No portfolio is available for this scope." : "Portfolio balances are reported by the selected book."
+        };
+        if (book is null && run?.Mode == StrategyRunMode.Paper && run.Promotion?.SuggestedNextMode == StrategyRunMode.Live)
+            notes.Add(validation.HasBlockingGap ? $"Live promotion remains blocked. {validation.Summary}" : validation.Summary);
+
+        var state = new WorkstationTradingBrokerageState(
+            Provider: provider,
+            Account: book?.AccountId?.ToString("D") ?? "—",
+            Environment: mode switch
+            {
+                GatewayMode.Live => "live",
+                GatewayMode.Paper => "paper",
+                GatewayMode.Simulation => "simulation",
+                _ => "unknown"
+            },
+            Connection: gateway is null ? "Unknown" : gateway.IsConnected ? "Connected" : "Disconnected",
+            LastHeartbeat: "—",
+            OrderIngress: "—",
+            FillFeed: "—",
+            Notes: notes);
+        return (state, mode);
+    }
+
+    private static GatewayMode? ResolveGatewayMode(IExecutionGateway? gateway, BrokerageConfiguration? configuration) =>
+        gateway is null ? null
+            : gateway is IExecutionGatewayModeProvider provider ? provider.ExecutionMode
+            : BrokerageOrderPlacementGate.ResolveExecutionMode(configuration, gateway.GatewayId);
+
     /// <summary>
     /// Mirrors the OMS's routing mode for the active gateway: manual orders are refused live
     /// (<c>MANUAL_LIVE_INTENT_CONTRACT_NOT_REVIEWED</c>) and admitted in paper.
     /// </summary>
     public static WorkstationManualOrderEntry? ResolveManualOrderEntry(
         IExecutionGateway? gateway,
-        BrokerageConfiguration? configuration)
+        BrokerageConfiguration? configuration) =>
+        ManualEntryForMode(ResolveGatewayMode(gateway, configuration));
+
+    private static WorkstationManualOrderEntry? ManualEntryForMode(GatewayMode? mode)
     {
-        if (gateway is null)
+        if (mode is not (GatewayMode.Live or GatewayMode.Paper or GatewayMode.Simulation))
             return null;
 
-        var mode = gateway is IExecutionGatewayModeProvider modeProvider
-            ? modeProvider.ExecutionMode
-            : BrokerageOrderPlacementGate.ResolveExecutionMode(configuration, gateway.GatewayId);
-        return mode == Meridian.Execution.Sdk.ExecutionMode.Live
+        return mode == GatewayMode.Live
             ? new WorkstationManualOrderEntry(
                 Available: false,
                 ReasonCode: OrderAuthorityReasonCodes.ManualLiveIntentContractNotReviewed,

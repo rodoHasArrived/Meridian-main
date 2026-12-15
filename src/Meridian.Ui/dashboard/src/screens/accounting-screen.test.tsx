@@ -4970,6 +4970,18 @@ describe("AccountingScreen", () => {
     expect(within(inspector).getByRole("region", { name: "Comparison" })).toBeInTheDocument();
   });
 
+  it("keeps the case ID in the inspector when the queue column is hidden", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getReconciliationBreakQueue).mockResolvedValueOnce(data.breakQueue);
+
+    await renderAccountingScreen(data, "/accounting/exceptions?reconciliationColumns=caseId");
+
+    const queue = screen.getByRole("treegrid", { name: "Reconciliation break queue" });
+    expect(queue).toHaveTextContent("Cash variance needs review");
+    expect(queue).not.toHaveTextContent("run-42:cash");
+    expect(await inspectReconciliationBreak(user)).toHaveTextContent("run-42:cash");
+  });
+
   it("renders calibration tolerance profiles as selectable row-detail evidence", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getReconciliationCalibrationSummary).mockResolvedValueOnce(calibrationSummary);

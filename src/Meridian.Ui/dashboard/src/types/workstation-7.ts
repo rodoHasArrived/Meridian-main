@@ -1156,6 +1156,8 @@ export interface BackfillTriggerRequest {
 }
 
 export interface BackfillTriggerResult {
+  /** Supplied by the HTTP client for command receipts. */
+  httpStatus?: number;
   success: boolean;
   provider: string;
   symbols: string[];
@@ -1278,6 +1280,8 @@ export interface BackfillSubmissionRequest extends BackfillTriggerRequest {
 }
 
 export interface BackfillSubmissionReceipt {
+  /** Supplied by the HTTP client for command receipts. */
+  httpStatus?: number;
   executionId: string;
   status: string;
   provider: string;
@@ -1587,7 +1591,10 @@ export interface QualityGapRemediationRequest {
 export interface QualityGapRemediationResponse {
   gapId: string;
   symbol: string;
-  status: "None" | "Completed" | "FailedTransient" | "FailedPermanent" | "Skipped";
+  dashboardVersion?: string | null;
+  gapStart?: string | null;
+  gapEnd?: string | null;
+  status: "None" | "Completed" | "FailedTransient" | "FailedPermanent" | "Skipped" | "Cancelled";
   provider: string;
   from: string;
   to: string;

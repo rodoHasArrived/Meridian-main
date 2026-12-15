@@ -1,6 +1,7 @@
 import { InfoNote } from "@/components/ui/info-note";
 import { Select } from "@/components/ui/select";
 import { RunAttributionPeriodComparison } from "@/screens/portfolio-screen.attribution-comparison";
+import { BrokerDiscovery, BrokerageAccountReview } from "@/screens/portfolio-screen.brokerage-review";
 import { PortfolioRebalancePlanPanel } from "@/screens/portfolio-rebalance-plan";
 import { PortfolioWatchConditionsPanel } from "@/screens/portfolio-watch-conditions";
 import { PortfolioClassificationsPanel } from "@/screens/portfolio-classifications";
@@ -32,6 +33,7 @@ import { presentMarkFreshness } from "@/lib/mark-freshness";
 import type { DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { TableWorkbench, type TableWorkbenchColumn } from "@/components/meridian/table-workbench";
 import { exportTableQuery } from "@/lib/table-workbench";
+import { retainedSharpe } from "@/lib/strategy-performance";
 import { formatNumber, formatPercent, formatRatioAsPercent, pluralizeCount, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
 import type { HoldingFigure } from "@/lib/holdings-model";
 import { EntityLink } from "@/components/meridian/entity-inspector";
@@ -266,10 +268,16 @@ const runColumns: DenseDataTableColumn<PortfolioRunRow>[] = [
     render: (row) => <span className={cn("font-mono font-semibold", pnlToneClass[row.pnlTone])}>{row.pnl}</span>
   },
   {
+    id: "return",
+    label: "Total return",
+    align: "right",
+    render: (row) => <span className="font-mono text-foreground">{row.totalReturn}</span>
+  },
+  {
     id: "sharpe",
     label: "Sharpe",
     align: "right",
-    render: (row) => <span className="font-mono text-foreground">{row.sharpe}</span>
+    render: (row) => <span className="font-mono text-foreground" title={row.sharpeMethodology ?? undefined}>{row.sharpe}</span>
   },
   {
     id: "promotion",
@@ -1180,6 +1188,8 @@ function PortfolioScreenContent({
             <DetailFields fields={vm.brokerageTrustSnapshot.fields} columns="auto" className="mt-3" />
           </section>
 
+          <BrokerDiscovery />
+
           {brokerageFundScope?.note ? (
             <p
               role="status"
@@ -1215,6 +1225,8 @@ function PortfolioScreenContent({
               </Button>
             ))}
           </div>
+
+          {brokerageAccount && brokerageInspector === "account" ? <BrokerageAccountReview account={brokerageAccount} /> : null}
 
           {requestedBrokerageAccount && requestedBrokerageAccount !== "all" && scopedBrokeragePortfolio
             && !scopedBrokeragePortfolio.accounts.some((account) => account.fundAccountId === requestedBrokerageAccount) ? (
@@ -1639,7 +1651,7 @@ function PortfolioScreenContent({
                 <div className="grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">
                 <TableWorkbench workbenchId="strategy-runs" sourceKey={location.search}
                   columns={runColumns.map(column => ({ ...column, exportValue: (row: PortfolioRunRow) => ({
-                    strategy: row.strategyName, mode: row.mode, status: row.status, pnl: row.pnl, sharpe: row.sharpe, promotion: row.promotionState
+                    strategy: row.strategyName, mode: row.mode, status: row.status, pnl: row.pnl, return: row.totalReturn, sharpe: row.sharpe, promotion: row.promotionState
                   } as Record<string, string | null | undefined>)[column.id] }))}
                   getSearchText={row => `${row.strategyName} ${row.mode} ${row.engine} ${row.status}`}
                   sourceDescription="Retained strategy runs. Export queries every authorized matching run beyond the current workspace snapshot."
@@ -1724,6 +1736,7 @@ const drillInSignedPercent = (value: number) => `${value >= 0 ? "+" : ""}${forma
 
 function PortfolioDrillInChart({ profile, runTitle }: { profile: EquityCurveSummary; runTitle: string }) {
   const { points, runId } = profile;
+  const { sharpe, sharpeMethodology } = retainedSharpe(profile.sharpeRatio, profile.sharpeMethodology);
   const equity = points.map((point) => point.totalEquity);
   const drawdown = points.map((point) => -Math.abs(point.drawdownFromPeakPercent * 100));
   const labels = points.map((point) => point.date);
@@ -1767,7 +1780,7 @@ function PortfolioDrillInChart({ profile, runTitle }: { profile: EquityCurveSumm
         {(inspection) => (
           <ChartCard
             title="Run equity and drawdown"
-            subtitle={`Retained equity curve and drawdown for ${runTitle}. Run denomination is unavailable; amounts are not assigned a currency.`}
+            subtitle={`Retained equity curve and drawdown for ${runTitle}. Run currency is unavailable.${sharpeMethodology ? ` Sharpe method · ${sharpeMethodology}.` : ""}`}
             readout={[
               { label: "Final equity", value: <AmountPassportTrigger selection={{
                 label: "Final run equity", displayValue: formatRunAmount(profile.finalEquity),
@@ -1779,7 +1792,7 @@ function PortfolioDrillInChart({ profile, runTitle }: { profile: EquityCurveSumm
                 value: maxDrawdownLabel,
                 color: "var(--chart-drawdown, #B54B42)"
               },
-              { label: "Sharpe", value: formatNumber(profile.sharpeRatio, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
+              { label: "Sharpe", value: sharpe }
             ]}
             height={280}
             style={{ flexShrink: 0 }}

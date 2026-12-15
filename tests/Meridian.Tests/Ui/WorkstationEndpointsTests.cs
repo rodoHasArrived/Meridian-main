@@ -109,7 +109,7 @@ public sealed partial class WorkstationEndpointsTests
         }
 
         public decimal Cash => 100_000m;
-        public decimal PortfolioValue => 250_000m;
+        public decimal PortfolioValue { get; init; } = 250_000m;
         public decimal UnrealisedPnl { get; }
         public decimal RealisedPnl { get; }
         public IReadOnlyDictionary<string, Meridian.Execution.Sdk.IPosition> Positions { get; }

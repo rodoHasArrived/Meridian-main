@@ -285,7 +285,7 @@ endpoint also requires exactly one captured canonical result, while its producti
 currently captures none, so it fails closed rather than serving as W6 closure evidence. Expanded
 strategy formulation and validation are planned under `W13-STRAT-001`, with shared orchestration
 tracked by `PRD-106`; the scope decision does not close these implementation or acceptance gaps.
-See the [expanded objectives](../../docs/product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives).
+See the [expanded objectives](../../docs/product/history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives).
 
 ### Order cancellation
 

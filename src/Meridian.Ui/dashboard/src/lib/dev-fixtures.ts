@@ -168,10 +168,10 @@ const fixtureSystemOverview: SystemOverviewResponse = {
 
 const fixtureStrategyWorkspace: StrategyWorkspaceResponse = {
   metrics: [
-    { id: "active-runs", label: "Active Runs", value: "1", delta: "+1", tone: "success" },
-    { id: "queued-runs", label: "Queued Promotions", value: "0", delta: "0%", tone: "default" },
-    { id: "review-runs", label: "Needs Review", value: "0", delta: "0%", tone: "warning" },
-    { id: "winning-runs", label: "Positive P&L", value: "2", delta: "+2", tone: "default" }
+    { id: "active-runs", label: "Active Runs", value: "1", delta: "", tone: "success" },
+    { id: "queued-runs", label: "Queued Promotions", value: "0", delta: "", tone: "default" },
+    { id: "review-runs", label: "Needs Review", value: "0", delta: "", tone: "warning" },
+    { id: "winning-runs", label: "Positive P&L", value: "2", delta: "", tone: "default" }
   ],
   runs: [
     {
@@ -182,7 +182,10 @@ const fixtureStrategyWorkspace: StrategyWorkspaceResponse = {
       status: "Running",
       dataset: "FX Majors",
       window: "90d",
-      pnl: "+4.2%",
+      pnl: "$4,200.00",
+      netPnlValue: { exactValue: "4200", basis: "NetPnl", currency: "USD", availability: "Complete" },
+      totalReturnValue: { exactValue: "0.042", basis: "TotalReturn", availability: "Complete" },
+      sharpeMethodology: "Synthetic daily excess returns",
       sharpe: "1.41",
       lastUpdated: "2m ago",
       notes: "Primary paper candidate for development preview."
@@ -195,7 +198,10 @@ const fixtureStrategyWorkspace: StrategyWorkspaceResponse = {
       status: "Completed",
       dataset: "US Equities",
       window: "180d",
-      pnl: "+1.9%",
+      pnl: "$1,900.00",
+      netPnlValue: { exactValue: "1900", basis: "NetPnl", currency: "USD", availability: "Complete" },
+      totalReturnValue: { exactValue: "0.019", basis: "TotalReturn", availability: "Complete" },
+      sharpeMethodology: "Synthetic daily excess returns",
       sharpe: "0.91",
       lastUpdated: "5m ago",
       notes: "Completed backtest run available for compare and diff review."
@@ -244,6 +250,7 @@ const fixtureStrategyBriefing: StrategyBriefingResponse = {
       windowLabel: "90d",
       returnLabel: "+4.2%",
       sharpeLabel: "1.41",
+      sharpeMethodology: "Synthetic daily excess returns",
       lastUpdatedLabel: "2m ago",
       notes: "Primary paper candidate for development preview.",
       promotionState: 2,
@@ -1134,6 +1141,7 @@ const fixtureAlpacaPortfolio: BrokerageHouseholdPortfolio = {
       currency: "USD",
       syncedAt: "2026-05-07T12:00:00Z",
       positionCount: 2,
+      hasDuplicateLink: false,
       cashTransactionCount: 4,
       warnings: []
     },
@@ -1150,6 +1158,7 @@ const fixtureAlpacaPortfolio: BrokerageHouseholdPortfolio = {
       currency: "USD",
       syncedAt: "2026-05-07T12:00:00Z",
       positionCount: 1,
+      hasDuplicateLink: false,
       cashTransactionCount: 2,
       warnings: []
     },
@@ -1166,6 +1175,7 @@ const fixtureAlpacaPortfolio: BrokerageHouseholdPortfolio = {
       currency: "USD",
       syncedAt: "2026-05-07T10:30:00Z",
       positionCount: 2,
+      hasDuplicateLink: false,
       cashTransactionCount: 5,
       warnings: ["Brokerage sync is stale."]
     }
@@ -2212,7 +2222,10 @@ const fixturePortfolioWorkspace: PortfolioWorkspaceResponse = {
       engine: "Meridian Native",
       mode: "paper",
       status: "Running",
-      pnl: "+4.2%",
+      pnl: "$4,200.00",
+      netPnlValue: { exactValue: "4200", basis: "NetPnl", currency: "USD", availability: "Complete" },
+      totalReturnValue: { exactValue: "0.042", basis: "TotalReturn", availability: "Complete" },
+      sharpeMethodology: "Synthetic daily excess returns",
       sharpe: "1.41",
       dataset: "FX Majors",
       window: "90d",
@@ -5457,7 +5470,7 @@ const fixturePrivateCapitalCloseCockpit: PrivateCapitalCloseCockpit = {
         {
           evidenceId: "fixture-nav-support-evidence",
           label: "Fixture NAV support evidence",
-          route: "/workstation/portfolio/nav/support-package",
+          route: "/workstation/portfolio/nav",
           source: "development-fixture",
           capturedAtUtc: "2026-05-10T18:10:00Z"
         }

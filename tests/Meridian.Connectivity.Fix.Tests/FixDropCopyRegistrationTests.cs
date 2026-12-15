@@ -50,6 +50,7 @@ public sealed class FixDropCopyRegistrationTests
         try
         {
             var snapshot = await activity.GetActivitySnapshotAsync(Account, null, null, CancellationToken.None);
+            snapshot.CashTransactionsSupported.Should().BeFalse();
             snapshot.Fills.Should().BeEmpty();
             var status = provider.GetRequiredService<FixDropCopySession>().GetStatus();
             status.State.Should().NotBe(FixDropCopySessionState.LoggedOn);

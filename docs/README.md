@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-13
+**Reviewed:** 2026-12-14
 
 This update reviewed navigation and evidence routes.
 
@@ -43,7 +43,7 @@ separate evidence requirements; this front door does not duplicate their changin
 | Repository entrypoint | [../README.md](../README.md) |
 | Documentation ownership and migration rules | [Documentation Ownership Contract](documentation-ownership.md) |
 | Current documentation folder inventory | [Documentation Inventory](documentation-inventory.md) |
-| Dated documentation findings and next review targets | [December 13 API authorization review](engineering/documentation-review-2026-12-13-api-authorization.md), which follows the [earlier December 13 review](engineering/documentation-review-2026-12-13.md) |
+| Dated documentation findings and next review targets | [December 14 posting, close and acquisition authorization review](engineering/documentation-review-2026-12-14.md), which follows the [December 13 API authorization review](engineering/documentation-review-2026-12-13-api-authorization.md) |
 | Current development status | [Program State](roadmap/data/program-state.yml) and [Roadmap Summary](roadmap/generated/ROADMAP_SUMMARY.md) |
 | Release posture and production-readiness checklist | [Implementation and Readiness Tracker](product/implementation-todo-list.md) |
 | Development verification tiers and completion vocabulary | [Solo-developer workflow](ai/solo-developer-workflow.md) |
@@ -61,7 +61,7 @@ separate evidence requirements; this front door does not duplicate their changin
 | HTTP API routes | [API Reference](reference/api-reference.md); `check-api-reference-routes.py` stops a merge from silently dropping documented routes; `check-doc-route-citations.py` fails when a canonical guide cites a route that is no longer mapped, or names a method that path does not map |
 | Ledger schema, migrations and database-enforced journal integrity | [Ledger Journal Store](reference/ledger-journal-store.md) and the generated [PostgreSQL schema catalog](generated/database/schema-catalog.md) |
 | Reconciliation break severity, case SLA and tolerance profiles | [Reconciliation Break Taxonomy](reference/reconciliation-break-taxonomy.md) |
-| Reconciliation route permissions, roles and refusal codes | [Reconciliation API Authorization and Refusals](reference/reconciliation-api-authorization.md), generated from source; `render-route-authorization-reference.py --check` fails when it drifts |
+| Route permissions, roles, scope filters and rate limits for reconciliation, ledger posting and close, and provider acquisition | [Reconciliation](reference/reconciliation-api-authorization.md), [ledger posting and close](reference/ledger-posting-close-api-authorization.md) and [provider acquisition](reference/provider-acquisition-api-authorization.md) route tables, generated from source; `render-route-authorization-reference.py --check` fails when one drifts |
 | Data-source capabilities, evidence and connection setup | [Provider lookup](reference/README.md#provider-lookup-rule) and [Provider Credential Operations](operators/provider-credentials.md) |
 | Generated documentation policy | [Generated Documentation](generated/README.md) |
 | Backup, restore, recovery drills and which of them have actually been exercised | [Failover and Recovery](operators/failover-and-recovery.md); findings in the [December 13 recovery and validation review](engineering/documentation-review-2026-12-13-recovery-validation.md) |
@@ -107,8 +107,8 @@ The repository no longer keeps an `archive/` folder. Delete superseded material 
 - The 2026-11-25 cleanup removed the remaining `archive/` folder. The eleven historical ADRs still
   named by `ImplementsAdr` attributes moved to `docs/adr/historical/`; every other former archive
   link now points at a GitHub permalink pinned to `9c0c9de4`, the last commit that carried it.
-- [Operations compatibility](operations/README.md) lists paths still required by tools, tests,
-  or links. The [Plans and Blueprints Register](engineering/blueprints/README.md) locates active
+- The former operations compatibility lane (docs/operations) was retired on 2026-12-14; the legacy-path
+  table in [Operators](operators/README.md) maps its old paths. The [Plans and Blueprints Register](engineering/blueprints/README.md) locates active
   plans and preserves links to historical plans.
 - `docs/status/` is a supporting automation-owned lane, not a hand-authored roadmap source. Use
   `docs/product/` for stakeholder interpretation and `docs/roadmap/data/*.yml` for durable status.

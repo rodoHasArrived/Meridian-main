@@ -728,6 +728,7 @@ public sealed partial class PostgresLedgerJournalStore :
                 throw PeriodVersionConflict(period.PeriodId, expectedVersion, actualVersion: 0);
             }
 
+            await RejectPeriodSpanningPolicyRevisionAsync(connection, transaction, current, period, ct).ConfigureAwait(false);
             saved = period with { Version = 1 };
             await InsertPeriodAsync(connection, transaction, saved, ct).ConfigureAwait(false);
         }
@@ -759,6 +760,7 @@ public sealed partial class PostgresLedgerJournalStore :
                     .ConfigureAwait(false);
             }
 
+            await RejectPeriodSpanningPolicyRevisionAsync(connection, transaction, current, period, ct).ConfigureAwait(false);
             saved = period with { Version = expectedVersion + 1 };
             var affected = await UpdatePeriodAsync(connection, transaction, saved, expectedVersion, ct).ConfigureAwait(false);
             if (affected != 1)
@@ -1167,6 +1169,9 @@ public sealed partial class PostgresLedgerJournalStore :
 
         var book = await LoadLedgerBookAsync(connection, transaction, ledgerBookId, ct).ConfigureAwait(false)
             ?? throw new LedgerValidationException($"Ledger book '{ledgerBookId}' was not found for period '{entry.PeriodId}'.");
+        // Every append to a book-scoped period passes here, so this is where a period close of the
+        // same entity can hold postings off while it checks them (see HoldEntityPostingsAsync).
+        await EnterEntityPostingAsync(connection, transaction, book, ct).ConfigureAwait(false);
 
         if (book.AccountingBasis != entry.AccountingBasis)
         {
@@ -1174,7 +1179,12 @@ public sealed partial class PostgresLedgerJournalStore :
                 $"Journal entry '{entry.Entry.JournalEntryId}' basis '{entry.AccountingBasis}' does not match ledger book '{book.DisplayName}' basis '{book.AccountingBasis}'.");
         }
 
-        ValidateAuthoritativeBookContext(entry, book);
+        // The policy that governs a journal is the one in force on its accounting date (the same UTC
+        // date the period guard uses), so a posting dated before a governed revision stays under the
+        // prior policy instead of being stamped with the book's current one.
+        var accountingDate = DateOnly.FromDateTime(entry.Entry.Timestamp.UtcDateTime);
+        var inForce = await ResolvePolicyInForceAsync(connection, transaction, book, accountingDate, ct).ConfigureAwait(false);
+        ValidateAuthoritativeBookContext(entry, book, inForce);
     }
 
     private async Task InsertJournalLegsAsync(

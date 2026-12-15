@@ -1,5 +1,7 @@
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { OrderRecoveryProvider } from "@/hooks/order-recovery";
+import { checkedTicket } from "@/test/order-ticket";
 import { submitOrder } from "@/lib/api";
 import { ServerOrderPreviewPanel } from "./trading-screen.server-preview";
 import { useOrderTicketViewModel } from "./trading-screen.view-model";
@@ -17,7 +19,7 @@ describe("authoritative ticket preview", () => {
 
   it("prevents submission before a successful preview and keeps the preview client ID for submit", async () => {
     const submitOrder = vi.fn().mockResolvedValue({ success: true, orderId: "accepted", reason: null });
-    const previewOrder = vi.fn().mockResolvedValue(preview());
+    const previewOrder = vi.fn(checkedTicket);
     const services = { submitOrder, previewOrder };
     const { result } = renderHook(() => useOrderTicketViewModel({ services, fundAccountId: account }));
     act(() => { result.current.openTicket(); result.current.updateField("symbol", "SPY"); result.current.updateField("quantity", "1"); });
@@ -29,6 +31,7 @@ describe("authoritative ticket preview", () => {
     await act(async () => { await result.current.submitOrder(); });
     expect(submitOrder).toHaveBeenCalledTimes(1);
     expect(submitOrder.mock.calls[0][0].clientOrderId).toBe(previewOrder.mock.calls[0][0].clientOrderId);
+    expect(submitOrder.mock.calls[0][0].previewRevision).toBe("review-v1");
     expect(submitOrder.mock.calls[0][0].sessionIntent).toBe("RegularOnly");
   });
   it("does not promote failed checks into a submittable order", async () => {
@@ -50,7 +53,7 @@ describe("authoritative ticket preview", () => {
       .mockResolvedValueOnce(new Response(body && JSON.stringify(body), { status }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ success: true, orderId: "accepted" }), { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
-    const previewOrder = vi.fn().mockResolvedValue(preview());
+    const previewOrder = vi.fn(checkedTicket);
     const services = { submitOrder, previewOrder };
     const { result } = renderHook(() => useOrderTicketViewModel({ services, fundAccountId: account }));
     act(() => { result.current.openTicket(); result.current.updateField("symbol", "SPY"); result.current.updateField("quantity", "1"); });
@@ -75,7 +78,7 @@ describe("authoritative ticket preview", () => {
     { status: 201, body: "{}" }
   ])("holds a submission with an uncertain HTTP $status outcome", async ({ status, body }) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { status })));
-    const services = { submitOrder, previewOrder: vi.fn().mockResolvedValue(preview()) };
+    const services = { submitOrder, previewOrder: vi.fn(checkedTicket) };
     const { result } = renderHook(() => useOrderTicketViewModel({ services, fundAccountId: account }));
     act(() => { result.current.openTicket(); result.current.updateField("symbol", "SPY"); result.current.updateField("quantity", "1"); });
     await waitFor(() => expect(result.current.serverPreview?.canSubmit).toBe(true));
@@ -85,10 +88,13 @@ describe("authoritative ticket preview", () => {
     expect(result.current.canSubmit).toBe(false);
   });
 
-  it("looks up the submitted account and order after a pending acknowledgement is lost during draft edits", async () => {
+  it.each([
+    { scope: "the same account", newAccount: account },
+    { scope: "another account", newAccount: "53bf0251-17f6-4fb7-8dbe-6fb4966e2749" }
+  ])("isolates an unconfirmed submission when the draft changes in $scope", async ({ newAccount }) => {
     let rejectSubmission!: (error: Error) => void;
     const submission = new Promise<OrderResult>((_, reject) => { rejectSubmission = reject; });
-    const services = { submitOrder: vi.fn().mockReturnValue(submission), previewOrder: vi.fn().mockResolvedValue(preview()) };
+    const services = { submitOrder: vi.fn().mockReturnValue(submission), previewOrder: vi.fn(checkedTicket) };
     const { result, rerender } = renderHook(({ fundAccountId }) => useOrderTicketViewModel({ services, fundAccountId }),
       { initialProps: { fundAccountId: account.toUpperCase() } });
     act(() => { result.current.openTicket(); result.current.updateField("symbol", "SPY"); result.current.updateField("quantity", "1"); });
@@ -98,12 +104,27 @@ describe("authoritative ticket preview", () => {
     act(() => { pending = result.current.submitOrder(); });
     const submitted = services.submitOrder.mock.calls[0][0];
 
-    const newAccount = "53bf0251-17f6-4fb7-8dbe-6fb4966e2749";
-    rerender({ fundAccountId: newAccount });
-    act(() => result.current.updateField("quantity", "2"));
-    await waitFor(() => expect(services.previewOrder).toHaveBeenLastCalledWith(expect.objectContaining({ fundAccountId: newAccount, quantity: 2 }), expect.anything()));
+    if (newAccount !== account) {
+      rerender({ fundAccountId: newAccount });
+      expect(result.current.controls.symbol.value).toBe("");
+    }
+    act(() => {
+      result.current.openTicket();
+      result.current.updateField("symbol", "SPY");
+      result.current.updateField("quantity", "2");
+    });
+    await waitFor(() => expect(services.previewOrder).toHaveBeenLastCalledWith(expect.objectContaining({ fundAccountId: newAccount, quantity: "2" }), expect.anything()));
     expect(services.previewOrder.mock.lastCall?.[0].clientOrderId).not.toBe(submitted.clientOrderId);
     await act(async () => { rejectSubmission(new Error("Acknowledgement lost")); await pending; });
+    if (newAccount !== account) {
+      expect(result.current.serverPreviewError).toBeNull();
+      expect(result.current.errorText).toBeNull();
+      expect(result.current.orderId).toBeNull();
+      expect(result.current.controls.quantity.value).toBe("2");
+      expect(services.submitOrder).toHaveBeenCalledTimes(1);
+      rerender({ fundAccountId: account });
+      expect(result.current.controls.quantity.value).toBe("");
+    }
     expect(result.current.serverPreviewError).toContain(submitted.clientOrderId);
 
     act(() => result.current.setAcknowledged(true));
@@ -113,14 +134,72 @@ describe("authoritative ticket preview", () => {
 
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(null, { status: 404 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ orderId: submitted.clientOrderId, status: "Filled" })));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ orderId: submitted.clientOrderId,
+        accountId: "53bf0251-17f6-4fb7-8dbe-6fb4966e2749", status: "Filled" })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ orderId: submitted.clientOrderId,
+        accountId: submitted.fundAccountId, status: "Filled" })));
     vi.stubGlobal("fetch", fetchMock);
     await act(async () => result.current.refreshServerPreview());
     expect(fetchMock).toHaveBeenCalledWith(`/api/execution/journal/orders/${submitted.clientOrderId}?accountId=${submitted.fundAccountId}`, expect.anything());
     expect(result.current.serverPreviewError).toContain(submitted.clientOrderId);
     await act(async () => result.current.refreshServerPreview());
+    expect(result.current.serverPreviewError).toContain(submitted.clientOrderId);
+    expect(result.current.orderId).toBeNull();
+    await act(async () => result.current.refreshServerPreview());
     await waitFor(() => expect(result.current.orderId).toBe(submitted.clientOrderId));
   });
+  it("recovers the original journal identity after the account workspace remounts", async () => {
+    const services = {
+      submitOrder: vi.fn().mockRejectedValue(new TypeError("Connection lost")),
+      previewOrder: vi.fn(checkedTicket)
+    };
+    function Harness({ fundAccountId }: { fundAccountId: string }) {
+      const ticket = useOrderTicketViewModel({ services, fundAccountId });
+      return <>
+        <button onClick={() => {
+          ticket.openTicket();
+          ticket.updateField("symbol", "MSFT");
+          ticket.updateField("quantity", "1");
+        }}>Draft</button>
+        <button disabled={ticket.acknowledgement.disabled} onClick={() => ticket.setAcknowledged(true)}>Review</button>
+        <button disabled={!ticket.canSubmit} onClick={() => void ticket.submitOrder()}>Submit</button>
+        <button onClick={ticket.refreshServerPreview}>Check journal</button>
+        <output>{ticket.serverPreviewError ?? ticket.orderId}</output>
+      </>;
+    }
+    const workspace = (id: string) => (
+      <OrderRecoveryProvider><Harness key={id} fundAccountId={id} /></OrderRecoveryProvider>
+    );
+    const { rerender } = render(workspace(account));
+    fireEvent.click(screen.getByText("Draft"));
+    await waitFor(() => expect(screen.getByText("Review")).toBeEnabled());
+    fireEvent.click(screen.getByText("Review"));
+    fireEvent.click(screen.getByText("Submit"));
+    await screen.findByText(/unconfirmed/);
+    const { clientOrderId } = services.submitOrder.mock.calls[0][0];
+    expect(screen.getByRole("status")).toHaveTextContent(clientOrderId);
+    rerender(workspace("53bf0251-17f6-4fb7-8dbe-6fb4966e2749"));
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    rerender(workspace(account));
+    expect(screen.getByRole("status")).toHaveTextContent(clientOrderId);
+    expect(screen.getByText("Submit")).toBeDisabled();
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ orderId: clientOrderId, accountId: account, status: "Filled" })));
+    vi.stubGlobal("fetch", fetchMock);
+    fireEvent.click(screen.getByText("Check journal"));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toEqual(clientOrderId));
+    expect(fetchMock).toHaveBeenCalledWith(`/api/execution/journal/orders/${clientOrderId}?accountId=${account}`, expect.anything());
+    expect(services.submitOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not present legacy numeric amounts or quotes as current exact impact evidence", () => {
+    const legacy = { ...preview(), estimatedFees: 850.5, reference: {
+      price: 132.131, source: "Mock quote", observedAt: "2026-11-30T21:00:00Z"
+    } };
+    render(<ServerOrderPreviewPanel preview={legacy} error={null} loading={false} expired={false}
+      sessionIntent="RegularOnly" onSessionIntent={vi.fn()} onRefresh={vi.fn()} />);
+    expect(screen.getByRole("region", { name: "Authoritative order checks" })).not.toHaveTextContent(/100|850|132/);
+  });
+
   it("distinguishes unknown fees and expired checks", () => {
     render(<ServerOrderPreviewPanel preview={preview()} error={null} loading={false} expired sessionIntent="RegularOnly" onSessionIntent={vi.fn()} onRefresh={vi.fn()} />);
     expect(screen.getByText("Unknown")).toBeVisible();

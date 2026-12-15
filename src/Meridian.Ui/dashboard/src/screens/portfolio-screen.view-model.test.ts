@@ -69,7 +69,10 @@ const strategy: StrategyWorkspaceResponse = {
       dataset: "US Equities",
       window: "90d",
       pnl: "+4.2%",
-      sharpe: "1.41",
+      netPnlValue: { exactValue: "10000.00", currency: "USD", basis: "NetPnl", availability: "Complete" },
+      totalReturnValue: { exactValue: "0.05", basis: "TotalReturn", availability: "Complete" },
+      sharpe: "1.20",
+      sharpeMethodology: "Annualized daily excess returns",
       lastUpdated: "2m ago",
       notes: "",
       promotionState: "Promoted"
@@ -353,6 +356,7 @@ const brokeragePortfolio: BrokerageHouseholdPortfolio = {
       currency: "USD",
       syncedAt: "2026-05-07T12:00:00Z",
       positionCount: 1,
+      hasDuplicateLink: false,
       cashTransactionCount: 1,
       warnings: []
     },
@@ -369,6 +373,7 @@ const brokeragePortfolio: BrokerageHouseholdPortfolio = {
       currency: "USD",
       syncedAt: "2026-05-07T12:00:00Z",
       positionCount: 1,
+      hasDuplicateLink: false,
       cashTransactionCount: 1,
       warnings: []
     }
@@ -498,11 +503,41 @@ describe("buildPortfolioScreenViewModel", () => {
     expect(vm.runRows[0].isSelected).toBe(true);
     expect(vm.runRows[0].expanded).toBe(true);
     expect(vm.runRows[0].detailPanelId).toBe(vm.runDetailId);
-    expect(vm.runRows[0].selectAriaLabel).toBe("Inspect Mean Reversion run evidence");
+    const performance = "P&L $10,000.00, total return +5.00%, Sharpe 1.20";
+    expect(vm.runRows[0].selectAriaLabel).toBe(`Inspect Mean Reversion run evidence, paper, Running, ${performance}`);
+    expect(vm.runRows[0].ariaLabel).toContain(performance);
+    expect(vm.selectedRun?.fields).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: "P&L", value: "$10,000.00", tone: "success" }),
+      expect.objectContaining({ label: "Total return", value: "+5.00%" }),
+      expect.objectContaining({ label: "Sharpe", value: "1.20" }),
+      expect.objectContaining({ label: "Sharpe methodology", value: "Annualized daily excess returns" })
+    ]));
     expect(vm.selectedRun?.title).toBe("Mean Reversion");
-    expect(vm.selectedRun?.statusDetail).toContain("Running paper run with +4.2% P&L");
+    expect(vm.selectedRun?.statusDetail).toContain(`Running paper run. ${performance}`);
     expect(vm.runEvidenceChip).toEqual({ label: "Run evidence", value: "1 linked run" });
     expect(vm.selectedRunChip).toEqual({ label: "Selected run", value: "Mean Reversion" });
+  });
+
+  it("keeps return-only runs unranked and ignores legacy Sharpe values without a methodology", () => {
+    const run = { ...portfolio.runs[0], totalReturnValue: { exactValue: "0.05", basis: "TotalReturn", availability: "Complete" as const } };
+    const vm = buildPortfolioScreenViewModel({ portfolio: { ...portfolio, runs: [run] }, trading, strategy, accounting });
+    expect(vm.runRows[0]).toMatchObject({
+      pnl: "Not available", pnlTone: "default", totalReturn: "+5.00%", sharpe: "Not available"
+    });
+    expect(vm.selectedRun?.statusDetail).toContain("P&L Not available, total return +5.00%, Sharpe Not available");
+    expect(vm.runComparisonSummary.statusTone).toBe("warning");
+    expect(vm.runComparisonSummary.cards.find(card => card.id === "selected-rank")?.value).toBe("Not available");
+  });
+
+  it("preserves loss precision and verified zero when Strategy supplies linked runs directly", () => {
+    const runs: StrategyWorkspaceResponse["runs"] = [
+      { ...strategy.runs[0], netPnlValue: { exactValue: "-9007199254740993.01", currency: "EUR", basis: "NetPnl", availability: "Complete" } },
+      { ...strategy.runs[0], id: "flat", netPnlValue: { exactValue: "0.00", currency: "USD", basis: "NetPnl", availability: "Complete" } }
+    ];
+    const vm = buildPortfolioScreenViewModel({ strategy: { ...strategy, runs }, trading, accounting });
+    expect(vm.runRows[0]).toMatchObject({ pnl: "-9,007,199,254,740,993.01 EUR", pnlTone: "danger" });
+    expect(vm.runRows[1]).toMatchObject({ pnl: "$0.00", pnlTone: "default" });
+    expect(vm.runComparisonSummary.cards.find(card => card.id === "best-pnl")?.value).toBe("Not available");
   });
 
   it("projects multi-asset coverage without recalculating readiness client-side", () => {
@@ -715,7 +750,7 @@ describe("buildPortfolioScreenViewModel", () => {
       statusTone: "warning"
     });
     expect(vm.runComparisonSummary.cards).toEqual([
-      expect.objectContaining({ id: "selected-rank", value: "Not available", detail: "Ranking requires comparable monetary results." }),
+      expect.objectContaining({ id: "selected-rank", value: "Not available", detail: "Ranking requires a shared currency and performance period." }),
       expect.objectContaining({ id: "best-pnl", value: "Not available", detail: "No comparable P&L values." }),
       expect.objectContaining({ id: "weakest-pnl", value: "Not available", tone: "warning" }),
       expect.objectContaining({ id: "best-sharpe", value: "Not available", detail: "No comparable Sharpe values." }),

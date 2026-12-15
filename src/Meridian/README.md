@@ -11,6 +11,10 @@ last_reviewed: 2026-11-17
 
 # src/Meridian
 
+The hosted Alpaca and Interactive Brokers sync wrappers expose the gateway's environment
+to the scoped account reader. A registered wrapper provides no account entitlement. An IB
+sync requires a verified session before its environment can be established.
+
 Use [offline decision studies](../../docs/examples/decision-studies/README.md) to run
 `--decision-study <file.json>` without starting a workspace. The host validates JSON and
 delegates the calculations to Meridian.Strategies.

@@ -17,6 +17,22 @@ namespace Meridian.Execution;
 /// </summary>
 public sealed partial class OrderManagementSystem
 {
+    /// <summary>
+    /// Additional local authority checks for a manual cancel-all. Parked approvals and
+    /// pending replacements can survive an empty open-order list. Expose their owners
+    /// for authorization without contacting the broker or withdrawing any approval.
+    /// </summary>
+    public IReadOnlyList<OrderState> GetPendingCancelAllTargets()
+    {
+        var targets = _orders.Values.Where(order => GetPendingAmendmentForRecovery(order.OrderId) is not null).ToList();
+        foreach (var id in _approvalReservations.SnapshotOrderIds())
+        {
+            if (_approvalReservations.GetParkedOrder(id) is { } parked)
+                targets.Add(ProjectParkedOrder(parked));
+        }
+        return targets;
+    }
+
     /// <inheritdoc />
     public Task<KillSwitchSweepResult> CancelAllAsync(CancellationToken ct = default) =>
         CancelAllCoreAsync(authority: null, ct);
@@ -152,9 +168,7 @@ public sealed partial class OrderManagementSystem
             var emptySweep = failures.Count == 0
                 ? KillSwitchSweepResult.Empty
                 : KillSwitchSweepResult.From(preSweepFailures, 0, failures);
-            return brokerViewError is null
-                ? emptySweep
-                : emptySweep with { BrokerViewUnavailable = true, BrokerViewError = brokerViewError };
+            return WithBookEvidence(emptySweep, brokerViewError, brokerBookEmpty: true);
         }
 
         // Collected under a lock rather than through Interlocked counters: the failures carry the
@@ -174,9 +188,8 @@ public sealed partial class OrderManagementSystem
             parallelOptions,
             async (order, token) =>
             {
-                // A cancellation that throws is a cancellation that did not happen, and the sweep
-                // has to say so per order. Letting it escape would abandon the remaining orders
-                // mid-sweep and report the whole kill switch as failed on one broker's fault.
+                // A transport error leaves the outcome uncertain. Retain the order for
+                // recovery and keep private exception details out of the public receipt.
                 KillSwitchSweepFailure? failure;
                 var uncertain = false;
                 var gatewayOrderId = brokerCancellationIds.TryGetValue(order.OrderId, out var brokerOrderId)
@@ -196,7 +209,9 @@ public sealed partial class OrderManagementSystem
                 }
                 catch (Exception exception)
                 {
-                    failure = new KillSwitchSweepFailure(order.OrderId, order.Symbol, exception.Message);
+                    _logger.LogError(exception, "Cancel-all could not confirm tracked order {OrderId}",
+                        LogSanitizer.Sanitize(order.OrderId));
+                    failure = new KillSwitchSweepFailure(order.OrderId, order.Symbol, BrokerOrderSweep.UnconfirmedCancellation);
                     uncertain = true;
                 }
 
@@ -391,23 +406,37 @@ public sealed partial class OrderManagementSystem
             cancelled,
             failures);
 
-        if (brokerViewError is not null)
-        {
-            sweep = sweep with { BrokerViewUnavailable = true, BrokerViewError = brokerViewError };
-        }
+        sweep = WithBookEvidence(sweep, brokerViewError, survivingBrokerOrders.Count == 0);
 
         if (sweep.RequiresOperatorAction)
         {
             _logger.LogError(
-                "Kill-switch cancel-all did not empty the book: {Cancelled} of {Requested} cancelled, {StillWorking} still working, broker view unavailable: {BrokerViewUnavailable}",
+                "Kill-switch cancel-all did not establish an empty book: {Cancelled} of {Requested} cancelled, {StillWorking} still working, broker view unavailable: {BrokerViewUnavailable}, broker listing uncertified: {BrokerListingUncertified}",
                 sweep.Cancelled,
                 sweep.Requested,
                 sweep.StillWorking.Count,
-                sweep.BrokerViewUnavailable);
+                sweep.BrokerViewUnavailable,
+                sweep.BrokerListingUncertified);
         }
 
         return sweep;
     }
+
+    // Some adapters return an empty collection for missing broker data, or a single page.
+    // Sweep every order they report, but only a complete snapshot can verify convergence.
+    private KillSwitchSweepResult WithBookEvidence(KillSwitchSweepResult sweep, string? error, bool brokerBookEmpty)
+        => sweep with
+        {
+            BrokerViewUnavailable = error is not null,
+            BrokerViewError = error,
+            BrokerVerified = _gateway is ICompleteOpenOrderBookGateway && error is null && brokerBookEmpty
+                && sweep.Outcome == KillSwitchSweepOutcome.Completed && sweep.StillWorking.Count == 0,
+            LocalBookOnly = _gateway is PaperTradingGateway,
+            // Only a brokerage listing can be incomplete: a gateway with no broker-side book has
+            // no listing to doubt, and a failed read is already reported as BrokerViewUnavailable.
+            BrokerListingUncertified = error is null
+                && _gateway is IBrokerageGateway and not ICompleteOpenOrderBookGateway
+        };
 
     private readonly record struct ConfirmedCancellation(string LocalOrderId, string? BrokerOrderId);
 
@@ -441,7 +470,8 @@ public sealed partial class OrderManagementSystem
                         ["requested"] = sweep.Requested.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         ["cancelled"] = sweep.Cancelled.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         ["stillWorking"] = sweep.StillWorking.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        ["brokerViewUnavailable"] = sweep.BrokerViewUnavailable ? "true" : "false"
+                        ["brokerViewUnavailable"] = sweep.BrokerViewUnavailable ? "true" : "false",
+                        ["brokerVerified"] = sweep.BrokerVerified ? "true" : "false"
                     },
                     authority))).ConfigureAwait(false);
         }
@@ -497,10 +527,12 @@ public sealed partial class OrderManagementSystem
             }
             catch (Exception exception)
             {
+                _logger.LogError(exception, "Cancel-all could not withdraw the parked escalation for {OrderId}",
+                    LogSanitizer.Sanitize(parkedState.OrderId));
                 (failures ??= []).Add(new KillSwitchSweepFailure(
                     parkedState.OrderId,
                     parkedState.Symbol,
-                    $"The governed escalation could not be withdrawn: {exception.Message}"));
+                    "The governed escalation could not be withdrawn. Verify its approval and order status before retrying."));
                 await ObserveTrackedCancellationAsync(incident, parkedState.OrderId, parkedState, attempted: true,
                     uncertain: true, detail: failures[^1].Reason).ConfigureAwait(false);
                 continue;
