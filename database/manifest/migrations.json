@@ -1621,6 +1621,24 @@
       "sha256": "63c9c9a2518c0cf5b3aa31ba194d68146276c6c3cc9bd2ae7376370b43b6dec2"
     },
     {
+      "filename": "V_ledger_092__ledger_book_policy_effective_dates.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_092__ledger_book_policy_effective_dates.sql",
+      "schema": "ledger",
+      "sha256": "784610909cf738a5e0cf2a45d4215081c49ce5b7714efd058ae149a59c568484"
+    },
+    {
+      "filename": "V_ledger_093__ledger_book_event_recognition_declarations.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_093__ledger_book_event_recognition_declarations.sql",
+      "schema": "ledger",
+      "sha256": "e8861c0b7c08c123d5e84f839a35f785db5904cc5fb72fff8ff3da04fead00e0"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -2009,7 +2027,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "b900fcd8027b98ec77f1ca66f55543f87d12aa37ba6b10b62ba056d7aad88280",
+  "fingerprint": "468e8af1fb7f3ff43bbd98b1b2eed8844449095df569a8c65e18e2c0ed4dcaaa",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2317,9 +2335,9 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 223,
+    "files": 225,
     "migration_sets": 13,
-    "waivers": 66,
+    "waivers": 67,
     "warnings": 0
   },
   "waivers": [
@@ -2650,6 +2668,13 @@
       "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql",
       "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new intercompany obligation horizon setting version history. They execute no TRUNCATE command and remove no table, column, row or retained fact. PostgreSQL regression coverage attempts update, delete and truncate and verifies refusal. This exact path/rule exception follows V_ledger_078 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
       "review_after": "2027-05-30",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_093__ledger_book_event_recognition_declarations.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, immutable ledger book event-recognition declarations. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. PostgreSQL regression coverage (MultiBookLedgerPostgresTests.Declarations_AreImmutablePerPolicyVersion_AndAnEntityWithoutThemClosesAsBefore) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection. This exact path/rule exception is technical review, not a claim of independent human approval.",
+      "review_after": "2027-06-14",
       "rule_id": "migration-truncate"
     },
     {

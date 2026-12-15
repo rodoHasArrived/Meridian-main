@@ -2,7 +2,7 @@ import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { LedgerBook } from "@/types";
 import type {
-  AccountCashForecastRequest, AccountCashForecastSnapshot, AccountCashReconciliationCase,
+  AccountCashForecastRequest, AccountCashForecastSnapshot, AccountCashReconciliationCase, AccountFundingPreview,
   AccountCashReconciliationRequest, AccountCashReconciliationRun, ApproveClosePriceSetRequest,
   ClosePriceSet, CreateClosePriceSetRequest, OversightContext, OversightScope
 } from "@/types/account-oversight";
@@ -12,6 +12,7 @@ const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const decimal = /^-?\d+(?:\.\d+)?$/;
 const sha256 = /^(?!0{64}$)[0-9a-f]{64}$/i;
 const decimalFields = new Set([
+  "minimumCash", "additionalFundingRequired", "remainingAmount", "receivedGrossAmount", "expectedAmount", "grossAmount", "netAmount", "withholdingTax", "fees",
   "amount", "amountBase", "baseAmount", "quantity", "price", "marketValue", "numericDelta",
   "absoluteCashTolerance", "basisPointCashTolerance", "quantityTolerance", "marketValueTolerance", "priceTolerance",
   "goldenCopyPrice", "pctDiffFromGoldenCopy", "closePrice", "maxSourceDispersionPercent", "baseUnitsPerCurrencyUnit",
@@ -354,4 +355,17 @@ export async function captureCashForecast(scope: OversightScope, request: Accoun
 export async function getCashForecast(scope: OversightScope, snapshotId: string, options: ApiRequestOptions = {}): Promise<AccountCashForecastSnapshot> {
   const value = await apiGetJson<AccountCashForecastSnapshot>(path(UI_API_ROUTES.LedgerAccountCashForecast, scope, { snapshotId }), authoritative(options));
   validateForecast(value, scope, snapshotId); return value;
+}
+
+export async function previewAccountFunding(scope: OversightScope, snapshotId: string,
+  assumptions: AccountFundingPreview["assumptions"], options: ApiRequestOptions = {}): Promise<AccountFundingPreview> {
+  const value = await apiPostJson<AccountFundingPreview>(path(UI_API_ROUTES.LedgerAccountCashForecast, scope, { snapshotId }),
+    assumptions, authoritative(options));
+  if (value.snapshotId !== snapshotId) fail("The funding preview belongs to a different forecast.");
+  array(value.currencyLadders, "Native ladders");
+  array(value.residuals, "Outstanding cash");
+  array(value.assumptions, "Hypothetical dates");
+  array(value.blockers, "Preview blockers");
+  exactDecimals(value);
+  return value;
 }

@@ -190,6 +190,7 @@ public sealed class OnboardingOpeningStateSourceTests
                 [AccountId.ToString("D")], Date, Date);
             Tenancy.ResolveAsync(Fund, Arg.Any<CancellationToken>()).Returns(_ => Ownership);
             Books.GetBookAsync(Book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(_ => Book);
+            Books.GetBookAsOfAsync(Book.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(_ => Book);
             Accounts.GetAccountAsync(AccountId, Arg.Any<CancellationToken>()).Returns(_ => Account);
             Accounts.GetBalanceTimelineAsync(AccountId, Date, Date, Arg.Any<CancellationToken>())
                 .Returns(_ => Task.FromResult<IReadOnlyList<AccountBalanceSnapshotDto>>(Balance is { } balance ? [balance] : []));

@@ -87,6 +87,18 @@ public sealed class PortfolioCashLadderLiquidityTests
         JsonSerializer.Serialize(account).Should().NotContain("Liquidity");
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(7)]
+    public void EmptyBucketsCannotRoundOpeningBeforeSettlement(int width)
+    {
+        var ladder = PortfolioCashLadderEngine.Build(Inputs(0.00005m, 0m, width, Flow(3, -0.0001m)));
+        ladder.Liquidity.Should().Be(new PortfolioCashLiquidityDto(-0.0001m, Start.AddDays(2),
+            false, Start.AddDays(2), null, 0.0001m));
+        ladder.Buckets[^1].CumulativeCash.Should().Be(-0.0001m);
+    }
+
     [Fact]
     public void OpeningPrecisionIsPreservedUntilDailySettlement()
     {

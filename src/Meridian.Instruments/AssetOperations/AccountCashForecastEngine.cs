@@ -16,11 +16,12 @@ public static partial class AccountCashForecastEngine
         if (request.CalculationVersion is null or EngineVersion
             && (request.NativeOpeningBalances is not null || request.NativeClosingBalances is not null
                 || request.PaymentAllocations is not null || request.ReceiptRevisions is not null))
-            throw new ArgumentException("Native cash and receipt allocations require explicit account-cash-forecast-v2 selection.", nameof(request));
+            throw new ArgumentException("Native cash and receipt allocations require explicit native engine selection.", nameof(request));
         return request.CalculationVersion switch
         {
             null or EngineVersion => BuildV1(request),
             LegacyNativeEngineVersion => BuildV2Checked(request, LegacyNativeEngineVersion),
+            V3EngineVersion => BuildV2Checked(request, V3EngineVersion),
             NativeEngineVersion => BuildV2Checked(request, NativeEngineVersion),
             _ => throw new ArgumentException("The requested account cash forecast engine is not retained.", nameof(request))
         };
