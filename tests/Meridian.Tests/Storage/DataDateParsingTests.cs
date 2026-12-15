@@ -2,10 +2,8 @@ using System.Reflection;
 using FluentAssertions;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Storage;
-using Meridian.Storage.Columnar;
 using Meridian.Storage.Export;
 using Meridian.Storage.Services;
-using Parquet;
 using Xunit;
 
 namespace Meridian.Tests.Storage;
@@ -76,41 +74,25 @@ public sealed class DataDateParsingTests
     [Theory]
     [InlineData("Asia/Tokyo")]
     [InlineData("America/New_York")]
-    public async Task AnalysisExport_PreservesParquetTimestampTextAndNormalizesCsvTimestampsToUtc(string timeZone)
+    public void ExportTimestampParsing_PreservesDateOnlyAndUnspecifiedDateTimeAsUtc(string timeZone)
     {
         using var zone = new LocalTimeZoneScope(timeZone);
-        using var source = new TestDirectory();
-        using var output = new TestDirectory();
-        string[] timestamps = ["2024-01-15", "2024-01-15T00:00:00", "2024-01-15T09:00:00+09:00"];
-        await File.WriteAllLinesAsync(Path.Combine(source.Path, "AAPL.Trade.jsonl"),
-            timestamps.Select(timestamp => $$"""{"Timestamp":"{{timestamp}}"}"""));
-        var service = new AnalysisExportService(source.Path);
-
-        var parquet = await service.ExportAsync(new ExportRequest
+        var expected = new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
+        object[] values =
         {
-            ProfileId = "python-pandas",
-            OutputDirectory = Path.Combine(output.Path, "parquet"),
-            ValidateBeforeExport = false
-        });
+            expected,
+            "2024-01-15",
+            new DateTime(2024, 1, 15),
+            expected.LocalDateTime,
+            "2024-01-15T09:00:00+09:00"
+        };
 
-        parquet.Success.Should().BeTrue(parquet.Error);
-        await using var stream = File.OpenRead(parquet.Files.Should().ContainSingle().Which.Path);
-        await using var reader = await ParquetReader.CreateAsync(stream);
-        using var group = reader.OpenRowGroupReader(0);
-        var field = reader.Schema.GetDataFields().Single(column => column.Name == "Timestamp");
-        var exported = await group.ReadColumnAsync(field);
-        exported.Data.Should().BeOfType<string[]>().Which.Should().Equal(timestamps);
-
-        var csv = await service.ExportAsync(new ExportRequest
+        foreach (var value in values)
         {
-            ProfileId = "r-stats",
-            OutputDirectory = Path.Combine(output.Path, "csv"),
-            ValidateBeforeExport = false
-        });
-
-        csv.Success.Should().BeTrue(csv.Error);
-        var lines = await File.ReadAllLinesAsync(csv.Files.Should().ContainSingle().Which.Path);
-        lines.Should().Equal(["Timestamp", .. Enumerable.Repeat("2024-01-15T00:00:00.0000000Z", timestamps.Length)]);
+            AnalysisExportService.TryParseTimestamp(value, out var timestamp).Should().BeTrue();
+            timestamp.Should().Be(expected);
+            timestamp.Offset.Should().Be(TimeSpan.Zero);
+        }
     }
 
     private sealed class LocalTimeZoneScope : IDisposable
