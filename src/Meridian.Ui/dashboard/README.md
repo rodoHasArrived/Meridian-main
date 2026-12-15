@@ -2343,7 +2343,40 @@ screen, Today panel, and unrouted Settings admin operations console are recorded
 tombstones under `archive/code/src/Meridian.Ui/dashboard/src/screens/` until the 2026-09-11 archive cleanup (`982eea2d`) removed `archive/code/`; [the last copies](https://github.com/rodoHasArrived/Meridian-main/tree/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/code/src/Meridian.Ui/dashboard/src/screens) remain in history.
 
 
+## Financial tables, forms and density
+
+In a `TableWorkbench`, open **Columns** (or **Table options** in a compact queue).
+Use the arrows to move a field with its values and totals. Checkboxes control optional
+fields. The width list sets a minimum in pixels. Drag a header divider for a custom size,
+or focus it and press Left or Right to adjust by eight pixels. Shift changes the step to
+32 pixels. Escape cancels a drag. Home or a double-click restores automatic sizing.
+A wider financial value can still expand its column. Explicit sizes favor horizontal
+scrolling over hiding lower-priority fields. The first column unpins when it would
+cover more than 55% of the viewport inside the table.
+
+**Reset columns** restores the table defaults. Saved table views keep the visible field
+order. Width and pin choices apply while the table is mounted. Exports retain the
+existing distinction between the complete authorized source and the displayed values.
+
+Choose Compact, Default or Spacious in **Settings → Preferences**. Select **Use for this
+session only** before trying another spacing. Clear it to restore the saved preference.
+Temporary spacing lasts until a reload or a preference update. Virtualized tables
+retain their row-height limits. Shared forms and chart headers follow the spacing.
+`FormRow` associates a single supported field with its label, help, error and disabled
+reason. In rows with multiple controls, supply individual accessible names and descriptions.
+
+With the Vite server running, use `npm run verify:financial-ui -- /tmp/financial-ui`
+with the same port and Chromium environment variables as `verify:shell`. The check
+uses synthetic holdings and a separate component sample for themes, validation feedback,
+and a chart with a missing observation. The accessibility scans cover the sample and a
+column control. They do not certify the entire application.
+
 ## Chart accessibility contract
+
+`ChartCard` labels a figure with its title and pairs each readout label with a value.
+A missing readout displays the shared unavailable label and a zero remains visible.
+`TimeSeriesChart` pairs a wrapping key with line patterns for comparisons. Explicit
+line styles take precedence. Null and non-finite observations interrupt the line.
 
 Strategy equity-path comparison is composed by `strategy-screen.equity-paths.tsx` and
 `strategy-screen.equity-paths.view-model.ts`; the run-library view model retains its existing

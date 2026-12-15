@@ -424,3 +424,37 @@ describe("TableWorkbench", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Saved Prior view copy to your account");
   });
 });
+
+describe("financial column layout", () => {
+  it("moves a field with its figures, totals and exported cells, then restores the schema", async () => {
+    const user = userEvent.setup();
+    render(<TableWorkbench workbenchId="layout-test" columns={columns} rows={[{ id: "a", amount: 0 }]}
+      getRowId={row => row.id} ariaLabel="Balances" sourceDescription="Snapshot" completePopulation
+      emptyText="No balances" footerCells={{ id: "Total", amount: "0.00" }} />);
+    await user.click(screen.getByText("Columns", { selector: "summary" }));
+    await user.click(screen.getByRole("button", { name: "Move Amount left" }));
+    const table = screen.getByRole("table");
+    expect(Array.from(table.querySelectorAll("tr > :first-child"), cell => cell.textContent)).toEqual(["Amount", "0", "0.00"]);
+    await user.click(screen.getByRole("button", { name: "Export CSV" }));
+    expect(downloadCsv).toHaveBeenCalledWith(expect.any(String), expect.stringMatching(/^Amount,Record,/));
+    await user.click(screen.getByRole("button", { name: "Reset columns" }));
+    expect(table.querySelector("th")?.textContent).toBe("Record");
+  });
+
+  it("resizes by keyboard without sorting, bounds the requested width and resets it", async () => {
+    const user = userEvent.setup();
+    const onToggleSort = vi.fn();
+    render(<TableWorkbench workbenchId="keyboard-test" columns={columns.map(item => ({ ...item, sortable: true }))}
+      onToggleSort={onToggleSort} rows={longRows} getRowId={row => row.id} ariaLabel="Balances"
+      sourceDescription="Snapshot" emptyText="No balances" />);
+    const handle = screen.getByRole("separator", { name: "Resize Amount" });
+    handle.focus();
+    await user.keyboard("{End}{ArrowRight}");
+    expect(handle).toHaveAttribute("aria-valuenow", "720");
+    await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+    expect(handle.closest("th")).toHaveStyle({ minWidth: "688px" });
+    await user.keyboard("{Home}");
+    expect(handle).toHaveAttribute("aria-valuetext", "Automatic");
+    expect(onToggleSort).not.toHaveBeenCalled();
+  });
+});

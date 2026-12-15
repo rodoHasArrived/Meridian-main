@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Select } from "@/components/ui/select";
 import { buildShownExport, downloadShownXlsx, shownExportCsvRows, type ShownFooterCell } from "@/lib/table-export";
 import { Button } from "@/components/ui/button";
@@ -124,6 +125,8 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
   // Density is one global preference, not a control on every table.
   const density = useGlobalTableDensity();
   // How many priority tiers (see DROP_ORDER) are currently dropped to keep the table inside its frame.
+  const [widths, setWidths] = useState(() => new Map<string, number>());
+  const [pinFirst, setPinFirst] = useState(true);
   const [dropLevel, setDropLevel] = useState(0);
   const droppedAtWidth = useRef<number[]>([]);
   const [localSort, setLocalSort] = useState<DenseDataTableSortState | null>(defaultSort);
@@ -163,6 +166,9 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
     const defaults = schema.filter(([, hidden]) => !hidden).map(([columnId]) => columnId);
     const previous = previousSchema.current;
     previousSchema.current = { workbenchId, columnIds };
+    setWidths(new Map());
+    setDropLevel(0);
+    if (previous.workbenchId !== workbenchId) setPinFirst(true);
     setVisibleIds(current => {
       if (previous.workbenchId !== workbenchId) return defaults.length ? defaults : columnIds;
       // Preserve hidden columns and saved-view order for surviving fields, but show
@@ -211,12 +217,20 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
     ? visibleColumns.filter(column => column.hideWhenEmpty && rows.every(row => column.hideWhenEmpty!(row)))
     : [];
   const populatedColumns = visibleColumns.filter(column => !emptyColumns.includes(column));
-  const fittedColumns = populatedColumns.filter(column => !droppedPriorities.includes(column.priority ?? "high"));
+  // Explicit sizing takes precedence over responsive hiding. Keep at least one column.
+  const candidates = populatedColumns.filter(column => !droppedPriorities.includes(column.priority ?? "high"));
+  const sized = populatedColumns.some(column => widths.has(column.id));
+  const fittedColumns = sized ? populatedColumns : candidates.length ? candidates : visibleColumns.slice(0, 1);
   const nextDroppableTier = DROP_ORDER.slice(dropLevel).findIndex(tier => populatedColumns.some(column => column.priority === tier));
-  const droppedColumnCount = populatedColumns.length - fittedColumns.length;
+  const droppedColumnCount = Math.max(0, populatedColumns.length - fittedColumns.length);
   // TableWorkbench owns the single Columns control, including caller-owned URL state.
   // DenseDataTable must render these exact fields without a second visibility layer.
   const tableColumns = fittedColumns.map(column => ({ ...column, hideable: false, defaultHidden: false,
+    numeric: column.numeric ?? (column.exportType === "decimal" || column.align === "right"),
+    sizing: column.label || column.srLabel ? {
+      width: widths.get(column.id),
+      onResize: (value: number | undefined) => resizeColumn(column.id, value)
+    } : undefined,
     className: column.wrap ? cn(column.className, "table-workbench-cell--wrap") : column.className,
     sortable: ownsSort ? Boolean(column.sortValue) : column.sortable }));
   function changeVisibleIds(next: string[]) {
@@ -233,7 +247,10 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
       const right = scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1;
       setScrollEdges(current => current.left === left && current.right === right ? current : { left, right });
       const width = scroller.clientWidth;
-      if (width > 0 && scroller.scrollWidth > width + 1 && nextDroppableTier >= 0) {
+      // A wide pinned identifier must never cover the remaining scrollable fields.
+      const first = scroller.querySelector("thead th")?.getBoundingClientRect().width ?? 0;
+      scroller.toggleAttribute("data-wide-first", width > 0 && first > width * 0.55);
+      if (!sized && width > 0 && scroller.scrollWidth > width + 1 && nextDroppableTier >= 0) {
         // Still too wide: give up the next tier that has columns, and remember the width it happened at.
         const level = dropLevel + nextDroppableTier + 1;
         droppedAtWidth.current[level] = width;
@@ -251,7 +268,7 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
     const table = scroller.querySelector("table");
     if (table) observer?.observe(table);
     return () => { scroller.removeEventListener("scroll", update); window.removeEventListener("resize", update); observer?.disconnect(); };
-  }, [visibleIds, rows, density, search, dropLevel, nextDroppableTier]);
+  }, [visibleIds, rows, density, search, dropLevel, nextDroppableTier, widths, sized, controlledHiddenColumnIds]);
   const filteredRows = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     const matches = query && getSearchText ? rows.filter(row => getSearchText(row).toLocaleLowerCase().includes(query)) : rows;
@@ -355,9 +372,56 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
     } catch (cause) { if (current === session.current) setError(cause instanceof Error ? cause.message : "Export failed. No file was produced."); }
     finally { if (current === session.current) setExporting(false); }
   }
-  const columnControls = hideableColumns.map(column => <label key={column.id}><input type="checkbox" checked={effectiveVisibleIds.includes(column.id)}
-    disabled={visibleColumns.length === 1 && effectiveVisibleIds.includes(column.id)}
-    onChange={event => changeVisibleIds(event.target.checked ? columns.filter(item => effectiveVisibleIds.includes(item.id) || item.id === column.id).map(item => item.id) : effectiveVisibleIds.filter(value => value !== column.id))} />{column.label || column.srLabel || column.id}</label>);
+  function resizeColumn(id: string, value: number | undefined) {
+    setDropLevel(0);
+    setWidths(previous => {
+      const next = new Map(previous);
+      if (value == null) next.delete(id);
+      else next.set(id, value);
+      return next;
+    });
+  }
+  function moveColumn(columnId: string, direction: number) {
+    const next = [...effectiveVisibleIds];
+    const from = next.indexOf(columnId);
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= next.length) return;
+    next.splice(from, 1);
+    next.splice(to, 0, columnId);
+    setVisibleIds(next);
+  }
+  const columnControls = <>
+    {[...visibleColumns, ...columns.filter(column => !effectiveVisibleIds.includes(column.id))].map(column => {
+      const index = effectiveVisibleIds.indexOf(column.id);
+      const label = column.label || column.srLabel || column.id;
+      const width = widths.get(column.id);
+      const presets = [96, 144, 200, 320, 480];
+      if (width && !presets.includes(width)) presets.push(width);
+      return <div key={column.id} className="table-column-option">
+        {hideableColumns.includes(column) ? <label><input type="checkbox" checked={index >= 0}
+          disabled={visibleColumns.length === 1 && index >= 0}
+          onChange={event => changeVisibleIds(event.target.checked ? [...effectiveVisibleIds, column.id] : effectiveVisibleIds.filter(value => value !== column.id))} />{label}</label>
+          : <span>{label}</span>}
+        {index >= 0 && <>
+          <Select aria-label={`Minimum width for ${label}`} value={width ?? ""}
+            onChange={event => resizeColumn(column.id, Number(event.target.value) || undefined)}>
+            <option value="">Auto</option>
+            {presets.sort((a, b) => a - b).map(size => <option key={size} value={size}>{size} px</option>)}
+          </Select>
+          <button type="button" aria-label={`Move ${label} left`} aria-disabled={index === 0} onClick={() => moveColumn(column.id, -1)}><ArrowLeft aria-hidden="true" size={14} /></button>
+          <button type="button" aria-label={`Move ${label} right`} aria-disabled={index === visibleColumns.length - 1} onClick={() => moveColumn(column.id, 1)}><ArrowRight aria-hidden="true" size={14} /></button>
+        </>}
+      </div>;
+    })}
+    <label><input type="checkbox" checked={pinFirst} onChange={event => setPinFirst(event.target.checked)} />Pin first column when it fits</label>
+    <Button size="sm" variant="outline" onClick={() => {
+      setWidths(new Map());
+      setDropLevel(0);
+      setPinFirst(true);
+      const defaults = columns.filter(column => !column.defaultHidden);
+      changeVisibleIds((defaults.length ? defaults : columns).map(column => column.id));
+    }}>Reset columns</Button>
+  </>;
   const searchable = Boolean(getSearchText || onSearchTextChange);
   // A short table is read, not searched. An active query keeps the field so it can be cleared.
   // A server-backed table (`onExportAll`) searches a population larger than the loaded rows, so
@@ -400,7 +464,7 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
           {emptyColumns.map(column => <span key={`empty-${column.id}`} className="table-workbench-view-notice" data-empty-column={column.id}>{column.emptyNote ?? `${column.label}: no values`}</span>)}
           {droppedColumnCount > 0 ? <span className="table-workbench-view-notice" title="Widen the table or close the detail pane to show every column. Hidden columns are still exported.">{pluralizeCount(droppedColumnCount, "column")} hidden to fit</span> : null}
           {unavailableViews ? <span role="status" title={notice} className="table-workbench-view-notice">Views unavailable</span> : null}
-          {compactToolbar ? <details className="table-workbench-disclosure" onKeyDown={closeOnEscape}>
+          {compactToolbar ? <details name={id} className="table-workbench-disclosure" onKeyDown={closeOnEscape}>
             <summary aria-label={`${tableProps.ariaLabel} table options`}>Table options</summary>
             <div className="table-workbench-menu table-workbench-options">
               <fieldset><legend>Columns</legend>{columnControls}</fieldset>
@@ -409,8 +473,8 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
               <fieldset><legend>Save view</legend>{viewControls}</fieldset>
             </div>
           </details> : <>
-            <details className="table-workbench-disclosure" onKeyDown={closeOnEscape}><summary>Columns</summary><div className="table-workbench-menu">{columnControls}</div></details>
-            <details className="table-workbench-disclosure" onKeyDown={closeOnEscape}>
+            <details name={id} className="table-workbench-disclosure" onKeyDown={closeOnEscape}><summary>Columns</summary><div className="table-workbench-menu">{columnControls}</div></details>
+            <details name={id} className="table-workbench-disclosure" onKeyDown={closeOnEscape}>
               <summary className="table-workbench-more" aria-label={`${tableProps.ariaLabel} more table actions`} title="Export and saved views"><span aria-hidden="true">⋯</span></summary>
               <div className="table-workbench-menu table-workbench-options">
                 {exportControl}
@@ -423,7 +487,7 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
       </div>
       {error ? <p role="alert" className="text-danger text-sm">{error}</p> : null}
       {notice && !unavailableViews ? <p role="status" className="text-muted-foreground text-xs">{notice}</p> : null}
-      <div ref={frame} className="table-workbench-frame" data-scroll-left={scrollEdges.left} data-scroll-right={scrollEdges.right}>
+      <div ref={frame} data-pin-first={pinFirst} className="table-workbench-frame" data-scroll-left={scrollEdges.left} data-scroll-right={scrollEdges.right}>
         <DenseDataTable {...tableProps} columns={tableColumns} rows={filteredRows} sort={effectiveSort} onToggleSort={toggleSort} />
       </div>
       {selection && selection.count > 0 ? (

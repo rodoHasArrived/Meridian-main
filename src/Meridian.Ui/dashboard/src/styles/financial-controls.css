@@ -1,0 +1,34 @@
+/* Share spacing across forms and charts without changing operator text zoom. */
+body {
+  --ws-control-height: 2.25rem;
+  --ws-control-pad: .375rem;
+  --ws-section-gap: .875rem;
+}
+body[data-theme-density="compact"] {
+  --ws-control-height: 1.875rem;
+  --ws-control-pad: .1875rem;
+  --ws-section-gap: .5rem;
+}
+body[data-theme-density="spacious"] {
+  --ws-control-height: 2.75rem;
+  --ws-control-pad: .625rem;
+  --ws-section-gap: 1.125rem;
+}
+.financial-form-grid { row-gap: var(--ws-section-gap); }
+.financial-form-row { overflow-wrap: anywhere; }
+.financial-form-row :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=file]),select,textarea,button[aria-haspopup=dialog]) {
+  min-height: var(--ws-control-height);
+  height: auto;
+  padding-block: var(--ws-control-pad);
+  max-width: 100%;
+}
+.financial-form-row .financial-number-input { height: var(--ws-control-height); }
+.financial-form-row :is(input[type=number],input[inputmode=decimal],input[inputmode=numeric]) {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.financial-form-row :is(input,select,textarea,button)[aria-invalid=true],
+.financial-number-input:has(input[aria-invalid=true]) { border-color: hsl(var(--danger)); }
+.financial-form-row :is(input,select,textarea,button):focus-visible {
+  outline: 2px solid var(--interaction-focus);
+  outline-offset: 2px;
+}
