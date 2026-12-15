@@ -298,7 +298,7 @@ export function cureLabel(account: MarginStressAccountResult): string {
   if (cure.longReductionStatus === "NoDeficit") return "None needed";
   const deposit = cure.cashDepositToRestoreHeadroom == null ? "deposit unavailable" : `deposit ${money(cure.cashDepositToRestoreHeadroom, account.currency)}`;
   const sale = cure.longReductionStatus === "Solved"
-    ? `or sell ${formatPercent(cure.proRataLongReductionPercent, { maximumFractionDigits: 2 })} of longs (${money(cure.longValueToSell, account.currency)})`
+    ? `or sell ${formatPercent(cure.proRataLongReductionPercent, { maximumFractionDigits: 6 })} of longs (${money(cure.longValueToSell, account.currency)})`
     : cure.longReductionStatus === "ExceedsLongHoldings"
       ? "selling every long is not enough"
       : cure.longReductionStatus === "ReductionDoesNotHelp"

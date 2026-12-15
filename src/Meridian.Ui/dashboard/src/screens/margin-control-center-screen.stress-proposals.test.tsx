@@ -25,7 +25,7 @@ const current = (overrides: Partial<MarginStressAccountResult> = {}): MarginStre
   reverseStressStatus: "BreachOnUniformFall", uniformPriceChangeToZeroHeadroomPercent: -55.555556,
   maximumFinancingRatePercentBeforeZeroHeadroom: null, notModeledMarketValue: 0, notModeledPositionCount: 0,
   positions: [], warnings: [],
-  cure: { basis: "AfterFinancing", headroomDeficit: 10000, cashDepositToRestoreHeadroom: 9090.91, longReductionStatus: "Solved", proRataLongReductionPercent: 8.333333, longValueToSell: 12500 },
+  cure: { basis: "AfterFinancing", headroomDeficit: 10000, cashDepositToRestoreHeadroom: 9090.91, longReductionStatus: "Solved", proRataLongReductionPercent: 8.333334, longValueToSell: 12500.01 },
   ...overrides
 });
 
@@ -94,7 +94,7 @@ describe("MarginStressPanel proposals", () => {
     expect(screen.getByLabelText("Adjustments in Deposit 10k")).toHaveTextContent("repays 10,000.00 USD of the margin loan");
     expect(row).toHaveTextContent("After horizon financing");
     const results = screen.getByRole("table", { name: "Stress results by scenario and account" });
-    expect(results).toHaveTextContent("deposit $9,090.91; or sell 8.33% of longs ($12,500.00)");
+    expect(results).toHaveTextContent("deposit $9,090.91; or sell 8.333334% of longs ($12,500.01)");
     expect((await axe(container)).violations).toHaveLength(0);
   });
 
