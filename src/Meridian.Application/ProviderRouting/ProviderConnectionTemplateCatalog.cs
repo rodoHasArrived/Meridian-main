@@ -211,8 +211,17 @@ internal static partial class ProviderConnectionTemplateCatalog
         var adapter = ProviderCapabilityDescriptorCatalog.Descriptors.FirstOrDefault(item => item.ProviderId == provider.ProviderId);
         var brokerage = provider.Capability is Contracts.Configuration.ProviderConnectionCapabilityDto.Brokerage
             or Contracts.Configuration.ProviderConnectionCapabilityDto.DataAndBrokerage;
-        var accounts = brokerage || provider.Capability == Contracts.Configuration.ProviderConnectionCapabilityDto.AccountingSystem ||
-            provider.ProviderId == "plaid";
+        var accounts = brokerage || provider.Capability == Contracts.Configuration.ProviderConnectionCapabilityDto.AccountingSystem;
+        // A family whose account adapters are declared offers exactly the read capabilities it
+        // declares. Order execution keeps its own rule below, which also checks the mode.
+        if (kind is not ProviderCapabilityKind.OrderExecution &&
+            ProviderAccountCapabilityCatalog.Covers(kind) &&
+            ProviderAccountCapabilityCatalog.Describes(provider.ProviderId))
+        {
+            return mode != ProviderConnectionMode.Research &&
+                ProviderAccountCapabilityCatalog.Find(provider.ProviderId, kind) is not null;
+        }
+
         return kind switch
         {
             ProviderCapabilityKind.RealtimeMarketData => adapter?.HasStreaming == true && mode != ProviderConnectionMode.Research,
@@ -226,8 +235,6 @@ internal static partial class ProviderConnectionTemplateCatalog
                 mode is ProviderConnectionMode.Paper or ProviderConnectionMode.Live,
             ProviderCapabilityKind.AccountBalances or ProviderCapabilityKind.AccountPositions or ProviderCapabilityKind.ExecutionHistory
                 => accounts && mode != ProviderConnectionMode.Research,
-            ProviderCapabilityKind.CashTransactions or ProviderCapabilityKind.BankStatements
-                => provider.ProviderId == "plaid" && mode != ProviderConnectionMode.Research,
             ProviderCapabilityKind.ReconciliationFeed => accounts && mode != ProviderConnectionMode.Research,
             _ => false
         };
