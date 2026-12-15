@@ -19,7 +19,6 @@ import type {
   LedgerTrialBalanceLine
 } from "@/types";
 import {
-  countAvailableAccountingBases,
   DEFAULT_ACCOUNTING_BASIS,
   resolveAvailableAccountingBasis
 } from "./accounting-screen.view-model.shared";
@@ -30,8 +29,8 @@ import {
   type AccountingTrialBalanceViewState
 } from "./accounting-screen.view-model";
 import type { AccountingWorkstream } from "./accounting-screen.task-mode-view-model";
-import { formatCount, formatCurrency, formatUnknownCurrencyAmount, VALUE_STATE_LABELS } from "@/lib/format";
-import { parseExactDecimal } from "@/lib/exact-financial-value";
+import { formatCount, formatCurrencyAmount, VALUE_STATE_LABELS } from "@/lib/format";
+import { currencyMinorUnits, exactDecimalText, parseExactDecimal, subtractExactDecimals, sumExactDecimals } from "@/lib/exact-financial-value";
 
 /**
  * View model for the Accounting workstream's posted-journal ledger panel.
@@ -392,6 +391,7 @@ export function buildPostedLedgerPnlViewState({
   periodLabel,
   selectedBasis = DEFAULT_ACCOUNTING_BASIS,
   baseCurrency = null,
+  trialBalanceRows = [],
   availableBasisCount = 1
 }: {
   pnl: LedgerPeriodPnlSummary | null;
@@ -412,6 +412,7 @@ export function buildPostedLedgerPnlViewState({
    * labelled rather than left to read as the selected basis's own.
    */
   availableBasisCount?: number;
+  trialBalanceRows?: readonly Pick<LedgerTrialBalanceLine, "accountingBasis">[];
 }): PostedLedgerPnlViewState {
   const description = periodLabel
     ? `Revenue, expense, and net-income totals from the posted journal for ${periodLabel}.`
@@ -445,29 +446,58 @@ export function buildPostedLedgerPnlViewState({
     };
   }
 
-  // The endpoint's totalRevenue and totalExpenses are plain sums of the lines it returns, so the
-  // same sums over the basis-filtered lines reproduce them exactly for a single-basis period and
-  // scope them correctly for a mixed one. Net income is derived the way the server derives its own
-  // realized figures -- revenue less expenses -- because the endpoint's netIncome is a period-level
-  // value that cannot be attributed to one basis.
-  const inBasis = (line: LedgerPeriodTrialBalanceLine) =>
-    (line.accountingBasis ?? DEFAULT_ACCOUNTING_BASIS) === selectedBasis;
-  const sumBalances = (lines: LedgerPeriodTrialBalanceLine[]) =>
-    lines.filter(inBasis).reduce((total, line) => total + line.balance, 0);
+  // The period endpoint sums the trial balance lines across all bases. Filter
+  // first so the panel agrees with the basis selected in the adjacent table.
+  const detail = [...pnl.revenueLines, ...pnl.expenseLines];
+  const bases = new Set([...trialBalanceRows, ...detail].map(row => row.accountingBasis ?? DEFAULT_ACCOUNTING_BASIS));
+  if (!bases.size && pnl.accountingBasis) bases.add(pnl.accountingBasis);
+  const basisCount = Math.max(availableBasisCount, bases.size);
+  const hasLineDetail = detail.length > 0;
+  const missingBasis = !bases.has(selectedBasis) && (hasLineDetail || (bases.size === 1 && basisCount === 1));
+  const currency = baseCurrency?.trim().toUpperCase() || null;
+  const places = currencyMinorUnits(currency ?? undefined);
+  function legacyValue(value: number) {
+    if (!Number.isFinite(value)) return null;
+    const parsed = parseExactDecimal(value);
+    if (!parsed || parsed.scale > 28) return null;
+    // Older lines, aggregate-only responses and variance have no exact field.
+    // Do not claim precision if their smallest displayed unit is unsafe.
+    const limit = BigInt(Number.MAX_SAFE_INTEGER);
+    if (parsed.coefficient > limit || parsed.coefficient < -limit
+      || Math.abs(value) > Number.MAX_SAFE_INTEGER / 10 ** places) return null;
+    return exactDecimalText(parsed);
+  }
 
-  const hasLineDetail = pnl.revenueLines.length > 0 || pnl.expenseLines.length > 0;
-  const totalRevenue = hasLineDetail ? sumBalances(pnl.revenueLines) : pnl.totalRevenue;
-  const totalExpenses = hasLineDetail ? sumBalances(pnl.expenseLines) : pnl.totalExpenses;
-  const netIncome = hasLineDetail ? totalRevenue - totalExpenses : pnl.netIncome;
+  function sumBalances(lines: LedgerPeriodTrialBalanceLine[]) {
+    const balances: string[] = [];
+    for (const line of lines) {
+      if ((line.accountingBasis ?? DEFAULT_ACCOUNTING_BASIS) !== selectedBasis) continue;
+      const scope = line.balanceProofScope;
+      if (scope && (scope.periodId !== pnl?.periodId || scope.ledgerBookId !== pnl?.ledgerBookId)) return null;
+      if (line.balanceProofCurrency && line.balanceProofCurrency.trim().toUpperCase() !== currency) return null;
+      const value = line.balanceExact === undefined ? legacyValue(line.balance) : line.balanceExact;
+      const parsed = typeof value === "string" ? parseExactDecimal(value) : null;
+      // Compare the wire representations for compatibility only. The original
+      // decimal digits, including those beyond a JS number, feed the sum.
+      if (!parsed || parsed.scale > 28 || !Number.isFinite(line.balance) || Number(value) !== line.balance) return null;
+      balances.push(exactDecimalText(parsed));
+    }
+    return sumExactDecimals(balances);
+  }
 
-  const money = (value: number) =>
-    baseCurrency ? formatCurrency(value, { currency: baseCurrency, minimumFractionDigits: 0 }) : formatUnknownCurrencyAmount(value);
-  // Without the book's base currency the amount is never shown as dollars: it reads the same
-  // "(currency unavailable)" way as the postings drill-down on this screen.
-  const signedMoney = (value: number) =>
-    baseCurrency
-      ? `${value > 0 ? "+" : ""}${formatCurrency(value, { currency: baseCurrency, minimumFractionDigits: 0 })}`
-      : `${value > 0 ? "+" : ""}${formatUnknownCurrencyAmount(value)}`;
+  // Only an observed basis can have a confirmed zero on an empty side.
+  const totalRevenue = missingBasis ? null : hasLineDetail ? sumBalances(pnl.revenueLines) : legacyValue(pnl.totalRevenue);
+  const totalExpenses = missingBasis ? null : hasLineDetail ? sumBalances(pnl.expenseLines) : legacyValue(pnl.totalExpenses);
+  const netIncome = missingBasis ? null : hasLineDetail ? subtractExactDecimals(totalRevenue, totalExpenses) : legacyValue(pnl.netIncome);
+  const net = parseExactDecimal(netIncome);
+  const variance = pnl.periodOnPeriodVariance === null ? null : legacyValue(pnl.periodOnPeriodVariance);
+
+  function money(value: string | null, signed = false) {
+    if (value === null) return VALUE_STATE_LABELS.unavailable;
+    const decimals = Math.max(places, value.split(".")[1]?.length ?? 0);
+    const amount = formatCurrencyAmount(value, currency, { signed, decimals });
+    return currency ? amount : `${amount} (currency unavailable)`;
+  }
 
   const items: PostedLedgerPnlItemViewModel[] = [
     { id: "revenue", label: "Total revenue", value: money(totalRevenue), tone: "default" },
@@ -475,8 +505,8 @@ export function buildPostedLedgerPnlViewState({
     {
       id: "net-income",
       label: "Net income",
-      value: signedMoney(netIncome),
-      tone: netIncome < 0 ? "danger" : netIncome > 0 ? "success" : "default"
+      value: money(netIncome, true),
+      tone: !net || net.coefficient === 0n ? "default" : net.coefficient < 0n ? "danger" : "success"
     },
     {
       id: "variance",
@@ -486,9 +516,9 @@ export function buildPostedLedgerPnlViewState({
       // beside a cross-basis variance as though they were one set of figures.
       value: pnl.periodOnPeriodVariance === null
         ? "No prior period"
-        : availableBasisCount > 1
-          ? `${signedMoney(pnl.periodOnPeriodVariance)} (all bases)`
-          : signedMoney(pnl.periodOnPeriodVariance),
+        : basisCount > 1
+          ? `${money(variance, true)} (all bases)`
+          : missingBasis ? `${money(variance, true)} (period total)` : money(variance, true),
       tone: "default"
     },
     {
@@ -502,11 +532,16 @@ export function buildPostedLedgerPnlViewState({
   // A period whose summary carried no revenue or expense line detail leaves nothing to scope by,
   // so the endpoint's cross-basis totals are all there is. Say so rather than presenting them as
   // the selected basis's own.
-  if (availableBasisCount > 1 && !hasLineDetail) {
+  if (missingBasis) {
+    items.push({
+      id: "basis-scope", label: "Basis scope", tone: "warning",
+      value: `No posted balances confirm the ${accountingBasisDisplayName(selectedBasis)} basis for this period.`
+    });
+  } else if (basisCount > 1 && !hasLineDetail) {
     items.push({
       id: "basis-scope",
       label: "Basis scope",
-      value: `Period total across all ${availableBasisCount} bases, not ${accountingBasisDisplayName(selectedBasis)} alone`,
+      value: `Period total across all ${basisCount} bases, not ${accountingBasisDisplayName(selectedBasis)} alone`,
       tone: "warning"
     });
   }
@@ -666,7 +701,7 @@ export function buildAccountingPostedLedgerViewState({
       periodLabel,
       selectedBasis,
       baseCurrency,
-      availableBasisCount: countAvailableAccountingBases(trialBalanceRows)
+      trialBalanceRows
     })
   };
 }
@@ -1022,9 +1057,17 @@ export function useAccountingPostedLedgerViewModel(
 
     services.getPnlSummary(selectedPeriodId)
       .then((summary) => {
-        if (!cancelled) {
-          setPnl(summary);
+        if (cancelled) return;
+        if (!selectedBookId || !periodIdsMatch(summary.ledgerBookId, selectedBookId)
+          || !periodIdsMatch(summary.periodId, selectedPeriodId)) {
+          setPnlError({ summary: "The P&L summary does not match the selected book and period.", details: [] });
+          return;
         }
+        if (!Array.isArray(summary.revenueLines) || !Array.isArray(summary.expenseLines)) {
+          setPnlError({ summary: "The P&L summary is missing its revenue or expense detail.", details: [] });
+          return;
+        }
+        setPnl(summary);
       })
       .catch((err) => {
         if (cancelled) {
@@ -1047,7 +1090,7 @@ export function useAccountingPostedLedgerViewModel(
     return () => {
       cancelled = true;
     };
-  }, [enabled, routePeriodUnresolved, selectedPeriodId, services, workstream]);
+  }, [enabled, routePeriodUnresolved, selectedBookId, selectedPeriodId, services, workstream]);
 
   useLayoutEffect(() => {
     if (!includeJournal || !selectedPeriodId || workstream !== "ledger" || !enabled || routePeriodUnresolved) {
