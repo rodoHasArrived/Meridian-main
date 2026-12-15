@@ -2944,6 +2944,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashTimingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.AccountSettledCashObservationDto"
     },
     {
@@ -17284,12 +17296,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.SecurityMaster.ICurrentSecurityBatchReader"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.IDataVendorEntitlementService"
     },
     {
@@ -28654,6 +28660,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashTimingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.AccountSettledCashObservationDto"
     },
     {
@@ -37948,12 +37966,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
-      "target": "contract:Meridian.Contracts.SecurityMaster.ICurrentSecurityBatchReader"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.IDataVendorEntitlementService"
     },
     {
@@ -43403,6 +43415,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.AssetOperations.AccountCashReceiptRevisionDto",
       "target": "contract:Meridian.Contracts.AssetOperations.AccountCashProvenanceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashForecastIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashResidualDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashTimingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLadderDto"
     },
     {
       "kind": "contract-reference",
@@ -82648,7 +82684,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "84a23d4948f02a7c2b2b271ba8f09425be852bc0ab96b99d0d8a0aa2ccb65606",
+  "fingerprint": "6976d72cb06782a97e0bf819ea58a47ac871c4bfc48fa82422b1c498ba053ce6",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -85640,6 +85676,18 @@
       "id": "contract:Meridian.Contracts.AssetOperations.AccountCashResidualDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.AssetOperations.AccountCashResidualDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.AccountCashTimingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.AccountCashTimingDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.AccountFundingPreviewDto"
     },
     {
       "classification": "dto",
@@ -99980,12 +100028,6 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.ICorporateActionOperationsService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.ICorporateActionOperationsService"
-    },
-    {
-      "classification": "service_contract",
-      "id": "contract:Meridian.Contracts.SecurityMaster.ICurrentSecurityBatchReader",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.SecurityMaster.ICurrentSecurityBatchReader"
     },
     {
       "classification": "service_contract",
@@ -121383,11 +121425,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5098,
-    "contract_set_memberships": 6787,
-    "edges": 13734,
+    "contract_references": 5102,
+    "contract_set_memberships": 6789,
+    "edges": 13740,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6718
+    "nodes": 6719
   }
 }

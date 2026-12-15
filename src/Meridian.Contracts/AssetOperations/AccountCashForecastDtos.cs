@@ -136,3 +136,14 @@ public interface IAccountCashForecastService
     Task<AccountCashForecastSnapshotDto?> GetAsync(AccountCashForecastScopeDto scope, string snapshotId, CancellationToken ct = default);
     Task<IReadOnlyList<AccountCashForecastSnapshotDto>> GetHistoryAsync(AccountCashForecastScopeDto scope, CancellationToken ct = default);
 }
+
+/// <summary>Read-only timing assumptions keyed by the retained expected flow identity.</summary>
+public sealed record AccountCashTimingDto(string ExpectedFlowId, DateOnly PaymentDate);
+
+/// <summary>Transient funding analysis. Cannot be appended as a forecast or certify reconciliation.</summary>
+public sealed record AccountFundingPreviewDto(
+    string SnapshotId,
+    IReadOnlyList<AccountCashTimingDto> Assumptions,
+    IReadOnlyList<AccountCashResidualDto> Residuals,
+    IReadOnlyList<PortfolioCashLadderDto> CurrencyLadders,
+    IReadOnlyList<AccountCashForecastIssueDto> Blockers);
