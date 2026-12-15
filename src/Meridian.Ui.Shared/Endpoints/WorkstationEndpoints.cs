@@ -124,6 +124,7 @@ public static partial class WorkstationEndpoints
         MapStrategyDesignerEndpoints(group, jsonOptions);
         MapStrategyBuilderEndpoints(group, jsonOptions);
         MapStrategyEngineEndpoints(group, jsonOptions);
+        MapInvestmentThesisEndpoints(group, jsonOptions);
         MapFeatureCapabilityEndpoints(group, jsonOptions);
         MapExtensibilityEndpoints(group, jsonOptions);
         MapCloseReadinessEndpoints(group, jsonOptions);

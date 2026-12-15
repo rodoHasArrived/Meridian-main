@@ -23,3 +23,21 @@ export function workstationRunRevisionAssessmentEndpoint(runId: string, againstR
 export function workstationRunPortfolioStudyEndpoint(): string {
   return UI_API_ROUTES.RunsPortfolioStudy;
 }
+
+/** The investment theses a run's strategy version was researched under. */
+export function workstationRunThesesEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.RunsTheses, "runId", runId);
+}
+
+/** One thesis with the evidence retained for its candidates now. */
+export function investmentThesisEndpoint(thesisId: string): string {
+  return routeWithParam(UI_API_ROUTES.InvestmentThesisById, "thesisId", thesisId);
+}
+
+export function investmentThesisCandidatesEndpoint(thesisId: string): string {
+  return routeWithParam(UI_API_ROUTES.InvestmentThesisCandidates, "thesisId", thesisId);
+}
+
+export function investmentThesisConclusionsEndpoint(thesisId: string): string {
+  return routeWithParam(UI_API_ROUTES.InvestmentThesisConclusions, "thesisId", thesisId);
+}
