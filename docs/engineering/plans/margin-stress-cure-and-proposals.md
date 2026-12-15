@@ -93,6 +93,7 @@ change, `r` long maintenance rate; `V = Σv`, `G = Σ(v·c − v(1+c)·r)`.
   `ExceedsLongHoldings` when `k > 1`; `ReductionDoesNotHelp` when the scenario makes longs add
   headroom (`G ≥ 0`); `NoLinearLongs` when there are none. Shorts, options and unvalued rows are
   unchanged.
+- **Rounding.** Reported cure amounts round toward curing: the deposit up to the cent and the percentage up to six decimals, with the sale value computed from that reported percentage, so applying either reported figure closes the deficit.
 - **Proposals.** Deposits (repay loan first), withdrawals and purchases (positive reported cash
   first, remainder assumed borrowed; refused for cash-regime accounts or when no loan is
   reported), percentage reductions (long proceeds repay the loan; short covers draw cash) and
@@ -108,7 +109,7 @@ change, `r` long maintenance rate; `V = Σv`, `G = Σ(v·c − v(1+c)·r)`.
 | Fixture | Inputs | Expected |
 | --- | --- | --- |
 | Cure, no financing | XYZ 150,000, loan 50,000, equity 100,000, Reg T, −60% | H −5,000; deposit 5,000; k = 5,000/105,000 = 4.761905%, sell 7,142.86 |
-| Cure with financing | as above, 10%, 365/365 | Deficit 10,000; deposit 10,000/1.1 = 9,090.91; k = 10,000/120,000 = 8.333333%, sell 12,500 |
+| Cure with financing | as above, 10%, 365/365 | Deficit 10,000; deposit 10,000/1.1 = 9,090.91; k = 10,000/120,000 = 8⅓%, reported rounded up as 8.333334%, sell 12,500.01 |
 | Deposit beyond loan | loan 2,000 | Deficit 5,200; deposit 5,000 (loan fully repaid); k 4.761905% |
 | Short squeeze | short 20,000, +100% | H −32,000; deposit 32,000; `NoLinearLongs` |
 | Pair blow-out | long 50,000 −10%, short 30,000 +50% | H −69,750; `ExceedsLongHoldings` |

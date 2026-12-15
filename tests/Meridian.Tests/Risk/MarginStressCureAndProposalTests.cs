@@ -54,9 +54,10 @@ public sealed class MarginStressCureAndProposalTests
         cure.HeadroomDeficit.Should().Be(10_000m);
         // Deposit D repays the loan: -5,000 + D - (50,000 - D) x 0.1 = 0 -> D = 10,000 / 1.1 = 9,090.91.
         cure.CashDepositToRestoreHeadroom.Should().Be(9_090.91m);
-        // Sale k: -5,000 + 105,000k - (50,000 - 150,000k) x 0.1 = 0 -> k = 10,000 / 120,000 = 8.333333%.
-        cure.ProRataLongReductionPercent.Should().Be(8.333333m);
-        cure.LongValueToSell.Should().Be(12_500m);
+        // Sale k: -5,000 + 105,000k - (50,000 - 150,000k) x 0.1 = 0 -> k = 10,000 / 120,000 = 8.3333...%,
+        // reported rounded up to 8.333334% so applying it cures; 150,000 x 8.333334% = 12,500.001 -> 12,500.01.
+        cure.ProRataLongReductionPercent.Should().Be(8.333334m);
+        cure.LongValueToSell.Should().Be(12_500.01m);
     }
 
     [Fact]
@@ -95,6 +96,29 @@ public sealed class MarginStressCureAndProposalTests
         // The loan piece has slope 1 + f = 0, so it cannot reach zero. A 130,000 deposit repays the loan
         // (no financing left) and restores exactly zero headroom.
         result.Cure!.CashDepositToRestoreHeadroom.Should().Be(130_000m);
+    }
+
+    [Fact]
+    public void Cure_ReportedAmountsAppliedToAVeryLargeAccount_StillCloseTheDeficit()
+    {
+        // The -60% / 10% fixture scaled by 1,000,000: XYZ 150 billion, loan 50 billion, equity 100 billion.
+        var baseline = Baseline("RegulationT", equity: 100_000_000_000m, cash: -50_000_000_000m, loan: 50_000_000_000m,
+            Linear("XYZ", 1_000_000_000m, 150_000_000_000m));
+        var scenario = Scenario("Equity -60%, 10% financing", -60m) with { StressedFinancingRatePercent = 10m, HorizonDays = 365, DayCountBasis = 365 };
+        var current = Current(baseline, scenario);
+        var cure = current.Single().Accounts.Single().Cure!;
+
+        // Exact k is 8 1/3%; rounding it to the nearest 8.333333% would leave about -400 of headroom here.
+        cure.ProRataLongReductionPercent.Should().Be(8.333334m);
+        cure.LongValueToSell.Should().Be(12_500_001_000m, "150 billion x 8.333334%, the sale the reported percentage describes");
+        var trimmed = MarginStressProposalModel.Evaluate(baseline,
+                Proposal("Trim", new MarginStressAdjustmentDto(MarginStressAdjustmentKinds.ReducePosition, Symbol: "XYZ", ReducePercent: cure.ProRataLongReductionPercent!.Value)), current)
+            .Comparisons.Single().Proposed;
+        trimmed.StressedHeadroomAfterFinancing.Should().BeGreaterThanOrEqualTo(0m);
+        var deposited = MarginStressProposalModel.Evaluate(baseline,
+                Proposal("Deposit", Cash(MarginStressAdjustmentKinds.CashDeposit, cure.CashDepositToRestoreHeadroom!.Value)), current)
+            .Comparisons.Single().Proposed;
+        deposited.StressedHeadroomAfterFinancing.Should().BeGreaterThanOrEqualTo(0m);
     }
 
     [Fact]
@@ -330,7 +354,7 @@ public sealed class MarginStressCureAndProposalTests
 
         proposed.StressedHeadroomAfterFinancing.Should().BeApproximately(0m, 0.01m);
         proposed.Cure!.LongReductionStatus.Should().Be("NoDeficit");
-        // The same holds for the solved pro-rata sale (8.333333% of XYZ, proceeds repaying the loan).
+        // The same holds for the solved pro-rata sale (8.333334% of XYZ, proceeds repaying the loan).
         var percent = current.Single().Accounts.Single().Cure!.ProRataLongReductionPercent!.Value;
         var trimmed = MarginStressProposalModel.Evaluate(baseline,
                 Proposal("Trim", new MarginStressAdjustmentDto(MarginStressAdjustmentKinds.ReducePosition, Symbol: "XYZ", ReducePercent: percent)), current)
