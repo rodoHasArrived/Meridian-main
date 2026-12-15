@@ -1,0 +1,67 @@
+.financial-chart {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ws-surface);
+  color: var(--ws-text, hsl(var(--foreground)));
+  border: 1px solid var(--ws-border);
+  border-radius: var(--radius-card);
+  font-size: .875rem;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.financial-chart-header,
+.financial-chart-actions,
+.financial-chart-readout,
+.financial-series-key {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .375rem 1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.financial-chart-header {
+  padding: var(--ws-section-gap, .875rem) .875rem;
+  border-bottom: 1px solid var(--ws-border);
+}
+.financial-chart-heading { min-width: 0; flex: 1 1 12rem; }
+.financial-chart-heading strong { font-weight: 600; }
+.financial-chart-subtitle,
+.financial-chart-readout dt {
+  color: hsl(var(--muted-foreground));
+  font-size: .75rem;
+  line-height: 1.5;
+}
+.financial-chart-readout { gap: .25rem 1rem; }
+.financial-chart-readout dd { margin: 0; font-weight: 600; }
+.financial-chart-actions { margin-left: auto; gap: .375rem; }
+.financial-chart-plot {
+  min-width: 0;
+  min-height: 0;
+  padding: .5rem;
+  background: var(--chart-plot);
+}
+.financial-series { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+.financial-series-plot { min-height: 0; flex: 1; }
+.financial-series-key {
+  flex: 0 1 auto;
+  max-height: 35%;
+  overflow: auto;
+  padding: 0 .5rem .25rem;
+  margin: 0;
+  font-size: .75rem;
+  line-height: 1.5;
+  list-style: none;
+}
+.financial-series-key li { display: flex; align-items: center; gap: .375rem; min-width: 0; }
+.financial-series-key svg { flex: none; }
+.financial-chart-svg text { font-variant-numeric: lining-nums tabular-nums; }
+.financial-chart-svg [data-series] path { vector-effect: non-scaling-stroke; }
+@media (forced-colors: active) {
+  .financial-chart-svg text { fill: CanvasText; }
+  .financial-chart-svg [data-series] path[fill="none"], .financial-series-key line { stroke: CanvasText; }
+  .financial-chart-svg [data-series] circle { fill: CanvasText; }
+  .financial-chart { border-color: CanvasText; }
+}

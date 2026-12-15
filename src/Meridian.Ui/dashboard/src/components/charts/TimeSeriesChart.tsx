@@ -75,6 +75,12 @@ const AXIS = "var(--chart-axis, #606870)";
 const BORDER = "var(--chart-border, #AAA49A)";
 const CROSSHAIR = "var(--chart-crosshair, #C56343)";
 
+// Keep explicit patterns, and distinguish comparisons even without color.
+function seriesPattern(line: TimeSeriesLine, index: number) {
+  if (line.dashed !== undefined) return line.dashed ? "5 4" : undefined;
+  return [undefined, "8 3", "2 3", "8 3 2 3"][index % 4];
+}
+
 /** Runs of consecutive points that have a value; a null point ends a run. */
 export function splitLineSegments(points: readonly TimeSeriesPoint[]): Array<Array<{ index: number; value: number }>> {
   const segments: Array<Array<{ index: number; value: number }>> = [];
@@ -178,7 +184,18 @@ export function TimeSeriesChart({
   ) : null;
 
   return (
-    <div ref={plotRef} style={{ width: "100%", height: "100%", minHeight: 0 }}>
+    <div className="financial-series">
+      {series.length > 1 && <ul className="financial-series-key" aria-label="Series">
+        {series.map((line, index) => (
+          <li key={index}>
+            <svg aria-hidden="true" width="26" height="8">
+              <line x1="0" x2="26" y1="4" y2="4" stroke={line.color} strokeWidth="2" strokeDasharray={seriesPattern(line, index)} />
+            </svg>
+            {line.label}
+          </li>
+        ))}
+      </ul>}
+      <div ref={plotRef} className="financial-series-plot">
       <ChartSvg
         viewBox={`0 0 ${W} ${H}`}
         style={{ width: "100%", height: "100%", display: "block" }}
@@ -225,8 +242,8 @@ export function TimeSeriesChart({
             {segments.map((segment, s) => segment.length === 1 ? (
               <circle key={s} cx={x(segment[0]!.index)} cy={y(segment[0]!.value)} r="1.3" fill={line.color} />
             ) : (
-              <path key={s} d={path(segment)} fill="none" stroke={line.color} strokeWidth={k === 0 ? 1.4 : 1.2}
-                strokeDasharray={line.dashed ? "5 4" : undefined} strokeLinejoin="round" />
+              <path key={s} d={path(segment)} fill="none" stroke={line.color} strokeWidth={k === 0 ? 2 : 1.75}
+                strokeDasharray={seriesPattern(line, k)} strokeLinejoin="round" />
             ))}
           </g>
         ))}
@@ -250,6 +267,7 @@ export function TimeSeriesChart({
             strokeWidth="1.2" strokeDasharray="4 2" opacity="0.8" />
         ) : null}
       </ChartSvg>
+      </div>
     </div>
   );
 }

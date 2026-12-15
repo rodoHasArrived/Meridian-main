@@ -1,6 +1,7 @@
 // Shared accessibility frame for Meridian's SVG charts: an overridable accessible name, an
 // optional long description, and an optional visually hidden data table that gives
 // assistive technology the plotted values a `role="img"` graphic cannot expose.
+import "@/styles/financial-charts.css";
 import { memo, useId, type CSSProperties, type ReactNode } from "react";
 
 /** Tabular alternative for a chart, rendered as a visually hidden `<table>`. */
@@ -95,12 +96,12 @@ export function ChartSvg({ viewBox, style, ariaLabel, ariaDescription, accessibl
   return (
     <>
       {overlay ? (
-        <svg viewBox={viewBox} preserveAspectRatio="none" style={style} role="group" aria-label={overlayHintId ? ariaLabel : undefined} aria-describedby={overlayHintId}>
+        <svg className="financial-chart-svg" viewBox={viewBox} preserveAspectRatio="none" style={style} role="group" aria-label={overlayHintId ? ariaLabel : undefined} aria-describedby={overlayHintId}>
           <g {...image}>{children}</g>
           {overlay}
         </svg>
       ) : (
-        <svg viewBox={viewBox} preserveAspectRatio="none" style={style} {...image}>
+        <svg className="financial-chart-svg" viewBox={viewBox} preserveAspectRatio="none" style={style} {...image}>
           {children}
         </svg>
       )}
