@@ -1621,6 +1621,15 @@
       "sha256": "63c9c9a2518c0cf5b3aa31ba194d68146276c6c3cc9bd2ae7376370b43b6dec2"
     },
     {
+      "filename": "V_ledger_092__ledger_book_policy_effective_dates.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_092__ledger_book_policy_effective_dates.sql",
+      "schema": "ledger",
+      "sha256": "784610909cf738a5e0cf2a45d4215081c49ce5b7714efd058ae149a59c568484"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -2009,7 +2018,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "b900fcd8027b98ec77f1ca66f55543f87d12aa37ba6b10b62ba056d7aad88280",
+  "fingerprint": "d957f52efda4224f4def72fb5ab2555f7fa50dc51c3456723a9ce309540d58a2",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2317,7 +2326,7 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 223,
+    "files": 224,
     "migration_sets": 13,
     "waivers": 66,
     "warnings": 0

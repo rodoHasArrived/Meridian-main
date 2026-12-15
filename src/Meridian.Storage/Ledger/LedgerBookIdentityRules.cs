@@ -44,7 +44,17 @@ public sealed record LedgerBookIdentityRevisionRecord(
     string? PriorAccountingPolicyId,
     string? PriorAccountingPolicyVersion,
     long RetainedJournalCount,
-    DateTimeOffset RecordedAtUtc);
+    DateTimeOffset RecordedAtUtc)
+{
+    /// <summary>For a governed policy revision, the first accounting date the new policy governs.</summary>
+    public DateOnly? EffectiveFrom { get; init; }
+
+    /// <summary>Who made a governed policy revision.</summary>
+    public string? RevisedBy { get; init; }
+
+    /// <summary>Why a governed policy revision was made.</summary>
+    public string? Reason { get; init; }
+}
 
 /// <summary>Reads the retained identity revisions of a ledger book, oldest first.</summary>
 public interface ILedgerBookIdentityHistory
@@ -61,11 +71,11 @@ public interface ILedgerBookIdentityHistory
 /// A book's basis, functional currency, fund profile and fund-structure node are what its retained
 /// postings were measured and classified under. Changing them after postings exist would relabel
 /// those postings without restating them, so they are frozen once the book holds a journal. A new
-/// book is created instead. The current policy id and version may still be revised: each journal
-/// keeps the policy stamp it was posted under, and the revision is retained as evidence. Whether a
-/// policy revision needs an effective date or an approval record is an open policy decision; this
-/// rule does not invent one. Display name and description are presentation only and are not
-/// identity.
+/// book is created instead. Before the first posting the policy may be corrected by a plain save.
+/// After it, the policy changes only through a governed, forward-only revision that states its
+/// effective accounting date, actor and reason (<see cref="LedgerBookPolicyRevisionRules"/>); each
+/// journal keeps the policy stamp it was posted under, and every revision is retained as evidence.
+/// Display name and description are presentation only and are not identity.
 /// </remarks>
 public static class LedgerBookIdentityRules
 {
@@ -95,7 +105,7 @@ public static class LedgerBookIdentityRules
     /// <summary>
     /// Classifies a save of <paramref name="proposed"/> over the retained <paramref name="existing"/>
     /// book. Returns <see langword="null"/> when the accounting identity is unchanged (for example a
-    /// rename), and throws when a frozen field would change on a book that holds postings.
+    /// rename), and throws when a frozen field or the policy would change on a book that holds postings.
     /// </summary>
     public static LedgerBookIdentityChangeKind? Classify(
         LedgerBookRecord? existing,
@@ -124,9 +134,19 @@ public static class LedgerBookIdentityRules
             return LedgerBookIdentityChangeKind.IdentityRevised;
         }
 
-        return PolicyChanged(existing, proposed)
-            ? LedgerBookIdentityChangeKind.PolicyRevised
-            : null;
+        if (!PolicyChanged(existing, proposed))
+            return null;
+
+        // Once the book holds postings, a policy change must say from which accounting date it
+        // applies, who made it and why; a plain save cannot supply that, so it is refused.
+        if (retainedJournalCount > 0)
+        {
+            throw new LedgerBookValidationException(
+                $"{LedgerBookPolicyRevisionRules.GovernedCode}: ledger book '{existing.LedgerBookId:D}' holds {retainedJournalCount} retained " +
+                "journal(s), so its accounting policy changes only through a governed, effective-dated policy revision.");
+        }
+
+        return LedgerBookIdentityChangeKind.PolicyRevised;
     }
 
     /// <summary>The frozen identity fields that differ between the two books, in a stable order.</summary>
@@ -146,6 +166,14 @@ public static class LedgerBookIdentityRules
         if (existing.AccountingBasis != proposed.AccountingBasis)
             changes.Add("accounting basis");
         return changes;
+    }
+
+    /// <summary>Whether the proposed save changes the book's accounting policy id or version.</summary>
+    public static bool PolicyDiffers(LedgerBookRecord existing, LedgerBookRecord proposed)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        ArgumentNullException.ThrowIfNull(proposed);
+        return PolicyChanged(existing, proposed);
     }
 
     private static bool PolicyChanged(LedgerBookRecord existing, LedgerBookRecord proposed)
@@ -173,6 +201,11 @@ public static class LedgerBookIdentityRules
             revision.PriorAccountingPolicyId,
             revision.PriorAccountingPolicyVersion,
             revision.RetainedJournalCount,
-            revision.RecordedAtUtc);
+            revision.RecordedAtUtc)
+        {
+            EffectiveFrom = revision.EffectiveFrom,
+            RevisedBy = revision.RevisedBy,
+            Reason = revision.Reason
+        };
     }
 }
