@@ -1,11 +1,11 @@
 {
-  "total_files": 1207,
+  "total_files": 1208,
   "orphaned_count": 349,
   "no_heading_count": 244,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 84,
-  "signal_digest": "sha256:920f2afc561e517f077bbc9b39107dbc2f392a9654df33b4adfa6a0794b117ab",
+  "signal_digest": "sha256:48c4f817a4bca3c8ea04b5b5cb242bc2a2a56a7aab0d114358fddba1a25f131b",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4114,6 +4114,13 @@
     },
     {
       "path": "docs/operators/economic-scenarios.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/exact-parquet.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
