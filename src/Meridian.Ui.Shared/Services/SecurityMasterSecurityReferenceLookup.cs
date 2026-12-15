@@ -9,13 +9,33 @@ namespace Meridian.Ui.Shared.Services;
 /// <summary>
 /// Adapts Security Master query services to workstation-facing symbol enrichment.
 /// </summary>
-public sealed class SecurityMasterSecurityReferenceLookup : ISecurityReferenceLookup
+public sealed class SecurityMasterSecurityReferenceLookup : IBatchSecurityReferenceLookup
 {
     private readonly ISecurityMasterQueryService _queryService;
 
     public SecurityMasterSecurityReferenceLookup(ISecurityMasterQueryService queryService)
     {
         _queryService = queryService ?? throw new ArgumentNullException(nameof(queryService));
+    }
+
+    private readonly IReadOnlyDictionary<Guid, SecurityDetailDto?>? _prepared;
+
+    private SecurityMasterSecurityReferenceLookup(
+        ISecurityMasterQueryService queryService, IReadOnlyDictionary<Guid, SecurityDetailDto?> prepared)
+        : this(queryService) => _prepared = prepared;
+
+    public async Task<ISecurityReferenceLookup> PrepareAsync(IReadOnlyCollection<Guid> securityIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(securityIds);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(securityIds.Count, ICurrentSecurityBatchReader.MaxBatchSize);
+        ct.ThrowIfCancellationRequested();
+        if (_queryService is not ICurrentSecurityBatchReader batch || securityIds.Count == 0)
+            return this;
+
+        var details = await batch.GetCurrentDetailsAsync(securityIds, ct).ConfigureAwait(false);
+        // Include misses so a missing row takes the normal identifier fallback without another ID read.
+        var prepared = securityIds.Distinct().ToDictionary(id => id, id => details.GetValueOrDefault(id));
+        return new SecurityMasterSecurityReferenceLookup(_queryService, prepared);
     }
 
     public Task<WorkstationSecurityReference?> GetBySymbolAsync(string symbol, CancellationToken ct = default)
@@ -41,7 +61,9 @@ public sealed class SecurityMasterSecurityReferenceLookup : ISecurityReferenceLo
 
         if (request.SecurityId is Guid securityId)
         {
-            detail = await _queryService.GetByIdAsync(securityId, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (_prepared is null || !_prepared.TryGetValue(securityId, out detail))
+                detail = await _queryService.GetByIdAsync(securityId, ct).ConfigureAwait(false);
             if (detail is not null && MatchesRequest(detail, request))
             {
                 lookupPath = "security-id";

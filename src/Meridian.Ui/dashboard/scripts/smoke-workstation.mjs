@@ -6,6 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { chromiumLaunchOptions } from "./design-system-smoke-helpers.mjs";
+import { SHELL_GEOMETRY_BUDGET, SHELL_GEOMETRY_BUDGET_ENFORCED, SHELL_GEOMETRY_TARGET, SHELL_GEOMETRY_VIEWPORTS, describeShellGeometry, isShellGeometryTargetViewport, measureShellGeometry } from "./shell-geometry.mjs";
 import { A11Y_ROUTES, checkInspectorFocusNotObscured, compareAxeFindings, nextAxeBaseline, readAxeBaseline, runAxe, writeAxeBaseline } from "./smoke-workstation-a11y.mjs";
 import { createScreenshotApiResolver, loadScreenshotScenarioModule, setupScenarioApiMocking } from "../../../../scripts/dev/web-screenshot-scenarios.mjs";
 
@@ -65,6 +66,7 @@ Options:
   --screenshot <path>      Screenshot path. Default: artifacts/browser-workstation-smoke/workstation-smoke.png.
   --min-text-length <n>    Minimum rendered body text length. Default: 200.
   --skip-a11y              Skip the axe route audit and the inspector focus check.
+  --enforce-shell-geometry Fail on shell geometry budget breaches (report-only by default).
   --write-axe-baseline     Seed scripts/smoke-workstation-axe-baseline.json, or lock in removed findings.
   --help                   Show this help text.
 `);
@@ -286,6 +288,19 @@ async function main() {
       throw new Error(`Smoke screenshot is unexpectedly small: ${screenshot.length} bytes`);
     }
 
+    // Shell geometry at the shared viewports (scripts/shell-geometry.mjs). Budget breaches are
+    // recorded and fail the smoke only when the budget is enforced; routine-target misses are
+    // measured at the 1366x768 target viewport only and never fail it.
+    const enforceShellGeometry = SHELL_GEOMETRY_BUDGET_ENFORCED || flags.has("enforce-shell-geometry");
+    manifest.shellGeometry = await measureShellGeometryAcrossViewports(page, SHELL_GEOMETRY_VIEWPORTS, enforceShellGeometry);
+    const shellGeometryBreaches = manifest.shellGeometry.viewports.flatMap((entry) => entry.budgetBreaches.map((issue) => `${entry.width}x${entry.height}: ${issue}`));
+    if (shellGeometryBreaches.length > 0) {
+      if (enforceShellGeometry) {
+        throw new Error(`Shell geometry exceeds its budget: ${shellGeometryBreaches.join(" | ")}`);
+      }
+      process.stderr.write(`Shell geometry exceeds its budget (report-only): ${shellGeometryBreaches.join(" | ")}\n`);
+    }
+
     if (!flags.has("skip-a11y")) {
       manifest.accessibility = await runAccessibilityChecks({
         page,
@@ -334,6 +349,28 @@ async function main() {
     await fs.mkdir(path.dirname(manifestPath), { recursive: true });
     await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
   }
+}
+
+async function measureShellGeometryAcrossViewports(page, viewports, enforced) {
+  const original = page.viewportSize();
+  const results = [];
+  try {
+    for (const viewport of viewports) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.waitForTimeout(150);
+      const probe = await page.evaluate(measureShellGeometry);
+      const measuresTarget = isShellGeometryTargetViewport(viewport);
+      results.push({
+        ...viewport,
+        probe,
+        budgetBreaches: describeShellGeometry(SHELL_GEOMETRY_BUDGET, probe),
+        ...(measuresTarget ? { targetMisses: describeShellGeometry(SHELL_GEOMETRY_TARGET, probe) } : {})
+      });
+    }
+  } finally {
+    if (original) await page.setViewportSize(original);
+  }
+  return { budget: SHELL_GEOMETRY_BUDGET, enforced, target: SHELL_GEOMETRY_TARGET, viewports: results };
 }
 
 async function runAccessibilityChecks({ page, baseUrl, dashboardDir, timeoutMs, writeBaseline }) {

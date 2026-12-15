@@ -24,6 +24,7 @@ export type * from "./types/broker-statement-cash.types";
 export type * from "./types/cancel-incidents.types";
 export * from "./types/close-preparation";
 export type * from "./types/cost-and-fill-presets";
+export type * from "./types/operator-worklists";
 export type * from "./types/setup-assistant";
 export type * from "./types/analytical-classifications";
 export type * from "./types/portfolio-watch-conditions";

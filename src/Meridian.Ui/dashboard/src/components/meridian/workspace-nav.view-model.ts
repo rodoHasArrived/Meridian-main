@@ -13,12 +13,12 @@ import {
 } from "@/lib/workspace";
 import {
   ACCOUNTING_NAVIGATION_GROUPS,
-  appendAccountingNavigationContextToRoute,
   isAccountingNavigationItemActive,
   type AccountingNavigationItemDefinition
 } from "@/lib/accounting-navigation";
 import { WORKSPACE_NAVIGATION_FEATURES, type WorkstationFeatureDefinition } from "@/lib/workstation-features";
 import type { WorkspaceAttentionCounts } from "@/lib/daily-control-tower";
+import { buildWorkspaceScopedRoute } from "@/lib/workstation-breadcrumbs";
 import { pluralizeCount } from "@/lib/format";
 import type { WorkspaceKey, WorkspaceSummary } from "@/types";
 import type { AppShellOperatorFocusItem } from "@/app-shell.workflow-continuity-types";
@@ -225,7 +225,8 @@ export function buildWorkspaceNavViewModel(
   const currentRoute = items.find((item) => item.key === currentWorkspace.key)?.route
     ?? buildWorkspaceNavigationRoute(currentWorkspace.key, workspacePath(currentWorkspace.key), operatingScope, search);
 
-  const contextItems = buildContextItems(pathname, currentWorkspace.key, operatingScope, search);
+  // The Daily Control Tower belongs to no workspace, so it lists no workspace's context items.
+  const contextItems = isHome ? [] : buildContextItems(pathname, currentWorkspace.key, operatingScope, search);
 
   const todayAttentionCount = attentionCounts?.total ?? new Set(attentionItems.filter((item) => item.tone !== "ready").map((item) => item.id)).size;
   const todayRoute = appendOperatingScopeToRoute("/", operatingScope);
@@ -318,10 +319,7 @@ function buildWorkspaceNavigationRoute(
   operatingScope: ReturnType<typeof buildOperatingScopeFromSearch>,
   search: string
 ): string {
-  const scopedRoute = appendOperatingScopeToRoute(route, operatingScope);
-  return workspaceKey === "accounting"
-    ? appendAccountingNavigationContextToRoute(scopedRoute, search)
-    : scopedRoute;
+  return buildWorkspaceScopedRoute(workspaceKey, route, operatingScope, search);
 }
 
 function workspaceContextEyebrow(workspaceKey: WorkspaceKey): string {

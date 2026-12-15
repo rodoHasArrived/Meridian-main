@@ -2,11 +2,13 @@
 
 # `security-master-contracts` data objects - page 4 of 9
 
-Objects 241-320 of 671. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 672. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_ISecurityValuationModel["ISecurityValuationModel"] {
+    }
     class Meridian_Contracts_SecurityMaster_ISecurityValuationService["ISecurityValuationService"] {
     }
     class Meridian_Contracts_SecurityMaster_IStructuredCashFlowProvider["IStructuredCashFlowProvider"] {
@@ -492,8 +494,6 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeProviders["ProviderAssetClassCodeProviders"] {
         +IReadOnlyList~string~ All
     }
-    class Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeRoles["ProviderAssetClassCodeRoles"] {
-    }
     Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorCatalog --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException
     Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelField
     Meridian_Contracts_SecurityMaster_IssueOtcMarginCallRequest --> Meridian_Contracts_SecurityMaster_OtcMovementKind
@@ -541,5 +541,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_OtcNettingSetViewDto --> Meridian_Contracts_SecurityMaster_OtcNettingSetDto
     Meridian_Contracts_SecurityMaster_OtcNovationData --> Meridian_Contracts_SecurityMaster_OtcContractLifecycleData
     Meridian_Contracts_SecurityMaster_OtcRateResetData --> Meridian_Contracts_SecurityMaster_OtcContractLifecycleData
-    Meridian_Contracts_SecurityMaster_ProviderAssetClassCode --> Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeRoles
 ```

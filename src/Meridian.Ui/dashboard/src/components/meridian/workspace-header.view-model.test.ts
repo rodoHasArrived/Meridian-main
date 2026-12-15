@@ -60,7 +60,9 @@ describe("workspace header view model", () => {
       canRefresh: false
     });
 
-    expect(model.badges).toEqual([]);
+    expect(model.badges).toEqual([
+      { id: "maturity", label: "Setup", variant: "warning", ariaLabel: "Settings product maturity: Setup" }
+    ]);
     expect(model.metaItems).toEqual([]);
     expect(model.maturityNote).toBe("Product maturity: Setup.");
     expect(model.sessionLabel).toBe("Loading session");
@@ -69,10 +71,14 @@ describe("workspace header view model", () => {
     expect(model.refreshAction).toBeNull();
   });
 
-  it("states each product maturity in the About disclosure instead of a badge", () => {
-    for (const [key, maturity] of [["portfolio", "Preview"], ["settings", "Setup"], ["data", "Available"]] as const) {
+  it("states every product maturity in About and keeps only Preview and Setup visible as a badge", () => {
+    for (const [key, maturity, badgeVariant] of [
+      ["portfolio", "Preview", "research"],
+      ["settings", "Setup", "warning"],
+      ["data", "Available", null]
+    ] as const) {
       const model = buildWorkspaceHeaderViewModel({ workspace: workspaceForKey(key), session, canRefresh: true });
-      expect(model.badges).toEqual([]);
+      expect(model.badges.map((badge) => [badge.label, badge.variant])).toEqual(badgeVariant ? [[maturity, badgeVariant]] : []);
       expect(model.maturityNote).toBe(`Product maturity: ${maturity}.`);
     }
   });

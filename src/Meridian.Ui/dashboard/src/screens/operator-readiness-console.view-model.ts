@@ -161,6 +161,8 @@ export interface ReadinessConsoleState {
   overallDetail: string;
   overallLevel: ReadinessConsoleLevel;
   asOf: string;
+  /** Raw inbox evaluation time; changes on every inbox refresh, so dependent panels can reload with it. */
+  inboxAsOf: string | null;
   statusAnnouncement: string;
   inboxSummary: string;
   inboxLoadingLabel: string | null;
@@ -482,6 +484,7 @@ export function buildOperatorReadinessConsoleState({
     }),
     overallLevel,
     asOf,
+    inboxAsOf: operatorInbox?.asOf ?? null,
     statusAnnouncement: buildStatusAnnouncement(overallLabel, asOf, inboxLoading, inboxError),
     inboxSummary: operatorInbox?.summary ?? "Operator inbox not loaded; using workstation data where available.",
     inboxLoadingLabel: inboxLoading ? "Loading operator inbox..." : null,

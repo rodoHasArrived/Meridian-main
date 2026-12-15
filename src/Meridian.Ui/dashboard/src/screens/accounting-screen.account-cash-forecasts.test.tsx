@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ import type {
 } from "@/types/account-oversight";
 
 vi.mock("@/lib/api/account-oversight.api", () => ({
-  listCashForecasts: vi.fn(), getCashForecast: vi.fn(), captureCashForecast: vi.fn(),
+  previewAccountFunding: vi.fn(), listCashForecasts: vi.fn(), getCashForecast: vi.fn(), captureCashForecast: vi.fn(),
   parseCashForecastImport: vi.fn((text: string) => JSON.parse(text))
 }));
 const api = vi.mocked(oversightApi);
@@ -332,4 +332,29 @@ describe("AccountCashForecastsPanel", () => {
     expect(api.parseCashForecastImport).not.toHaveBeenCalled();
     expect(api.captureCashForecast).not.toHaveBeenCalled();
   });
+});
+
+it("compares a hypothetical payment against a blocked retained baseline without capture", async () => {
+  const user = userEvent.setup();
+  const ladder = snapshot().forecastLadder;
+  const residual = { expectedFlowId: "payable", remainingAmount: "-80", currency: "USD",
+    status: "Overdue", originalReceiptDate: "2026-10-09", revisedReceiptDate: null, includedInForecast: false };
+  api.listCashForecasts.mockResolvedValue([snapshot(request({ periodEnd: "2026-10-31" }), {
+    engineVersion: "account-cash-forecast-v4", residuals: [residual],
+    currencyLadders: [{ ...ladder, isDecisionReady: false, blockingReasons: ["Payment date required"] }]
+  })]);
+  const assumptions = [{ expectedFlowId: "payable", paymentDate: "2026-10-14" }];
+  api.previewAccountFunding.mockResolvedValue({ snapshotId: "snapshot-1", assumptions, blockers: [], residuals: [],
+    currencyLadders: [{ ...ladder, isDecisionReady: true, liquidity: {
+      minimumCash: "-30", minimumCashDate: "2026-10-14", additionalFundingRequired: "55" } }] });
+  render(view());
+  expect(await screen.findByText("Payment date required")).toBeInTheDocument();
+  const input = screen.getByLabelText("Hypothetical date for payable");
+  fireEvent.change(input, { target: { value: "2026-10-14" } });
+  await user.click(screen.getByRole("button", { name: "Preview funding" }));
+  expect(await screen.findByText(/Funding required 55/)).toBeInTheDocument();
+  expect(api.previewAccountFunding).toHaveBeenCalledWith(scope, "snapshot-1", assumptions, expect.anything());
+  fireEvent.change(input, { target: { value: "" } });
+  expect(screen.queryByText(/Funding required 55/)).toBeNull();
+  expect(api.captureCashForecast).not.toHaveBeenCalled();
 });

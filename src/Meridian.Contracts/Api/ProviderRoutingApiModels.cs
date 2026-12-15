@@ -261,6 +261,10 @@ public sealed record ProviderConnectionCertificationSummaryDto(
 /// <c>NotProductionReady</c>, <c>ConnectionDisabled</c> or <c>BoundButNotSupported</c>.
 /// </param>
 /// <param name="SendsInstructions">True when using the capability sends an instruction to the institution.</param>
+/// <param name="DeclaredBy">
+/// For a capability the provider family's account adapter declares, the adapter type and contract
+/// behind it, for example "AlpacaBrokerageGateway implements IBrokeragePortfolioSync". Null otherwise.
+/// </param>
 public sealed record ProviderConnectionCapabilityRowDto(
     string Capability,
     string Support,
@@ -273,7 +277,102 @@ public sealed record ProviderConnectionCapabilityRowDto(
     string SafetyMode,
     bool RequiresExplicitBinding,
     bool RequiresProductionReady,
-    bool PolicyIsDefault);
+    bool PolicyIsDefault,
+    string? DeclaredBy = null);
+
+/// <summary>
+/// One connection's configuration set beside what the institution last reported about the accounts
+/// reached through it. Three things stay separate: what this build's adapter declares, what
+/// Meridian's configuration would route, and what the institution reported. The report reads
+/// retained sync evidence only; it contacts no institution and authorizes nothing.
+/// </summary>
+/// <param name="GeneratedAt">When the report was built. Compare with each account's <c>ReportedAt</c> to judge age.</param>
+/// <param name="Accounts">
+/// Linked accounts whose retained sync evidence names this connection, each as the institution last
+/// reported it. Empty when no linked account names the connection.
+/// </param>
+/// <param name="UnmatchedAccounts">
+/// Linked accounts that name this connection but whose provider or account identifier disagrees
+/// with the connection's own. Their evidence is not used for any capability.
+/// </param>
+public sealed record ProviderConnectionEntitlementReportDto(
+    string ConnectionId,
+    string DisplayName,
+    string ProviderFamilyId,
+    string ConnectionType,
+    string ConnectionMode,
+    bool Enabled,
+    string? ExternalAccountId,
+    DateTimeOffset GeneratedAt,
+    IReadOnlyList<ProviderConnectionAccountEntitlementDto> Accounts,
+    IReadOnlyList<ProviderConnectionUnmatchedAccountDto> UnmatchedAccounts,
+    IReadOnlyList<ProviderConnectionCapabilityEntitlementDto> Capabilities,
+    IReadOnlyList<string> Notes);
+
+/// <summary>
+/// What the institution last reported about one account reached through a connection. A null value
+/// means the institution did not report it; it is never read as "allowed", "not blocked" or zero.
+/// </summary>
+/// <param name="SyncedAt">When Meridian last attempted the sync that produced this row.</param>
+/// <param name="ReportedAt">When the institution's account evidence was read. Null when the sync retained none.</param>
+/// <param name="ReadComplete">
+/// Whether the institution's read was certified complete. A "not blocked" flag from an incomplete
+/// read is not relied on, because an adapter may have filled a field the institution omitted.
+/// </param>
+public sealed record ProviderConnectionAccountEntitlementDto(
+    Guid FundAccountId,
+    string ExternalAccountId,
+    DateTimeOffset SyncedAt,
+    DateTimeOffset? ReportedAt,
+    string? Status,
+    string? MarginRegime,
+    bool? TradingBlocked,
+    bool? AccountBlocked,
+    bool? TransfersBlocked,
+    bool? ShortingEnabled,
+    int? OptionsApprovedLevel,
+    int? OptionsTradingLevel,
+    IReadOnlyList<string> Restrictions,
+    bool ReadComplete);
+
+/// <summary>A linked account that names the connection but cannot be taken as evidence for it.</summary>
+public sealed record ProviderConnectionUnmatchedAccountDto(
+    Guid FundAccountId,
+    string ProviderId,
+    string ExternalAccountId,
+    string Reason);
+
+/// <summary>
+/// One capability on one connection: what is declared, what is configured, and what the institution
+/// reported.
+/// </summary>
+/// <param name="Support">As <see cref="ProviderConnectionCapabilityRowDto.Support"/>.</param>
+/// <param name="ConfigurationState">As <see cref="ProviderConnectionCapabilityRowDto.State"/>.</param>
+/// <param name="Entitlement">
+/// <c>NotApplicable</c> (institutions report no permission for this capability),
+/// <c>NoAccountObserved</c> (no linked account the caller may see names the connection),
+/// <c>NotReported</c> (an account is linked but the institution did not say),
+/// <c>ReportedAllowed</c>, <c>ReportedBlocked</c> or <c>ReportedMixed</c> (accounts disagree).
+/// </param>
+/// <param name="EntitlementReason">The evidence behind <paramref name="Entitlement"/>, naming accounts and times.</param>
+/// <param name="LastAnsweredAt">
+/// For a read capability, the latest time an institution answered an account read through this
+/// connection. Null when none is retained. An answer in the past does not show the read works now.
+/// </param>
+/// <param name="Conflict">
+/// True when configuration would route the capability to this connection while the institution
+/// reports it blocked on at least one account.
+/// </param>
+public sealed record ProviderConnectionCapabilityEntitlementDto(
+    string Capability,
+    string Support,
+    string? DeclaredBy,
+    string ConfigurationState,
+    bool SendsInstructions,
+    string Entitlement,
+    string EntitlementReason,
+    DateTimeOffset? LastAnsweredAt,
+    bool Conflict);
 
 /// <summary>Request to state, correct or clear the institution label on one owned connection.</summary>
 /// <param name="InstitutionId">The institution as the operator names it. Null or blank clears the label.</param>

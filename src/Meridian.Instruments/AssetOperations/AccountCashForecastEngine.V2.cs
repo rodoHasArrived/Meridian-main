@@ -7,7 +7,8 @@ namespace Meridian.Instruments.AssetOperations;
 public static partial class AccountCashForecastEngine
 {
     public const string LegacyNativeEngineVersion = "account-cash-forecast-v2";
-    public const string NativeEngineVersion = "account-cash-forecast-v3";
+    public const string V3EngineVersion = "account-cash-forecast-v3";
+    public const string NativeEngineVersion = "account-cash-forecast-v4";
 
     private static AccountCashForecastSnapshotDto BuildV2Checked(AccountCashForecastRequestDto request, string engineVersion)
     {
@@ -26,8 +27,10 @@ public static partial class AccountCashForecastEngine
         }
     }
 
-    private static AccountCashForecastSnapshotDto BuildV2(AccountCashForecastRequestDto request, string engineVersion)
+    private static AccountCashForecastSnapshotDto BuildV2(AccountCashForecastRequestDto request, string engineVersion,
+        IReadOnlyDictionary<string, DateOnly>? timing = null)
     {
+        var daily = engineVersion == NativeEngineVersion;
         var legacy = engineVersion == LegacyNativeEngineVersion;
         var inputs = Canonicalize(request);
         if (inputs.PeriodStart == default || inputs.PeriodEnd < inputs.PeriodStart || inputs.PeriodEnd == DateOnly.MaxValue
@@ -103,6 +106,10 @@ public static partial class AccountCashForecastEngine
                 Add("cash-forecast.obligation-overallocated", "Allocated gross cash exceeds the signed contractual obligation.", obligation.FlowId);
             var revision = revisions.FirstOrDefault(row => row.ExpectedFlowId == obligation.FlowId);
             var receiptDate = revision?.ReceiptDate ?? obligation.CashReceiptDate;
+            DateOnly? assumption = timing is not null && timing.TryGetValue(obligation.FlowId, out var moved) ? moved : null;
+            receiptDate = assumption ?? receiptDate;
+            if (daily && residual < 0m && (receiptDate < today || receiptDate < inputs.PeriodStart))
+                Add("cash-forecast.unresolved-payable", $"Outstanding {obligation.Currency} payment requires a supported settlement date.", obligation.FlowId);
             var overdue = residual != 0m && (legacy ? obligation.CashReceiptDate < today && revision is null : receiptDate < today);
             var unallocated = actual.Any(receipt => receipt.SecurityId == obligation.SecurityId && receipt.Currency == obligation.Currency
                 && receipt.FlowType == obligation.FlowType && receipt.Amount != allocations.Where(row => row.ActualVersionId == receipt.VersionId).Sum(row => row.NetAmount));
@@ -111,7 +118,8 @@ public static partial class AccountCashForecastEngine
             var include = residual != 0m && !overdue && !unallocated && receiptDate >= inputs.PeriodStart && receiptDate <= inputs.PeriodEnd;
             residuals.Add(new(obligation.FlowId, obligation.Amount, paid, residual, obligation.Currency,
                 obligation.CashReceiptDate, revision?.ReceiptDate, include,
-                residual == 0m ? "Collected" : unallocated ? "Unexplained" : overdue ? "Overdue" : paid != 0m ? "Partial" : "Expected"));
+                residual == 0m ? "Collected" : unallocated ? "Unexplained" :
+                assumption > inputs.PeriodEnd ? "Deferred" : assumption.HasValue ? "Hypothetical" : overdue ? "Overdue" : paid != 0m ? "Partial" : "Expected"));
             if (include)
                 remaining.Add(obligation with { FlowId = $"residual:{obligation.FlowId}", Amount = residual, CashReceiptDate = receiptDate });
         }
@@ -143,6 +151,21 @@ public static partial class AccountCashForecastEngine
                     .Select(row => row with { FlowId = $"validate:{row.VersionId}" }).ToArray(), [], inputs.RecordedAtUtc));
             issues.AddRange(validation.Blockers.Where(row => row.Code != "cash-forecast.closing-required"));
         }
+        // Missing translation rates must not invalidate independent native cash.
+        var nativeLadders = native.Select(row => row.ForecastLadder).ToArray();
+        if (daily)
+        {
+            for (var i = 0; i < nativeLadders.Length; i++)
+            {
+                var ladder = nativeLadders[i];
+                var reasons = issues.Where(issue => issue.Code != "cash-forecast.unresolved-payable"
+                    || expected.Any(flow => flow.FlowId == issue.InputId && flow.Currency == ladder.BaseCurrency))
+                    .Select(issue => issue.Message).Distinct().ToArray();
+                nativeLadders[i] = PortfolioCashLadderEngine.BuildFromRetainedContributions(inputs.PeriodStart,
+                    inputs.PeriodEnd, ladder.BaseCurrency, ladder.OpeningCash, ladder.Contributions,
+                    ladder.MinimumCashThreshold, inputs.BucketDays, inputs.RecordedAtUtc, reasons, daily: true);
+            }
+        }
         foreach (var fx in inputs.FxConversions)
         {
             ValidateAdditionalEvidence(fx.Provenance, fx.Currency, AccountCashEvidenceRole.DeclaredFx);
@@ -164,7 +187,7 @@ public static partial class AccountCashForecastEngine
         var blockers = issues.Distinct().ToArray();
         var baseLadder = PortfolioCashLadderEngine.BuildFromRetainedContributions(inputs.PeriodStart, inputs.PeriodEnd,
             inputs.Scope.BaseCurrency, openingBase ?? 0m, baseRows, inputs.MinimumCashThreshold, inputs.BucketDays,
-            inputs.RecordedAtUtc, blockers.Select(row => row.Message).Distinct().ToArray());
+            inputs.RecordedAtUtc, blockers.Select(row => row.Message).Distinct().ToArray(), daily);
         var reconciled = openingBase is { } ob && actualBase is { } ab ? ob + ab : (decimal?)null;
         var variance = reconciled is { } rb && closingBase is { } cb ? rb - cb : (decimal?)null;
         var unpaidAtClosing = closing.Count > 0 && residuals.Any(row => row.RemainingAmount != 0m
@@ -178,7 +201,7 @@ public static partial class AccountCashForecastEngine
         var identity = Sha256Digest.ComputeUtf8($"{engineVersion}|{hash}");
         return new(identity, identity, engineVersion, inputs, openingBase, actualBase, reconciled, closingBase, variance,
             certified, baseLadder, issues.Distinct().ToArray())
-        { CurrencyLadders = native.Select(row => row.ForecastLadder).ToArray(), Residuals = residuals };
+        { CurrencyLadders = nativeLadders, Residuals = residuals };
 
         void Add(string code, string message, string? id = null) => issues.Add(new(code, message, id));
         void ValidateAdditionalEvidence(AccountCashProvenanceDto? source, string id, AccountCashEvidenceRole role = AccountCashEvidenceRole.Observation)
