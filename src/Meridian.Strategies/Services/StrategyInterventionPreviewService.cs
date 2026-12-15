@@ -16,6 +16,9 @@ public sealed record StrategyInterventionReadAccess(Func<OrderState, bool> CanRe
         CanReadHeldOrder = static _ => true
     };
 
+    /// <summary>Applies additional batch authorization to eligible rows from the same book used for counts.</summary>
+    public Func<IReadOnlyList<OrderState>, Task<IReadOnlyList<OrderState>>>? FilterOrdersAsync { get; init; }
+
     /// <summary>True when the caller may read this held order's row. Rows are withheld unless granted.</summary>
     public Func<RiskEscalationEntry, bool> CanReadHeldOrder { get; init; } = static _ => false;
 }
@@ -100,7 +103,7 @@ public sealed class StrategyInterventionPreviewService(
         }
 
         var warnings = new List<string>();
-        var workingOrders = ReadWorkingOrders(strategyId, run, access);
+        var workingOrders = await ReadWorkingOrdersAsync(strategyId, run, access).ConfigureAwait(false);
         var approvalQueue = ReadApprovalQueue(strategyId, run, access);
         var runPortfolio = ReadRunPortfolio(run);
         var positions = ReadPositions(run, runPortfolio.Positions, runPortfolio.OwnsPaperSession, access);
@@ -236,7 +239,7 @@ public sealed class StrategyInterventionPreviewService(
             detail);
     }
 
-    private StrategyInterventionWorkingOrdersDto ReadWorkingOrders(
+    private async Task<StrategyInterventionWorkingOrdersDto> ReadWorkingOrdersAsync(
         string strategyId,
         StrategyRunEntry? run,
         StrategyInterventionReadAccess access)
@@ -272,7 +275,10 @@ public sealed class StrategyInterventionPreviewService(
             .OrderBy(static order => order.CreatedAt)
             .ThenBy(static order => order.OrderId, StringComparer.Ordinal)
             .ToArray();
-        var readable = attributed.Where(access.CanReadOrder).ToArray();
+        IReadOnlyList<OrderState> readable = attributed.Where(access.CanReadOrder).ToArray();
+        if (readable.Count > 0 && access.FilterOrdersAsync is { } filter)
+            readable = await filter(readable).ConfigureAwait(false);
+
         var rows = readable.Take(MaxOrderRows).Select(static order => new StrategyInterventionOrderDto(
             order.OrderId,
             order.Symbol,
@@ -288,14 +294,14 @@ public sealed class StrategyInterventionPreviewService(
 
         var detail = attributed.Length == 0
             ? "The order manager holds no open order for this run."
-            : readable.Length > MaxOrderRows
+            : readable.Count > MaxOrderRows
                 ? $"{attributed.Length} open order(s) for this run; the first {MaxOrderRows} are listed."
                 : $"{attributed.Length} open order(s) for this run.";
         return new(
             attributed.Length == 0 ? StrategyInterventionTokens.ObservedEmpty : StrategyInterventionTokens.Observed,
             attributed.Length,
             attributed.Count(static order => order.FilledQuantity > 0m),
-            attributed.Length - readable.Length,
+            attributed.Length - readable.Count,
             otherRun,
             rows,
             detail);

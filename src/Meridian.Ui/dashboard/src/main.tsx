@@ -7,6 +7,7 @@ import { applyAppearance, readStoredAppearance } from "@/lib/theme";
 import { isDesignSystemWorkbenchEntry } from "@/dev/design-system-workbench-entry";
 import "@/design-system/fonts.css";
 import "@/styles/index.css";
+import "@/styles/financial-controls.css";
 import "@/styles/workspace-surface.css";
 import "@/styles/command-palette.css";
 import "@/styles/workstation-refinements.css";

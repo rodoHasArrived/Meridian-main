@@ -1,3 +1,4 @@
+import { TableColumnResize, type ColumnSizing } from "../ui/table-column-resize";
 import {
   memo,
   useCallback,
@@ -77,6 +78,7 @@ export function ToolbarStrip({
 }
 
 export interface DenseDataTableColumn<T> {
+  sizing?: ColumnSizing;
   id: string;
   label: string;
   /** Screen-reader-only header text for control columns whose visible label is empty. */
@@ -745,7 +747,7 @@ export function nextDenseSort(
 }
 
 export interface DenseDataTableHeaderCellProps {
-  column: Pick<DenseDataTableColumn<unknown>, "id" | "label" | "srLabel" | "align" | "numeric" | "className">;
+  column: Pick<DenseDataTableColumn<unknown>, "id" | "label" | "srLabel" | "align" | "numeric" | "className" | "sizing">;
   /** The table's sort state; pass it (even `null`) only for a sortable column. */
   sort?: DenseDataTableSortState | null;
   onToggleSort?: () => void;
@@ -763,9 +765,12 @@ export function DenseDataTableHeaderCell({ column, sort, onToggleSort }: DenseDa
   return (
     <th
       scope="col"
+      aria-label={column.sizing ? column.label || column.srLabel : undefined}
+      style={column.sizing?.width ? { minWidth: column.sizing.width, width: column.sizing.width } : undefined}
       aria-sort={sortable ? sorted ? sorted.direction === "asc" ? "ascending" : "descending" : "none" : undefined}
       className={cn(
         columnCellClassName(column),
+        column.sizing && "table-column-sized",
         // Header caps are for one- or two-word labels; longer headers read in sentence case.
         usesTrackedCaps(column.label) ? undefined : "dense-data-table-th-sentence",
         sortable ? "dense-data-table-sortable" : undefined,
@@ -786,6 +791,7 @@ export function DenseDataTableHeaderCell({ column, sort, onToggleSort }: DenseDa
           </span>
         </button>
       ) : column.label || (column.srLabel ? <span className="sr-only">{column.srLabel}</span> : null)}
+      {column.sizing && <TableColumnResize label={column.label || column.srLabel || column.id} {...column.sizing} />}
     </th>
   );
 }
