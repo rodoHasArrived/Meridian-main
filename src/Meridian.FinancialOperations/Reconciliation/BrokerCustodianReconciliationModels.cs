@@ -53,22 +53,6 @@ public sealed record CanonicalReconciliationRecord(
     string ExternalReference,
     IReadOnlyDictionary<string, string> Evidence);
 
-public sealed record BrokerCustodianFeedBatch(
-    BrokerCustodianFeedDescriptor Descriptor,
-    IReadOnlyList<CanonicalReconciliationRecord> Records);
-
-/// <summary>
-/// Reads broker or custodian source data into canonical reconciliation feed batches.
-/// </summary>
-public interface IBrokerCustodianReconciliationFeedAdapter
-{
-    string AdapterId { get; }
-    string AdapterVersion { get; }
-    CanonicalReconciliationSourceKind SourceKind { get; }
-
-    Task<BrokerCustodianFeedBatch> ReadAsync(BrokerCustodianFeedDescriptor descriptor, Stream source, CancellationToken ct = default);
-}
-
 public sealed record BrokerCustodianMatchRule(
     string RuleId,
     ReconciliationMatchTier Tier,

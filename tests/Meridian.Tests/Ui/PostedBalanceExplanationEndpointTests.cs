@@ -296,6 +296,7 @@ public sealed class PostedBalanceExplanationEndpointTests
                 .Returns(call => records.Where(record => call.Arg<LedgerJournalEntryQuery>().PeriodId is not { } id || record.PeriodId == id).ToArray());
             var books = Substitute.For<ILedgerBookService>();
             books.GetBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(book);
+            books.GetBookAsOfAsync(book.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(book);
             var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
             tenancy.ResolveAsync(book.FundProfileId, Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership(book.FundProfileId, ownerTenant, "company"));
             var builder = WebApplication.CreateBuilder();

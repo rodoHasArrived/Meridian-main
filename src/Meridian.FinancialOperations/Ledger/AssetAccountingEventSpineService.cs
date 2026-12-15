@@ -267,8 +267,9 @@ public sealed partial class AssetAccountingEventSpineService : IAssetAccountingE
         await ValidateCouponRecognitionSourceAsync(projectedSpine, ct).ConfigureAwait(false);
         await ValidatePositionWithRetainedHistoryAsync(projectedSpine, position, ct).ConfigureAwait(false);
 
+        // The book as it stands on the event's accounting date, so the policy in force then governs.
         var book = await _ledgerBookService
-            .GetBookAsync(projectedSpine.Scope.LedgerBookId, ct)
+            .GetBookAsOfAsync(projectedSpine.Scope.LedgerBookId, projectedSpine.EffectiveDate, ct)
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException(
                 $"Authoritative ledger book '{projectedSpine.Scope.LedgerBookId:D}' was not found.");
@@ -455,8 +456,9 @@ public sealed partial class AssetAccountingEventSpineService : IAssetAccountingE
         await ValidateCouponRecognitionSourceAsync(source, ct).ConfigureAwait(false);
         await ValidatePositionWithRetainedHistoryAsync(source, position, ct, request.LotMutation?.Direction ?? OpenLotDirection.Long).ConfigureAwait(false);
 
+        // The book as it stands on the event's accounting date, so the policy in force then governs.
         var book = await _ledgerBookService
-            .GetBookAsync(source.Scope.LedgerBookId, ct)
+            .GetBookAsOfAsync(source.Scope.LedgerBookId, source.EffectiveDate, ct)
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException(
                 $"Authoritative ledger book '{source.Scope.LedgerBookId:D}' was not found.");

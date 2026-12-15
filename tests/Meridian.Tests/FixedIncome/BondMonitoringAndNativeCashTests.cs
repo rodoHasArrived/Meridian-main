@@ -17,6 +17,99 @@ public sealed class BondMonitoringAndNativeCashTests
     private static readonly Guid Security = Guid.Parse("c2dd2652-6547-447a-a62b-ded515988d35");
     private static readonly AccountCashForecastScopeDto Scope = new("tenant", "company", "account", "book", "USD");
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(40)]
+    [InlineData(100)]
+    public void OverdueOutgoingCashBlocksOnlyWhileOutstanding(int paid)
+    {
+        var due = Flow("due", "contract", AccountCashFlowStatus.Expected, -100m, Start.AddDays(-1));
+        var actual = Flow("paid", "bank", AccountCashFlowStatus.Actual, -paid, Start);
+        var request = Request(paid == 0 ? [due] : [due, actual]) with
+        {
+            PaymentAllocations = paid == 0 ? [] : [new("allocated", "due", "bank", -paid, -paid)],
+            NativeOpeningBalances = [Balance("USD", 100m), Balance("EUR", 30m)]
+        };
+        var result = AccountCashForecastEngine.Build(request);
+        result.Residuals!.Single().RemainingAmount.Should().Be(paid - 100m);
+        result.CurrencyLadders!.Single(row => row.BaseCurrency == "EUR").IsDecisionReady.Should().BeTrue();
+        var usd = result.CurrencyLadders!.Single(row => row.BaseCurrency == "USD");
+        usd.IsDecisionReady.Should().Be(paid == 100);
+        usd.Contributions.Sum(row => row.Amount).Should().Be(-paid);
+        if (paid < 100)
+        {
+            usd.Liquidity.Should().BeNull();
+            var moved = AccountCashForecastEngine.Preview(result, [new("due", Start.AddDays(5))]);
+            var cash = moved.CurrencyLadders.Single(row => row.BaseCurrency == "USD");
+            cash.Contributions.Single(row => row.DueDate == Start.AddDays(5)).Amount.Should().Be(paid - 100m);
+            cash.Contributions.Where(row => row.DueDate == Start).Sum(row => row.Amount).Should().Be(-paid);
+            result.Blockers.Should().Contain(row => row.Code == "cash-forecast.unresolved-payable" && row.InputId == "due");
+        }
+        var revised = AccountCashForecastEngine.Build(request with
+        { ReceiptRevisions = [new("due", Start.AddDays(3), Evidence("rescheduled"))] });
+        var funded = revised.CurrencyLadders!.Single(row => row.BaseCurrency == "USD");
+        funded.Liquidity!.MinimumCash.Should().Be(0m);
+        funded.Contributions.Count(row => row.DueDate == Start.AddDays(3)).Should().Be(paid == 100 ? 0 : 1);
+    }
+
+    [Fact]
+    public void ObservationsAndSettledObligationsCannotBeRescheduled()
+    {
+        var due = Flow("due", "contract", AccountCashFlowStatus.Expected, -100m, Start.AddDays(-1));
+        var actual = Flow("paid", "bank", AccountCashFlowStatus.Actual, -100m, Start);
+        var result = AccountCashForecastEngine.Build(Request([due, actual]) with
+        { PaymentAllocations = [new("allocated", "due", "bank", -100m, -100m)] });
+        foreach (var id in new[] { "paid", "due", "unknown" })
+        {
+            Action move = () => AccountCashForecastEngine.Preview(result, [new(id, Start.AddDays(1))]);
+            move.Should().Throw<ArgumentException>();
+        }
+    }
+
+    [Fact]
+    public async Task RetainedV3ReplaysAndPreviewNeverRewritesTheBaseline()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new FileAccountCashForecastStore(root);
+            await store.InitializeAsync();
+            var service = new AccountCashForecastService(store);
+            var request = Request([
+                Flow("due", "contract", AccountCashFlowStatus.Expected, -80m, Start.AddDays(-1)),
+                Flow("in", "incoming", AccountCashFlowStatus.Expected, 50m, Start.AddDays(1)),
+                Flow("out", "scheduled", AccountCashFlowStatus.Expected, -100m, Start.AddDays(3))])
+                with
+            { MinimumCashThreshold = 25m };
+            var old = await service.CaptureAsync(request with { CalculationVersion = "account-cash-forecast-v3" });
+            old.ForecastLadder.IsDecisionReady.Should().BeTrue();
+            old.ForecastLadder.Liquidity.Should().BeNull();
+            var baseline = await service.CaptureAsync(request with
+            {
+                RunId = "current",
+                PreviousSnapshotId = old.SnapshotId,
+                CorrectionRationale = "Apply v4"
+            });
+            baseline.ForecastLadder.IsDecisionReady.Should().BeFalse();
+            AccountCashTimingDto[] dates = [new("due", Start.AddDays(3))];
+            var preview = AccountCashForecastEngine.Preview(baseline, dates);
+            preview.CurrencyLadders.Single().Liquidity!.AdditionalFundingRequired.Should().Be(55m);
+            preview.Residuals.Single(row => row.ExpectedFlowId == "due").OriginalReceiptDate.Should().Be(Start.AddDays(-1));
+            AccountCashForecastEngine.Preview(baseline, dates).Should().BeEquivalentTo(preview);
+            var beyond = Start.AddDays(366);
+            var deferred = AccountCashForecastEngine.Preview(baseline, [new("due", beyond), new("in", beyond)]);
+            deferred.Residuals.Count(row => row.Status == "Deferred" && !row.IncludedInForecast).Should().Be(2);
+            deferred.CurrencyLadders.Single().Contributions.Should().ContainSingle().Which.Amount.Should().Be(-100m);
+            Action cancel = () => AccountCashForecastEngine.Preview(baseline, dates, new CancellationToken(true));
+            cancel.Should().Throw<OperationCanceledException>();
+            var history = await service.GetHistoryAsync(Scope);
+            history.Should().HaveCount(2);
+            history[0].EvidenceHash.Should().Be(old.EvidenceHash);
+            history[1].Should().BeEquivalentTo(baseline);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Fact]
     public void NativeCurrenciesRemainUsableWhenBaseFxIsMissing()
     {
@@ -129,7 +222,14 @@ public sealed class BondMonitoringAndNativeCashTests
             ReceiptRevisions = [revision],
             PaymentAllocations = allocations
         });
-        forecast.Blockers.Should().NotContain(row => row.Code != "cash-forecast.closing-required");
+        var historical = AccountCashForecastEngine.Build(forecast.Inputs with
+        { CalculationVersion = AccountCashForecastEngine.V3EngineVersion });
+        historical.Blockers.Should().NotContain(row => row.Code != "cash-forecast.closing-required");
+        var blocked = overdue && residual < 0m;
+        forecast.Blockers.Select(row => row.Code).Should().BeEquivalentTo(blocked
+            ? new[] { "cash-forecast.unresolved-payable", "cash-forecast.closing-required" }
+            : new[] { "cash-forecast.closing-required" });
+        forecast.CurrencyLadders!.Single().IsDecisionReady.Should().Be(!blocked);
         forecast.Inputs.ReceiptRevisions.Should().BeEquivalentTo(first.Inputs.ReceiptRevisions);
         forecast.Residuals.Should().ContainSingle().Which.Status.Should().Be(status);
         forecast.Residuals!.Single().IncludedInForecast.Should().Be(residual != 0m && !overdue);

@@ -88,6 +88,11 @@ export interface ScreenLayoutProps extends Omit<HTMLAttributes<HTMLDivElement>, 
   /** Screen title. Rendered as the labelled heading for the whole layout. */
   title: ReactNode;
   /**
+   * Heading level of the title. Defaults to 2 (under the shell's h1). Use 3 when the layout is
+   * embedded beneath another screen's h2 so the outline nests instead of repeating a level.
+   */
+  titleLevel?: 2 | 3;
+  /**
    * Ambient scope for this screen (entity, book, period, environment…). Rendered
    * just under the title so operators always see what they are looking at.
    */
@@ -185,6 +190,7 @@ export const ScreenLayout = forwardRef<HTMLDivElement, ScreenLayoutProps>(functi
   {
     className,
     title,
+    titleLevel = 2,
     scope,
     description,
     descriptionKey,
@@ -208,6 +214,7 @@ export const ScreenLayout = forwardRef<HTMLDivElement, ScreenLayoutProps>(functi
   const titleId = `${reactId}-title`;
   const focusRegionId = `${reactId}-focus`;
   const [focusCollapsed, setFocusCollapsed] = useState(focusDefaultCollapsed);
+  const TitleHeading = titleLevel === 3 ? "h3" : "h2";
 
   // `focus`/`context` are `ReactNode`, so a caller writing `focus={cond && <X/>}`
   // can pass `false` (or `""`). Those are `!= null`, so guard them explicitly or
@@ -235,15 +242,15 @@ export const ScreenLayout = forwardRef<HTMLDivElement, ScreenLayoutProps>(functi
       {...props}
     >
       {/* 1. Header zone — title, scope, primary actions (always top-right).
-          The title is an <h2>: the app shell's WorkspaceHeader owns the page
+          The title is an <h2> (or <h3> when embedded via titleLevel): the app shell's WorkspaceHeader owns the page
           <h1>, and screen content (Card titles, etc.) sits at <h3>, so <h2>
           keeps the document heading order valid (h1 → h2 → h3). */}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <h2 id={titleId} className="truncate text-base font-semibold leading-snug tracking-normal text-foreground">
+            <TitleHeading id={titleId} className="truncate text-base font-semibold leading-snug tracking-normal text-foreground">
               {title}
-            </h2>
+            </TitleHeading>
             {description ? descriptionKey ? (
               <SectionDescription descriptionKey={descriptionKey} label={`About ${typeof title === "string" ? title : "this screen"}`}>
                 {description}

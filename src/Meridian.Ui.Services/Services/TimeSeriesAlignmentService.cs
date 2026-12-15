@@ -31,13 +31,6 @@ public sealed class TimeSeriesAlignmentService
     }
 
     /// <summary>
-    /// Raised when alignment progress changes.
-    /// </summary>
-#pragma warning disable CS0067 // Event is declared but never raised in this implementation
-    public event EventHandler<AlignmentProgressEventArgs>? ProgressChanged;
-#pragma warning restore CS0067
-
-    /// <summary>
     /// Aligns time series data with specified options.
     /// </summary>
     public async Task<AlignmentResult> AlignDataAsync(
@@ -373,16 +366,6 @@ public sealed class TimeSeriesAlignmentService
 }
 
 
-/// <summary>
-/// Supplies time-series alignment progress, current symbol, and processed record count.
-/// </summary>
-public sealed class AlignmentProgressEventArgs : EventArgs
-{
-    public double Progress { get; set; }
-    public string? CurrentSymbol { get; set; }
-    public long RecordsProcessed { get; set; }
-}
-
 
 
 public enum TimeSeriesInterval : byte
@@ -568,30 +551,4 @@ public sealed class AlignmentValidationResult
 
 
 
-/// <summary>
-/// Carries API alignment artifact details, record and gap totals, duration, and metadata.
-/// </summary>
-public sealed class AlignmentResponse
-{
-    public bool Success { get; set; }
-    public string? OutputPath { get; set; }
-    public long TotalSourceRecords { get; set; }
-    public long AlignedRecords { get; set; }
-    public int GapsDetected { get; set; }
-    public int GapsFilled { get; set; }
-    public double DurationSeconds { get; set; }
-    public AlignmentMetadata? Metadata { get; set; }
-}
-
-/// <summary>
-/// Carries API estimates for alignment records, gaps, artifact bytes, and intervals.
-/// </summary>
-public sealed class AlignmentPreviewResponse
-{
-    public long TotalSourceRecords { get; set; }
-    public long ExpectedOutputRecords { get; set; }
-    public int ExpectedGaps { get; set; }
-    public long EstimatedFileSizeBytes { get; set; }
-    public int IntervalCount { get; set; }
-}
 

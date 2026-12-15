@@ -9,7 +9,8 @@ namespace Meridian.Application.SecurityMaster;
 /// </summary>
 public sealed class SecurityMasterQueryService :
     ISecurityMasterQueryService,
-    ISecurityMasterReportingQueryService
+    ISecurityMasterReportingQueryService,
+    ICurrentSecurityBatchReader
 {
     private readonly ISecurityMasterEventStore _eventStore;
     private readonly ISecurityMasterStore _store;
@@ -27,6 +28,25 @@ public sealed class SecurityMasterQueryService :
 
     public Task<SecurityDetailDto?> GetByIdAsync(Guid securityId, CancellationToken ct = default)
         => _store.GetDetailAsync(securityId, ct);
+
+    public async Task<IReadOnlyDictionary<Guid, SecurityDetailDto>> GetCurrentDetailsAsync(
+        IReadOnlyCollection<Guid> securityIds, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(securityIds);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(securityIds.Count, ICurrentSecurityBatchReader.MaxBatchSize);
+        ct.ThrowIfCancellationRequested();
+        if (_store is ICurrentSecurityBatchReader batch)
+            return await batch.GetCurrentDetailsAsync(securityIds, ct).ConfigureAwait(false);
+
+        var results = new Dictionary<Guid, SecurityDetailDto>();
+        foreach (var id in securityIds.Distinct())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (await GetByIdAsync(id, ct).ConfigureAwait(false) is { } detail)
+                results.Add(id, detail);
+        }
+        return results;
+    }
 
     public async Task<SecurityDetailDto?> GetByIdAsOfAsync(Guid securityId, DateTimeOffset asOfUtc, CancellationToken ct = default)
     {
