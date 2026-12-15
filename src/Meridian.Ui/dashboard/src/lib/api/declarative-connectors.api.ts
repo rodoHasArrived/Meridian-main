@@ -61,6 +61,7 @@ export interface DeclarativeSourceResolveQuery {
   use?: HistoricalDataUseName;
   market?: string;
   pin?: string[];
+  completeness?: "allowPartial" | "complete" | "attested";
 }
 
 export interface HistoricalSourceFinding {
@@ -131,6 +132,7 @@ export function buildDeclarativeResolvePath(query: DeclarativeSourceResolveQuery
     currency: query.currency,
     use: query.use,
     market: query.market,
+    completeness: query.completeness,
     pin: query.pin
   })}`;
 }

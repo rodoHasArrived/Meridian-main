@@ -233,6 +233,7 @@ export interface SourceResolutionFormState {
   market: string;
   /** Comma- or whitespace-separated source IDs, in preference order. */
   pinned: string;
+  completeness?: DeclarativeSourceResolveQuery["completeness"];
 }
 
 export const DEFAULT_SOURCE_RESOLUTION_FORM: SourceResolutionFormState = {
@@ -282,6 +283,7 @@ export function buildSourceResolutionQuery(form: SourceResolutionFormState): Sou
   if (errors.length > 0) return { kind: "invalid", errors };
 
   const pin = parsePinnedSources(form.pinned);
+  if (form.pinned.trim() && !pin.length) return { kind: "invalid", errors: ["Enter a source name or clear pinned sources."] };
   const market = form.market.trim();
   return {
     kind: "valid",
@@ -292,6 +294,7 @@ export function buildSourceResolutionQuery(form: SourceResolutionFormState): Sou
       ...(form.priceBasis ? { priceBasis: form.priceBasis } : {}),
       ...(currency ? { currency: currency.toUpperCase() } : {}),
       use: form.use,
+      ...(form.completeness ? { completeness: form.completeness } : {}),
       ...(market ? { market } : {}),
       ...(pin.length > 0 ? { pin } : {})
     }

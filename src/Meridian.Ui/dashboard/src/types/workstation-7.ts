@@ -1148,6 +1148,14 @@ export interface ProviderRoutePreviewResponse {
 // --- Backfill mutation types ---
 
 export interface BackfillTriggerRequest {
+  sourcePolicy?: {
+    use?: string;
+    priceBasis?: string;
+    currency?: string;
+    market?: string;
+    completeness?: string;
+    pinnedSources: string[];
+  };
   provider: string | null;
   symbols: string[];
   from: string | null;

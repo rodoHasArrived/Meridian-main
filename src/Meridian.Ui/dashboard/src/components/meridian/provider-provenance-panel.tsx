@@ -4,6 +4,7 @@ import { getBackfillClonePlan, runBackfillClone } from "@/lib/api";
 import { isApiError } from "@/lib/api-errors";
 import type {
   BackfillClonePlan,
+  AcquisitionReceipt,
   ProviderProvenanceReceipt,
   ProviderProvenanceRequest,
   ProviderProvenanceSource,
@@ -35,6 +36,9 @@ const exportKeys = [
   "responsesWithData", "unavailable", "emptyResponses", "staleResponses", "staleResponsesAccepted", "replayEvents",
   "from", "to", "symbols", "granularity", "maxConcurrentSymbols", "symbolPriorities", "symbol", "resumeFromCheckpoint",
   "initialCash", "adjustForCorporateActions", "failOnUnknownSymbols", "withheldSymbolCount", "usesDiscoveredUniverse", "skipExistingData", "fillGapsOnly",
+  "acquisitions", "sourceId", "priceBasis", "currency", "permittedUses", "intendedUse", "requirement",
+  "outcome", "completeness", "rowsReceived", "rowsAdmitted", "rowsRejected", "duplicateRowsCollapsed",
+  "gaps", "code", "dated", "evidence", "expectedSessions", "observedSessions", "missingSessions",
   ...Object.keys(validationFields)
 ];
 
@@ -97,6 +101,31 @@ function profileFields(profile: ProviderProvenanceValidation): Field[] {
     .map((key) => [validationFields[key], profile[key]]);
 }
 
+function acquisitionFields(a: AcquisitionReceipt, limit = Infinity): Field[] {
+  const fields: Field[] = [
+    ["Scope", `${a.symbol} · ${a.from ?? "open start"} to ${a.to ?? "open end"}`],
+    ["Source", `${a.sourceId} · ${a.priceBasis} prices · ${a.currency}`],
+    ["Permitted use", a.permittedUses == null ? "Undeclared · internal research, backtest and display assumed" : a.permittedUses.join(", ") || "None"],
+    ["Requested use", `${a.intendedUse ?? "Unspecified"} · ${a.requirement ?? "No completeness policy"}`],
+    ["Acquisition", `${a.completeness} · ${a.outcome}`],
+    ["Response", `${a.rowsReceived ?? "Unknown"} received · ${a.rowsAdmitted} admitted · ${a.rowsRejected} refused · ${a.duplicateRowsCollapsed} duplicates collapsed`],
+    ["Evidence", `${a.evidence}${a.receiptId ? " · " + a.receiptId : ""}`],
+    ["Expected sessions", a.expectedSessions == null ? "Calendar coverage unavailable" : `${a.observedSessions} of ${a.expectedSessions} observed`]
+  ];
+  if (a.missingSessions?.length) fields.push(["Missing sessions", a.missingSessions.join(", ")]);
+  if (a.gaps.length > limit) fields.push(["Issues", `Showing ${limit} of ${a.gaps.length}. Export the report for all affected dates.`]);
+  for (const [index, gap] of a.gaps.entries()) {
+    if (index >= limit) break;
+    fields.push([`Issue ${index + 1}`, `${gap.code} · ${gap.dated ? (gap.from ?? "open start") + " to " + (gap.to ?? "open end") : "Date unknown"}`]);
+  }
+  if (a.evidence === "Failed" || (a.requirement === "attested" && a.evidence !== "Retained")) {
+    fields.push(["Correction", "Restore receipt storage or select an eligible source that retains evidence, then retry."]);
+  } else if (a.completeness !== "Complete" || a.outcome === "refused-observations") {
+    fields.push(["Correction", "Check the instrument mapping and dates. Resolve sources again for a narrower window or select another eligible source."]);
+  }
+  return fields;
+}
+
 export function serializeProviderProvenance(receipt: ProviderProvenanceReceipt, format: "json" | "txt"): string {
   if (format === "json") return `${JSON.stringify(receipt, exportKeys, 2)}\n`;
 
@@ -104,6 +133,7 @@ export function serializeProviderProvenance(receipt: ProviderProvenanceReceipt, 
   return [
     "Provider provenance receipt", "", ...lines(receiptFields(receipt)), "",
     ...receipt.providers.flatMap((source) => [`Provider ${source.providerId}`, ...lines(providerFields(source)), ""]),
+    ...(receipt.acquisitions ?? []).flatMap(a => ["Acquisition", ...lines(acquisitionFields(a)), ""]),
     "Request", ...lines(requestFields(receipt.request)), "", "Validation profile", ...lines(profileFields(receipt.validationProfile)),
     ...(receipt.reproductionUnavailableReason ? ["", "Reproduction unavailable", receipt.reproductionUnavailableReason] : []), ""
   ].join("\n");
@@ -228,14 +258,23 @@ export function ProviderProvenancePanel({ receipt, onBackfillCompleted }: {
 }) {
   if (!receipt) return <p className="mt-3 text-xs text-muted-foreground">Provider provenance was unavailable for this result.</p>;
 
+  const outcomes = [...new Set(receipt.acquisitions?.map(a =>
+    a.completeness + (a.evidence === "Failed" ? " (retention failed)" : "")
+  ))];
   const actual = receipt.providers.filter((source) => source.replayEvents > 0 || source.responsesWithData > 0 || source.staleResponsesAccepted > 0);
   const summary = (actual.length > 0 ? actual : receipt.providers).map((source) => source.providerId).join(", ");
   return (
     <details className="mt-3 min-w-0 rounded-md border border-border bg-background/30">
       <summary className="cursor-pointer break-words rounded-md px-3 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary">
-        Provider provenance <span className="font-normal text-muted-foreground">· {summary || "Unavailable"}{receipt.fallbackOccurred ? " · Fallback used" : ""}</span>
+        Provider provenance {outcomes.length ? `· ${outcomes.join(", ")} ` : null}<span className="font-normal text-muted-foreground">· {summary || "Unavailable"}{receipt.fallbackOccurred ? " · Fallback used" : ""}</span>
       </summary>
       <div className="space-y-3 border-t border-border p-3">
+        {receipt.acquisitions?.map((a, index) => (
+          <section key={index} className="space-y-2 border-b border-border pb-3">
+            <h4 className="text-sm font-semibold">{a.symbol} · {a.completeness} · {a.outcome}</h4>
+            <FieldList fields={acquisitionFields(a, 25)} />
+          </section>
+        ))}
         <FieldList fields={receiptFields(receipt)} />
         {receipt.providers.map((source, index) => (
           <ReceiptDetails key={`${source.providerId}-${index}`} label={`Provider ${source.providerId}`} fields={providerFields(source)} />

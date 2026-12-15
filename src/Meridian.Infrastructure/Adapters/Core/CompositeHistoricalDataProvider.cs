@@ -218,6 +218,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
     /// <param name="capture">Provenance capture for the run.</param>
     /// <param name="ct">Cancellation.</param>
     /// <param name="captureAttempt">Routing attempt observer; replaces the composite's own for this call.</param>
+    /// <param name="expectedSessions">Calendar sessions used solely for observed coverage.</param>
     /// <param name="observeAcquisition">
     /// Receives the evidence of the acquisition whose bars were accepted, for this call only.
     /// Providers without evidence capability are reported as unattested.
@@ -229,7 +230,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
     /// </remarks>
     public async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to,
         BackfillProvenanceCapture? capture, CancellationToken ct, Action<BackfillRoutingAttempt>? captureAttempt = null,
-        Action<HistoricalAcquisitionAttestation>? observeAcquisition = null)
+        Action<HistoricalAcquisitionAttestation>? observeAcquisition = null, IReadOnlyCollection<DateOnly>? expectedSessions = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -246,7 +247,19 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
             candidateSelector: GetOrderedProviders,
             fetchAsync: async (provider, resolved, token) =>
             {
-                var acquired = await HistoricalAcquisitionEvidence.AcquireAsync(provider, resolved, from, to, token).ConfigureAwait(false);
+                HistoricalDailyBarAcquisition acquired;
+                try
+                {
+                    acquired = await HistoricalAcquisitionEvidence.AcquireAsync(provider, resolved, from, to, token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested)
+                {
+                    capture?.RecordFailure(provider, symbol, from, to, ex);
+                    throw;
+                }
+                capture?.RecordAcquisition(ResolvedHistoricalSourceReader.Describe(provider), symbol, from, to,
+                    acquired.Attestation, acquired.Bars.Count == 0 ? "empty" : "returned",
+                    expectedSessions is null ? null : HistoricalSessionCoverage.Of(expectedSessions, acquired.Bars));
                 var bound = BindDailyBars(acquired.Bars, symbol, resolved, provider.Name);
                 acquisitions.AddOrUpdate(bound, acquired.Attestation);
                 return bound;

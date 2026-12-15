@@ -182,6 +182,11 @@ public sealed class WorkstationBackfillQueue(
         new(execution.ExecutionId, GetStatus(execution, now), execution.WorkstationSubmission!.Request.Provider,
             execution.ScheduledAt, execution.WorkstationSubmission.Estimate);
 
+    private static bool SamePolicy(ProviderSdk.HistoricalSourcePolicy? left, ProviderSdk.HistoricalSourcePolicy? right) =>
+        left is null || right is null ? left == right :
+        (left with { PinnedSources = null }) == (right with { PinnedSources = null }) &&
+        (left.PinnedSources ?? []).SequenceEqual(right.PinnedSources ?? [], StringComparer.OrdinalIgnoreCase);
+
     private static bool MatchesSubmission(WorkstationBackfillSubmission? existing, string tenantId, BackfillRequest request,
         DateTimeOffset? runAt, string? alternativeFor)
     {
@@ -194,6 +199,7 @@ public sealed class WorkstationBackfillQueue(
         return prior.Provider.Equals(normalized.Provider, StringComparison.OrdinalIgnoreCase) && prior.From == normalized.From &&
             prior.To == normalized.To && prior.Granularity == normalized.Granularity &&
             prior.ResumeFromCheckpoint == normalized.ResumeFromCheckpoint &&
+            SamePolicy(prior.SourcePolicy, normalized.SourcePolicy) &&
             prior.Symbols.SequenceEqual(normalized.Symbols, StringComparer.OrdinalIgnoreCase);
     }
 }

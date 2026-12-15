@@ -77,6 +77,41 @@ async function open() {
 }
 
 describe("DeclarativeSourceResolutionRegion", () => {
+  it("pins the selected source and keeps refused rows separate from expected sessions", async () => {
+    routeFetch(() => jsonResponse(resolved));
+    const { user } = await open();
+    await user.type(screen.getByLabelText("Resolution symbol"), "AAPL");
+    await user.selectOptions(screen.getByLabelText("Acquisition evidence"), "attested");
+    await user.click(screen.getByRole("button", { name: "Resolve sources" }));
+    const run = await screen.findByRole("button", { name: "Backfill from eod-a" });
+    expect(screen.queryByRole("button", { name: "Backfill from fx-feed" })).toBeNull();
+    expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain("completeness=attested");
+    fetchMock.mockResolvedValueOnce(jsonResponse({
+      success: false, barsWritten: 0, provider: "eod-a", symbols: ["AAPL"],
+      providerProvenance: {
+        capability: "HistoricalBars", providers: [], fallbackChain: [], validationProfile: { version: "v1" },
+        request: { symbols: ["AAPL"] }, acquisitions: [{
+          symbol: "AAPL", sourceId: "provider-1", priceBasis: "Raw", currency: "USD",
+          permittedUses: ["Research"], intendedUse: "Research", requirement: "attested", outcome: "incomplete",
+          completeness: "Partial", evidence: "Retained", rowsAdmitted: 2, rowsRejected: 1, rowsReceived: 3,
+          duplicateRowsCollapsed: 0, gaps: [{ from: "2026-01-07", to: "2026-01-07", code: "missing-field", dated: true }],
+          expectedSessions: 5, observedSessions: 2, missingSessions: ["2026-01-06", "2026-01-07", "2026-01-08"]
+        }]
+      }
+    }));
+    await user.click(run);
+    expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toMatchObject({
+      provider: "eod-a", sourcePolicy: { use: "research", pinnedSources: ["eod-a"], completeness: "attested" }
+    });
+    await user.click(await screen.findByText(/Provider provenance · Partial/));
+    expect(screen.getByText(/2 admitted · 1 refused/)).toBeVisible();
+    expect(screen.getByText("2 of 5 observed")).toBeVisible();
+    expect(screen.getByText(/missing-field · 2026-01-07/)).toBeVisible();
+    expect(screen.getByText(/select another eligible source/)).toBeVisible();
+    await user.type(screen.getByLabelText("Resolution symbol"), "X");
+    expect(screen.queryByText(/2 admitted · 1 refused/)).toBeNull();
+  });
+
   it("lazily loads the catalog and shows registered, rejected and retained-only instances without secret values", async () => {
     routeFetch(() => jsonResponse(resolved));
     await open();

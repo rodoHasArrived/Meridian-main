@@ -1,5 +1,8 @@
 using System.Collections.Immutable;
 using Meridian.Contracts.Operations;
+using Meridian.ProviderSdk;
+using Meridian.Core.Config;
+using Meridian.Infrastructure.Adapters.Declarative;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.NasdaqDataLink;
 
@@ -12,7 +15,69 @@ public sealed class BackfillProvenanceCapture
     private readonly Dictionary<IHistoricalDataProvider, Counts> _counts = new(ReferenceEqualityComparer.Instance);
     private readonly ImmutableArray<IHistoricalDataProvider> _candidates;
     private readonly bool _isComposite;
+    public IReadOnlyList<HistoricalSourceDeclarationConfig>? SourceDeclarations { get; init; }
+    private readonly bool _usesPolicy;
     private bool _fallbackOccurred;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<HistoricalAcquisitionReceipt> _acquisitions = new();
+
+    public void RecordResolution(SourcePolicyHistoricalDataProvider gate, HistoricalSourceReadResult result)
+    {
+        var requirement = result.Decision.Requirement;
+        foreach (var attempt in result.Attempts)
+        {
+            var candidate = gate.Candidates.First(c => string.Equals(c.SourceId, attempt.SourceId, StringComparison.OrdinalIgnoreCase));
+            var provider = _candidates.First(p => string.Equals(p.Name, attempt.SourceId, StringComparison.OrdinalIgnoreCase));
+            if (attempt.Contacted)
+            {
+                Observe(provider, BackfillProviderObservation.Requested);
+                Observe(provider, attempt.Outcome switch
+                {
+                    "served" or "partial" => BackfillProviderObservation.Data,
+                    "empty" => BackfillProviderObservation.Empty,
+                    _ => BackfillProviderObservation.Unavailable
+                });
+            }
+            RecordAcquisition(candidate, requirement.Symbol, requirement.From, requirement.To,
+                attempt.Acquisition, attempt.Outcome, attempt.Coverage, requirement);
+        }
+        if (result.ServedBy is not null && result.Attempts.Count > 1)
+        {
+            lock (_gate)
+                _fallbackOccurred = true;
+        }
+    }
+
+    public void RecordFailure(IHistoricalDataProvider provider, string symbol, DateOnly? from, DateOnly? to, Exception error)
+    {
+        var failed = DeclarativeResponseRejectedException.EvidenceFor(error);
+        RecordAcquisition(ResolvedHistoricalSourceReader.Describe(provider), symbol, from, to,
+            failed?.ToAttestation(), "failed");
+    }
+
+    public void RecordAcquisition(HistoricalSourceCandidate source, string symbol, DateOnly? from, DateOnly? to,
+        HistoricalAcquisitionAttestation? evidence, string outcome, HistoricalSessionCoverage? coverage = null,
+        HistoricalSourceRequirement? requirement = null)
+    {
+        if (requirement is null && source.Kind == "native" && SourceDeclarations is not null)
+        {
+            foreach (var declaration in SourceDeclarations)
+                if (string.Equals(declaration?.ProviderId?.Trim(), source.SourceId, StringComparison.OrdinalIgnoreCase))
+                    source = ResolvedHistoricalSourceReader.ApplyDeclaration(source, declaration!);
+        }
+        // Never copy exception details, provider URLs, private instance names or vendor payloads.
+        _acquisitions.Enqueue(new(
+            ProviderProvenanceLabels.IsSymbol(symbol) ? symbol : "Withheld", from, to,
+            ProviderProvenanceLabels.ProviderId(source.SourceId), source.DeclaredPriceBasis?.ToString() ?? "Unknown",
+            source.DeclaredCurrency is { Length: 3 } currency && currency.All(char.IsAsciiLetter) ? currency : "Unknown",
+            source.PermittedUses?.Select(static use => use.ToString()).ToArray(), requirement?.Use.ToString(),
+            requirement is null ? null : HistoricalAcquisitionAdmission.Name(requirement.EffectiveCompleteness),
+            outcome, evidence?.Completeness.ToString() ?? "Failed",
+            evidence?.IsAttested == true ? evidence.RowsReceived : null, evidence?.RowsAdmitted ?? 0,
+            evidence?.RowsRejected ?? 0, evidence?.DuplicateRowsCollapsed ?? 0,
+            evidence?.Gaps.Select(static gap => new AcquisitionGapReceipt(gap.From, gap.To, gap.Code, gap.Dated)).ToArray() ?? [],
+            evidence?.Evidence.ToString() ?? "NotRetained", evidence?.ReceiptId,
+            coverage?.ExpectedSessions, coverage?.ObservedSessions, coverage?.MissingSessions.ToArray()));
+    }
 
     public BackfillProvenanceCapture(IHistoricalDataProvider provider, DataGranularity granularity,
         bool symbolTimelineResolution, bool background = false, Func<string, int>? resolveStaleToleranceDays = null,
@@ -20,7 +85,10 @@ public sealed class BackfillProvenanceCapture
     {
         _isComposite = provider is CompositeHistoricalDataProvider;
         var composite = provider as CompositeHistoricalDataProvider;
-        _candidates = composite?.GetCandidates(granularity) ?? [provider];
+        _usesPolicy = provider is SourcePolicyHistoricalDataProvider;
+        _candidates = provider is SourcePolicyHistoricalDataProvider gate
+            ? gate.Sources.ToImmutableArray()
+            : composite?.GetCandidates(granularity) ?? [provider];
         Sources = _candidates.Select(candidate => Describe(candidate) with
         {
             Priority = composite?.GetReceiptPriority(candidate) ?? resolvePriority?.Invoke(candidate) ?? candidate.Priority,
@@ -49,7 +117,7 @@ public sealed class BackfillProvenanceCapture
     public ImmutableArray<ProviderProvenanceSource> Sources { get; }
     public ProviderProvenanceAccess Access { get; }
     public ProviderProvenanceValidation Validation { get; }
-    public string RoutingDecision => _isComposite ? "Composite failover" : "Explicit provider";
+    public string RoutingDecision => _usesPolicy ? "Source policy" : _isComposite ? "Composite failover" : "Explicit provider";
 
     public static bool CanUseProviderForTenant(IHistoricalDataProvider provider, string? tenantId) =>
         tenantId is null || ProviderRuntimeProvenance.Find(provider)?.TenantId is not { } owner ||
@@ -183,7 +251,10 @@ public sealed class BackfillProvenanceCapture
             providers.ToImmutable(), _isComposite ? Sources.Select(p => p.ProviderId).ToImmutableArray() : [],
             fallbackOccurred, Validation, request, startedUtc, completedUtc,
             semantics.Length switch { 0 => "No provider data returned", 1 => semantics[0], _ => "Mixed historical data semantics" },
-            unavailableReason);
+            unavailableReason)
+        {
+            Acquisitions = _acquisitions.IsEmpty ? null : _acquisitions.ToArray()
+        };
     }
 
     public static ProviderProvenanceRequest DescribeRequest(DateOnly? from, DateOnly? to, IEnumerable<string> symbols,

@@ -29,7 +29,11 @@ public sealed record HistoricalSourceAttempt(
     string? Detail,
     int BarsReturned,
     string? AcquisitionStatus = null,
-    HistoricalAcquisitionAttestation? Acquisition = null);
+    HistoricalAcquisitionAttestation? Acquisition = null)
+{
+    public HistoricalSessionCoverage? Coverage { get; init; }
+    public bool Contacted { get; init; } = true;
+}
 
 /// <summary>Requested sessions compared with the sessions observed. Not an acquisition verdict.</summary>
 /// <param name="ExpectedSessions">Sessions the consumer's calendar expects in the window.</param>
@@ -278,6 +282,10 @@ public sealed class ResolvedHistoricalSourceReader
             return new(decision, "unavailable", null, [], attempts);
 
         var completeness = requirement.EffectiveCompleteness;
+        // Explicit whole-response requirements cannot be relaxed by a calendar. For a
+        // purpose default, non-trading placeholders continue to be immaterial.
+        var admissionSessions = requirement.Completeness is HistoricalCompletenessRequirement.RequireComplete
+            or HistoricalCompletenessRequirement.RequireAttestedComplete ? null : expectedSessions;
         foreach (var sourceId in decision.EligibleInOrder)
         {
             ct.ThrowIfCancellationRequested();
@@ -294,11 +302,15 @@ public sealed class ResolvedHistoricalSourceReader
             if (completeness != HistoricalCompletenessRequirement.AllowPartial && unresolved.Count > 0 &&
                 HistoricalAcquisitionAdmission.AffectsExpectedSessions(
                     unresolved.Select(static r => new HistoricalAcquisitionGap(r.From, r.To, DeclarativeBarAcquisition.UnresolvedInstrumentCode)),
-                    expectedSessions))
+                    admissionSessions))
             {
                 attempts.Add(new(sourceId, "incomplete",
                     $"{sourceId} has no provider identifier for part of the requested sessions; a complete acquisition is required, so it was not asked.",
-                    0, "partial"));
+                    0, "partial", new HistoricalAcquisitionAttestation(sourceId, HistoricalAcquisitionCompleteness.Partial,
+                        0, 0, 0, 0, new Dictionary<string, int>(),
+                        unresolved.Select(static r => new HistoricalAcquisitionGap(r.From, r.To, DeclarativeBarAcquisition.UnresolvedInstrumentCode)).ToArray(),
+                        HistoricalEvidenceRetention.NotRetained))
+                { Contacted = false });
                 continue;
             }
 
@@ -315,19 +327,20 @@ public sealed class ResolvedHistoricalSourceReader
             catch (Exception ex)
             {
                 _log.Warning("Historical source {Source} could not serve {Symbol}: {Reason}", sourceId, LogSanitizer.Sanitize(requirement.Symbol), ex.GetType().Name);
-                attempts.Add(new(sourceId, "failed", $"{ex.GetType().Name}: {ex.Message}", 0, ClassifyFailure(ex),
-                    (ex as DeclarativeResponseRejectedException)?.Acquisition?.ToAttestation()));
+                attempts.Add(new(sourceId, "failed", "The source request failed. Check provider status and retry.", 0, ClassifyFailure(ex),
+                    DeclarativeResponseRejectedException.EvidenceFor(ex)?.ToAttestation()));
                 continue;
             }
 
             var bars = acquired.Bars;
             var attestation = acquired.Attestation;
+            var coverage = expectedSessions is null ? null : HistoricalSessionCoverage.Of(expectedSessions, bars);
             var refusal = Contradiction(requirement, bars);
             if (refusal is not null)
             {
                 _log.Warning("Historical source {Source} returned observations that contradict the requirement for {Symbol}: {Reason}",
                     sourceId, LogSanitizer.Sanitize(requirement.Symbol), LogSanitizer.Sanitize(refusal));
-                attempts.Add(new(sourceId, "refused-observations", refusal, bars.Count, Describe(attestation), attestation));
+                attempts.Add(new(sourceId, "refused-observations", refusal, bars.Count, Describe(attestation), attestation) { Coverage = coverage });
                 continue;
             }
 
@@ -335,33 +348,34 @@ public sealed class ResolvedHistoricalSourceReader
             {
                 // An empty answer for a window that was only partly requested, or without the evidence
                 // the requirement needs, is not evidence of absence.
-                var verdictEmpty = HistoricalAcquisitionAdmission.Evaluate(completeness, requirement.Use, attestation, expectedSessions);
-                if (!verdictEmpty.Admitted)
+                var verdictEmpty = HistoricalAcquisitionAdmission.Evaluate(completeness, requirement.Use, attestation, admissionSessions);
+                if (!verdictEmpty.Admitted || attestation.Completeness == HistoricalAcquisitionCompleteness.Partial)
                 {
                     attempts.Add(new(sourceId, "incomplete", verdictEmpty.Detail, 0,
-                        attestation.Completeness == HistoricalAcquisitionCompleteness.Partial ? "partial" : verdictEmpty.Status, attestation));
+                        attestation.Completeness == HistoricalAcquisitionCompleteness.Partial ? "partial" : verdictEmpty.Status, attestation)
+                    { Coverage = coverage });
                     continue;
                 }
 
                 attempts.Add(new(sourceId, "empty", "The source answered with no bars for the requested sessions.", 0,
-                    attestation.IsAttested ? "empty" : "unattested", attestation));
+                    attestation.IsAttested ? "empty" : "unattested", attestation)
+                { Coverage = coverage });
                 continue;
             }
 
-            var verdict = HistoricalAcquisitionAdmission.Evaluate(completeness, requirement.Use, attestation, expectedSessions);
+            var verdict = HistoricalAcquisitionAdmission.Evaluate(completeness, requirement.Use, attestation, admissionSessions);
             if (!verdict.Admitted)
             {
                 _log.Warning("Historical source {Source} acquisition for {Symbol} does not satisfy the {Completeness} requirement: {Reason}",
                     sourceId, LogSanitizer.Sanitize(requirement.Symbol), HistoricalAcquisitionAdmission.Name(completeness),
                     LogSanitizer.Sanitize(verdict.Detail ?? verdict.Status));
-                attempts.Add(new(sourceId, "incomplete", verdict.Detail, bars.Count, Describe(attestation), attestation));
+                attempts.Add(new(sourceId, "incomplete", verdict.Detail, bars.Count, Describe(attestation), attestation) { Coverage = coverage });
                 continue;
             }
 
             var ordered = bars.OrderBy(static b => b.SessionDate).ToArray();
-            var coverage = expectedSessions is null ? null : HistoricalSessionCoverage.Of(expectedSessions, ordered);
             var partial = verdict.Status == "partial";
-            attempts.Add(new(sourceId, partial ? "partial" : "served", verdict.Detail, bars.Count, Describe(attestation), attestation));
+            attempts.Add(new(sourceId, partial ? "partial" : "served", verdict.Detail, bars.Count, Describe(attestation), attestation) { Coverage = coverage });
             return new(decision, partial ? "partial" : "served", sourceId, ordered, attempts, attestation, coverage);
         }
 
@@ -380,6 +394,7 @@ public sealed class ResolvedHistoricalSourceReader
                 HistoricalAcquisitionCompleteness.Complete => "complete",
                 HistoricalAcquisitionCompleteness.Partial => "partial",
                 HistoricalAcquisitionCompleteness.Empty => "empty",
+                HistoricalAcquisitionCompleteness.Failed => "failed",
                 _ => "unattested"
             };
 
@@ -457,9 +472,9 @@ public sealed class SourcePolicyHistoricalDataProvider : IHistoricalAcquisitionE
         Name = name;
         _policy = policy;
         _log = log ?? Log.ForContext<SourcePolicyHistoricalDataProvider>();
-        _reader = new ResolvedHistoricalSourceReader(
-            sources.Where(static s => s is not null and not CompositeHistoricalDataProvider and not SourcePolicyHistoricalDataProvider),
-            log: _log, declarations: declarations);
+        Sources = sources.Where(static s => s is not null and not CompositeHistoricalDataProvider and not SourcePolicyHistoricalDataProvider)
+            .DistinctBy(static s => s.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+        _reader = new ResolvedHistoricalSourceReader(Sources, log: _log, declarations: declarations);
     }
 
     /// <inheritdoc />
@@ -476,6 +491,8 @@ public sealed class SourcePolicyHistoricalDataProvider : IHistoricalAcquisitionE
 
     /// <summary>The policy applied.</summary>
     public HistoricalSourcePolicy Policy => _policy;
+
+    internal IReadOnlyList<IHistoricalDataProvider> Sources { get; }
 
     /// <summary>The sources resolution considers.</summary>
     public IReadOnlyCollection<HistoricalSourceCandidate> Candidates => _reader.Candidates;
