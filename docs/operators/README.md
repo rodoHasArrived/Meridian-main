@@ -13,7 +13,6 @@ This is the canonical operator procedure lane for Meridian setup, provider workf
 ## What Is Canonical Here
 
 - **Canonical**: this page + active operator procedure files below.
-- **Transitional**: retained `docs/operations/*` compatibility paths; their index records active consumers.
 - **Historical/source material**: pinned archived provider/operation documents and dated snapshots;
   follow their replacement links and verify historical claims against current source.
 - **Generated**: route to `docs/generated/` and generated registry outputs.
@@ -46,10 +45,13 @@ Lookup tables and contract shape belong in [Reference](../reference/README.md). 
 | Journal file import | [Journal File Import](./journal-file-import.md) | importing GL journal files and Meridian `general-ledger.v1` exports as governed workbench drafts |
 | Whether an investor subscription or redemption has posted | [Capital posting workpaper](capital-posting-workpaper.md) | pending activity, posted investor equity and unresolved evidence by currency |
 | Why a posted balance changed | [Posted Balance Explanations](posted-balance-explanations.md) | exact current/prior drivers, unresolved amounts, journal proof and scoped export |
+| Compare hypothetical cash and funding decisions offline | [Economic scenarios](economic-scenarios.md) | synthetic study, JSON inputs, model limits and decision evidence |
 | Connect a broker or bank account and sync positions and cash | [Brokerage and Bank Account Sync](brokerage-account-sync.md) | connection, fund-account link, sync health and the 30-minute staleness rule, ledger comparison, and what a snapshot does not authorize |
 | Follow an order to its fill, audit trail and ledger entry | [Execution Evidence Review](execution-evidence-review.md) | risk outcomes, paper-fill limits, audit search, fill-posting status, kill switch and cancel-all incidents |
 | Find a cash, margin or collateral figure and what it rests on | [Cash and Collateral](cash-and-collateral.md) | reported balances, broker snapshots, projections and ledger checks; margin control and collateral exposure; desktop locations |
+| Keep a recurring review of inbox items without rebuilding the filter | [Saved Operator Worklists](operator-worklists.md) | personal, revisioned filters over the permission-filtered operator inbox; preview, conflicts and compatibility notices |
 | Run a backtest that can be reproduced on the same data | [Backtests on a Frozen Dataset](research-working-sets.md) | seal, verify and retire in **Data › Storage**; choose the **Data basis** in the Strategy Builder backtest (browser); API steps included |
+| Keep, preview or audit market-data deletion | [Market-Data Retention](market-data-retention.md) | what can delete data (including the 365-day fallback), preservation holds, disposition preview, dry run, receipts and interrupted runs |
 | Startup, restart, and shutdown control | [Lifecycle Control Plane](../reference/lifecycle-control-plane.md) | states, supervisor commands, database ownership, and receipts |
 | Failed, blocked, or warning operation | [Verified Outcome Recovery](./verified-outcome-recovery.md) | terminal receipt triage, evidence verification, safe retry, and escalation |
 | Historical journal legs missing their currency | [Ledger Currency Backfill](./ledger-currency-backfill.md) | why legs are currency-blind, what the repair may assert, and the survey/affirm workflow |
@@ -96,10 +98,10 @@ supported. Historical links pinned to a Git commit remain evidence for that comm
 
 | Legacy path | Canonical replacement | Status | Notes |
 | --- | --- | --- | --- |
-| `docs/operations/README.md` | [README.md](./README.md) | Canonical | legacy routing hub points to operator canonical entry |
+| `docs/operations/README.md` | [README.md](./README.md) | Canonical | legacy routing hub; folder retired 2026-12-14 |
 | `docs/operations/broker-order-routing-phased-runbook.md` | [README.md](./README.md) | Canonical | migration retained as historical archive + routing index |
 | `docs/operations/canonical-buyer-workflow.md` | [README.md](./README.md) | Canonical | migration retained as historical archive + routing index |
-| `docs/operations/operator-runbook.md` | [operator-runbook.md](./operator-runbook.md) | Canonical | active per-alert runbook; every `runbook_url` resolves here |
+| `docs/operations/operator-runbook.md` | [operator-runbook.md](./operator-runbook.md) | Canonical | active per-alert runbook; every `runbook_url` resolves here; redirect stub removed 2026-12-14 |
 | `docs/operations/provider-credential-management.md` | [provider-credentials.md](./provider-credentials.md) | Canonical | archived copy maintained |
 | `docs/operations/preflight-checklist.md` | [preflight-checklist.md](./preflight-checklist.md) | Canonical | legacy as source-material during migration |
 | `docs/operations/reconciliation-operations.md` | [reconciliation-operations.md](./reconciliation-operations.md) | Canonical | archived source retained |
@@ -114,14 +116,14 @@ supported. Historical links pinned to a Git commit remain evidence for that comm
 | `docs/operations/high-availability.md` | [failover-and-recovery.md](./failover-and-recovery.md) | Canonical | high-availability posture remains in failover lane |
 | `docs/operations/service-level-objectives.md` | [service-level-objectives.md](./service-level-objectives.md) | Canonical | active SLIs/SLOs, error budgets, and RTO/RPO |
 | `docs/operations/slo-review-template.md` | [README.md](./README.md) | Canonical | template retained as source-material pattern |
-| `docs/operations/cleanup-and-maintenance.md` | [README.md](./README.md) | Canonical | legacy cleanup posture migration |
+| `docs/operations/cleanup-and-maintenance.md` | [../development/cleanup-and-maintenance.md](../development/cleanup-and-maintenance.md) | Canonical | developer workspace hygiene; moved 2026-12-14 |
 | `docs/operations/disk-space-hygiene.md` | [README.md](./README.md) | Canonical | cleanup/ops hygiene migration |
 | `docs/operations/error-budget-policy-runbook.md` | [README.md](./README.md) | Canonical | ops reliability posture migration |
 | `docs/operations/ibkr-promotion-checklist.md` | [provider-onboarding-interactive-brokers.md](./provider-onboarding-interactive-brokers.md) | Canonical | provider promotion migration |
 | `docs/operations/provider-degradation-calibration.md` | [provider-onboarding-interactive-brokers.md](./provider-onboarding-interactive-brokers.md) | Canonical | provider reliability calibration indexed to onboarding policy |
 | `docs/operations/provider-degradation-policy.md` | [provider-onboarding-interactive-brokers.md](./provider-onboarding-interactive-brokers.md) | Canonical | provider reliability policy indexed to onboarding posture |
 | `docs/operations/fund-ops-persistence-cutover-runbook.md` | [fund-ops-persistence-cutover.md](./fund-ops-persistence-cutover.md) | Canonical | high-risk persistence control migration completed |
-| `docs/operations/live-execution-controls.md` | [../reference/provider-capability-matrix.md](../reference/provider-capability-matrix.md) | Canonical | live execution controls stay in capability/operations policy surface |
+| `docs/operations/live-execution-controls.md` | [../engineering/live-trading-engine.md](../engineering/live-trading-engine.md#safety-posture-paper-first) | Canonical | live-execution enablement; manual-override routes are in [provider-capability-matrix.md](../reference/provider-capability-matrix.md#live-execution-manual-override-routes); stub removed 2026-12-14 |
 | `docs/operations/governance-operator-workflow.md` | [README.md](./README.md) | Canonical | governance/operator workflow mapped to canonical index |
 | `docs/operations/portable-data-packager.md` | [README.md](./README.md) | Canonical | portability and packaging evidence remains source-only |
 | `docs/operations/performance-tuning.md` | [README.md](./README.md) | Canonical | operations performance tuning preserved as historical context |

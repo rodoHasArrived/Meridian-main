@@ -1,6 +1,6 @@
-import type { WorkspaceSummary } from "@/types";
 import { AMOUNT_PASSPORT_FRAGMENT_PREFIX } from "@/lib/amount-passport-api";
-import { WORKSTATION_ROUTE_CATALOG, resolveWorkstationRouteBreadcrumbLabel } from "@/lib/workspace";
+import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
+import { resolveWorkstationRoutePresentation, type WorkstationRoutePresentation } from "@/lib/workstation-route-presentation";
 import { VIEW_STATE_QUERY_KEY } from "@/lib/view-state-envelope";
 import { REPORTING_WORK_SELECTION_PARAM } from "@/components/meridian/reporting-hub.selection";
 import { RECONCILIATION_VIEW_QUERY_KEYS } from "@/screens/reconciliation-view-state";
@@ -17,13 +17,10 @@ export function buildRouteFocusState(
   pathname: string,
   search: string,
   hash: string,
-  activeWorkspace: WorkspaceSummary
+  presentation: WorkstationRoutePresentation = resolveWorkstationRoutePresentation(pathname, search, hash)
 ): AppShellRouteFocusState {
-  // Name the page the way the header breadcrumb does ("Trading", "Orders - Trading"), page first so
-  // browser tabs stay distinguishable; the product name already ends the document title.
-  const pageParts = pathname === "/" || pathname === "/today" ? ["Today"] : routePageParts(pathname, activeWorkspace);
-  const workspaceTitle = pageParts.join(" - ");
-  const announcedTitle = pageParts.join(", ");
+  // Page first ("Orders - Trading - Meridian") so browser tabs stay distinguishable; the title and
+  // announcement come from the same route presentation the header heading and breadcrumb read.
   const anchor = hash.startsWith(AMOUNT_PASSPORT_FRAGMENT_PREFIX) ? "" : hash;
   const targetElementId = normalizeHashTarget(anchor);
   const targetLabel = targetElementId ? formatHashTargetLabel(targetElementId) : null;
@@ -31,17 +28,12 @@ export function buildRouteFocusState(
   return {
     routeKey: `${pathname}${routeFocusSearch(pathname, search)}${anchor}`,
     announcement: targetLabel
-      ? `${announcedTitle} loaded. Jumping to ${targetLabel}.`
-      : `${announcedTitle} loaded.`,
-    documentTitle: `${workspaceTitle} - Meridian`,
+      ? `${presentation.announcement} Jumping to ${targetLabel}.`
+      : presentation.announcement,
+    documentTitle: presentation.documentTitle,
     targetElementId,
     fallbackElementId: "workbench-content"
   };
-}
-
-function routePageParts(pathname: string, activeWorkspace: WorkspaceSummary): string[] {
-  const pageLabel = resolveWorkstationRouteBreadcrumbLabel(pathname, activeWorkspace);
-  return pageLabel === activeWorkspace.label ? [activeWorkspace.label] : [pageLabel, activeWorkspace.label];
 }
 
 function routeFocusSearch(pathname: string, search: string): string {

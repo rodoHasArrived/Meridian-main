@@ -1019,6 +1019,14 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         CancellationToken ct,
         bool retainPostingApproval = true)
     {
+        // Stamp the policy in force on the journal's accounting date (the UTC date storage validates),
+        // so an approved journal dated before a governed policy revision posts under the prior policy.
+        if (_journalStore is ILedgerBookIdentityHistory history)
+        {
+            var revisions = await history.ListLedgerBookIdentityRevisionsAsync(ledgerBook.LedgerBookId, ct).ConfigureAwait(false);
+            ledgerBook = LedgerBookPolicyRevisionRules.InForceBook(ledgerBook, revisions, draft.AccountingDate);
+        }
+
         if (IsConsolidationDraft(draft))
         {
             postingCommand = postingCommand with

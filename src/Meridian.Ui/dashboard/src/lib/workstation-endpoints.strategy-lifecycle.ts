@@ -18,3 +18,31 @@ export function workstationRunResearchComparisonEndpoint(runId: string, research
 export function workstationRunRevisionAssessmentEndpoint(runId: string, againstRunId?: string | null): string {
   return `${routeWithParam(UI_API_ROUTES.RunsRevisionAssessment, "runId", runId)}${queryString({ againstRunId })}`;
 }
+
+/** Several retained runs added together over the dates they share. Posting it changes nothing. */
+export function workstationRunPortfolioStudyEndpoint(): string {
+  return UI_API_ROUTES.RunsPortfolioStudy;
+}
+
+/** The reviews retained for a paper or live run. GET reads them; POST records one. */
+export function workstationRunReviewsEndpoint(runId: string, maxAgeDays?: number | null): string {
+  return `${routeWithParam(UI_API_ROUTES.RunsReviews, "runId", runId)}${queryString({ maxAgeDays })}`;
+}
+
+/** The investment theses a run's strategy version was researched under. */
+export function workstationRunThesesEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.RunsTheses, "runId", runId);
+}
+
+/** One thesis with the evidence retained for its candidates now. */
+export function investmentThesisEndpoint(thesisId: string): string {
+  return routeWithParam(UI_API_ROUTES.InvestmentThesisById, "thesisId", thesisId);
+}
+
+export function investmentThesisCandidatesEndpoint(thesisId: string): string {
+  return routeWithParam(UI_API_ROUTES.InvestmentThesisCandidates, "thesisId", thesisId);
+}
+
+export function investmentThesisConclusionsEndpoint(thesisId: string): string {
+  return routeWithParam(UI_API_ROUTES.InvestmentThesisConclusions, "thesisId", thesisId);
+}

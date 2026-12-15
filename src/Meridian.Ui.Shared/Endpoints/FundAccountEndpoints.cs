@@ -265,7 +265,8 @@ public static partial class FundAccountEndpoints
             var accounts = await sync.DiscoverAccountsAsync(
                     (fundAccountIds, ct) => ResolveAccessibleBrokerageFundAccountsAsync(fundAccountIds, context, ct),
                     includeUnlinkedAccounts: EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance),
-                    ct: context.RequestAborted)
+                    ct: context.RequestAborted,
+                    tenantId: HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId)
                 .ConfigureAwait(false);
             return Results.Json(accounts, jsonOptions);
         })
@@ -273,6 +274,29 @@ public static partial class FundAccountEndpoints
         .WithTags("Fund Accounts")
         .RequirePermission(UserPermission.ViewTrades)
         .Produces<IReadOnlyList<WorkstationBrokerageAccountDto>>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status501NotImplemented)
+        .RequireWorkstationTenantCompanyScope();
+
+        app.MapGet(Meridian.Contracts.Api.UiApiRoutes.FundAccountBrokerageSyncDiscovery, async (HttpContext context) =>
+        {
+            if (!HasBrokerageSyncAccess(context))
+                return EndpointHelpers.Forbidden();
+
+            var sync = ResolveBrokerageSyncService(context);
+            if (sync is null)
+                return BrokerageSyncUnavailable();
+
+            var discovery = await sync.DiscoverAccountDiagnosticsAsync(
+                    (fundAccountIds, ct) => ResolveAccessibleBrokerageFundAccountsAsync(fundAccountIds, context, ct),
+                    ct: context.RequestAborted,
+                    tenantId: HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId)
+                .ConfigureAwait(false);
+            return Results.Json(discovery, jsonOptions);
+        })
+        .WithName("GetBrokerageSyncDiscovery")
+        .WithTags("Fund Accounts")
+        .RequirePermission(UserPermission.ViewTrades)
+        .Produces<BrokerageAccountDiscoveryDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status501NotImplemented)
         .RequireWorkstationTenantCompanyScope();
 
@@ -316,6 +340,39 @@ public static partial class FundAccountEndpoints
         .WithName("GetBrokerReportedAccountStates").RequirePermission(UserPermission.ViewTrades)
         .WithDescription("Returns what each linked broker last reported about its account (status, permissions, blocks, headline balances) from retained sync views. No broker is contacted.")
         .Produces<BrokerReportedAccountStateDto[]>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status501NotImplemented)
+        .RequireWorkstationTenantCompanyScope();
+
+        app.MapGet(Meridian.Contracts.Api.UiApiRoutes.ProviderRoutingConnectionEntitlements, async (HttpContext context) =>
+        {
+            // The report joins connection configuration with broker-reported account state, so the
+            // caller needs the permission for each and sees only the fund accounts it may see.
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ManageCredentials) || !HasBrokerageSyncAccess(context))
+                return EndpointHelpers.Forbidden();
+
+            var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (!tenant.HasTenantScope)
+                return EndpointHelpers.Forbidden();
+
+            var capabilities = context.RequestServices
+                .GetService<Meridian.Application.ProviderRouting.ProviderConnectionCapabilityService>();
+            var sync = ResolveBrokerageSyncService(context);
+            if (capabilities is null || sync is null)
+                return BrokerageSyncUnavailable();
+
+            var reports = await capabilities.GetReportsForTenantAsync(tenant.TenantId!, context.RequestAborted).ConfigureAwait(false);
+            var states = await sync.GetReportedAccountStatesAsync(
+                    (fundAccountIds, ct) => ResolveAccessibleBrokerageFundAccountsAsync(fundAccountIds, context, ct),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var result = Meridian.Application.ProviderRouting.ProviderConnectionEntitlementReportBuilder.Build(
+                reports, states, clock.GetUtcNow());
+            return Results.Json(result, jsonOptions);
+        })
+        .WithName("GetProviderRoutingConnectionEntitlements").RequirePermission(UserPermission.ManageCredentials)
+        .WithDescription("Returns, for each connection the tenant owns, what its adapter declares, what configuration would route, and what the institution last reported about the linked accounts (blocks, permissions). Retained evidence only; no institution is contacted and nothing is authorized.")
+        .Produces<Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto[]>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status501NotImplemented)
         .RequireWorkstationTenantCompanyScope();
 
@@ -427,7 +484,7 @@ public static partial class FundAccountEndpoints
             var view = await sync.GetActivityAsync(accountId, context.RequestAborted).ConfigureAwait(false);
             return view is null
                 ? Results.NotFound()
-                : Results.Json(view, jsonOptions);
+                : Results.Json(view with { AccountAliasDigests = null, CashHistoryChecksum = null }, jsonOptions);
         })
         .WithName("GetAccountBrokerageSyncActivity").WithTags("Fund Accounts").RequirePermission(UserPermission.ViewTrades)
         .Produces<FundAccountBrokerageSyncActivityDto>(StatusCodes.Status200OK)
@@ -545,14 +602,14 @@ public static partial class FundAccountEndpoints
             if (sync is null)
                 return BrokerageSyncUnavailable();
 
-            var q = context.Request.Query;
-            var from = DateOnly.TryParse(q["from"], out var parsedFrom) ? parsedFrom : (DateOnly?)null;
-            var to = DateOnly.TryParse(q["to"], out var parsedTo) ? parsedTo : (DateOnly?)null;
+            if (!TryReadCashWindow(context.Request.Query, out var from, out var to))
+                return Results.BadRequest("Use ordered UTC dates in yyyy-MM-dd format with a representable following day.");
             var performance = await sync.GetPerformanceAsync(accountId, from, to, context.RequestAborted).ConfigureAwait(false);
             return Results.Json(performance, jsonOptions);
         })
         .WithName("GetAccountBrokeragePerformance").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
         .Produces<BrokeragePortfolioPerformanceDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status501NotImplemented);
 
         group.MapGet("/{accountId:guid}/cash-flow", async (Guid accountId, HttpContext context) =>
@@ -564,14 +621,14 @@ public static partial class FundAccountEndpoints
             if (sync is null)
                 return BrokerageSyncUnavailable();
 
-            var q = context.Request.Query;
-            var from = DateOnly.TryParse(q["from"], out var parsedFrom) ? parsedFrom : (DateOnly?)null;
-            var to = DateOnly.TryParse(q["to"], out var parsedTo) ? parsedTo : (DateOnly?)null;
+            if (!TryReadCashWindow(context.Request.Query, out var from, out var to))
+                return Results.BadRequest("Use ordered UTC dates in yyyy-MM-dd format with a representable following day.");
             var cashFlow = await sync.GetCashFlowAsync(accountId, from, to, context.RequestAborted).ConfigureAwait(false);
             return Results.Json(cashFlow, jsonOptions);
         })
         .WithName("GetAccountBrokerageCashFlow").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
         .Produces<BrokerageCashFlowSummaryDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status501NotImplemented);
 
         // ── Balance snapshots ─────────────────────────────────────────────────
@@ -1180,11 +1237,25 @@ public static partial class FundAccountEndpoints
         else
         {
             var candidateSet = candidateIds.ToHashSet();
-            existingIds = (await queryService.ListAccountsAsync(null, null, null, ct).ConfigureAwait(false))
-                .Select(static account => account.AccountId)
-                .Where(candidateSet.Contains)
-                .Distinct()
-                .ToArray();
+            var accessible = new HashSet<Guid>();
+            var visibility = new Dictionary<Guid, bool>();
+            foreach (var account in await queryService.ListAccountsAsync(null, null, null, ct).ConfigureAwait(false))
+            {
+                if (!candidateSet.Contains(account.AccountId))
+                    continue;
+                if (account.FundId is { } fund)
+                {
+                    if (!visibility.TryGetValue(fund, out var visible))
+                    {
+                        visible = await IsBrokerageFundVisibleAsync(context, fund, ct).ConfigureAwait(false);
+                        visibility.Add(fund, visible);
+                    }
+                    if (!visible)
+                        continue;
+                }
+                accessible.Add(account.AccountId);
+            }
+            existingIds = accessible.ToArray();
         }
         if (EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance))
         {
@@ -1243,7 +1314,38 @@ public static partial class FundAccountEndpoints
         }
 
         var account = await queryService.GetAccountAsync(accountId, context.RequestAborted).ConfigureAwait(false);
-        return account is not null;
+        return account is not null && account.AccountId == accountId
+            && (account.FundId is not { } fund || await IsBrokerageFundVisibleAsync(context, fund, context.RequestAborted).ConfigureAwait(false));
+    }
+
+    // An account grant cannot override a fund already owned by another tenant. Use the registry's
+    // read-only visibility rule without claiming unbound funds or changing account assignments.
+    private static async Task<bool> IsBrokerageFundVisibleAsync(HttpContext context, Guid fund, CancellationToken ct)
+    {
+        if (context.RequestServices.GetService<IFundProfileTenancyRegistry>() is not { } registry)
+            return true;
+        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+        return !string.IsNullOrWhiteSpace(tenant.TenantId)
+            && await registry.IsAccessibleAsync(fund.ToString("D"), tenant.TenantId, tenant.CompanyId, ct).ConfigureAwait(false);
+    }
+
+    private static bool TryReadCashWindow(IQueryCollection query, out DateOnly? from, out DateOnly? to)
+    {
+        static bool Read(IQueryCollection query, string name, out DateOnly? date)
+        {
+            date = null;
+            if (!query.TryGetValue(name, out var values))
+                return true;
+            if (values.Count != 1 || !DateOnly.TryParseExact(values[0], "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsed)
+                || parsed == DateOnly.MaxValue)
+                return false;
+            date = parsed;
+            return true;
+        }
+
+        to = null;
+        return Read(query, "from", out from) && Read(query, "to", out to) && !(from > to);
     }
 
     private static async Task<WorkstationBrokerageSyncRunRequestDto?> ReadBrokerageSyncRequestAsync(

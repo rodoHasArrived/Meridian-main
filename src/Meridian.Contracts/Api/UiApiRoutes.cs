@@ -152,6 +152,7 @@ public static class UiApiRoutes
     public const string ProviderRoutingConnectionCredentialFinalize = "/api/provider-routing/connections/{connectionId}/credentials/finalize";
     public const string ProviderRoutingConnectionCapabilities = "/api/provider-routing/connection-capabilities";
     public const string ProviderRoutingInstitutions = "/api/provider-routing/institutions";
+    public const string ProviderRoutingConnectionEntitlements = "/api/provider-routing/connection-entitlements";
     public const string ProviderRoutingConnectionInstitution = "/api/provider-routing/connections/{connectionId}/institution";
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
     public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
@@ -550,6 +551,8 @@ public static class UiApiRoutes
     public const string FinancialArrangementAmendmentPreview = "/api/financial-arrangements/amendments/preview";
     public const string FinancialArrangementEvidenceExport = "/api/financial-arrangements/evidence/export";
     public const string FinancialArrangementEvidenceReplay = "/api/financial-arrangements/evidence/replay";
+    public const string FinancialArrangementPeriodComparison = "/api/financial-arrangements/compare/periods";
+    public const string FinancialArrangementObligationLadder = "/api/financial-arrangements/obligation-ladder";
     public const string FinancialArrangementCallScenarios = "/api/financial-arrangements/call-scenarios";
     public const string FinancialArrangementFixingRequirements = "/api/financial-arrangements/fixing-requirements";
     public const string SecurityMasterCashFlowProjectionRuns = "/api/security-master/{subjectId:guid}/cashflow-projections/runs";
@@ -952,6 +955,18 @@ public static class UiApiRoutes
     /// <summary>The signed-in operator's default operating scope (C1).</summary>
     public const string WorkstationOperatorScopePreference = "/api/workstation/operator/scope-preference";
 
+    /// <summary>The signed-in operator's saved worklists over the operator inbox, with the built-in starters.</summary>
+    public const string WorkstationOperatorWorklists = "/api/workstation/operator/worklists";
+
+    /// <summary>One of the signed-in operator's saved worklists (revise with PUT, delete with DELETE).</summary>
+    public const string WorkstationOperatorWorklistById = "/api/workstation/operator/worklists/{worklistId}";
+
+    /// <summary>A saved or built-in worklist applied to the caller's permission-filtered inbox.</summary>
+    public const string WorkstationOperatorWorklistItems = "/api/workstation/operator/worklists/{worklistId}/items";
+
+    /// <summary>Unsaved worklist criteria applied to the caller's inbox; nothing is saved.</summary>
+    public const string WorkstationOperatorWorklistPreview = "/api/workstation/operator/worklists/preview";
+
     /// <summary>The signed-in operator's presentation preferences (theme, density, time zone, descriptions, shortcuts).</summary>
     public const string WorkstationOperatorPreferences = "/api/workstation/operator/preferences";
 
@@ -1020,6 +1035,7 @@ public static class UiApiRoutes
     public const string OperationsContinuityReopen = "/api/workstation/operations/continuity/{workflowId:guid}/reopen";
     public const string RunsCompare = "/api/workstation/runs/compare";
     public const string RunsDiff = "/api/workstation/runs/diff";
+    public const string RunsPortfolioStudy = "/api/workstation/runs/portfolio-study";
     public const string RunsEquityCurve = "/api/workstation/runs/{runId}/equity-curve";
     public const string RunsFills = "/api/workstation/runs/{runId}/fills";
     public const string RunsAttribution = "/api/workstation/runs/{runId}/attribution";
@@ -1033,6 +1049,8 @@ public static class UiApiRoutes
     public const string ReconciliationStatementRuns = "/api/workstation/reconciliation/statement-runs";
     public const string ReconciliationStatementRunById = "/api/workstation/reconciliation/statement-runs/{runId}";
     public const string ReconciliationStatementRunValidation = "/api/workstation/reconciliation/statement-runs/{runId}/validation";
+    public const string ReconciliationStatementRunBrokerCash = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash";
+    public const string ReconciliationStatementRunBrokerCashInvestigate = "/api/workstation/reconciliation/statement-runs/{runId}/broker-cash/investigate";
     public const string ReconciliationStatementRunBreaks = "/api/workstation/reconciliation/statement-runs/{runId}/breaks";
     public const string ReconciliationStatementRunManualMatch = "/api/workstation/reconciliation/statement-runs/{runId}/manual-match";
     public const string ReconciliationStatementRunReconcile = "/api/workstation/reconciliation/statement-runs/{runId}/reconcile";
@@ -1094,9 +1112,17 @@ public static class UiApiRoutes
     /// </summary>
     public const string RunsContinuity = "/api/workstation/runs/{runId}/continuity";
     public const string RunsReviewPacket = "/api/workstation/runs/{runId}/review-packet";
+    public const string RunsTheses = "/api/workstation/runs/{runId}/theses";
+    public const string InvestmentTheses = "/api/workstation/theses";
+    public const string InvestmentThesisById = "/api/workstation/theses/{thesisId}";
+    public const string InvestmentThesisRevisions = "/api/workstation/theses/{thesisId}/revisions";
+    public const string InvestmentThesisCandidates = "/api/workstation/theses/{thesisId}/candidates";
+    public const string InvestmentThesisCandidateWithdrawals = "/api/workstation/theses/{thesisId}/candidate-withdrawals";
+    public const string InvestmentThesisConclusions = "/api/workstation/theses/{thesisId}/conclusions";
     public const string RunsStrategyVersionDiff = "/api/workstation/runs/{runId}/strategy-version-diff";
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
     public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";
+    public const string RunsReviews = "/api/workstation/runs/{runId}/reviews";
     public const string RunsLedgerTrialBalance = "/api/workstation/runs/{runId}/ledger/trial-balance";
     public const string RunsLedgerExport = "/api/workstation/runs/{runId}/ledger/export";
     public const string RunsLedgerJournal = "/api/workstation/runs/{runId}/ledger/journal";
@@ -1421,8 +1447,9 @@ public static class UiApiRoutes
     public const string FundStructureNavComparison = "/api/fund-structure/nav-comparison";
     public const string FundStructureNavTrend = "/api/fund-structure/nav-trend";
 
-    // Fund account brokerage read-side sync endpoints
+    // Fund account treasury and brokerage read-side sync endpoints
     public const string FundAccountTreasuryEvidence = "/api/fund-accounts/treasury-evidence";
+    public const string FundAccountBrokerageSyncDiscovery = "/api/fund-accounts/brokerage-sync/discovery";
     public const string FundAccountBrokerageSyncAccounts = "/api/fund-accounts/brokerage-sync/accounts";
     public const string FundAccountBrokerageSyncStatus = "/api/fund-accounts/{accountId}/brokerage-sync/status";
     public const string FundAccountBrokerageSyncRun = "/api/fund-accounts/{accountId}/brokerage-sync/run";

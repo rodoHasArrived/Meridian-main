@@ -2,13 +2,16 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-11-11
+**Reviewed:** 2026-12-14
 
 Use this reference to identify the shared provider contracts implemented in Meridian and the
-boundaries of their runtime exposure. The matrix covers the 24 direct folders under
+boundaries of their runtime exposure. The matrix covers the 26 direct folders under
 [`src/Meridian.Infrastructure/Adapters/`](../../src/Meridian.Infrastructure/Adapters/).
-The source and test definitions were inspected at `fcd72ec33307770b3f432e48daaf22bff25c2f8f`;
-this review does not establish a successful live-provider session or operator acceptance.
+The source and test definitions were inspected at `fcd72ec33307770b3f432e48daaf22bff25c2f8f`.
+The `Declarative`, `AlphaVantage` and `Finnhub` rows were re-checked at `384f8f29` (2026-12-14).
+This review does not establish a successful live-provider session or operator acceptance.
+`python3 build/scripts/docs/check-provider-capability-matrix.py` fails when a folder has no row,
+a row names no folder, the folder count above is stale, or a family the catalog excludes shows **Yes**.
 
 Alpaca's corporate-action scope was expanded on 2026-11-23 to all 16 documented Market Data
 REST families. The retained-evidence and coverage boundary is described in the
@@ -75,12 +78,13 @@ currently enabled.
 | Adapter folder (provider ID) | Streaming | Historical | Search | Options | Corporate actions | Brokerage | Capability boundary |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `Alpaca` (`alpaca`) | Yes | Yes | Yes | Yes | Yes | Yes | Feed, asset class, credentials, and paper/live environment are separately selected; all 16 Market Data corporate-action families are mapped to review-only observations with bounded coverage and retained raw evidence. |
-| `AlphaVantage` (`alphavantage`) | — | Yes | Yes | — | Yes | — | Credential/enable-gated history and keyword search; adjusted-daily dividend/split projection is review-only. |
+| `AlphaVantage` (`alphavantage`) | — | Yes | Yes | — | Yes | — | Credential/enable-gated history and keyword search; adjusted-daily dividend/split projection is review-only. Intraday acquisition by New York calendar month returns bars and window evidence in memory only; no production caller routes it into backfill storage, strategies or fills. |
 | `Core` | — | — | — | — | — | — | Shared factories, contracts, pacing, and orchestration; not an independent provider family. |
+| `Declarative` | — | — | — | — | — | — | Excluded from the catalog. Each instance configured under `Backfill.DeclarativeConnectors` becomes its own historical provider (daily bars from JSON or CSV responses) and, when its definition declares `corporateActions`, an always review-only corporate-action provider. See [Declarative Connectors](../development/declarative-connectors.md). |
 | `Ecb` (`ecb`) | — | — | — | — | — | — | Euro reference FX publisher for dated fixings, not a market-data provider family; see [Reference Rate Sources](../operators/reference-rate-sources.md). |
 | `Edgar` (`edgar`) | — | — | Yes | — | — | — | SEC company/ticker discovery; filing and Security Master ingestion use separate contracts. |
 | `Failover` | — | — | — | — | — | — | Composite streaming orchestration over catalogued providers; no independent family descriptor. |
-| `Finnhub` (`finnhub`) | — | Yes | Yes | — | Yes | — | Daily/intraday candles and symbol search; dividend/split endpoint projection is review-only. |
+| `Finnhub` (`finnhub`) | — | Yes | Yes | — | Yes | — | Split-adjusted daily candles and symbol search; dividend/split endpoint projection is review-only. Raw intraday candles (1–60 minutes) by UTC calendar month return bars and window evidence in memory only; no production caller routes them into backfill storage, strategies or fills. |
 | `Fred` (`fred`) | — | Yes | Yes | — | — | — | Economic-series observations and discovery, with module-owned factories; legacy synthetic OHLC compatibility is not point-in-time evidence. Separate native-level date-vintage research acquisition and scoped receipts are Batch N candidates (validation pending). |
 | `InteractiveBrokers` (`ibkr`) | Yes | Yes | — | — | — | Yes | Default build surfaces can simulate; real broker connectivity requires the official vendor runtime described below. |
 | `NasdaqDataLink` (`nasdaq`) | — | Yes | Yes | — | Yes | — | Dataset history and exact `DATABASE/DATASET` search; review-only dividend/split projection depends on dataset fields. |
@@ -156,6 +160,7 @@ Their declared release statuses are:
 | Provider(s) | `CorporateActionProviderReleaseStatusDto` | Acceptance implication |
 | --- | --- | --- |
 | Alpaca, AlphaVantage, Finnhub, NasdaqDataLink, Tiingo, TwelveData | `ReviewOnly` | Observations remain staged for review; cross-provider agreement does not promote the provider or authorize automatic application. |
+| Each declarative connector instance with `corporateActions` | `ReviewOnly`, always | A definition cannot certify itself. Independent confirmations are counted by `upstreamLineage`, so two instances reselling one feed count once. |
 
 [`CorporateActionIngestOrchestratorTests`](../../tests/Meridian.Tests/SecurityMaster/CorporateActionIngestOrchestratorTests.cs)
 checks review-only consensus staging, evidence requirements, and rejection of provider attempts to
@@ -215,9 +220,8 @@ The Polygon options tests use synthetic responses. Live conformance remains unve
 
 ## Live execution manual override routes
 
-This is the canonical route reference for the retired
-[`docs/operations/live-execution-controls.md`](../operations/live-execution-controls.md) path.
-The routes below are defined by
+This is the canonical route reference for live-execution manual overrides; it replaced the
+retired operations-lane live-execution-controls page. The routes below are defined by
 [`UiApiRoutes`](../../src/Meridian.Contracts/Api/UiApiRoutes.cs) and implemented by
 [`ExecutionEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs).
 

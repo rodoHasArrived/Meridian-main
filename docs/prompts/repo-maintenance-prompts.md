@@ -29,8 +29,8 @@ maintenance prompt belongs and how to avoid duplicate guidance.
   `docs/engineering/README.md`; use [`archive/docs/developer/`](https://github.com/rodoHasArrived/Meridian-main/tree/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/developer) only for
   historical context.
 - Put archive and cleanup rules in `docs/documentation-ownership.md` and
-  `docs/documentation-inventory.md`; use `docs/operations/cleanup-and-maintenance.md`
-  only while it remains a migration input.
+  `docs/documentation-inventory.md`; workspace cleanup commands live in
+  `docs/development/cleanup-and-maintenance.md`.
 - Put design guidance in `docs/engineering/README.md` under the UI and
   workstation design rules lane, and point prompts there instead of creating
   screen-specific design notes.

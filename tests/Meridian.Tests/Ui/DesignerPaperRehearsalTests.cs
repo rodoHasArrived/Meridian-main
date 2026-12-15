@@ -37,6 +37,7 @@ using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -291,10 +292,16 @@ public sealed class DesignerPaperRehearsalTests
         };
         await oms.StartAsync();
 
-        var builder = WebApplication.CreateBuilder();
+        // The rehearsal makes more mutating calls from one client than the production limiter's
+        // 10-per-minute window allows, so the last call used to queue about a minute for the window
+        // to reset. Like EndpointTestFixture, the Test host opts out through its own configuration
+        // (not process state); throttling itself is covered by the endpoint rate-limit tests.
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Test" });
         builder.WebHost.UseTestServer();
         builder.Services.AddHttpContextAccessor();
-        builder.Services.AddMutationRateLimiter();
+        builder.Services.AddMutationRateLimiter(configuration: new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["MDC_DISABLE_RATE_LIMIT"] = "true" })
+            .Build());
         builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         builder.Services.AddSingleton<IWorkstationTenantContextAccessor, HttpContextWorkstationTenantContextAccessor>();
         builder.Services.AddSingleton<IOperationalCaseHistoryStore>(history);
@@ -630,6 +637,14 @@ public sealed class DesignerPaperRehearsalTests
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await client.PostAsJsonAsync("/api/execution/orders/submit?paperSessionId=selected-session", manual, Json))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // An unverified revision cannot claim a fresh intent. A later replay may recover
+        // that intent's retained receipt without re-evaluating stale price evidence.
+        using var staleReview = app.GetTestClient();
+        staleReview.DefaultRequestHeaders.Add("X-Meridian-Preview-Revision", new string('0', 64));
+        var expired = await staleReview.PostAsJsonAsync("/api/execution/orders/submit", manual, Json);
+        expired.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await expired.Content.ReadAsStringAsync()).Should().Contain("execution-preview-changed");
+        portfolio.Positions[Symbol].Quantity.Should().Be(10);
         var concurrent = await Task.WhenAll(
             client.PostAsJsonAsync("/api/execution/orders/submit", manual, Json),
             client.PostAsJsonAsync("/api/execution/orders/submit", manual, Json));
@@ -640,6 +655,9 @@ public sealed class DesignerPaperRehearsalTests
         await AssertSuccessAsync(replayResponse);
         var retainedManual = (await replayResponse.Content.ReadFromJsonAsync<ExecutionSdk.OrderResult>(Json))!;
         retainedManual.OrderId.Should().Be(submitted.OrderId);
+        var recovered = await staleReview.PostAsJsonAsync("/api/execution/orders/submit", manual, Json);
+        await AssertSuccessAsync(recovered);
+        (await recovered.Content.ReadFromJsonAsync<ExecutionSdk.OrderResult>(Json))!.OrderId.Should().Be(submitted.OrderId);
         retainedManual.AuthorityDecision!.Origin.Should().Be(ExecutionSdk.OrderCommandOrigin.OperatorTicket);
         (await client.PostAsJsonAsync("/api/execution/orders/submit", manual with { Quantity = 2 }, Json))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);

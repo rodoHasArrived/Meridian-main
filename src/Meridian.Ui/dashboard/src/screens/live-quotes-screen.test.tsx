@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { useNavigate } from "react-router-dom";
 
+import { OrderRecoveryProvider } from "@/hooks/order-recovery";
+import { useOrderTicketViewModel } from "./trading-screen.view-model";
 import { ApiError } from "@/lib/api-errors";
 import { computeIntradayMetrics, LiveQuotesScreen } from "@/screens/live-quotes-screen";
 import {
@@ -27,6 +29,7 @@ import * as api from "@/lib/api";
 import * as executionApi from "@/lib/api/execution-workflows.api";
 import type { ServerOrderPreview } from "@/lib/api/execution-workflows.api";
 import type { OrderResult } from "@/types";
+import { formatTicketPrice } from "./live-quotes-screen.quick-trade";
 
 const quoteFixture = {
   symbol: "AAPL",
@@ -169,6 +172,8 @@ function serverPreview(overrides: Partial<ServerOrderPreview> = {}): ServerOrder
     expiresAt: "2999-01-01T00:00:00Z",
     canSubmit: true,
     requiresApproval: false,
+    impact: { fundAccountId: FUND_ACCOUNT_ID, symbol: "AAPL", side: "Buy", orderType: "Limit", executionMode: "Paper",
+      quantity: "10", currency: "USD", estimatedNotional: "1880.50", revision: "review-v1" },
     estimatedNotional: 18807,
     estimatedFees: 1.25,
     reference: { price: 188.07, observedAt: "2026-05-08T15:00:00Z", source: "Alpaca" },
@@ -178,7 +183,7 @@ function serverPreview(overrides: Partial<ServerOrderPreview> = {}): ServerOrder
 }
 
 const submittedUnderPreview = { fundAccountId: FUND_ACCOUNT_ID, sessionIntent: "RegularOnly", clientOrderId: expect.stringMatching(/^meridian-/) };
-const submittedWithReason = { ...submittedUnderPreview, metadata: { operatorRationale: "desk rebalance" } };
+const submittedWithReason = { ...submittedUnderPreview, previewRevision: "review-v1", metadata: { operatorRationale: "desk rebalance" } };
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -289,15 +294,14 @@ describe("validateQuickTicket", () => {
       symbol: "AAPL",
       side: "Buy",
       type: "Market",
-      quantity: 5,
-      limitPrice: null
+      quantity: "5"
     });
     expect(buildOrderRequest("AAPL", { side: "Sell", type: "Limit", quantity: "10", limitPrice: "188.05" })).toEqual({
       symbol: "AAPL",
       side: "Sell",
       type: "Limit",
-      quantity: 10,
-      limitPrice: 188.05
+      quantity: "10",
+      limitPrice: "188.05"
     });
   });
 
@@ -344,7 +348,7 @@ describe("validateQuickTicket", () => {
       describedBy: vm.status.id,
       inputMode: "decimal",
       min: 0,
-      step: "0.01"
+      step: "any"
     });
     expect(vm.reviewAcknowledgement).toMatchObject({
       checked: false,
@@ -604,8 +608,8 @@ describe("useQuickTradeTicket", () => {
       symbol: "AAPL",
       side: "Buy",
       type: "Limit",
-      quantity: 10,
-      limitPrice: 188.05,
+      quantity: "10",
+      limitPrice: "188.05",
       ...submittedWithReason
     });
 
@@ -630,7 +634,7 @@ describe("useQuickTradeTicket", () => {
   it("keeps structured submit failure details on the ticket state", async () => {
     const submitOrder = vi.fn(async () => {
       throw new ApiError({
-        path: "/api/orders",
+        path: "/api/execution/orders/submit",
         status: 422,
         title: "Order validation failed",
         detail: "Quantity exceeds configured order limit.",
@@ -644,7 +648,9 @@ describe("useQuickTradeTicket", () => {
       });
     });
     const { result } = renderHook(() => useQuickTradeTicket(
-      "AAPL", { submitOrder, previewOrder: vi.fn().mockResolvedValue(serverPreview()) }, FUND_ACCOUNT_ID));
+      "AAPL", { submitOrder, previewOrder: vi.fn().mockResolvedValue(serverPreview({
+        impact: { ...serverPreview().impact!, quantity: "1000" }
+      })) }, FUND_ACCOUNT_ID));
 
     act(() => {
       result.current.updateField("quantity", "1000");
@@ -678,6 +684,99 @@ describe("useQuickTradeTicket review step", () => {
       result.current.updateField("limitPrice", "188.05");
     });
   }
+
+  it("preserves sub-cent limit text and rejects fractional quantities that round to whole shares", () => {
+    const ticket = { ...initialQuickTicketState, limitPrice: "188.050000000000000001", quantity: "1.000000000000000001" };
+    expect(validateQuickTicket(ticket)).toMatch(/whole/);
+    expect(buildOrderRequest("AAPL", { ...ticket, quantity: "9007199254740993" })).toMatchObject({
+      quantity: "9007199254740993", limitPrice: ticket.limitPrice
+    });
+    expect(formatTicketPrice(0.00000001)).toBe("0.00000001");
+  });
+
+  it("withholds another account's impact and prevents acknowledgement", async () => {
+    const quickApi = {
+      submitOrder: vi.fn(), previewOrder: vi.fn().mockResolvedValue(serverPreview({
+        impact: { ...serverPreview().impact!, fundAccountId: "22222222-2222-4222-8222-222222222222" }
+      }))
+    };
+    const { result } = renderHook(() => useQuickTradeTicket("AAPL", quickApi, FUND_ACCOUNT_ID));
+    fillTicket(result);
+    await waitFor(() => expect(result.current.consequence.state).toBe("failed"));
+    expect(result.current.consequence.estimatedNotional).toBeNull();
+    expect(result.current.reviewAcknowledgement.disabled).toBe(true);
+  });
+
+  it("retains an unconfirmed quick order until Trading can establish the outcome for its account", async () => {
+    const quickApi = {
+      submitOrder: vi.fn().mockResolvedValue({ success: false, requiresOrderReconciliation: true }),
+      previewOrder: vi.fn().mockResolvedValue(serverPreview())
+    };
+    const { result, rerender } = renderHook(
+      (account: string) => {
+        const quick = useQuickTradeTicket("AAPL", quickApi, account);
+        const trading = useOrderTicketViewModel({ services: quickApi, fundAccountId: account });
+        return { ...quick, trading };
+      },
+      { initialProps: FUND_ACCOUNT_ID, wrapper: OrderRecoveryProvider }
+    );
+    fillTicket(result);
+    await waitFor(() => expect(result.current.reviewAcknowledgement.disabled).toBe(false));
+    act(() => { result.current.setRationale("desk rebalance"); result.current.setReviewAcknowledged(true); });
+    const event = { preventDefault: vi.fn() } as unknown as Parameters<typeof result.current.submitTicket>[0];
+    await act(async () => { await result.current.submitTicket(event); });
+    const id = quickApi.submitOrder.mock.calls[0][0].clientOrderId;
+    expect(result.current.consequence.message).toContain(id);
+    expect(result.current.trading.serverPreviewError).toContain(id);
+    expect(result.current.trading.canSubmit).toBe(false);
+    expect(result.current.reviewAcknowledgement.disabled).toBe(true);
+    rerender("22222222-2222-4222-8222-222222222222");
+    expect(result.current.consequence.message).not.toContain(id);
+    expect(result.current.trading.serverPreviewError).toBeNull();
+    rerender(FUND_ACCOUNT_ID);
+    fillTicket(result);
+    expect(result.current.consequence.message).toContain("Do not resubmit");
+    await act(async () => { await result.current.submitTicket(event); });
+    expect(quickApi.submitOrder).toHaveBeenCalledTimes(1);
+    const fetchJournal = vi.fn().mockResolvedValue(Response.json({
+      orderId: id, accountId: FUND_ACCOUNT_ID, status: "Filled"
+    }));
+    vi.stubGlobal("fetch", fetchJournal);
+    try {
+      act(() => { result.current.trading.refreshServerPreview(); });
+      await waitFor(() => expect(result.current.consequence.message).not.toContain(id));
+      expect(fetchJournal).toHaveBeenCalledWith(
+        `/api/execution/journal/orders/${id}?accountId=${FUND_ACCOUNT_ID.toLowerCase()}`, expect.anything()
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("drops duplicate clicks and ignores a late receipt after the account changes", async () => {
+    let resolve!: (response: OrderResult) => void;
+    const pending = new Promise<OrderResult>(done => { resolve = done; });
+    const quickApi = { submitOrder: vi.fn(() => pending), previewOrder: vi.fn().mockResolvedValue(serverPreview()) };
+    const { result, rerender } = renderHook(
+      (account: string) => useQuickTradeTicket("AAPL", quickApi, account), { initialProps: FUND_ACCOUNT_ID }
+    );
+    fillTicket(result);
+    await waitFor(() => expect(result.current.reviewAcknowledgement.disabled).toBe(false));
+    act(() => { result.current.setRationale("desk rebalance"); result.current.setReviewAcknowledged(true); });
+    const submit = result.current.submitTicket;
+    const event = { preventDefault: vi.fn() } as unknown as Parameters<typeof submit>[0];
+    act(() => { void submit(event); void submit(event); });
+    expect(quickApi.submitOrder).toHaveBeenCalledTimes(1);
+    rerender("22222222-2222-4222-8222-222222222222");
+    await act(async () => {
+      await submit(event);
+      resolve({ success: true, orderId: "ORD-A", reason: null });
+      await pending;
+    });
+    expect(quickApi.submitOrder).toHaveBeenCalledTimes(1);
+    expect(result.current.ticket.receipt).toBeNull();
+    expect(result.current.ticket.acknowledged).toBe(false);
+  });
 
   it("refuses to preview or submit without an operating fund account", async () => {
     const quickApi = { submitOrder: vi.fn(), previewOrder: vi.fn().mockResolvedValue(serverPreview()) };
@@ -728,7 +827,7 @@ describe("useQuickTradeTicket review step", () => {
     });
 
     const previewedId = quickApi.previewOrder.mock.calls[0]?.[0].clientOrderId;
-    expect(quickApi.submitOrder.mock.calls[0]?.[0].clientOrderId).toBe(previewedId);
+    expect(quickApi.submitOrder.mock.calls[0]?.[0]).toMatchObject({ clientOrderId: previewedId, previewRevision: "review-v1" });
     expect(result.current.ticket.receipt).toMatchObject({
       outcome: "accepted",
       order: "Buy 10 AAPL limit @ 188.05",
@@ -736,7 +835,8 @@ describe("useQuickTradeTicket review step", () => {
       clientOrderId: previewedId,
       orderId: "ORD-9",
       previewFingerprint: "fp-ack",
-      estimatedNotional: 18807,
+      estimatedNotional: "1880.50",
+      currency: "USD",
       rationale: "desk rebalance"
     });
     expect(result.current.ticket.rationale).toBe("");
@@ -745,15 +845,15 @@ describe("useQuickTradeTicket review step", () => {
   });
 
   it("does not let an acknowledgement given against one preview submit another", () => {
-    const previewState = (fingerprint: string) => ({
-      preview: serverPreview({ fingerprint }), loading: false, error: null, expired: false,
+    const previewState = (fingerprint: string, revision: string) => ({
+      preview: serverPreview({ fingerprint, impact: { ...serverPreview().impact!, revision } }), loading: false, error: null, expired: false,
       clientOrderId: "meridian-1", blockedReason: null, renew: vi.fn()
     });
-    const build = (fingerprint: string) => buildQuickTradeTicketViewModel({
+    const build = (fingerprint: string, revision = "review-v1") => buildQuickTradeTicketViewModel({
       activeSymbol: "AAPL",
       fundAccountId: FUND_ACCOUNT_ID,
-      preview: previewState(fingerprint),
-      ticket: { ...initialQuickTicketState, quantity: "10", limitPrice: "188.05", acknowledged: true, acknowledgedPreview: "fp-first", rationale: "desk rebalance" },
+      preview: previewState(fingerprint, revision),
+      ticket: { ...initialQuickTicketState, quantity: "10", limitPrice: "188.05", acknowledged: true, acknowledgedPreview: "fp-first", acknowledgedRevision: "review-v1", rationale: "desk rebalance" },
       seedTicket: vi.fn(),
       updateField: vi.fn(),
       setReviewAcknowledged: vi.fn(),
@@ -762,6 +862,7 @@ describe("useQuickTradeTicket review step", () => {
     });
 
     expect(build("fp-first").submitCommand.disabled).toBe(false);
+    expect(build("fp-first", "review-v2").submitCommand.disabled).toBe(true);
     const superseded = build("fp-second");
     expect(superseded.reviewAcknowledgement.checked).toBe(false);
     expect(superseded.submitCommand.disabledReason).toBe("Review and acknowledge the ticket before submitting.");
@@ -1312,7 +1413,10 @@ describe("buildLiveQuoteRefreshCommand", () => {
 
 describe("LiveQuotesScreen quick trade", () => {
   beforeEach(() => {
-    vi.spyOn(executionApi, "previewExecutionOrder").mockResolvedValue(serverPreview());
+    vi.spyOn(executionApi, "previewExecutionOrder").mockImplementation(async request => serverPreview({
+      impact: { ...serverPreview().impact!, symbol: request.symbol, side: request.side, orderType: request.type,
+        quantity: String(request.quantity), estimatedNotional: "18807.00" }
+    }));
     vi.spyOn(api, "getLiveQuote").mockResolvedValue(quoteFixture);
     vi.spyOn(api, "getLiveTrades").mockResolvedValue(tradesFixture);
     vi.spyOn(api, "getLiveOrderbook").mockResolvedValue(orderbookFixture);
@@ -1418,8 +1522,8 @@ describe("LiveQuotesScreen quick trade", () => {
     expect(submitButton).toBeDisabled();
     await waitFor(() => expect(submitButton).toHaveAttribute("title", "Write the reason for this order. It is recorded with the order."));
     const consequence = screen.getByTestId("quick-ticket-consequence");
-    expect(consequence).toHaveTextContent("Execution controls would accept this order.");
-    expect(within(consequence).getByText("18,807.00")).toBeInTheDocument();
+    expect(consequence).toHaveTextContent("Preview checks passed. Submission will recheck the order.");
+    expect(within(consequence).getByText("$18,807.00")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i })).toBeEnabled());
     await user.type(screen.getByLabelText("Reason for this order"), "desk rebalance");
     await user.click(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i }));
@@ -1431,8 +1535,8 @@ describe("LiveQuotesScreen quick trade", () => {
       symbol: "AAPL",
       side: "Buy",
       type: "Limit",
-      quantity: 100,
-      limitPrice: 188.07,
+      quantity: "100",
+      limitPrice: "188.07",
       ...submittedWithReason
     });
 
@@ -1825,8 +1929,7 @@ describe("LiveQuotesScreen quick trade", () => {
       symbol: "AAPL",
       side: "Buy",
       type: "Market",
-      quantity: 5,
-      limitPrice: null,
+      quantity: "5",
       ...submittedWithReason
     });
   });

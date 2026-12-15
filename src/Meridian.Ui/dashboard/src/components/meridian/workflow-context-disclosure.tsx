@@ -3,17 +3,21 @@ import { ChevronDown } from "lucide-react";
 import { Link } from "react-router-dom";
 import "@/styles/workflow-context-disclosure.css";
 import type { AppShellWorkflowContinuityViewModel } from "@/app-shell.view-model";
+import { buildWorkflowDisclosureSummary } from "@/app-shell.workflow-disclosure-summary";
 import { cn } from "@/lib/utils";
 
 /**
  * On-demand workflow detail (current workflow, decision, steps). It lives in the scope picker,
  * which the top-bar scope bar opens, so the header keeps a single row. The worst cross-workspace issue
- * itself renders as the masthead attention pill (AttentionPill).
+ * itself renders as the masthead attention pill (AttentionPill). It starts collapsed; the closed
+ * summary reads `Workflow`, plus the workflow's state when one is known (`Workflow · 2 blockers`,
+ * `Workflow · Approval pending`). The scope controls stay outside it.
  */
 export function WorkflowContextDisclosure({ viewModel }: { viewModel: AppShellWorkflowContinuityViewModel }) {
   const decision = viewModel.decisionBrief;
   const [operatorFlowOpen, setOperatorFlowOpen] = useState(false);
   const toggleOperatorFlow = () => setOperatorFlowOpen((isOpen) => !isOpen);
+  const closedSummary = buildWorkflowDisclosureSummary(viewModel);
 
   if (viewModel.mode === "hidden") return null;
 
@@ -38,7 +42,12 @@ export function WorkflowContextDisclosure({ viewModel }: { viewModel: AppShellWo
         }}
       >
         <span className="workflow-continuity-flow-summary">
-          <span className="workflow-continuity-flow-label">Workflow context</span>
+          <span className="workflow-continuity-flow-label">Workflow</span>
+          {closedSummary.state ? (
+            <span className={cn("workflow-continuity-flow-state", `workflow-continuity-flow-state-${closedSummary.tone}`)}>
+              <span aria-hidden="true"> · </span>{closedSummary.state}
+            </span>
+          ) : null}
           <span className="sr-only">
             {viewModel.primaryOperatorFlowLabel}: {viewModel.primaryOperatorFlowSummary}
           </span>

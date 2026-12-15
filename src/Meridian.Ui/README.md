@@ -11,6 +11,19 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui
 
+Run the [Phase 0 validation suite](../../scripts/dev/phase0/README.md) to exercise the built
+workstation with synthetic financial evidence and intercepted commands. The suite checks
+routing, confirmation, recovery, accessibility and financial presentation across workspaces.
+
+Report setup shows missing advisory evidence and requires a matching server preflight for
+generation. Data separates provider diagnostics from credential verification and distinguishes
+pending backfills from confirmed gap recovery. See the [dashboard workflows](dashboard/README.md).
+
+In Accounting → Reconciliation, the Cash tab on a statement run compares broker activity
+with statement transactions. A claim records the investigator and leaves each discrepancy open.
+The [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement)
+explains evidence and access requirements.
+
 Trading → Orders uses the shared execution journal to reconcile retained fill cash to FIFO
 and inspect an exact run against an optional cost budget. The browser shows the covered
 population separately from all priced orders. See the
@@ -210,8 +223,8 @@ unavailable and why an order-authority refusal happened (see the dashboard READM
 It also adds a three-tier type scale with sentence-case labels past two words and prose in the
 body face. Ratchets in `dashboard/scripts/design-system-ratchets.mjs`, and the sub-12px
 typography floor check in `dashboard/scripts/check-typography-floor.mjs` (run by `npm run lint`),
-keep legacy uses from growing. No shared contract changed; positions and orders still arrive as preformatted strings,
-so those tables sort on their text columns until a shared seam carries raw figures.
+keep legacy uses from growing. Legacy display strings remain available alongside exact financial
+values and their coverage. Display strings cannot establish a balance, a price or a verified position.
 
 The host-served bundle carries the operator-copy pass: display names in place of GUID-shaped
 identifiers on the close cockpit, trial balance heading, factor-paydown scope and loan-book

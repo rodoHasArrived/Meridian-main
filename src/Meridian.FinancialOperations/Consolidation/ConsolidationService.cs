@@ -35,6 +35,14 @@ public sealed partial class ConsolidationService(
         ArgumentNullException.ThrowIfNull(request);
         var book = await journals.GetLedgerBookAsync(request.EliminationBookId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The elimination book is unavailable.");
+        // Choose the methodology and stamp the draft under the policy in force on the elimination's
+        // accounting date, the same policy the posting workbench stamps; a back-dated elimination after a
+        // governed policy revision must not be computed under the new methodology but labelled with the old.
+        if (journals is ILedgerBookIdentityHistory history)
+        {
+            var revisions = await history.ListLedgerBookIdentityRevisionsAsync(book.LedgerBookId, ct).ConfigureAwait(false);
+            book = LedgerBookPolicyRevisionRules.InForceBook(book, revisions, request.AsOf);
+        }
         if (book.AccountingPolicyVersion is "w10-v2" or "w10-v3" or "w10-v4")
             return await CalculateGovernedAsync(request, book, ct, formerMembers).ConfigureAwait(false);
         var perimeter = await perimeterResolver.ResolveAsync(request.OrganizationId, request.OwnershipRootId,

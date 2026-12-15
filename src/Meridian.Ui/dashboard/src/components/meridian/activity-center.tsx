@@ -28,8 +28,19 @@ const TONE_DOT: Record<ActivityTone, string> = {
  * actions taken this session — sibling to the notification center. Reversible
  * actions carry an Undo; irreversible ones link to their compensating context.
  */
-export function ActivityCenter() {
-  const [open, setOpen] = useState(false);
+export interface ActivityCenterProps {
+  /** Controlled drawer state, so the masthead Utilities disclosure can open it on narrow layouts. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}
+
+export function ActivityCenter({ open: controlledOpen, onOpenChange }: ActivityCenterProps = {}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
   const log = useActivityLog();
   const { entries, unseenCount } = log;
 
@@ -49,7 +60,7 @@ export function ActivityCenter() {
         aria-label={buttonLabel}
         title={buttonLabel}
         onClick={openDrawer}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-border/60 bg-transparent text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
+        className="workstation-activity-trigger relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-border/60 bg-transparent text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
       >
         <History className="h-4 w-4" aria-hidden="true" />
         {unseenCount > 0 ? (
@@ -65,7 +76,7 @@ export function ActivityCenter() {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent aria-labelledby="activity-center-title" aria-describedby="activity-center-summary" side="right">
           <SheetHeader>
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start justify-between gap-3 pr-10">
               <div className="min-w-0">
                 <SheetTitle id="activity-center-title">Activity</SheetTitle>
                 <SheetDescription id="activity-center-summary">
@@ -85,7 +96,7 @@ export function ActivityCenter() {
               </div>
             </div>
           </SheetHeader>
-          <SheetBody>
+          <SheetBody className="text-foreground">
             {entries.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No activity yet. Mutating actions — adding a symbol, backfilling a range, posting an entry — drop in
@@ -123,9 +134,9 @@ function ActivityRow({ entry, onUndo, onOpenRoute }: ActivityRowProps) {
         <span aria-hidden="true" className={cn("mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full", TONE_DOT[entry.tone])} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate font-medium">{entry.title}</span>
+            <span className="font-medium [overflow-wrap:anywhere]">{entry.title}</span>
           </div>
-          {entry.detail ? <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{entry.detail}</p> : null}
+          {entry.detail ? <p className="mt-0.5 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">{entry.detail}</p> : null}
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs uppercase tracking-[0.1em] text-muted-foreground">
             <span>{entry.kind}</span>
             <span aria-hidden="true">·</span>
@@ -139,7 +150,7 @@ function ActivityRow({ entry, onUndo, onOpenRoute }: ActivityRowProps) {
           <UndoControl status={entry.undoStatus} onUndo={onUndo} />
           {entry.route ? (
             <Button asChild size="sm" variant="ghost">
-              <Link to={entry.route} onClick={onOpenRoute} aria-label={`Open ${entry.title}`}>
+              <Link to={entry.route} onClick={onOpenRoute} aria-label={`${entry.routeLabel ?? "Open"} · ${entry.title}`}>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="ml-1">{entry.routeLabel ?? "Open"}</span>
               </Link>

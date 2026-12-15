@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-13
+**Reviewed:** 2026-12-14
 
 Use this guide to connect a broker or bank account, attach it to a Meridian fund account, pull its
 positions, cash and activity, and judge whether the result is current. It also explains what the
@@ -34,7 +34,7 @@ never repairs an earlier one.
 | Alpaca | Yes | Yes | Default sync provider. Connections are paper unless live is chosen explicitly. See [Alpaca onboarding](provider-onboarding-alpaca.md). |
 | Interactive Brokers (`ib`, `ibkr`) | Only in builds compiled with the vendor SDK | Orders and fills; no cash transactions | Without the SDK build, account, position and open-order requests fail with a guidance message and health reports unhealthy. See [Interactive Brokers onboarding](provider-onboarding-interactive-brokers.md). |
 | Robinhood | Yes, read-only | Yes | Uses an authorization-code connection. It does not call trading endpoints or store passwords. |
-| FIX drop copy | Account list only | Yes | Activity source. It provides no portfolio snapshot. |
+| FIX drop copy | Account list only | Orders and fills only | Activity source. It provides no portfolio snapshot. |
 | Plaid (banks and investment accounts) | Through its own sync, not the brokerage sync | Balances and transactions | Investment sync is on by default, and each sync request asks for it unless it sets `syncInvestments` to `false`. Turn it off for the host with `Plaid:DisableInvestments` or `PLAID_DISABLE_INVESTMENTS`. Holdings are counted, not kept: see [Plaid investment holdings](plaid-provider-operations.md#investment-holdings). |
 
 Interfaces: `IBrokerageAccountCatalog`, `IBrokeragePortfolioSync` and `IBrokerageActivitySync` in
@@ -85,8 +85,37 @@ List the broker accounts that this connection can see, then link one to a fund a
 | Method | Route | Use |
 | --- | --- | --- |
 | `GET` | `/api/fund-accounts/brokerage-sync/accounts` | Broker accounts in scope. Only `AdminMaintenance` sees accounts that are not linked yet. |
+| `GET` | `/api/fund-accounts/brokerage-sync/discovery` | Check the catalogs for authorized links. Includes adapter registration, matching account counts per provider and unresolved links. |
 | `POST` | `/api/fund-accounts/{accountId}/brokerage-sync/link` | Link one broker account. Returns `201` with the link. |
 | `GET` | `/api/fund-accounts/{accountId}/brokerage-sync/link/history` | Prior links for the fund account. |
+
+**Check broker access** on **Portfolio → Brokerage sync** requests those catalogs on demand.
+Its scope spans all authorized links, including when the portfolio view is filtered. An outage,
+an ambiguous or malformed response, no visible match and a missing adapter are separate outcomes.
+A successful catalog read establishes only that the returned account identities matched. A
+registered activity adapter may supply fills without supplying cash, as IB and FIX do.
+
+For a credential-managed connection, first verify the selected runtime binding in Settings.
+Link the same external account and environment, using the exact connection ID. For example,
+a synthetic link request for an existing, applied paper binding could contain
+
+```json
+{"providerId":"alpaca","externalAccountId":"DEMO-42","connectionId":"demo-paper","environment":"paper"}
+```
+
+A successful link saves the relationship. The sync verifies the running selection separately.
+Use an empty JSON object to sync that link. Supplying a different identity on the run request
+cannot replace it. A pending restart, another tenant, a mismatched account or environment, or a
+named connection the host cannot verify blocks the read. Check the binding and application
+status. For a deliberate replacement, use the link action again and run a fresh sync.
+
+A new explicit link starts a new activity inbox even if the provider and account number are
+unchanged. The link history and prior raw snapshots remain available. A prior link's positions,
+cash, cursor and account restrictions cannot seed the new link. An old link with no environment
+must be linked again before syncing against an environment-aware adapter. An adapter without
+environment evidence can still serve its legacy unbound workflow. A configured paper/live
+binding requires evidence from the adapter. This includes a limitation for named Robinhood
+bridge connections whose endpoint does not attest to an environment.
 
 An invalid fund account or broker account returns `400` with "Fund account or brokerage account
 link is invalid." The browser workstation shows link status under **Portfolio → Brokerage sync**.
@@ -112,9 +141,11 @@ A brokerage run answers with the sync status even when the provider read fails. 
 - retains the raw snapshot with its scope;
 - rebuilds the projection, and carries the last good state forward if the portfolio or activity read failed;
 - appends activity history and captures accounting position history;
-- records a cash balance snapshot only from a balance fetched in this attempt, with source
-  `brokerage-sync:{provider}:disjoint-components-v2` and the external account as its reference.
-  An identical snapshot on the same day is skipped.
+- records a shared balance only when this attempt supplied cash and equity in one recognized
+  currency. Buying power cannot substitute for cash. The source is
+  `brokerage-sync:{provider}:{scope}:disjoint-components-v2` with the external account as its
+  reference. Legacy unbound reads omit the scope segment. An identical snapshot on the same day
+  in the same scope is skipped.
 
 A Plaid sync refuses an item that is not linked, belongs to another identity, is in a different
 environment from the credentials, or has expired consent. Provider or parse failures return `502`.
@@ -127,6 +158,74 @@ environment from the credentials, or has expired consent. Provider or parse fail
 | `GET` | `/api/fund-accounts/{accountId}/brokerage-sync/positions` | Broker-reported positions |
 | `GET` | `/api/fund-accounts/{accountId}/brokerage-sync/activity` | Orders, fills and cash activity (`404` until a projection exists) |
 | `GET` | `/api/portfolio/broker-reported-accounts` | What each linked broker last reported, from retained views. No broker is contacted. |
+| `GET` | `/api/fund-accounts/{accountId}/cash-flow` | Native amounts and retained transactions by UTC posting date. |
+| `GET` | `/api/fund-accounts/{accountId}/performance` | Cash-adjusted change and labeled return conventions where comparable. |
+
+### Review the selected account
+
+In **Portfolio → Brokerage sync**, select an account and choose **Review sync and cash flow**.
+This reads retained evidence only. Cash flow and performance also require fund-account management
+access. A refused section stays unavailable without hiding the other authorized results.
+
+1. Check the environment and last attempt. Read portfolio receipt, activity receipt and
+   completeness separately. A carried-forward observation keeps its earlier date. If the account
+   changed during review, refresh the portfolio before trying again.
+2. Inspect broker restrictions and reported amounts. An absent amount is unknown. A reported
+   zero is a value. A broker's options approval level can differ from its active trading level.
+   Neither establishes Meridian authorization.
+3. Compare inflows, outflow magnitudes and signed net amounts **within each currency**. Signed
+   external capital, other activity and unclassified activity explain each subtotal. A USD 100
+   deposit and a CAD 100 withdrawal remain USD +100 and CAD −100. No conversion is performed.
+   Entries with unknown currencies stay in the API evidence and are excluded from totals.
+4. Read the warnings before interpreting returns. Cash-adjusted change deducts all net activity
+   over the inclusive balance-date window. The separate return kernel treats only external flows
+   as capital. Unclassified cash is included in the all-cash change. Return conventions that
+   need a capital classification stay under review.
+5. If a household flags possible duplicate links, compare the fund mappings, environment and
+   broker statement. Two credentials can reach the same account. Alpaca can identify a single
+   account by number or UUID. The check considers only authorized rows in the requested scope.
+   An isolated account view cannot establish household uniqueness. Affected currency totals are
+   withheld. Cash and equity from paper and live environments also stay out of a combined total.
+   Individual account observations remain visible. No ownership or allocation is inferred.
+
+### 5. Verify a historical window
+
+Choose **From** and **Through** in **Review sync and cash flow**, then run the review again.
+For the API, use the same dates on `/cash-flow` and `/performance`, for example
+`?from=2026-07-29&to=2026-07-31`. Supply each date once in `yyyy-MM-dd` format.
+Invalid dates, reversed bounds and a terminal date without a representable following day
+return HTTP 400. Both dates are inclusive in UTC. Read evidence includes the first instant
+of July 29 and excludes midnight on August 1. A sync during July 31 leaves part of that day open.
+
+| Activity read status | What to do |
+| --- | --- |
+| `Covered` | Inspect the provisional figure and broker statement. Check both balance dates and currency. |
+| `Gaps` | Review `missingIntervals`. Select an earlier covered period or rescan from the first missing instant. |
+| `Unverified` | Rows or a resume cursor alone cannot establish a period. Request a bounded read from a supporting adapter. |
+| `Incomplete` | Check for an absent, partial or failed read, damaged history or an interrupted sync. Restore evidence if necessary, then retry. |
+| `Unsupported` | The activity source does not attest cash transactions. Do not substitute an execution report. |
+| `NoWindow` | One or both dates are open. Check observed subtotals and select both dates to assess a complete period. |
+
+For an existing authorized Alpaca link, an operator with sync permission can post
+`{"since":"2026-07-29T00:00:00Z"}` to `/api/fund-accounts/{accountId}/brokerage-sync/run`.
+Refresh the household and review the period again. The upper bound is frozen before the
+first page. A new link, a legacy checkpoint or an initial unbounded read supplies no proven
+start. A later complete read can establish earlier coverage, even when no cash moved. An
+overlapping read that omits a previously observed posting fails. Preserve both sources and
+investigate corrections before relying on the history. Never delete the inbox to clear an error.
+
+Alpaca [filters by creation time](https://docs.alpaca.markets/reference/getaccountactivities).
+Its [non-trade activity date](https://docs.alpaca.markets/docs/account-activities) may reflect
+settlement. A covered read can miss late postings and does not establish independent reconciliation.
+The Robinhood bridge currently supplies no bounded proof. IB session and FIX drop-copy fills
+cannot prove zero cash. No provider entitlement or account permission changes during review.
+
+Performance checks the interval between actual balance snapshots. It needs two distinct
+dates, one valuation per observed day, and a snapshot at each explicitly requested endpoint.
+Gaps, incompatible currencies, superseded links and missing evidence suppress the result.
+The API still shows observed currency subtotals as decimal strings. A requested period with
+gaps has no certified scalar total. Existing numeric placeholders from older SDK versions
+cannot be certified retrospectively.
 
 ### In the desktop app
 

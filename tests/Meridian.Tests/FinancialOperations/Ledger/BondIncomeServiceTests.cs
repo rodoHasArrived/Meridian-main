@@ -260,6 +260,7 @@ public sealed class BondIncomeServiceTests
             LedgerPeriodStatusDto.Open, at, null, 1, AccountingBasisKindDto.Gaap, book.AccountingPolicyId, "v1");
         var books = Substitute.For<ILedgerBookService>();
         books.GetBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(book);
+        books.GetBookAsOfAsync(book.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(book);
         books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>()).Returns([period]);
         var dimensions = new LedgerDimensionSetDto(FundId: book.FundProfileId, InstrumentId: f.Lot.SecurityId,
             BookId: book.LedgerBookId.ToString("D"))

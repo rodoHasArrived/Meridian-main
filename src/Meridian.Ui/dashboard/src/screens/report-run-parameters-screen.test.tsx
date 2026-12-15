@@ -9,6 +9,7 @@ import type {
   AccountingWorkspaceResponse,
   ManualJournalEntryWorkbench,
   ReportingRunReadiness,
+  ReportingRunRequest,
   ReportingRunResult
 } from "@/types";
 
@@ -118,6 +119,16 @@ const readyReadiness: ReportingRunReadiness = {
   evidenceHash: "a".repeat(64)
 };
 
+function readyFor(request: ReportingRunRequest): ReportingRunReadiness {
+  return { ...readyReadiness, resolvedTemplate: request.template!, resolvedParameters: request.parameters! };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((complete) => { resolve = complete; });
+  return { promise, resolve };
+}
+
 async function renderScreen(initialEntry: string) {
   const result = renderWithRouter(
     <>
@@ -148,7 +159,7 @@ function LocationProbe() {
 describe("ReportRunParametersScreen", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.assessReportingRunReadiness).mockResolvedValue(readyReadiness);
+    vi.mocked(api.assessReportingRunReadiness).mockImplementation(async (request) => readyFor(request));
     vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValue(emptyWorkbench);
   });
 
@@ -159,7 +170,11 @@ describe("ReportRunParametersScreen", () => {
     expect(screen.getAllByText(/Trial Balance Pack/).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole("region", { name: "Report run setup scan band" })).toHaveTextContent("Templates");
     expect(screen.getByRole("region", { name: "Recommended report templates" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Saved report run views" })).toHaveTextContent("Monthly close package");
+    expect(screen.queryByRole("region", { name: "Saved report run views" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Monthly close package|Board finance packet|Operations evidence packet/)).not.toBeInTheDocument();
+    expect(screen.getByText("Run not evaluated")).toBeInTheDocument();
+    expect(screen.getByText("Review required")).toBeInTheDocument();
+    expect(api.assessReportingRunReadiness).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Configure" })).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Report run setup context" })).toBeInTheDocument();
     const nextActions = screen.getByRole("list", { name: "Report run next actions" });
@@ -171,6 +186,48 @@ describe("ReportRunParametersScreen", () => {
     expect(screen.getByText("No recent report runs are loaded. Select a template to prepare the first run.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Or browse the Report Library" })).toHaveAttribute("href", "/reporting/library");
   });
+
+  it("distinguishes checking journal evidence from a successful empty response", async () => {
+    const workbench = deferred<ManualJournalEntryWorkbench>();
+    vi.mocked(api.getManualJournalEntryWorkbench).mockReturnValueOnce(workbench.promise);
+    renderWithRouter(<ReportRunParametersScreen data={reportingData} accounting={reportingData} />);
+    expect(screen.getByText("Checking available evidence")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Report run readiness cues" })).toHaveTextContent("Unposted journal entriesChecking");
+    expect(api.getManualJournalEntryWorkbench).toHaveBeenCalledWith(
+      { fundProfileId: "fund-alpha" }, expect.objectContaining({ allowDevelopmentFallback: false })
+    );
+    workbench.resolve(emptyWorkbench);
+    expect(await screen.findByText("No issues found in loaded evidence")).toBeInTheDocument();
+    expect(screen.getByText("Run not evaluated")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Report run readiness cues" })).toHaveTextContent("Unposted journal entries0");
+    expect(api.assessReportingRunReadiness).not.toHaveBeenCalled();
+  });
+
+  it.each(["journal failure", "wrong fund", "missing accounting", "failed accounting refresh"] as const)(
+    "keeps independent counts and marks the advisory incomplete on %s",
+    async (failure) => {
+      if (failure === "journal failure") vi.mocked(api.getManualJournalEntryWorkbench).mockRejectedValueOnce(new Error("503"));
+      if (failure === "wrong fund") vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce({
+        ...emptyWorkbench, fundProfileId: "fund-other"
+      });
+      renderWithRouter(<ReportRunParametersScreen
+        data={reportingData}
+        accounting={failure === "missing accounting" ? null : reportingData}
+        accountingReadStatus={failure === "failed accounting refresh" ? "failed" : undefined}
+      />);
+      expect(await screen.findByText("Readiness information incomplete")).toBeInTheDocument();
+      expect(screen.queryByText("No issues found in loaded evidence")).not.toBeInTheDocument();
+      const cues = screen.getByRole("list", { name: "Report run readiness cues" });
+      if (failure.includes("accounting")) {
+        expect(cues).toHaveTextContent("Open reconciliation breaksNot available");
+        expect(cues).toHaveTextContent("Unposted journal entries0");
+        expect(screen.queryByText("0 open reconciliation break(s)")).not.toBeInTheDocument();
+      } else {
+        expect(cues).toHaveTextContent("Open reconciliation breaks0");
+        expect(cues).toHaveTextContent("Unposted journal entriesNot available");
+      }
+    }
+  );
 
   it("presents recent run names and review states without raw slugs", async () => {
     const reviewData: AccountingWorkspaceResponse = {
@@ -303,6 +360,35 @@ describe("ReportRunParametersScreen", () => {
     await renderScreen("/reporting/run?templateId=unknown-template%3A1.0");
 
     expect(await screen.findByText("Template not found")).toBeInTheDocument();
+    expect(api.assessReportingRunReadiness).not.toHaveBeenCalled();
+  });
+
+  it("withdraws a successful decision if a template is revoked or the catalogue refresh fails", async () => {
+    const initialEntries = ["/reporting/run?templateId=trial-balance-pack%3A1.0"];
+    const view = await renderScreen(initialEntries[0]);
+    expect(await screen.findByText("Draft ready")).toBeInTheDocument();
+    const revoked = {
+      ...reportingData,
+      reporting: {
+        ...reportingData.reporting,
+        templates: [{ ...reportingData.reporting.templates![0], isAccessible: false }]
+      }
+    };
+    view.rerender(
+      <TestMemoryRouter initialEntries={initialEntries}>
+        <ReportRunParametersScreen data={revoked} accounting={reportingData} />
+      </TestMemoryRouter>
+    );
+    expect(screen.getByText("Template unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Draft ready")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run Trial Balance Pack" })).not.toBeInTheDocument();
+    view.rerender(
+      <TestMemoryRouter initialEntries={initialEntries}>
+        <ReportRunParametersScreen data={reportingData} reportingReadStatus="failed" accounting={reportingData} />
+      </TestMemoryRouter>
+    );
+    expect(screen.getByText("Reporting unavailable")).toBeInTheDocument();
+    expect(api.runReportingNow).not.toHaveBeenCalled();
   });
 
   it("hydrates cloned run context into the governed run form", async () => {
@@ -310,8 +396,17 @@ describe("ReportRunParametersScreen", () => {
       ...reportingData,
       reporting: {
         ...reportingData.reporting,
+        templates: [
+          { ...reportingData.reporting.templates![0], version: "2.0" },
+          reportingData.reporting.templates![0]
+        ],
         recentRuns: [{
           runId: "run-tb-released",
+          resolvedTemplate: { name: "trial-balance-pack", version: 1 },
+          resolvedParameters: {
+            ...readyReadiness.resolvedParameters, periodId: "2026-Q2", asOfDate: "2026-05-31", presentationCurrency: "GBP",
+            ledgerBook: { ledgerBookId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" }
+          },
           templateId: "trial-balance-pack",
           family: "Financial Statements",
           status: "Released",
@@ -334,6 +429,13 @@ describe("ReportRunParametersScreen", () => {
       { initialEntries: ["/reporting/run?cloneRunId=run-tb-released"] }
     );
     expect(screen.getByText("Loading report parameters")).toBeInTheDocument();
+    view.rerender(
+      <TestMemoryRouter initialEntries={["/reporting/run?cloneRunId=run-tb-released"]}>
+        <ReportRunParametersScreen data={reportingData} accounting={accountingData} />
+      </TestMemoryRouter>
+    );
+    expect(screen.getByText("Template not found")).toBeInTheDocument();
+    expect(api.assessReportingRunReadiness).not.toHaveBeenCalled();
 
     view.rerender(
       <TestMemoryRouter initialEntries={["/reporting/run?cloneRunId=run-tb-released"]}>
@@ -345,6 +447,19 @@ describe("ReportRunParametersScreen", () => {
     expect(screen.getByRole("region", { name: "Report run form" })).toHaveTextContent("Trial Balance Pack");
     expect(screen.getByLabelText("Report run template")).toHaveValue("trial-balance-pack:1.0");
     expect(screen.getByLabelText("Report run as-of date")).toHaveValue("2026-05-31");
+    expect(screen.getByLabelText("Accounting period ID")).toHaveValue("2026-Q2");
+    expect(screen.getByLabelText("Presentation currency")).toHaveValue("GBP");
+    expect(screen.getByLabelText("Ledger book code")).toHaveValue("");
+    expect(screen.getByLabelText("Ledger book ID (optional)")).toHaveValue("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    expect(await screen.findByText("Draft ready")).toBeInTheDocument();
+    view.rerender(
+      <TestMemoryRouter initialEntries={["/reporting/run?cloneRunId=run-tb-released"]}>
+        <ReportRunParametersScreen data={{
+          ...cloneData, reporting: { ...cloneData.reporting, templates: [...cloneData.reporting.templates!].reverse() }
+        }} accounting={accountingData} />
+      </TestMemoryRouter>
+    );
+    expect(screen.getByLabelText("Report run template")).toHaveValue("trial-balance-pack:1.0");
   });
 
   it("renders the readiness gate with open breaks and the governed run form for a known template", async () => {
@@ -522,11 +637,56 @@ describe("ReportRunParametersScreen", () => {
     });
   });
 
+  it("clears readiness immediately on a period edit and ignores a late response for the superseded period", async () => {
+    await renderScreen("/reporting/run?templateId=trial-balance-pack%3A1.0");
+    expect(await screen.findByText("Draft ready")).toBeInTheDocument();
+
+    const earlier = deferred<ReportingRunReadiness>();
+    const later = deferred<ReportingRunReadiness>();
+    const preflight = vi.mocked(api.assessReportingRunReadiness);
+    preflight.mockReturnValueOnce(earlier.promise).mockReturnValueOnce(later.promise);
+    const period = screen.getByLabelText("Accounting period ID");
+    const run = screen.getByRole("button", { name: "Run Trial Balance Pack" });
+    fireEvent.change(period, { target: { value: "2024-Q1" } });
+    expect(screen.queryByText("Draft ready")).not.toBeInTheDocument();
+    expect(screen.queryByText("Fund, entity, period, and ledger scope")).not.toBeInTheDocument();
+    expect(run).toBeDisabled();
+    const [oldRequest, options] = preflight.mock.calls.at(-1)!;
+    fireEvent.change(period, { target: { value: "2024-Q2" } });
+    expect(options?.signal?.aborted).toBe(true);
+    const [currentRequest] = preflight.mock.calls.at(-1)!;
+    later.resolve({ ...readyFor(currentRequest), evaluationId: "second-period" });
+    expect(await screen.findByText("second-period")).toBeInTheDocument();
+    earlier.resolve({ ...readyFor(oldRequest), evaluationId: "first-period" });
+    await waitForAsyncEffects();
+    expect(screen.queryByText("first-period")).not.toBeInTheDocument();
+    expect(run).toBeEnabled();
+    expect(api.runReportingNow).not.toHaveBeenCalled();
+  });
+
+  it.each(["failed", "period", "version", "finality", "ledger dimension", "template parameter"])("withholds generation after a %s preflight mismatch or error", async (issue) => {
+    vi.mocked(api.assessReportingRunReadiness).mockImplementation(async (request) => {
+      if (issue === "failed") throw new Error("Service unavailable");
+      const result = structuredClone(readyFor(request));
+      if (issue === "period") result.resolvedParameters.periodId = "another-period";
+      if (issue === "version") result.resolvedTemplate.version = 11;
+      if (issue === "finality") result.resolvedParameters.finality = "Final";
+      if (issue === "ledger dimension") result.resolvedParameters.scope.dimensions = { accountId: "other-account" };
+      if (issue === "template parameter") result.resolvedParameters.templateParameters = { region: "other-region" };
+      return result;
+    });
+    await renderScreen("/reporting/run?templateId=trial-balance-pack%3A1.0");
+    expect(await screen.findByText("Readiness unavailable")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run Trial Balance Pack" })).toBeDisabled();
+    expect(screen.queryByText("Draft ready")).not.toBeInTheDocument();
+    expect(api.runReportingNow).not.toHaveBeenCalled();
+  });
+
   it("blocks a final run when the matching server preflight denies final generation", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.assessReportingRunReadiness).mockResolvedValue({
-      ...readyReadiness,
-      status: "Blocked",
+    vi.mocked(api.assessReportingRunReadiness).mockImplementation(async (request) => ({
+      ...readyFor(request),
+      status: request.parameters?.finality === "Final" ? "Blocked" : "Ready",
       canGenerateDraft: true,
       canGenerateFinal: false,
       checks: [{
@@ -541,9 +701,10 @@ describe("ReportRunParametersScreen", () => {
         evidenceReferences: []
       }],
       blockingReasons: ["Final reporting output must include the supporting evidence appendix."]
-    });
+    }));
 
     await renderScreen("/reporting/run?templateId=trial-balance-pack%3A1.0");
+    expect(await screen.findByText("Draft ready")).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Draft vs final"), "Final");
 
     expect(await screen.findByText("Final blocked")).toBeInTheDocument();

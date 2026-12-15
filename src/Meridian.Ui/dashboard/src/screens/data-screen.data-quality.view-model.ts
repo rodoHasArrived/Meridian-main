@@ -44,6 +44,9 @@ export interface DataQualitySymbolRow {
 
 export interface DataQualityPanelModel {
   dashboardVersion: string | null;
+  dashboardObservedAt: string | null;
+  /** Preserve explicit resolution evidence separately from actionable open gaps. */
+  gapEvidence: QualityCompositeGapResponse[];
   overallTone: QualityTone;
   overallLabel: string;
   // placeholder-vocabulary-ignore: passes through the server composite status enum.
@@ -106,6 +109,7 @@ function componentCard(
 }
 
 function buildSymbolRow(symbol: QualityCompositeSymbolResponse): DataQualitySymbolRow {
+  const openGaps = symbol.openGaps.filter((gap) => gap.status === "Open");
   const stored = componentFor(symbol.components, "StoredCompleteness");
   const streaming = componentFor(symbol.components, "StreamingFreshness");
   const adapter = componentFor(symbol.components, "AdapterGapIntegrity");
@@ -124,10 +128,10 @@ function buildSymbolRow(symbol: QualityCompositeSymbolResponse): DataQualitySymb
     freshnessLabel: formatScore(streaming?.score ?? null),
     adapterLabel: formatScore(adapter?.score ?? null),
     expectedEventsLabel,
-    gapCount: symbol.openGaps.length,
+    gapCount: openGaps.length,
     anomalyCount: symbol.anomalyCount,
     components: symbol.components,
-    openGaps: symbol.openGaps,
+    openGaps,
     providerFreshness: symbol.providerFreshness,
     issues: symbol.issues
   };
@@ -139,6 +143,8 @@ export function buildDataQualityPanelModel(response: QualityDashboardResponse): 
   if (!response.composite) {
     return {
       dashboardVersion: null,
+      dashboardObservedAt: null,
+      gapEvidence: [],
       overallTone: "warning",
       overallLabel: VALUE_STATE_LABELS.unavailable,
       overallStatus: "Unavailable", // placeholder-vocabulary-ignore: server composite status enum.
@@ -153,6 +159,7 @@ export function buildDataQualityPanelModel(response: QualityDashboardResponse): 
   }
 
   const composite = response.composite;
+  const openGaps = composite.openGaps.filter((gap) => gap.status === "Open");
   const symbols = composite.symbols
     .map(buildSymbolRow)
     .sort((left, right) => {
@@ -165,6 +172,8 @@ export function buildDataQualityPanelModel(response: QualityDashboardResponse): 
 
   return {
     dashboardVersion: composite.version,
+    dashboardObservedAt: composite.observedAt,
+    gapEvidence: composite.openGaps,
     overallTone: statusTone(composite.status),
     overallLabel: composite.status === "Unavailable" ? VALUE_STATE_LABELS.unavailable : formatScore(composite.compositeScore),
     overallStatus: composite.status,
@@ -185,13 +194,13 @@ export function buildDataQualityPanelModel(response: QualityDashboardResponse): 
     ],
     symbols,
     healthySymbolCount,
-    openGaps: composite.openGaps.filter((gap) => gap.status === "Open"),
+    openGaps,
     unacknowledgedAnomalies,
     summary: symbols.length === 0
       ? "No collected symbols have produced quality evidence."
       : `${symbols.length} collected symbol${symbols.length === 1 ? "" : "s"}; ` +
-        `${symbols.length - healthySymbolCount} require review, ${composite.openGaps.length} open gap` +
-        `${composite.openGaps.length === 1 ? "" : "s"}, ${composite.anomalyCount} anomal` +
+        `${symbols.length - healthySymbolCount} require review, ${openGaps.length} open gap` +
+        `${openGaps.length === 1 ? "" : "s"}, ${composite.anomalyCount} anomal` +
         `${composite.anomalyCount === 1 ? "y" : "ies"}.`
   };
 }
@@ -217,7 +226,7 @@ export function useDataQualityPanel(
     const request = start({ busyMode: "supersede" });
     if (!request) return;
     try {
-      const response = await fetchDashboard();
+      const response = await fetchDashboard({ signal: request.signal });
       if (!request.isCurrent()) return;
       request.safeSetState(setModel, buildDataQualityPanelModel(response));
       succeed(request);

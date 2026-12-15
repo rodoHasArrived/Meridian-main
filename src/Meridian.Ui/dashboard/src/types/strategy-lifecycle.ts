@@ -192,3 +192,192 @@ export interface StrategyRevisionAssessment {
   notes: string[];
   authorityStatement: string;
 }
+
+export type StrategyRunPortfolioStudyStatus = "studied" | "result-unavailable" | "mixed-currency" | "no-common-window";
+
+export type StrategyRunPortfolioReading = "measured" | "small-sample" | "unavailable";
+
+export interface StrategyRunPortfolioStudyRequest {
+  runIds: string[];
+  /** Capital to assume for a run in place of the capital it ran with. */
+  allocations?: { runId: string; capital: number }[];
+  /** Cash the runs would share, in the runs' currency. */
+  sharedCash?: number | null;
+}
+
+export interface StrategyRunPortfolioMember {
+  runId: string;
+  strategyId: string;
+  strategyName: string;
+  runMode: string;
+  strategyArtifactId: string | null;
+  usable: boolean;
+  detail: string;
+  retainedFrom: string | null;
+  retainedTo: string | null;
+  retainedCapital: number | null;
+  studyCapital: number | null;
+  scale: number | null;
+  ownDates: number;
+  carriedDates: number;
+  startValue: number | null;
+  endValue: number | null;
+  /** Fraction of the run's value on the first shared date. */
+  return: number | null;
+  maxDrawdownAmount: number | null;
+  maxDrawdownFraction: number | null;
+  dailyVolatility: number | null;
+  startWeight: number | null;
+  riskShare: number | null;
+  peakCashDrawn: number | null;
+  peakCashDrawnDate: string | null;
+}
+
+export interface StrategyRunPortfolioCombined {
+  startValue: number;
+  endValue: number;
+  netChange: number;
+  return: number | null;
+  maxDrawdownAmount: number;
+  maxDrawdownFraction: number;
+  sumOfRunMaxDrawdowns: number;
+  dailyVolatility: number | null;
+  worstDate: string | null;
+  worstDateChange: number | null;
+}
+
+export interface StrategyRunPortfolioPair {
+  firstRunId: string;
+  secondRunId: string;
+  sharedReturns: number;
+  correlation: number | null;
+  datesBothFell: number;
+  reading: StrategyRunPortfolioReading;
+}
+
+export interface StrategyRunPortfolioCash {
+  reading: StrategyRunPortfolioReading;
+  detail: string;
+  totalStudyCapital: number;
+  peakCombinedCashDrawn: number | null;
+  peakDate: string | null;
+  sumOfRunPeaks: number | null;
+  sharedCash: number | null;
+  /** Null when no shared cash was given, which is not the same as none exceeded. */
+  datesOverSharedCash: number | null;
+  firstDateOverSharedCash: string | null;
+  largestShortfall: number | null;
+}
+
+export interface StrategyRunPortfolioSymbolOverlap {
+  symbol: string;
+  runIds: string[];
+  datesHeldTogether: number;
+  datesOpposed: number;
+  firstDate: string;
+  lastDate: string;
+}
+
+export interface StrategyRunPortfolioEquityPoint {
+  date: string;
+  combined: number;
+  /** Each run's value on the date, in the order of the study's runs. */
+  runValues: number[];
+}
+
+export interface StrategyRunPortfolioStudy {
+  status: StrategyRunPortfolioStudyStatus;
+  summary: string;
+  currency: string | null;
+  from: string | null;
+  to: string | null;
+  commonDates: number;
+  runs: StrategyRunPortfolioMember[];
+  combined: StrategyRunPortfolioCombined | null;
+  pairs: StrategyRunPortfolioPair[];
+  cash: StrategyRunPortfolioCash | null;
+  symbolOverlapCount: number;
+  symbolOverlaps: StrategyRunPortfolioSymbolOverlap[];
+  equity: StrategyRunPortfolioEquityPoint[];
+  notes: string[];
+  method: string;
+}
+
+export type StrategyRunReviewConclusion =
+  | "supports-next-stage"
+  | "continue-observing"
+  | "reassess-research"
+  | "do-not-proceed";
+
+export type StrategyRunReviewStanding = "none" | "current" | "superseded" | "stale";
+
+/** One measure as the comparison with research read it when a review was recorded. */
+export interface StrategyRunReviewMeasure {
+  code: string;
+  label: string;
+  unit: StrategyRunBehaviourUnit;
+  research: number | null;
+  observed: number | null;
+  reading: StrategyRunBehaviourReading;
+}
+
+/** A retained review of a paper or live run. Never edited; a later review is a new record. */
+export interface StrategyRunReview {
+  reviewId: string;
+  sequence: number;
+  runId: string;
+  runMode: string;
+  strategyId: string;
+  strategyArtifactId: string | null;
+  researchRunId: string | null;
+  researchStrategyArtifactId: string | null;
+  sameStrategyVersion: boolean | null;
+  conclusion: StrategyRunReviewConclusion;
+  rationale: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  resultRecordedAt: string | null;
+  comparisonStatus: StrategyRunResearchComparisonStatus;
+  comparisonSummary: string;
+  measures: StrategyRunReviewMeasure[];
+  acknowledgedMeasures: string[];
+  fingerprint: string;
+}
+
+/** The reviews retained for a run and whether the latest still describes it. */
+export interface StrategyRunReviewHistory {
+  runId: string;
+  runMode: string;
+  standing: StrategyRunReviewStanding;
+  standingDetail: string;
+  /** Sent back when recording, so a review is never recorded on figures the reviewer did not read. */
+  currentFingerprint: string;
+  currentComparison: StrategyRunResearchComparison;
+  measuresToAcknowledge: string[];
+  canSupportNextStage: boolean;
+  supportBlockers: string[];
+  changedSinceReview: string[];
+  /** The reference a live promotion can cite; null unless the latest review supports and is current. */
+  promotionEvidenceReference: string | null;
+  holdsLivePromotion: boolean;
+  livePromotionHoldReason: string | null;
+  /** Stored records that cannot be read or no longer match their identifier. Any holds a live promotion. */
+  unreadableRecordCount: number;
+  reviews: StrategyRunReview[];
+  authorityStatement: string;
+}
+
+export interface RecordStrategyRunReviewRequest {
+  conclusion: StrategyRunReviewConclusion;
+  rationale: string;
+  researchRunId?: string | null;
+  acknowledgedMeasures?: string[];
+  expectedFingerprint?: string;
+}
+
+export interface StrategyRunReviewResult {
+  status: "recorded" | "refused" | "conflict";
+  message: string;
+  review: StrategyRunReview | null;
+  currentFingerprint: string | null;
+}

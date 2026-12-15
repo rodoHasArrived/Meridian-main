@@ -30,7 +30,6 @@
     <PackageReference Include="Npgsql" />
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="Testcontainers.PostgreSql" />
-    <PackageReference Include="System.Reactive" />
     <PackageReference Include="TngTech.ArchUnitNET" />
     <PackageReference Include="TngTech.ArchUnitNET.xUnit" />
   </ItemGroup>
@@ -93,6 +92,7 @@
     <None Include="..\fixtures\schedules\golden\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\schedules\golden\%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="..\fixtures\cross-screen-counts\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\cross-screen-counts\%(Filename)%(Extension)" />
     <None Include="..\fixtures\kpi-definitions\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\kpi-definitions\%(Filename)%(Extension)" />
+    <None Include="..\fixtures\execution\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\execution\%(Filename)%(Extension)" />
     <None Include="..\fixtures\security-master\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\security-master\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 

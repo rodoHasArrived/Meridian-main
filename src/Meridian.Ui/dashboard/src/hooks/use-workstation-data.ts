@@ -672,8 +672,14 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
   const tradingReadStatus: WorkspaceReadStatus = visible.reads.session?.message && !visible.session
     ? visible.reads.session.status ?? "unavailable"
     : read?.status ?? (read?.pending || visible.loading || activeWorkspace === "trading" ? "loading" : "unavailable");
+  const accountingReadStatus: WorkspaceReadStatus = visible.reads.accounting?.status
+    ?? (visible.reads.accounting?.pending ? "loading" : "unavailable");
+  const reportingReadStatus: WorkspaceReadStatus = visible.reads.reporting?.status
+    ?? (visible.reads.reporting?.pending || visible.loading ? "loading" : "unavailable");
+  const providerAuthorityCurrent = visible.reads.providerConnections?.status === "available"
+    && visible.reads.providerRoutingConnections?.status === "available";
   const { reads: _reads, scope: _scope, ...published } = visible;
-  return { ...published, workspaceRefresh, tradingReadStatus, refresh, refreshWorkspace, refreshTrading, refreshPortfolio, refreshProviderRouting, updateFeatureCapability, upsertWorkflowPreset };
+  return { ...published, workspaceRefresh, providerAuthorityCurrent, tradingReadStatus, accountingReadStatus, reportingReadStatus, refresh, refreshWorkspace, refreshTrading, refreshPortfolio, refreshProviderRouting, updateFeatureCapability, upsertWorkflowPreset };
 }
 
 const ROUTING_KEYS: RefreshDataKey[] = ["providerConnections", "providerReadiness", "providerRoutingConnections", "providerRoutingBindings", "providerRoutingTrustSnapshots"];
@@ -795,8 +801,19 @@ function createRefreshEntries(workflowSummaryScope: ReadScope["workflow"]): Refr
       start: (requestOptions) => getPortfolioMultiAssetCoverage(requestOptions)
     },
     { key: "data", category: "workspace", workspaceKeys: ["data"], start: (requestOptions) => getDataWorkspace(requestOptions) },
-    { key: "accounting", category: "workspace", workspaceKeys: ["accounting"], start: (requestOptions) => getAccountingWorkspace(requestOptions) },
-    { key: "reporting", category: "workspace", workspaceKeys: ["reporting"], start: (requestOptions) => getReportingWorkspace(requestOptions) },
+    {
+      key: "accounting",
+      category: "workspace",
+      workspaceKeys: ["accounting"],
+      alsoLoadFor: ["reporting"],
+      start: (options) => getAccountingWorkspace({ ...options, allowDevelopmentFallback: false })
+    },
+    {
+      key: "reporting",
+      category: "workspace",
+      workspaceKeys: ["reporting"],
+      start: (options) => getReportingWorkspace({ ...options, allowDevelopmentFallback: false })
+    },
     { key: "brokerageConnection", category: "workspace", workspaceKeys: ["settings", "portfolio"], start: (requestOptions) => getAlpacaConnectionStatus(requestOptions) },
     {
       key: "robinhoodConnection",
@@ -804,9 +821,20 @@ function createRefreshEntries(workflowSummaryScope: ReadScope["workflow"]): Refr
       workspaceKeys: ["settings", "portfolio"],
       start: (requestOptions) => getRobinhoodConnectionStatus(requestOptions)
     },
-    { key: "providerConnections", category: "workspace", workspaceKeys: ["settings", "data"], start: (requestOptions) => getProviderConnections(requestOptions) },
+    {
+      key: "providerConnections",
+      category: "workspace",
+      workspaceKeys: ["settings", "data"],
+      start: (options) => getProviderConnections({ ...options, allowDevelopmentFallback: false })
+    },
     { key: "providerReadiness", category: "workspace", workspaceKeys: ["settings", "data"], start: (requestOptions) => getProviderReadiness(requestOptions) },
-    { key: "providerRoutingConnections", category: "workspace", workspaceKeys: ["settings"], start: (requestOptions) => getProviderRoutingConnections(requestOptions) },
+    {
+      key: "providerRoutingConnections",
+      category: "workspace",
+      workspaceKeys: ["settings"],
+      alsoLoadFor: ["data"],
+      start: (options) => getProviderRoutingConnections({ ...options, allowDevelopmentFallback: false })
+    },
     { key: "providerRoutingBindings", category: "workspace", workspaceKeys: ["settings"], start: (requestOptions) => getProviderRoutingBindings(requestOptions) },
     {
       key: "providerRoutingTrustSnapshots",

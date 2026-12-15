@@ -78,16 +78,35 @@ export function markDevelopmentFixtureUsage() {
   developmentFixtureUsage = true;
 }
 
-export async function postJson<T>(path: string, body?: unknown, options: ApiRequestOptions = {}): Promise<T> {
+type PostOptions = ApiRequestOptions & { previewRevision?: string };
+
+export async function postJson<T>(path: string, body?: unknown, options: PostOptions = {}): Promise<T> {
   return postJsonDocument<T>(path, body !== undefined ? JSON.stringify(body) : undefined, options);
 }
 
 /** Preserves the source JSON so the server can detect duplicate fields. */
-export async function postJsonDocument<T>(path: string, body: string | undefined, options: ApiRequestOptions = {}): Promise<T> {
+export async function postJsonDocument<T>(path: string, body: string | undefined, options: PostOptions = {}): Promise<T> {
+  return readJsonResponse<T>(path, await postDocument(path, body, options));
+}
+
+/** Preserve transport acceptance independently of the business outcome in the receipt. */
+export async function postReceipt<T extends object>(path: string, request: unknown): Promise<T & { httpStatus: number }> {
+  const response = await postDocument(path, JSON.stringify(request), {});
+  const receipt = await readJsonResponse<T>(path, response);
+  if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) {
+    throw new ApiResponseFormatError(path, new Error("Expected a command receipt."));
+  }
+  return { ...receipt, httpStatus: response.status };
+}
+
+async function postDocument(path: string, body: string | undefined, options: PostOptions): Promise<Response> {
   const response = await fetch(path, {
     method: "POST",
     signal: options.signal,
-    headers: buildMutationHeaders(),
+    headers: {
+      ...buildMutationHeaders(),
+      ...(options.previewRevision ? { "X-Meridian-Preview-Revision": options.previewRevision } : {})
+    },
     body
   });
 
@@ -95,7 +114,7 @@ export async function postJsonDocument<T>(path: string, body: string | undefined
     throw await buildApiError(path, response);
   }
 
-  return readJsonResponse<T>(path, response);
+  return response;
 }
 
 export async function postFormData<T>(path: string, formData: FormData, options: ApiRequestOptions = {}): Promise<T> {

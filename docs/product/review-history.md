@@ -164,9 +164,14 @@ finding into implementation work.
 - [Adversarial Program Review (2026-07)](reviews/adversarial-program-review-2026-07.md) — prior
   independent review pass that motivated the activation-over-expansion and truth-discipline
   doctrines; see its [2026-07-26 follow-up](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/assessments/adversarial-program-review-2026-07-26.md) (removed from the tree by the 2026-09-11 archive cleanup; the link is its last version)
-- [High-Value Code Brainstorm (2026-07)](brainstorms/high-value-code-brainstorm-2026-07.md) — market-researched
+- [Brainstorm Register and Consolidated Opportunity Backlog (2026-12-15)](brainstorms/README.md) —
+  consolidates the seven dated brainstorms below into one register: delivered ideas, open
+  opportunities by theme with source state at `1773916f`, cross-cutting patterns, guardrails and
+  a suggested sequence. The originals below were removed from the tree; their links are pinned
+  to their last version
+- [High-Value Code Brainstorm (2026-07)](https://github.com/rodoHasArrived/Meridian-main/blob/1773916f6700219f8c57999eed788c3582577031/docs/product/brainstorms/high-value-code-brainstorm-2026-07.md) — market-researched
   prioritization snapshot; use the roadmap registry, not this dated sequencing, for live status
-- [Data Provider & Accounting Code Brainstorm (2026-07)](brainstorms/data-provider-accounting-brainstorm-2026-07.md) —
+- [Data Provider & Accounting Code Brainstorm (2026-07)](https://github.com/rodoHasArrived/Meridian-main/blob/1773916f6700219f8c57999eed788c3582577031/docs/product/brainstorms/data-provider-accounting-brainstorm-2026-07.md) —
   code-grounded improvement lanes for the provider and accounting subsystems with a dated status
   table tracking which lanes have since shipped
 - [Portfolio Cash Ladder Blueprint (2026-07)](../engineering/blueprints/portfolio-cash-ladder-blueprint-2026-07.md) —
@@ -182,27 +187,27 @@ finding into implementation work.
 - The [Plans and Blueprints Register](../engineering/blueprints/README.md) routes to each plan
   or its owning collection and records shared migration ordinals, precision, route prefixes and
   cross-blueprint contracts.
-- [Browser Workstation UI Improvements Brainstorm (2026-07)](brainstorms/web-ui-improvements-brainstorm-2026-07.md) —
+- [Browser Workstation UI Improvements Brainstorm (2026-07)](https://github.com/rodoHasArrived/Meridian-main/blob/1773916f6700219f8c57999eed788c3582577031/docs/product/brainstorms/web-ui-improvements-brainstorm-2026-07.md) —
   nine grounded browser-workstation UX ideas with effort/impact triage, platform-bet analysis,
   and sequencing
-- [Browser Workstation UI Improvements Implementation Plan (2026-07)](../engineering/plans/web-ui-improvements-implementation-plan-2026-07.md) —
+- [Browser Workstation UI Improvements Implementation Plan (2026-07)](https://github.com/rodoHasArrived/Meridian-main/blob/4760503791611d0ee72ec71fc3de55b73f2fa4eb/docs/engineering/plans/web-ui-improvements-implementation-plan-2026-07.md) —
   superseded by the [November UX review](../engineering/plans/web-workstation-ux-review-plan-2026-11.md). The July plan preserves the original phase mapping.
-- [Excel Onboarding Workbook & Provider Connection UX Brainstorm (2026-07)](brainstorms/excel-onboarding-workbook-brainstorm-2026-07.md) —
+- [Excel Onboarding Workbook & Provider Connection UX Brainstorm (2026-07)](https://github.com/rodoHasArrived/Meridian-main/blob/1773916f6700219f8c57999eed788c3582577031/docs/product/brainstorms/excel-onboarding-workbook-brainstorm-2026-07.md) —
   five grounded ideas for populating security-master, entity, ledger, and account data via a
   prepared Excel workbook (download → fill → upload → review → governed commit) and tying
   provider connection setup to the imported instrument universe
-- [Functionality Deepening Brainstorm (2026-07)](brainstorms/functionality-deepening-brainstorm-2026-07.md) —
+- [Functionality Deepening Brainstorm (2026-07)](https://github.com/rodoHasArrived/Meridian-main/blob/1773916f6700219f8c57999eed788c3582577031/docs/product/brainstorms/functionality-deepening-brainstorm-2026-07.md) —
   eleven code-grounded ideas for deepening existing subsystems (risk, alerting, promotion
   governance, reconciliation matching, approvals, close evidence, backfill, marks, order
   lifecycle), anchored to a depth survey of declared-but-dead seams and sequenced around the
   W9 slate
-- [Settings & Preferences Configurability Brainstorm (2026-11-16)](brainstorms/settings-preferences-brainstorm-2026-11-16.md) —
+- [Settings & Preferences Configurability Brainstorm (2026-11-16)](https://github.com/rodoHasArrived/Meridian-main/blob/1773916f6700219f8c57999eed788c3582577031/docs/product/brainstorms/settings-preferences-brainstorm-2026-11-16.md) —
   inventory of browser, WPF, server-side, and file-only settings, seven ideas (server-side
   operator preferences, shared browser/WPF preference contract, notifications panel, saved
   shortcuts, workstation bundle export, searchable settings, versioned config profiles), and
   guardrails keeping credentials and financial settings host-level
 - [Fund capital architecture and development opportunities (2026-12-11)](brainstorms/fund-capital-discovery.md) covers native-currency investor activity, ownership evidence and the W12 capital lifecycle.
-- [Strategy, Order Management & Governed Execution Brainstorm (2026-12-03)](brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md) —
+- [Strategy, Order Management & Governed Execution Brainstorm (2026-12-03)](https://github.com/rodoHasArrived/Meridian-main/blob/1773916f6700219f8c57999eed788c3582577031/docs/product/brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md) —
   fifteen ideas plus four cross-cutting items across strategy formulation, OMS, and governed
   execution, centred on routing cross-provider data trust into backtest preflight, order
   admission, and live strategy pauses; grounded in `W13-STRAT-001`, `W13-OMS-001`, `W9-SAFETY-007`

@@ -19,6 +19,8 @@ import {
   describePrimaryTaskPosition,
   describeFailureNotices,
   describeNavRowBudget,
+  describeShellGeometry,
+  evaluateCaptureShellGeometry,
   checkSeverityLabelConsistency,
   loadKpiDefinitions,
   collectKpiSnapshots,
@@ -1196,4 +1198,63 @@ test("redirect capture accepts the exact declared retained query and anchor", as
     captureOverrides: { path: "/accounting/operations-continuity?workflowId=workflow-1#retained", expectedRedirectPath: "/accounting/close?workflowId=workflow-1#retained" }
   });
   assert.equal((await run.promise).status, "passed");
+});
+
+test("shell geometry breaches are reported as an allowable shell-geometry issue kind", () => {
+  assert.ok(CAPTURE_CONTENT_ISSUE_KINDS.includes("shell-geometry"));
+  assert.deepEqual(
+    findCaptureContentIssues("Trading", { shellGeometryIssues: ["masthead height 130px (limit 112px)", "masthead height 130px (limit 112px)"] }),
+    [{ kind: "shell-geometry", excerpt: "masthead height 130px (limit 112px)" }]
+  );
+  const capture = { allowedContentIssues: [{ kind: "shell-geometry", reason: "Degraded banner stacks above the workbench." }] };
+  const partitioned = partitionCaptureContentIssues("Trading", capture, { shellGeometryIssues: ["page scrolls sideways by 40px (limit 1px)"] });
+  assert.deepEqual(partitioned.blocking, []);
+  assert.deepEqual(partitioned.allowed, [{ kind: "shell-geometry", excerpt: "page scrolls sideways by 40px (limit 1px)" }]);
+  assert.match(describeCaptureContentIssues("web-trading-workspace", partitioned.allowed), /geometry budget/);
+});
+
+test("describeShellGeometry reports masthead, workbench top and horizontal overflow breaches", () => {
+  const budget = { mastheadMaxHeightPx: 112, workbenchMaxTopPx: 240, contentMaxTopPx: null, maxDocumentOverflowXPx: 1 };
+  assert.deepEqual(describeShellGeometry(budget, { mastheadHeight: 48, workbenchTop: 49, contentTop: 400, documentOverflowX: 0 }), []);
+  assert.deepEqual(
+    describeShellGeometry(budget, { mastheadHeight: 120.4, workbenchTop: 250, contentTop: 400, documentOverflowX: 32 }),
+    ["masthead height 120px (limit 112px)", "#workbench-content top 250px (limit 240px)", "page scrolls sideways by 32px (limit 1px)"]
+  );
+  assert.deepEqual(
+    describeShellGeometry(budget, { mastheadHeight: null, workbenchTop: null, contentTop: null, documentOverflowX: null }),
+    ["masthead height not found", "#workbench-content top not found"]
+  );
+  assert.deepEqual(describeShellGeometry(null, { mastheadHeight: 999 }), []);
+});
+
+test("capture shell geometry records budget breaches report-only until the budget is enforced", () => {
+  const probe = { mastheadHeight: 48, workbenchTop: 49, contentTop: 212, documentOverflowX: 0 };
+  const tall = { ...probe, workbenchTop: 280 };
+  const reportOnly = evaluateCaptureShellGeometry({}, tall);
+  assert.equal(reportOnly.enforced, false);
+  assert.deepEqual(reportOnly.budgetBreaches, ["#workbench-content top 280px (limit 240px)"]);
+  assert.deepEqual(reportOnly.issues, []);
+  const enforced = evaluateCaptureShellGeometry({}, tall, null, { enforce: true });
+  assert.deepEqual(enforced.issues, ["#workbench-content top 280px (limit 240px)"]);
+  const overridden = evaluateCaptureShellGeometry({ shellGeometry: { workbenchMaxTopPx: 300 } }, tall, null, { enforce: true });
+  assert.deepEqual(overridden.issues, []);
+  assert.equal(overridden.budget.workbenchMaxTopPx, 300);
+});
+
+test("capture shell geometry measures routine-target misses only at the 1366x768 target viewport", () => {
+  const probe = { mastheadHeight: 48, workbenchTop: 49, contentTop: 212, documentOverflowX: 0 };
+  const atTarget = evaluateCaptureShellGeometry({}, probe, { width: 1366, height: 768 }, { enforce: true });
+  assert.equal(atTarget.targetMeasured, true);
+  assert.deepEqual(atTarget.issues, []);
+  assert.deepEqual(atTarget.targetMisses, ["workbench scroll region top 212px (limit 180px)"]);
+  for (const viewport of [{ width: 1440, height: 1100 }, { width: 1024, height: 900 }, null]) {
+    const elsewhere = evaluateCaptureShellGeometry({}, probe, viewport);
+    assert.equal(elsewhere.targetMeasured, false);
+    assert.deepEqual(elsewhere.targetMisses, []);
+  }
+});
+
+test("capture shell geometry without a measurement reports nothing", () => {
+  assert.deepEqual(evaluateCaptureShellGeometry({}, null).issues, []);
+  assert.deepEqual(evaluateCaptureShellGeometry({}, null).targetMisses, []);
 });

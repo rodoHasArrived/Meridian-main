@@ -75,17 +75,17 @@ class CentralPackageVersionTests(unittest.TestCase):
 
         for package in packages:
             with self.subTest(package=package):
-                expected = approved_patch_overrides.get(package, "10.0.15")
+                expected = approved_patch_overrides.get(package, "10.0.16")
                 self.assertEqual(self.versions[package], expected)
 
-        self.assertEqual(self.versions["Microsoft.Extensions.ObjectPool"], "10.0.15")
+        self.assertEqual(self.versions["Microsoft.Extensions.ObjectPool"], "10.0.16")
 
     def test_json_stack_pins_match_system_text_json_transitives(self) -> None:
         self.assertEqual(self.versions["System.Text.Json"], "10.0.7")
-        # K4os.Compression.LZ4.Streams 1.3.9 requires System.IO.Pipelines >= 11.0.0 (NU1109 below
+        # K4os.Compression.LZ4.Streams 1.3.9+ requires System.IO.Pipelines >= 11.0.0 (NU1109 below
         # it); System.Text.Json 10.0.7 only needs >= 10.0.7, so the higher pin satisfies both.
         self.assertEqual(self.versions["System.IO.Pipelines"], "11.0.0")
-        self.assertEqual(self.versions["K4os.Compression.LZ4.Streams"], "1.3.9")
+        self.assertEqual(self.versions["K4os.Compression.LZ4.Streams"], "1.3.10")
 
     def test_quantconnect_lean_stays_on_net9_compatible_line(self) -> None:
         self.assertEqual(self.properties["QuantConnectLeanVersion"], "2.5.17414")
@@ -103,8 +103,8 @@ class CentralPackageVersionTests(unittest.TestCase):
                 self.assertNotEqual(self.versions[package], "2.5.17677")
 
     def test_aspnet_test_host_has_central_pin(self) -> None:
-        self.assertEqual(self.versions["Microsoft.AspNetCore.Mvc.Testing"], "10.0.15")
-        self.assertEqual(self.versions["Microsoft.AspNetCore.TestHost"], "10.0.15")
+        self.assertEqual(self.versions["Microsoft.AspNetCore.Mvc.Testing"], "10.0.16")
+        self.assertEqual(self.versions["Microsoft.AspNetCore.TestHost"], "10.0.16")
 
     def test_security_transitive_pins_cover_current_audit_fixes(self) -> None:
         self.assertEqual(self.properties["CentralPackageTransitivePinningEnabled"], "true")

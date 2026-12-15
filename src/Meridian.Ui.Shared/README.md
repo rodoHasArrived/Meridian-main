@@ -11,6 +11,12 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+The broker cash endpoints authorize a statement run and use Financial Operations for
+comparison and retention. Brokerage sync supplies the verified, scoped raw delivery.
+The statement-run broker cash routes require reconciliation visibility and account-scoped
+brokerage access. The host stores immutable comparisons and investigation claims under
+`reconciliation/broker-statement-cash`. See the [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
+
 The account-scoped execution journal quality GET accepts an optional exact `runId` and
 a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
 apply before retrieving fills. The response separates quote coverage from complete cost
@@ -82,6 +88,14 @@ a personal view. Ledger reporting permissions alone do not grant access.
 
 `DataQualityEndpoints` serves the same retained gap analysis from the symbol-path and symbol-query GET routes. The query route requires a symbol and accepts the existing date parameter. Both reads enforce the quality-view permissions. Remediation uses its own guarded POST.
 
+The quality dashboard projects backfill eligibility per request. Both the gap list and symbol
+details disable remediation without storage management permission or a configured service.
+The command checks authorization and the selected dashboard revision again. A completed
+backfill does not establish that the original gap has closed.
+
+Reporting readiness passes the authenticated tenant and company to journal and reconciliation
+reads. A failed dependency cannot supply an empty set of blockers for the requested run.
+
 Options chain and quote responses forward optional provider observation evidence through refresh
 and cached reads. Quote, underlying, and trade source times and feed timeframes remain separate
 from receipt time, so a delayed underlying cannot appear current because the option quote is current.
@@ -144,7 +158,41 @@ The scope comes from the authenticated workstation tenant/company through
 `WorkstationImpactScopeAccessor`; refusals surface as typed `Impact*` problem responses. Receipts
 are stored under the workstation data directory, separated by scope.
 
+## Trading and Portfolio evidence
+
+Both workspaces use the execution gateway's routing mode and connection state. An absent
+gateway leaves the environment and connection unknown, even when the selected book has
+positions or a retained paper run. Only an authorized book supplies the account identity.
+Heartbeat, order ingress, fill feed health and fill venue remain unavailable without direct
+observations. The selected gateway and the manual-entry restriction share one mode reading.
+Order limits and average fill prices retain every significant decimal, including sub-cent prices.
+
+When runtime guardrails are unavailable, the risk panel can compare cumulative book P&L
+with a positive portfolio value. Its summary identifies the comparison and any positions
+carried at cost. A missing P&L or nonpositive book value leaves that assessment unavailable.
+The legacy maximum drawdown and buying power usage fields carry an em dash until historical
+drawdown and measured utilization are available. Live guardrail measurements remain separate.
+
+## Reviewed order submission
+
+The execution preview and submit handlers share a strict ticket reader. Existing numeric
+requests and exact decimal strings bind to the SDK's decimal fields. A stop needs an
+explicit gateway declaration and a separate trigger. Browser tickets attach the reviewed
+`impact.revision` as `X-Meridian-Preview-Revision` at submission. A mismatch, an expired
+quote or unavailable revalidation returns a conflict before a new order is dispatched.
+Existing intent replay still retrieves retained outcomes. The revision grants no authority.
+See [execution workflows](../../docs/engineering/execution-workflows.md).
+
 ## Cancel-all incident reads
+
+The `cancelAll` field on `GET /api/execution/controls` describes caller eligibility and
+the manager's tracked open orders at observation time. It cannot freeze the set of orders.
+`POST /api/execution/orders/cancel-all` checks authority again and has no account or session
+filter. Unbounded managers require global trading view and order management authority.
+An account grant applies only to an authorized paper book fixed to that account.
+Only a gateway that guarantees a complete listing can confirm an empty broker book.
+Current broker adapters require separate verification after a local sweep. Preserve the action ID,
+the incident ID when available and the full `stillWorking` list for recovery.
 
 `GET /api/execution/cancel-incidents?fundAccountId=...` lists recent retained incident summaries;
 `GET /api/execution/cancel-incidents/{incidentId}?fundAccountId=...` reopens every retained order
@@ -408,7 +456,11 @@ and applicable input-specific entitlements. It reports identifier, terms, holdin
 inflation, factor, rating, curve and execution coverage separately. Connection verification never
 promotes a workflow to `LiveVerified`; deterministic imports and live provider evidence remain
 distinct. Brokerage position projections preserve accrued interest and cost-derived mark labels.
-New balance snapshots use `brokerage-sync:<provider>:disjoint-components-v2` and separate known
+Brokerage sync checks link identity, environment and connection before using retained projections,
+activity history and source evidence. A new explicit link has its own inbox and balance source
+segment. The legacy source `brokerage-sync:<provider>:disjoint-components-v2` gains the scope key
+after the provider for scoped reads. Only reported cash and equity can produce a shared balance.
+New balance snapshots separate known
 signed accruals in the balance currency from securities, preserving the provider equity total.
 Unknown accrual allocation stays in the full remainder. The explicit source version preserves
 legacy snapshot performance arithmetic without rewriting retained snapshots or raw positions.
@@ -4761,6 +4813,13 @@ evidence prevents duplicates across retries and restart.
 Conflicting evidence under one ID or corrupted accepted records fails closed. Incomplete provider
 retrievals retain evidence without advancing the resume watermark. A caller can supply `Since` to
 rescan for arrivals earlier than the retained watermark; no API page-token durability is assumed.
+
+Cash and performance reads in `BrokeragePortfolioSyncService.Performance.cs` compare the
+accepted cash checksum to the active link's retained history. They clip activity intervals
+to inclusive UTC dates and report gaps without filling them from balance changes. Performance
+requires matching, unambiguous valuation dates and full read coverage. The household checks
+visible projections for duplicate provider identities and incompatible environments before
+summing cash or equity. It retains the account rows when a total is unavailable.
 
 Fund cash-and-financing summaries and the accounting cash-flow endpoints report financing as
 `null` ("unavailable") when any contributing run's financing coverage is unavailable, instead of

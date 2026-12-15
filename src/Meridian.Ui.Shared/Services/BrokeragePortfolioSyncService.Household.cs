@@ -39,6 +39,58 @@ public sealed partial class BrokeragePortfolioSyncService
             && (companyId is null || scope.CompanyId == companyId);
     }
 
+    private const string DuplicateLinkWarning =
+        "Possible duplicate brokerage link. Check the account mappings and environment before combining balances.";
+
+    private static bool UnknownEnvironment(string? environment) =>
+        string.IsNullOrWhiteSpace(environment) || string.Equals(environment, "unknown", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasMixedEnvironments(IEnumerable<BrokerageHouseholdAccountDto> group) =>
+        group.Select(static account => account.Environment)
+            .Where(static environment => !UnknownEnvironment(environment))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Skip(1).Any();
+
+    // Compare only visible, active projections. A second connection can report the same holding.
+    // An unknown environment cannot prove separation from any otherwise matching link.
+    private static BrokerageHouseholdAccountDto[] MarkDuplicateHouseholdLinks(
+        IReadOnlyList<BrokerageHouseholdAccountDto> accounts, IReadOnlyList<FundAccountBrokerageSyncActivityDto> projections)
+    {
+        var flagged = new HashSet<Guid>();
+        var groups = projections.SelectMany(static projection =>
+        {
+            var link = projection.Link;
+            var provider = NormalizeProviderId(link.ProviderId);
+            // A provider may repeat the requested identifier among its aliases. It still represents one link.
+            return (projection.AccountAliasDigests ?? [])
+                .Where(static alias => !string.IsNullOrWhiteSpace(alias))
+                .Append(HouseholdIdentityDigest(link.ProviderId, link.ExternalAccountId))
+                .Distinct(StringComparer.Ordinal)
+                .Select(digest => (Provider: provider, Digest: digest, Link: link));
+        }).GroupBy(static row => (row.Provider, row.Digest), static row => row.Link);
+        foreach (var group in groups)
+        {
+            if (group.Count() < 2)
+                continue;
+
+            if (group.Any(static account => UnknownEnvironment(account.Environment)))
+            {
+                flagged.UnionWith(group.Select(static account => account.FundAccountId));
+                continue;
+            }
+
+            foreach (var environment in group.GroupBy(static account => account.Environment, StringComparer.OrdinalIgnoreCase))
+            {
+                if (environment.Count() > 1)
+                    flagged.UnionWith(environment.Select(static account => account.FundAccountId));
+            }
+        }
+
+        return accounts.Select(account => flagged.Contains(account.FundAccountId)
+            ? account with { HasDuplicateLink = true, Warnings = [.. account.Warnings, DuplicateLinkWarning] }
+            : account).ToArray();
+    }
+
     private WorkstationFinancialValueDto BalanceValue(
         FundAccountBrokerageSyncActivityDto projection, decimal? amount, string basis)
         => SnapshotValue(projection, amount, basis, projection.Balance?.Currency, projection.AccountState?.ReportedAt);
@@ -112,6 +164,15 @@ public sealed partial class BrokeragePortfolioSyncService
             .OrderBy(static group => group.Key, StringComparer.Ordinal)
             .Select(static group =>
             {
+                var duplicate = group.Any(static account => account.HasDuplicateLink);
+                if (duplicate || HasMixedEnvironments(group))
+                {
+                    var reason = duplicate ? DuplicateLinkWarning : "Brokerage balances from different environments cannot be combined.";
+                    return new BrokerageHouseholdCurrencyTotalDto(group.Key, null, null, group.Count(),
+                        CashValue: WorkstationFinancialValueDto.FromDecimal(null, "Cash", group.Key, unavailableReason: reason),
+                        EquityValue: WorkstationFinancialValueDto.FromDecimal(null, "Equity", group.Key, unavailableReason: reason));
+                }
+
                 var cash = SumKnown(group.Select(static account => account.Cash));
                 var equity = SumKnown(group.Select(static account => account.Equity));
                 return new BrokerageHouseholdCurrencyTotalDto(group.Key, cash, equity, group.Count(),

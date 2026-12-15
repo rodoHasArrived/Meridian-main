@@ -222,7 +222,16 @@ public sealed record TradingActionResult(
     bool? BrokerViewUnavailable = null,
     string? IncidentId = null,
     bool? EvidenceRetained = null,
-    string? EvidenceError = null);
+    string? EvidenceError = null)
+{
+    // Optional on other action types and legacy tickets. Completion alone says nothing
+    // about whether the manager could establish the scope of its broker book.
+    public bool? BrokerVerified { get; init; }
+    public bool? LocalBookOnly { get; init; }
+    public string? BrokerViewError { get; init; }
+    public int? Requested { get; init; }
+    public int? Cancelled { get; init; }
+}
 
 /// <summary>Request to update the global execution circuit breaker.</summary>
 public sealed record UpdateExecutionCircuitBreakerRequest(

@@ -350,7 +350,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         return $"****{trimmed[^4..]}";
     }
 
-    internal static string BuildStructureLabel(AccountSummaryDto account)
+    private static string BuildStructureLabel(AccountSummaryDto account)
     {
         var segments = new List<string>(3);
 

@@ -1,3 +1,4 @@
+import type { WorkstationFinancialValueDto } from "./financial-value";
 import type {
   AccountingBookContext,
   AccountingRulePackReference,
@@ -394,7 +395,7 @@ export interface ResolveReconciliationBreakRequest {
 
 export interface TradingActionResult {
   actionId: string;
-  status: "Accepted" | "Completed" | "Partial" | "Rejected" | "Failed";
+  status: "Accepted" | "Completed" | "Partial" | "Rejected" | "Failed" | "Unknown";
   message: string;
   occurredAt: string;
   auditId?: string | null;
@@ -402,6 +403,11 @@ export interface TradingActionResult {
   stillWorking?: KillSwitchSweepFailure[] | null;
   /** True when the sweep could not read the broker book, so an empty local book proves nothing. */
   brokerViewUnavailable?: boolean | null;
+  brokerViewError?: string | null;
+  brokerVerified?: boolean | null;
+  localBookOnly?: boolean | null;
+  requested?: number | null;
+  cancelled?: number | null;
   /** Durable cancel-all evidence can be reopened under its account scope. */
   incidentId?: string | null;
   evidenceRetained?: boolean | null;
@@ -436,6 +442,9 @@ export interface RunComparisonRow {
   financingCoverageStatus?: string | null;
   compatibilityWarnings?: string[] | null;
   artifactCompleteness?: StrategyRunArtifactCompleteness | null;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
+  sharpeMethodology?: string | null;
 }
 
 export interface StrategyRunArtifactCompleteness {
@@ -494,6 +503,12 @@ export interface MetricsDiff {
   targetMaxDrawdown?: number | null;
   baseSharpeRatio?: number | null;
   targetSharpeRatio?: number | null;
+  netPnlDeltaValue?: WorkstationFinancialValueDto | null;
+  totalReturnDeltaValue?: WorkstationFinancialValueDto | null;
+  baseNetPnlValue?: WorkstationFinancialValueDto | null;
+  targetNetPnlValue?: WorkstationFinancialValueDto | null;
+  baseTotalReturnValue?: WorkstationFinancialValueDto | null;
+  targetTotalReturnValue?: WorkstationFinancialValueDto | null;
 }
 
 export interface RunDiff {

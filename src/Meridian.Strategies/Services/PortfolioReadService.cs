@@ -262,28 +262,45 @@ public sealed class PortfolioReadService
             return lookup;
         }
 
-        foreach (var (symbol, request) in requests)
+        foreach (var group in requests.Chunk(ICurrentSecurityBatchReader.MaxBatchSize))
         {
-            if (request.Source is "native-accounting-identity-conflict" or "native-accounting-identity-unavailable")
+            ct.ThrowIfCancellationRequested();
+            var resolver = _securityReferenceLookup;
+            if (resolver is IBatchSecurityReferenceLookup batch)
             {
-                lookup[symbol] = null;
-                continue;
+                var ids = group.Where(pair => IsEligible(pair.Value))
+                    .Select(pair => pair.Value.SecurityId).OfType<Guid>().ToArray();
+                if (ids.Length > 1)
+                    resolver = await batch.PrepareAsync(ids.Distinct().ToArray(), ct).ConfigureAwait(false);
             }
-            var resolved = await _securityReferenceLookup.GetByCanonicalAsync(request, ct).ConfigureAwait(false);
-            if (request.Source == "native-accounting-security-id")
-                resolved = resolved?.SecurityId == request.SecurityId ? resolved : null;
-            else
-                resolved ??= await _securityReferenceLookup.GetBySymbolAsync(symbol, ct).ConfigureAwait(false);
 
-            lookup[symbol] = resolved is null
-                ? null
-                : resolved with
+            foreach (var (symbol, request) in group)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!IsEligible(request))
                 {
-                    LookupSource = request.Source,
-                    LookupPath = resolved.LookupPath ?? (request.SecurityId is null ? "symbol" : "security-id"),
-                    IsInferredMatch = request.SecurityId is null && string.IsNullOrWhiteSpace(request.IdentifierValue)
-                };
+                    lookup[symbol] = null;
+                    continue;
+                }
+                var resolved = await resolver.GetByCanonicalAsync(request, ct).ConfigureAwait(false);
+                if (request.Source == "native-accounting-security-id")
+                    resolved = resolved?.SecurityId == request.SecurityId ? resolved : null;
+                else
+                    resolved ??= await resolver.GetBySymbolAsync(symbol, ct).ConfigureAwait(false);
+
+                lookup[symbol] = resolved is null
+                    ? null
+                    : resolved with
+                    {
+                        LookupSource = request.Source,
+                        LookupPath = resolved.LookupPath ?? (request.SecurityId is null ? "symbol" : "security-id"),
+                        IsInferredMatch = request.SecurityId is null && string.IsNullOrWhiteSpace(request.IdentifierValue)
+                    };
+            }
         }
+
+        static bool IsEligible(SecurityReferenceLookupRequest request)
+            => request.Source is not ("native-accounting-identity-conflict" or "native-accounting-identity-unavailable");
 
         return lookup;
     }

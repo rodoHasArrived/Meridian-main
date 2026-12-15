@@ -205,6 +205,13 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
         services.AddSingleton<WpfServices.IWorkstationOperatorInboxApiClient, WpfServices.WorkstationOperatorInboxApiClient>();
         services.AddSingleton<WpfServices.IStrategyBriefingWorkspaceService, WpfServices.StrategyBriefingWorkspaceService>();
         services.AddSingleton<Meridian.Strategies.Promotions.BacktestToLivePromoter>();
+        // The desktop promotion gate reads retained run reviews from the same store as the host.
+        services.AddSingleton<IStrategyRunReviewStore>(sp =>
+            new JsonlStrategyRunReviewStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
+        services.AddSingleton(sp => new StrategyRunReviewService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyRunReviewStore>()));
+        services.AddSingleton<IPaperReviewPromotionEvidence>(sp => sp.GetRequiredService<StrategyRunReviewService>());
         services.AddSingleton<PromotionService>();
         services.AddSingleton<NavAttributionService>();
         services.AddSingleton<ReportGenerationService>();

@@ -1882,6 +1882,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionAccountEntitlementDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityEntitlementDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto"
     },
     {
@@ -1901,6 +1913,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto"
     },
     {
       "kind": "contract-set-member",
@@ -1937,6 +1955,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionTest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionUnmatchedAccountDto"
     },
     {
       "kind": "contract-set-member",
@@ -2500,6 +2524,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementHour"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementMethodResponse"
     },
     {
@@ -2939,6 +2969,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.AccountCashResidualDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashTimingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto"
     },
     {
       "kind": "contract-set-member",
@@ -4222,6 +4264,66 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderBucket"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderCurrencyTotal"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderSource"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationCertainty"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationComponent"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationLine"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodAmounts"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodComparisonRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodReconciliation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPerspective"
     },
     {
@@ -4343,6 +4445,30 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadder"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadderRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligations"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPeriodComparison"
     },
     {
       "kind": "contract-set-member",
@@ -6911,6 +7037,84 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.VenueCode"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.AllocationCase"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.AmendmentCase"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.CandidateMark"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.DisputeCase"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.EconomicCase"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.EconomicComparison"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.FundingWorld"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.MarkProjection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.RedemptionCase"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.RedemptionPlan"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.ResponseTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.SettlementEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.TradeIntent"
     },
     {
       "kind": "contract-set-member",
@@ -12418,6 +12622,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DeclareLedgerBookEventRecognitionRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto"
     },
     {
@@ -13468,6 +13678,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto"
     },
     {
@@ -13529,6 +13751,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBookDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBookEventRecognitionDeclarationDto"
     },
     {
       "kind": "contract-set-member",
@@ -13685,6 +13913,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventLineageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventRequirementSourceDto"
     },
     {
       "kind": "contract-set-member",
@@ -14501,6 +14735,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ReviewLateAdjustmentRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ReviseLedgerBookPolicyRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -15497,6 +15737,42 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.PrivateCapital.PrivateCapitalVehicle"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashInvestigationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashLegDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashQueueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashRowDto"
     },
     {
       "kind": "contract-set-member",
@@ -17279,6 +17555,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ICorporateActionOperationsService"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ICurrentSecurityBatchReader"
     },
     {
       "kind": "contract-set-member",
@@ -20062,12 +20344,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Services.IConnectivityProbeService"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Services.IEntityLifecycleProjectionSink"
     },
     {
@@ -20782,6 +21058,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageAccountDiscoveryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageAccountKindDto"
     },
     {
@@ -20812,7 +21094,25 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageActivityIntervalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageAmountPassportSnapshotDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowCurrencyTotalDto"
     },
     {
       "kind": "contract-set-member",
@@ -20830,6 +21130,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageCatalogOutcomeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageConnectionStateDto"
     },
     {
@@ -20837,6 +21143,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageConnectionStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageDiscoveryStatusDto"
     },
     {
       "kind": "contract-set-member",
@@ -21107,6 +21419,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.CompleteFirstRunRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ConcludeInvestmentThesisRequest"
     },
     {
       "kind": "contract-set-member",
@@ -22666,6 +22984,84 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisConclusionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionReadingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisListDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisRevisionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisStageEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisTokens"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisTrialDisclosureDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.IssueParallelRunCertificateRequestDto"
     },
     {
@@ -22769,6 +23165,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.LedgerTrialBalanceLine"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.LinkInvestmentThesisCandidateRequest"
     },
     {
       "kind": "contract-set-member",
@@ -23878,6 +24280,66 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCatalogDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCompatibilityNoticeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriterionEffectDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistOptionsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistPreviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistProblemDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistSaveRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ParameterDiff"
     },
     {
@@ -24862,6 +25324,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RecordStrategyRunReviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.RecurringJournalOccurrenceDto"
     },
     {
@@ -25607,6 +26075,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ReviewReconciliationBreakRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest"
     },
     {
       "kind": "contract-set-member",
@@ -26423,6 +26897,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StarterWorkspaceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StateInvestmentThesisRequest"
     },
     {
       "kind": "contract-set-member",
@@ -27310,6 +27790,66 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioAllocationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioCashDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioCombinedDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioEquityPointDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioMemberDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioPairDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyTokens"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioSymbolOverlapDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunPromotionState"
     },
     {
@@ -27352,7 +27892,37 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewMeasureDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewTokens"
     },
     {
       "kind": "contract-set-member",
@@ -27365,6 +27935,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunSummary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunThesesDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunThesisLinkDto"
     },
     {
       "kind": "contract-set-member",
@@ -27809,6 +28391,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.VersionedReportTemplateIdDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.WithdrawInvestmentThesisCandidateRequest"
     },
     {
       "kind": "contract-set-member",
@@ -28661,6 +29249,18 @@
       "label": "",
       "source": "contract-set:asset-operations-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.AccountCashResidualDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashTimingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto"
     },
     {
       "kind": "contract-set-member",
@@ -34384,6 +34984,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.DeclareLedgerBookEventRecognitionRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto"
     },
     {
@@ -35434,6 +36040,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto"
     },
     {
@@ -35495,6 +36113,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBookDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBookEventRecognitionDeclarationDto"
     },
     {
       "kind": "contract-set-member",
@@ -35651,6 +36275,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventLineageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventRequirementSourceDto"
     },
     {
       "kind": "contract-set-member",
@@ -36467,6 +37097,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ReviewLateAdjustmentRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ReviseLedgerBookPolicyRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -37955,6 +38591,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ICorporateActionOperationsService"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ICurrentSecurityBatchReader"
     },
     {
       "kind": "contract-set-member",
@@ -42687,6 +43329,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionAccountEntitlementDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityEntitlementDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto",
+      "target": "contract:Meridian.Contracts.Api.ProviderConnectionUnmatchedAccountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderConnectionHealthResponse",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionHealthSnapshotDto"
     },
@@ -43156,6 +43816,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementHour"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.SourceAgreementResponse",
       "target": "contract:Meridian.Contracts.Api.Quality.SourceAgreementMethodResponse"
     },
     {
@@ -43409,6 +44075,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.AssetOperations.AccountCashReceiptRevisionDto",
       "target": "contract:Meridian.Contracts.AssetOperations.AccountCashProvenanceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashForecastIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashResidualDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashTimingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLadderDto"
     },
     {
       "kind": "contract-reference",
@@ -45021,6 +45711,42 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderRow",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationCertainty"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderSource",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDiagnostic"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderSource",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPerspective"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationLine",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationCertainty"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationLine",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationComponent"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodComparisonRow",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodAmounts"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRepaymentTerms",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRepaymentKind"
     },
@@ -45221,6 +45947,90 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementFixingInventory",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRateFixing"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadder",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDiagnostic"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadder",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderBucket"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadder",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderCurrencyTotal"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadder",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderRow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadder",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderSource"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadder",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationLine"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadderRequest",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderBucket"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadderRequest",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementDefinition"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadderRequest",
+      "target": "contract:Meridian.Contracts.CashFlows.CashFlowCurvePin"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadderRequest",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPeriodComparison",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDiagnostic"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPeriodComparison",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodComparisonRow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPeriodComparison",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodReconciliation"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPeriodComparison",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementComparison"
     },
     {
       "kind": "contract-reference",
@@ -47453,6 +48263,54 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.ProviderSymbol",
       "target": "contract:Meridian.Contracts.Domain.SymbolId"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.AllocationCase",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.FundingWorld"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.AllocationCase",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.TradeIntent"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.DisputeCase",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.EconomicCase"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.DisputeCase",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.ResponseTerms"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.EconomicCase",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.CandidateMark"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.EconomicComparison",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.EconomicCase"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.EconomicComparison",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.MarkProjection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EconomicScenarios.RedemptionCase",
+      "target": "contract:Meridian.Contracts.EconomicScenarios.RedemptionPlan"
     },
     {
       "kind": "contract-reference",
@@ -54669,6 +55527,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceKindDto"
     },
@@ -54689,6 +55553,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerBasisReconciliationBookDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerBasisPolicyAttributionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerBasisReconciliationDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto"
     },
     {
       "kind": "contract-reference",
@@ -54953,6 +55823,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventCoverageDto",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventRequirementSourceDto"
     },
     {
       "kind": "contract-reference",
@@ -57215,6 +58091,36 @@
       "label": "",
       "source": "contract:Meridian.Contracts.PrivateCapital.PrivateCapitalSnapshot",
       "target": "contract:Meridian.Contracts.PrivateCapital.PrivateCapitalEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashQueueDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashQueueDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashRowDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashLegDto"
     },
     {
       "kind": "contract-reference",
@@ -61275,6 +62181,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageAccountDiscoveryDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageCatalogOutcomeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageAccountDiscoveryDto",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationBrokerageAccountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokerageAccountLinkHistoryDto",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageAccountLinkPeriodDto"
     },
@@ -61299,6 +62217,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageActivityIntervalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokerageAmountPassportSnapshotDto",
       "target": "contract:Meridian.Contracts.Workstation.AmountPassportScopeDto"
     },
@@ -61312,7 +62236,25 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowSummaryDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowSummaryDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowSummaryDto",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowEntryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageCatalogOutcomeDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageDiscoveryStatusDto"
     },
     {
       "kind": "contract-reference",
@@ -61397,6 +62339,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokeragePortfolioPerformanceDto",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageAccountKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokeragePortfolioPerformanceDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto"
     },
     {
       "kind": "contract-reference",
@@ -61715,6 +62663,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.EquityCurveSummary",
       "target": "contract:Meridian.Contracts.Workstation.EquityCurvePoint"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.EquityCurveSummary",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "kind": "contract-reference",
@@ -63675,6 +64629,66 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisStageEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisConclusionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisRevisionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisTrialDisclosureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisListDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisSummaryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisRevisionDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.InvestmentThesisStageEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionReadingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.LedgerAmountApprovalStateDto",
       "target": "contract:Meridian.Contracts.Workstation.GovernanceReportPackStatusDto"
     },
@@ -63947,6 +64961,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.MeridianAssuranceScoreDto",
       "target": "contract:Meridian.Contracts.Workstation.EvidenceStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MetricsDiff",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "kind": "contract-reference",
@@ -65465,6 +66485,66 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.OperatorWorkflowHomeSummary",
       "target": "contract:Meridian.Contracts.Workstation.WorkspaceWorkflowSummary"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistCatalogDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistCatalogDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistOptionsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorkItemToneDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCompatibilityNoticeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistPreviewRequest",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorkItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCompatibilityNoticeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriterionEffectDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistSaveRequest",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto"
     },
     {
       "kind": "contract-reference",
@@ -67731,6 +68811,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.RevisePortfolioWatchConditionRequest",
       "target": "contract:Meridian.Contracts.Workstation.PortfolioWatchConditionDefinitionDto"
     },
@@ -68637,6 +69723,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StateInvestmentThesisRequest",
+      "target": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementBreakDto",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationBreakMeasureDto"
     },
@@ -69131,6 +70223,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyBriefingRun",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyBriefingRun",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "kind": "contract-reference",
@@ -69645,6 +70743,48 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioCashDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioCombinedDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioEquityPointDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioMemberDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioPairDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioSymbolOverlapDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyRequest",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioAllocationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunPromotionSummary",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunIdentity"
     },
@@ -69693,6 +70833,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewMeasureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunResearchComparisonDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
       "target": "contract:Meridian.Contracts.Workstation.OperatorWorkItemDto"
     },
@@ -69731,6 +70889,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
       "target": "contract:Meridian.Contracts.Workstation.WorkstationBrokerageSyncStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto"
     },
     {
       "kind": "contract-reference",
@@ -69789,6 +70953,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunThesesDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunThesisLinkDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunTimelineEntry",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunMode"
     },
@@ -69821,6 +70991,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategySavedComparisonMode",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategySavedComparisonMode",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "kind": "contract-reference",
@@ -70655,6 +71831,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.WorkstationPortfolioPayload",
       "target": "contract:Meridian.Contracts.Workstation.WorkstationTradingRiskState"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.WorkstationPortfolioRunRow",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "kind": "contract-reference",
@@ -73235,8 +74417,50 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:ledger.ck_ledger_book_event_recognition_declared_by on ledger.ledger_book_event_recognition_declarations",
+      "target": "database:ledger.ledger_book_event_recognition_declarations.declared_by"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_event_recognition_reason on ledger.ledger_book_event_recognition_declarations",
+      "target": "database:ledger.ledger_book_event_recognition_declarations.reason"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_event_recognition_types_array on ledger.ledger_book_event_recognition_declarations",
+      "target": "database:ledger.ledger_book_event_recognition_declarations.source_event_types"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:ledger.ck_ledger_book_identity_revisions_change_kind on ledger.ledger_book_identity_revisions",
       "target": "database:ledger.ledger_book_identity_revisions.change_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_identity_revisions_governed_policy on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_book_identity_revisions.change_kind"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_identity_revisions_governed_policy on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_book_identity_revisions.effective_from"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_identity_revisions_governed_policy on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_book_identity_revisions.revised_by"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ck_ledger_book_identity_revisions_governed_policy on ledger.ledger_book_identity_revisions",
+      "target": "database:ledger.ledger_book_identity_revisions.revision_reason"
     },
     {
       "kind": "normal",
@@ -74776,6 +76000,25 @@
       "label": "",
       "source": "database:ledger.ledger_book_controls_version_check on ledger.ledger_book_controls",
       "target": "database:ledger.ledger_book_controls.version"
+    },
+    {
+      "constraint": "ledger_book_event_recognition_declarations_ledger_book_id_fkey",
+      "kind": "foreign-key",
+      "label": "ledger_book_id",
+      "source": "database:ledger.ledger_book_event_recognition_declarations",
+      "target": "database:ledger.ledger_books"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_book_event_recognition_declarations_ledger_book_id_fkey on ledger.ledger_book_event_recognition_declarations",
+      "target": "database:ledger.ledger_books.ledger_book_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.ledger_book_event_recognition_declarations_ledger_book_id_fkey on ledger.ledger_book_event_recognition_declarations",
+      "target": "database:ledger.ledger_books_pkey"
     },
     {
       "constraint": "ledger_book_identity_revisions_ledger_book_id_fkey",
@@ -81326,6 +82569,12 @@
       "kind": "contains",
       "label": "",
       "source": "schema:ledger",
+      "target": "database:ledger.ledger_book_event_recognition_declarations"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
       "target": "database:ledger.ledger_book_identity_revisions"
     },
     {
@@ -82666,7 +83915,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "8c386ccb14ae2e37ccd305c7c0678030976661c1dbe90d6053f8a41694d67463",
+  "fingerprint": "da2bd5eb039752f1477d52b137bb661a750fc2fc99cb0d543a621faead0fc068",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -84599,6 +85848,18 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionAccountEntitlementDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionAccountEntitlementDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityEntitlementDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionCapabilityEntitlementDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto"
@@ -84620,6 +85881,12 @@
       "id": "contract:Meridian.Contracts.Api.ProviderConnectionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderConnectionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto"
     },
     {
       "classification": "response",
@@ -84656,6 +85923,12 @@
       "id": "contract:Meridian.Contracts.Api.ProviderConnectionTest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderConnectionTest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.ProviderConnectionUnmatchedAccountDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.ProviderConnectionUnmatchedAccountDto"
     },
     {
       "classification": "request",
@@ -85216,6 +86489,12 @@
       "label": "Meridian.Contracts.Api.Quality.SourceAgreementDisagreementResponse"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementHour",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.SourceAgreementHour"
+    },
+    {
       "classification": "response",
       "id": "contract:Meridian.Contracts.Api.Quality.SourceAgreementMethodResponse",
       "kind": "contract-type",
@@ -85658,6 +86937,18 @@
       "id": "contract:Meridian.Contracts.AssetOperations.AccountCashResidualDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.AssetOperations.AccountCashResidualDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.AccountCashTimingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.AccountCashTimingDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.AccountFundingPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.AccountFundingPreviewDto"
     },
     {
       "classification": "dto",
@@ -86939,6 +88230,66 @@
     },
     {
       "classification": "enum",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderBucket",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderBucket"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderCurrencyTotal",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderCurrencyTotal"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderRow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderRow"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderSource",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementLadderSource"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationCertainty",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationCertainty"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationComponent",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationComponent"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationLine",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementObligationLine"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodAmounts",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodAmounts"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodComparisonRow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodComparisonRow"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodReconciliation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementPeriodReconciliation"
+    },
+    {
+      "classification": "enum",
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPerspective",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementPerspective"
@@ -87062,6 +88413,30 @@
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementJsonContext",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementJsonContext"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadder",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadder"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadderRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligationLadderRequest"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligations",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementObligations"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPeriodComparison",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPeriodComparison"
     },
     {
       "classification": "record",
@@ -89630,6 +91005,84 @@
       "id": "contract:Meridian.Contracts.Domain.VenueCode",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.VenueCode"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.AllocationCase",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.AllocationCase"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.AmendmentCase",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.AmendmentCase"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.CandidateMark",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.CandidateMark"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.DisputeCase",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.DisputeCase"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.EconomicCase",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.EconomicCase"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.EconomicComparison",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.EconomicComparison"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.FundingWorld",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.FundingWorld"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.MarkProjection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.MarkProjection"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.RedemptionCase",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.RedemptionCase"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.RedemptionPlan",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.RedemptionPlan"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.ResponseTerms",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.ResponseTerms"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.SettlementEvidence",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.SettlementEvidence"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EconomicScenarios.TradeIntent",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EconomicScenarios.TradeIntent"
     },
     {
       "classification": "request",
@@ -95135,6 +96588,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.DeclareLedgerBookEventRecognitionRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.DeclareLedgerBookEventRecognitionRequestDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.DimensionMappingProfileDto"
@@ -96185,6 +97644,18 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerBasisBridgeSectionDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerBasisBridgeSectionKindDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerBasisDifferenceAttributionDto"
@@ -96248,6 +97719,12 @@
       "id": "contract:Meridian.Contracts.Ledger.LedgerBookDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerBookDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerBookEventRecognitionDeclarationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerBookEventRecognitionDeclarationDto"
     },
     {
       "classification": "dto",
@@ -96404,6 +97881,12 @@
       "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventLineageDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerEconomicEventLineageDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerEconomicEventRequirementSourceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerEconomicEventRequirementSourceDto"
     },
     {
       "classification": "class",
@@ -97220,6 +98703,12 @@
       "id": "contract:Meridian.Contracts.Ledger.ReviewLateAdjustmentRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.ReviewLateAdjustmentRequestDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.ReviseLedgerBookPolicyRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.ReviseLedgerBookPolicyRequestDto"
     },
     {
       "classification": "request",
@@ -98216,6 +99705,42 @@
       "id": "contract:Meridian.Contracts.PrivateCapital.PrivateCapitalVehicle",
       "kind": "contract-type",
       "label": "Meridian.Contracts.PrivateCapital.PrivateCapitalVehicle"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashInvestigationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BrokerStatementCashInvestigationDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashLegDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BrokerStatementCashLegDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashQueueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BrokerStatementCashQueueDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BrokerStatementCashReviewSummaryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BrokerStatementCashRowDto"
     },
     {
       "classification": "request",
@@ -99998,6 +101523,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.ICorporateActionOperationsService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.ICorporateActionOperationsService"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.SecurityMaster.ICurrentSecurityBatchReader",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.ICurrentSecurityBatchReader"
     },
     {
       "classification": "service_contract",
@@ -102779,12 +104310,6 @@
     },
     {
       "classification": "service_contract",
-      "id": "contract:Meridian.Contracts.Services.IConnectivityProbeService",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Services.IConnectivityProbeService"
-    },
-    {
-      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.Services.IEntityLifecycleProjectionSink",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Services.IEntityLifecycleProjectionSink"
@@ -103498,6 +105023,12 @@
       "label": "Meridian.Contracts.Workstation.BrokerReportedAccountStateDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageAccountDiscoveryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageAccountDiscoveryDto"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Workstation.BrokerageAccountKindDto",
       "kind": "contract-type",
@@ -103529,9 +105060,27 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageActivityIntervalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageActivityIntervalDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.BrokerageAmountPassportSnapshotDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BrokerageAmountPassportSnapshotDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowCurrencyTotalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageCashFlowCurrencyTotalDto"
     },
     {
       "classification": "dto",
@@ -103546,6 +105095,12 @@
       "label": "Meridian.Contracts.Workstation.BrokerageCashFlowSummaryDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageCatalogOutcomeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageCatalogOutcomeDto"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Workstation.BrokerageConnectionStateDto",
       "kind": "contract-type",
@@ -103556,6 +105111,12 @@
       "id": "contract:Meridian.Contracts.Workstation.BrokerageConnectionStatusDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BrokerageConnectionStatusDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageDiscoveryStatusDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageDiscoveryStatusDto"
     },
     {
       "classification": "dto",
@@ -103826,6 +105387,12 @@
       "id": "contract:Meridian.Contracts.Workstation.CompleteFirstRunRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.CompleteFirstRunRequestDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.ConcludeInvestmentThesisRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ConcludeInvestmentThesisRequest"
     },
     {
       "classification": "dto",
@@ -105383,6 +106950,84 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisCandidateDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisCandidateEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisCandidateEvidenceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisConclusionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisConclusionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisCriterionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionReadingDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisCriterionReadingDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisCriterionRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisCriterionRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisListDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisListDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisRevisionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisRevisionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisStageEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisStageEvidenceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisSummaryDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisTokens"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.InvestmentThesisTrialDisclosureDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.InvestmentThesisTrialDisclosureDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.IssueParallelRunCertificateRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.IssueParallelRunCertificateRequestDto"
@@ -105488,6 +107133,12 @@
       "id": "contract:Meridian.Contracts.Workstation.LedgerTrialBalanceLine",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.LedgerTrialBalanceLine"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.LinkInvestmentThesisCandidateRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.LinkInvestmentThesisCandidateRequest"
     },
     {
       "classification": "dto",
@@ -106594,6 +108245,66 @@
       "label": "Meridian.Contracts.Workstation.OperatorWorkflowHomeSummary"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistCatalogDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistCatalogDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistCompatibilityNoticeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistCompatibilityNoticeDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriterionEffectDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistCriterionEffectDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistOptionsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistOptionsDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistPreviewRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistPreviewRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistProblemDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistProblemDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistResultDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistSaveRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistSaveRequest"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.ParameterDiff",
       "kind": "contract-type",
@@ -107578,6 +109289,12 @@
       "label": "Meridian.Contracts.Workstation.RecordPreparerAttestationRequestDto"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.RecordStrategyRunReviewRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RecordStrategyRunReviewRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.RecurringJournalOccurrenceDto",
       "kind": "contract-type",
@@ -108326,6 +110043,12 @@
       "id": "contract:Meridian.Contracts.Workstation.ReviewReconciliationBreakRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ReviewReconciliationBreakRequest"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReviseInvestmentThesisRequest"
     },
     {
       "classification": "request",
@@ -109142,6 +110865,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StarterWorkspaceDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StarterWorkspaceDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.StateInvestmentThesisRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StateInvestmentThesisRequest"
     },
     {
       "classification": "dto",
@@ -110026,6 +111755,66 @@
       "label": "Meridian.Contracts.Workstation.StrategyRunPaperStatus"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioAllocationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioAllocationDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioCashDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioCashDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioCombinedDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioCombinedDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioEquityPointDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioEquityPointDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioMemberDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioMemberDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioPairDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioPairDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioStudyDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioStudyRequest"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioStudyTokens"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioSymbolOverlapDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioSymbolOverlapDto"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunPromotionState",
       "kind": "contract-type",
@@ -110069,9 +111858,39 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewMeasureDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewMeasureDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunReviewPacketDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewResultDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewTokens"
     },
     {
       "classification": "enum",
@@ -110084,6 +111903,18 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunSummary",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunSummary"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunThesesDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunThesesDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunThesisLinkDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunThesisLinkDto"
     },
     {
       "classification": "record",
@@ -110528,6 +112359,12 @@
       "id": "contract:Meridian.Contracts.Workstation.VersionedReportTemplateIdDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.VersionedReportTemplateIdDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.WithdrawInvestmentThesisCandidateRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.WithdrawInvestmentThesisCandidateRequest"
     },
     {
       "classification": "dto",
@@ -113561,9 +115398,29 @@
       "label": "ledger.ck_ledger_balance_checkpoints_source_sequence on ledger.ledger_balance_checkpoints"
     },
     {
+      "id": "database:ledger.ck_ledger_book_event_recognition_declared_by on ledger.ledger_book_event_recognition_declarations",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_event_recognition_declared_by on ledger.ledger_book_event_recognition_declarations"
+    },
+    {
+      "id": "database:ledger.ck_ledger_book_event_recognition_reason on ledger.ledger_book_event_recognition_declarations",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_event_recognition_reason on ledger.ledger_book_event_recognition_declarations"
+    },
+    {
+      "id": "database:ledger.ck_ledger_book_event_recognition_types_array on ledger.ledger_book_event_recognition_declarations",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_event_recognition_types_array on ledger.ledger_book_event_recognition_declarations"
+    },
+    {
       "id": "database:ledger.ck_ledger_book_identity_revisions_change_kind on ledger.ledger_book_identity_revisions",
       "kind": "database-object",
       "label": "ledger.ck_ledger_book_identity_revisions_change_kind on ledger.ledger_book_identity_revisions"
+    },
+    {
+      "id": "database:ledger.ck_ledger_book_identity_revisions_governed_policy on ledger.ledger_book_identity_revisions",
+      "kind": "database-object",
+      "label": "ledger.ck_ledger_book_identity_revisions_governed_policy on ledger.ledger_book_identity_revisions"
     },
     {
       "id": "database:ledger.ck_ledger_book_identity_revisions_journal_count on ledger.ledger_book_identity_revisions",
@@ -114866,6 +116723,32 @@
       "label": "ledger.ledger_book_controls_version_check on ledger.ledger_book_controls"
     },
     {
+      "id": "database:ledger.ledger_book_event_recognition_declarations",
+      "kind": "database-table",
+      "label": "ledger.ledger_book_event_recognition_declarations",
+      "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.ledger_book_event_recognition_declarations.declared_by",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_event_recognition_declarations.declared_by"
+    },
+    {
+      "id": "database:ledger.ledger_book_event_recognition_declarations.reason",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_event_recognition_declarations.reason"
+    },
+    {
+      "id": "database:ledger.ledger_book_event_recognition_declarations.source_event_types",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_event_recognition_declarations.source_event_types"
+    },
+    {
+      "id": "database:ledger.ledger_book_event_recognition_declarations_ledger_book_id_fkey on ledger.ledger_book_event_recognition_declarations",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_event_recognition_declarations_ledger_book_id_fkey on ledger.ledger_book_event_recognition_declarations"
+    },
+    {
       "id": "database:ledger.ledger_book_identity_revisions",
       "kind": "database-table",
       "label": "ledger.ledger_book_identity_revisions",
@@ -114877,14 +116760,29 @@
       "label": "ledger.ledger_book_identity_revisions.change_kind"
     },
     {
+      "id": "database:ledger.ledger_book_identity_revisions.effective_from",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_identity_revisions.effective_from"
+    },
+    {
       "id": "database:ledger.ledger_book_identity_revisions.retained_journal_count",
       "kind": "database-object",
       "label": "ledger.ledger_book_identity_revisions.retained_journal_count"
     },
     {
+      "id": "database:ledger.ledger_book_identity_revisions.revised_by",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_identity_revisions.revised_by"
+    },
+    {
       "id": "database:ledger.ledger_book_identity_revisions.revision_no",
       "kind": "database-object",
       "label": "ledger.ledger_book_identity_revisions.revision_no"
+    },
+    {
+      "id": "database:ledger.ledger_book_identity_revisions.revision_reason",
+      "kind": "database-object",
+      "label": "ledger.ledger_book_identity_revisions.revision_reason"
     },
     {
       "id": "database:ledger.ledger_book_identity_revisions_ledger_book_id_fkey on ledger.ledger_book_identity_revisions",
@@ -121413,11 +123311,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5100,
-    "contract_set_memberships": 6788,
-    "edges": 13737,
-    "foreign_keys": 227,
+    "contract_references": 5190,
+    "contract_set_memberships": 6895,
+    "edges": 13945,
+    "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6720
+    "nodes": 6830
   }
 }

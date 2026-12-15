@@ -1,11 +1,31 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { buildRouteFocusState } from "@/app-shell.route-focus";
-import { workspaceForPath } from "@/lib/workspace";
 
 function focusState(search: string, pathname = "/reporting", hash = "") {
-  return buildRouteFocusState(pathname, search, hash, workspaceForPath(pathname));
+  return buildRouteFocusState(pathname, search, hash);
 }
+
+describe("route focus naming", () => {
+  it("names a view-labelled route by its view in both the title and the announcement", () => {
+    const state = focusState("?view=options", "/data/quotes");
+    expect(state.documentTitle).toBe("Options screening - Data - Meridian");
+    expect(state.announcement).toBe("Options screening, Data loaded.");
+  });
+
+  it("names the Daily Control Tower as Today with no workspace", () => {
+    for (const pathname of ["/", "/today"]) {
+      const state = focusState("", pathname);
+      expect(state.documentTitle).toBe("Today - Meridian");
+      expect(state.announcement).toBe("Today loaded.");
+    }
+  });
+
+  it("appends the hash target to the announcement", () => {
+    expect(focusState("", "/trading/orders", "#order-blotter").announcement)
+      .toBe("Orders, Trading loaded. Jumping to order blotter.");
+  });
+});
 
 describe("Amount passport route focus", () => {
   it("keeps Ledger Explorer search and sort local to the table", () => {

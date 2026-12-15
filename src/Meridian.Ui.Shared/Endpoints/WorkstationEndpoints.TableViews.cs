@@ -86,6 +86,7 @@ public static partial class WorkstationEndpoints
                 ["engine"] = "Engine",
                 ["status"] = "Status",
                 ["pnl"] = "P&L (retained run denomination)",
+                ["return"] = "Total return (fraction)",
                 ["sharpe"] = "Sharpe",
                 ["drawdown"] = "Maximum drawdown (amount)",
                 ["updated"] = "Updated (UTC)",
@@ -119,7 +120,8 @@ public static partial class WorkstationEndpoints
                 "engine" => row.Engine.ToString(),
                 "status" => row.Status.ToString(),
                 "pnl" => row.NetPnl,
-                "sharpe" => byId.GetValueOrDefault(row.RunId)?.SharpeRatio,
+                "return" => row.TotalReturn,
+                "sharpe" => row.SharpeRatio,
                 "drawdown" => byId.GetValueOrDefault(row.RunId)?.MaxDrawdown,
                 "updated" => row.LastUpdatedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
                 "run-id" => row.RunId,
@@ -226,6 +228,8 @@ public static partial class WorkstationEndpoints
             "accounting-explanation-drivers", "accounting-explanation-entries",
             // Mirrors the dossier's ledger period/journal entry reads.
             "instrument-dossier-ledger",
+            // Mirrors GET /api/ledger/books/{id}/basis-reconciliation.
+            "accounting-basis-reconciliation",
             "accounting-payment-evidence-workflows", "accounting-private-capital-events", "accounting-private-capital-activity",
             "accounting-private-capital-subledgers", "accounting-private-capital-subledger", "accounting-private-capital-ledger-impacts",
             "accounting-private-capital-report-outputs", "accounting-prepared-deadlines",

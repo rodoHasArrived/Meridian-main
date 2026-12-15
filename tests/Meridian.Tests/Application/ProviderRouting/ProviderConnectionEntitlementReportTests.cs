@@ -1,0 +1,361 @@
+using FluentAssertions;
+using Meridian.Application.ProviderRouting;
+using Meridian.Application.UI;
+using Meridian.Contracts.Api;
+using Meridian.Contracts.Workstation;
+using Meridian.Core.Config;
+using Meridian.ProviderSdk;
+using Xunit;
+using Report = Meridian.Application.ProviderRouting.ProviderConnectionEntitlementReportBuilder;
+
+namespace Meridian.Tests.Application.ProviderRouting;
+
+/// <summary>
+/// A connection can be declared and configured for something the institution does not allow on the
+/// account. These tests hold the three statements apart: what the adapter declares, what
+/// configuration would route, and what the institution last reported. Nothing the institution did
+/// not say is read as permission.
+/// </summary>
+public sealed class ProviderConnectionEntitlementReportTests : IDisposable
+{
+    private const string Tenant = "tenant-a";
+    private static readonly Guid FundAccountA = Guid.Parse("11111111-2222-4333-8444-555555555501");
+    private static readonly Guid FundAccountB = Guid.Parse("11111111-2222-4333-8444-555555555502");
+    private static readonly DateTimeOffset Now = new(2026, 12, 14, 9, 30, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Reported = new(2026, 12, 14, 9, 12, 0, TimeSpan.Zero);
+
+    private readonly string _directory;
+
+    public ProviderConnectionEntitlementReportTests()
+    {
+        _directory = Path.Combine(Path.GetTempPath(), $"meridian-connection-entitlements-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_directory);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_directory))
+                Directory.Delete(_directory, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    [Fact]
+    public async Task ConfiguredForOrders_AndTheBrokerReportsTradingNotBlocked_IsReportedAllowedWithItsTime()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+
+        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", tradingBlocked: false, accountBlocked: false)], Now)
+            .Should().ContainSingle().Subject;
+
+        var orders = Row(report, ProviderCapabilityKind.OrderExecution);
+        orders.Support.Should().Be(nameof(ProviderCapabilitySupportBasis.DeclaredByAdapter));
+        orders.DeclaredBy.Should().Be("AlpacaBrokerageGateway implements IBrokerageGateway");
+        orders.ConfigurationState.Should().Be("Configured");
+        orders.SendsInstructions.Should().BeTrue();
+        orders.Entitlement.Should().Be(Report.ReportedAllowed);
+        orders.EntitlementReason.Should().Be(
+            "The institution reported trading and the account not blocked on account 'PA-1' (as of 2026-12-14 09:12 UTC).");
+        orders.Conflict.Should().BeFalse();
+        report.GeneratedAt.Should().Be(Now);
+        report.Accounts.Should().ContainSingle().Which.Should().BeEquivalentTo(new
+        {
+            FundAccountId = FundAccountA,
+            ExternalAccountId = "PA-1",
+            ReportedAt = (DateTimeOffset?)Reported,
+            MarginRegime = "RegulationT",
+            ShortingEnabled = (bool?)false,
+            OptionsApprovedLevel = (int?)2,
+            OptionsTradingLevel = (int?)1,
+            ReadComplete = true
+        });
+        report.Notes.Should().Equal(Report.ScopeNote, Report.AuthorityNote);
+    }
+
+    [Fact]
+    public async Task ConfiguredForOrders_AndTheBrokerReportsTradingBlocked_IsAConflict()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+
+        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", tradingBlocked: true, accountBlocked: false)], Now).Single();
+
+        var orders = Row(report, ProviderCapabilityKind.OrderExecution);
+        orders.ConfigurationState.Should().Be("Configured", "the join never rewrites what configuration says");
+        orders.Entitlement.Should().Be(Report.ReportedBlocked);
+        orders.EntitlementReason.Should().Be(
+            "The institution reported trading blocked on account 'PA-1' (trading blocked, as of 2026-12-14 09:12 UTC).");
+        orders.Conflict.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AnAccountBlockAlone_BlocksOrders()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+
+        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", tradingBlocked: false, accountBlocked: true)], Now).Single();
+
+        var orders = Row(report, ProviderCapabilityKind.OrderExecution);
+        orders.Entitlement.Should().Be(Report.ReportedBlocked);
+        orders.EntitlementReason.Should().Contain("(account blocked, as of 2026-12-14 09:12 UTC)");
+        orders.Conflict.Should().BeTrue();
+    }
+
+    // An Interactive Brokers gateway snapshot carries no block flags. Silence is not permission.
+    [Theory]
+    [InlineData(null, null, "neither the trading block nor the account block was reported")]
+    [InlineData(null, false, "the trading block was not reported")]
+    [InlineData(false, null, "the account block was not reported")]
+    public async Task AnUnreportedBlock_IsNeverReadAsAllowed(bool? tradingBlocked, bool? accountBlocked, string expectedDetail)
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+
+        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", tradingBlocked, accountBlocked)], Now).Single();
+
+        var orders = Row(report, ProviderCapabilityKind.OrderExecution);
+        orders.Entitlement.Should().Be(Report.NotReported);
+        orders.EntitlementReason.Should().Be(
+            $"The institution did not report whether trading is blocked on account 'PA-1' ({expectedDetail}, as of 2026-12-14 09:12 UTC).");
+        orders.Conflict.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ASyncThatRetainedNoAccountEvidence_IsNotReported_AndAnswersNoRead()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+        var failed = State(FundAccountA, "PA-1", tradingBlocked: null, accountBlocked: null) with { ReportedAt = null, Status = null };
+
+        var report = Report.Build(capabilities, [failed], Now).Single();
+
+        Row(report, ProviderCapabilityKind.OrderExecution).EntitlementReason.Should().Be(
+            "The institution did not report whether trading is blocked on account 'PA-1' (no account evidence retained).");
+        var balances = Row(report, ProviderCapabilityKind.AccountBalances);
+        balances.Entitlement.Should().Be(Report.NotApplicable);
+        balances.LastAnsweredAt.Should().BeNull();
+        balances.EntitlementReason.Should().Be(
+            "Institutions report no permission flag for this capability, and no answered account read through this connection is retained.");
+    }
+
+    [Fact]
+    public async Task NoLinkedAccount_IsNoAccountObserved_NotAllowed()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+
+        var report = Report.Build(capabilities, [], Now).Single();
+
+        var orders = Row(report, ProviderCapabilityKind.OrderExecution);
+        orders.Entitlement.Should().Be(Report.NoAccountObserved);
+        orders.Conflict.Should().BeFalse();
+        report.Accounts.Should().BeEmpty();
+        report.Notes.Should().Equal(Report.ScopeNote, Report.AuthorityNote, Report.NoAccountNote);
+    }
+
+    [Fact]
+    public async Task TwoAccountsThroughOneConnection_WithDifferentPermissions_AreReportedMixed()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync(externalAccountId: null);
+        var later = Reported.AddMinutes(5);
+
+        var report = Report.Build(
+            capabilities,
+            [
+                State(FundAccountB, "PA-2", tradingBlocked: true, accountBlocked: false) with { ReportedAt = later },
+                State(FundAccountA, "PA-1", tradingBlocked: false, accountBlocked: false)
+            ],
+            Now).Single();
+
+        report.Accounts.Select(account => account.ExternalAccountId).Should().Equal("PA-1", "PA-2");
+        var orders = Row(report, ProviderCapabilityKind.OrderExecution);
+        orders.Entitlement.Should().Be(Report.ReportedMixed);
+        orders.EntitlementReason.Should().Be(
+            "The institution reported trading blocked on account 'PA-2' (trading blocked, as of 2026-12-14 09:17 UTC); " +
+            "it reported not blocked on account 'PA-1' (as of 2026-12-14 09:12 UTC).");
+        orders.Conflict.Should().BeTrue();
+        Row(report, ProviderCapabilityKind.AccountPositions).LastAnsweredAt.Should().Be(later, "the latest answered read is shown");
+    }
+
+    [Fact]
+    public async Task AReadOnlyConnection_ShowsTheBrokerAllowsTrading_WithoutBecomingConfiguredForIt()
+    {
+        var store = await SaveAsync(
+            [Connection("alpaca-read", "alpaca", ProviderConnectionMode.ReadOnly, "PA-1")],
+            [Bind(ProviderCapabilityKind.OrderExecution, "alpaca-read")]);
+        var capabilities = await Service(store).GetReportsForTenantAsync(Tenant);
+
+        var report = Report.Build(
+            capabilities, [State(FundAccountA, "PA-1", false, false) with { ConnectionId = "alpaca-read" }], Now).Single();
+
+        var orders = Row(report, ProviderCapabilityKind.OrderExecution);
+        orders.Entitlement.Should().Be(Report.ReportedAllowed);
+        orders.ConfigurationState.Should().Be("BlockedByConnectionMode",
+            "what the broker allows does not lift what the operator's connection mode forbids");
+        orders.Conflict.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task EvidenceForAnotherAccountOrAnotherProvider_IsSetAside_AndUsedForNothing()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync(externalAccountId: "PA-1");
+
+        var report = Report.Build(
+            capabilities,
+            [
+                State(FundAccountA, "PA-9", tradingBlocked: false, accountBlocked: false),
+                State(FundAccountB, "PA-1", tradingBlocked: false, accountBlocked: false) with { ProviderId = "ibkr" }
+            ],
+            Now).Single();
+
+        report.Accounts.Should().BeEmpty();
+        report.UnmatchedAccounts.Should().BeEquivalentTo(
+        [
+            new ProviderConnectionUnmatchedAccountDto(FundAccountB, "ibkr", "PA-1",
+                "The linked account was synced through provider 'ibkr', but this connection belongs to provider family 'alpaca'."),
+            new ProviderConnectionUnmatchedAccountDto(FundAccountA, "alpaca", "PA-9",
+                "The linked account is 'PA-9', but this connection is configured for account 'PA-1'.")
+        ]);
+        Row(report, ProviderCapabilityKind.OrderExecution).Entitlement.Should().Be(Report.NoAccountObserved);
+    }
+
+    [Fact]
+    public async Task EvidenceNamingAConnectionOutsideTheReport_IsIgnored()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+
+        var reports = Report.Build(
+            capabilities,
+            [State(FundAccountB, "PA-1", true, true) with { ConnectionId = "another-tenants-connection" }],
+            Now);
+
+        var report = reports.Should().ContainSingle().Subject;
+        report.ConnectionId.Should().Be("alpaca-paper");
+        report.Accounts.Should().BeEmpty();
+        report.UnmatchedAccounts.Should().BeEmpty();
+    }
+
+    // A link made before connections were recorded names none. Guessing a connection from the
+    // account number could attach an account to a connection that does not own it.
+    [Fact]
+    public async Task EvidenceNamingNoConnection_IsNeverGuessedOntoAConnection_EvenWhenProviderAndAccountMatch()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync(externalAccountId: "PA-1");
+
+        var report = Report.Build(
+            capabilities,
+            [
+                State(FundAccountA, "PA-1", true, false) with { ConnectionId = null },
+                State(FundAccountB, "PA-1", true, false) with { ConnectionId = " " }
+            ],
+            Now).Single();
+
+        report.Accounts.Should().BeEmpty();
+        report.UnmatchedAccounts.Should().BeEmpty();
+        Row(report, ProviderCapabilityKind.OrderExecution).Entitlement.Should().Be(Report.NoAccountObserved);
+    }
+
+    // An adapter may fill a flag the institution omitted and record the omission only as an
+    // incomplete read. "Not blocked" from such a read is not the institution's statement.
+    [Fact]
+    public async Task NotBlockedFlagsFromAnIncompleteRead_AreNotReliedOn_ButABlockStillCounts()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync(externalAccountId: null);
+        var incomplete = State(FundAccountA, "PA-1", tradingBlocked: false, accountBlocked: false) with
+        {
+            IsComplete = false,
+            CompletenessIssues = ["Account trading restrictions were not reported."]
+        };
+
+        var unblocked = Report.Build(capabilities, [incomplete], Now).Single();
+        var blocked = Report.Build(capabilities, [incomplete with { TradingBlocked = true }], Now).Single();
+
+        var orders = Row(unblocked, ProviderCapabilityKind.OrderExecution);
+        orders.Entitlement.Should().Be(Report.NotReported);
+        orders.EntitlementReason.Should().Be(
+            "The institution did not report whether trading is blocked on account 'PA-1' " +
+            "(the read was not complete, so its \"not blocked\" flags are not relied on, as of 2026-12-14 09:12 UTC).");
+        unblocked.Accounts.Single().ReadComplete.Should().BeFalse();
+        Row(blocked, ProviderCapabilityKind.OrderExecution).Entitlement.Should().Be(Report.ReportedBlocked);
+    }
+
+    [Fact]
+    public async Task ReadCapabilities_ShowWhenTheInstitutionLastAnswered_AndClaimNoPermission()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+
+        var report = Report.Build(capabilities, [State(FundAccountA, "PA-1", false, false)], Now).Single();
+
+        foreach (var capability in new[]
+                 {
+                     ProviderCapabilityKind.AccountBalances, ProviderCapabilityKind.AccountPositions,
+                     ProviderCapabilityKind.ReconciliationFeed
+                 })
+        {
+            var row = Row(report, capability);
+            row.Entitlement.Should().Be(Report.NotApplicable);
+            row.LastAnsweredAt.Should().Be(Reported);
+            row.EntitlementReason.Should().Be(
+                "Institutions report no permission flag for this capability. An account read through this connection was last answered at 2026-12-14 09:12 UTC.");
+            row.Conflict.Should().BeFalse();
+        }
+
+        var history = Row(report, ProviderCapabilityKind.ExecutionHistory);
+        history.LastAnsweredAt.Should().BeNull("a portfolio read says nothing about the activity feed");
+        history.EntitlementReason.Should().Be("Institutions report no account permission for this capability.");
+    }
+
+    [Fact]
+    public void NoConnections_YieldNoReports()
+    {
+        Report.Build([], [State(FundAccountA, "PA-1", false, false)], Now).Should().BeEmpty();
+    }
+
+    // ---- Fixtures ----
+
+    private async Task<IReadOnlyList<ProviderConnectionCapabilityReportDto>> PaperAlpacaBoundToOrdersAsync(
+        string? externalAccountId = "PA-1")
+    {
+        var store = await SaveAsync(
+            [Connection("alpaca-paper", "alpaca", ProviderConnectionMode.Paper, externalAccountId)],
+            [Bind(ProviderCapabilityKind.OrderExecution, "alpaca-paper")]);
+        return await Service(store).GetReportsForTenantAsync(Tenant);
+    }
+
+    private static ProviderConnectionCapabilityEntitlementDto Row(
+        ProviderConnectionEntitlementReportDto report, ProviderCapabilityKind capability)
+        => report.Capabilities.Should().ContainSingle(row => row.Capability == capability.ToString()).Subject;
+
+    private static BrokerReportedAccountStateDto State(
+        Guid fundAccountId, string externalAccountId, bool? tradingBlocked, bool? accountBlocked)
+        => new(
+            fundAccountId, "alpaca", externalAccountId, "alpaca-paper", SyncedAt: Reported.AddSeconds(20), ReportedAt: Reported,
+            Status: "active", MarginRegime: "RegulationT", TradingBlocked: tradingBlocked, AccountBlocked: accountBlocked,
+            TransfersBlocked: null, ShortingEnabled: false, OptionsApprovedLevel: 2, OptionsTradingLevel: 1,
+            Restrictions: ["pattern_day_trader"], Currency: "USD", Cash: 1_000m, Equity: 5_000m, BuyingPower: 10_000m,
+            MarginDebit: null, MaintenanceMargin: null, ExcessLiquidity: null, IsComplete: true, CompletenessIssues: []);
+
+    private static ProviderConnectionConfig Connection(string id, string family, ProviderConnectionMode mode, string? externalAccountId)
+        => new(id, family, id, ProviderConnectionType.Brokerage, mode, ProductionReady: true, TenantId: Tenant,
+            ExternalAccountId: externalAccountId);
+
+    private static ProviderBindingConfig Bind(ProviderCapabilityKind capability, string connectionId)
+        => new($"bind-{capability}", capability, connectionId, Target: new ProviderBindingTarget(AccountId: FundAccountA));
+
+    private static ProviderConnectionCapabilityService Service(ConfigStore store) => new(store, new EmptyCatalog());
+
+    private async Task<ConfigStore> SaveAsync(ProviderConnectionConfig[] connections, ProviderBindingConfig[] bindings)
+    {
+        var store = new ConfigStore(Path.Combine(_directory, "appsettings.json"));
+        await store.SaveAsync(new AppConfig(ProviderConnections: new ProviderConnectionsConfig(
+            Connections: connections, Bindings: bindings)));
+        return store;
+    }
+
+    private sealed class EmptyCatalog : IProviderFamilyCatalogService
+    {
+        public IReadOnlyList<IProviderFamilyAdapter> GetFamilies() => [];
+
+        public IProviderFamilyAdapter? GetFamily(string providerFamilyId) => null;
+    }
+}

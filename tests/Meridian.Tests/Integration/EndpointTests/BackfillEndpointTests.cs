@@ -406,6 +406,26 @@ public sealed class BackfillEndpointTests : IDisposable, IClassFixture<EndpointT
     #region Provider planning configuration
 
     [Fact]
+    public async Task PreviewBackfill_PreservesSelectedProviderSymbolAndInclusiveRange()
+    {
+        using var preview = await _client.PostAsJsonAsync("/api/backfill/run/preview", new
+        {
+            provider = "stooq",
+            symbols = new[] { "TESTGAP" },
+            from = "2025-07-07",
+            to = "2025-07-09"
+        });
+
+        preview.StatusCode.Should().Be(HttpStatusCode.OK);
+        var plan = await preview.Content.ReadFromJsonAsync<JsonElement>();
+        plan.GetProperty("provider").GetString().Should().Be("stooq");
+        plan.GetProperty("from").GetString().Should().Be("2025-07-07");
+        plan.GetProperty("to").GetString().Should().Be("2025-07-09");
+        var target = plan.GetProperty("symbols").EnumerateArray().Single();
+        target.GetProperty("symbol").GetString().Should().Be("TESTGAP");
+    }
+
+    [Fact]
     public async Task WorkstationBackfill_PreviewWithoutQuotaCanBeScheduledAndReadBack()
     {
         var scheduledAt = DateTimeOffset.UtcNow.AddHours(2);

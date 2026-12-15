@@ -119,7 +119,7 @@ describe("retention safety view model", () => {
     expect(describeBlockingReference("strategy-run:run 42", [hold])).toEqual({
       id: "strategy-run:run 42",
       label: "Retained backtest run",
-      href: "/strategy/runs?runId=run%2042"
+      href: "/strategy/promotions?runId=run%2042"
     });
     expect(describeBlockingReference("hold-1", [hold])).toEqual({ id: "hold-1", label: "Hold: Vendor price challenge", href: null });
     expect(describeBlockingReference("working-set:abc", [hold])).toEqual({ id: "working-set:abc", label: "Other retained record", href: null });

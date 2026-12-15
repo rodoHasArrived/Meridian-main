@@ -17,7 +17,7 @@ vi.mock("@/lib/api", () => api);
 const ownership = vi.hoisted(() => ({
   createOwnedProviderConnection: vi.fn(), bindProviderRuntimeCredential: vi.fn(), previewProviderCredentialMigration: vi.fn(), migrateProviderCredential: vi.fn(),
   rollbackProviderCredential: vi.fn(), getProviderRuntimeCredentialStatus: vi.fn(), applyProviderRuntimeCredential: vi.fn(), finalizeProviderCredentialMigration: vi.fn(),
-  getProviderConnectionCapabilities: vi.fn(), getBrokerReportedAccountStates: vi.fn(),
+  getProviderConnectionCapabilities: vi.fn(), getProviderConnectionEntitlements: vi.fn(), getBrokerReportedAccountStates: vi.fn(),
   getProviderInstitutionRelationships: vi.fn(), setProviderConnectionInstitution: vi.fn()
 }));
 vi.mock("@/lib/api/provider-ownership.api", () => ownership);
@@ -49,6 +49,21 @@ beforeEach(() => {
 });
 
 describe("owned provider credential editor", () => {
+  it("opens the precise requested connection after checking current ownership and account status", async () => {
+    render(<OwnedProviderCredentialPanel row={row} session={session} requestedConnectionId="paper-b" />);
+    await screen.findByText("Selected connection status loaded.");
+    expect(screen.getByLabelText("Alpaca owned connection")).toHaveValue("paper-b");
+    expect(api.getProviderConnections).toHaveBeenCalledWith(expect.objectContaining({ connectionId: "paper-b" }));
+    expect(api.verifyProviderConnection).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "removed", "PAPER-B"])("never substitutes a connection for an unavailable route target %j", async id => {
+    render(<OwnedProviderCredentialPanel row={row} session={session} requestedConnectionId={id} />);
+    await screen.findByText(/Requested connection is unavailable/);
+    expect(screen.getByRole("button", { name: "Edit Alpaca credentials" })).toBeDisabled();
+    expect(api.getProviderConnections).not.toHaveBeenCalled();
+  });
+
   it.each(["live", "LIVE", " Live ", "production", "Production", " production "])(
     "requires acknowledgement for retained environment %j while preserving its exact scoped request", async environment => {
       const retained = { ...owned("retained-live"), credentialEnvironment: environment };

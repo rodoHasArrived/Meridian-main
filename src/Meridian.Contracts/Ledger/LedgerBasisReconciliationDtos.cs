@@ -120,6 +120,40 @@ public sealed record LedgerBasisReconciliationLineDto(
     public IReadOnlyList<LedgerBasisDifferenceAttributionDto> Attributions { get; init; } = Attributions ?? [];
 }
 
+/// <summary>
+/// A statement section of the cross-basis bridge. The five account types each sum the accounts of
+/// that type in their normal-balance sign; <see cref="NetAssets"/> is assets less liabilities.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<LedgerBasisBridgeSectionKindDto>))]
+public enum LedgerBasisBridgeSectionKindDto
+{
+    Assets = 0,
+    Liabilities = 1,
+    Equity = 2,
+    Revenue = 3,
+    Expenses = 4,
+    NetAssets = 5
+}
+
+/// <summary>
+/// One statement section bridged from the primary book to the comparison book:
+/// <c>PrimaryTotal + Measurement + Classification + RecognitionOrTiming + UnexplainedResidual = ComparisonTotal</c>,
+/// exactly. Each step sums the per-account attributions of that kind, so the bridge explains the
+/// section with the same economic-event evidence as the account lines and never forces agreement.
+/// </summary>
+public sealed record LedgerBasisBridgeSectionDto(
+    LedgerBasisBridgeSectionKindDto Section,
+    int AccountCount,
+    decimal PrimaryTotal,
+    decimal Measurement,
+    decimal Classification,
+    decimal RecognitionOrTiming,
+    decimal UnexplainedResidual,
+    decimal ComparisonTotal)
+{
+    public decimal Difference => ComparisonTotal - PrimaryTotal;
+}
+
 /// <summary>A book-specific posting made for one economic event.</summary>
 public sealed record LedgerEconomicEventBookPostingDto(
     Guid LedgerBookId,
@@ -181,6 +215,13 @@ public sealed record LedgerBasisReconciliationDto(
 
     /// <summary>The methodology that produced this result, so a retained result stays interpretable.</summary>
     public string Methodology { get; init; } = MethodologyVersion;
+
+    /// <summary>
+    /// Statement-level bridge derived from <see cref="Lines"/>. Empty when the books were not
+    /// compared. It is a presentation of the account lines, which the content hash already covers,
+    /// so it adds no figure the hash does not bind.
+    /// </summary>
+    public IReadOnlyList<LedgerBasisBridgeSectionDto> Bridge { get; init; } = [];
 
     public int AccountsWithDifference => Lines.Count(static line => line.Difference != 0m);
     public int AccountsWithUnexplainedResidual => Lines.Count(static line => line.UnexplainedResidual != 0m);

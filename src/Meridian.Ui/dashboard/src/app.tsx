@@ -5,6 +5,7 @@ import {
   LoaderCircle
 } from "lucide-react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { OrderRecoveryProvider } from "@/hooks/order-recovery";
 import { useWorkstationOperator } from "@/hooks/use-workstation-operator";
 import "@/styles/app-shell.css";
 import { meridianBrandAssets } from "@/design-system/assets";
@@ -80,6 +81,7 @@ import { buildLayoutRestorePlan, readUserLayouts, type LayoutRestorePlan } from 
 import { WorkspaceNav } from "@/components/meridian/workspace-nav";
 import { Skeleton } from "@/components/data/skeleton";
 import type { BreadcrumbItem } from "@/components/ui/breadcrumb";
+import { buildWorkstationBreadcrumbs } from "@/lib/workstation-breadcrumbs";
 import { Button } from "@/components/ui/button";
 import { PanelSurface } from "@/components/ui/panel-surface";
 import {
@@ -122,6 +124,7 @@ import {
   useOnboardingTour
 } from "@/components/meridian/onboarding-tour";
 import { ActivationHeaderProgress } from "@/features/first-run/activation-progress";
+import { WorkstationUtilities } from "@/components/meridian/workstation-utilities";
 import { countAttention } from "@/lib/attention-items";
 import { useOperatorTriageInbox } from "@/components/meridian/use-operator-triage-inbox";
 import { PriceAlertsProvider } from "@/lib/price-alerts/service";
@@ -131,13 +134,20 @@ import {
 } from "@/lib/route-error-telemetry";
 import {
   DATA_WORKSTATION_SCREEN_ROUTES,
+  PORTFOLIO_WORKSTATION_SCREEN_ROUTES,
   SETTINGS_PROVIDER_SCREEN_ROUTE_PATTERNS,
   SETTINGS_WORKSTATION_SCREEN_ROUTES,
-  legacyWorkspaceRedirect,
-  resolveWorkstationRouteBreadcrumbLabel,
-  workspacePath
+  STRATEGY_WORKSTATION_SCREEN_ROUTES,
+  TRADING_WORKSTATION_SCREEN_ROUTES,
+  legacyWorkspaceRedirect
 } from "@/lib/workspace";
-import type { WorkspaceKey, WorkspaceSummary } from "@/types";
+import {
+  DAILY_CONTROL_TOWER_DESCRIPTION,
+  DAILY_CONTROL_TOWER_LABEL,
+  resolveWorkstationRoutePresentation,
+  type WorkstationRoutePresentation
+} from "@/lib/workstation-route-presentation";
+import type { WorkspaceSummary } from "@/types";
 import { FirstRunScreen } from "@/features/first-run/first-run-screen";
 import type { FirstRunStatus } from "@/features/first-run/types";
 import { apiGetJson } from "@/lib/api";
@@ -387,19 +397,20 @@ interface WorkspaceProps {
 
 function OperatorWorkspace(props: WorkspaceProps) {
   const operator = useWorkstationOperator();
-  if (operator.verificationFailed) {
-    return (
-      <main className="grid gap-3 p-4">
-        <p role="alert">Operator verification failed. Trading and workspace actions are unavailable.</p>
-        <Button type="button" className="justify-self-start" onClick={() => { void operator.verify(); }}>Retry operator verification</Button>
-      </main>
-    );
-  }
-  if (!operator.ready) return <WorkspaceRouteFallback title="Checking operator session" />;
+  if (!operator.ready && !operator.verificationFailed) return <WorkspaceRouteFallback title="Checking operator session" />;
   return (
-    <ActivityLogProvider key={operator.generation} storage={operator.storage}>
-      <AppShell {...props} operator={operator} />
-    </ActivityLogProvider>
+    <OrderRecoveryProvider key={operator.generation}>
+      {operator.verificationFailed ? (
+        <main className="grid gap-3 p-4">
+          <p role="alert">Operator verification failed. Trading and workspace actions are unavailable.</p>
+          <Button type="button" className="justify-self-start" onClick={() => { void operator.verify(); }}>Retry operator verification</Button>
+        </main>
+      ) : (
+        <ActivityLogProvider storage={operator.storage}>
+          <AppShell {...props} operator={operator} />
+        </ActivityLogProvider>
+      )}
+    </OrderRecoveryProvider>
   );
 }
 
@@ -410,6 +421,7 @@ function AppShell({
   const [commandOpen, setCommandOpen] = useState(false);
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [scopePickerOpen, setScopePickerOpen] = useState(false);
   const [globalRefreshSequence, setGlobalRefreshSequence] = useState(0);
   const openScopePicker = useCallback(() => setScopePickerOpen(true), []);
@@ -431,7 +443,9 @@ function AppShell({
   const navigate = useNavigate();
   const location = useLocation();
   const { hash, pathname, search, key: locationKey } = location;
-  const activeWorkspace = resolveWorkspaceKeyFromPath(pathname);
+  // Data loading still needs a workspace lane; the Daily Control Tower (no workspace) keeps the
+  // Trading lane it has always loaded. Presentation reads shell.routePresentation instead.
+  const activeWorkspace = resolveWorkstationRoutePresentation(pathname).workspaceKey ?? "trading";
   const routeOperatingScope = useMemo(() => readOperatingScopeFromSearch(search, pathname), [search, pathname]);
   const recordWorkspaceContext = useMemo(() => readRecordWorkspaceContext(search), [search]);
   const recordScopedRoute = hasExplicitRecordScope(search) || recordWorkspaceContext !== null;
@@ -500,6 +514,7 @@ function AppShell({
     providerRoutingBindings,
     providerRoutingTrustSnapshots,
     providerRoutingRefreshing,
+    providerAuthorityCurrent,
     rolePermissionCatalog,
     securityAssetProfiles,
     ledgerMappingWorkbench,
@@ -517,6 +532,8 @@ function AppShell({
     workspaceErrors,
     workspaceRefresh,
     tradingReadStatus,
+    accountingReadStatus,
+    reportingReadStatus,
     figureSourceLoadedAt,
     figureSourcesStale,
     figureSourceScope,
@@ -901,8 +918,13 @@ function AppShell({
   // Sidebar badges are per-workspace views of the one attention list Today's queue shows.
   const workspaceAttention = useMemo(() => countAttention(shell.attention.items), [shell.attention.items]);
   const breadcrumbItems = useMemo(
-    () => buildWorkspaceBreadcrumbItems(pathname, shell.activeWorkspace, navigate, scopedSearch),
-    [pathname, shell.activeWorkspace, navigate, scopedSearch]
+    () => buildWorkstationBreadcrumbs({
+      presentation: shell.routePresentation,
+      pathname,
+      search: scopedSearch,
+      operatingScope: shell.workflowContinuity.operatingScope
+    }).map((crumb): BreadcrumbItem => ({ label: crumb.label, href: crumb.route ?? undefined, current: crumb.current })),
+    [shell.routePresentation, pathname, scopedSearch, shell.workflowContinuity.operatingScope]
   );
   // Recent and pinned pages for the palette (UX Phase D): the page's own name and its query, so
   // reopening one restores its scope and filters.
@@ -929,8 +951,8 @@ function AppShell({
     [currentPageLabel, currentPagePinned, currentPageRoute]
   );
   const headerWorkspace = useMemo(
-    () => buildHeaderWorkspaceSummary(pathname, shell.activeWorkspace),
-    [pathname, shell.activeWorkspace]
+    () => buildHeaderWorkspaceSummary(shell.routePresentation, shell.activeWorkspace),
+    [shell.routePresentation, shell.activeWorkspace]
   );
   const routeErrorContext = useMemo<WorkstationRouteErrorContext>(() => {
     const diagnosticSearch = withoutRecordWorkspaceContext(search);
@@ -939,12 +961,13 @@ function AppShell({
       pathname,
       search: diagnosticSearch,
       hash,
-      workspaceLabel: shell.activeWorkspace.label,
-      routeLabel: resolveWorkstationRouteBreadcrumbLabel(pathname, shell.activeWorkspace, search)
+      workspaceLabel: shell.routePresentation.workspaceLabel ?? DAILY_CONTROL_TOWER_LABEL,
+      routeLabel: shell.routePresentation.pageTitle
     };
-  }, [hash, pathname, search, shell.activeWorkspace]);
+  }, [hash, pathname, search, shell.routePresentation]);
   const dataRouteElement = (
     <DataScreen
+      canManageCredentials={operator.canManageCredentials && providerAuthorityCurrent}
       data={data}
       session={session}
       providerConnections={providerConnections}
@@ -1067,6 +1090,7 @@ function AppShell({
       </div>
       <DesignSystemMasthead
         brandMarkSrc={meridianBrandAssets.markLight}
+        homeRoute={appendOperatingScopeToRoute("/", shell.workflowContinuity.operatingScope)}
         workspaceLabel={headerWorkspace.label}
         navOpen={navOpen}
         onOpenNavigation={() => setNavOpen(true)}
@@ -1083,8 +1107,14 @@ function AppShell({
         actions={(
           <>
             <ActivationHeaderProgress status={firstRunStatus} />
-            <ActivityCenter />
+            <ActivityCenter open={activityOpen} onOpenChange={setActivityOpen} />
             <NotificationCenter overview={overview} fundAccountId={operatingScopeInput.fundAccountId} />
+            <WorkstationUtilities
+              firstRunStatus={firstRunStatus}
+              session={session}
+              signedInUsername={signedInUsername}
+              onOpenActivity={() => setActivityOpen(true)}
+            />
           </>
         )}
       />
@@ -1137,6 +1167,7 @@ function AppShell({
                   valueLabels={scopeBarValueLabels}
                   // Trading works one fund account at a time, so its account step is in the bar.
                   accountPicker={pathname.startsWith("/trading") || pathname.startsWith("/data/quotes") ? <ScopeBarAccountPicker normalize={normalizeFundAccountGuid} invalidMessage="Trading needs a fund account with a GUID id." /> : undefined}
+                  accountRequiredTo={pathname.startsWith("/trading") ? "trade" : undefined}
                 />
                 {shell.canRenderRoutes && recordWorkspaceContext ? <RecordWorkspaceHandoff context={recordWorkspaceContext} /> : null}
               </>
@@ -1149,12 +1180,12 @@ function AppShell({
             refreshing={loading || refreshStatus.inFlight}
           />
 
-          <div className="workbench-scroll px-4 py-4 lg:px-6 lg:py-5">
+          <div className="workbench-scroll">
             {shell.statusPanel ? <WorkspaceStatus panel={shell.statusPanel} onRetry={refresh} refreshing={refreshStatus.inFlight} /> : null}
             <WorkspaceSectionNav operatingContextScope={operatingScopeInput} />
             {shell.canRenderRoutes ? (
               <RouteErrorBoundary routeKey={routeErrorContext.routeKey} context={routeErrorContext}>
-                <Suspense fallback={<WorkspaceRouteFallback title={`Loading ${shell.activeWorkspace.label}`} />}>
+                <Suspense fallback={<WorkspaceRouteFallback title={`Loading ${shell.routePresentation.workspaceLabel ?? shell.routePresentation.pageTitle}`} />}>
                   <Routes location={scopedLocation}>
                   {["/", "/today"].map((route) => <Route key={route} path={route} element={(
                     <TodayScreen
@@ -1167,27 +1198,32 @@ function AppShell({
                   )} />)}
                   <Route path="/trading/readiness" element={<CloseWorkspaceRedirect />} />
                   <Route path="/records/instrument/:id" element={<InstrumentDossierScreen portfolio={portfolio} trading={trading} accounting={accounting} brokeragePortfolio={brokeragePortfolio} />} />
-                  <Route path="/trading/*" element={<TradingScreen
-                    key={`${operatingScopeInput.fundAccountId ?? ""}/${trading?.scopedPaperOrderIntentKey ?? ""}`}
-                    operatorRecovery={operator.orderRecovery} readStatus={tradingReadStatus} data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                  {/* Exact route views only: an unknown child such as /trading/foo reaches NotFoundScreen. */}
+                  {TRADING_WORKSTATION_SCREEN_ROUTES.map((route) => (
+                    <Route key={route} path={route} element={<TradingScreen
+                      key={`${operatingScopeInput.fundAccountId ?? ""}/${trading?.scopedPaperOrderIntentKey ?? ""}`}
+                      readStatus={tradingReadStatus} data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                  ))}
                   <Route path="/portfolio/family-office" element={<FamilyOfficeScreen />} />
                   <Route path="/portfolio/loan-book" element={<LoanBookScreen />} />
                   <Route path="/portfolio/nav" element={<NavComparisonScreen defaultFundProfileId={reporting?.selectedFundProfileId ?? reporting?.fundProfileId ?? null} />} />
                   <Route path="/portfolio/cash-ladder" element={<CashLadderScreen fundAccountId={operatingScopeInput.fundAccountId ?? undefined} />} />
                   <Route path="/portfolio/asset-detail" element={<AssetDetailScreen />} />
-                  <Route path="/portfolio/*" element={(
-                    <PortfolioScreen
-                      key={JSON.stringify([operatingScopeInput.fundAccountId, operatingScopeInput.fundId, operatingScopeInput.entityId])}
-                      portfolio={portfolio}
-                      trading={trading}
-                      strategy={strategy}
-                      accounting={accounting}
-                      brokerageConnection={brokerageConnection}
-                      brokeragePortfolio={brokeragePortfolio}
-                      multiAssetCoverage={portfolioMultiAssetCoverage}
-                      refreshStatus={portfolioRefreshStatus}
-                    />
-                  )} />
+                  {PORTFOLIO_WORKSTATION_SCREEN_ROUTES.map((route) => (
+                    <Route key={route} path={route} element={(
+                      <PortfolioScreen
+                        key={JSON.stringify([operatingScopeInput.fundAccountId, operatingScopeInput.fundId, operatingScopeInput.entityId])}
+                        portfolio={portfolio}
+                        trading={trading}
+                        strategy={strategy}
+                        accounting={accounting}
+                        brokerageConnection={brokerageConnection}
+                        brokeragePortfolio={brokeragePortfolio}
+                        multiAssetCoverage={portfolioMultiAssetCoverage}
+                        refreshStatus={portfolioRefreshStatus}
+                      />
+                    )} />
+                  ))}
                   <Route path="/accounting/operations-continuity" element={<CloseWorkspaceRedirect />} />
                   <Route path="/accounting/close" element={<OperationsContinuityScreen closeHub />} />
                   <Route path="/accounting/entity-setup" element={<EntitySetupWizard />} />
@@ -1209,7 +1245,10 @@ function AppShell({
                   <Route path="/accounting/*" element={<AccountingScreen data={accounting} multiAssetCoverage={portfolioMultiAssetCoverage} session={session} securityMasterReviewEnabled={isFeatureCapabilityEnabled(featureCapabilities, FEATURE_CAPABILITY_KEYS.securityMaster)} />} />
                   <Route path="/reporting/operations-record" element={<OperationsRecordReleaseScreen data={data} reporting={reporting} />} />
                   <Route path="/reporting/library" element={<ReportLibraryScreen data={reporting} />} />
-                  <Route path="/reporting/run" element={<ReportRunParametersScreen data={reporting} accounting={accounting} />} />
+                  <Route path="/reporting/run" element={<ReportRunParametersScreen
+                    data={reporting} accounting={accounting}
+                    accountingReadStatus={accountingReadStatus} reportingReadStatus={reportingReadStatus}
+                  />} />
                   <Route path="/reporting/preview" element={<ReportPreviewValidationScreen data={reporting} />} />
                   <Route path="/reporting/runs/detail" element={<ReportRunDetailScreen data={reporting} />} />
                   <Route path="/reporting/evidence" element={<EvidenceWorkbenchScreen />} />
@@ -1220,7 +1259,9 @@ function AppShell({
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/strategy/quant-lab" element={<QuantLabScreen />} />
                   <Route path="/strategy/run-ledger" element={<StrategyRunLedgerScreen onLedgerRead={setLedgerRead} />} />
-                  <Route path="/strategy/*" element={<StrategyScreen key={operatingScopeInput.fundAccountId ?? ""} data={strategy} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                  {STRATEGY_WORKSTATION_SCREEN_ROUTES.map((route) => (
+                    <Route key={route} path={route} element={<StrategyScreen key={operatingScopeInput.fundAccountId ?? ""} data={strategy} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                  ))}
                   <Route path="/data/import/start" element={<ImportStartScreen />} />
                   <Route path="/data/quotes" element={<MarketDataScreen />} />
                   <Route path="/data/watchlist" element={<LegacyWorkspaceRedirect />} />
@@ -1338,33 +1379,16 @@ function AppShell({
   );
 }
 
-function resolveWorkspaceKeyFromPath(pathname: string): WorkspaceKey {
-  const root = pathname.split("/").filter(Boolean)[0]?.toLowerCase();
-  switch (root) {
-    case "records":
-      return "portfolio";
-    case "portfolio":
-    case "accounting":
-    case "reporting":
-    case "strategy":
-    case "data":
-    case "settings":
-      return root;
-    case "trading":
-    default:
-      return "trading";
-  }
-}
-
-function buildHeaderWorkspaceSummary(pathname: string, workspace: WorkspaceSummary): WorkspaceSummary {
-  if (pathname !== "/" && pathname !== "/today") {
+function buildHeaderWorkspaceSummary(presentation: WorkstationRoutePresentation, workspace: WorkspaceSummary): WorkspaceSummary {
+  if (!presentation.isHome) {
     return workspace;
   }
 
+  // The Daily Control Tower is not a workspace: it carries no workspace key, label or maturity.
   return {
     ...workspace,
-    label: "Daily Control Tower",
-    description: "Ranked operator decisions across Trading, Portfolio, Accounting, Reporting, Strategy, Data, and Settings."
+    label: DAILY_CONTROL_TOWER_LABEL,
+    description: DAILY_CONTROL_TOWER_DESCRIPTION
   };
 }
 
@@ -1428,32 +1452,6 @@ function focusRouteTargetWhenReady(
   return cleanup;
 }
 
-function buildWorkspaceBreadcrumbItems(
-  pathname: string,
-  workspace: WorkspaceSummary,
-  navigate: ReturnType<typeof useNavigate>,
-  search = ""
-): BreadcrumbItem[] {
-  // The masthead already says "Meridian", so the trail starts at the workspace and ends in the
-  // page name, which the header renders as the page heading.
-  if (pathname === "/" || pathname === "/today") {
-    // The Daily Control Tower is the workstation's front door, named "Today" in the sidebar.
-    return [{ label: "Today", current: true }];
-  }
-
-  const routeLabel = resolveWorkstationRouteBreadcrumbLabel(pathname, workspace, search);
-  const workspaceIsCurrent = routeLabel === workspace.label;
-
-  return [
-    {
-      label: workspace.label,
-      current: workspaceIsCurrent,
-      onClick: workspaceIsCurrent ? undefined : () => navigate(workspacePath(workspace.key))
-    },
-    ...(workspaceIsCurrent ? [] : [{ label: routeLabel, current: true }])
-  ];
-}
-
 class RouteErrorBoundary extends Component<
   { children: ReactNode; routeKey: string; context: WorkstationRouteErrorContext },
   { hasError: boolean; routeKey: string }
@@ -1487,7 +1485,9 @@ class RouteErrorBoundary extends Component<
       return (
         <RouteRecoveryPanel
           title="Workbench route failed"
-          detail={`Meridian could not render ${this.props.context.routeLabel} in ${this.props.context.workspaceLabel}. Return to the Daily Control Tower or retry after refreshing live data.`}
+          detail={`Meridian could not render ${this.props.context.routeLabel === this.props.context.workspaceLabel
+            ? this.props.context.routeLabel
+            : `${this.props.context.routeLabel} in ${this.props.context.workspaceLabel}`}. Return to the Daily Control Tower or retry after refreshing live data.`}
           actionLabel="Open Daily Control Tower"
           actionHref="/"
         />

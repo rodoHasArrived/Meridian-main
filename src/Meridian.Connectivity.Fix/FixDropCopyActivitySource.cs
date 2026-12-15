@@ -77,6 +77,7 @@ public sealed class FixDropCopyActivitySource : IBrokerageAccountCatalog, IBroke
             _time.GetUtcNow(),
             orders,
             fills,
-            CashTransactions: []));
+            CashTransactions: [])
+        { CashTransactionsSupported = false });
     }
 }

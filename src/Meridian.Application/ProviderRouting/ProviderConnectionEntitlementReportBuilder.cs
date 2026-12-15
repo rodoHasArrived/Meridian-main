@@ -1,0 +1,272 @@
+using System.Globalization;
+using Meridian.Contracts.Api;
+using Meridian.Contracts.Workstation;
+using Meridian.ProviderSdk;
+
+namespace Meridian.Application.ProviderRouting;
+
+/// <summary>
+/// Sets each connection's capability report beside what the institution last reported about the
+/// accounts reached through it. It is a pure join over two retained reads: the tenant's capability
+/// reports and the broker-reported account states the caller is allowed to see. It contacts no
+/// institution, changes no configuration, and is not consulted by order admission.
+/// </summary>
+/// <remarks>
+/// Three statements are kept apart for every capability: the adapter declares it (this build has
+/// code for it), configuration would route it (a binding, a policy and a mode allow it), and the
+/// institution reported on it. An unreported flag stays unreported: it is never taken as
+/// "allowed" or "not blocked".
+/// </remarks>
+public static class ProviderConnectionEntitlementReportBuilder
+{
+    public const string NotApplicable = "NotApplicable";
+    public const string NoAccountObserved = "NoAccountObserved";
+    public const string NotReported = "NotReported";
+    public const string ReportedAllowed = "ReportedAllowed";
+    public const string ReportedBlocked = "ReportedBlocked";
+    public const string ReportedMixed = "ReportedMixed";
+
+    internal const string ScopeNote =
+        "What the institution reported is read from the last retained account sync. It may have changed since, and nothing here contacts the institution.";
+
+    internal const string AuthorityNote =
+        "This report authorizes nothing. Order admission applies its own account checks when an order is placed and does not read this report.";
+
+    internal const string NoAccountNote =
+        "No linked account that you may see has sync evidence naming this connection, so there is nothing the institution reported to show. An account outside your access, or one linked before connections were recorded, is not included.";
+
+    /// <summary>
+    /// Builds one entitlement report per capability report. <paramref name="accountStates"/> must
+    /// already be limited to the fund accounts the caller may see. A state that names no connection,
+    /// or a connection outside <paramref name="capabilityReports"/>, is ignored.
+    /// </summary>
+    public static IReadOnlyList<ProviderConnectionEntitlementReportDto> Build(
+        IReadOnlyList<ProviderConnectionCapabilityReportDto> capabilityReports,
+        IReadOnlyList<BrokerReportedAccountStateDto> accountStates,
+        DateTimeOffset generatedAt)
+    {
+        ArgumentNullException.ThrowIfNull(capabilityReports);
+        ArgumentNullException.ThrowIfNull(accountStates);
+
+        // Evidence is taken for a connection only when the sync named it. A link made before
+        // connections were recorded names none; guessing one from the account number could attach
+        // an account to a connection that does not own it, so such a link is left out.
+        var statesByConnection = accountStates
+            .Where(static state => !string.IsNullOrWhiteSpace(state.ConnectionId))
+            .GroupBy(static state => state.ConnectionId!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(static group => group.Key, static group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
+
+        return capabilityReports
+            .Select(report => BuildOne(
+                report,
+                statesByConnection.TryGetValue(report.ConnectionId, out var states) ? states : [],
+                generatedAt))
+            .ToArray();
+    }
+
+    private static ProviderConnectionEntitlementReportDto BuildOne(
+        ProviderConnectionCapabilityReportDto report,
+        IReadOnlyList<BrokerReportedAccountStateDto> states,
+        DateTimeOffset generatedAt)
+    {
+        var accounts = new List<ProviderConnectionAccountEntitlementDto>();
+        var unmatched = new List<ProviderConnectionUnmatchedAccountDto>();
+        foreach (var state in states
+                     .OrderBy(static state => state.ExternalAccountId, StringComparer.OrdinalIgnoreCase)
+                     .ThenBy(static state => state.FundAccountId))
+        {
+            if (MismatchReason(report, state) is { } reason)
+            {
+                unmatched.Add(new(state.FundAccountId, state.ProviderId, state.ExternalAccountId, reason));
+                continue;
+            }
+
+            accounts.Add(new ProviderConnectionAccountEntitlementDto(
+                state.FundAccountId,
+                state.ExternalAccountId,
+                state.SyncedAt,
+                state.ReportedAt,
+                state.Status,
+                state.MarginRegime,
+                state.TradingBlocked,
+                state.AccountBlocked,
+                state.TransfersBlocked,
+                state.ShortingEnabled,
+                state.OptionsApprovedLevel,
+                state.OptionsTradingLevel,
+                state.Restrictions ?? [],
+                ReadComplete: state.IsComplete));
+        }
+
+        var capabilities = report.Capabilities
+            .Select(row => BuildCapability(row, accounts))
+            .ToArray();
+
+        var notes = new List<string> { ScopeNote, AuthorityNote };
+        if (accounts.Count == 0)
+            notes.Add(NoAccountNote);
+
+        return new ProviderConnectionEntitlementReportDto(
+            report.ConnectionId,
+            report.DisplayName,
+            report.ProviderFamilyId,
+            report.ConnectionType,
+            report.ConnectionMode,
+            report.Enabled,
+            report.ExternalAccountId,
+            generatedAt,
+            accounts,
+            unmatched,
+            capabilities,
+            notes);
+    }
+
+    /// <summary>
+    /// Evidence is used for a connection only when the linked account's provider is the connection's
+    /// family and, where the connection names an account, it is that account.
+    /// </summary>
+    private static string? MismatchReason(ProviderConnectionCapabilityReportDto report, BrokerReportedAccountStateDto state)
+    {
+        if (!string.Equals(state.ProviderId?.Trim(), report.ProviderFamilyId, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"The linked account was synced through provider '{state.ProviderId}', but this connection belongs to provider family '{report.ProviderFamilyId}'.";
+        }
+
+        if (!string.IsNullOrWhiteSpace(report.ExternalAccountId) &&
+            !string.Equals(report.ExternalAccountId.Trim(), state.ExternalAccountId?.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return $"The linked account is '{state.ExternalAccountId}', but this connection is configured for account '{report.ExternalAccountId}'.";
+        }
+
+        return null;
+    }
+
+    private static ProviderConnectionCapabilityEntitlementDto BuildCapability(
+        ProviderConnectionCapabilityRowDto row,
+        IReadOnlyList<ProviderConnectionAccountEntitlementDto> accounts)
+    {
+        string entitlement;
+        string reason;
+        DateTimeOffset? lastAnswered = null;
+
+        if (row.Capability == nameof(ProviderCapabilityKind.OrderExecution))
+        {
+            (entitlement, reason) = DescribeTrading(accounts);
+        }
+        else if (IsAccountRead(row.Capability))
+        {
+            entitlement = NotApplicable;
+            lastAnswered = accounts
+                .Where(static account => account.ReportedAt is not null)
+                .Select(static account => account.ReportedAt)
+                .Max();
+            reason = lastAnswered is { } answered
+                ? $"Institutions report no permission flag for this capability. An account read through this connection was last answered at {Format(answered)}."
+                : "Institutions report no permission flag for this capability, and no answered account read through this connection is retained.";
+        }
+        else
+        {
+            entitlement = NotApplicable;
+            reason = "Institutions report no account permission for this capability.";
+        }
+
+        return new ProviderConnectionCapabilityEntitlementDto(
+            row.Capability,
+            row.Support,
+            row.DeclaredBy,
+            row.State,
+            row.SendsInstructions,
+            entitlement,
+            reason,
+            lastAnswered,
+            Conflict: row.State == "Configured" && entitlement is ReportedBlocked or ReportedMixed);
+    }
+
+    private static bool IsAccountRead(string capability)
+        => capability is nameof(ProviderCapabilityKind.AccountBalances)
+            or nameof(ProviderCapabilityKind.AccountPositions)
+            or nameof(ProviderCapabilityKind.ReconciliationFeed);
+
+    private static (string Entitlement, string Reason) DescribeTrading(
+        IReadOnlyList<ProviderConnectionAccountEntitlementDto> accounts)
+    {
+        if (accounts.Count == 0)
+            return (NoAccountObserved, "No linked account that you may see has sync evidence naming this connection.");
+
+        var blocked = new List<ProviderConnectionAccountEntitlementDto>();
+        var allowed = new List<ProviderConnectionAccountEntitlementDto>();
+        var unreported = new List<ProviderConnectionAccountEntitlementDto>();
+        foreach (var account in accounts)
+        {
+            // Either block stops orders. "Not blocked" needs the institution to have said so for both,
+            // in a read it certified complete: an adapter may fill a flag the institution omitted,
+            // and records the omission only as an incomplete read.
+            if (account.TradingBlocked == true || account.AccountBlocked == true)
+                blocked.Add(account);
+            else if (account.TradingBlocked == false && account.AccountBlocked == false && account.ReadComplete)
+                allowed.Add(account);
+            else
+                unreported.Add(account);
+        }
+
+        if (blocked.Count > 0 && allowed.Count == 0 && unreported.Count == 0)
+            return (ReportedBlocked, $"The institution reported trading blocked on {Describe(blocked, BlockedDetail)}.");
+
+        if (blocked.Count > 0)
+        {
+            var rest = new List<string>();
+            if (allowed.Count > 0)
+                rest.Add($"not blocked on {Describe(allowed, ReportedDetail)}");
+            if (unreported.Count > 0)
+                rest.Add($"did not say for {Describe(unreported, UnreportedDetail)}");
+            return (ReportedMixed,
+                $"The institution reported trading blocked on {Describe(blocked, BlockedDetail)}; it reported {string.Join(" and ", rest)}.");
+        }
+
+        if (unreported.Count > 0)
+        {
+            var known = allowed.Count > 0 ? $" It reported trading not blocked on {Describe(allowed, ReportedDetail)}." : string.Empty;
+            return (NotReported,
+                $"The institution did not report whether trading is blocked on {Describe(unreported, UnreportedDetail)}.{known}");
+        }
+
+        return (ReportedAllowed, $"The institution reported trading and the account not blocked on {Describe(allowed, ReportedDetail)}.");
+    }
+
+    private static string Describe(
+        IEnumerable<ProviderConnectionAccountEntitlementDto> accounts,
+        Func<ProviderConnectionAccountEntitlementDto, string> detail)
+        => string.Join(", ", accounts.Select(account => $"account '{account.ExternalAccountId}' ({detail(account)})"));
+
+    private static string BlockedDetail(ProviderConnectionAccountEntitlementDto account)
+    {
+        var what = (account.TradingBlocked == true, account.AccountBlocked == true) switch
+        {
+            (true, true) => "trading and account blocked",
+            (true, false) => "trading blocked",
+            _ => "account blocked"
+        };
+        return $"{what}, {ReportedDetail(account)}";
+    }
+
+    private static string ReportedDetail(ProviderConnectionAccountEntitlementDto account)
+        => account.ReportedAt is { } reported ? $"as of {Format(reported)}" : "time not retained";
+
+    private static string UnreportedDetail(ProviderConnectionAccountEntitlementDto account)
+    {
+        if (account.ReportedAt is null)
+            return "no account evidence retained";
+
+        var missing = (account.TradingBlocked is null, account.AccountBlocked is null) switch
+        {
+            (true, true) => "neither the trading block nor the account block was reported",
+            (true, false) => "the trading block was not reported",
+            (false, true) => "the account block was not reported",
+            _ => "the read was not complete, so its \"not blocked\" flags are not relied on"
+        };
+        return $"{missing}, {ReportedDetail(account)}";
+    }
+
+    private static string Format(DateTimeOffset value)
+        => value.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
+}
