@@ -1087,6 +1087,8 @@ export interface KillSwitchSweepResult {
   localBookOnly?: boolean | null;
   brokerViewUnavailable?: boolean | null;
   brokerViewError?: string | null;
+  /** The broker listing carried no completeness guarantee, so an empty listing does not prove an empty book. */
+  brokerListingUncertified?: boolean | null;
 }
 
 /**

@@ -74,7 +74,7 @@ public sealed record SetupAssistantProgress(
 public static class SetupAssistantPlanner
 {
     public const string DatabaseDocumentation = "docs/reference/environment-variables.md";
-    public const string LiveExecutionDocumentation = "docs/operations/live-execution-controls.md";
+    public const string LiveExecutionDocumentation = "docs/engineering/live-trading-engine.md";
     public const string ProviderDocumentation = "docs/operators/provider-credentials.md";
 
     /// <summary>Evidence gathered by the running Meridian host.</summary>

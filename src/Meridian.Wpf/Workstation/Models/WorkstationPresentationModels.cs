@@ -300,18 +300,6 @@ public sealed class WorkstationTableModel<TRecord> : WorkstationTableModel
 }
 
 /// <summary>
-/// Carries search text, scope text, and active filter labels for workstation tables.
-/// </summary>
-public sealed class WorkstationFilterModel
-{
-    public string SearchText { get; init; } = string.Empty;
-
-    public string ScopeText { get; init; } = string.Empty;
-
-    public IReadOnlyList<string> ActiveFilters { get; init; } = Array.Empty<string>();
-}
-
-/// <summary>
 /// Carries selected-record title, supporting detail, badge, and facts for a workstation inspector.
 /// </summary>
 public sealed class InspectorPanelModel
@@ -368,18 +356,6 @@ public sealed record AuditTimelineEntryModel(
     string Detail,
     string TimeText,
     string Tone = WorkspaceTone.Neutral);
-
-/// <summary>
-/// Carries a data-quality heading, explanatory detail, and supporting facts.
-/// </summary>
-public sealed class DataQualitySummaryModel
-{
-    public string Title { get; init; } = "Data quality";
-
-    public string Detail { get; init; } = string.Empty;
-
-    public IReadOnlyList<KeyValueFactModel> Facts { get; init; } = Array.Empty<KeyValueFactModel>();
-}
 
 /// <summary>
 /// Carries workflow routing rows with a heading and explanatory detail.
