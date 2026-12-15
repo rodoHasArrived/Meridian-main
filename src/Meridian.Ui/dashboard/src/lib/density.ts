@@ -31,6 +31,10 @@ export function readStoredDensity(
 // of the stored preference (an operator choice or a host sync) replaces it.
 let sessionDensity: Density | null = null;
 
+export function hasSessionDensity(): boolean {
+  return sessionDensity !== null;
+}
+
 /** Applies a density for this page session without changing the operator's stored preference. */
 export function applySessionDensity(
   value: Density,
