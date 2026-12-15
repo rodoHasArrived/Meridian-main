@@ -86,7 +86,7 @@ class ResolveTests(unittest.TestCase):
 
 class CollectTests(unittest.TestCase):
     def test_reports_updates_adds_and_deletes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             (root / "ledger").mkdir()
             (root / "ledger" / "same.md").write_text("same\n")
@@ -104,7 +104,7 @@ class CollectTests(unittest.TestCase):
         self.assertIsNone(changes["ledger/gone.md"].content)
 
     def test_blob_sha_matches_git(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             file = Path(tmp) / "f"
             file.write_bytes(b"row\n")
             self.assertEqual(lw.git_blob_sha(b"row\n"), git(Path(tmp), "hash-object", str(file)))
@@ -112,7 +112,7 @@ class CollectTests(unittest.TestCase):
 
 class ApplyEndToEndTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         root = Path(self.tmp.name)
         self.origin = root / "origin.git"
         git(root, "init", "-q", "--bare", "-b", "main", str(self.origin))
