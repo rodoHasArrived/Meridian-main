@@ -887,62 +887,6 @@ public static partial class ExecutionEndpoints
 
     private static string GenerateActionId() => $"act-{Guid.NewGuid():N}";
 
-    private static IResult? TryRejectOrderRoutingForPhaseGate(IServiceProvider services)
-    {
-        var configuration = services.GetService<BrokerageConfiguration>();
-        if (configuration is null || !IsLiveProductionRouting(configuration))
-        {
-            return null;
-        }
-
-        if (!configuration.ReadOnlyPhaseEnabled)
-        {
-            return Results.BadRequest(new { error = "Order routing is blocked because the read-only phase is disabled." });
-        }
-
-        if (!configuration.PaperTradingPhaseEnabled)
-        {
-            return Results.BadRequest(new { error = "Order routing is blocked because the paper-trading phase is disabled." });
-        }
-
-        if (!configuration.ProductionRoutingPhaseEnabled)
-        {
-            return Results.BadRequest(new { error = "Order routing is blocked because production routing is disabled." });
-        }
-
-        if (!configuration.ReadOnlyVerificationPassed)
-        {
-            return Results.BadRequest(new { error = "Production routing gate failed: read-only verification must pass." });
-        }
-
-        if (!configuration.PaperLifecycleTestsPassed)
-        {
-            return Results.BadRequest(new { error = "Production routing gate failed: paper-trading lifecycle tests must pass." });
-        }
-
-        if (!configuration.ReplayEvidencePassed)
-        {
-            return Results.BadRequest(new { error = "Production routing gate failed: replay evidence must pass." });
-        }
-
-        return null;
-    }
-
-    private static bool IsLiveProductionRouting(BrokerageConfiguration configuration)
-    {
-        if (!configuration.LiveExecutionEnabled)
-        {
-            return false;
-        }
-
-        if (string.IsNullOrWhiteSpace(configuration.Gateway))
-        {
-            return false;
-        }
-
-        return !string.Equals(configuration.Gateway, "paper", StringComparison.OrdinalIgnoreCase);
-    }
-
     private static ILogger GetLogger(IServiceProvider sp) =>
         sp.GetRequiredService<ILoggerFactory>()
           .CreateLogger("Meridian.Ui.Shared.Endpoints.ExecutionEndpoints");

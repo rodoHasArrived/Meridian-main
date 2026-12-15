@@ -278,16 +278,12 @@ type RiskInterop private () =
         request: Meridian.Execution.Sdk.OrderRequest,
         currentPositionQuantity: decimal,
         maxPositionSize: Nullable<decimal>,
-        portfolioValue: Nullable<decimal>,
-        initialCapital: Nullable<decimal>,
-        maxDrawdownPercent: Nullable<decimal>) : RiskContext =
+        portfolioValue: Nullable<decimal>) : RiskContext =
         {
             Request = request
             CurrentPositionQuantity = currentPositionQuantity
             MaxPositionSize = if maxPositionSize.HasValue then Some maxPositionSize.Value else None
             PortfolioValue = if portfolioValue.HasValue then Some portfolioValue.Value else None
-            InitialCapital = if initialCapital.HasValue then Some initialCapital.Value else None
-            MaxDrawdownPercent = if maxDrawdownPercent.HasValue then Some maxDrawdownPercent.Value else None
             RecentOrderRate = None
             PortfolioExposure = None
             SymbolExposure = None
@@ -324,8 +320,6 @@ type RiskInterop private () =
             CurrentPositionQuantity = 0m
             MaxPositionSize = None
             PortfolioValue = if portfolioValue.HasValue then Some portfolioValue.Value else None
-            InitialCapital = None
-            MaxDrawdownPercent = None
             RecentOrderRate = None
             PortfolioExposure = if portfolioExposure.HasValue then Some portfolioExposure.Value else None
             SymbolExposure = if symbolExposure.HasValue then Some symbolExposure.Value else None
@@ -356,8 +350,6 @@ type RiskInterop private () =
             CurrentPositionQuantity = 0m
             MaxPositionSize = None
             PortfolioValue = None
-            InitialCapital = None
-            MaxDrawdownPercent = None
             RecentOrderRate = None
             PortfolioExposure = None
             SymbolExposure = None
@@ -376,9 +368,6 @@ type RiskInterop private () =
 
     static member EvaluatePositionLimit(ctx: RiskContext) : RiskDecisionDto =
         RiskRules.positionLimit ctx |> RiskInterop.ToDto
-
-    static member EvaluateDrawdownCircuitBreaker(ctx: RiskContext) : RiskDecisionDto =
-        RiskRules.drawdownCircuitBreaker ctx |> RiskInterop.ToDto
 
     static member EvaluateGrossExposure(ctx: RiskContext) : RiskDecisionDto =
         RiskRules.grossExposureLimit ctx |> RiskInterop.ToDto
@@ -428,42 +417,6 @@ type PromotionInterop private () =
           Outcome = outcomeText
           RequiredManualOverrideKind = requiredOverrideKind
           Reasons = decision.BlockingReasons |> List.toArray }
-
-    static member EvaluateBacktestPromotion(
-        result: BacktestResult,
-        minSharpeRatio: double,
-        maxAllowedDrawdownPercent: decimal,
-        minTotalReturn: decimal) : PromotionDecisionDto =
-        let policyInput : PromotionPolicy.PromotionPolicyInput =
-            {
-                IsRunCompleted = true
-                HasMetrics = true
-                SharpeRatio = result.Metrics.SharpeRatio
-                MaxDrawdownPercent = result.Metrics.MaxDrawdownPercent
-                TotalReturn = result.Metrics.TotalReturn
-                MinSharpeRatio = minSharpeRatio
-                MaxAllowedDrawdownPercent = maxAllowedDrawdownPercent
-                MinTotalReturn = minTotalReturn
-                IsLiveTarget = false
-                HasCompleteTrustEvidence = true
-                HasFreshTrustEvidence = true
-                IsLiveExecutionEnabled = true
-                IsCircuitBreakerOpen = false
-                HasConflictingOverride = false
-                HasActiveLivePromotionOverride = true
-                RequiredManualOverrideKind = String.Empty
-                RequireWalkForwardEvidence = false
-                HasWalkForwardEvidence = false
-                OutOfSampleSharpeRatio = 0.0
-                WalkForwardDegradationRatio = 0.0
-                MinOutOfSampleSharpe = 0.0
-                MinWalkForwardDegradationRatio = 0.0
-                OutOfSampleMaxDrawdownPercent = 0m
-                MaxOutOfSampleDrawdownPercent = 1m
-            }
-
-        PromotionPolicy.evaluatePolicy policyInput
-        |> PromotionInterop.ToDto
 
     static member EvaluatePromotionPolicy(input: PromotionPolicy.PromotionPolicyInput) : PromotionDecisionDto =
         PromotionPolicy.evaluatePolicy input

@@ -445,6 +445,108 @@ public class AnalysisExportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Parquet_PreservesEventMembershipAndExactNullableDecimals()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_testDataRoot, "SPY.Trade.jsonl"), """
+            {"Price":null,"Code":"001"}
+            {"Price":9007199254740993.01,"Late":1e-3}
+            {"Price":-123456789012345678901234567890123456.78,"Late":10}
+            """);
+        await File.WriteAllTextAsync(Path.Combine(_testDataRoot, "SPY.BboQuote.jsonl"), """
+            {"Bid":1.01,"Ask":1.02}
+            """);
+
+        var result = await _service.ExportAsync(new ExportRequest
+        {
+            OutputDirectory = _testOutputDir,
+            ValidateBeforeExport = false
+        });
+
+        result.Success.Should().BeTrue(result.Error);
+        result.Files.Select(f => f.EventType).Should().BeEquivalentTo("Trade", "BboQuote");
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(result.LineageManifestPath!));
+        var outputs = manifest.RootElement.GetProperty("outputs").EnumerateArray();
+        outputs.Select(x => x.GetProperty("eventType").GetString()).Should().BeEquivalentTo("Trade", "BboQuote");
+        var trade = result.Files.Single(f => f.EventType == "Trade");
+        await using (var stream = File.OpenRead(trade.Path))
+        await using (var parquet = await ParquetReader.CreateAsync(stream, new ParquetOptions { UseBigDecimal = true }))
+        {
+            parquet.CustomMetadata["meridian.eventType"].Should().Be("Trade");
+            using var group = parquet.OpenRowGroupReader(0);
+            var field = parquet.Schema.GetDataFields().Single(item => item.Name == "Price");
+            var prices = (Parquet.Data.BigDecimal?[])(await group.ReadColumnAsync(field)).Data;
+            prices[0].Should().BeNull();
+            prices[2]!.Value.Scale.Should().Be(2);
+            prices[2]!.Value.UnscaledValue.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                .Should().Be("-12345678901234567890123456789012345678");
+        }
+
+        using var connection = new DuckDB.NET.Data.DuckDBConnection("Data Source=:memory:");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT typeof(Price), Price::VARCHAR, Late::VARCHAR, Code
+            FROM read_parquet('{trade.Path.Replace("'", "''")}') ORDER BY Late NULLS FIRST
+            """;
+        using var reader = command.ExecuteReader();
+        reader.Read().Should().BeTrue();
+        reader.GetString(0).Should().Be("DECIMAL(38,2)");
+        reader.IsDBNull(1).Should().BeTrue();
+        reader.IsDBNull(2).Should().BeTrue();
+        reader.GetString(3).Should().Be("001");
+        reader.Read().Should().BeTrue();
+        reader.GetString(1).Should().Be("9007199254740993.01");
+        reader.GetString(2).Should().Be("0.001");
+        reader.IsDBNull(3).Should().BeTrue();
+        reader.Read().Should().BeTrue();
+        reader.GetString(1).Should().Be("-123456789012345678901234567890123456.78");
+        reader.GetString(2).Should().Be("10.000");
+        reader.Read().Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("{\"Price\":1}\n{\"Price\":\"2\"}", "Price")]
+    [InlineData("{\"Price\":null}", "Price")]
+    [InlineData("{\"Price\":1e38}", "Price")]
+    [InlineData("{\"Price\":1e37}\n{\"Price\":0.1}", "Price")]
+    [InlineData("{\"Price\":1e-39}", "Price")]
+    [InlineData("{\"Price\":1,\"Price\":2}", "Price")]
+    [InlineData("{\"Type\":\"BboQuote\",\"Price\":1}", "event")]
+    [InlineData("{\"Payload\":{\"kind\":\"bbo\"}}", "event")]
+    [InlineData("{\"Symbol\":\"AAA\",\"Price\":1}", "symbol")]
+    public async Task Parquet_RejectsAmbiguousOrLossyData(string json, string diagnostic)
+    {
+        await File.WriteAllTextAsync(Path.Combine(_testDataRoot, "SPY.Trade.jsonl"), json);
+        var result = await _service.ExportAsync(new ExportRequest
+        {
+            OutputDirectory = _testOutputDir,
+            ValidateBeforeExport = false
+        });
+
+        result.Success.Should().BeFalse();
+        result.Error.Should().ContainEquivalentOf(diagnostic);
+        Directory.GetFiles(_testOutputDir).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("SPY.jsonl")]
+    [InlineData("SPY.Unknown.jsonl")]
+    [InlineData("SPY.Trade,Quote.jsonl")]
+    public async Task Parquet_RejectsUnclassifiedSources(string file)
+    {
+        await File.WriteAllTextAsync(Path.Combine(_testDataRoot, file), """{"Price":1}""");
+        var result = await _service.ExportAsync(new ExportRequest
+        {
+            OutputDirectory = _testOutputDir,
+            ValidateBeforeExport = false
+        });
+
+        result.Success.Should().BeFalse();
+        result.Error.Should().Contain("event identity");
+        Directory.GetFiles(_testOutputDir).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ExportToParquet_WithValidData_ShouldCreateReadableParquetFile()
     {
         await CreateTestJsonlFileAsync("SPY.Trade.jsonl", new[]
@@ -617,7 +719,7 @@ public class AnalysisExportServiceTests : IDisposable
         var existingBytes = Encoding.UTF8.GetBytes("retained-certified-export");
         var existingPath = Path.Combine(
             _testOutputDir,
-            $"AAPL_{DateTime.UtcNow:yyyyMMdd}{extension}");
+            $"AAPL_{(format == ExportFormat.Parquet ? "Trade_" : "")}{DateTime.UtcNow:yyyyMMdd}{extension}");
         await File.WriteAllBytesAsync(existingPath, existingBytes);
 
         var result = await _service.ExportAsync(new ExportRequest
@@ -661,7 +763,7 @@ public class AnalysisExportServiceTests : IDisposable
         var existingBytes = Encoding.UTF8.GetBytes("previous-approved-export");
         var existingPath = Path.Combine(
             _testOutputDir,
-            $"AAPL_{DateTime.UtcNow:yyyyMMdd}{extension}");
+            $"AAPL_{(format == ExportFormat.Parquet ? "Trade_" : "")}{DateTime.UtcNow:yyyyMMdd}{extension}");
         await File.WriteAllBytesAsync(existingPath, existingBytes);
 
         var result = await _service.ExportAsync(new ExportRequest

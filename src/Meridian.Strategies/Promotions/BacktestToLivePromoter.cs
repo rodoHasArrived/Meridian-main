@@ -1,40 +1,15 @@
 using Meridian.Backtesting.Sdk;
 using Meridian.Strategies.Models;
-using Interop = Meridian.FSharp.Interop;
 
 namespace Meridian.Strategies.Promotions;
 
 /// <summary>
-/// Evaluates whether a strategy is eligible to be promoted from backtest -> paper,
-/// or paper -> live, based on configurable performance thresholds.
+/// Builds the durable <see cref="StrategyPromotionRecord"/> for a promotion decision.
+/// Eligibility is decided by <c>PromotionService</c> through the F# promotion policy
+/// (<c>PromotionInterop.EvaluatePromotionPolicy</c>); this type evaluates nothing.
 /// </summary>
 public sealed class BacktestToLivePromoter
 {
-    /// <summary>
-    /// Returns <c>true</c> if <paramref name="result"/> meets the minimum promotion
-    /// thresholds in <paramref name="criteria"/>.
-    /// </summary>
-    public bool MeetsPromotionThresholds(BacktestResult result, PromotionCriteria criteria)
-    {
-        var decision = EvaluatePromotionThresholds(result, criteria);
-        return decision.Eligible;
-    }
-
-    /// <summary>
-    /// Returns the typed promotion threshold decision from the F# policy kernel.
-    /// </summary>
-    public Interop.PromotionDecisionDto EvaluatePromotionThresholds(BacktestResult result, PromotionCriteria criteria)
-    {
-        ArgumentNullException.ThrowIfNull(result);
-        ArgumentNullException.ThrowIfNull(criteria);
-
-        return Interop.PromotionInterop.EvaluateBacktestPromotion(
-            result,
-            criteria.MinSharpeRatio,
-            criteria.MaxAllowedDrawdownPercent,
-            criteria.MinTotalReturn);
-    }
-
     /// <summary>
     /// Creates a promotion record that pins the strategy version, parameters, and
     /// qualifying metrics for audit trail purposes.
