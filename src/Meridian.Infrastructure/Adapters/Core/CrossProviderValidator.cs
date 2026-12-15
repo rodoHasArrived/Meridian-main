@@ -21,18 +21,32 @@ internal sealed class CrossProviderValidator
     private readonly Func<string, string, CancellationToken, Task<string>> _resolveSymbolForProvider;
     private readonly ILogger _log;
     private readonly Func<CrossProviderTolerancePolicy> _policy;
+    private readonly Func<IHistoricalDataProvider, CancellationToken, ValueTask<IDisposable?>> _admit;
+    private readonly Action<IHistoricalDataProvider, Exception> _recordFailure;
 
+    /// <param name="admitComparison">
+    /// Applies the caller's admission controls to the comparison request. Returns a lease held for the
+    /// request, or null to skip the comparison without calling the provider. Defaults to always admitting.
+    /// </param>
+    /// <param name="recordComparisonFailure">Feeds a failed comparison request back into the caller's provider state.</param>
     public CrossProviderValidator(
         IReadOnlyList<IHistoricalDataProvider> providers,
         Func<string, string, CancellationToken, Task<string>> resolveSymbolForProvider,
         ILogger log,
-        Func<CrossProviderTolerancePolicy>? policy = null)
+        Func<CrossProviderTolerancePolicy>? policy = null,
+        Func<IHistoricalDataProvider, CancellationToken, ValueTask<IDisposable?>>? admitComparison = null,
+        Action<IHistoricalDataProvider, Exception>? recordComparisonFailure = null)
     {
         _providers = providers;
         _resolveSymbolForProvider = resolveSymbolForProvider;
         _log = log;
         _policy = policy ?? (static () => CrossProviderTolerancePolicy.Default);
+        _admit = admitComparison ?? (static (_, _) => ValueTask.FromResult<IDisposable?>(NoLease.Instance));
+        _recordFailure = recordComparisonFailure ?? (static (_, _) => { });
     }
+
+    /// <summary>The tolerance policy that the next comparison will use.</summary>
+    public CrossProviderTolerancePolicy CurrentPolicy => _policy();
 
     /// <summary>
     /// Validate <paramref name="bars"/> (from <paramref name="sourceProvider"/>) against the first
@@ -73,7 +87,20 @@ internal sealed class CrossProviderValidator
             // different symbol formats (e.g. "AAPL" vs "aapl.us"), and validating with
             // the unresolved symbol silently compares against the wrong (or no) data.
             var resolvedSymbol = await _resolveSymbolForProvider(symbol, validationProvider.Name, ct).ConfigureAwait(false);
-            var validationBars = await validationProvider.GetDailyBarsAsync(resolvedSymbol, from, to, ct).ConfigureAwait(false);
+            using var lease = await _admit(validationProvider, ct).ConfigureAwait(false);
+            if (lease is null)
+                return Result(comparisonId, ProviderCrossValidationStatus.ComparisonSkipped);
+
+            IReadOnlyList<HistoricalBar> validationBars;
+            try
+            {
+                validationBars = await validationProvider.GetDailyBarsAsync(resolvedSymbol, from, to, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+            {
+                _recordFailure(validationProvider, ex);
+                throw;
+            }
 
             if (validationBars.Count == 0)
                 return Result(comparisonId, ProviderCrossValidationStatus.ComparisonEmpty);
@@ -123,6 +150,12 @@ internal sealed class CrossProviderValidator
             _log.Debug(ex, "Cross-validation failed for {Symbol}", LogSanitizer.Sanitize(symbol));
             return Result(comparisonId, ProviderCrossValidationStatus.ComparisonFailed);
         }
+    }
+
+    private sealed class NoLease : IDisposable
+    {
+        public static readonly NoLease Instance = new();
+        public void Dispose() { }
     }
 
     /// <summary>Symbol label recorded when the requested symbol fails the receipt allowlist.</summary>

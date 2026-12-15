@@ -56,8 +56,12 @@ whether built by `BackfillCoordinator`, `ProviderFactory`, a `BackfillRoutingSna
 background worker, compare the serving provider's closes with the next configured provider under
 `CrossProviderTolerancePolicy`. `CrossProviderValidator` returns a typed
 `ProviderCrossValidationResult` (`Agreed`, `Discrepant`, `NoComparisonProvider`, `ComparisonEmpty`,
-`ComparisonFailed`, `NotCompared`) with bounded per-session samples measured in basis points against
-the midpoint. A missing or failed comparison is never recorded as agreement. The results are kept on
+`ComparisonFailed`, `NotCompared`, `ComparisonSkipped`) with bounded per-session samples measured in
+basis points against the midpoint. A missing or failed comparison is never recorded as agreement.
+Comparison requests obey the same failure backoff, shared rate-limit state, unmetered quota and
+admission slots as serving requests; they take only a free slot (never wait, which could deadlock two
+jobs) and are recorded as `ComparisonSkipped` otherwise. The validation profile records the tolerance
+and bar limit in effect, so a clone is refused once either has changed. The results are kept on
 `ProviderProvenanceReceipt.CrossValidationResults` (null when validation did not run) and shown in
 the workstation provenance panel and its exports. Focused coverage: `CrossProviderValidatorTests`,
 `CompositeHistoricalDataProviderTests`, `BackfillRoutingRuntimeTests`.

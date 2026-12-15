@@ -203,6 +203,13 @@ public sealed class BackfillRoutingAdmission : IDisposable
         }
     }
 
+    /// <summary>Takes a slot only if one is free now. Used for secondary requests made while another slot is held.</summary>
+    internal IDisposable? TryAcquire(string providerName)
+    {
+        var semaphore = _slots.GetOrAdd(providerName, _ => new SemaphoreSlim(_perProvider));
+        return semaphore.Wait(0) ? new Slot(semaphore) : null;
+    }
+
     internal async ValueTask<IDisposable> AcquireAsync(string providerName, CancellationToken ct)
     {
         var semaphore = _slots.GetOrAdd(providerName, _ => new SemaphoreSlim(_perProvider));

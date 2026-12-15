@@ -180,6 +180,46 @@ public sealed class CrossProviderValidatorTests
     }
 
     [Fact]
+    public async Task RefusedAdmission_SkipsTheComparisonWithoutCallingTheProvider()
+    {
+        var source = Substitute.For<IHistoricalDataProvider>();
+        source.Name.Returns("stooq");
+        var comparison = Substitute.For<IHistoricalDataProvider>();
+        comparison.Name.Returns("tiingo");
+        var validator = new CrossProviderValidator([source, comparison], (symbol, _, _) => Task.FromResult(symbol), Log.Logger,
+            admitComparison: (_, _) => ValueTask.FromResult<IDisposable?>(null));
+
+        var result = await Validate(validator);
+
+        result.Status.Should().Be(ProviderCrossValidationStatus.ComparisonSkipped);
+        _ = comparison.DidNotReceive().GetDailyBarsAsync(
+            Arg.Any<string>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task FailedComparison_IsFedBackAndTheLeaseIsReleased()
+    {
+        var failure = new HttpRequestException("429");
+        var source = Substitute.For<IHistoricalDataProvider>();
+        source.Name.Returns("stooq");
+        var comparison = Substitute.For<IHistoricalDataProvider>();
+        comparison.Name.Returns("tiingo");
+        comparison.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(failure);
+        var lease = Substitute.For<IDisposable>();
+        Exception? recorded = null;
+        var validator = new CrossProviderValidator([source, comparison], (symbol, _, _) => Task.FromResult(symbol), Log.Logger,
+            admitComparison: (_, _) => ValueTask.FromResult<IDisposable?>(lease),
+            recordComparisonFailure: (_, ex) => recorded = ex);
+
+        var result = await Validate(validator);
+
+        result.Status.Should().Be(ProviderCrossValidationStatus.ComparisonFailed);
+        recorded.Should().BeSameAs(failure);
+        lease.Received(1).Dispose();
+    }
+
+    [Fact]
     public async Task UnsafeSymbol_IsWithheldFromTheResult()
     {
         var source = Substitute.For<IHistoricalDataProvider>();

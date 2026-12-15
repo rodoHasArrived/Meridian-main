@@ -54,6 +54,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
 
     internal bool ResolvesSymbols => _symbolResolver is not null;
     internal bool CrossValidates => _enableCrossValidation;
+    internal CrossProviderTolerancePolicy? CrossValidationPolicy => _enableCrossValidation ? _validator.CurrentPolicy : null;
     internal bool RotatesProviders => _rotation.Enabled;
     internal double RotationThreshold => _rotation.ApproachingThreshold;
     internal int RateLimitRetries => MaxRateLimitRetries;
@@ -187,7 +188,8 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
         _health = routingAdmission?.Health ?? new ProviderHealthTracker(_providers.Select(p => p.Name), _failureBackoffDuration);
 
         // Best-effort cross-provider validation (only invoked when enabled).
-        _validator = new CrossProviderValidator(_providers, ResolveSymbolForProviderAsync, _log, crossValidationPolicy);
+        _validator = new CrossProviderValidator(_providers, ResolveSymbolForProviderAsync, _log, crossValidationPolicy,
+            AdmitComparisonAsync, RecordComparisonFailure);
     }
 
     internal ProviderValidationProfile ResolveValidationProfile(string provider) =>
@@ -238,6 +240,56 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
             capture: capture,
             ct: ct,
             captureAttempt: captureAttempt).ConfigureAwait(false);
+    }
+
+    // A comparison request obeys the same provider state as a serving request: failure backoff, the
+    // shared rate-limit tracker, admission slots and the unmetered-request quota. It only ever takes a
+    // free slot (never waits for one) because the serving request still holds its own slot, and two
+    // jobs waiting on each other's provider would deadlock.
+    private async ValueTask<IDisposable?> AdmitComparisonAsync(IHistoricalDataProvider provider, CancellationToken ct)
+    {
+        bool Unavailable() => _health.IsInBackoffPeriod(provider.Name) ||
+            ((_rotation.Enabled || _routingAdmission is not null) && _rotation.IsRateLimited(provider.Name));
+
+        if (Unavailable())
+            return null;
+        var slot = _routingAdmission?.TryAcquire(provider.Name);
+        if (_routingAdmission is not null && slot is null)
+            return null;
+        try
+        {
+            if (provider is not IBackfillRequestMeteredProvider && HistoricalBackfillRequestScope.Current is { } observation)
+            {
+                await observation.BeforeUnmeteredFetch(provider, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (Unavailable())
+                {
+                    slot?.Dispose();
+                    return null;
+                }
+                observation.UnmeteredFetchStarted?.Invoke(provider.Name);
+            }
+            _rotation.RecordRequest(provider.Name);
+            return slot ?? new ComparisonLease();
+        }
+        catch
+        {
+            slot?.Dispose();
+            throw;
+        }
+    }
+
+    private void RecordComparisonFailure(IHistoricalDataProvider provider, Exception ex)
+    {
+        if (!IsRateLimitException(ex))
+            return;
+        HistoricalBackfillRequestScope.Current?.Throttled(provider.Name, "provider-rate-limit", null);
+        _rotation.RecordRateLimitHit(provider.Name, ExtractRetryAfter(ex), ex, HasHttpTooManyRequestsStatus(ex) ? 429 : null);
+    }
+
+    private sealed class ComparisonLease : IDisposable
+    {
+        public void Dispose() { }
     }
 
     // Best-effort: the validator never throws except for caller cancellation. The typed outcome is

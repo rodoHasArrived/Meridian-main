@@ -984,6 +984,9 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
             DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
 
         receipt.ValidationProfile.CrossValidation.Should().Be(enabled);
+        receipt.ValidationProfile.CrossValidationCloseTolerancePercent.Should().Be(enabled ? 0.1 : null,
+            "a clone must be refused when the comparison tolerance has changed");
+        receipt.ValidationProfile.CrossValidationBarsToCompare.Should().Be(enabled ? 5 : null);
         if (!enabled)
         {
             receipt.CrossValidationResults.Should().BeNull("receipts are unchanged unless validation ran");

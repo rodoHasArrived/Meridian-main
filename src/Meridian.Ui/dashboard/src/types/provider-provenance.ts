@@ -32,6 +32,9 @@ export interface ProviderProvenanceValidation {
   corporateActionsApplied?: boolean | null;
   failOnUnknownSymbols?: boolean | null;
   optionsStrikeRange?: number | null;
+  crossValidationCloseTolerancePercent?: number | null;
+  /** Bar limit used when cross-validation ran; null with a recorded tolerance means every bar. */
+  crossValidationBarsToCompare?: number | null;
 }
 
 export interface ProviderProvenanceRequest {
@@ -57,7 +60,8 @@ export type ProviderCrossValidationStatus =
   | "NoComparisonProvider"
   | "ComparisonEmpty"
   | "ComparisonFailed"
-  | "NotCompared";
+  | "NotCompared"
+  | "ComparisonSkipped";
 
 export interface ProviderCrossValidationDiscrepancy {
   sessionDate: string;

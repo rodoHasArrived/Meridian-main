@@ -27,7 +27,9 @@ const validationFields = {
   preflightEnabled: "Preflight validation",
   corporateActionsApplied: "Corporate actions applied",
   failOnUnknownSymbols: "Fail on unknown symbols",
-  optionsStrikeRange: "Options strike range"
+  optionsStrikeRange: "Options strike range",
+  crossValidationCloseTolerancePercent: "Cross-validation close tolerance (%)",
+  crossValidationBarsToCompare: "Cross-validation bars to compare"
 } satisfies Record<keyof ProviderProvenanceValidation, string>;
 
 const exportKeys = [
@@ -101,7 +103,8 @@ const crossValidationStatusLabels = {
   NoComparisonProvider: "No comparison provider",
   ComparisonEmpty: "Comparison returned no bars",
   ComparisonFailed: "Comparison failed",
-  NotCompared: "No overlapping sessions"
+  NotCompared: "No overlapping sessions",
+  ComparisonSkipped: "Comparison skipped (provider busy or rate limited)"
 } satisfies Record<ProviderCrossValidationStatus, string>;
 
 function crossValidationLabel(result: ProviderCrossValidationResult): string {

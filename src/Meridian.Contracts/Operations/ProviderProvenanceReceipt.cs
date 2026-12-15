@@ -47,6 +47,12 @@ public static class ProviderCrossValidationStatus
 
     /// <summary>The comparison provider returned bars, but none shared a session with the source.</summary>
     public const string NotCompared = "NotCompared";
+
+    /// <summary>
+    /// The comparison provider was in failure backoff, rate limited, or had no free shared admission slot,
+    /// so no comparison request was sent.
+    /// </summary>
+    public const string ComparisonSkipped = "ComparisonSkipped";
 }
 
 /// <summary>
@@ -91,7 +97,12 @@ public sealed record ProviderProvenanceSource(
     long ReplayEvents = 0,
     int? StaleToleranceDays = null);
 
-/// <summary>Only typed execution settings belong in a receipt. Free-form configuration stays in its owner.</summary>
+/// <summary>
+/// Only typed execution settings belong in a receipt. Free-form configuration stays in its owner.
+/// When <see cref="CrossValidation"/> is true, <see cref="CrossValidationCloseTolerancePercent"/> is the close
+/// tolerance in effect and <see cref="CrossValidationBarsToCompare"/> the bar limit (null: every bar), so a clone
+/// is refused when either has since changed.
+/// </summary>
 public sealed record ProviderProvenanceValidation(
     string Version,
     int? StaleToleranceDays = null,
@@ -107,7 +118,9 @@ public sealed record ProviderProvenanceValidation(
     bool? PreflightEnabled = null,
     bool? CorporateActionsApplied = null,
     bool? FailOnUnknownSymbols = null,
-    int? OptionsStrikeRange = null);
+    int? OptionsStrikeRange = null,
+    double? CrossValidationCloseTolerancePercent = null,
+    int? CrossValidationBarsToCompare = null);
 
 public sealed record ProviderProvenanceRequest(
     DateOnly? From,

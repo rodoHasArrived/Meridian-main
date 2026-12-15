@@ -29,6 +29,7 @@ public sealed class BackfillProvenanceCapture
                 ?? resolveStaleToleranceDays?.Invoke(candidate.Name)
                 ?? BackfillBarValidation.DefaultStaleToleranceDays
         }).ToImmutableArray();
+        var crossValidationPolicy = granularity.IsIntraday() ? null : composite?.CrossValidationPolicy;
         var connections = _candidates.Select(ProviderRuntimeProvenance.Find).OfType<ProviderRuntimeProvenance.Connection>().ToArray();
         Access = new(connections.Select(c => c.TenantId).OfType<string>().Distinct(StringComparer.Ordinal).ToImmutableArray(),
             connections.Where(c => c.Id is not null && c.RuntimeRevision is not null)
@@ -44,7 +45,9 @@ public sealed class BackfillProvenanceCapture
             RateLimitRotationThreshold: composite?.RotationThreshold,
             RateLimitRetries: composite?.RateLimitRetries,
             RateLimitRetryBudgetSeconds: composite?.RateLimitRetryBudgetSeconds,
-            FailureBackoffSeconds: composite?.FailureBackoffSeconds);
+            FailureBackoffSeconds: composite?.FailureBackoffSeconds,
+            CrossValidationCloseTolerancePercent: crossValidationPolicy?.BackfillCloseTolerancePercent,
+            CrossValidationBarsToCompare: crossValidationPolicy?.BackfillBarsToCompare);
     }
 
     public ImmutableArray<ProviderProvenanceSource> Sources { get; }
