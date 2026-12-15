@@ -32,9 +32,18 @@ public sealed class LedgerBookIdentityRulesTests
             .Should().BeNull();
 
     [Fact]
-    public void PolicyRevision_OnAPostedBook_IsAllowedAndClassified()
-        => LedgerBookIdentityRules.Classify(Book(), Book(policyVersion: "synthetic-v2"), 3)
+    public void PolicyChange_BeforeAnyPosting_IsAPolicyRevision()
+        => LedgerBookIdentityRules.Classify(Book(), Book(policyVersion: "synthetic-v2"), 0)
             .Should().Be(LedgerBookIdentityChangeKind.PolicyRevised);
+
+    // After the first posting a policy change must state its effective date, actor and reason.
+    [Fact]
+    public void PolicyChange_OnAPostedBook_ByPlainSave_IsRefused()
+    {
+        var act = () => LedgerBookIdentityRules.Classify(Book(), Book(policyVersion: "synthetic-v2"), 3);
+
+        act.Should().Throw<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.GovernedCode}*");
+    }
 
     [Fact]
     public void BasisChange_BeforeAnyPosting_IsAnIdentityRevision()

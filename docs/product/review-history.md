@@ -185,7 +185,7 @@ finding into implementation work.
 - [Browser Workstation UI Improvements Brainstorm (2026-07)](brainstorms/web-ui-improvements-brainstorm-2026-07.md) —
   nine grounded browser-workstation UX ideas with effort/impact triage, platform-bet analysis,
   and sequencing
-- [Browser Workstation UI Improvements Implementation Plan (2026-07)](../engineering/plans/web-ui-improvements-implementation-plan-2026-07.md) —
+- [Browser Workstation UI Improvements Implementation Plan (2026-07)](https://github.com/rodoHasArrived/Meridian-main/blob/4760503791611d0ee72ec71fc3de55b73f2fa4eb/docs/engineering/plans/web-ui-improvements-implementation-plan-2026-07.md) —
   superseded by the [November UX review](../engineering/plans/web-workstation-ux-review-plan-2026-11.md). The July plan preserves the original phase mapping.
 - [Excel Onboarding Workbook & Provider Connection UX Brainstorm (2026-07)](brainstorms/excel-onboarding-workbook-brainstorm-2026-07.md) —
   five grounded ideas for populating security-master, entity, ledger, and account data via a

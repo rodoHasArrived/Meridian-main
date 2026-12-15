@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 9 of 9
 
-Objects 641-685 of 685. References crossing pages remain available in the dependency manifest.
+Objects 641-686 of 686. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -296,6 +296,14 @@ classDiagram
         +string Notes
         +string RequestId
         +Guid WorkflowId
+    }
+    class Meridian_Contracts_Ledger_ReviseLedgerBookPolicyRequestDto["ReviseLedgerBookPolicyRequestDto"] {
+        +DateOnly EffectiveFrom
+        +string ExpectedPolicyId
+        +string ExpectedPolicyVersion
+        +string PolicyId
+        +string PolicyVersion
+        +string Reason
     }
     class Meridian_Contracts_Ledger_RevokeAutomatedPostingGrantRequest["RevokeAutomatedPostingGrantRequest"] {
         +OperationsActionOriginDto ActionOrigin

@@ -27,18 +27,6 @@ public sealed class EventReplayService
     public event EventHandler<ReplayStateChangedEventArgs>? StateChanged;
 
     /// <summary>
-    /// Raised when an event is replayed.
-    /// </summary>
-#pragma warning disable CS0067 // Events are declared but never raised in this implementation
-    public event EventHandler<ReplayEventArgs>? EventReplayed;
-
-    /// <summary>
-    /// Raised when replay progress updates.
-    /// </summary>
-    public event EventHandler<ReplayProgressEventArgs>? ProgressChanged;
-#pragma warning restore CS0067
-
-    /// <summary>
     /// Gets available data files for replay.
     /// </summary>
     public async Task<ReplayFilesResult> GetAvailableFilesAsync(
@@ -270,27 +258,6 @@ public sealed class ReplayStateChangedEventArgs : EventArgs
 {
     public string SessionId { get; set; } = string.Empty;
     public ReplayState State { get; set; }
-}
-
-/// <summary>
-/// Supplies the replayed market-data event for an event notification.
-/// </summary>
-public sealed class ReplayEventArgs : EventArgs
-{
-    public ReplayEvent? Event { get; set; }
-}
-
-/// <summary>
-/// Supplies replay-session event counts, completion percentage, elapsed time, and remaining time.
-/// </summary>
-public sealed class ReplayProgressEventArgs : EventArgs
-{
-    public string SessionId { get; set; } = string.Empty;
-    public long EventsReplayed { get; set; }
-    public long TotalEvents { get; set; }
-    public double ProgressPercent { get; set; }
-    public TimeSpan Elapsed { get; set; }
-    public TimeSpan Remaining { get; set; }
 }
 
 

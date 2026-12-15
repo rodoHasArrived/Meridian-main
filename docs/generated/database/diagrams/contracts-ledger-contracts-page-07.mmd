@@ -251,13 +251,13 @@ classDiagram
         +string AccountingPolicyVersion
         +string BaseCurrency
         +string ChangeKind
+        +DateOnly? EffectiveFrom
         +string FundProfileId
         +Guid FundStructureNodeId
         +FundStructureNodeKindDto FundStructureNodeKind
         +Guid LedgerBookId
         +string? PriorAccountingPolicyId
         +string? PriorAccountingPolicyVersion
-        +DateTimeOffset RecordedAtUtc
     }
     class Meridian_Contracts_Ledger_LedgerBookQuery["LedgerBookQuery"] {
         +AccountingBasisKindDto? AccountingBasis

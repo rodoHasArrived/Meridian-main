@@ -765,6 +765,7 @@ public sealed partial class WorkstationEndpointsTests
     {
         var service = Substitute.For<ILedgerBookService>();
         service.GetBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(book);
+        service.GetBookAsOfAsync(bookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(book);
         return service;
     }
 
