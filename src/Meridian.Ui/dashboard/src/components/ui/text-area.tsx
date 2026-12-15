@@ -1,4 +1,4 @@
-import { forwardRef, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { forwardRef, useId, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 import { usesTrackedCaps } from "@/design-system/label-case";
 
@@ -13,10 +13,11 @@ export interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
  */
 export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
   ({ label, error, rows = 4, className, id, ...props }, ref) => {
+    const uid = useId();
     const control = (
       <textarea
         ref={ref}
-        id={id}
+        id={id ?? uid}
         rows={rows}
         aria-invalid={error ? true : undefined}
         className={cn(
@@ -28,6 +29,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
           className
         )}
         {...props}
+        aria-describedby={[props["aria-describedby"], error && uid + "-error"].filter(Boolean).join(" ") || undefined}
       />
     );
 
@@ -36,15 +38,15 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     }
 
     return (
-      <label className="block">
+      <div className="block">
         {label ? (
-          <span className={cn("mb-1.5 block text-xs font-semibold text-muted-foreground", usesTrackedCaps(label) && "type-label--caps")}>
+          <label htmlFor={id ?? uid} className={cn("mb-1.5 block text-xs font-semibold text-muted-foreground", usesTrackedCaps(label) && "type-label--caps")}>
             {label}
-          </span>
+          </label>
         ) : null}
         {control}
-        {error ? <span className="mt-1.5 block text-xs leading-5 text-danger">{error}</span> : null}
-      </label>
+        {error ? <span id={uid + "-error"} role="alert" className="mt-1.5 block text-xs leading-5 text-danger">{error}</span> : null}
+      </div>
     );
   }
 );

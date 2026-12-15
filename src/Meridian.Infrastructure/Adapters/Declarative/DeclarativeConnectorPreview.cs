@@ -132,7 +132,7 @@ public static class DeclarativeConnectorPreview
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // The provider publishes evidence for every refusal or failure before throwing.
-            acquisition = provider.LastAcquisition;
+            acquisition = (ex as DeclarativeResponseRejectedException)?.Acquisition ?? provider.LastAcquisition;
             error = ex is ArgumentException ? ex.Message : Redact(ex.Message);
             if (acquisition is null)
                 return new(true, [new("symbol", "request-refused", error)], spec.ConnectorId, spec.Revision,

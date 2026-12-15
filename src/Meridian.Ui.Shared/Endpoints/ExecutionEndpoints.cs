@@ -16,7 +16,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using SdkOrderStatus = Meridian.Execution.Sdk.OrderStatus;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -57,6 +56,7 @@ public static partial class ExecutionEndpoints
                     || !await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(accountId, context)
                         .ConfigureAwait(false))
                     return Results.StatusCode(StatusCodes.Status403Forbidden);
+                context.Items[AuthorizedBrokerageAccountKey] = accountId;
             }
             return await next(invocation).ConfigureAwait(false);
         });
@@ -131,13 +131,8 @@ public static partial class ExecutionEndpoints
             if (oms is null)
                 return Results.Problem("Order management system is not active.", statusCode: StatusCodes.Status503ServiceUnavailable);
 
-            var orders = oms.GetOpenOrders();
-            var scopedAccounts = orders.Where(static order => order.IntentId.HasValue && order.FundAccountId.HasValue)
-                .Select(static order => order.FundAccountId!.Value).Distinct().ToArray();
-            var allowed = await EndpointAuthorization.AuthorizeScopedManyAsync(context, UserPermission.ViewTrades,
-                AccessScopeKindDto.Account, scopedAccounts, context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(orders.Where(order => !order.IntentId.HasValue ||
-                (order.FundAccountId is { } account && allowed.Contains(account))).ToArray(), jsonOptions);
+            var visible = await ReadVisibleOrdersAsync(context, oms.GetOpenOrders()).ConfigureAwait(false);
+            return Results.Json(visible, jsonOptions);
         })
         .WithName("GetOpenOrders").RequirePermission(UserPermission.ViewTrades)
         .Produces<IReadOnlyList<OrderState>>(200)
@@ -150,14 +145,9 @@ public static partial class ExecutionEndpoints
                 return Results.Problem("Order management system is not active.", statusCode: StatusCodes.Status503ServiceUnavailable);
 
             var order = oms.GetOrder(orderId);
-            if (order is ({ IntentId: not null } or { Status: SdkOrderStatus.AwaitingApproval, FundAccountId: not null })
-                && (order.FundAccountId is not { } accountId ||
-                !await EndpointAuthorization.HasScopedPermissionAsync(context, UserPermission.ViewTrades,
-                    AccessScopeKindDto.Account, accountId, context.RequestAborted).ConfigureAwait(false)))
+            if (order is null || (await ReadVisibleOrdersAsync(context, [order]).ConfigureAwait(false)).Count == 0)
                 return Results.NotFound();
-            return order is null
-                ? Results.NotFound()
-                : Results.Json(order, jsonOptions);
+            return Results.Json(order, jsonOptions);
         })
         .WithName("GetOrderById").RequirePermission(UserPermission.ViewTrades)
         .Produces<OrderState>(200)
@@ -896,62 +886,6 @@ public static partial class ExecutionEndpoints
             : null;
 
     private static string GenerateActionId() => $"act-{Guid.NewGuid():N}";
-
-    private static IResult? TryRejectOrderRoutingForPhaseGate(IServiceProvider services)
-    {
-        var configuration = services.GetService<BrokerageConfiguration>();
-        if (configuration is null || !IsLiveProductionRouting(configuration))
-        {
-            return null;
-        }
-
-        if (!configuration.ReadOnlyPhaseEnabled)
-        {
-            return Results.BadRequest(new { error = "Order routing is blocked because the read-only phase is disabled." });
-        }
-
-        if (!configuration.PaperTradingPhaseEnabled)
-        {
-            return Results.BadRequest(new { error = "Order routing is blocked because the paper-trading phase is disabled." });
-        }
-
-        if (!configuration.ProductionRoutingPhaseEnabled)
-        {
-            return Results.BadRequest(new { error = "Order routing is blocked because production routing is disabled." });
-        }
-
-        if (!configuration.ReadOnlyVerificationPassed)
-        {
-            return Results.BadRequest(new { error = "Production routing gate failed: read-only verification must pass." });
-        }
-
-        if (!configuration.PaperLifecycleTestsPassed)
-        {
-            return Results.BadRequest(new { error = "Production routing gate failed: paper-trading lifecycle tests must pass." });
-        }
-
-        if (!configuration.ReplayEvidencePassed)
-        {
-            return Results.BadRequest(new { error = "Production routing gate failed: replay evidence must pass." });
-        }
-
-        return null;
-    }
-
-    private static bool IsLiveProductionRouting(BrokerageConfiguration configuration)
-    {
-        if (!configuration.LiveExecutionEnabled)
-        {
-            return false;
-        }
-
-        if (string.IsNullOrWhiteSpace(configuration.Gateway))
-        {
-            return false;
-        }
-
-        return !string.Equals(configuration.Gateway, "paper", StringComparison.OrdinalIgnoreCase);
-    }
 
     private static ILogger GetLogger(IServiceProvider sp) =>
         sp.GetRequiredService<ILoggerFactory>()

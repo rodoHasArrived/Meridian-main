@@ -4154,7 +4154,7 @@ items:
     health: green
     priority: medium
     evidence_posture: in_progress
-    status_note: "Connection templates, effective configuration and quota-aware backfill are bounded implementation. Dec added a Setup Assistant (#4003, #4018), one-source provider capabilities (#4043), declarative daily-bar connectors (#4050, #4057) and modeled backfill cost (#4047, #4056). Acceptance open."
+    status_note: "Connection templates, effective configuration and quota-aware backfill are bounded implementation. Dec added a Setup Assistant (#4003, #4018), provider capabilities (#4043), declarative connectors (#4050, #4057), backfill cost (#4047, #4056) and acquisition completeness (Batch Z). Acceptance open."
     decision_ids: []
     pr_references:
     - 3572
@@ -4201,7 +4201,11 @@ items:
         path: docs/operators/provider-credentials.md
       - type: reference
         path: docs/operators/provider-backfill-operations.md
-    last_reviewed: 2026-12-11
+      - type: source
+        path: src/Meridian.ProviderSdk/HistoricalAcquisitionCompleteness.cs
+      - type: test
+        path: tests/Meridian.Tests/Infrastructure/Providers/Declarative/AcquisitionCompletenessTests.cs
+    last_reviewed: 2026-12-15
 
   - id: W8-UX-TRUST-001
     title: Workstation trust-and-figures UX program
@@ -4449,7 +4453,7 @@ items:
     health: green
     priority: high
     evidence_posture: in_progress
-    status_note: "Registered 2026-12-11 to anchor provider admission batches merged without a roadmap item: Alpaca (Batch K), Polygon options (Batch L), Tiingo and Yahoo corporate actions, and cross-provider source agreement. Batches M, N and O are open PRs. No provider certification is claimed."
+    status_note: "Provider admission covers Alpaca (Batch K), Polygon options (Batch L), Tiingo and Yahoo corporate actions, and cross-provider source agreement. Batch AG adds offline Polygon stock aggregate identity, admission and receipt checks. Live conformance remains open."
     decision_ids: []
     pr_references:
     - 3974
@@ -4475,7 +4479,11 @@ items:
         path: tests/Meridian.Tests/Infrastructure/Providers/ProviderCorporateActionObservationTests.cs
       - type: test
         path: tests/Meridian.Tests/DataIntegration/Monitoring/DataQuality/SourceAgreementProjectorTests.cs
-    last_reviewed: 2026-12-11
+      - type: test
+        path: tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonAggregateIntegrityTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Infrastructure/Providers/PolygonHistoricalPaginationTests.cs
+    last_reviewed: 2026-12-15
 
   - id: W1-DATA-RETAIN-001
     title: Dependency-aware market-data retention and sealed research working sets

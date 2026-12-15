@@ -23,7 +23,8 @@ public sealed partial class PostedLedgerViewModel
 
     public async Task ExportJournalCsvAsync()
     {
-        if (!CanExportJournalCsv || _client is null || SelectedPeriodId is not { } periodId) return;
+        if (!CanExportJournalCsv || _client is null || SelectedPeriodId is not { } periodId)
+            return;
         var periodRevision = _periodRevision;
         var bookRevision = _bookRevision;
         using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
@@ -35,7 +36,8 @@ public sealed partial class PostedLedgerViewModel
         try
         {
             var response = await _client.ExportJournalCsvAsync(periodId, ct);
-            if (_isDisposed || ct.IsCancellationRequested || periodRevision != _periodRevision || bookRevision != _bookRevision) return;
+            if (_isDisposed || ct.IsCancellationRequested || periodRevision != _periodRevision || bookRevision != _bookRevision)
+                return;
             if (!response.Success || response.Data is null)
             {
                 JournalExportStatus = response.ErrorMessage ?? "Journal CSV export is unavailable.";
@@ -65,7 +67,8 @@ public sealed partial class PostedLedgerViewModel
     private static async Task<bool> SaveJournalCsvAsync(string filename, byte[] bytes, CancellationToken ct)
     {
         var dialog = new Microsoft.Win32.SaveFileDialog { FileName = filename, Filter = "CSV files|*.csv", Title = "Save complete period journal" };
-        if (dialog.ShowDialog() != true) return false;
+        if (dialog.ShowDialog() != true)
+            return false;
         await File.WriteAllBytesAsync(dialog.FileName, bytes, ct);
         return true;
     }

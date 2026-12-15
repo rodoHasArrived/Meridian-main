@@ -2,6 +2,9 @@ import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from 
 import { cn } from "@/lib/utils";
 import {
   applyDensity as applyDensityToElement,
+  applySessionDensity,
+  clearSessionDensity,
+  hasSessionDensity,
   DENSITY_STORAGE_KEY,
   isDensity,
   readEffectiveDensity,
@@ -149,7 +152,7 @@ export function DensityToggle({
       aria-label="Display density"
       aria-orientation="horizontal"
       className={cn(
-        "inline-flex items-stretch gap-0.5 rounded-[var(--radius-button)] border border-border bg-card p-0.5",
+        "inline-flex flex-wrap items-stretch gap-0.5 rounded-[var(--radius-button)] border border-border bg-card p-0.5",
         fullWidth && "flex w-full",
         className
       )}
@@ -184,6 +187,41 @@ export function DensityToggle({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/** Preview density for this visit without updating the operator's host preference. */
+export function DensityPreference() {
+  const [temporary, setTemporary] = useState(hasSessionDensity);
+  const [value, setValue] = useState(() => readEffectiveDensity());
+  useEffect(() => onOperatorPreferencesApplied(() => {
+    setTemporary(hasSessionDensity());
+    setValue(readEffectiveDensity());
+  }), []);
+  return (
+    <div className="grid gap-2">
+      <DensityToggle fullWidth value={value} onChange={next => {
+        setValue(next);
+        if (temporary) applySessionDensity(next);
+        else writeStoredDensity(next);
+      }} />
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={temporary} onChange={event => {
+          const checked = event.target.checked;
+          setTemporary(checked);
+          if (checked) applySessionDensity(value);
+          else {
+            clearSessionDensity();
+            setValue(readStoredDensity());
+          }
+        }} />
+        Use for this session only
+      </label>
+      <p className="text-xs text-muted-foreground" role="status">
+        {temporary ? "Clear the checkbox to restore your saved spacing." :
+          "Sets spacing for financial rows, form fields and chart headers."}
+      </p>
     </div>
   );
 }

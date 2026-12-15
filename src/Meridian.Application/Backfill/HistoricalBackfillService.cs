@@ -12,6 +12,7 @@ using Meridian.Domain.Events;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Platform.Tracing;
+using Meridian.ProviderSdk;
 using Serilog;
 using Meridian.Contracts.Monitoring;
 using Meridian.Contracts.Backfill;
@@ -102,7 +103,12 @@ public sealed class HistoricalBackfillService : IDisposable
             : string.Equals(provider.Name, "composite", StringComparison.OrdinalIgnoreCase)
                 ? _providers.Values.Where(static p => !string.Equals(p.Name, "composite", StringComparison.OrdinalIgnoreCase)).ToList()
                 : [provider];
-        return new SourcePolicyHistoricalDataProvider(provider.Name, sources, policy, SourceDeclarations, _log);
+        return new SourcePolicyHistoricalDataProvider(provider.Name, sources, policy, SourceDeclarations, _log)
+        {
+            ResolveExpectedSessionsAsync = ResolveSessionsAsync is { } resolve
+                ? async (symbol, from, to, ct) => (await resolve(symbol, from, to, ct).ConfigureAwait(false))?.Sessions
+                : null
+        };
     }
 
     internal BackfillProvenanceCapture DescribeRoute(BackfillRequest request) => DescribeRoute(request, ResolveRunProvider(request));
@@ -318,6 +324,11 @@ public sealed class HistoricalBackfillService : IDisposable
                 var unknownIntradayCoverage = false;
                 var writtenRanges = new List<BackfillCoverageRange>();
                 var servedBy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                // Acquisitions their source attested partial on expected sessions. Bars stay
+                // published (coverage records only observed sessions), but the symbol never passes.
+                // Each is kept with the window it was requested for, so a refusal never reaches
+                // sessions another acquisition served.
+                var partialAcquisitions = new ConcurrentQueue<PartialAcquisition>();
 
                 foreach (var (rangeFrom, rangeTo) in fetchRanges)
                 {
@@ -413,6 +424,10 @@ public sealed class HistoricalBackfillService : IDisposable
                         FormatLogDate(lastBarDate), FormatLogDate(expectedThrough), staleDays);
                     validationSignals.Add(SymbolValidationSignal.Warn(symbol, effectiveFrom, effectiveTo, staleReason));
                 }
+                else if (!partialAcquisitions.IsEmpty)
+                    validationSignals.Add(SymbolValidationSignal.Warn(symbol, effectiveFrom, effectiveTo,
+                        "Provider acquisition was explicitly partial: " +
+                        string.Join("; ", partialAcquisitions.Select(static a => $"{a.Attestation.SourceId} {a.Attestation.Describe()}").Distinct())));
                 else if (coversRequestedRange)
                     validationSignals.Add(SymbolValidationSignal.Pass(symbol, symbolBars, effectiveFrom, lastBarDate));
                 else if (isIntraday)
@@ -428,8 +443,26 @@ public sealed class HistoricalBackfillService : IDisposable
                 Task<IReadOnlyList<HistoricalBar>> FetchDailyAsync(string eraSymbol, DateOnly? from, DateOnly? to) =>
                     composite is not null
                         ? composite.GetDailyBarsAsync(eraSymbol, from, to, provenance, ct,
-                            CaptureRoutingAttempt is { } capture ? attempt => capture(attempt with { Symbol = symbol }) : null)
-                        : FetchDirectAsync(token => provider.GetDailyBarsAsync(eraSymbol, from, to, token));
+                            CaptureRoutingAttempt is { } capture ? attempt => capture(attempt with { Symbol = symbol }) : null,
+                            attestation => ObserveAcquisition(attestation, from, to))
+                        : provider is IHistoricalAcquisitionEvidenceProvider evidence
+                            ? FetchDirectAsync(async token =>
+                            {
+                                var acquired = await evidence.AcquireDailyBarsAsync(eraSymbol, from, to, token).ConfigureAwait(false);
+                                ObserveAcquisition(acquired.Attestation, from, to);
+                                return acquired.Bars;
+                            })
+                            : FetchDirectAsync(token => provider.GetDailyBarsAsync(eraSymbol, from, to, token));
+
+                void ObserveAcquisition(HistoricalAcquisitionAttestation attestation, DateOnly? from, DateOnly? to)
+                {
+                    if (attestation.Completeness == HistoricalAcquisitionCompleteness.Partial &&
+                        (attestation.Gaps.Count == 0 ||
+                         HistoricalAcquisitionAdmission.AffectsExpectedSessions(attestation.Gaps, ExpectedSessions(schedule, from, to))))
+                    {
+                        partialAcquisitions.Enqueue(new PartialAcquisition(attestation, from, to));
+                    }
+                }
 
                 Task<IReadOnlyList<AggregateBar>> FetchAggregateAsync(DateOnly? from, DateOnly? to) =>
                     composite is not null
@@ -593,10 +626,19 @@ public sealed class HistoricalBackfillService : IDisposable
                                 retainedBatches.Add(receipt);
                                 // An explicit refresh may replace prices for previously covered
                                 // dates. Retain its revision but count those dates only once.
-                                var coverage = BackfillCoverageMath.Missing(from, to, coveredRanges)
-                                    .SelectMany(range => BackfillCoverageMath.ObservedRanges(range.From, range.To, verified,
-                                        ExpectedSessions(schedule, range.From, range.To)))
-                                    .ToArray();
+                                // Sessions on which an explicitly partial acquisition refused rows are
+                                // not recorded as covered, so resuming reacquires them and reports
+                                // the refusal again instead of skipping the symbol as passed.
+                                var (withheldSessions, withholdAll) = WithheldSessions(partialAcquisitions, from, to);
+                                var coverable = withheldSessions.Count == 0
+                                    ? verified
+                                    : verified.Where(pair => !withheldSessions.Contains(pair.Key)).ToDictionary();
+                                var coverage = withholdAll
+                                    ? []
+                                    : BackfillCoverageMath.Missing(from, to, coveredRanges)
+                                        .SelectMany(range => BackfillCoverageMath.ObservedRanges(range.From, range.To, coverable,
+                                            ExpectedSessions(schedule, range.From, range.To)))
+                                        .ToArray();
                                 await _checkpointStore!.WriteSymbolCoverageAsync(request.Granularity, provider.Name, checkpointFeed,
                                     [new BackfillCoverageUpdate(symbol, coverage, servingProvider is null ? [] : [servingProvider])], ct)
                                     .ConfigureAwait(false);
@@ -716,6 +758,45 @@ public sealed class HistoricalBackfillService : IDisposable
     private static IReadOnlyList<DateOnly>? ExpectedSessions(HistoricalSessionSchedule? schedule, DateOnly? from, DateOnly? to)
         => schedule?.Sessions.Where(date => (from is null || date >= from) && (to is null || date <= to)).ToArray();
 
+    /// <summary>An explicitly partial acquisition and the window it was requested for.</summary>
+    internal sealed record PartialAcquisition(HistoricalAcquisitionAttestation Attestation, DateOnly? From, DateOnly? To);
+
+    /// <summary>
+    /// Dates in a batch window that explicitly partial acquisitions refused rows on, each limited to
+    /// the window that acquisition was requested for. An acquisition that names no dated refusal
+    /// withholds its whole requested window, because which of those sessions it affects cannot be
+    /// told. <c>All</c> is true only when such a window is unbounded.
+    /// </summary>
+    internal static (IReadOnlySet<DateOnly> Dates, bool All) WithheldSessions(
+        IEnumerable<PartialAcquisition> partialAcquisitions, DateOnly? from, DateOnly? to)
+    {
+        var dates = new HashSet<DateOnly>();
+        foreach (var acquisition in partialAcquisitions)
+        {
+            var lower = Later(acquisition.From, from);
+            var upper = Earlier(acquisition.To, to);
+            if (lower is { } l && upper is { } u && l > u)
+                continue;
+
+            var gaps = acquisition.Attestation.Gaps;
+            var spans = gaps.Count == 0 || gaps.Any(static gap => !gap.Dated)
+                ? [(lower, upper)]
+                : gaps.Select(gap => (Later(gap.From, lower), Earlier(gap.To, upper))).ToArray();
+            foreach (var (start, end) in spans)
+            {
+                if (start is null || end is null)
+                    return (dates, true);
+                for (var day = start.Value.DayNumber; day <= end.Value.DayNumber; day++)
+                    dates.Add(DateOnly.FromDayNumber(day));
+            }
+        }
+
+        return (dates, false);
+
+        static DateOnly? Later(DateOnly? a, DateOnly? b) => a is null ? b : b is null ? a : a > b ? a : b;
+        static DateOnly? Earlier(DateOnly? a, DateOnly? b) => a is null ? b : b is null ? a : a < b ? a : b;
+    }
+
     /// <summary>
     /// Resolves the era-correct ticker for a chunk starting at <paramref name="chunkStart"/>.
     /// Intentionally fail-open: any resolution failure falls back to the requested symbol so
@@ -772,7 +853,8 @@ public sealed class HistoricalBackfillService : IDisposable
                 bar.Source,
                 bar.SequenceNumber,
                 bar.IsAdjusted,
-                bar.PriceBasis))
+                bar.PriceBasis)
+            { AggregateWindow = bar.AggregateWindow })
             .ToArray();
     }
 

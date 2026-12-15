@@ -31,7 +31,7 @@ public sealed class ProviderSimulationContractTests
             IncludeSplit: false, IncludeDividend: false));
 
     private static string Date(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-    private static long Epoch(DateOnly date) => new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
+    private static long Epoch(DateOnly date) => new DateTimeOffset(date.ToDateTime(new TimeOnly(5, 0), DateTimeKind.Utc)).ToUnixTimeMilliseconds();
     private static SimulationStep Get(string path, string body, string? query = null, string? value = null, int status = 200)
         => new("GET", path, status, body, query, value);
 
