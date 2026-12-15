@@ -186,6 +186,21 @@ try {
     assert.equal(target.searchParams.get("symbol"), "AAPL");
     assert.equal(target.searchParams.get("fundAccountId"), null);
     assert.equal(await recipient.evaluate(key => localStorage.getItem(key), key), preference);
+    await recipient.goto(base + "portfolio?scopeMode=complete&symbol=AAPL&fundAccountId=A&asOf=2026-11-30");
+    await measureShell(recipient);
+    for (const destination of ["Data", "Settings", "Trading"]) {
+        await recipient.locator(".workstation-rail-desktop").getByRole("link", {
+            name: new RegExp("^Open " + destination + " workspace")
+        }).click();
+        await recipient.waitForURL(url => url.pathname.endsWith("/" + destination.toLowerCase()));
+        await measureShell(recipient);
+        const params = new URL(recipient.url()).searchParams;
+        assert.equal(params.get("scopeMode"), "complete");
+        assert.equal(params.get("symbol"), "AAPL");
+        assert.equal(params.get("fundAccountId"), "A");
+        assert.equal(params.get("asOf"), "2026-11-30");
+    }
+    assert.equal(await recipient.evaluate(key => localStorage.getItem(key), key), preference);
     await recipient.close();
     assert.deepEqual(errors, []);
 } finally {

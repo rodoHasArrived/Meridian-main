@@ -771,7 +771,11 @@ function operatingScopeCarriedKeysForRoute(route: string): Set<AppShellOperating
   const params = new URLSearchParams(route.split("#")[0].split("?")[1] ?? "");
   if (hasExplicitRecordScope(params)) return new Set();
 
-  const keys = workspaceTransportKeysForRoute(route);
+  // Complete links cannot recover retained selections from recipient preferences.
+  // Transport every dimension without changing the destination's filter applicability.
+  const keys = params.get("scopeMode") === "complete"
+    ? new Set<AppShellOperatingScopeQueryKey>(["symbol", "fundAccountId", "runId", "provider", "window"])
+    : workspaceTransportKeysForRoute(route);
   keys.add("entityId");
   keys.add("fundId");
   // A destination owns its period and account. Do not describe a retained id as preserved
