@@ -29,13 +29,13 @@ public sealed class SecurityMasterAccountingEventServiceTests
                 "bond1", 1_000m, 0m, 1_000m, date, "Income");
             var occurrence = position == positions[0] ? payment with { Symbol = null } : payment;
             rows.Add(occurrence);
-            // Characterize the current symbol fallback even with a contradictory ID.
-            rows.Add(payment with { SecurityId = BondPositionId });
+            // The middle occurrence is symbol-only and uniquely attributable.
+            rows.Add(payment with { SecurityId = null });
             rows.Add(occurrence);
         }
 
         rows.Insert(1, rows[0] with { AccountId = "other", CashAmount = 40m });
-        rows.Add(rows[0] with { PayDate = date.AddDays(1), CashAmount = 50m });
+        rows.Add(rows[0] with { PayDate = date.AddDays(-1), CashAmount = 50m });
 
         var result = new SecurityMasterAccountingEventService().Generate(
             request with { Positions = [positions[0], .. positions], ActualActivity = rows });
@@ -942,8 +942,8 @@ public sealed class SecurityMasterAccountingEventServiceTests
                 ExternalTransactionId = "reversal",
                 SecurityId = BondSecurityId,
                 Symbol = "OLD",
-                CashAmount = -1_000m,
-                IncomeAmount = -1_000m
+                CashAmount = -1_000.01m,
+                IncomeAmount = -1_000.01m
             });
         }
 
