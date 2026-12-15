@@ -1,0 +1,87 @@
+# Exchange Workbooks (`.xlsx`)
+
+**Status:** active
+**Owner:** core-team
+**Reviewed:** 2026-12-15
+
+The [holdings snapshot](holdings-snapshot-exchange.md) and [account activity](account-activity-exchange.md)
+exchanges read and write Excel workbooks (`.xlsx`) as well as CSV. Use a workbook when the data lives
+in a spreadsheet: there is no need to save it as CSV first, and identifiers such as `000123` or long
+account numbers are not damaged by a CSV round trip through a spreadsheet tool.
+
+A workbook goes through the same mapping profile, the same financial checks, the same identity and
+correction rules and the same stage lifecycle as a CSV file. Only the way cells are read differs.
+
+Source: `src/Meridian.Application/Subscriptions/HoldingsMigration/ExchangeTable.cs`,
+`ExchangeWorkbookReader.cs` and `ExchangeWorkbookWriter.cs`.
+
+## Import
+
+Post the workbook bytes to the existing stage route (`POST …/stages?profileId=…&fileName=…`). Meridian
+recognises a workbook from its content, not its file name.
+
+| Rule | Behaviour |
+| --- | --- |
+| Sheet | The first visible worksheet is read. The stage records which sheet was read and which were not (`WorkbookSource` warning). |
+| Header | The first non-empty row is the header. Its cells must be plain text. |
+| Row numbers | Diagnostics use the worksheet's own row numbers. Empty rows are skipped. |
+| Text cells | Read exactly, so leading zeros are kept. |
+| Number cells | Read from the stored literal, never through a rounded display. Under a `Comma` profile the decimal point is written as a comma before the profile reads it. |
+| Inexact numbers | A stored value with more than 15 significant digits (for example `0.30000000000000004`, the binary result of `0.1 + 0.2`) is refused with `InexactNumber`. Meridian does not round financial values. |
+| Large numbers | A number at or above 10^15 is refused with `NumberBeyondSpreadsheetPrecision`: a spreadsheet keeps 15 significant digits, so an identifier or amount that large may already have lost digits. Store it as text. |
+| Date cells | A cell with a date number format (built-in or custom, 1900 or 1904 date system) becomes a calendar date in the profile's date format. A time of day is refused with `DateTimeCell`; the non-existent 1900-02-29 is refused. A date typed as text is read as text under the profile's date format. |
+| Formulas | Refused with `FormulaCell`, even when the cached result looks right. Paste values instead. The rejection export shows the formula, neutralized so it cannot run. |
+| Errors | Error cells (`#N/A`, `#DIV/0!` …) are refused with `CellError`. |
+| Booleans | Read as `TRUE` / `FALSE` text. |
+
+A refused cell rejects only its row; the rest of the file is staged as usual and the row appears in the
+rejection export.
+
+### Untrusted content
+
+| Threat | Control |
+| --- | --- |
+| Macros, external links | Never read or run. Their presence is noted on the stage. |
+| Entity expansion, external entities | Document type definitions are prohibited; no external resource is resolved. |
+| Decompression bombs | Each part is limited to 64 MiB and the whole workbook to 160 MiB of decompressed bytes, counted as they are read rather than taken from the archive's own size fields. The compressed upload limit (16 MiB) and the 200,000-row limit still apply. |
+| Oversized content | At most 512 archive parts, 1,024 columns, 2,000,000 shared strings and 32,767 characters per cell. |
+| Non-workbook archives | A ZIP without `xl/workbook.xml` is refused with `UnsupportedWorkbook`. |
+
+## Export
+
+| Contract | Route |
+| --- | --- |
+| Holdings stage | `GET /api/portfolio/holdings-migrations/stages/{stageId}/holdings.xlsx` |
+| Holdings of an import run | `GET /api/portfolio/holdings-migrations/runs/{runId}/holdings.xlsx` |
+| Activity stage | `GET /api/portfolio/activity-exchange/stages/{stageId}/activity.xlsx` |
+| Activity register | `GET /api/portfolio/activity-exchange/registers/activity.xlsx?sourceSystem=…&accountId=…` |
+
+A workbook export carries **exactly the cells of the canonical CSV export** of the same stage, run or
+register. The response carries the same `X-Meridian-Exchange-Schema`,
+`X-Meridian-Exchange-Content-Hash` (the hash of that canonical content, so a CSV and a workbook export
+can be compared) and `X-Meridian-Exchange-Omitted-Fields` headers, plus `X-Meridian-Exchange-Format: xlsx`.
+
+| Sheet | Content |
+| --- | --- |
+| 1 (`holdings` or `activity`) | The canonical columns. Quantities, prices and amounts are number cells whose stored literal is the canonical decimal (`1000.10` keeps its scale); dates are date cells (`yyyy-mm-dd`); identifiers are text cells. Text that a spreadsheet could read as a formula keeps the canonical export's neutralizing apostrophe. No cell is a formula. |
+| 2 (`columns`) | What each column means. |
+| 3 (`about`) | Schema and version, canonical content hash, row count and every omitted field. |
+
+The same export always produces the same bytes.
+
+## Spreadsheet round trip
+
+1. Export a stage or register as a workbook.
+2. Edit values in the first sheet. To correct an activity transaction, change its values **and raise its
+   `source_revision`**; a change without a higher revision is a `Conflict`, never applied.
+3. Stage the edited workbook through the canonical profile (`meridian-holdings-snapshot-v1` or
+   `meridian-account-activity-v1`). Untouched rows come back `Unchanged`, corrected transactions come
+   back `Revision`, and both are reviewed before anything is retained or accepted.
+
+Retention and acceptance rules are unchanged: a workbook gives no extra authority, and nothing in this
+path posts to a ledger.
+
+## Not covered
+
+Workbooks for the Security Master, journal and trial-balance exchanges; choosing a sheet other than the
+first visible one; legacy binary `.xls` and `.xlsb`; ODS; reading formula results.
