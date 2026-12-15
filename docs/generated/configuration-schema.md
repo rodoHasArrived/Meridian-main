@@ -358,120 +358,120 @@ python3 build/scripts/docs/generate-configuration-reference.py --check
 | `Storage.IncludeProvider` | boolean | `false` | Include provider name in file path | [line 715](../../config/appsettings.sample.json#L715) |
 | `Storage.FilePrefix` | null | `null` | Optional prefix for all file names | [line 718](../../config/appsettings.sample.json#L718) |
 | `Storage.Profile` | null | `null` | Optional storage profile preset: Research, LowLatency, Archival | [line 721](../../config/appsettings.sample.json#L721) |
-| `Storage.RetentionDays` | null | `null` | Auto-delete files older than this many days (null = keep forever) | [line 724](../../config/appsettings.sample.json#L724) |
-| `Storage.MaxTotalMegabytes` | null | `null` | Maximum total storage in MB (null = unlimited) When exceeded, oldest files are removed first | [line 728](../../config/appsettings.sample.json#L728) |
-| `Storage.Sinks` | null | `null` | Active storage sink plugins (null = use legacy EnableParquetSink flag). List the IDs of [StorageSink]-decorated classes you want to activate. Built-in IDs: "jsonl" (always on by default), "parquet" (columnar analytics). Example: ["jsonl", "parquet"] Custom sinks: add [StorageSink("clickhouse", "ClickHouse")] to your sink class, ensure the assembly is scanned at startup, then list it here. | [line 736](../../config/appsettings.sample.json#L736) |
+| `Storage.RetentionDays` | null | `null` | Market-data JSONL age limit in days, enforced only through preservation holds and retained dependents (docs/operators/market-data-retention.md). null: the JSONL writer deletes nothing by age (the Archival profile substitutes 3650 days and 2 TiB), but a RetentionEnforcement maintenance run (scheduled, or Apply Retention) uses 365 days | [line 727](../../config/appsettings.sample.json#L727) |
+| `Storage.MaxTotalMegabytes` | null | `null` | Market-data JSONL capacity in MB (null = unlimited). When exceeded, the writer deletes the oldest eligible files; held or depended-on files still count, so storage can stay over budget | [line 731](../../config/appsettings.sample.json#L731) |
+| `Storage.Sinks` | null | `null` | Active storage sink plugins (null = use legacy EnableParquetSink flag). List the IDs of [StorageSink]-decorated classes you want to activate. Built-in IDs: "jsonl" (always on by default), "parquet" (columnar analytics). Example: ["jsonl", "parquet"] Custom sinks: add [StorageSink("clickhouse", "ClickHouse")] to your sink class, ensure the assembly is scanned at startup, then list it here. | [line 739](../../config/appsettings.sample.json#L739) |
 
 ## `Symbols`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Symbols` | array | `array (3 items; fields below)` | Array of symbols to subscribe to. Each symbol can have its own settings. | [line 743](../../config/appsettings.sample.json#L743) |
-| `Symbols[0].Symbol` | string | `"SPY"` | — | [line 746](../../config/appsettings.sample.json#L746) |
-| `Symbols[0].SubscribeTrades` | boolean | `true` | — | [line 747](../../config/appsettings.sample.json#L747) |
-| `Symbols[0].SubscribeDepth` | boolean | `true` | — | [line 748](../../config/appsettings.sample.json#L748) |
-| `Symbols[0].DepthLevels` | integer | `10` | — | [line 749](../../config/appsettings.sample.json#L749) |
-| `Symbols[0].SecurityType` | string | `"STK"` | IB-specific contract fields (ignored for Alpaca) | [line 752](../../config/appsettings.sample.json#L752) |
-| `Symbols[0].Exchange` | string | `"SMART"` | — | [line 753](../../config/appsettings.sample.json#L753) |
-| `Symbols[0].Currency` | string | `"USD"` | — | [line 754](../../config/appsettings.sample.json#L754) |
-| `Symbols[0].PrimaryExchange` | string | `"ARCA"` | — | [line 755](../../config/appsettings.sample.json#L755) |
-| `Symbols[1].Symbol` | string | `"AAPL"` | — | [line 760](../../config/appsettings.sample.json#L760) |
-| `Symbols[1].SubscribeTrades` | boolean | `true` | — | [line 761](../../config/appsettings.sample.json#L761) |
-| `Symbols[1].SubscribeDepth` | boolean | `false` | — | [line 762](../../config/appsettings.sample.json#L762) |
-| `Symbols[1].DepthLevels` | integer | `10` | — | [line 763](../../config/appsettings.sample.json#L763) |
-| `Symbols[1].SecurityType` | string | `"STK"` | — | [line 764](../../config/appsettings.sample.json#L764) |
-| `Symbols[1].Exchange` | string | `"SMART"` | — | [line 765](../../config/appsettings.sample.json#L765) |
-| `Symbols[1].Currency` | string | `"USD"` | — | [line 766](../../config/appsettings.sample.json#L766) |
-| `Symbols[1].PrimaryExchange` | string | `"NASDAQ"` | — | [line 767](../../config/appsettings.sample.json#L767) |
-| `Symbols[2].Symbol` | string | `"PCG-PA"` | — | [line 772](../../config/appsettings.sample.json#L772) |
-| `Symbols[2].SubscribeTrades` | boolean | `true` | — | [line 773](../../config/appsettings.sample.json#L773) |
-| `Symbols[2].SubscribeDepth` | boolean | `true` | — | [line 774](../../config/appsettings.sample.json#L774) |
-| `Symbols[2].DepthLevels` | integer | `10` | — | [line 775](../../config/appsettings.sample.json#L775) |
-| `Symbols[2].SecurityType` | string | `"STK"` | — | [line 776](../../config/appsettings.sample.json#L776) |
-| `Symbols[2].Exchange` | string | `"SMART"` | — | [line 777](../../config/appsettings.sample.json#L777) |
-| `Symbols[2].Currency` | string | `"USD"` | — | [line 778](../../config/appsettings.sample.json#L778) |
-| `Symbols[2].PrimaryExchange` | string | `"NYSE"` | — | [line 779](../../config/appsettings.sample.json#L779) |
-| `Symbols[2].LocalSymbol` | string | `"PCG PRA"` | — | [line 780](../../config/appsettings.sample.json#L780) |
+| `Symbols` | array | `array (3 items; fields below)` | Array of symbols to subscribe to. Each symbol can have its own settings. | [line 746](../../config/appsettings.sample.json#L746) |
+| `Symbols[0].Symbol` | string | `"SPY"` | — | [line 749](../../config/appsettings.sample.json#L749) |
+| `Symbols[0].SubscribeTrades` | boolean | `true` | — | [line 750](../../config/appsettings.sample.json#L750) |
+| `Symbols[0].SubscribeDepth` | boolean | `true` | — | [line 751](../../config/appsettings.sample.json#L751) |
+| `Symbols[0].DepthLevels` | integer | `10` | — | [line 752](../../config/appsettings.sample.json#L752) |
+| `Symbols[0].SecurityType` | string | `"STK"` | IB-specific contract fields (ignored for Alpaca) | [line 755](../../config/appsettings.sample.json#L755) |
+| `Symbols[0].Exchange` | string | `"SMART"` | — | [line 756](../../config/appsettings.sample.json#L756) |
+| `Symbols[0].Currency` | string | `"USD"` | — | [line 757](../../config/appsettings.sample.json#L757) |
+| `Symbols[0].PrimaryExchange` | string | `"ARCA"` | — | [line 758](../../config/appsettings.sample.json#L758) |
+| `Symbols[1].Symbol` | string | `"AAPL"` | — | [line 763](../../config/appsettings.sample.json#L763) |
+| `Symbols[1].SubscribeTrades` | boolean | `true` | — | [line 764](../../config/appsettings.sample.json#L764) |
+| `Symbols[1].SubscribeDepth` | boolean | `false` | — | [line 765](../../config/appsettings.sample.json#L765) |
+| `Symbols[1].DepthLevels` | integer | `10` | — | [line 766](../../config/appsettings.sample.json#L766) |
+| `Symbols[1].SecurityType` | string | `"STK"` | — | [line 767](../../config/appsettings.sample.json#L767) |
+| `Symbols[1].Exchange` | string | `"SMART"` | — | [line 768](../../config/appsettings.sample.json#L768) |
+| `Symbols[1].Currency` | string | `"USD"` | — | [line 769](../../config/appsettings.sample.json#L769) |
+| `Symbols[1].PrimaryExchange` | string | `"NASDAQ"` | — | [line 770](../../config/appsettings.sample.json#L770) |
+| `Symbols[2].Symbol` | string | `"PCG-PA"` | — | [line 775](../../config/appsettings.sample.json#L775) |
+| `Symbols[2].SubscribeTrades` | boolean | `true` | — | [line 776](../../config/appsettings.sample.json#L776) |
+| `Symbols[2].SubscribeDepth` | boolean | `true` | — | [line 777](../../config/appsettings.sample.json#L777) |
+| `Symbols[2].DepthLevels` | integer | `10` | — | [line 778](../../config/appsettings.sample.json#L778) |
+| `Symbols[2].SecurityType` | string | `"STK"` | — | [line 779](../../config/appsettings.sample.json#L779) |
+| `Symbols[2].Exchange` | string | `"SMART"` | — | [line 780](../../config/appsettings.sample.json#L780) |
+| `Symbols[2].Currency` | string | `"USD"` | — | [line 781](../../config/appsettings.sample.json#L781) |
+| `Symbols[2].PrimaryExchange` | string | `"NYSE"` | — | [line 782](../../config/appsettings.sample.json#L782) |
+| `Symbols[2].LocalSymbol` | string | `"PCG PRA"` | — | [line 783](../../config/appsettings.sample.json#L783) |
 
 ## `Derivatives`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Derivatives` | object | `object (10 keys)` | Configure options chain tracking for underlyings. This enables automatic discovery and subscription to option contracts near the current price for the specified underlyings. | [line 836](../../config/appsettings.sample.json#L836) |
-| `Derivatives.Enabled` | boolean | `false` | Enable derivatives tracking | [line 838](../../config/appsettings.sample.json#L838) |
-| `Derivatives.Underlyings` | array | `["SPY", "QQQ", "AAPL"]` | Underlying symbols to track options for | [line 841](../../config/appsettings.sample.json#L841) |
-| `Derivatives.MaxDaysToExpiration` | integer | `90` | Only track contracts expiring within this many days (0 = no limit) | [line 844](../../config/appsettings.sample.json#L844) |
-| `Derivatives.StrikeRange` | integer | `20` | Number of strikes above and below ATM to track (0 = all) | [line 847](../../config/appsettings.sample.json#L847) |
-| `Derivatives.CaptureGreeks` | boolean | `true` | Capture greeks (delta, gamma, theta, vega, rho, IV) | [line 850](../../config/appsettings.sample.json#L850) |
-| `Derivatives.CaptureChainSnapshots` | boolean | `false` | Capture periodic chain snapshots | [line 853](../../config/appsettings.sample.json#L853) |
-| `Derivatives.ChainSnapshotIntervalSeconds` | integer | `300` | Interval between chain snapshots in seconds (300 = 5 min) | [line 856](../../config/appsettings.sample.json#L856) |
-| `Derivatives.CaptureOpenInterest` | boolean | `true` | Capture daily open interest updates | [line 859](../../config/appsettings.sample.json#L859) |
-| `Derivatives.ExpirationFilter` | array | `["Weekly", "Monthly"]` | Filter by expiration type: "Weekly", "Monthly", "Quarterly", "LEAPS", "All" | [line 862](../../config/appsettings.sample.json#L862) |
-| `Derivatives.IndexOptions` | object | `object (5 keys)` | Index options (European-style, cash-settled) | [line 865](../../config/appsettings.sample.json#L865) |
-| `Derivatives.IndexOptions.Enabled` | boolean | `false` | — | [line 866](../../config/appsettings.sample.json#L866) |
-| `Derivatives.IndexOptions.Indices` | array | `["SPX", "NDX", "RUT", "VIX"]` | — | [line 867](../../config/appsettings.sample.json#L867) |
-| `Derivatives.IndexOptions.IncludeWeeklies` | boolean | `true` | — | [line 868](../../config/appsettings.sample.json#L868) |
-| `Derivatives.IndexOptions.IncludeAmSettled` | boolean | `true` | — | [line 869](../../config/appsettings.sample.json#L869) |
-| `Derivatives.IndexOptions.IncludePmSettled` | boolean | `true` | — | [line 870](../../config/appsettings.sample.json#L870) |
+| `Derivatives` | object | `object (10 keys)` | Configure options chain tracking for underlyings. This enables automatic discovery and subscription to option contracts near the current price for the specified underlyings. | [line 839](../../config/appsettings.sample.json#L839) |
+| `Derivatives.Enabled` | boolean | `false` | Enable derivatives tracking | [line 841](../../config/appsettings.sample.json#L841) |
+| `Derivatives.Underlyings` | array | `["SPY", "QQQ", "AAPL"]` | Underlying symbols to track options for | [line 844](../../config/appsettings.sample.json#L844) |
+| `Derivatives.MaxDaysToExpiration` | integer | `90` | Only track contracts expiring within this many days (0 = no limit) | [line 847](../../config/appsettings.sample.json#L847) |
+| `Derivatives.StrikeRange` | integer | `20` | Number of strikes above and below ATM to track (0 = all) | [line 850](../../config/appsettings.sample.json#L850) |
+| `Derivatives.CaptureGreeks` | boolean | `true` | Capture greeks (delta, gamma, theta, vega, rho, IV) | [line 853](../../config/appsettings.sample.json#L853) |
+| `Derivatives.CaptureChainSnapshots` | boolean | `false` | Capture periodic chain snapshots | [line 856](../../config/appsettings.sample.json#L856) |
+| `Derivatives.ChainSnapshotIntervalSeconds` | integer | `300` | Interval between chain snapshots in seconds (300 = 5 min) | [line 859](../../config/appsettings.sample.json#L859) |
+| `Derivatives.CaptureOpenInterest` | boolean | `true` | Capture daily open interest updates | [line 862](../../config/appsettings.sample.json#L862) |
+| `Derivatives.ExpirationFilter` | array | `["Weekly", "Monthly"]` | Filter by expiration type: "Weekly", "Monthly", "Quarterly", "LEAPS", "All" | [line 865](../../config/appsettings.sample.json#L865) |
+| `Derivatives.IndexOptions` | object | `object (5 keys)` | Index options (European-style, cash-settled) | [line 868](../../config/appsettings.sample.json#L868) |
+| `Derivatives.IndexOptions.Enabled` | boolean | `false` | — | [line 869](../../config/appsettings.sample.json#L869) |
+| `Derivatives.IndexOptions.Indices` | array | `["SPX", "NDX", "RUT", "VIX"]` | — | [line 870](../../config/appsettings.sample.json#L870) |
+| `Derivatives.IndexOptions.IncludeWeeklies` | boolean | `true` | — | [line 871](../../config/appsettings.sample.json#L871) |
+| `Derivatives.IndexOptions.IncludeAmSettled` | boolean | `true` | — | [line 872](../../config/appsettings.sample.json#L872) |
+| `Derivatives.IndexOptions.IncludePmSettled` | boolean | `true` | — | [line 873](../../config/appsettings.sample.json#L873) |
 
 ## `Settings`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Settings` | object | `object (18 keys)` | Settings specific to the Windows desktop application. These control the connection to the core Meridian service. | [line 879](../../config/appsettings.sample.json#L879) |
-| `Settings.Theme` | string | `"System"` | Theme: "System", "Light", or "Dark" | [line 881](../../config/appsettings.sample.json#L881) |
-| `Settings.AccentColor` | string | `"System"` | Accent color: "System" or a hex color (e.g., "#0078D4") | [line 884](../../config/appsettings.sample.json#L884) |
-| `Settings.CompactMode` | boolean | `false` | Use compact mode for UI elements | [line 887](../../config/appsettings.sample.json#L887) |
-| `Settings.NotificationsEnabled` | boolean | `true` | Enable Windows toast notifications | [line 890](../../config/appsettings.sample.json#L890) |
-| `Settings.NotifyConnectionStatus` | boolean | `true` | Notification types | [line 893](../../config/appsettings.sample.json#L893) |
-| `Settings.NotifyErrors` | boolean | `true` | — | [line 894](../../config/appsettings.sample.json#L894) |
-| `Settings.NotifyBackfillComplete` | boolean | `true` | — | [line 895](../../config/appsettings.sample.json#L895) |
-| `Settings.NotifyDataGaps` | boolean | `true` | — | [line 896](../../config/appsettings.sample.json#L896) |
-| `Settings.NotifyStorageWarnings` | boolean | `true` | — | [line 897](../../config/appsettings.sample.json#L897) |
-| `Settings.QuietHoursEnabled` | boolean | `false` | Quiet hours for notifications | [line 900](../../config/appsettings.sample.json#L900) |
-| `Settings.QuietHoursStart` | string | `"22:00"` | — | [line 901](../../config/appsettings.sample.json#L901) |
-| `Settings.QuietHoursEnd` | string | `"07:00"` | — | [line 902](../../config/appsettings.sample.json#L902) |
-| `Settings.AutoReconnectEnabled` | boolean | `true` | Auto-reconnection settings | [line 905](../../config/appsettings.sample.json#L905) |
-| `Settings.MaxReconnectAttempts` | integer | `10` | — | [line 906](../../config/appsettings.sample.json#L906) |
-| `Settings.StatusRefreshIntervalSeconds` | integer | `2` | Status refresh interval in seconds | [line 909](../../config/appsettings.sample.json#L909) |
-| `Settings.ServiceUrl` | string | `"http://localhost:8080"` | URL of the Meridian service Change this if running the service on a different host or port | [line 917](../../config/appsettings.sample.json#L917) |
-| `Settings.ServiceTimeoutSeconds` | integer | `30` | Timeout in seconds for API requests to the service | [line 920](../../config/appsettings.sample.json#L920) |
-| `Settings.BackfillTimeoutMinutes` | integer | `60` | Timeout in minutes for long-running backfill operations | [line 923](../../config/appsettings.sample.json#L923) |
+| `Settings` | object | `object (18 keys)` | Settings specific to the Windows desktop application. These control the connection to the core Meridian service. | [line 882](../../config/appsettings.sample.json#L882) |
+| `Settings.Theme` | string | `"System"` | Theme: "System", "Light", or "Dark" | [line 884](../../config/appsettings.sample.json#L884) |
+| `Settings.AccentColor` | string | `"System"` | Accent color: "System" or a hex color (e.g., "#0078D4") | [line 887](../../config/appsettings.sample.json#L887) |
+| `Settings.CompactMode` | boolean | `false` | Use compact mode for UI elements | [line 890](../../config/appsettings.sample.json#L890) |
+| `Settings.NotificationsEnabled` | boolean | `true` | Enable Windows toast notifications | [line 893](../../config/appsettings.sample.json#L893) |
+| `Settings.NotifyConnectionStatus` | boolean | `true` | Notification types | [line 896](../../config/appsettings.sample.json#L896) |
+| `Settings.NotifyErrors` | boolean | `true` | — | [line 897](../../config/appsettings.sample.json#L897) |
+| `Settings.NotifyBackfillComplete` | boolean | `true` | — | [line 898](../../config/appsettings.sample.json#L898) |
+| `Settings.NotifyDataGaps` | boolean | `true` | — | [line 899](../../config/appsettings.sample.json#L899) |
+| `Settings.NotifyStorageWarnings` | boolean | `true` | — | [line 900](../../config/appsettings.sample.json#L900) |
+| `Settings.QuietHoursEnabled` | boolean | `false` | Quiet hours for notifications | [line 903](../../config/appsettings.sample.json#L903) |
+| `Settings.QuietHoursStart` | string | `"22:00"` | — | [line 904](../../config/appsettings.sample.json#L904) |
+| `Settings.QuietHoursEnd` | string | `"07:00"` | — | [line 905](../../config/appsettings.sample.json#L905) |
+| `Settings.AutoReconnectEnabled` | boolean | `true` | Auto-reconnection settings | [line 908](../../config/appsettings.sample.json#L908) |
+| `Settings.MaxReconnectAttempts` | integer | `10` | — | [line 909](../../config/appsettings.sample.json#L909) |
+| `Settings.StatusRefreshIntervalSeconds` | integer | `2` | Status refresh interval in seconds | [line 912](../../config/appsettings.sample.json#L912) |
+| `Settings.ServiceUrl` | string | `"http://localhost:8080"` | URL of the Meridian service Change this if running the service on a different host or port | [line 920](../../config/appsettings.sample.json#L920) |
+| `Settings.ServiceTimeoutSeconds` | integer | `30` | Timeout in seconds for API requests to the service | [line 923](../../config/appsettings.sample.json#L923) |
+| `Settings.BackfillTimeoutMinutes` | integer | `60` | Timeout in minutes for long-running backfill operations | [line 926](../../config/appsettings.sample.json#L926) |
 
 ## `Canonicalization`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Canonicalization` | object | `object (5 keys)` | See: docs/architecture/deterministic-canonicalization.md | [line 934](../../config/appsettings.sample.json#L934) |
-| `Canonicalization.Enabled` | boolean | `false` | Master switch - set true to enable canonicalization pipeline | [line 936](../../config/appsettings.sample.json#L936) |
-| `Canonicalization.Version` | integer | `1` | Mapping version stamped on enriched events. Bump when mapping tables change. | [line 939](../../config/appsettings.sample.json#L939) |
-| `Canonicalization.PilotSymbols` | array | `[]` | Pilot mode: canonicalize only these symbols. Empty/null = all symbols. Use for incremental rollout validation before full enablement. | [line 943](../../config/appsettings.sample.json#L943) |
-| `Canonicalization.EnableDualWrite` | boolean | `false` | Dual-write: persist both raw and enriched events for parity validation. Doubles write volume; use only during Phase 2 validation. | [line 947](../../config/appsettings.sample.json#L947) |
-| `Canonicalization.UnresolvedAlertThresholdPercent` | number | `0.1` | Alert threshold (%) for unresolved mapping rate per provider. | [line 950](../../config/appsettings.sample.json#L950) |
+| `Canonicalization` | object | `object (5 keys)` | See: docs/architecture/deterministic-canonicalization.md | [line 937](../../config/appsettings.sample.json#L937) |
+| `Canonicalization.Enabled` | boolean | `false` | Master switch - set true to enable canonicalization pipeline | [line 939](../../config/appsettings.sample.json#L939) |
+| `Canonicalization.Version` | integer | `1` | Mapping version stamped on enriched events. Bump when mapping tables change. | [line 942](../../config/appsettings.sample.json#L942) |
+| `Canonicalization.PilotSymbols` | array | `[]` | Pilot mode: canonicalize only these symbols. Empty/null = all symbols. Use for incremental rollout validation before full enablement. | [line 946](../../config/appsettings.sample.json#L946) |
+| `Canonicalization.EnableDualWrite` | boolean | `false` | Dual-write: persist both raw and enriched events for parity validation. Doubles write volume; use only during Phase 2 validation. | [line 950](../../config/appsettings.sample.json#L950) |
+| `Canonicalization.UnresolvedAlertThresholdPercent` | number | `0.1` | Alert threshold (%) for unresolved mapping rate per provider. | [line 953](../../config/appsettings.sample.json#L953) |
 
 ## `Serilog`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Serilog` | object | `object (2 keys)` | Read at startup. Sinks are configured in code (console, &lt;DataRoot&gt;/_logs/meridian-.log with daily rolling, 16 MiB / 30-file bounds); a WriteTo block here is ignored with a warning. MDC_DEBUG and MDC_LOG_LEVEL override Default. | [line 963](../../config/appsettings.sample.json#L963) |
-| `Serilog.MinimumLevel` | object | `object (2 keys)` | — | [line 964](../../config/appsettings.sample.json#L964) |
-| `Serilog.MinimumLevel.Default` | string | `"Information"` | — | [line 965](../../config/appsettings.sample.json#L965) |
-| `Serilog.MinimumLevel.Override` | object | `object (2 keys)` | — | [line 966](../../config/appsettings.sample.json#L966) |
-| `Serilog.MinimumLevel.Override.Microsoft` | string | `"Warning"` | — | [line 967](../../config/appsettings.sample.json#L967) |
-| `Serilog.MinimumLevel.Override.System` | string | `"Warning"` | — | [line 968](../../config/appsettings.sample.json#L968) |
-| `Serilog.JsonFile` | boolean | `false` | true also writes newline-delimited JSON (all properties, TraceId, SpanId) to &lt;DataRoot&gt;/_logs/meridian-.json for log shippers. MDC_LOG_JSON=true does the same. | [line 973](../../config/appsettings.sample.json#L973) |
+| `Serilog` | object | `object (2 keys)` | Read at startup. Sinks are configured in code (console, &lt;DataRoot&gt;/_logs/meridian-.log with daily rolling, 16 MiB / 30-file bounds); a WriteTo block here is ignored with a warning. MDC_DEBUG and MDC_LOG_LEVEL override Default. | [line 966](../../config/appsettings.sample.json#L966) |
+| `Serilog.MinimumLevel` | object | `object (2 keys)` | — | [line 967](../../config/appsettings.sample.json#L967) |
+| `Serilog.MinimumLevel.Default` | string | `"Information"` | — | [line 968](../../config/appsettings.sample.json#L968) |
+| `Serilog.MinimumLevel.Override` | object | `object (2 keys)` | — | [line 969](../../config/appsettings.sample.json#L969) |
+| `Serilog.MinimumLevel.Override.Microsoft` | string | `"Warning"` | — | [line 970](../../config/appsettings.sample.json#L970) |
+| `Serilog.MinimumLevel.Override.System` | string | `"Warning"` | — | [line 971](../../config/appsettings.sample.json#L971) |
+| `Serilog.JsonFile` | boolean | `false` | true also writes newline-delimited JSON (all properties, TraceId, SpanId) to &lt;DataRoot&gt;/_logs/meridian-.json for log shippers. MDC_LOG_JSON=true does the same. | [line 976](../../config/appsettings.sample.json#L976) |
 
 ## `ProviderQuotas`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `ProviderQuotas` | object | `object (2 keys)` | Restart-required vendor account declarations; no credential values belong here. Capabilities sharing a credential share these limits. Set actual paid account limits explicitly. | [line 978](../../config/appsettings.sample.json#L978) |
-| `ProviderQuotas.TwelveData` | object | `object (4 keys)` | Basic: 8 credits/minute and 800 credits per UTC day. Fundamentals endpoints each cost 20. FundamentalsEntitled must be explicit for Grow/Venture access; more capacity alone grants none. Set NoDailyLimit only for an account whose vendor plan has no daily limit. | [line 982](../../config/appsettings.sample.json#L982) |
-| `ProviderQuotas.TwelveData.CreditsPerMinute` | integer | `8` | — | [line 983](../../config/appsettings.sample.json#L983) |
-| `ProviderQuotas.TwelveData.DailyCredits` | integer | `800` | — | [line 984](../../config/appsettings.sample.json#L984) |
-| `ProviderQuotas.TwelveData.FundamentalsEntitled` | boolean | `false` | — | [line 985](../../config/appsettings.sample.json#L985) |
-| `ProviderQuotas.TwelveData.NoDailyLimit` | boolean | `false` | — | [line 986](../../config/appsettings.sample.json#L986) |
-| `ProviderQuotas.AlphaVantage` | object | `object (3 keys)` | Free defaults. The daily limit is conservative rolling 24 hours; no vendor reset is assumed. | [line 989](../../config/appsettings.sample.json#L989) |
-| `ProviderQuotas.AlphaVantage.RequestsPerMinute` | integer | `5` | — | [line 990](../../config/appsettings.sample.json#L990) |
-| `ProviderQuotas.AlphaVantage.DailyRequests` | integer | `25` | — | [line 991](../../config/appsettings.sample.json#L991) |
-| `ProviderQuotas.AlphaVantage.NoDailyLimit` | boolean | `false` | — | [line 992](../../config/appsettings.sample.json#L992) |
+| `ProviderQuotas` | object | `object (2 keys)` | Restart-required vendor account declarations; no credential values belong here. Capabilities sharing a credential share these limits. Set actual paid account limits explicitly. | [line 981](../../config/appsettings.sample.json#L981) |
+| `ProviderQuotas.TwelveData` | object | `object (4 keys)` | Basic: 8 credits/minute and 800 credits per UTC day. Fundamentals endpoints each cost 20. FundamentalsEntitled must be explicit for Grow/Venture access; more capacity alone grants none. Set NoDailyLimit only for an account whose vendor plan has no daily limit. | [line 985](../../config/appsettings.sample.json#L985) |
+| `ProviderQuotas.TwelveData.CreditsPerMinute` | integer | `8` | — | [line 986](../../config/appsettings.sample.json#L986) |
+| `ProviderQuotas.TwelveData.DailyCredits` | integer | `800` | — | [line 987](../../config/appsettings.sample.json#L987) |
+| `ProviderQuotas.TwelveData.FundamentalsEntitled` | boolean | `false` | — | [line 988](../../config/appsettings.sample.json#L988) |
+| `ProviderQuotas.TwelveData.NoDailyLimit` | boolean | `false` | — | [line 989](../../config/appsettings.sample.json#L989) |
+| `ProviderQuotas.AlphaVantage` | object | `object (3 keys)` | Free defaults. The daily limit is conservative rolling 24 hours; no vendor reset is assumed. | [line 992](../../config/appsettings.sample.json#L992) |
+| `ProviderQuotas.AlphaVantage.RequestsPerMinute` | integer | `5` | — | [line 993](../../config/appsettings.sample.json#L993) |
+| `ProviderQuotas.AlphaVantage.DailyRequests` | integer | `25` | — | [line 994](../../config/appsettings.sample.json#L994) |
+| `ProviderQuotas.AlphaVantage.NoDailyLimit` | boolean | `false` | — | [line 995](../../config/appsettings.sample.json#L995) |

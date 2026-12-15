@@ -1,11 +1,11 @@
 {
-  "total_files": 1181,
-  "orphaned_count": 347,
+  "total_files": 1184,
+  "orphaned_count": 349,
   "no_heading_count": 233,
   "stale_count": 0,
-  "todo_count": 300,
+  "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:78d5935d91fe4728a8e62c867db354d0474b8b5b70f8d9518f4d21a4a9a15842",
+  "signal_digest": "sha256:31b2a9766baab7557bd83eff1e14082d48b96649c7102570b4f564e0649808ba",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -307,8 +307,10 @@
     "docs/docfx/api/index.md",
     "docs/engineering/accounting-lifecycle-investigation.md",
     "docs/engineering/accounting-opportunity-review.md",
+    "docs/engineering/documentation-review-2026-12-14-providers-retention.md",
     "docs/engineering/plans/security-master-review-2026-12-14.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
+    "docs/engineering/security-master-review-2026-12-08.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -2786,7 +2788,7 @@
     {
       "path": "docs/engineering/dead-code-inventory.md",
       "has_heading": true,
-      "todo_count": 8,
+      "todo_count": 3,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -2827,6 +2829,13 @@
     },
     {
       "path": "docs/engineering/documentation-review-2026-12-13.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/documentation-review-2026-12-14-providers-retention.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3170,6 +3179,13 @@
     },
     {
       "path": "docs/engineering/plans/ui-shared-decomposition-plan.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/web-ui-improvements-implementation-plan-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4038,6 +4054,13 @@
     },
     {
       "path": "docs/operators/ledger-currency-backfill.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/market-data-retention.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
