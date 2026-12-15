@@ -6,6 +6,15 @@ import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import { renderWithRouter, TestMemoryRouter } from "@/test/render";
 import type { OperatorInbox, OperatorWorkItem, TradingWorkspaceResponse } from "@/types";
 
+// The saved-worklist panel has its own tests; here it stays quiet so console assertions see only console state.
+vi.mock("@/lib/api/operator-worklists.api", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/api/operator-worklists.api")>(),
+  getOperatorWorklists: vi.fn(async () => ({
+    worklists: [],
+    options: { kinds: [], tones: [], sorts: ["Priority"], maxWorklists: 25, maxAgeHoursLimit: 2160, maxTextLength: 100, authority: "" }
+  }))
+}));
+
 const inbox: OperatorInbox = {
   asOf: "2026-04-29T12:01:00Z",
   items: [
