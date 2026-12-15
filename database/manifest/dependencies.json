@@ -24952,6 +24952,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RecordStrategyRunReviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.RecurringJournalOccurrenceDto"
     },
     {
@@ -27454,7 +27460,37 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewMeasureDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewTokens"
     },
     {
       "kind": "contract-set-member",
@@ -69867,6 +69903,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewMeasureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunResearchComparisonDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
       "target": "contract:Meridian.Contracts.Workstation.OperatorWorkItemDto"
     },
@@ -69905,6 +69959,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
       "target": "contract:Meridian.Contracts.Workstation.WorkstationBrokerageSyncStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto"
     },
     {
       "kind": "contract-reference",
@@ -82834,7 +82894,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "2bb6445d1651b12c0fb0876a787bcc1592b4c942313d24577dc894a442c2cffd",
+  "fingerprint": "2b520787bc2f8c83644d8a84711dffc76be8843c284386e843450927c124bc40",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -107836,6 +107896,12 @@
       "label": "Meridian.Contracts.Workstation.RecordPreparerAttestationRequestDto"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.RecordStrategyRunReviewRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RecordStrategyRunReviewRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.RecurringJournalOccurrenceDto",
       "kind": "contract-type",
@@ -110339,9 +110405,39 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewMeasureDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewMeasureDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunReviewPacketDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewResultDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewTokens"
     },
     {
       "classification": "enum",
@@ -121683,11 +121779,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5111,
-    "contract_set_memberships": 6805,
-    "edges": 13765,
+    "contract_references": 5115,
+    "contract_set_memberships": 6811,
+    "edges": 13775,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6737
+    "nodes": 6743
   }
 }
