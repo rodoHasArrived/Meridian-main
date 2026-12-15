@@ -18592,6 +18592,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityAccountingTermsCoverage"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityAliasDto"
     },
     {
@@ -19985,6 +19991,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsFormats"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsHistoryStatus"
     },
     {
       "kind": "contract-set-member",
@@ -39646,6 +39658,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityAccountingTermsCoverage"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityAliasDto"
     },
     {
@@ -41039,6 +41057,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsFormats"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsHistoryStatus"
     },
     {
       "kind": "contract-set-member",
@@ -60489,6 +60513,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityAccountingTermsCoverage",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsHistoryStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.SecurityAliasDto",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityAliasScope"
     },
@@ -67847,6 +67877,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReconciliationRootCauseSummaryDto",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationRootCauseRepeatDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationRunDetail",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityAccountingTermsCoverage"
     },
     {
       "kind": "contract-reference",
@@ -84191,7 +84227,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "6b4b2c7a9041efe45ecc28640d903e30a9165446376837f7a3d839ecc1903b19",
+  "fingerprint": "6c1fbe5de92740d4761e6d7b0a52af19e4bef1acd2c86ac4c9ec36750ed3a054",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -102833,6 +102869,12 @@
       "label": "Meridian.Contracts.SecurityMaster.SecurityAccountingInstrumentClasses"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityAccountingTermsCoverage",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityAccountingTermsCoverage"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityAliasDto",
       "kind": "contract-type",
@@ -104229,6 +104271,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsFormats",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SecurityTermsFormats"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsHistoryStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityTermsHistoryStatus"
     },
     {
       "classification": "class",
@@ -123695,11 +123743,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5218,
-    "contract_set_memberships": 6913,
-    "edges": 13991,
+    "contract_references": 5220,
+    "contract_set_memberships": 6917,
+    "edges": 13997,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6848
+    "nodes": 6850
   }
 }

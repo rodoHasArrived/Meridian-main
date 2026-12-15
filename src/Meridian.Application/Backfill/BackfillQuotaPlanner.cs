@@ -145,10 +145,15 @@ internal static class BackfillQuotaPlanner
         var observed = plan.BillingPeriod == "daily" && string.Equals(observedUnit, plan.UsageUnit, StringComparison.Ordinal)
             ? observedDailyUnits
             : null;
-        return estimate with
+        var requests = countRequests();
+        try
         {
-            ModeledCost = AcquisitionCostModel.Estimate(providerName, plan, countRequests(), now, observed)
-        };
+            return estimate with { ModeledCost = AcquisitionCostModel.Estimate(providerName, plan, requests, now, observed) };
+        }
+        catch (OverflowException)
+        {
+            return estimate with { ModeledCostUnavailableReason = "The modeled cost exceeds the supported numerical range." };
+        }
     }
 
     private static long CountRequests(BackfillRequest request, IHistoricalDataProvider provider, BackfillStatusStore statusStore)
