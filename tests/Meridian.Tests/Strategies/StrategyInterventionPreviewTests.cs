@@ -8,6 +8,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Execution.Interfaces;
 using Meridian.Execution.Models;
 using Meridian.Execution.Services;
+using Meridian.Identity;
 using Meridian.Identity.Auth;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
@@ -359,14 +360,15 @@ public sealed class StrategyInterventionPreviewTests
             "the operator still learns three orders stay open without seeing their rows");
     }
 
-    [Fact]
-    public async Task Endpoint_WithTradeReadAccess_ListsUnscopedOrdersAndWithholdsAccountBoundOnes()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterventionPreview_FundOwnedOrdersFollowExecutionReadScope(bool hasIntent)
     {
-        // o-2 carries an order intent and a fund account. No scoped-authorization service is
-        // registered in this host, so the account cannot be confirmed and its row is withheld,
-        // which is the rule GET /api/execution/orders applies.
-        var fixture = new Fixture(RunType.Paper).WithStandardBook(accountBoundOrderId: "o-2");
-        await using var app = await fixture.CreateAppAsync(UserPermission.ManageStrategies | UserPermission.ViewTrades);
+        var account = Guid.NewGuid();
+        var fixture = new Fixture(RunType.Paper).WithStandardBook(account, hasIntent);
+        const UserPermission permissions = UserPermission.ManageStrategies | UserPermission.ViewTrades;
+        await using var app = await fixture.CreateAppAsync(permissions);
 
         var preview = await ReadAsync(app, "stop");
 
@@ -375,6 +377,11 @@ public sealed class StrategyInterventionPreviewTests
         preview.WorkingOrders.Orders.Select(order => order.OrderId).Should().Equal("o-1", "o-3");
         preview.Positions.RowsWithheld.Should().BeFalse();
         preview.Positions.Positions.Should().HaveCount(2);
+
+        await using var granted = await fixture.CreateAppAsync(permissions, account);
+        var authorized = await ReadAsync(granted, "stop");
+        authorized.WorkingOrders.WithheldCount.Should().Be(0);
+        authorized.WorkingOrders.Orders.Single(order => order.OrderId == "o-2").RemainingQuantity.Should().Be(60m);
         fixture.Strategy.StopCalls.Should().Be(0);
     }
 
@@ -702,25 +709,17 @@ public sealed class StrategyInterventionPreviewTests
             return this;
         }
 
-        public Fixture WithStandardBook(string? accountBoundOrderId = null)
+        public Fixture WithStandardBook(Guid? partialFillAccount = null, bool hasIntent = false)
         {
             var orders = new[]
             {
                 Order("o-1", StrategyId, RunId, minute: 0),
-                Order("o-2", StrategyId, RunId, filled: 40m, status: ExecutionSdk.OrderStatus.PartiallyFilled, minute: 1),
+                Order("o-2", StrategyId, RunId, filled: 40m, status: ExecutionSdk.OrderStatus.PartiallyFilled, minute: 1)
+                    with { FundAccountId = partialFillAccount, IntentId = hasIntent ? Guid.NewGuid() : null },
                 Order("o-3", StrategyId, RunId, status: ExecutionSdk.OrderStatus.PendingNew, minute: 2),
                 Order("o-4", StrategyId, "run-paper-0", minute: 3),
                 Order("o-5", "another-strategy", "run-other", minute: 4)
             };
-            if (accountBoundOrderId is not null)
-            {
-                orders = orders
-                    .Select(order => order.OrderId == accountBoundOrderId
-                        ? order with { IntentId = Guid.NewGuid(), FundAccountId = Guid.NewGuid() }
-                        : order)
-                    .ToArray();
-            }
-
             return WithOrders(orders).WithPositions(
                 new ExecutionPosition("AAPL", 60, 185m, 150m, 0m),
                 new ExecutionPosition("MSFT", -25, 410m, -40m, 0m),
@@ -746,13 +745,24 @@ public sealed class StrategyInterventionPreviewTests
         public Task<StrategyInterventionPreviewDto?> PreviewAsync(string action, StrategyInterventionReadAccess? access = null) =>
             Service().PreviewAsync(StrategyId, action, access ?? StrategyInterventionReadAccess.Full);
 
-        public async Task<WebApplication> CreateAppAsync(UserPermission permissions)
+        public async Task<WebApplication> CreateAppAsync(UserPermission permissions, Guid? grantedAccount = null)
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
             builder.WebHost.UseTestServer();
             builder.Services.AddRateLimiter(options => options.AddPolicy(
                 UiEndpoints.MutationRateLimitPolicy,
                 _ => System.Threading.RateLimiting.RateLimitPartition.GetNoLimiter("intervention-preview-test")));
+            if (grantedAccount is { } account)
+            {
+                var scopes = Substitute.For<IScopedAuthorizationService>();
+                scopes.AuthorizeManyAsync("operator", UserPermission.ViewTrades, AccessScopeKindDto.Account,
+                        Arg.Any<IReadOnlyCollection<Guid>>(), permissions, Arg.Any<CancellationToken>())
+                    .Returns(new Dictionary<Guid, ScopedAuthorizationDecisionDto>
+                    {
+                        [account] = new(true, "operator", UserPermission.ViewTrades, AccessScopeKindDto.Account, account, "Granted")
+                    });
+                builder.Services.AddSingleton(scopes);
+            }
             builder.Services.AddSingleton(_manager);
             builder.Services.AddSingleton(Orders);
             builder.Services.AddSingleton(Portfolios!);
@@ -763,6 +773,7 @@ public sealed class StrategyInterventionPreviewTests
             app.UseRateLimiter();
             app.Use(async (context, next) =>
             {
+                context.Items[LoginSessionMiddleware.CurrentUserKey] = "operator";
                 context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
                 await next();
             });
