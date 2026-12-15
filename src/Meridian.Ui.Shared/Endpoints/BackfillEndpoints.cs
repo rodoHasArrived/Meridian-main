@@ -24,7 +24,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// Extension methods for registering backfill-related API endpoints.
 /// Shared between web dashboard and desktop application hosts.
 /// </summary>
-public static class BackfillEndpoints
+public static partial class BackfillEndpoints
 {
     // Symbols should be 1-20 uppercase alphanumeric chars, dots, or hyphens
     private static readonly Regex SymbolPattern = new(@"^[A-Za-z0-9.\-]{1,20}$", RegexOptions.Compiled);
@@ -38,6 +38,8 @@ public static class BackfillEndpoints
     {
         var group = app.MapGroup("").WithTags("Backfill");
         group.RequireWorkstationTenantScope();
+        group.MapPricing();
+        MapBudgets(group, jsonOptions);
 
         group.MapGet(UiApiRoutes.BackfillReceipts, (Guid? before, HttpContext context, [FromServices] BackfillCoordinator? backfill) =>
         {
@@ -180,7 +182,10 @@ public static class BackfillEndpoints
                 var preview = queue is null
                     ? await backfill.PreviewAsync(request, tenantId, ct).ConfigureAwait(false)
                     : await queue.PreviewAsync(request, tenantId, ct).ConfigureAwait(false);
-                return Results.Json(preview, jsonOptionsIndented);
+                return Results.Json(preview with
+                {
+                    CanManagePricing = EndpointAuthorization.HasPermission(context, UserPermission.ManageProviders)
+                }, jsonOptionsIndented);
             }
             catch (InvalidOperationException ex)
             {
@@ -211,7 +216,7 @@ public static class BackfillEndpoints
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
         .ProducesProblem(StatusCodes.Status504GatewayTimeout)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
-        .RequirePermission(UserPermission.TriggerBackfill);
+        .RequireAnyPermission(UserPermission.TriggerBackfill, UserPermission.ManageProviders);
 
         // Run backfill
         group.MapPost(UiApiRoutes.BackfillRun, async (

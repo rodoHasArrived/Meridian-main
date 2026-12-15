@@ -174,13 +174,30 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             Measure("max-drawdown", "Largest fall from a peak, as a fraction of the peak", "fraction",
                 research.MaxDrawdownFraction, observed.MaxDrawdownFraction,
                 lowerMultiple: null, upperMultiple: 1m, smallSample: fewDays, daysDetail,
-                "The result is an imported summary that carries no measured drawdown.", readAboveOnSmallSample: true),
-            new StrategyRunBehaviourMeasureDto(
-                "return-per-day", "Net return per weekday", "fraction",
-                Round(research.TotalReturn / research.Weekdays), Round(observed.TotalReturn / observed.Weekdays),
-                Ratio: null, LowerBound: null, UpperBound: null, Tokens.ReadingNotJudged,
-                "Shown for context. An average daily return over a short window says little by itself, so no range is applied.")
+                "The result carries no measured drawdown for this run: it is an imported summary, or it describes a whole account.",
+                readAboveOnSmallSample: true),
+            ReturnMeasure(research, observed)
         ];
+    }
+
+    private static StrategyRunBehaviourMeasureDto ReturnMeasure(Side research, Side observed)
+    {
+        const string context =
+            "Shown for context. An average daily return over a short window says little by itself, so no range is applied.";
+        var withheld = (research.TotalReturn is null ? "Research" : null, observed.TotalReturn is null ? "Observed" : null) switch
+        {
+            (null, null) => null,
+            (string r, null) => r,
+            (null, string o) => o,
+            (string r, string o) => $"{r} and observed",
+        };
+        return new StrategyRunBehaviourMeasureDto(
+            "return-per-day", "Net return per weekday", "fraction",
+            Round(Divide(research.TotalReturn, research.Weekdays)), Round(Divide(observed.TotalReturn, observed.Weekdays)),
+            Ratio: null, LowerBound: null, UpperBound: null, Tokens.ReadingNotJudged,
+            withheld is null
+                ? context
+                : $"{context} {withheld} return is withheld: the retained result describes a whole account or carries no reported return.");
     }
 
     private static StrategyRunBehaviourMeasureDto CommissionMeasure(Side research, Side observed)
@@ -398,6 +415,10 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             commissions = null;
         }
 
+        // Return and drawdown follow the run's performance read: an account-bound paper session
+        // measures the whole account and a Lean import may carry placeholders, so neither is
+        // shown as this run's figure here when the workspace withholds it.
+        var decided = StrategyRunReadService.TryReadAccountOrImportedPerformance(run, out var performance);
         return new Side(
             request.From,
             request.To,
@@ -408,10 +429,12 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             commissions,
             coveredFills,
             observedCommissionRate,
-            metrics.TotalReturn,
+            decided ? performance.TotalReturn : metrics.TotalReturn,
             // An imported summary-only backtest carries a placeholder zero, not a measured
             // drawdown. A paper or live result is summary-only by kind but measures its own.
-            run.RunType == RunType.Backtest && run.HasSummaryOnlyResult ? null : metrics.MaxDrawdownPercent);
+            (run.RunType == RunType.Backtest && run.HasSummaryOnlyResult) || (decided && performance.MaxDrawdown is null)
+                ? null
+                : metrics.MaxDrawdownPercent);
     }
 
     private async Task<StrategyRunEntry?> FindResearchParentAsync(
@@ -483,7 +506,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         decimal? Commissions,
         int? CoveredFills,
         decimal? ObservedCommissionRate,
-        decimal TotalReturn,
+        decimal? TotalReturn,
         decimal? MaxDrawdownFraction)
     {
         public StrategyRunBehaviourWindowDto ToWindow() =>
@@ -496,5 +519,5 @@ internal sealed record StrategyRunRetainedFigures(
     DateOnly From,
     DateOnly To,
     int? FillCount,
-    decimal TotalReturn,
+    decimal? TotalReturn,
     decimal? MaxDrawdownFraction);
