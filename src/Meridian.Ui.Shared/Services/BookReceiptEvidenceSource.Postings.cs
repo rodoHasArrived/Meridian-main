@@ -12,11 +12,11 @@ namespace Meridian.Ui.Shared.Services;
 public sealed partial class BookReceiptEvidenceSource
 {
     private static void ProjectPostings(IReadOnlyList<StatementRunMatchGroupRecord> groups,
-        IReadOnlyDictionary<string, BookReceiptDto> byEvidence, IReadOnlyList<LedgerJournalEntryRecord> ledger,
-        string baseCurrency, Guid fundAccount, string externalAccount, DateOnly asOfDate, IReadOnlyList<BookReceiptExpectationDto> expectations,
+        IReadOnlyDictionary<string, BookReceiptDto> byEvidence, JournalIndex ledger,
+        string baseCurrency, Guid fundAccount, string externalAccount, ILookup<(Guid SecurityId, DateOnly DueDate), BookReceiptExpectationDto> expectations,
         List<BookReceiptPostingDto> postings, List<BookReceiptCoverageDto> coverage)
     {
-        var reversed = ReversedJournals(ledger, asOfDate);
+        var reversed = ledger.Reversed;
         foreach (var group in groups)
         {
             var linked = group.StatementEvidenceReferences.Where(byEvidence.ContainsKey).Select(e => byEvidence[e])
@@ -25,7 +25,7 @@ public sealed partial class BookReceiptEvidenceSource
                 continue;
             var ids = group.InternalEvidenceReferences.Where(r => r.StartsWith("internal:journal:", StringComparison.Ordinal))
                 .Select(r => r["internal:journal:".Length..]).Where(r => Guid.TryParse(r, out _)).Select(Guid.Parse).ToHashSet();
-            var records = ledger.Where(r => ids.Contains(r.Entry.JournalEntryId)).ToArray();
+            var records = ledger.Records(ids);
             if (linked.Length != group.StatementEvidenceReferences.Count || records.Length != ids.Count || ids.Count == 0
                 || (linked.Length > 1 && records.Length > 1)
                 || linked.Select(r => r.Currency).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1)
@@ -76,6 +76,61 @@ public sealed partial class BookReceiptEvidenceSource
         }
     }
 
+    /// <summary>
+    /// The book's posted journals, read once per load. Positions by journal id keep every record in
+    /// ledger order, so a lookup returns exactly the records, order and repeats a full scan would.
+    /// The reversal set depends only on the ledger and the daily cutoff, so it is computed once,
+    /// on first use, instead of once per statement run.
+    /// </summary>
+    private sealed class JournalIndex
+    {
+        private readonly IReadOnlyList<LedgerJournalEntryRecord> _ledger;
+        private readonly DateOnly _asOfDate;
+        private readonly Dictionary<Guid, List<int>> _positions;
+        private HashSet<Guid>? _reversed;
+
+        public JournalIndex(IReadOnlyList<LedgerJournalEntryRecord> ledger, DateOnly asOfDate)
+        {
+            _ledger = ledger;
+            _asOfDate = asOfDate;
+            _positions = new Dictionary<Guid, List<int>>(ledger.Count);
+            for (var i = 0; i < ledger.Count; i++)
+            {
+                var id = ledger[i].Entry.JournalEntryId;
+                if (!_positions.TryGetValue(id, out var positions))
+                    _positions[id] = positions = new List<int>(1);
+                positions.Add(i);
+            }
+        }
+
+        public HashSet<Guid> Reversed => _reversed ??= ReversedJournals(_ledger, _asOfDate);
+
+        /// <summary>Every record whose id is in <paramref name="ids"/>, in ledger order.</summary>
+        public LedgerJournalEntryRecord[] Records(IReadOnlySet<Guid> ids)
+        {
+            var positions = new List<int>();
+            foreach (var id in ids)
+                if (_positions.TryGetValue(id, out var found))
+                    positions.AddRange(found);
+            positions.Sort();
+            var records = new LedgerJournalEntryRecord[positions.Count];
+            for (var i = 0; i < records.Length; i++)
+                records[i] = _ledger[positions[i]];
+            return records;
+        }
+
+        /// <summary>
+        /// Every record whose id formats ("D") to exactly <paramref name="journalEntryId"/>, in
+        /// ledger order; any other text, including a differently cased id, matches nothing.
+        /// </summary>
+        public IEnumerable<LedgerJournalEntryRecord> Records(string journalEntryId)
+            => Guid.TryParseExact(journalEntryId, "D", out var id)
+                && string.Equals(id.ToString("D"), journalEntryId, StringComparison.Ordinal)
+                && _positions.TryGetValue(id, out var found)
+                ? found.Select(position => _ledger[position])
+                : [];
+    }
+
     private static HashSet<Guid> ReversedJournals(IReadOnlyList<LedgerJournalEntryRecord> ledger, DateOnly asOfDate)
     {
         var reversed = ledger.Select(r => Tag(r.Entry.Metadata, LedgerJournalReversal.ReversalOfTag))
@@ -106,13 +161,20 @@ public sealed partial class BookReceiptEvidenceSource
             [UiApiRoutes.LedgerPeriodJournalEntries.Replace("{periodId:guid}", record.PeriodId.ToString("D"), StringComparison.Ordinal),
                 $"reconciliation-match:{matchGroup}"], capacity, inferred);
 
+    /// <summary>
+    /// Expectations by security and due date, each group in expectation order, so a receipt reads
+    /// only its own candidates instead of scanning every expectation of the book.
+    /// </summary>
+    private static ILookup<(Guid SecurityId, DateOnly DueDate), BookReceiptExpectationDto> ExpectationsByDue(
+        IReadOnlyList<BookReceiptExpectationDto> expectations) => expectations.ToLookup(e => (e.SecurityId, e.DueDate));
+
     private static IReadOnlyList<BookReceiptAllocationDto> ReceiptAllocations(BookReceiptDto receipt,
-        IReadOnlyList<BookReceiptExpectationDto> expectations)
+        ILookup<(Guid SecurityId, DateOnly DueDate), BookReceiptExpectationDto> expectations)
     {
         if (receipt.Allocations.Count > 0)
             return receipt.Allocations;
-        var eligible = expectations.Where(e => e.SecurityId == receipt.SecurityId && Equal(e.Currency, receipt.Currency)
-            && e.DueDate == receipt.EffectiveDate).ToArray();
+        var eligible = expectations[(receipt.SecurityId, receipt.EffectiveDate)]
+            .Where(e => Equal(e.Currency, receipt.Currency)).ToArray();
         if (Equal(receipt.FlowType, "Interest") || Equal(receipt.FlowType, "Coupon"))
         {
             eligible = eligible.Where(e => Equal(e.FlowType, "Interest") || Equal(e.FlowType, "Coupon")).ToArray();
@@ -171,10 +233,10 @@ public sealed partial class BookReceiptEvidenceSource
             // The queue validates this key against retained history; unknown keys remain invalid.
             return key;
         }
-        var matches = expectations.Where(e => projection != Guid.Empty && e.ProjectedCashFlowId == projection
-            && e.SecurityId == security && Equal(e.Currency, currency)).ToArray();
         if (projection == Guid.Empty)
             return null;
+        var matches = expectations.Where(e => e.ProjectedCashFlowId == projection
+            && e.SecurityId == security && Equal(e.Currency, currency)).ToArray();
         return matches.Length == 1 ? matches[0].ObligationKey : BookReceiptProjectionIdentity.For(projection);
     }
 

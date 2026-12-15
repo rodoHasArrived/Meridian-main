@@ -1,8 +1,8 @@
 # Financial Arrangement Builder
 
-**Status:** hypothetical calculations, call scenarios, fixing requirements, account funding analysis and portable evidence. No posting authority.
+**Status:** hypothetical calculations, call and prepayment scenarios, fixing requirements, account funding analysis and portable evidence. No posting authority.
 **Owner:** Security Master / Direct Lending (shared contractual cash-flow engine)
-**Reviewed:** 2026-12-14
+**Reviewed:** 2026-12-15
 
 The builder lets an analyst describe a supported financial arrangement — a fixed-rate bullet bond or
 loan, an amortizing loan, an interest-only-then-amortizing loan, or a floating-rate loan — from a
@@ -28,17 +28,18 @@ authority.
 | Projected cash flow | `ArrangementCashFlowLine` per component, signed for the perspective. |
 | Capability assessment | `ArrangementCapability` rows: what is supported, partial, or unsupported. |
 | Contingent scenario | `FinancialArrangementScenarios.CallScenarios`: the to-maturity case beside one hypothetical whole call per eligible date. |
+| Prepayment right and scenario | `ArrangementPrepaymentTerms` (optional early-repayment fee on prepaid principal); `FinancialArrangementPrepayments.Scenario`: the contractual schedule beside stated hypothetical prepayments. |
 | Observation requirement | `FinancialArrangementScenarios.FixingRequirements`: each reference-rate reset the engine needs and its status at the as-of date. |
 | Portable calculation evidence | `FinancialArrangementEvidencePacket`: exact request, complete preview including fees, retained calendar/curve inputs, supported method versions and content digest. |
 
 ## Supported combinations
 
-| Template | Interest | Repayment | Fees | Calls |
-| --- | --- | --- | --- | --- |
-| `fixed-rate-bullet` | Fixed, optional dated revisions | Bullet | Upfront, periodic fixed, exit | Bermudan issuer call from a first call date (retained, never assumed) |
-| `fixed-rate-amortizing-loan` | Fixed, optional dated revisions | Equal principal, level payment, explicit schedule (residual is a disclosed balloon) | Upfront, periodic fixed, exit, annual on opening balance | — |
-| `interest-only-then-amortizing-loan` | Fixed, optional dated revisions | N interest-only periods, then equal principal on the engine's payment dates | Upfront, periodic fixed, exit, annual on opening balance | — |
-| `floating-rate-loan` | Reference + spread, all-in floor/cap, observed fixings with provenance, pinned forward curves | Bullet, equal principal, explicit schedule | Upfront, periodic fixed, exit | — |
+| Template | Interest | Repayment | Fees | Calls | Prepayment right |
+| --- | --- | --- | --- | --- | --- |
+| `fixed-rate-bullet` | Fixed, optional dated revisions | Bullet | Upfront, periodic fixed, exit | Bermudan issuer call from a first call date (retained, never assumed) | Optional; preserve only |
+| `fixed-rate-amortizing-loan` | Fixed, optional dated revisions | Equal principal, level payment, explicit schedule (residual is a disclosed balloon) | Upfront, periodic fixed, exit, annual on opening balance | — | Optional; preserve, or recast for equal principal and level payment |
+| `interest-only-then-amortizing-loan` | Fixed, optional dated revisions | N interest-only periods, then equal principal on the engine's payment dates | Upfront, periodic fixed, exit, annual on opening balance | — | Optional; preserve only |
+| `floating-rate-loan` | Reference + spread, all-in floor/cap, observed fixings with provenance, pinned forward curves | Bullet, equal principal, explicit schedule | Upfront, periodic fixed, exit | — | Optional; preserve, or recast for equal principal |
 
 Everything else is refused with a typed diagnostic (`Error` or `Unsupported`) rather than
 approximated: commitment fees (no drawdown model), a floor or cap on the reference rate alone, calls
@@ -108,6 +109,54 @@ is the lowest of the three.
 
 In the browser, enter a first call date and call price on the fixed-rate bullet template, preview, then
 choose **Project hypothetical calls**.
+
+## Voluntary prepayment
+
+A definition can state the borrower's right to prepay principal with an optional `prepayment` term:
+`{ "feeRate": 2, "feeId": "prepayment-fee" }`. `feeRate` is an early-repayment fee on the prepaid
+principal, in the definition's `rateUnit`; omitting it means no fee is charged. The term is omitted
+from JSON when absent, so definitions authored before it keep their hashes, previews and evidence
+packets byte for byte. A stated right maps to the engine stream's existing `PrepaymentAllowed` and
+`PrepaymentPenaltyRate`; with no selected prepayment neither changes any cash, and the preview adds a
+`VoluntaryPrepayment` capability at `Partial`.
+
+`POST /api/financial-arrangements/prepayment-scenario` returns the contractual projection beside the
+same arrangement under stated hypothetical prepayments. Each prepayment is passed to the shared
+engine as a dated `Amount` prepayment assumption with an explicit recast policy, so interest,
+principal, balances, the fee and annual opening-principal fees come from the same walk as the
+ordinary preview. Nothing is prepaid, recorded, settled or posted (`isConfirmedPrepayment` is always
+false).
+
+- **Application election.** `application` is required: `PreserveInstallments` keeps later scheduled
+  principal or level payments (equal principal, level payment and explicit rows are paid until the
+  balance is exhausted, so the term can shorten; a bullet keeps its maturity and repays the remainder);
+  `RecastInstallments` recalculates later installments over the remaining payment dates and is limited
+  to equal-principal and level-payment repayment. The agreement's election is never assumed.
+- **Dates.** A prepayment must fall on a scheduled payment date that closes its accrual period, on or
+  after the as-of date and before the final payment. Interest for the period ending that day is
+  therefore unchanged, and the next period accrues on the reduced balance. A date between payment
+  dates is refused because it needs an accrued-interest settlement term the definition does not carry.
+- **Amounts.** The prepayment follows that date's scheduled principal. An amount above the remaining
+  balance is refused (`PrepaymentExceedsBalance`), never clipped; prepaying the whole balance is a
+  payoff and no later cash follows.
+- **Lines.** The prepaid principal is its own `Principal` line (`rateBasis`
+  `HypotheticalVoluntaryPrepayment`) beside the scheduled repayment; the fee is a `Fee` line with
+  `rateBasis` `PrepaymentFee:PercentOfPrepaidPrincipal`. An ordinary preview never produces either.
+- **Measures.** Totals for both projections, per-date component deltas, interest, fee, total-payment
+  and weighted-average-life deltas, final payment dates, an optional present value at one
+  user-supplied rate and, for a full-life view, the effective annual rate.
+- **Fees.** Periodic and exit fees have no stated treatment when principal is repaid early, so
+  scenarios for definitions carrying them are refused (`PrepaymentFeeTreatmentUndetermined`).
+  Upfront fees stay on the start date; annual opening-principal fees follow the reduced balance.
+- **Not modeled.** Behavioural prepayment speeds (CPR/SMM/PSA), refinancing incentives, notice
+  periods, prepayment between payment dates, make-whole fees, fair value and any accounting
+  treatment of the fee.
+
+Worked example (hand-checked in `FinancialArrangementPrepaymentTests`): USD 100,000 at 6% 30/360,
+five annual 20,000 repayments, 2% fee. Prepaying 30,000 at year one with installments preserved
+gives interest 6,000 + 3,000 + 1,800 + 600 = 11,400, fee 600 and total payments 112,000 against
+118,000, with the last payment in year four. Recast instead gives four 12,500 installments, interest
+13,500 and total payments 114,100, with maturity unchanged.
 
 ## Floating-rate fixing requirements
 
@@ -264,6 +313,7 @@ All routes require View Security Master or View Direct Lending and change nothin
 - `POST /api/financial-arrangements/evidence/export` — the same request as preview; returns the complete package as JSON bytes after successful calculation and reproduction.
 - `POST /api/financial-arrangements/call-scenarios` — `{ "definition": {...}, "asOfDate", "exerciseDates", "discountRate", "discountRateUnit" }`
 - `POST /api/financial-arrangements/fixing-requirements` — the same request as preview.
+- `POST /api/financial-arrangements/prepayment-scenario` — `{ "definition": {...}, "prepayments": [{ "date", "amount" }], "application": "PreserveInstallments" | "RecastInstallments", "asOfDate", "knowledgeCutoff", "discountRate", "discountRateUnit", "rateScenario", "curvePins" }`
 - `POST /api/financial-arrangements/evidence/replay` — `{ "packageJson": "<original file text>" }`; returns `verified`, `packet`, `replay` and diagnostics. Monetary operands in this response are exact strings.
 
 The base engine contract carries principal and coupon economics. Arrangement-level fees are
@@ -353,7 +403,7 @@ An explicitly selected zero-rate discount yields a USD 113,000 economic liabilit
 
 ## Not supported
 
-Fair value, option value, exercise probability or optimization, call scenarios with periodic or exit fees, partial calls, puts, notice-period modeling, risk and exposure, inclusion of the
+Fair value, option value, exercise probability or optimization, call scenarios with periodic or exit fees, partial calls, puts, notice-period modeling, prepayment between payment dates, prepayment scenarios with periodic or exit fees, behavioural prepayment speeds on arrangements, risk and exposure, inclusion of the
 arrangement obligation ladder in governed treasury or account cash forecasts, reporting-currency
 conversion of the ladder, accounting accrual or fee amortization, drawdowns and revolving balances, commitment
 fees, multi-currency or multi-leg arrangements, server persistence or lossless editing of imported

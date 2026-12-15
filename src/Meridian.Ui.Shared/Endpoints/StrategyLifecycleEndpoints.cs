@@ -80,27 +80,6 @@ public static class StrategyLifecycleEndpoints
             var orderManager = services.GetService<IOrderManager>();
             var canViewTrades = EndpointAuthorization.HasPermission(context, UserPermission.ViewTrades);
             var approvalQueue = services.GetService<RiskEscalationQueueService>();
-            IReadOnlySet<Guid> readableAccounts = new HashSet<Guid>();
-            if (canViewTrades && orderManager is not null)
-            {
-                Guid[] scopedAccounts;
-                try
-                {
-                    scopedAccounts = orderManager.GetOpenOrders()
-                        .Where(order => order.IntentId.HasValue && order.FundAccountId.HasValue &&
-                                        string.Equals(order.StrategyId, strategyId, StringComparison.Ordinal))
-                        .Select(static order => order.FundAccountId!.Value).Distinct().ToArray();
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    // The service reports the order book as unavailable; no row is readable.
-                    scopedAccounts = [];
-                }
-
-                readableAccounts = await EndpointAuthorization.AuthorizeScopedManyAsync(context, UserPermission.ViewTrades,
-                    AccessScopeKindDto.Account, scopedAccounts, context.RequestAborted).ConfigureAwait(false);
-            }
-
             // Held-order rows answer to the rule of GET /api/risk/escalations: ManageOrders, and
             // for an order bound to a fund account, ManageOrders on that account unless the caller
             // is an administrator. The approval identifier is never returned here.
@@ -126,10 +105,10 @@ public static class StrategyLifecycleEndpoints
                     AccessScopeKindDto.Account, boundAccount, context.RequestAborted).ConfigureAwait(false));
 
             var access = new StrategyInterventionReadAccess(
-                order => runAccountReadable && (!order.IntentId.HasValue ||
-                    (order.FundAccountId is { } account && readableAccounts.Contains(account))),
+                _ => runAccountReadable,
                 runAccountReadable)
             {
+                FilterOrdersAsync = orders => ExecutionEndpoints.ReadVisibleOrdersAsync(context, orders),
                 CanReadHeldOrder = entry => canManageOrders &&
                     (isAdmin || entry.Request.FundAccountId is not { } heldAccount || manageableAccounts.Contains(heldAccount))
             };

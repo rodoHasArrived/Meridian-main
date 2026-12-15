@@ -143,9 +143,28 @@ the wire format the compiled Stooq adapter needed code for can now be added as c
 When some rows are rejected the acquisition is `partial` and the admitted bars are returned. When a
 non-empty response yields no admissible row, or the response is not JSON or lacks the rows array,
 the request fails with `DeclarativeResponseRejectedException`, so composite routing tries the next
-eligible provider. An empty array is an explicit `empty` outcome. `LastAcquisition` and the
-`AcquisitionCompleted` event expose the full evidence: provenance, pages, rows received, admitted
-bars and every rejection with its reason.
+eligible provider. An empty array is an explicit `empty` outcome. `AcquireAsync` returns the full
+evidence for that call (provenance, pages, rows received, admitted bars, every rejection with its
+reason, the unrequested instrument windows, and whether its receipt was retained, with the receipt
+ID). `LastAcquisition` and the `AcquisitionCompleted` event expose the same evidence for
+diagnostics only: concurrent acquisitions overwrite `LastAcquisition`, so admission never reads it.
+
+### Acquisition completeness
+
+A nonempty answer is not a complete one. Every declarative instance implements
+`IHistoricalAcquisitionEvidenceProvider.AcquireDailyBarsAsync`, which returns the bars with a
+`HistoricalAcquisitionAttestation` (in `Meridian.ProviderSdk`) for exactly that acquisition:
+
+| Field | Meaning |
+| --- | --- |
+| `Completeness` | `Complete` (every in-window row admitted, every requested session requested), `Partial` (rows refused or sessions unresolved), `Empty` (no rows), or `Unattested` (compiled adapters that only return bars) |
+| `RowsReceived`, `RowsAdmitted`, `RowsRejected`, `AdmissionRate` | The response admission rate: refused rows over received rows. It is not session coverage |
+| `RejectionsByCode`, `Gaps` | Refusal counts, and the dated (or undated) parts of the window the acquisition does not stand for, including `unresolved-instrument` windows |
+| `Evidence`, `ReceiptId`, `Revision` | `Retained` with the sealed receipt ID, `Failed` when the instance retains evidence but this receipt could not be written, or `NotRetained`; the instance revision in force |
+
+`HistoricalAcquisitionEvidence.AcquireAsync` gives the same shape for any provider; one without the
+capability is explicitly `Unattested`, never assumed complete. Requests that fail (refused response,
+unresolved instrument, throttle, timeout, HTTP error) still throw, so failover is unchanged.
 
 ## 2. Configure instances
 
@@ -315,6 +334,38 @@ Non-blocking findings (`entitlement-undeclared`, `instrument-partially-mapped`,
 order, observed health, priority and ID. A higher priority never overrides a blocking finding, and
 an empty eligible set is an explicit `unavailable` decision, not a fallback to an incompatible source.
 
+### Purpose-specific completeness
+
+`HistoricalSourceRequirement.Completeness` (policy field `completeness`) states how complete an
+acquisition must be. When omitted, the use decides:
+
+| Requirement | Default for | Behavior |
+| --- | --- | --- |
+| `allowPartial` | `research`, `display` (and `backtest` by explicit choice) | An explicitly partial acquisition is served with read status `partial` and its attestation |
+| `complete` | `backtest`, `valuation`, `redistribution` | A partial acquisition is refused (`incomplete`) and the next **eligible** source is asked; unattested compiled adapters are still served, labelled `unattested` |
+| `attested` | opt-in | Only acquisitions attested complete with a retained receipt are served |
+
+`valuation` and `redistribution` can never state `allowPartial` (the policy fails validation and
+resolution throws). For those uses an evidence-retaining source whose receipt could not be written
+is refused (`evidence-retention-failed`); for exploratory uses it is served with that flag. The same
+holds for an empty answer: it counts as evidence of absence for those uses (and under `attested`,
+which also needs a retained receipt) only when its receipt was retained.
+Observations from different sources are never combined, and an incompatible source is never asked
+because the compatible ones were partial: when no eligible source is complete the read status is
+`incomplete` and a source-policy backfill fails the symbol. Under `complete` or `attested`, a source
+whose configured instrument map covers only part of the window is not asked at all. An instance with
+`InstrumentSource: securityMaster` is still asked, because its external windows are combined only at
+acquisition; any sessions still unresolved then make its attestation partial.
+
+`ReadAsync(requirement, expectedSessions)` accepts the sessions the consumer's calendar expects.
+Refusals that fall only on other days (a placeholder row a vendor publishes for an exchange holiday)
+then do not make the acquisition incomplete, and the result's `Coverage` reports expected, observed
+and missing sessions. A missing session (no trade, a provider-specific closure) is reported, never
+treated as an acquisition defect by itself. Each `HistoricalSourceAttempt` carries the
+`AcquisitionStatus` (`complete`, `partial`, `empty`, `unattested`, `unavailable`, `invalid`,
+`rate-limited`, `evidence-retention-failed`) and the attestation; caller cancellation propagates and
+is never recorded.
+
 ### Health-aware ordering
 
 When a source's health is known (`HistoricalSourceCandidate.Health`, from
@@ -352,8 +403,22 @@ confirms or refuses it). Only eligible sources are asked, returned bars are chec
 symbol no eligible source can serve fails with `HistoricalSourceUnavailableException` naming every
 excluded source and its blocking findings. Composite health ordering, rate-limit rotation and
 cross-validation do not apply to such runs, and coverage is recorded under the feed
-`policy:basis=...;currency=...;use=...`, so it never satisfies a resume without the policy (or the
-reverse). Without a policy, backfill behaves exactly as before. Policies apply to daily bars only.
+`policy:basis=...;currency=...;use=...` (plus `;completeness=...` only when stated, so existing
+feeds keep their label), so it never satisfies a resume without the policy (or the reverse). The
+gate passes the host's session calendar to the reader, so non-trading refusals are judged as above.
+Policies apply to daily bars only.
+
+Without a policy, routing is unchanged, but backfill no longer reports a symbol as `Pass` when the
+acquisition that served it was attested partial on expected sessions: the validation signal is a
+warning naming the source and its refusals (`Provider acquisition was explicitly partial: ...`).
+Admitted bars are still written, and coverage records only observed sessions, never a session on
+which the acquisition refused rows (or any of that acquisition's requested window when a refusal
+carries no date; other partitions keep their coverage), so
+resuming from a checkpoint reacquires those sessions and repeats the warning rather than skipping
+the symbol as passed. Composite routing reports such an acceptance as `completed-partial`
+(progress status and routing-attempt reason) instead of `completed`; when every source is stale and
+the freshest stale result is accepted, its acquisition evidence is reported the same way and the
+refusals are appended to the `stale-data-accepted` detail.
 
 ### Compiled providers: declared basis and operator declarations
 
@@ -487,6 +552,9 @@ requests.
 | `high-refusal-rate` | Refused rows exceed 5% of received rows across the window |
 | `unresolved-instruments` | Acquisitions asked for sessions the instance has no provider identifier for |
 | `stale` | Optional (`StaleAfter`): no admitting acquisition within the given age |
+
+`PartialAcquisitions` counts receipts in the window with outcome `partial`. It is diagnostic only
+and does not change the status.
 
 A clean acquisition after drift clears the drift signal. Health orders eligible sources during
 source resolution (see [health-aware ordering](#health-aware-ordering)); it never changes

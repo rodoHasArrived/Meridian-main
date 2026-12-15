@@ -2327,7 +2327,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
     }
 
     private sealed class FixedPortfolioAdapter(
-        string providerId, DateTimeOffset? retrievedAt = null, bool complete = false, decimal unrealizedPnl = 750m, decimal averagePrice = 180m) : IBrokeragePortfolioSync
+        string providerId, DateTimeOffset? retrievedAt = null, bool complete = false, decimal unrealizedPnl = 750m, decimal averagePrice = 180m,
+        decimal equity = 125000m) : IBrokeragePortfolioSync
     {
         public string ProviderId { get; } = providerId;
 
@@ -2344,7 +2345,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
 
             return Task.FromResult(new BrokeragePortfolioSnapshotDto(
                 account,
-                new BrokerageBalanceSnapshotDto(50000m, 125000m, 95000m, "USD"),
+                new BrokerageBalanceSnapshotDto(50000m, equity, 95000m, "USD"),
                 [
                     new BrokeragePositionSnapshotDto(
                         "AAPL",

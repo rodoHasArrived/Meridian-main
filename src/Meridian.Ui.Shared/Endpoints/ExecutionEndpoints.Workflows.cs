@@ -52,7 +52,8 @@ public static partial class ExecutionEndpoints
                 return EndpointHelpers.Forbidden();
             if (await AuthorizeWorkflowRead(accountId, context, jsonOptions).ConfigureAwait(false) is { } failure)
                 return failure;
-            var report = await context.RequestServices.GetRequiredService<StrategyRunParityService>().GetAsync(accountId, runId, context.RequestAborted).ConfigureAwait(false);
+            var report = await context.RequestServices.GetRequiredService<StrategyRunParityService>().GetAsync(accountId, runId, context.RequestAborted,
+                context.RequestServices.GetService<ExecutionJournal>(), WorkflowScope(context)).ConfigureAwait(false);
             return report is null ? Results.NotFound() : Results.Json(report, ExecutionWorkflowJsonContext.Default.StrategyRunParityReport);
         }).RequirePermission(UserPermission.ViewStrategies);
         group.MapGet("/orders", async (Guid accountId, string? symbol, string? strategy, string? tag,

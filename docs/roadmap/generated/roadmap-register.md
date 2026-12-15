@@ -182,11 +182,11 @@ W1-DATA-OBS-001: in_progress; health green; evidence in_progress. Registered 202
 | Priority | medium |
 | Owner lane | Data Confidence and Validation |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-11 |
+| Last reviewed | 2026-12-15 |
 
 ### Current Summary
 
-W1-DATA-PROVCFG-001: in_progress; health green; evidence in_progress. Connection templates, effective configuration and quota-aware backfill are bounded implementation. Dec added a Setup Assistant (#4003, #4018), one-source provider capabilities (#4043), declarative daily-bar connectors (#4050, #4057) and modeled backfill cost (#4047, #4056). Acceptance open.
+W1-DATA-PROVCFG-001: in_progress; health green; evidence in_progress. Connection templates, effective configuration and quota-aware backfill are bounded implementation. Dec added a Setup Assistant (#4003, #4018), provider capabilities (#4043), declarative connectors (#4050, #4057), backfill cost (#4047, #4056) and acquisition completeness (Batch Z). Acceptance open.
 
 ### Status References
 
@@ -199,6 +199,8 @@ W1-DATA-PROVCFG-001: in_progress; health green; evidence in_progress. Connection
 - Evidence: [tests/Meridian.Tests/Application/Backfill/WorkstationBackfillQuotaTests.cs](../../../tests/Meridian.Tests/Application/Backfill/WorkstationBackfillQuotaTests.cs)
 - Evidence: [docs/operators/provider-credentials.md](../../operators/provider-credentials.md)
 - Evidence: [docs/operators/provider-backfill-operations.md](../../operators/provider-backfill-operations.md)
+- Evidence: [src/Meridian.ProviderSdk/HistoricalAcquisitionCompleteness.cs](../../../src/Meridian.ProviderSdk/HistoricalAcquisitionCompleteness.cs)
+- Evidence: [tests/Meridian.Tests/Infrastructure/Providers/Declarative/AcquisitionCompletenessTests.cs](../../../tests/Meridian.Tests/Infrastructure/Providers/Declarative/AcquisitionCompletenessTests.cs)
 
 
 ### Exit Criteria

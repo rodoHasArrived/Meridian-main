@@ -66,6 +66,11 @@ describe("WorkspaceNav", () => {
       .toHaveAttribute("title", "Trading · Available product maturity");
   });
 
+  it("marks one current destination when the root overview is expanded", () => {
+    renderWithRouter(<WorkspaceNav />, { initialEntries: ["/trading"] });
+    expect(screen.getByRole("navigation", { name: "Workspaces" }).querySelectorAll("[aria-current]")).toHaveLength(1);
+  });
+
   it("announces the current workspace route", () => {
     renderWithRouter(<WorkspaceNav />, { initialEntries: ["/accounting/reconciliation"] });
 

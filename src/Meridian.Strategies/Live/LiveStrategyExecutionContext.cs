@@ -23,6 +23,11 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
     private readonly List<Order> _pendingOrders = [];
     private readonly List<Guid> _pendingCancellations = [];
     private readonly List<Guid> _locallyCancelledOrders = [];
+
+    // The price in the market event the strategy was handling when it placed each queued order,
+    // kept only for orders in that event's own symbol. Guarded by _orderLock.
+    private readonly Dictionary<Guid, Meridian.Execution.Sdk.OrderMarketReference> _decisionReferences = [];
+    private (string Symbol, Meridian.Execution.Sdk.OrderMarketReference Reference)? _eventInHand;
     private readonly string _defaultAccountId;
     private readonly string? _accountingFinancialAccountId;
     private readonly string? _accountingStrategyRunId;
@@ -315,6 +320,7 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
             if (queuedIndex >= 0)
             {
                 _pendingOrders.RemoveAt(queuedIndex);
+                _decisionReferences.Remove(orderId);
 
                 // This cancellation is already terminal and produces no execution report, so a
                 // strategy tracking the order would never hear about it. Recorded here so the run
@@ -436,6 +442,49 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
                 StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Marks the market event a strategy callback is about to handle, so orders it places in
+    /// <paramref name="symbol"/> retain that event's price and time. A trade gives its price, a
+    /// bar its close, and a quote its midpoint only when both sides are positive and uncrossed.
+    /// Any other payload gives nothing.
+    /// </summary>
+    internal void BeginMarketEvent(string symbol, DateTimeOffset timestamp, Meridian.Contracts.Domain.Events.MarketEventPayload payload)
+    {
+        (decimal Price, string Source)? observed = payload switch
+        {
+            Meridian.Contracts.Domain.Models.Trade { Price: > 0m } trade => (trade.Price, Meridian.Execution.Sdk.OrderDecisionReferenceSources.Trade),
+            Meridian.Contracts.Domain.Models.HistoricalBar { Close: > 0m } bar => (bar.Close, Meridian.Execution.Sdk.OrderDecisionReferenceSources.BarClose),
+            Meridian.Contracts.Domain.Models.BboQuotePayload { BidPrice: > 0m } quote when quote.AskPrice >= quote.BidPrice
+                => ((quote.BidPrice + quote.AskPrice) / 2m, Meridian.Execution.Sdk.OrderDecisionReferenceSources.QuoteMidpoint),
+            _ => null
+        };
+        lock (_orderLock)
+        {
+            _eventInHand = observed is { } value ? (symbol, new(value.Price, timestamp, value.Source)) : null;
+        }
+    }
+
+    /// <summary>Ends the event marked by <see cref="BeginMarketEvent"/>; later orders retain no decision price.</summary>
+    internal void EndMarketEvent()
+    {
+        lock (_orderLock)
+        {
+            _eventInHand = null;
+        }
+    }
+
+    /// <summary>
+    /// Returns, once, the event price and time retained when the strategy placed
+    /// <paramref name="orderId"/>; null when it was not placed while handling a priced event in its own symbol.
+    /// </summary>
+    internal Meridian.Execution.Sdk.OrderMarketReference? TakeDecisionReference(Guid orderId)
+    {
+        lock (_orderLock)
+        {
+            return _decisionReferences.Remove(orderId, out var reference) ? reference : null;
+        }
+    }
+
     /// <summary>Returns and clears the orders queued by strategy callbacks since the last drain.</summary>
     internal IReadOnlyList<Order> DrainPendingOrders()
     {
@@ -497,6 +546,11 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
         lock (_orderLock)
         {
             _pendingOrders.Add(order);
+            // Only the event being handled is evidence of what the strategy was acting on. An
+            // order in another symbol, or one placed outside a market event, retains nothing:
+            // an older price from the feed cache would be a guess about the decision.
+            if (_eventInHand is { } inHand && string.Equals(inHand.Symbol, order.Symbol, StringComparison.OrdinalIgnoreCase))
+                _decisionReferences[order.OrderId] = inHand.Reference;
         }
 
         return order.OrderId;

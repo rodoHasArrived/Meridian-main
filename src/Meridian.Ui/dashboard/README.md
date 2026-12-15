@@ -1092,6 +1092,13 @@ Rendering (UX Phase F):
   `formatAccountingDate`. NAV's prior date and the journal-entry date use `DatePicker`.
 - The screenshot harness adds `detail-rail-clipped` (a detail panel hides content with neither its
   own scroll nor the cue) and `chart-label-overlap` (two labels in one chart overlap).
+- For the dedicated synthetic shell matrix, start `npm run dev` and run
+  `npm run verify:shell -- /tmp/meridian-shell` in another terminal. Set `PORT` to match a
+  nonstandard Vite port and `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` for system Chromium.
+  This separate check enforces at most 180 px to content including padding and at least 560 px
+  of working height for routine 1366 × 768 views. It writes screenshots and `geometry.json`.
+  Smaller CSS viewports approximate zoom. Native Windows zoom, scaling and assistive technology
+  still need platform testing.
 - The screenshot harness and `scripts/smoke-workstation.mjs` measure shell geometry (masthead
   height, `#workbench-content` top, workbench scroll-region top and document horizontal overflow)
   against the shared budget in `scripts/shell-geometry.mjs` (unit tests in
@@ -1991,7 +1998,12 @@ not been recorded.
   and `data-trust-tone` attributes `StatusRow` puts on each named issue.
 - **Operating scope.** Copy link appends every scope dimension the current route did not write
   into its URL (`buildShareableLink`), so a link from any screen restores the sender's scope in a
-  fresh browser. The scope picker offers the last five applied scopes (per browser) and the
+  fresh browser. New links mark the full selection with `scopeMode=complete`. Missing values stay
+  empty for this visit without changing the recipient's stored preferences. Applying a new scope
+  clears the marker. Existing links still merge with preferences and record handoffs keep their own
+  scope rules. Copy link rejects ambiguous parameters, sensitive keys and oversized links.
+  Share links only with appropriate recipients because they can include financial identifiers.
+  The scope picker offers the last five applied scopes (per browser) and the
   operator's default scope from `/api/workstation/operator/scope-preference`; choosing either only
   loads the draft, and Apply stays the one action that changes scope. The default is applied only
   when a session opens with no scope in its link or browser. The header `OperatingScopeBar` shows
@@ -2333,7 +2345,41 @@ screen, Today panel, and unrouted Settings admin operations console are recorded
 tombstones under `archive/code/src/Meridian.Ui/dashboard/src/screens/` until the 2026-09-11 archive cleanup (`982eea2d`) removed `archive/code/`; [the last copies](https://github.com/rodoHasArrived/Meridian-main/tree/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/code/src/Meridian.Ui/dashboard/src/screens) remain in history.
 
 
+## Financial tables, forms and density
+
+In a `TableWorkbench`, open **Columns** (or **Table options** in a compact queue).
+Use the arrows to move a field with its values and totals. Checkboxes control optional
+fields. The width list sets a minimum in pixels. Drag a header divider for a custom size,
+or enable **Tab through column dividers**, focus a divider and press Left or Right to
+adjust by eight pixels. Shift changes the step to
+32 pixels. Escape cancels a drag. Home or a double-click restores automatic sizing.
+A wider financial value can still expand its column. Explicit sizes favor horizontal
+scrolling over hiding lower-priority fields. The first column unpins when it would
+cover more than 55% of the viewport inside the table.
+
+**Reset columns** restores the table defaults. Saved table views keep the visible field
+order. Width and pin choices apply while the table is mounted. Exports retain the
+existing distinction between the complete authorized source and the displayed values.
+
+Choose Compact, Default or Spacious in **Settings → Preferences**. Select **Use for this
+session only** before trying another spacing. Clear it to restore the saved preference.
+Temporary spacing lasts until a reload or a preference update. Virtualized tables
+retain their row-height limits. Shared forms and chart headers follow the spacing.
+`FormRow` associates a single supported field with its label, help, error and disabled
+reason. In rows with multiple controls, supply individual accessible names and descriptions.
+
+With the Vite server running, use `npm run verify:financial-ui -- /tmp/financial-ui`
+with the same port and Chromium environment variables as `verify:shell`. The check
+uses synthetic holdings and a separate component sample for themes, validation feedback,
+and a chart with a missing observation. The accessibility scans cover the sample and a
+column control. They do not certify the entire application.
+
 ## Chart accessibility contract
+
+`ChartCard` labels a figure with its title and pairs each readout label with a value.
+A missing readout displays the shared unavailable label and a zero remains visible.
+`TimeSeriesChart` pairs a wrapping key with line patterns for comparisons. Explicit
+line styles take precedence. Null and non-finite observations interrupt the line.
 
 Strategy equity-path comparison is composed by `strategy-screen.equity-paths.tsx` and
 `strategy-screen.equity-paths.view-model.ts`; the run-library view model retains its existing

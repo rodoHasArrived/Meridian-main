@@ -288,6 +288,56 @@ public sealed class FinancialArrangementEndpointTests
         }
     }
 
+    [Fact]
+    public async Task Prepayment_scenario_over_http_keeps_the_contractual_case_and_refuses_unpermitted_callers()
+    {
+        // 100,000 at 6% 30/360, five annual 20,000 repayments, prepayable at a 2% fee. Prepaying 30,000
+        // after year one with installments preserved: interest 6,000 + 3,000 + 1,800 + 600 = 11,400,
+        // fee 600, total 112,000 against 118,000 to schedule, with the last payment in year four.
+        const string loan = """
+            {"templateId":"fixed-rate-amortizing-loan","name":"Synthetic prepayable","currency":"USD",
+             "startDate":"2026-01-01","maturityDate":"2031-01-01","principal":100000,"paymentMonths":12,
+             "dayCount":"Thirty360","rateUnit":"Percent","fixedRate":6,"repayment":{"kind":"EqualPrincipal"},
+             "prepayment":{"feeRate":2}}
+            """;
+        const string scenario = $$"""{"definition":{{loan}},"application":"PreserveInstallments","prepayments":[{"date":"2027-01-01","amount":30000}]}""";
+        await using (var app = await CreateApp(UserPermission.ViewDirectLending))
+        {
+            using var client = app.GetTestClient();
+            var response = await client.PostAsync("/api/financial-arrangements/prepayment-scenario",
+                new StringContent(scenario, System.Text.Encoding.UTF8, "application/json"));
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var root = body.RootElement;
+            root.GetProperty("isConfirmedPrepayment").GetBoolean().Should().BeFalse();
+            root.GetProperty("grantsTransactionAuthority").GetBoolean().Should().BeFalse();
+            root.GetProperty("isCalculated").GetBoolean().Should().BeTrue();
+            root.GetProperty("contractual").GetProperty("totals").GetProperty("totalPayments").GetDecimal().Should().Be(118_000m);
+            var prepaid = root.GetProperty("prepaid").GetProperty("totals");
+            prepaid.GetProperty("interest").GetDecimal().Should().Be(11_400m);
+            prepaid.GetProperty("fees").GetDecimal().Should().Be(600m);
+            prepaid.GetProperty("totalPayments").GetDecimal().Should().Be(112_000m);
+            root.GetProperty("prepaidFinalPaymentDate").GetString().Should().Be("2030-01-01");
+            root.GetProperty("applied")[0].GetProperty("balanceBefore").GetDecimal().Should().Be(80_000m);
+
+            var unstated = await client.PostAsync("/api/financial-arrangements/prepayment-scenario",
+                new StringContent($$"""{"definition":{{loan}},"prepayments":[{"date":"2027-01-01","amount":30000}]}""", System.Text.Encoding.UTF8, "application/json"));
+            using (var refused = JsonDocument.Parse(await unstated.Content.ReadAsStringAsync()))
+            {
+                refused.RootElement.GetProperty("isCalculated").GetBoolean().Should().BeFalse();
+                refused.RootElement.GetProperty("diagnostics").EnumerateArray()
+                    .Should().Contain(d => d.GetProperty("code").GetString() == "PrepaymentApplicationRequired");
+            }
+            (await client.PostAsJsonAsync("/api/financial-arrangements/prepayment-scenario", new { }, Json)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+        await using (var app = await CreateApp((UserPermission)0))
+        {
+            using var client = app.GetTestClient();
+            (await client.PostAsync("/api/financial-arrangements/prepayment-scenario",
+                new StringContent(scenario, System.Text.Encoding.UTF8, "application/json"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+    }
+
     private static async Task<WebApplication> CreateApp(UserPermission permissions)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });

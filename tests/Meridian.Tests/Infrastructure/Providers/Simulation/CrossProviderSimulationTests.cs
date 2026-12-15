@@ -48,7 +48,7 @@ public sealed partial class CrossProviderSimulationTests
         var validator = new CrossProviderValidator([primary, secondary],
             (requested, _, _) => Task.FromResult(requested), Log.Logger,
             () => new CrossProviderTolerancePolicy(BackfillCloseTolerancePercent: 0.1, BackfillBarsToCompare: null));
-        var conflicts = await validator.ValidateAsync(bars, symbol, date, date, primary.Name, deadline.Token);
+        var conflicts = (await validator.ValidateAsync(bars, symbol, date, date, primary.Name, deadline.Token)).Discrepancies;
         conflicts.Should().Be(expectedConflicts);
         bars.Single().Close.Should().Be(100m);
         bars.Single().Source.Should().Be(primary.Name);

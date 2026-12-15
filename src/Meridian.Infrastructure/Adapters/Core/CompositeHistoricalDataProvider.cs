@@ -5,12 +5,14 @@ using Meridian.Core.Exceptions;
 using Meridian.Core.Config;
 using DataSourceType = Meridian.Infrastructure.DataSources.DataSourceType;
 using Meridian.Core.Logging;
+using Meridian.Execution.Logging;
 using Meridian.Contracts.Backfill;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core.SymbolResolution;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
+using Meridian.ProviderSdk;
 using Serilog;
 
 namespace Meridian.Infrastructure.Adapters.Core;
@@ -54,6 +56,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
 
     internal bool ResolvesSymbols => _symbolResolver is not null;
     internal bool CrossValidates => _enableCrossValidation;
+    internal CrossProviderTolerancePolicy? CrossValidationPolicy => _enableCrossValidation ? _validator.CurrentPolicy : null;
     internal bool RotatesProviders => _rotation.Enabled;
     internal double RotationThreshold => _rotation.ApproachingThreshold;
     internal int RateLimitRetries => MaxRateLimitRetries;
@@ -187,7 +190,8 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
         _health = routingAdmission?.Health ?? new ProviderHealthTracker(_providers.Select(p => p.Name), _failureBackoffDuration);
 
         // Best-effort cross-provider validation (only invoked when enabled).
-        _validator = new CrossProviderValidator(_providers, ResolveSymbolForProviderAsync, _log, crossValidationPolicy);
+        _validator = new CrossProviderValidator(_providers, ResolveSymbolForProviderAsync, _log, crossValidationPolicy,
+            AdmitComparisonAsync, RecordComparisonFailure);
     }
 
     internal ProviderValidationProfile ResolveValidationProfile(string provider) =>
@@ -210,25 +214,54 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
     public Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
         => GetDailyBarsAsync(symbol, from, to, capture: null, ct);
 
+    /// <param name="symbol">Canonical symbol.</param>
+    /// <param name="from">First session, when bounded.</param>
+    /// <param name="to">Last session, when bounded.</param>
+    /// <param name="capture">Provenance capture for the run.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="captureAttempt">Routing attempt observer; replaces the composite's own for this call.</param>
+    /// <param name="observeAcquisition">
+    /// Receives the evidence of the acquisition whose bars were accepted, for this call only.
+    /// Providers without evidence capability are reported as unattested.
+    /// </param>
+    /// <remarks>
+    /// Routing here has no stated purpose, so an explicitly partial acquisition is still accepted
+    /// (as before), but it is reported as <c>completed-partial</c> with its refusals rather than
+    /// <c>completed</c>. Consumers that need complete acquisitions use a source policy.
+    /// </remarks>
     public async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to,
-        BackfillProvenanceCapture? capture, CancellationToken ct, Action<BackfillRoutingAttempt>? captureAttempt = null)
+        BackfillProvenanceCapture? capture, CancellationToken ct, Action<BackfillRoutingAttempt>? captureAttempt = null,
+        Action<HistoricalAcquisitionAttestation>? observeAcquisition = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (string.IsNullOrWhiteSpace(symbol))
             throw new ArgumentException("Symbol is required", nameof(symbol));
 
+        // Evidence is held per call and per returned result, never on the provider instance, so a
+        // retried provider cannot overwrite the evidence of a result held back as stale. Keys are
+        // weak: a discarded result is collectible together with its evidence.
+        var acquisitions = new System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<HistoricalBar>, HistoricalAcquisitionAttestation>();
         return await ExecuteWithFailoverAsync<HistoricalBar>(
             symbol,
             operationLabel: "bars",
             candidateSelector: GetOrderedProviders,
             fetchAsync: async (provider, resolved, token) =>
             {
-                var bars = await provider.GetDailyBarsAsync(resolved, from, to, token).ConfigureAwait(false);
-                return BindDailyBars(bars, symbol, resolved, provider.Name);
+                var acquired = await HistoricalAcquisitionEvidence.AcquireAsync(provider, resolved, from, to, token).ConfigureAwait(false);
+                var bound = BindDailyBars(acquired.Bars, symbol, resolved, provider.Name);
+                acquisitions.AddOrUpdate(bound, acquired.Attestation);
+                return bound;
+            },
+            describeAccepted: (_, accepted) =>
+            {
+                if (!acquisitions.TryGetValue(accepted, out var attestation))
+                    return null;
+                observeAcquisition?.Invoke(attestation);
+                return attestation.Completeness == HistoricalAcquisitionCompleteness.Partial ? attestation.Describe() : null;
             },
             onSuccessAsync: _enableCrossValidation
-                ? (bars, provider, token) => _validator.ValidateAsync(bars, symbol, from, to, provider.Name, token)
+                ? (bars, provider, token) => CrossValidateAsync(bars, symbol, from, to, provider, capture, token)
                 : null,
             allFailedMessageFactory: summary => $"All providers failed for {symbol}: {summary}",
             rangeStart: from,
@@ -238,6 +271,65 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
             capture: capture,
             ct: ct,
             captureAttempt: captureAttempt).ConfigureAwait(false);
+    }
+
+    // A comparison request obeys the same provider state as a serving request: failure backoff, the
+    // shared rate-limit tracker, admission slots and the unmetered-request quota. It only ever takes a
+    // free slot (never waits for one) because the serving request still holds its own slot, and two
+    // jobs waiting on each other's provider would deadlock.
+    private async ValueTask<IDisposable?> AdmitComparisonAsync(IHistoricalDataProvider provider, CancellationToken ct)
+    {
+        bool Unavailable() => _health.IsInBackoffPeriod(provider.Name) ||
+            ((_rotation.Enabled || _routingAdmission is not null) && _rotation.IsRateLimited(provider.Name));
+
+        if (Unavailable())
+            return null;
+        var slot = _routingAdmission?.TryAcquire(provider.Name);
+        if (_routingAdmission is not null && slot is null)
+            return null;
+        try
+        {
+            if (provider is not IBackfillRequestMeteredProvider && HistoricalBackfillRequestScope.Current is { } observation)
+            {
+                await observation.BeforeUnmeteredFetch(provider, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (Unavailable())
+                {
+                    slot?.Dispose();
+                    return null;
+                }
+                observation.UnmeteredFetchStarted?.Invoke(provider.Name);
+            }
+            _rotation.RecordRequest(provider.Name);
+            return slot ?? new ComparisonLease();
+        }
+        catch
+        {
+            slot?.Dispose();
+            throw;
+        }
+    }
+
+    private void RecordComparisonFailure(IHistoricalDataProvider provider, Exception ex)
+    {
+        if (!IsRateLimitException(ex))
+            return;
+        HistoricalBackfillRequestScope.Current?.Throttled(provider.Name, "provider-rate-limit", null);
+        _rotation.RecordRateLimitHit(provider.Name, ExtractRetryAfter(ex), ex, HasHttpTooManyRequestsStatus(ex) ? 429 : null);
+    }
+
+    private sealed class ComparisonLease : IDisposable
+    {
+        public void Dispose() { }
+    }
+
+    // Best-effort: the validator never throws except for caller cancellation. The typed outcome is
+    // retained on the run's provenance capture so a receipt shows what the comparison found.
+    private async Task CrossValidateAsync(IReadOnlyList<HistoricalBar> bars, string symbol, DateOnly? from, DateOnly? to,
+        IHistoricalDataProvider provider, BackfillProvenanceCapture? capture, CancellationToken ct)
+    {
+        var outcome = await _validator.ValidateAsync(bars, symbol, from, to, provider.Name, ct).ConfigureAwait(false);
+        capture?.RecordCrossValidation(outcome);
     }
 
     public Task<IReadOnlyList<AggregateBar>> GetAggregateBarsAsync(
@@ -340,7 +432,8 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
         Func<IReadOnlyList<TResult>, string, StaleBarsVerdict?>? recencyEvaluator,
         BackfillProvenanceCapture? capture,
         CancellationToken ct,
-        Action<BackfillRoutingAttempt>? captureAttempt = null)
+        Action<BackfillRoutingAttempt>? captureAttempt = null,
+        Func<IHistoricalDataProvider, IReadOnlyList<TResult>, string?>? describeAccepted = null)
     {
         using var historyScope = _rotation.ObserveRequests();
         var requestStartedAt = DateTimeOffset.UtcNow;
@@ -501,9 +594,17 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                         }
 
                         WarnIfSimulated(provider, symbol, operationLabel);
-                        _log.Information("Successfully retrieved {Count} {Operation} from {Provider} for {Symbol}",
-                            results.Count, operationLabel, provider.Name, symbol);
-                        Report(provider.Name, "completed", results.Count);
+                        // A nonempty answer is not a complete one: an acquisition the provider
+                        // attests partial is accepted here but reported as partial.
+                        var partialDetail = describeAccepted?.Invoke(provider, results);
+                        var completedStatus = partialDetail is null ? "completed" : "completed-partial";
+                        if (partialDetail is null)
+                            _log.Information("Successfully retrieved {Count} {Operation} from {Provider} for {Symbol}",
+                                results.Count, operationLabel, provider.Name, LogSanitizer.Sanitize(symbol));
+                        else
+                            _log.Warning("Retrieved an explicitly partial acquisition of {Count} {Operation} from {Provider} for {Symbol}: {Detail}",
+                                results.Count, operationLabel, provider.Name, LogSanitizer.Sanitize(symbol), LogSanitizer.Sanitize(partialDetail));
+                        Report(provider.Name, completedStatus, results.Count, error: partialDetail);
 
                         // Optionally validate against other providers
                         if (onSuccessAsync is not null)
@@ -512,7 +613,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                         }
 
                         capture?.Observe(provider, BackfillProviderObservation.Data);
-                        Capture("completed", results.Count, attempted: true);
+                        Capture(completedStatus, results.Count, attempted: true);
                         return results;
                     }
 
@@ -588,7 +689,13 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                 _log.Error(
                     "All providers returned stale {Operation} for {Symbol}; accepting freshest stale result from {Provider} ({StaleReason})",
                     operationLabel, symbol, freshestStaleProvider.Name, freshestStaleVerdict!.Description);
-                Report(freshestStaleProvider.Name, "stale-data-accepted", freshestStaleResult.Count, error: freshestStaleVerdict.Description);
+                // The held result is the one returned, so its acquisition evidence is reported too.
+                var stalePartialDetail = describeAccepted?.Invoke(freshestStaleProvider, freshestStaleResult);
+                if (stalePartialDetail is not null)
+                    _log.Warning("The accepted stale {Operation} for {Symbol} from {Provider} was also an explicitly partial acquisition: {Detail}",
+                        operationLabel, LogSanitizer.Sanitize(symbol), freshestStaleProvider.Name, LogSanitizer.Sanitize(stalePartialDetail));
+                Report(freshestStaleProvider.Name, "stale-data-accepted", freshestStaleResult.Count,
+                    error: stalePartialDetail is null ? freshestStaleVerdict.Description : $"{freshestStaleVerdict.Description}; {stalePartialDetail}");
                 capture?.Observe(freshestStaleProvider, BackfillProviderObservation.StaleAccepted);
                 captureRouting?.Invoke(new BackfillRoutingAttempt(symbol, freshestStaleProvider.Name,
                     "stale-data-accepted", freshestStaleResult.Count, false));
