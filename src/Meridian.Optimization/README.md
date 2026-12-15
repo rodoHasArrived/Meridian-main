@@ -14,7 +14,7 @@ last_reviewed: 2026-12-10
 ## Purpose
 
 Governed financial optimization seam. It reuses the [HiGHS](https://github.com/ERGO-Code/HiGHS)
-solver (LP, MIP and convex QP; `Highs.Native` 1.16.0, MIT) instead of hand-written solvers, and
+solver (LP, MIP and convex QP; `Highs.Native` 1.16.1, MIT) instead of hand-written solvers, and
 wraps every solve in Meridian rules: structural validation, explicit outcomes, independent
 verification, and solver provenance.
 
