@@ -34,7 +34,7 @@ Every code review task follows this 4-step workflow:
 ### 1 — GATHER CONTEXT
 - Record the inspected commit, PR base/head when applicable, and relevant local changes; read the actual diff and recheck the head before finalizing if it may have moved
 - Read the current issue or PR when accessible; treat old reviews as leads and report unavailable evidence
-- Read the relevant source, contracts, consumers, and tests, including browser TypeScript/React when in scope
+- Read the relevant source, contracts, consumers, and tests, including browser TypeScript/React when in scope; `python3 build/python/cli/buildctl.py impact --base origin/main` lists the projects, WPF files, browser mirrors and financial review lanes that name each changed or removed type (a text heuristic, not proof)
 - Check `docs/ai/ai-known-errors.md` for recurring agent mistakes that apply
 
 ### 2 — ANALYZE & PLAN (Agents)
