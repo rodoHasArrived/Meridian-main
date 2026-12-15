@@ -24208,6 +24208,66 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCatalogDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCompatibilityNoticeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriterionEffectDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistOptionsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistPreviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistProblemDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistSaveRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ParameterDiff"
     },
     {
@@ -66165,6 +66225,66 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistCatalogDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistCatalogDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistOptionsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorkItemToneDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCompatibilityNoticeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistPreviewRequest",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorkItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCompatibilityNoticeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistResultDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriterionEffectDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperatorWorklistSaveRequest",
+      "target": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.PeriodComparisonDto",
       "target": "contract:Meridian.Contracts.Workstation.PeriodComparisonLineDto"
     },
@@ -83453,7 +83573,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "5bfff88bfd192b1e3b9bfe27cebb24931f8e1dedee24b43c6a83ebc2f354d36c",
+  "fingerprint": "8d81687ab834a3d52bffe42f70a8a125b675b1ac51ae9aaedcb841f06b6157c7",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -107711,6 +107831,66 @@
       "label": "Meridian.Contracts.Workstation.OperatorWorkflowHomeSummary"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistCatalogDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistCatalogDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistCompatibilityNoticeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistCompatibilityNoticeDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistCriteriaDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistCriterionEffectDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistCriterionEffectDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistOptionsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistOptionsDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistPreviewRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistPreviewRequest"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistProblemDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistProblemDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistResultDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.OperatorWorklistSaveRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperatorWorklistSaveRequest"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.ParameterDiff",
       "kind": "contract-type",
@@ -122603,11 +122783,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5154,
-    "contract_set_memberships": 6854,
-    "edges": 13868,
+    "contract_references": 5164,
+    "contract_set_memberships": 6864,
+    "edges": 13888,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6789
+    "nodes": 6799
   }
 }
