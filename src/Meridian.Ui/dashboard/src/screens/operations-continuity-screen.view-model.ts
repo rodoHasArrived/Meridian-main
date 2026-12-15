@@ -138,6 +138,8 @@ export interface OperationsContinuityTimelineRow {
 }
 
 export interface OperationsContinuityChecklistRow {
+  ready: boolean;
+  blocked: boolean;
   id: string;
   label: string;
   gateLabel: string;
@@ -648,6 +650,7 @@ export interface OperationsContinuityScreenViewModel {
   statusAnnouncement: string;
   errorText: string | null;
   detailErrorText: string | null;
+  hasWorkflowDetail: boolean;
   reloadLabel: string;
   reloadAriaLabel: string;
   reloadBusy: boolean;
@@ -1220,6 +1223,7 @@ export function buildOperationsContinuityScreenViewModel({
     statusAnnouncement: buildStatusAnnouncement({ loading, rows, selectedSummary, detailLoading, detailError }),
     errorText: error,
     detailErrorText: detailError,
+    hasWorkflowDetail: Boolean(effectiveDetail && !detailError && !loading && !detailLoading && !error),
     reloadLabel: loading ? "Retrying" : "Retry workflows",
     reloadAriaLabel: loading ? "Loading operations continuity workflows" : "Retry loading operations continuity workflows",
     reloadBusy: loading,
@@ -3002,6 +3006,8 @@ function buildChecklistRows(
 
     return {
       id: task.taskId,
+      ready: isChecklistTaskReady(task),
+      blocked: isChecklistTaskBlocked(task),
       label: task.label || gateLabel(task.gate),
       gateLabel: gateLabel(task.gate),
       ownerLabel: task.owner?.trim() || "Owner pending",

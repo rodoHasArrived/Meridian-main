@@ -4400,6 +4400,13 @@ lineage and creation history through the shared plan configuration. Focused cove
 
 ## Reconciliation queue and inspector
 
+Quick filters above the workbench count the loaded cases matching the current search. High
+or critical, Unassigned and SLA breached include only open or in-review cases. A team counts
+as an assignment. Breaches use the recorded SLA state. These filters can overlap. The counts
+are partial while the source is incomplete. A filtered-out selection remains identified in the
+inspector. Case navigation, bulk selection and handoff exports follow the visible queue.
+The case status selector and saved views use the same `reconciliationStatus` query field.
+
 `/accounting/reconciliation` leads with a reconciliation-run picker, statement-import evidence access, and a break queue beside the selected
 break inspector. Assignment, resolve and dismiss controls belong to the selected record, before
 its supporting facts. Existing service permission checks, operator identity, rationale validation,
@@ -4531,6 +4538,23 @@ corrective or reversal packages from retained outcomes.
 
 ## Today and Close destinations
 
+Use **Blocked** or **Action needed** to narrow Today by severity. These counts reflect
+the source, search, visibility and owner filters. The attention total remains the shared
+workstation count. **Previous item** and **Next item** move within those results.
+When checked inbox items fall outside the visible rows, a notice offers to clear them.
+The `todayPriority` query field travels with the source filter and saved table views.
+
+The Close hub keeps the selected workflow, period lock, workflow blockers and recommended
+action above the five views. Checklist filters show outstanding tasks, blocked tasks or
+tasks eligible for acknowledgement. They use the same task flags and command guards as
+the full checklist. The `closeTasks` query field survives reloads and clears when another
+workflow is selected. An empty filtered list does not establish close readiness.
+
+Run `npm run verify:investigations -- /tmp/investigations` against the dashboard Vite
+server using the same Chromium and port settings as `verify:shell`. The synthetic check
+covers Today, Close, reconciliation, keyboard inspection, responsive queue navigation
+and scoped accessibility scans. It performs no financial commands.
+
 `/today` and the compatible `/` home render the same ranked queue. Source filtering and the
 Queue/Operational readiness view are URL state, preserving the operating scope and anchor.
 Readiness is available from Today; the old `/trading/readiness` bookmark redirects to Settings
@@ -4547,6 +4571,14 @@ valuation schedules, retained batch posting and period commands remain available
 `/accounting/workflow`; the Close hub links to this workbench with the active context preserved.
 
 ## Financial values and guarded decisions
+
+The shared value inspector exposes the signed source number separately from the rounded
+display. **Copy number** copies decimal text without grouping or units. If clipboard access
+fails, select the read-only source number. Ledger and Amount passport drawers use the validated
+proof payload. Unaddressed reconciliation measures and statement preview cells can open a
+source-only inspection with their recorded context. Use `inspectionLabel` on standalone
+`FinancialValue` cells outside links or buttons. Restricted, missing and mismatched amounts
+do not acquire an inspection action. Legacy numeric responses cannot recover lost precision.
 
 The [Financial value and Amount passport pattern](../../../docs/engineering/financial-value-pattern.md)
 defines the shared presentation and provenance contract.
