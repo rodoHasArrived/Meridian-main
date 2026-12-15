@@ -4706,7 +4706,11 @@ items:
         path: tests/Meridian.Tests/Application/Integrations/ProviderIntegrationRestDryRunServiceTests.cs
       - type: test
         path: tests/Meridian.Connectivity.Fix.Tests/FixDropCopyBookTests.cs
-    last_reviewed: 2026-12-11
+      - type: test
+        path: tests/Meridian.Tests/Application/ProviderRouting/ProviderAccountCapabilityDeclarationTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Application/ProviderRouting/ProviderConnectionEntitlementReportTests.cs
+    last_reviewed: 2026-12-14
 
   - id: W13-INTEROP-001
     title: External backtest engine interop and cross-engine reconciliation (LEAN and NautilusTrader)

@@ -17,6 +17,9 @@ public sealed class ProviderConnectionCapabilityService
     internal const string AssumedNote =
         "Capabilities marked as assumed come from the connection's type; no adapter registered them, so nothing has checked that this provider offers them.";
 
+    internal const string DeclaredNote =
+        "Capabilities marked as declared name the adapter code in this build that implements them. A declaration is not a successful connection and not the institution's permission.";
+
     private readonly UI.ConfigStore _store;
     private readonly IProviderFamilyCatalogService _catalog;
     private readonly TimeProvider _time;
@@ -132,12 +135,20 @@ public sealed class ProviderConnectionCapabilityService
                 SafetyMode: policy.Mode.ToString(),
                 RequiresExplicitBinding: policy.RequireExplicitBinding,
                 RequiresProductionReady: policy.RequireProductionReady,
-                PolicyIsDefault: !configuredPolicies.Contains(capability)));
+                PolicyIsDefault: !configuredPolicies.Contains(capability),
+                // A stub or registry adapter can declare a capability too; only a catalog
+                // declaration has a type and contract to name.
+                DeclaredBy: support.Basis is ProviderCapabilitySupportBasis.DeclaredByAdapter
+                        or ProviderCapabilitySupportBasis.RefusedByConnectionMode
+                    ? ProviderConnectionCapabilitySupport.DescribeDeclaration(connection, capability)
+                    : null));
         }
 
         var notes = new List<string> { ScopeNote };
         if (rows.Any(row => row.Support == nameof(ProviderCapabilitySupportBasis.AssumedFromConnectionType)))
             notes.Add(AssumedNote);
+        if (rows.Any(row => row.DeclaredBy is not null))
+            notes.Add(DeclaredNote);
 
         return new ProviderConnectionCapabilityReportDto(
             ConnectionId: connection.ConnectionId,
