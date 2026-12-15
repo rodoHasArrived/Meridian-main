@@ -291,7 +291,8 @@ public sealed partial class EvidenceWorkbenchViewModelTests
         var workspace = client.AttestationsResponse.Data!;
         var declaration = workspace.State.Declaration! with
         {
-            Enabled = blocker == "active-foreign-declaration", PrincipalId = "previous-principal"
+            Enabled = blocker == "active-foreign-declaration",
+            PrincipalId = "previous-principal"
         };
         client.AttestationsResponse = ApiResponse<SinglePrincipalAttestationWorkspaceDto>.Ok(workspace with
         {
@@ -362,11 +363,15 @@ public sealed partial class EvidenceWorkbenchViewModelTests
         var declaration = old.State.Declaration! with { Enabled = true, Revision = 3 };
         var workspace = old with
         {
-            CanAdministerDeclaration = true, CanAttest = true, CanRevoke = true,
+            CanAdministerDeclaration = true,
+            CanAttest = true,
+            CanRevoke = true,
             State = old.State with
             {
-                PolicyEnabled = true, AllowedActions = [SinglePrincipalAttestationPolicy.EvidenceAcknowledgment],
-                Declaration = declaration, DeclarationHistory = [declaration]
+                PolicyEnabled = true,
+                AllowedActions = [SinglePrincipalAttestationPolicy.EvidenceAcknowledgment],
+                Declaration = declaration,
+                DeclarationHistory = [declaration]
             }
         };
         client.AttestationsResponse = ApiResponse<SinglePrincipalAttestationWorkspaceDto>.Ok(workspace);

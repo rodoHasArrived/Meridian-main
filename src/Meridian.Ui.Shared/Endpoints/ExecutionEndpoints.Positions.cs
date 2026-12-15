@@ -261,7 +261,8 @@ public static partial class ExecutionEndpoints
         string successVerb,
         string actor,
         JsonSerializerOptions jsonOptions,
-        HttpContext context)
+        HttpContext context,
+        CoverReview? review = null)
     {
         if (quantity <= 0m)
         {
@@ -326,13 +327,25 @@ public static partial class ExecutionEndpoints
             metadata = MergeMetadata(metadata, ("position_effect", positionEffect));
         }
 
+        if (review is not null)
+        {
+            var sync = context.RequestServices.GetService<LiveBrokeragePortfolioSyncService>();
+            if (sync is null || review.Expires <= WorkstationEndpoints.StudyNow(context)
+                || StudyEnvironment(context, sync, review.Owner.Account, review.Snapshot, position.Symbol) != review.Environment)
+                return WorkstationEndpoints.StudyChanged();
+            // Typed PositionIntent denotes an option for account admission. Alpaca also
+            // accepts the close intent on equities through its position_intent field.
+            metadata = MergeMetadata(metadata, ("position_intent", "buy_to_close"), ("decisionStudy", review.EvidenceVersion),
+                ("studyReview", review.Id.ToString("N")));
+        }
+
         var orderRequest = new OrderRequest
         {
             Symbol = position.Symbol,
             Side = side,
             Type = OrderType.Market,
             Quantity = quantity,
-            ClientOrderId = $"{actionName.ToLowerInvariant()}-{position.Symbol}-{Guid.NewGuid():N}",
+            ClientOrderId = review?.ClientOrderId ?? $"{actionName.ToLowerInvariant()}-{position.Symbol}-{Guid.NewGuid():N}",
             FundAccountId = fundAccountId,
             Metadata = metadata
         };

@@ -11,6 +11,10 @@ last_reviewed: 2026-12-11
 
 # src/Meridian.Strategies
 
+[DecisionStudyCalculator](DecisionAnalysis/DecisionStudy.cs) evaluates standalone or combined
+data, portfolio, carry, loan and institutional scenarios. The [example](../../docs/examples/decision-studies/README.md)
+describes caller-supplied inputs and the limits of the advisory results.
+
 The portfolio projection carries the snapshot’s exact position quantity and declared ledger
 currency when retained. The position observation time comes from the snapshot. A fill time,
 mark date or instrument quote currency requires its own evidence.
