@@ -29,6 +29,8 @@ Reference content here must stay schema/procedure-neutral and claim-stable. Proc
 | Which permission does a reconciliation, posting or backfill route really enforce, and how does it refuse? | [High-Consequence API Contracts](high-consequence-api-contracts.md). Some refusals arrive as `200` with a status body. |
 | How do I authenticate a script or handle a stale mutation? | [API Authentication](api-reference.md#authentication), [Conflict Contract](api-conflict-contract.md), and [Verified Operation Outcomes](verified-operation-outcomes.md). |
 | Which role may call a reconciliation route, and what does a refusal look like? | [Reconciliation API Authorization and Refusals](reconciliation-api-authorization.md). |
+| Which role may post a journal, close or reopen a period, or run journal automation? | [Ledger Posting and Period Close API Authorization](ledger-posting-close-api-authorization.md), then the handler rules in [High-Consequence API Contracts](high-consequence-api-contracts.md#posting-and-close). |
+| Which role may run a backfill or store, verify or test provider credentials? | [Provider Acquisition API Authorization](provider-acquisition-api-authorization.md). |
 | Is an adapter implemented, and is it approved for this use? | [Generated Adapter Readiness](../source/generated/adapter-readiness-matrix.md) for implementation; [Provider Validation](provider-validation-matrix.md) for evidence requirements. |
 | What enables the real IB runtime? | [Interactive Brokers API Compatibility](interactive-brokers-api-compatibility.md); default builds and official vendor builds have different connectivity guarantees. |
 | How are startup, persistence, and shutdown controlled? | [Lifecycle Control Plane](lifecycle-control-plane.md), [Ledger Journal Store](ledger-journal-store.md), and [Accounting Report Packs](accounting-report-packs.md). |
@@ -108,6 +110,8 @@ Stable lookup details for storage and streaming should live in reference, genera
 | [Third-Party Component Records](third-party-components.md) | Exact version, licence, mechanism and upgrade procedure for incorporated open-source components (QLNet). |
 | [Reconciliation Break Taxonomy](reconciliation-break-taxonomy.md) | Versioned canonical break classes and reason codes used by ledger reconciliation. |
 | [Reconciliation API Authorization and Refusals](reconciliation-api-authorization.md) | Generated route table of permissions, built-in roles, scope and refusal codes for the reconciliation API, plus how casework results report refusals with HTTP 200. |
+| [Ledger Posting and Period Close API Authorization](ledger-posting-close-api-authorization.md) | Generated route table for the journal workbench, periods, period adjustments, close management, journal automation and journal file import, with the handler rules the table cannot show. |
+| [Provider Acquisition API Authorization](provider-acquisition-api-authorization.md) | Generated route table for backfill, backfill schedules and provider credential routes. |
 | [Strategy Briefing Workflow](strategy-briefing-workflow.md) | Shared Strategy workspace briefing contracts, endpoint, and shell binding flow. |
 | [Strategy Promotion History Persistence](strategy-promotion-history.md) | Durable promotion decision chain fields and JSONL-backed history behavior. |
 | [Verified Operation Outcomes](verified-operation-outcomes.md) | Four-state terminal receipt, postcondition, evidence, artifact, replay, and case-history contract. |
