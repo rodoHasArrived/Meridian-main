@@ -301,14 +301,7 @@ public sealed partial class WorkstationEndpointsTests
             .Should()
             .Contain(mode => mode.GetProperty("drillIn").GetProperty("attribution").GetString() != null);
         research.RootElement.GetProperty("timeline").GetArrayLength().Should().Be(2);
-        research.RootElement.GetProperty("plotTool").GetProperty("workspace").GetProperty("title").GetString()
-            .Should()
-            .Contain("Retained");
-        research.RootElement.GetProperty("plotTool").GetProperty("analyticsEvidenceStatus").GetString().Should().Be("Unavailable");
-        research.RootElement.GetProperty("plotTool").GetProperty("workspace").GetProperty("points").GetArrayLength().Should().Be(0);
-        research.RootElement.GetProperty("plotTool").GetProperty("statistics").GetProperty("distributionBars").GetArrayLength().Should().Be(0);
-        research.RootElement.GetProperty("plotTool").GetProperty("statistics").GetProperty("sampleRows").GetArrayLength().Should().Be(0);
-        research.RootElement.GetProperty("plotTool").GetProperty("tabs").GetArrayLength().Should().Be(2);
+        research.RootElement.GetProperty("plotTool").ValueKind.Should().Be(JsonValueKind.Null);
 
         research.RootElement.GetProperty("metrics").EnumerateArray()
             .Should()
@@ -317,6 +310,7 @@ public sealed partial class WorkstationEndpointsTests
 
         using var strategy = await ReadJsonAsync(client, "/api/workstation/strategy");
         strategy.RootElement.GetProperty("workspace").GetProperty("totalRuns").GetInt32().Should().Be(2);
+        strategy.RootElement.GetProperty("plotTool").ValueKind.Should().Be(JsonValueKind.Null);
         strategy.RootElement.GetProperty("runs")[0].GetProperty("id").GetString().Should().Be("run-latest");
     }
 

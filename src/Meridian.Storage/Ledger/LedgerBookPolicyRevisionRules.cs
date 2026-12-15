@@ -32,8 +32,8 @@ public sealed record LedgerBookPolicyRevisionRequest(
 /// </param>
 /// <param name="Today">
 /// The current UTC accounting date. A revision may not take effect after it: the book's current policy
-/// changes when the revision is saved, and posting producers stamp the current policy, so a future
-/// effective date would refuse every ordinary posting dated before it.
+/// changes when the revision is saved, before the date it is meant to govern, and not every posting
+/// producer resolves the policy in force on its accounting date.
 /// </param>
 public sealed record LedgerBookPolicyRevisionContext(
     DateOnly? LatestClosedPeriodEnd,
@@ -113,8 +113,8 @@ public static class LedgerBookPolicyRevisionRules
         {
             throw new LedgerBookValidationException(
                 $"{FutureDatedCode}: the revision would take effect on {request.EffectiveFrom:yyyy-MM-dd}, after today ({today:yyyy-MM-dd}). " +
-                "The book's current policy changes when the revision is saved and posting producers stamp the current policy, so a " +
-                "future effective date would refuse every posting dated before it. Revise the policy on or after its effective date.");
+                "The book's current policy changes when the revision is saved, before the date it is meant to govern, and not every " +
+                "posting producer resolves the policy in force on its accounting date. Revise the policy on or after its effective date.");
         }
 
         if (context.OpenPeriodStarts is { } starts && !starts.Contains(request.EffectiveFrom))
