@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defineSecurityCurve, listSecurityCurveVersions, publishSecurityCurve } from "./security-curves.api";
+import { getCurveVersion, listCurveVersionHeaders, defineSecurityCurve, listSecurityCurveVersions, publishSecurityCurve } from "./security-curves.api";
 
 afterEach(() => vi.unstubAllGlobals());
 describe("curve API contracts", () => {
@@ -20,5 +20,17 @@ describe("curve API contracts", () => {
     expect((await listSecurityCurveVersions("curve"))[0].points[0].value).toBe("0.1234567890123456789012345678");
     await expect(defineSecurityCurve({ curveKey: "USD", kind: "Discount", currency: "USD", dayCount: "Actual365", interpolation: "Linear", source: "Synthetic" })).rejects.toMatchObject({ status: 503 });
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it("requests headers separately from the selected immutable version", async () => {
+    const header = { curveId: "curve", curveVersionId: "id", version: 7, contentSha256: "hash" };
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json([header]))
+      .mockResolvedValueOnce(Response.json({ ...header, points: [] }));
+    vi.stubGlobal("fetch", fetcher);
+    const [selected] = await listCurveVersionHeaders("curve");
+    await getCurveVersion(selected);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      "/api/security-master/curves/curve/versions?headersOnly=true",
+      "/api/security-master/curves/curve/versions/7"
+    ]);
   });
 });
