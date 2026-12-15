@@ -34,7 +34,7 @@ for every strategy or order-management capability.
 | `docs/product/` (top level) | Canonical sources only: this page, the [design document](meridian-design-document.md), the [readiness tracker](implementation-todo-list.md), [deferred expansion boundaries](deferred-expansion-boundaries.md), and the [review history index](review-history.md) |
 | [`plans/`](plans/README.md) | Delivery plans, priority slates, remediation plans, and next-work determinations |
 | `reviews/` | Dated program, product, and strategy reviews; `reviews/financial-connectivity/` holds the external financial connectivity review series |
-| `brainstorms/` | Dated brainstorm and ideation inputs |
+| [`brainstorms/`](brainstorms/README.md) | The brainstorm register and consolidated opportunity backlog, plus the active fund-capital opportunity assessment |
 | `history/` | Acceptance, closure, attestation, and production-readiness records |
 
 All dated documents are indexed in [Review History](review-history.md) or the [Product Plans index](plans/README.md).

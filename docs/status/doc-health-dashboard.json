@@ -1,11 +1,11 @@
 {
-  "total_files": 1204,
+  "total_files": 1198,
   "orphaned_count": 349,
   "no_heading_count": 237,
   "stale_count": 0,
   "todo_count": 300,
   "health_score": 84,
-  "signal_digest": "sha256:efd8d6947ee585400a9f3a6b297c98fe8f8a7e14b549249d475f656669946d5b",
+  "signal_digest": "sha256:c9436f4fd98c80c1f235db3b7801a7bd42a4e746ab8d5e378df202c939de8879",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4302,27 +4302,6 @@
       "stale": false
     },
     {
-      "path": "docs/product/brainstorms/data-provider-accounting-brainstorm-2026-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/brainstorms/excel-onboarding-workbook-brainstorm-2026-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/brainstorms/functionality-deepening-brainstorm-2026-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/brainstorms/fund-capital-discovery.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4330,28 +4309,7 @@
       "stale": false
     },
     {
-      "path": "docs/product/brainstorms/high-value-code-brainstorm-2026-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/brainstorms/settings-preferences-brainstorm-2026-11-16.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/brainstorms/web-ui-improvements-brainstorm-2026-07.md",
+      "path": "docs/product/brainstorms/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
