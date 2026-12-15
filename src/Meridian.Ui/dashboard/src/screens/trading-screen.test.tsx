@@ -572,6 +572,8 @@ describe("TradingScreen", () => {
     // Sibling segments must not substring-match a view.
     expect(resolveTradingRouteView("/trading/positions-history")).toBe("overview");
     expect(resolveTradingRouteView("/trading/risky-widgets")).toBe("overview");
+    // Only the segment after /trading selects a view.
+    expect(resolveTradingRouteView("/trading/unknown/positions")).toBe("overview");
   });
 
   it("opens each route on its own job with the sidebar as the only sub-route navigation", async () => {
