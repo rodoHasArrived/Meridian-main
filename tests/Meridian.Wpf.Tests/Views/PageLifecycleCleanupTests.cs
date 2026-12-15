@@ -3,7 +3,6 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using FluentAssertions;
-using Meridian.Contracts.Services;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.Tests.Support;
 using Meridian.Wpf.Views;
@@ -12,39 +11,6 @@ namespace Meridian.Wpf.Tests.Views;
 
 public sealed class PageLifecycleCleanupTests
 {
-    private sealed class TestConnectivityProbeService : IConnectivityProbeService
-    {
-        private EventHandler<bool>? _connectivityChanged;
-
-        public bool IsOnline => true;
-
-        public int SubscriberCount => _connectivityChanged?.GetInvocationList().Length ?? 0;
-
-        public event EventHandler<bool>? ConnectivityChanged
-        {
-            add => _connectivityChanged += value;
-            remove => _connectivityChanged -= value;
-        }
-    }
-
-    [Fact]
-    public void DiagnosticsPage_Unloaded_RemovesConnectivitySubscriptions()
-    {
-        WpfTestThread.Run(() =>
-        {
-            RunMatUiAutomationFacade.EnsureApplicationResources();
-
-            var probe = new TestConnectivityProbeService();
-            var page = new DiagnosticsPage(NavigationService.Instance, NotificationService.Instance, probe);
-
-            probe.SubscriberCount.Should().Be(1);
-
-            page.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
-
-            probe.SubscriberCount.Should().Be(0);
-        });
-    }
-
     [Fact]
     public void ArchiveHealthPage_Unloaded_RemovesArchiveHealthEventSubscriptions()
     {

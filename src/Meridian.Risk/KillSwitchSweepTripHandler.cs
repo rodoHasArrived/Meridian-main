@@ -64,9 +64,11 @@ public sealed class KillSwitchSweepTripHandler : ICircuitBreakerTripHandler
             if (sweep.RequiresOperatorAction)
             {
                 _logger.LogError(
-                    "Circuit breaker tripped by {TrippedBy} but the cancel-all sweep left {StillWorking} order(s) working; manual cancellation is required",
+                    "Circuit breaker tripped by {TrippedBy} but the cancel-all sweep did not establish an empty broker book: {StillWorking} order(s) still working, broker view unavailable: {BrokerViewUnavailable}, broker listing uncertified: {BrokerListingUncertified}; manual cancellation or broker verification is required",
                     trippedBy,
-                    sweep.StillWorking.Count);
+                    sweep.StillWorking.Count,
+                    sweep.BrokerViewUnavailable,
+                    sweep.BrokerListingUncertified);
             }
             else
             {

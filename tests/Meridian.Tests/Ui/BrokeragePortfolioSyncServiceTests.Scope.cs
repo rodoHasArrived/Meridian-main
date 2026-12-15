@@ -489,6 +489,65 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(false, BrokerageDiscoveryStatusDto.Success)]
+    [InlineData(true, BrokerageDiscoveryStatusDto.InvalidResponse)]
+    public async Task DiscoverAccountDiagnosticsAsync_RuntimeBoundByProviderAlias_AcceptsOnlyAnUnambiguousCatalogRow(
+        bool duplicateAlias, BrokerageDiscoveryStatusDto expected)
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            const string accountNumber = "PA3SYNTH01";
+            const string uuid = "6f1c2d3e-0000-4000-8000-000000000042";
+            var config = new CoreConfigStore(Path.Combine(root, "appsettings.json"));
+            await config.SaveAsync(new AppConfig(DataRoot: root, ProviderConnections: new ProviderConnectionsConfig(
+                Connections: [
+                    new ProviderConnectionConfig("first", "alpaca", "First", TenantId: "tenant",
+                        ExternalAccountId: uuid, CredentialEnvironment: "paper")
+                ])));
+            var tracker = new ProviderRuntimeCredentialApplicationTracker();
+            var runtime = new ProviderRuntimeCredentialService(config, Substitute.For<IProviderCredentialStore>(), applicationTracker: tracker);
+            await runtime.BindAsync("alpaca", "first", "tenant");
+            tracker.MarkApplied("alpaca");
+            await using var services = new ServiceCollection().AddSingleton(config).AddSingleton(runtime)
+                .AddSingleton<TimeProvider>(new FixedTimeProvider(ScopeTime))
+                .AddSingleton<IFundAccountService, InMemoryFundAccountService>().BuildServiceProvider();
+            // Alpaca's catalog names the account by its number and lists the UUID only as an alias.
+            BrokerageExternalAccountDto Row(string id) => new("alpaca", id, id, "active", "USD", ScopeTime,
+                new Dictionary<string, string>
+                {
+                    ["environment"] = "paper",
+                    [BrokerageExternalAccountMetadata.AccountIdAliases] = uuid
+                });
+            var catalog = new FixedAccountCatalog("alpaca",
+                duplicateAlias ? [Row(accountNumber), Row("PA3SYNTH02")] : [Row(accountNumber)]);
+            var adapter = new ScopedBroker();
+            var service = new BrokeragePortfolioSyncService(new(root, TimeSpan.FromHours(2), "alpaca"),
+                [catalog], [adapter], [adapter], services, NullLogger<BrokeragePortfolioSyncService>.Instance);
+            var id = Guid.NewGuid();
+            await AddScopedAccountAsync(services.GetRequiredService<IFundAccountService>(), id);
+            await service.LinkAccountAsync(id, new("alpaca", uuid, ConnectionId: "first"));
+
+            var discovery = await service.DiscoverAccountDiagnosticsAsync(AllowScope, "tenant");
+
+            discovery.Providers.Should().ContainSingle().Which.Status.Should().Be(expected);
+            if (duplicateAlias)
+            {
+                discovery.Accounts.Should().BeEmpty("an alias claimed by two rows cannot choose either account");
+            }
+            else
+            {
+                discovery.Accounts.Should().ContainSingle().Which.AccountId.Should().Be(accountNumber);
+                discovery.IsComplete.Should().BeTrue();
+            }
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
     private static Task<IReadOnlySet<Guid>> AllowScope(IReadOnlyCollection<Guid> ids, CancellationToken ct)
         => Task.FromResult<IReadOnlySet<Guid>>(ids.ToHashSet());
 
