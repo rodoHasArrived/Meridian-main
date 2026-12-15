@@ -18,3 +18,21 @@ export function workstationRunResearchComparisonEndpoint(runId: string, research
 export function workstationRunRevisionAssessmentEndpoint(runId: string, againstRunId?: string | null): string {
   return `${routeWithParam(UI_API_ROUTES.RunsRevisionAssessment, "runId", runId)}${queryString({ againstRunId })}`;
 }
+
+/** The investment theses a run's strategy version was researched under. */
+export function workstationRunThesesEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.RunsTheses, "runId", runId);
+}
+
+/** One thesis with the evidence retained for its candidates now. */
+export function investmentThesisEndpoint(thesisId: string): string {
+  return routeWithParam(UI_API_ROUTES.InvestmentThesisById, "thesisId", thesisId);
+}
+
+export function investmentThesisCandidatesEndpoint(thesisId: string): string {
+  return routeWithParam(UI_API_ROUTES.InvestmentThesisCandidates, "thesisId", thesisId);
+}
+
+export function investmentThesisConclusionsEndpoint(thesisId: string): string {
+  return routeWithParam(UI_API_ROUTES.InvestmentThesisConclusions, "thesisId", thesisId);
+}

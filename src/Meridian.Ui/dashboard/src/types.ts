@@ -91,6 +91,7 @@ export * from "./types/option-visualization.types";
 export type * from "./types/strategy-builder.types";
 export type * from "./types/research-working-sets.types";
 export type * from "./types/strategy-lifecycle";
+export type * from "./types/investment-thesis";
 export * from "./types/intercompany-agreements";
 
 export * from "./types/number-passport-reference";
