@@ -597,6 +597,63 @@ public static partial class WorkstationEndpoints
         .RequireWorkstationTenantCompanyScope()
         .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies);
 
+        // The reviews retained for a run and whether the latest still describes it. Writes nothing.
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunsReviews), async (string runId, int? maxAgeDays, HttpContext context) =>
+        {
+            var reviews = context.RequestServices.GetService<StrategyRunReviewService>();
+            if (reviews is null)
+                return Results.Problem("Strategy run review service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            if (maxAgeDays is < 1 or > 3650)
+                return Results.BadRequest(new { error = "maxAgeDays must be between 1 and 3650." });
+
+            var history = await reviews
+                .GetAsync(runId, ResolveStrategyRunReadScope(context), maxAgeDays, context.RequestAborted)
+                .ConfigureAwait(false);
+            return history is null ? Results.NotFound() : Results.Json(history, jsonOptions);
+        })
+        .WithName("GetRunReviews")
+        .Produces<StrategyRunReviewHistoryDto>(200)
+        .Produces(400)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
+
+        // Retains one review. It records a reading; it promotes, starts and stops nothing.
+        group.MapPost(WorkstationSubroute(UiApiRoutes.RunsReviews), async (string runId, RecordStrategyRunReviewRequest? request, HttpContext context) =>
+        {
+            var reviews = context.RequestServices.GetService<StrategyRunReviewService>();
+            if (reviews is null)
+                return Results.Problem("Strategy run review service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                return Results.Unauthorized();
+            if (request is null)
+                return Results.BadRequest(new { error = "A review is required." });
+
+            var result = await reviews
+                .RecordAsync(runId, request, actor, ResolveStrategyRunReadScope(context), context.RequestAborted)
+                .ConfigureAwait(false);
+            return result?.Status switch
+            {
+                null => Results.NotFound(),
+                StrategyRunReviewTokens.ResultRecorded => Results.Json(result, jsonOptions, statusCode: StatusCodes.Status201Created),
+                StrategyRunReviewTokens.ResultConflict => Results.Json(result, jsonOptions, statusCode: StatusCodes.Status409Conflict),
+                _ => Results.Json(result, jsonOptions, statusCode: StatusCodes.Status400BadRequest)
+            };
+        })
+        .WithName("RecordRunReview")
+        .Produces<StrategyRunReviewResultDto>(201)
+        .Produces<StrategyRunReviewResultDto>(400)
+        .Produces(401)
+        .Produces(404)
+        .Produces<StrategyRunReviewResultDto>(409)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequirePermission(UserPermission.ManageStrategies)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyEngineDefinitions), (HttpContext context) =>
         {
             var registry = context.RequestServices.GetService<StrategyEngineRegistry>();

@@ -1169,6 +1169,9 @@ public sealed partial class PostgresLedgerJournalStore :
 
         var book = await LoadLedgerBookAsync(connection, transaction, ledgerBookId, ct).ConfigureAwait(false)
             ?? throw new LedgerValidationException($"Ledger book '{ledgerBookId}' was not found for period '{entry.PeriodId}'.");
+        // Every append to a book-scoped period passes here, so this is where a period close of the
+        // same entity can hold postings off while it checks them (see HoldEntityPostingsAsync).
+        await EnterEntityPostingAsync(connection, transaction, book, ct).ConfigureAwait(false);
 
         if (book.AccountingBasis != entry.AccountingBasis)
         {

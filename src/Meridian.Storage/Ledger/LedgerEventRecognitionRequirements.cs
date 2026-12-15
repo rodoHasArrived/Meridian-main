@@ -169,3 +169,26 @@ public sealed class LedgerEventRecognitionRequirements
         IReadOnlyList<LedgerBookIdentityRevisionRecord> Revisions,
         IReadOnlyDictionary<(string, string), HashSet<string>> ByPolicy);
 }
+
+/// <summary>
+/// Stores that can hold off journal appends for one reporting entity while a period close checks the
+/// entity's postings, so the check and the period transition see the same posting population.
+/// </summary>
+public interface ILedgerEntityPostingHoldStore
+{
+    /// <summary>
+    /// Waits for in-flight appends of the entity to finish, then refuses new ones until the returned
+    /// hold is disposed. Appends refused meanwhile fail with
+    /// <see cref="LedgerEntityPostingHold.CloseInProgressCode"/> and can be retried.
+    /// </summary>
+    Task<IAsyncDisposable> HoldEntityPostingsAsync(
+        string? fundProfileId,
+        Guid? fundStructureNodeId,
+        CancellationToken ct = default);
+}
+
+/// <summary>Codes for the entity posting hold a period close takes.</summary>
+public static class LedgerEntityPostingHold
+{
+    public const string CloseInProgressCode = "ledger-entity.close-in-progress";
+}

@@ -485,7 +485,22 @@ data from the provider.
    currency, adjustment basis or economic equivalence.
 
    Distinguish no observations, a single source, nonconcurrent observations and actual comparisons.
-   Review alerts separately from informational differences. Pair, field and alert filters narrow
+   Review **Differences by trigger hour** in the browser. The buttons count all retained
+   differences for the UTC day before the row limit, grouped by the event that triggered
+   each check. One check can report several fields and a pair can recur. The monitor does
+   not supply both input timestamps. **Exception start** marks the hour containing the
+   start, even if the exception spans other hours.
+
+   Select an hour to read its first 250 differences in priority order. The outcome,
+   observations and comparison count still describe the day. **Return to full day**
+   makes another read. Both reads can change as the host processes events. Hour selection
+   is temporary. Pair, field and alert filters persist during drill-down. Clear them to
+   see all returned rows. Export is unavailable for a truncated selection.
+
+   The host keeps at most 1,000 differences per ticker and event type across dates.
+   Older differences can disappear before comparison counts. The absence of retained alerts cannot
+   establish that all comparisons passed. Review alerts separately from informational
+   differences. Pair, field and alert filters narrow
    the returned sample only. The host returns up to 250 differences, alerts first and newest first.
    Personal difference-table views can save those filters. Applying one reuses the selected day's
    data and never restores evidence. An unavailable saved pair yields no matches. Clear filters
@@ -494,6 +509,9 @@ data from the provider.
 
    Desktop Data quality and scripts use the same read model via
    `GET /api/quality/source-agreement/{symbol}?date=yyyy-MM-dd&eventType=Trade|Quote`.
+   Scripts may append `&utcHour=0` through `&utcHour=23`. Verify the echoed `utcHour`
+   before using scoped rows. The sparse `hours` list always covers the retained day
+   on supporting hosts. Older hosts may ignore the query and return only day detail.
    The running host retains evidence in memory for a limited period and clears it on restart.
    The older `GET /api/quality/comparison/{symbol}` remains for compatibility. Its recommended
    provider, completeness score and zero latency are heuristics.

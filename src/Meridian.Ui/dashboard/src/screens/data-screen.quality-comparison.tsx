@@ -22,7 +22,8 @@ export function QualityComparison({ target, close }: { target: QualityException;
   const title = useId();
   const description = useId();
   const gap = target.kind === "quality-gap";
-  const [date, setDate] = useState(() => exceptionDate(gap ? target.from : target.timestamp));
+  const start = gap ? target.from : target.timestamp;
+  const [date, setDate] = useState(() => exceptionDate(start));
   const [event, setEvent] = useState(gap ? target.eventType : "");
   const eventType = SOURCE_AGREEMENT_EVENT_TYPES.find(type => type === event);
   const symbol = target.symbol.trim();
@@ -53,7 +54,8 @@ export function QualityComparison({ target, close }: { target: QualityException;
         {!symbol ? <p role="alert">No market-data ticker was supplied.</p>
           : !date || date > utcToday() ? <p role="status">Choose a valid UTC date through today.</p>
           : !eventType ? <p role="status">Choose trades or quotes to investigate. This exception has no matching comparison type.</p>
-          : <SourceAgreementEvidence symbol={symbol} utcDate={date} eventType={eventType} />}
+          : <SourceAgreementEvidence symbol={symbol} utcDate={date} eventType={eventType}
+              exceptionHour={date === exceptionDate(start) ? new Date(start).getUTCHours() : undefined} />}
       </DialogContent>
     </Dialog>, document.body);
 }
