@@ -17,17 +17,25 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerEntityPostingHol
         CancellationToken ct = default)
     {
         var key = EntityPostingLockKey(fundProfileId, fundStructureNodeId);
-        var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(_options.ConnectionString))
+            throw new InvalidOperationException("LedgerJournalStoreOptions.ConnectionString is not configured.");
+
+        // The hold lives on its own unpooled physical session: it must not take a slot the close's own
+        // reads and save need from the journal pool, and closing that session always releases the lock.
+        var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(_options.ConnectionString)
+        {
+            Pooling = false,
+            Multiplexing = false
+        }.ConnectionString);
         try
         {
+            await connection.OpenAsync(ct).ConfigureAwait(false);
             await using var command = new NpgsqlCommand("select pg_advisory_lock(hashtextextended(@key, 0))", connection);
             command.Parameters.AddWithValue("key", key);
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
         catch
         {
-            // A cancelled wait can leave the session state unknown; never return it to the pool.
-            NpgsqlConnection.ClearPool(connection);
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
@@ -71,13 +79,11 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerEntityPostingHol
             {
                 await using var command = new NpgsqlCommand("select pg_advisory_unlock(hashtextextended(@key, 0))", connection);
                 command.Parameters.AddWithValue("key", key);
-                if (await command.ExecuteScalarAsync(CancellationToken.None).ConfigureAwait(false) is not true)
-                    NpgsqlConnection.ClearPool(connection);
+                await command.ExecuteScalarAsync(CancellationToken.None).ConfigureAwait(false);
             }
-            catch
+            catch (Exception exception) when (exception is NpgsqlException or InvalidOperationException)
             {
-                // Closing the physical session is what releases a session lock that could not be unlocked.
-                NpgsqlConnection.ClearPool(connection);
+                // Closing the unpooled session below releases the lock regardless.
             }
             finally
             {

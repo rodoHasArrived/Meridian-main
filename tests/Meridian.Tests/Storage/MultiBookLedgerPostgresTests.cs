@@ -434,6 +434,32 @@ public sealed class MultiBookLedgerPostgresTests
         (await fixture.Store.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: fixture.Gaap.LedgerBookId))).Should().ContainSingle();
     }
 
+    // The hold must not take a slot from the journal pool the close's own reads and save use, so a close
+    // of a declared book completes even with a single-connection pool.
+    [LedgerDatabaseFact]
+    public async Task Close_OfADeclaredBook_CompletesWithASingleConnectionPool()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Declare(fixture.Gaap, "synthetic.purchase");
+        var singleSlot = new LedgerJournalStoreOptions
+        {
+            ConnectionString = new Npgsql.NpgsqlConnectionStringBuilder(fixture.Database.Options.ConnectionString)
+            {
+                MaxPoolSize = 1,
+                ApplicationName = $"single-slot-{Guid.NewGuid():N}",
+                Timeout = 5
+            }.ConnectionString,
+            SchemaName = fixture.Database.Options.SchemaName
+        };
+        var service = new PostgresLedgerBookService(new PostgresLedgerJournalStore(singleSlot, new FixtureTenant()));
+
+        var closed = await service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId,
+                new CloseLedgerPeriodRequest(LedgerPeriodCloseKindDto.SoftClose, "synthetic-controller"))
+            .WaitAsync(TimeSpan.FromSeconds(60));
+
+        closed.Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed);
+    }
+
     // A close of a book with declared requirements waits for an append of the entity already in flight,
     // so its required-event check reads after that append commits instead of racing it.
     [LedgerDatabaseFact]
