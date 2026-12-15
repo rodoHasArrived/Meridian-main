@@ -101,12 +101,17 @@ public record BackfillRequestDto(string? Provider, string[] Symbols, DateOnly? F
 /// <param name="Use"><c>research</c> (default), <c>backtest</c>, <c>display</c>, <c>redistribution</c> or <c>valuation</c>.</param>
 /// <param name="Market">Required market coverage.</param>
 /// <param name="PinnedSources">Only these sources, in this order.</param>
+/// <param name="Completeness">
+/// <c>allowPartial</c>, <c>complete</c> or <c>attested</c>; null applies the use's default (research
+/// and display allow explicitly partial acquisitions; backtest, valuation and redistribution do not).
+/// </param>
 public sealed record BackfillSourcePolicyDto(
     string? PriceBasis = null,
     string? Currency = null,
     string? Use = null,
     string? Market = null,
-    string[]? PinnedSources = null);
+    string[]? PinnedSources = null,
+    string? Completeness = null);
 
 /// <summary>Request to generate a dry-run backfill plan.</summary>
 public record DryRunPlanRequest(string[] Symbols);

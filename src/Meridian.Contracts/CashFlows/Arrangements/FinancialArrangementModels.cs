@@ -90,7 +90,32 @@ public sealed record FinancialArrangementDefinition(
     IReadOnlyList<ArrangementRateRevision>? RateRevisions = null,
     ScheduleConventionTerms? Conventions = null,
     ArrangementPerspective Perspective = ArrangementPerspective.Lender,
-    int SchemaVersion = FinancialArrangementVersions.Schema);
+    int SchemaVersion = FinancialArrangementVersions.Schema)
+{
+    /// <summary>
+    /// The borrower's contractual right to repay principal early, with its optional early-repayment
+    /// fee. Absent means no prepayment right is stated, so no prepayment scenario is calculated.
+    /// Omitted from JSON when absent, so existing definitions keep their hashes.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ArrangementPrepaymentTerms? Prepayment { get; init; }
+}
+
+/// <summary>
+/// A voluntary prepayment right exercisable on scheduled payment dates. <paramref name="FeeRate"/> is an
+/// early-repayment fee on the prepaid principal in the definition's rate unit; absent means no fee is
+/// charged. The right is retained on the definition; a prepayment is never assumed.
+/// </summary>
+/// <remarks>
+/// <para><c>FeeId</c>: Identifier of the fee line; defaults to <see cref="DefaultFeeId"/> when a fee rate is stated.</para>
+/// </remarks>
+public sealed record ArrangementPrepaymentTerms(decimal? FeeRate = null, string? FeeId = null)
+{
+    public const string DefaultFeeId = "prepayment-fee";
+
+    [JsonIgnore]
+    public string EffectiveFeeId => string.IsNullOrWhiteSpace(FeeId) ? DefaultFeeId : FeeId.Trim();
+}
 
 /// <remarks>
 /// <para><c>Spread</c>: Contractual spread over the reference rate in the definition's rate unit.</para>
@@ -144,7 +169,11 @@ public sealed record FinancialArrangementTemplateDescriptor(
     IReadOnlyList<ArrangementRepaymentKind> Repayments,
     IReadOnlyList<ArrangementFeeKind> CalculableFees,
     bool AllowsCalls,
-    IReadOnlyList<string> Limitations);
+    IReadOnlyList<string> Limitations)
+{
+    /// <summary>Whether the template accepts a voluntary prepayment right and its early-repayment fee.</summary>
+    public bool AllowsPrepayment { get; init; }
+}
 
 /// <summary>
 /// One contractual amount by component. <paramref name="Amount"/> is signed for the perspective
@@ -311,4 +340,5 @@ public static class FinancialArrangementVersions
     public const int Schema = 1;
     public const string OpeningBalanceFee = "financial-arrangement-opening-balance-fee-v1";
     public const string Builder = "financial-arrangement-builder-v1";
+    public const string PrepaymentScenario = "financial-arrangement-prepayment-scenario-v1";
 }

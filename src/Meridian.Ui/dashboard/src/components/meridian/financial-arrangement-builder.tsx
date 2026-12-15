@@ -3,6 +3,7 @@ import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { FinancialArrangementContingencyPanel } from "@/components/meridian/financial-arrangement-contingency-panel";
 import { FinancialArrangementEvidencePanel } from "@/components/meridian/financial-arrangement-evidence-panel";
 import { FinancialArrangementObligationPanel } from "@/components/meridian/financial-arrangement-obligation-panel";
+import { FinancialArrangementPrepaymentPanel } from "@/components/meridian/financial-arrangement-prepayment-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -53,6 +54,8 @@ export interface ArrangementDraft {
   chargeOpeningBalanceFee: boolean;
   openingBalanceFeeId: string;
   openingBalanceFeeRate: string;
+  prepaymentPermitted: boolean;
+  prepaymentFeeRate: string;
   perspective: ArrangementPerspective;
 }
 
@@ -60,7 +63,8 @@ const initialDraft: ArrangementDraft = {
   templateId: "", name: "Hypothetical arrangement", currency: "USD", startDate: "", maturityDate: "", principal: "",
   paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "", indexName: "", spread: "", floor: "", cap: "",
   fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", upfrontFee: "", firstCallDate: "", callPrice: "",
-  chargeOpeningBalanceFee: false, openingBalanceFeeId: "", openingBalanceFeeRate: "", perspective: "Lender"
+  chargeOpeningBalanceFee: false, openingBalanceFeeId: "", openingBalanceFeeRate: "",
+  prepaymentPermitted: false, prepaymentFeeRate: "", perspective: "Lender"
 };
 
 const optional = (value: string) => (value.trim() === "" ? null : value.trim());
@@ -111,6 +115,10 @@ export function toArrangementDefinition(draft: ArrangementDraft, template: Finan
     calls: template?.allowsCalls && draft.firstCallDate && optional(draft.callPrice)
       ? [{ firstCallDate: draft.firstCallDate, cleanPricePercentOfPar: draft.callPrice.trim() }]
       : null,
+    // Only stated when chosen, so definitions without a right keep their portable JSON and hash.
+    ...(template?.allowsPrepayment && draft.prepaymentPermitted
+      ? { prepayment: { feeRate: optional(draft.prepaymentFeeRate) } }
+      : {}),
     perspective: draft.perspective,
     schemaVersion: 1
   };
@@ -283,6 +291,17 @@ export function FinancialArrangementBuilder() {
             </>}
           </fieldset>
         )}
+        {template?.allowsPrepayment && (
+          <fieldset className="grid gap-2 rounded border border-border/60 p-2 md:col-span-4 md:grid-cols-2">
+            <legend>Voluntary prepayment</legend>
+            <label className="flex items-center gap-2 md:col-span-2">
+              <input type="checkbox" checked={draft.prepaymentPermitted}
+                onChange={(e) => update({ prepaymentPermitted: e.target.checked })} />
+              The borrower may prepay principal on scheduled payment dates (never assumed in the projection)
+            </label>
+            {draft.prepaymentPermitted && text(`Early-repayment fee on prepaid principal (${draft.rateUnit}, optional)`, "prepaymentFeeRate")}
+          </fieldset>
+        )}
         <div className="flex flex-wrap gap-2 md:col-span-4">
           <Button type="submit" size="sm" disabled={busy !== null || !template} aria-busy={busy === "preview"}>{busy === "preview" ? "Calculating…" : "Preview cash flows"}</Button>
           <Button type="button" size="sm" variant="outline" disabled={!preview?.isCalculated || alternatives.length >= 10}
@@ -343,6 +362,9 @@ export function FinancialArrangementBuilder() {
           </ul>
           {submitted && preview.isCalculated ? (
             <FinancialArrangementContingencyPanel definition={submitted.definition} discountRateUnit={draft.rateUnit} />
+          ) : null}
+          {submitted && preview.isCalculated ? (
+            <FinancialArrangementPrepaymentPanel definition={submitted.definition} discountRateUnit={draft.rateUnit} />
           ) : null}
           <p className="break-all font-mono text-muted-foreground" aria-label="Arrangement evidence">
             Hypothetical · not postable · no transaction authority · definition {preview.definitionHash}
