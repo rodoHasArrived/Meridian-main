@@ -19084,6 +19084,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveVersionHeaderDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCurvesJsonContext"
     },
     {
@@ -40127,6 +40133,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveVersionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveVersionHeaderDto"
     },
     {
       "kind": "contract-set-member",
@@ -84131,7 +84143,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "37c15002cd2e786022551cf00e4cc1a0d7ec43de3e1e9d62375dff959e1cf611",
+  "fingerprint": "040cab4417d4d3a5cb5ab5ce2bdacdf3707b321d29bb610016f43841dd66d511",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -103263,6 +103275,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveVersionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SecurityCurveVersionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityCurveVersionHeaderDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityCurveVersionHeaderDto"
     },
     {
       "classification": "class",
@@ -123612,10 +123630,10 @@
   ],
   "summary": {
     "contract_references": 5210,
-    "contract_set_memberships": 6911,
-    "edges": 13981,
+    "contract_set_memberships": 6913,
+    "edges": 13983,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6844
+    "nodes": 6845
   }
 }
