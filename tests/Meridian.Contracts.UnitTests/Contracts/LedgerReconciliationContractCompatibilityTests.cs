@@ -153,7 +153,9 @@ public sealed class LedgerReconciliationContractCompatibilityTests
             AmountTolerance: 0.01m,
             MaxAsOfDriftMinutes: 5)
         {
-            BankEntityId = bankEntityId
+            BankEntityId = bankEntityId,
+            StrictHistoricalPreview = true,
+            UnsupportedHistoricalPreviewCount = 2
         };
 
         LedgerReconciliationContractCompatibility.EnsureReconciliationSummaryRequiredFields(dto);
@@ -164,6 +166,8 @@ public sealed class LedgerReconciliationContractCompatibilityTests
         Assert.Contains("\"breakCount\"", json);
         Assert.Contains("\"openBreakCount\"", json);
         Assert.Contains($"\"bankEntityId\":\"{bankEntityId:D}\"", json);
+        Assert.Contains("\"strictHistoricalPreview\":true", json);
+        Assert.Contains("\"unsupportedHistoricalPreviewCount\":2", json);
         Assert.DoesNotContain("\"BankEntityId\"", json);
     }
 
@@ -197,7 +201,7 @@ public sealed class LedgerReconciliationContractCompatibilityTests
             "MaxAsOfDriftMinutes", "SecurityIssueCount", "HasSecurityCoverageIssues",
             "BankTransactionCount", "BankBreakCount", "ExpectedAccountingEventCount",
             "ExpectedJournalPreviewCount", "SecurityMasterAccountingIssueCount", "HasSecurityMasterAccountingIssues",
-            "BankEntityId");
+            "BankEntityId", "StrictHistoricalPreview", "UnsupportedHistoricalPreviewCount");
 
         AssertMembers(typeof(StrategyRunContinuityDto),
             "Run", "Lineage", "CashFlow", "Reconciliation", "ContinuityStatus");
