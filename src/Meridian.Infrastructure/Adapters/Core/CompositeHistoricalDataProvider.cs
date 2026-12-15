@@ -5,6 +5,7 @@ using Meridian.Core.Exceptions;
 using Meridian.Core.Config;
 using DataSourceType = Meridian.Infrastructure.DataSources.DataSourceType;
 using Meridian.Core.Logging;
+using Meridian.Execution.Logging;
 using Meridian.Contracts.Backfill;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Models;
@@ -538,10 +539,10 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                         var completedStatus = partialDetail is null ? "completed" : "completed-partial";
                         if (partialDetail is null)
                             _log.Information("Successfully retrieved {Count} {Operation} from {Provider} for {Symbol}",
-                                results.Count, operationLabel, provider.Name, symbol);
+                                results.Count, operationLabel, provider.Name, LogSanitizer.Sanitize(symbol));
                         else
                             _log.Warning("Retrieved an explicitly partial acquisition of {Count} {Operation} from {Provider} for {Symbol}: {Detail}",
-                                results.Count, operationLabel, provider.Name, symbol, partialDetail);
+                                results.Count, operationLabel, provider.Name, LogSanitizer.Sanitize(symbol), LogSanitizer.Sanitize(partialDetail));
                         Report(provider.Name, completedStatus, results.Count, error: partialDetail);
 
                         // Optionally validate against other providers
@@ -631,7 +632,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                 var stalePartialDetail = describeAccepted?.Invoke(freshestStaleProvider, freshestStaleResult);
                 if (stalePartialDetail is not null)
                     _log.Warning("The accepted stale {Operation} for {Symbol} from {Provider} was also an explicitly partial acquisition: {Detail}",
-                        operationLabel, symbol, freshestStaleProvider.Name, stalePartialDetail);
+                        operationLabel, LogSanitizer.Sanitize(symbol), freshestStaleProvider.Name, LogSanitizer.Sanitize(stalePartialDetail));
                 Report(freshestStaleProvider.Name, "stale-data-accepted", freshestStaleResult.Count,
                     error: stalePartialDetail is null ? freshestStaleVerdict.Description : $"{freshestStaleVerdict.Description}; {stalePartialDetail}");
                 capture?.Observe(freshestStaleProvider, BackfillProviderObservation.StaleAccepted);
