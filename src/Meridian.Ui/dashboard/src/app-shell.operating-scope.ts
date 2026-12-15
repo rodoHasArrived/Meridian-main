@@ -83,6 +83,8 @@ export interface OperatingScopeBarSegment {
 }
 
 export interface AppShellOperatingScopeState {
+  /** Omitted dimensions stay empty when following links from a shared view. */
+  completeScope?: boolean;
   label: string;
   summary: string;
   /** Optional so hand-built scope states predating the entity and fund dimensions stay valid. */
@@ -161,6 +163,8 @@ export function buildOperatingScopeFromSearch(
   activeRoute: string | null = null
 ): AppShellOperatingScopeState {
   const routeScope = readOperatingScopeFromSearch(search, activeRoute);
+  const completeScope = readSearchValue(search, "scopeMode") === "complete";
+  if (completeScope) fallback = null;
   const entityId = routeScope.entityId ?? normalizeScopeToken(fallback?.entityId, 72);
   const fundId = routeScope.fundId ?? normalizeScopeToken(fallback?.fundId, 72);
   const subjectSymbol = routeScope.symbol ?? normalizeSubjectSymbol(fallback?.symbol ?? null);
@@ -203,6 +207,7 @@ export function buildOperatingScopeFromSearch(
 
   return {
     label: "Operating scope",
+    ...(completeScope ? { completeScope: true } : {}),
     summary,
     entityId,
     fundId,
@@ -259,6 +264,12 @@ export function carryScopeToSharedView(url: URL, scope: AppShellOperatingScopeIn
 }
 
 export function appendOperatingScopeToRoute(route: string, operatingScope: AppShellOperatingScopeState): string {
+  // Even an empty selection must stay isolated on the next page or in a new tab.
+  if (operatingScope.completeScope) {
+    const destination = new URLSearchParams(route.split("#")[0].split("?")[1] ?? "");
+    if (hasExplicitRecordScope(destination)) return route;
+    route = appendSearchValue(route, "scopeMode", "complete", true);
+  }
   if (!operatingScope.hasScope) return route;
   const carriedScopeKeys = operatingScopeCarriedKeysForRoute(route);
   return operatingScope.queryParams

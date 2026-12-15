@@ -431,3 +431,13 @@ describe("unambiguous operating scope links", () => {
     expect(summarizeOperatingScopeForRoute(target, buildOperatingScopeFromSearch("", previous))).toBeNull();
   });
 });
+
+describe("complete shared scope navigation", () => {
+  it.each(["", "&symbol=AAPL"])("preserves isolation through shell links %s", selection => {
+    const search = "?scopeMode=complete" + selection;
+    const scope = buildOperatingScopeFromSearch(search, { fundAccountId: "recipient", symbol: "IBM" });
+    expect(appendOperatingScopeToRoute("/trading#orders", scope)).toBe("/trading" + search + "#orders");
+    expect(appendOperatingScopeToRoute("/trading?recordScope=1", scope)).toBe("/trading?recordScope=1");
+    expect(removeOperatingScopeFromSearch(search + "&tab=history")).toBe("?tab=history");
+  });
+});

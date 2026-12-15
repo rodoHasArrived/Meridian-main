@@ -177,6 +177,15 @@ try {
     assert.equal(new URL(recipient.url()).searchParams.get("fundAccountId"), null);
     assert.equal(await recipient.evaluate(key => localStorage.getItem(key), key), preference);
     assert.match(await recipient.locator(".workstation-header-scope").innerText(), /AAPL/);
+    const trading = recipient.locator(".workstation-rail-desktop").getByRole("link", { name: /^Open Trading workspace/ });
+    await trading.click();
+    await recipient.waitForURL(url => url.pathname.endsWith("/trading"));
+    await measureShell(recipient);
+    const target = new URL(recipient.url());
+    assert.equal(target.searchParams.get("scopeMode"), "complete");
+    assert.equal(target.searchParams.get("symbol"), "AAPL");
+    assert.equal(target.searchParams.get("fundAccountId"), null);
+    assert.equal(await recipient.evaluate(key => localStorage.getItem(key), key), preference);
     await recipient.close();
     assert.deepEqual(errors, []);
 } finally {
