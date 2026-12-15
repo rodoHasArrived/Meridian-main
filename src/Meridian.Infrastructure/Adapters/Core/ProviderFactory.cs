@@ -526,7 +526,7 @@ public sealed partial class ProviderFactory
         return new CompositeHistoricalDataProvider(
             providers,
             enableSymbolResolution ? _symbolResolver : null,
-            enableCrossValidation: false,
+            enableCrossValidation: _config.Backfill?.EnableCrossValidation ?? false,
             enableRateLimitRotation: _config.Backfill?.EnableRateLimitRotation ?? true,
             rateLimitRotationThreshold: _config.Backfill?.RateLimitRotationThreshold ?? 0.8,
             log: _log,

@@ -8,7 +8,7 @@ public static partial class ExecutionEndpoints
 {
     private static readonly object AuthorizedBrokerageAccountKey = new();
 
-    private static async Task<List<OrderState>> ReadVisibleOrdersAsync(
+    internal static async Task<IReadOnlyList<OrderState>> ReadVisibleOrdersAsync(
         HttpContext context, IReadOnlyList<OrderState> orders)
     {
         // Pending orders can lack a broker identifier until the gateway acknowledges them.

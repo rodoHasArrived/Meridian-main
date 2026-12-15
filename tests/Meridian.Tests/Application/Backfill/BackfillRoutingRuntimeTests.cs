@@ -98,6 +98,49 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
         admission.GetStatus("first")!.RequestsInWindow.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SnapshotCompositeFollowsConfiguredCrossValidation(bool enabled)
+    {
+        var provider = new RecordingProvider("alternative", _ => [Bar("alternative")]);
+        using var admission = new BackfillRoutingAdmission([provider], perProvider: 1);
+        var snapshot = new BackfillRoutingSnapshot([new(provider, 0)], new BackfillConfig(EnableCrossValidation: enabled),
+            admission, DateTimeOffset.UtcNow);
+        using var route = snapshot.CreateComposite([], null, Serilog.Log.Logger, null);
+
+        snapshot.CrossValidationEnabled.Should().Be(enabled);
+        route.CrossValidates.Should().Be(enabled);
+    }
+
+    [Fact]
+    public async Task CrossValidationSkipsComparisonWhenItsAdmissionSlotIsTaken()
+    {
+        var comparisonCalls = 0;
+        var serving = new RecordingProvider("serving", _ => [Bar("serving")]);
+        var comparison = new RecordingProvider("comparison", _ =>
+        {
+            Interlocked.Increment(ref comparisonCalls);
+            return [Bar("comparison")];
+        });
+        using var admission = new BackfillRoutingAdmission([serving, comparison], perProvider: 1);
+        var snapshot = new BackfillRoutingSnapshot([new(serving, 0), new(comparison, 1)],
+            new BackfillConfig(EnableCrossValidation: true), admission, DateTimeOffset.UtcNow);
+        using var route = snapshot.CreateComposite([], null, Serilog.Log.Logger, null);
+        var capture = new BackfillProvenanceCapture(route, DataGranularity.Daily, symbolTimelineResolution: false);
+        using var occupied = admission.TryAcquire("comparison");
+        occupied.Should().NotBeNull();
+
+        await route.GetDailyBarsAsync("SPY", Date, Date, capture, CancellationToken.None);
+
+        var receipt = capture.Complete(BackfillProvenanceCapture.DescribeRequest(Date, Date, ["SPY"], DataGranularity.Daily, 1),
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        receipt.CrossValidationResults!.Value.Should().ContainSingle()
+            .Which.Status.Should().Be(Meridian.Contracts.Operations.ProviderCrossValidationStatus.ComparisonSkipped);
+        comparisonCalls.Should().Be(0, "a comparison never waits for, or bypasses, a provider's admission slot");
+        admission.TryAcquire("serving").Should().NotBeNull("the serving slot is released after the fetch");
+    }
+
     [Fact]
     public async Task UnavailableFirstPreferenceWithoutFallbackFailsBeforeFetch()
     {
