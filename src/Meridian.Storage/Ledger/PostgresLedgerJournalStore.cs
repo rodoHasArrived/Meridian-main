@@ -728,6 +728,7 @@ public sealed partial class PostgresLedgerJournalStore :
                 throw PeriodVersionConflict(period.PeriodId, expectedVersion, actualVersion: 0);
             }
 
+            await RejectPeriodSpanningPolicyRevisionAsync(connection, transaction, current, period, ct).ConfigureAwait(false);
             saved = period with { Version = 1 };
             await InsertPeriodAsync(connection, transaction, saved, ct).ConfigureAwait(false);
         }
@@ -759,6 +760,7 @@ public sealed partial class PostgresLedgerJournalStore :
                     .ConfigureAwait(false);
             }
 
+            await RejectPeriodSpanningPolicyRevisionAsync(connection, transaction, current, period, ct).ConfigureAwait(false);
             saved = period with { Version = expectedVersion + 1 };
             var affected = await UpdatePeriodAsync(connection, transaction, saved, expectedVersion, ct).ConfigureAwait(false);
             if (affected != 1)

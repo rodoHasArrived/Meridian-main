@@ -253,6 +253,8 @@ export interface AccountingPostedLedgerViewState {
 
 export interface AccountingPostedLedgerViewModel {
   selectedBook: LedgerBook | null;
+  /** Every ledger book the operator can read, so a surface can offer another book of the same entity. */
+  books: readonly LedgerBook[];
   selectedPeriod: LedgerPeriod | null;
   view: AccountingPostedLedgerViewState;
   selectBook: (ledgerBookId: string) => void;
@@ -1224,6 +1226,7 @@ export function useAccountingPostedLedgerViewModel(
     selectedPeriodLabel,
     selectedPeriodVersion: selectedPeriod?.version ?? null,
     selectedBook,
+    books,
     selectedPeriod,
     /**
      * True once the selected book's period request has come back successfully. A deep link cannot

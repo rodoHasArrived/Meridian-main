@@ -381,6 +381,7 @@ public sealed class PostedPeriodComparisonTests
             var book = new LedgerBookDto(BookId, "fund", Guid.NewGuid(), FundStructureNodeKindDto.Account,
                 "Posted book", "USD", Cutoff, Cutoff);
             fixture.Books.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(book, book with { BaseCurrency = "EUR" });
+            fixture.Books.GetBookAsOfAsync(BookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(book, book with { BaseCurrency = "EUR" });
         }
         else
         {

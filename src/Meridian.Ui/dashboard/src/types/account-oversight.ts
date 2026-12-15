@@ -145,6 +145,7 @@ export interface AccountCashFxConversion {
   provenance: AccountCashProvenance;
 }
 export interface AccountCashForecastRequest {
+  calculationVersion?: string | null;
   runId: string; scope: AccountCashForecastScope; periodStart: string; periodEnd: string;
   openingCash: AccountSettledCashObservation | null; closingCash: AccountSettledCashObservation | null;
   flows: AccountCashFlow[]; fxConversions: AccountCashFxConversion[]; recordedAtUtc: string;
@@ -152,6 +153,7 @@ export interface AccountCashForecastRequest {
   minimumCashThreshold: OversightDecimal; bucketDays: number;
 }
 export interface AccountCashForecastLadder {
+  liquidity?: { minimumCash: string; minimumCashDate: string; firstBreachDate?: string | null; firstRecoveryDate?: string | null; additionalFundingRequired: string } | null;
   engineVersion: string; asOfDate: string; horizonDays: number; baseCurrency: string; scenarioId: string;
   openingCash: OversightDecimal; minimumCashThreshold: OversightDecimal;
   buckets: {
@@ -170,9 +172,23 @@ export interface AccountCashForecastLadder {
   securitiesWithFlows: number; isDecisionReady: boolean; blockingReasons: string[];
 }
 export interface AccountCashForecastSnapshot {
+  currencyLadders?: AccountCashForecastLadder[];
+  residuals?: AccountCashResidual[];
   snapshotId: string; evidenceHash: string; engineVersion: string; inputs: AccountCashForecastRequest;
   openingBaseCash: OversightDecimal | null; actualNetBaseFlow: OversightDecimal | null;
   reconciledClosingBaseCash: OversightDecimal | null; observedClosingBaseCash: OversightDecimal | null;
   closingVariance: OversightDecimal | null; isCertified: boolean; forecastLadder: AccountCashForecastLadder;
   blockers: { code: string; message: string; inputId?: string | null }[];
+}
+
+export interface AccountCashResidual {
+  expectedFlowId: string; currency: string; remainingAmount: string; status: string;
+  originalReceiptDate: string | null; revisedReceiptDate: string | null; includedInForecast: boolean;
+}
+export interface AccountFundingPreview {
+  snapshotId: string;
+  assumptions: { expectedFlowId: string; paymentDate: string }[];
+  currencyLadders: AccountCashForecastLadder[];
+  residuals: AccountCashResidual[];
+  blockers: AccountCashForecastSnapshot["blockers"];
 }

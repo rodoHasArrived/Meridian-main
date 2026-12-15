@@ -2,11 +2,27 @@
 
 # `ledger-contracts` data objects - page 8 of 9
 
-Objects 561-640 of 687. References crossing pages remain available in the dependency manifest.
+Objects 561-640 of 689. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LegacyIntercompanyAttributionDto["LegacyIntercompanyAttributionDto"] {
+        +Guid AccountBindingRevisionId
+        +Guid AccountingArrangementId
+        +Guid AccountingArrangementRevisionId
+        +DateTimeOffset ApprovedAt
+        +string ApprovedBy
+        +Guid AttributionId
+        +string ChartAccountNodeId
+        +string? CompanyId
+        +string EvidenceReference
+        +Guid IntercompanyAgreementId
+        +string IntercompanyAgreementPayloadHash
+        +int IntercompanyAgreementVersion
+    }
+    class Meridian_Contracts_Ledger_LegacyIntercompanyAttributionJsonContext["LegacyIntercompanyAttributionJsonContext"] {
+    }
     class Meridian_Contracts_Ledger_LegacyIntercompanyReviewModeDto["LegacyIntercompanyReviewModeDto"] {
     }
     class Meridian_Contracts_Ledger_LinkIntercompanyCounterpartRequest["LinkIntercompanyCounterpartRequest"] {
@@ -777,27 +793,7 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceStatusDto["PrivateCapitalPaymentIntentEvidenceStatusDto"] {
     }
-    class Meridian_Contracts_Ledger_PrivateCapitalPerformanceDto["PrivateCapitalPerformanceDto"] {
-        +DateOnly? AsOf
-        +string? CapitalAccountId
-        +string Currency
-        +decimal Distributed
-        +decimal? Dpi
-        +IReadOnlyList~PrivateCapitalPerformanceExclusionDto~ ExcludedEntries
-        +IReadOnlyList~PrivateCapitalPerformanceFlowDto~ Flows
-        +DateOnly? InceptionDate
-        +string? InvestorId
-        +PerformanceReturnFigureDto? NetReturn
-        +decimal PaidIn
-        +IReadOnlyList~string~ Reasons
-    }
-    class Meridian_Contracts_Ledger_PrivateCapitalPerformanceExclusionDto["PrivateCapitalPerformanceExclusionDto"] {
-        +DateOnly EffectiveDate
-        +string FundEventType
-        +decimal GrossAmount
-        +string Reason
-        +string SubledgerEntryId
-    }
+    Meridian_Contracts_Ledger_LegacyIntercompanyAttributionDto --> Meridian_Contracts_Ledger_LegacyIntercompanyReviewModeDto
     Meridian_Contracts_Ledger_ManualJournalEntryDraftDto --> Meridian_Contracts_Ledger_ManualJournalEntryEvidenceAttachmentDto
     Meridian_Contracts_Ledger_ManualJournalEntryDraftDto --> Meridian_Contracts_Ledger_ManualJournalEntryLineDto
     Meridian_Contracts_Ledger_ManualJournalEntryDraftDto --> Meridian_Contracts_Ledger_ManualJournalEntryStatusDto
@@ -873,5 +869,4 @@ classDiagram
     Meridian_Contracts_Ledger_PrivateCapitalLedgerImpactDto --> Meridian_Contracts_Ledger_PrivateCapitalLedgerLineImpactDto
     Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto --> Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto
     Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto --> Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceStatusDto
-    Meridian_Contracts_Ledger_PrivateCapitalPerformanceDto --> Meridian_Contracts_Ledger_PrivateCapitalPerformanceExclusionDto
 ```
