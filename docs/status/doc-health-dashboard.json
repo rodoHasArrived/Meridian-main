@@ -3,9 +3,9 @@
   "orphaned_count": 349,
   "no_heading_count": 237,
   "stale_count": 0,
-  "todo_count": 300,
+  "todo_count": 293,
   "health_score": 84,
-  "signal_digest": "sha256:c68d33dddee35ee457416829c6f12a1deee837e4e3e2ba492587620978e0d65f",
+  "signal_digest": "sha256:2bdfe932d90c4c1f80b2b84ead641f9ab104bde0d165e97af49c84f6f116f813",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -1630,14 +1630,14 @@
     {
       "path": "docs/ai/context/operational-evidence-context.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
       "path": "docs/ai/context/README.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -1854,7 +1854,7 @@
     {
       "path": "docs/architecture/meridian-development-intelligence-framework.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -1868,7 +1868,7 @@
     {
       "path": "docs/architecture/meridian-vision.md",
       "has_heading": true,
-      "todo_count": 2,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -1882,7 +1882,7 @@
     {
       "path": "docs/architecture/module-map.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -2610,7 +2610,7 @@
     {
       "path": "docs/domain/strategy-order-execution.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4066,7 +4066,7 @@
     {
       "path": "docs/operators/external-gl-providers.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 2,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4465,7 +4465,7 @@
     {
       "path": "docs/product/README.md",
       "has_heading": true,
-      "todo_count": 5,
+      "todo_count": 4,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -8511,7 +8511,7 @@
     {
       "path": "src/Meridian.Backtesting/README.md",
       "has_heading": true,
-      "todo_count": 2,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
