@@ -732,12 +732,24 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             .Where(static item => item.EventKind is ExpectedAccountingEventKindDto.ReceiveCashInterest or ExpectedAccountingEventKindDto.RecognizePrincipalPaydown)
             .ToArray();
 
+        // Mark occurrences, not values. A row may still contribute to several expected events.
+        var matched = new bool[actualRows.Count];
+        var index = new CashActivityIndex(actualRows, expectedCashEvents.Length);
+        var candidates = new List<SecurityActualCashActivity>();
         foreach (var expected in expectedCashEvents)
         {
-            var candidates = actualRows
-                .Where(actual => IsSameCashEvent(expected, actual))
-                .ToArray();
-            if (candidates.Length == 0)
+            candidates.Clear();
+            foreach (var position in index.CandidatePositions(expected))
+            {
+                var actual = actualRows[position];
+                if (IsSameCashEvent(expected, actual))
+                {
+                    matched[position] = true;
+                    candidates.Add(actual);
+                }
+            }
+
+            if (candidates.Count == 0)
             {
                 issues.Add(CreateIssue(
                     expected.EventKind == ExpectedAccountingEventKindDto.RecognizePrincipalPaydown ? "FACTOR_PAYDOWN_EXTERNAL_CASH_MISSING" : "ACCRUAL_ACTUAL_EVENT_MISSING",
@@ -751,15 +763,20 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
                 continue;
             }
 
-            var sameKindCandidates = candidates
-                .Where(actual => MatchesExpectedKind(expected, actual))
-                .ToArray();
-            var oppositeKindCandidates = candidates
-                .Where(actual => !MatchesExpectedKind(expected, actual))
-                .ToArray();
+            var hasSameKind = false;
+            decimal actualAmount = 0m;
+            foreach (var actual in candidates)
+            {
+                if (MatchesExpectedKind(expected, actual))
+                {
+                    hasSameKind = true;
+                    actualAmount += ResolveComparableAmount(actual, expected);
+                }
+            }
+
             var expectedAmount = expected.PrincipalAmount > 0m ? expected.PrincipalAmount : expected.IncomeAmount;
 
-            if (sameKindCandidates.Length == 0 && oppositeKindCandidates.Length > 0)
+            if (!hasSameKind)
             {
                 issues.Add(CreateIssue(
                     expected.PrincipalAmount > 0m ? "FACTOR_PAYDOWN_CLASSIFICATION_MISMATCH" : "ACCRUAL_CLASSIFICATION_MISMATCH",
@@ -775,7 +792,6 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
                 continue;
             }
 
-            var actualAmount = sameKindCandidates.Sum(actual => ResolveComparableAmount(actual, expected));
             if (Math.Abs(actualAmount - expectedAmount) > request.AmountTolerance)
             {
                 issues.Add(CreateIssue(
@@ -790,14 +806,14 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             }
         }
 
-        foreach (var actual in actualRows)
+        for (var position = 0; position < actualRows.Count; position++)
         {
-            var hasExpected = expectedCashEvents.Any(expected => IsSameCashEvent(expected, actual));
-            if (hasExpected)
+            if (matched[position])
             {
                 continue;
             }
 
+            var actual = actualRows[position];
             var code = actual.PrincipalAmount > 0m
                 ? "FACTOR_REDUCTION_UNRECONCILED"
                 : "ACCRUAL_EXPECTED_EVENT_MISSING";
