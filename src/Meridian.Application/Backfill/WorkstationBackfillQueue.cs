@@ -1,5 +1,6 @@
 using Meridian.Application.Scheduling;
 using Meridian.Contracts.Backfill;
+using Meridian.Core.Config;
 using Meridian.Storage.Backfill;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -70,6 +71,10 @@ public sealed class WorkstationBackfillQueue(
     /// </summary>
     public Task<BackfillPreviewResult> PreviewAsync(BackfillRequest request, string? tenantId, CancellationToken ct = default) =>
         coordinator.PreviewAsync(request, tenantId, history.GetWorkstationQueue(), ct);
+
+    public Task<(BackfillQuotaEstimate Active, BackfillQuotaEstimate Draft)> PreviewBudgetAsync(
+        BackfillRequest request, string tenantId, BackfillBudgetEdit draft, CancellationToken ct = default) =>
+        coordinator.PreviewBudgetAsync(request, tenantId, draft, history.GetWorkstationQueue(), _clock, ct);
 
     public static string GetStatus(BackfillExecutionLog execution, DateTimeOffset now) => execution.Status switch
     {

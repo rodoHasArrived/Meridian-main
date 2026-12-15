@@ -3,6 +3,12 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Core.Config;
+using Meridian.Application.Scheduling;
+using Meridian.Tests.Application.Backfill;
+using BackfillRoutingRuntime = Meridian.Application.Backfill.BackfillRoutingRuntime;
+using WorkstationBackfillQueue = Meridian.Application.Backfill.WorkstationBackfillQueue;
+using CoreCoordinator = Meridian.Application.Backfill.BackfillCoordinator;
+using CoreStore = Meridian.Application.UI.ConfigStore;
 using Meridian.Identity;
 using Meridian.Identity.Auth;
 using Meridian.Infrastructure.Adapters.Core;
@@ -144,7 +150,71 @@ public sealed class BackfillProviderEditorTests
         Directory.Delete(root, true);
     }
 
-    private static async Task<(WebApplication App, ConfigStore Store, string Root)> CreateApp(UserPermission permissions, AppConfig? initial = null)
+    [Theory]
+    [InlineData(UserPermission.ManageProviders)]
+    [InlineData(UserPermission.ModifyConfig)]
+    [InlineData(UserPermission.ViewHistoricalData)]
+    public async Task BudgetRequiresBothPermissions(UserPermission permissions)
+    {
+        var (app, store, root) = await CreateApp(permissions);
+        await using (app)
+        {
+            var response = await app.GetTestClient().PutAsJsonAsync("/api/backfill/providers/budgets/quota-test",
+                new BackfillBudgetEdit(50, 1, true));
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            store.Load().Backfill.Should().BeNull();
+        }
+        Directory.Delete(root, true);
+    }
+
+    [Fact]
+    public async Task BudgetPreviewIsReadOnlyAndSaveChangesSubsequentAdmission()
+    {
+        const string route = "/api/backfill/providers/budgets";
+        var config = new AppConfig(Backfill: new(EnableSymbolResolution: false,
+            OperationalBudgets: new() { ["Quota-Test"] = new(ApprovedEquivalentProviders: ["stooq"]) }));
+        var (app, store, root) = await CreateApp(UserPermission.ManageProviders | UserPermission.ModifyConfig, config, true);
+        await using (app)
+        {
+            var client = app.GetTestClient();
+            var original = await File.ReadAllTextAsync(store.ConfigPath);
+            var draft = new BackfillBudgetEdit(50, 1, true);
+            foreach (var invalid in new[] { draft with { ReserveHeadroomPercent = -1 }, draft with { ReserveHeadroomPercent = 100 },
+                draft with { MaxConcurrentRequests = 0 }, draft with { MaxConcurrentRequests = -1 } })
+            {
+                var rejected = await client.PutAsJsonAsync(route + "/quota-test", invalid);
+                rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+            var job = new Meridian.Contracts.Api.BackfillRequestDto("quota-test", ["SPY", "QQQ", "DIA"], new(2024, 1, 16), new(2024, 1, 16));
+            var preview = await client.PostAsJsonAsync(route + "/preview", new { draft, job });
+            preview.EnsureSuccessStatusCode();
+            using var document = JsonDocument.Parse(await preview.Content.ReadAsStringAsync());
+            var result = document.RootElement;
+            result.GetProperty("active").GetProperty("dailyBackfillAllowance").GetInt32().Should().Be(4);
+            result.GetProperty("draft").GetProperty("dailyBackfillAllowance").GetInt32().Should().Be(2);
+            result.GetProperty("draft").GetProperty("queuedCommitment").GetProperty("wouldBeRefused").GetBoolean().Should().BeTrue();
+            (await File.ReadAllTextAsync(store.ConfigPath)).Should().Be(original);
+
+            var saved = await client.PutAsJsonAsync(route + "/quota-test", draft);
+            saved.EnsureSuccessStatusCode();
+            var budgets = store.Load().Backfill!.OperationalBudgets!;
+            budgets.Should().ContainSingle();
+            budgets.Values.Single().ApprovedEquivalentProviders.Should().Equal("stooq");
+            var queue = app.Services.GetRequiredService<WorkstationBackfillQueue>();
+            var request = new Meridian.Application.Backfill.BackfillRequest("quota-test", ["SPY"], job.From, job.To);
+            var receipt = await queue.SubmitAsync(Guid.NewGuid(), "synthetic-provider-tenant", request, null, null);
+            receipt.Quota.ReservedHeadroomPercent.Should().Be(50);
+            receipt.Quota.MaxConcurrentRequests.Should().Be(1);
+            receipt.Quota.QueuedCommitment!.Enforced.Should().BeTrue();
+            var reset = await client.PutAsJsonAsync(route + "/quota-test", new BackfillBudgetEdit(0, null, false));
+            reset.EnsureSuccessStatusCode();
+            (await queue.PreviewAsync(request, "synthetic-provider-tenant")).Quota.DailyBackfillAllowance.Should().Be(4);
+        }
+        Directory.Delete(root, true);
+    }
+
+    private static async Task<(WebApplication App, ConfigStore Store, string Root)> CreateApp(UserPermission permissions, AppConfig? initial = null,
+        bool withBudgetRuntime = false)
     {
         var root = Path.Combine(Path.GetTempPath(), "meridian-provider-editor-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -154,7 +224,28 @@ public sealed class BackfillProviderEditorTests
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(store);
-        builder.Services.AddSingleton<Meridian.Ui.Shared.Services.BackfillCoordinator>();
+        if (withBudgetRuntime)
+        {
+            builder.Services.AddSingleton(new CoreStore(path));
+            builder.Services.AddSingleton(new ProviderFactory(initial!, new EnvironmentCredentialResolver()));
+            builder.Services.AddSingleton(_ => new RateLimiter(new RequestBudgetConfiguration(100, TimeSpan.FromMinutes(1),
+                TimeSpan.Zero, DailyMaximum: 4, Unit: "requests")));
+            builder.Services.AddSingleton(sp =>
+            {
+                var registry = new ProviderRegistry();
+                registry.Register(new WorkstationBackfillQuotaTests.MeteredProvider(quota: sp.GetRequiredService<RateLimiter>()));
+                return registry;
+            });
+            builder.Services.AddSingleton<BackfillRoutingRuntime>();
+            builder.Services.AddHostedService(sp => sp.GetRequiredService<BackfillRoutingRuntime>());
+            builder.Services.AddSingleton(sp => new CoreCoordinator(sp.GetRequiredService<CoreStore>(),
+                sp.GetRequiredService<ProviderRegistry>(), routingRuntime: sp.GetRequiredService<BackfillRoutingRuntime>()));
+            builder.Services.AddSingleton(sp => new BackfillCoordinator(sp.GetRequiredService<CoreCoordinator>()));
+            builder.Services.AddSingleton(new BackfillExecutionHistory(Path.Combine(root, "queue.json")));
+            builder.Services.AddSingleton<WorkstationBackfillQueue>();
+        }
+        else
+            builder.Services.AddSingleton<BackfillCoordinator>();
         var app = builder.Build();
         app.Use(async (context, next) =>
         {

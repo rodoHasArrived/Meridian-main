@@ -74,6 +74,8 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
         var parts = path.Split('.');
         if (!string.Equals(parts[0], "Backfill", StringComparison.OrdinalIgnoreCase))
             return false;
+        if (parts.Length >= 2 && parts[1].Equals("OperationalBudgets", StringComparison.OrdinalIgnoreCase))
+            return true;
         if (parts.Length == 2)
         {
             return parts[1].ToUpperInvariant() is "PROVIDER" or "ENABLEFALLBACK" or
@@ -112,12 +114,15 @@ public sealed class BackfillRoutingRuntime(ConfigStore store, IServiceProvider s
 
             var routingSettings = _applied with
             {
+                OperationalBudgets = settings.OperationalBudgets,
                 Providers = settings.Providers,
                 Provider = settings.Provider,
                 EnableFallback = settings.EnableFallback,
                 EnableRateLimitRotation = settings.EnableRateLimitRotation,
                 RateLimitRotationThreshold = settings.RateLimitRotationThreshold
             };
+            foreach (var provider in settings.OperationalBudgets?.Keys.AsEnumerable() ?? [])
+                BackfillQuotaPlanner.GetPolicy(settings, provider);
             var snapshot = BuildSnapshot(routingSettings, _admission);
             Volatile.Write(ref _current, snapshot);
             _applied = routingSettings;
