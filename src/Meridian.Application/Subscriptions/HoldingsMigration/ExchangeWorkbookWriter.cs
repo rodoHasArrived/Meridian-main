@@ -51,8 +51,19 @@ public static partial class ExchangeWorkbookWriter
         var lines = Records(export.Csv);
         if (lines.Length == 0)
             throw new InvalidOperationException("The canonical export has no header row.");
-        var header = CsvLineSplitter.Split(lines[0]);
-        var rows = lines.Skip(1).Select(line => CsvLineSplitter.Split(line)).ToArray();
+        IReadOnlyList<string> header;
+        IReadOnlyList<string>[] rows;
+        try
+        {
+            header = CsvLineSplitter.Split(lines[0]);
+            rows = lines.Skip(1).Select(line => CsvLineSplitter.Split(line)).ToArray();
+        }
+        catch (FormatException ex)
+        {
+            // Data the canonical CSV carries but cannot be re-read (for example a NUL) is refused as
+            // a workbook rather than failing the request.
+            throw new InvalidOperationException($"This data cannot be exported as a workbook: {ex.Message} Export it as CSV instead.", ex);
+        }
         if (rows.Any(row => row.Count != header.Count))
             throw new InvalidOperationException("The canonical export is not rectangular.");
         // XML cannot carry some control characters. Replacing one would silently change a financial

@@ -259,7 +259,13 @@ public static partial class ExchangeWorkbookReader
                     reader.Read();
                 }
             }
-            cells[column] = Convert(cellRef, type, style, value, formula, inline, context, wholeNumberColumns.Contains(column));
+            var converted = Convert(cellRef, type, style, value, formula, inline, context, wholeNumberColumns.Contains(column));
+            // A decoded _x0000_ yields NUL. CSV import refuses NUL, and so does the workbook path:
+            // it cannot appear in an identity that must round-trip through canonical CSV.
+            if (converted.Issue is null && converted.Text.Contains('\0', StringComparison.Ordinal))
+                converted = new(converted.Text.Replace('\0', '\uFFFD'), Issue(cellRef, "UnreadableCell",
+                    $"Cell {cellRef} holds a NUL character, which is not accepted in exchange fields."));
+            cells[column] = converted;
         }
         return cells;
     }

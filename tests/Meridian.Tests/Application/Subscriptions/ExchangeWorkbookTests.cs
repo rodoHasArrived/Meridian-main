@@ -465,6 +465,26 @@ public sealed class ExchangeWorkbookTests : IDisposable
         stage.Rows.Single(r => r.Disposition == ActivityRowDisposition.Accepted).TradeDate.Should().Be(new DateOnly(2026, 12, 2));
     }
 
+    [Fact]
+    public void DecodedNulCharacters_AreRefusedLikeCsv_AndCanonicalDataWithNulRefusesWorkbookExport()
+    {
+        // _x0000_ decodes to NUL; CSV import already refuses NUL, so the workbook path does too.
+        var stage = StageActivity(Xlsx(Header(ActivityColumns),
+            Row(2, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("10"), S("USD"), S("TX_x0000_123"), N("1")),
+            Row(3, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("20"), S("USD"), S("D-2"), N("1"))));
+
+        stage.Diagnostics.Should().Contain(d => d.RowNumber == 2 && d.Code == "UnreadableCell" && d.Field == "source_transaction_id");
+        stage.Rows.Single(r => r.Disposition == ActivityRowDisposition.Accepted).SourceTransactionId.Should().Be("D-2");
+
+        // A canonical export that holds a NUL is refused as a workbook (409 at the endpoint), not a server error.
+        var export = new HoldingsExportResult(AccountActivitySchema.SchemaId, AccountActivitySchema.SchemaVersion,
+            ActivityHeader + "\n1,deposit,ACCT-001,2026-12-02,,,,,,,,10,USD,TX\u0000123,1\n", "hash", 1, []);
+        FluentActions.Invoking(() => ExchangeWorkbookWriter.FromCanonicalCsv(export, AccountActivitySchema.WorkbookLayout))
+            .Should().Throw<InvalidOperationException>().WithMessage("*Export it as CSV*");
+    }
+
     // ---- workbook fixtures, assembled from raw sheet XML ----
 
     private static readonly string[] ActivityColumns = ActivityHeader.Split(',');
