@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 683. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 684. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -245,13 +245,13 @@ classDiagram
         +string AccountingPolicyVersion
         +string BaseCurrency
         +string ChangeKind
+        +DateOnly? EffectiveFrom
         +string FundProfileId
         +Guid FundStructureNodeId
         +FundStructureNodeKindDto FundStructureNodeKind
         +Guid LedgerBookId
         +string? PriorAccountingPolicyId
         +string? PriorAccountingPolicyVersion
-        +DateTimeOffset RecordedAtUtc
     }
     class Meridian_Contracts_Ledger_LedgerBookQuery["LedgerBookQuery"] {
         +AccountingBasisKindDto? AccountingBasis
