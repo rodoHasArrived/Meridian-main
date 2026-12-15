@@ -671,7 +671,7 @@ The six capability columns mean implementations of the shared streaming, histori
 **Risks and external dependencies:**
 
 - Historical local pacing defaults to 5 requests/minute; real-time/options availability is entitlement-dependent.
-- Streaming supports equities/options; broader historical Forex/Crypto/Index coverage does not imply stream support.
+- Historical aggregate admission covers US stocks. Intraday evidence is available through the direct adapter only.
 - Pacing values describe repository defaults; verify current provider terms and the configured account allowance before operation.
 
 **Degradation / fail-closed behavior:** Missing keys prevent credential-gated factory activation and direct history calls fail. Authentication/rate-limit errors and reconnect state remain visible; duplicate or decreasing per-ticker session sequences are rejected. Missing/invalid source times are rejected and accepted events retain separate receipt metadata. Historical pagination failures cannot certify complete coverage. Corporate-action ingestion uses a hosted Security Master fetcher, not ICorporateActionProvider; failures and cancellation retain completion and persistence progress.
@@ -692,6 +692,7 @@ The six capability columns mean implementations of the shared streaming, histori
 **Targeted evidence:**
 
 - Test: [CrossProviderSimulationTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/CrossProviderSimulationTests.Closure.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/CrossProviderSimulationTests.Closure.cs`)
+- Test: [PolygonAggregateIntegrityTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonAggregateIntegrityTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonAggregateIntegrityTests.cs`)
 - Test: [PolygonOptionsChainProviderTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonOptionsChainProviderTests.WireMock.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/PolygonOptionsChainProviderTests.WireMock.cs`)
 - Test: [ProviderSimulationContractTests](../../../tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderSimulationContractTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/Simulation/ProviderSimulationContractTests.cs`)
 - Test: [PolygonTimestampIntegrityTests](../../../tests/Meridian.Tests/Infrastructure/Providers/PolygonTimestampIntegrityTests.cs) (`tests/Meridian.Tests/Infrastructure/Providers/PolygonTimestampIntegrityTests.cs`)

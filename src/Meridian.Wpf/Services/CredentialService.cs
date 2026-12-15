@@ -373,7 +373,10 @@ public sealed partial class CredentialService : ICredentialService, IDisposable
         }
         catch
         {
-            try { File.Delete(tempPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try
+            { File.Delete(tempPath); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
             throw;
         }
     }
