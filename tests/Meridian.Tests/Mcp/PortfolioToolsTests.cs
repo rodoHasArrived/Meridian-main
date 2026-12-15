@@ -11,8 +11,8 @@ namespace Meridian.Tests.Mcp;
 
 /// <summary>
 /// The portfolio tools let an assistant answer "what do we hold, how exposed are we, is the desk
-/// ready, and what does the cash ladder project?" They must only read allowlisted GET routes with
-/// the operator's session, refuse values the server would silently clamp, and state a refusal or an
+/// ready, and which cash-ladder scenarios exist?" They must only read allowlisted GET routes with
+/// the operator's session, refuse invalid inputs, and state a refusal or an
 /// unconfigured service instead of relaying it as data.
 /// </summary>
 public sealed class PortfolioToolsTests
@@ -30,11 +30,9 @@ public sealed class PortfolioToolsTests
         await tools.GetSymbolExposureAsync(" BRK.B ");
         await tools.GetTradingReadinessAsync();
         await tools.GetTradingReadinessAsync(Account.ToString());
-        await tools.GetCashLadderAsync();
-        await tools.GetCashLadderAsync(fundAccountId: Account.ToString(), scenario: "rates-up-100bp", horizonDays: 366, bucketDays: 31, minimumCash: 250000.50m);
         await tools.GetCashLadderScenariosAsync();
 
-        handler.Requests.Should().HaveCount(8);
+        handler.Requests.Should().HaveCount(6);
         handler.Requests.Should().OnlyContain(request => request.Method == HttpMethod.Get);
         handler.Requests.Should().OnlyContain(request => request.Cookie.StartsWith("mdc-session=", StringComparison.Ordinal));
         handler.Requests.Should().OnlyContain(request => !request.HasAuthorization);
@@ -44,24 +42,15 @@ public sealed class PortfolioToolsTests
             "/api/portfolio/symbols/BRK.B/exposure",
             "/api/workstation/trading/readiness",
             $"/api/workstation/trading/readiness?fundAccountId={Account:D}",
-            "/api/portfolio/cash-ladder?horizonDays=90&bucketDays=7",
-            $"/api/portfolio/cash-ladder?horizonDays=366&bucketDays=31&scenario=rates-up-100bp&minimumCash=250000.50&fundAccountId={Account:D}",
             "/api/portfolio/cash-ladder/scenarios");
     }
 
     [Fact]
-    public async Task Tools_RefuseValuesTheServerWouldClampOrMisroute_WithoutCallingIt()
+    public async Task Tools_RefuseInvalidInputs_WithoutCallingTheServer()
     {
         var handler = new RecordingHandler(HttpStatusCode.OK);
         var tools = CreateTools(handler);
 
-        // The ladder endpoint clamps horizon and bucket width silently, so an assistant would
-        // describe a 366-day ladder as the 1000-day one it asked for.
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => tools.GetCashLadderAsync(horizonDays: 1000));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => tools.GetCashLadderAsync(horizonDays: 0));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => tools.GetCashLadderAsync(bucketDays: 32));
-        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetCashLadderAsync(fundAccountId: "acct-7"));
-        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetCashLadderAsync(scenario: "base\n"));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetTradingReadinessAsync(Guid.Empty.ToString()));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetSymbolExposureAsync(" "));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetSymbolExposureAsync("AAPL\tMSFT"));
@@ -106,7 +95,7 @@ public sealed class PortfolioToolsTests
     {
         var tools = CreateTools(new ThrowingHandler());
 
-        (await tools.GetCashLadderAsync()).Should().Be("Cash ladder unavailable: cannot reach the configured workstation API.");
+        (await tools.GetPortfolioPositionsAsync()).Should().Be("Portfolio positions unavailable: cannot reach the configured workstation API.");
     }
 
     [Fact]
@@ -115,10 +104,12 @@ public sealed class PortfolioToolsTests
         var routes = new[]
         {
             PortfolioTools.AggregatePositionsRoute, PortfolioTools.ExposureRoute, PortfolioTools.SymbolExposureRoute,
-            PortfolioTools.TradingReadinessRoute, PortfolioTools.CashLadderRoute, PortfolioTools.CashLadderScenariosRoute,
+            PortfolioTools.TradingReadinessRoute, PortfolioTools.CashLadderScenariosRoute,
         };
 
         LedgerApiClient.OperationsReadRoutes.Should().Contain(routes);
+        LedgerApiClient.OperationsReadRoutes.Should().NotContain("api/portfolio/cash-ladder",
+            "the projection service does not enforce fund-account scope");
         LedgerApiClient.OperationsReadRoutes.Should().NotContain(route =>
             route.Contains("brokerage-recovery", StringComparison.Ordinal) || route.Contains("watch-conditions", StringComparison.Ordinal)
             || route.Contains("/comparison", StringComparison.Ordinal) || route.EndsWith("/evaluate", StringComparison.Ordinal),
@@ -133,7 +124,7 @@ public sealed class PortfolioToolsTests
             .OfType<string>()
             .Should().BeEquivalentTo(
                 "get_portfolio_positions", "get_portfolio_exposure", "get_symbol_exposure",
-                "get_trading_readiness", "get_cash_ladder", "get_cash_ladder_scenarios");
+                "get_trading_readiness", "get_cash_ladder_scenarios");
     }
 
     private static PortfolioTools CreateTools(HttpMessageHandler handler) =>

@@ -73,7 +73,6 @@ public sealed class LedgerApiClient
         "api/portfolio/exposure",
         "api/portfolio/symbols/{symbol}/exposure",
         "api/workstation/trading/readiness",
-        "api/portfolio/cash-ladder",
         "api/portfolio/cash-ladder/scenarios",
     };
 

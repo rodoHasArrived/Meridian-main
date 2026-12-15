@@ -226,14 +226,10 @@ requires ViewTrades, and the server removes contributions from accounts the oper
 | Gross, net, long and short exposure and the top concentrations, on the basis pre-trade risk enforces (cost basis times multiplier, not a market valuation) | `get_portfolio_exposure` | none |
 | How much of one symbol is already held, net and gross, before proposing an order | `get_symbol_exposure` | `symbol` |
 | Whether the desk is ready for paper or live operation, and which gates and blockers stand in the way | `get_trading_readiness` | none (`fundAccountId` optional) |
-| The projected cash ladder, its scenario, assumptions and whether it is decision ready | `get_cash_ladder` | none (`fundAccountId`, `scenario`, `horizonDays` 1-366, `bucketDays` 1-31, `minimumCash` optional) |
 | Which cash-ladder stress scenarios exist and what each models and assumes | `get_cash_ladder_scenarios` | none |
 
-The ladder endpoint clamps `horizonDays` and `bucketDays` silently, so the tool refuses values outside
-those bounds instead of describing a clamped ladder as the one requested. An unknown `scenario` is
-passed through: the server falls back to the base projection and says so in `warnings`. A ladder with
-`isDecisionReady` false is not a liquidity answer; explain its `blockingReasons`. None of these tools
-syncs a brokerage account, evaluates or saves a watch condition, or changes a limit.
+MCP exposes the scenario catalog. Cash projections require a fund-account scoped service before
+they can be exposed through MCP. These tools only read data.
 
 Behavior an assistant can rely on:
 

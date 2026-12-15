@@ -13,8 +13,8 @@ using Xunit;
 namespace Meridian.Tests.Ui;
 
 /// <summary>
-/// The MCP portfolio tools read the same server-computed positions, exposure, readiness and cash
-/// ladder the Portfolio and Trading workspaces show, through a real operator session against the
+/// The MCP portfolio tools read server-computed positions, exposure, readiness and the cash-ladder
+/// scenario catalog through a real operator session against the
 /// real endpoints. Figures are relayed as the server computed them, and an unconfigured service is
 /// stated rather than presented as an empty book.
 /// </summary>
@@ -23,7 +23,7 @@ public sealed partial class WorkstationEndpointsTests
     private const string McpPortfolioAccount = "7d1e2f3a-4b5c-4d6e-8f9a-0b1c2d3e4f5a";
 
     [Fact]
-    public async Task McpPortfolioTools_RelayServerComputedPositionsExposureAndCashLadder_ThroughTheOperatorSession()
+    public async Task McpPortfolioTools_RelayServerComputedPositionsExposureAndScenarios_ThroughTheOperatorSession()
     {
         var aggregator = Substitute.For<IAggregatePortfolioService>();
         aggregator.GetAggregatedPositions(Arg.Any<IReadOnlyList<string>?>()).Returns(
@@ -73,15 +73,6 @@ public sealed partial class WorkstationEndpointsTests
         using (var scenarios = JsonDocument.Parse(await tools.GetCashLadderScenariosAsync()))
             scenarios.RootElement.EnumerateArray().Select(item => item.GetProperty("scenarioId").GetString())
                 .Should().Contain(["base", "rates-up-100bp"]);
-
-        using (var ladder = JsonDocument.Parse(await tools.GetCashLadderAsync(scenario: "not-a-scenario", horizonDays: 30, bucketDays: 7)))
-        {
-            ladder.RootElement.GetProperty("horizonDays").GetInt32().Should().Be(30);
-            ladder.RootElement.GetProperty("scenarioId").GetString().Should().Be("base");
-            ladder.RootElement.GetProperty("warnings").EnumerateArray().Select(item => item.GetString())
-                .Should().Contain(warning => warning!.Contains("Unknown scenario 'not-a-scenario'"),
-                    "the server's own explanation of the fallback reaches the assistant");
-        }
     }
 
     [Fact]
@@ -112,7 +103,7 @@ public sealed partial class WorkstationEndpointsTests
         new[]
         {
             PortfolioTools.AggregatePositionsRoute, PortfolioTools.ExposureRoute, PortfolioTools.SymbolExposureRoute,
-            PortfolioTools.TradingReadinessRoute, PortfolioTools.CashLadderRoute, PortfolioTools.CashLadderScenariosRoute,
+            PortfolioTools.TradingReadinessRoute, PortfolioTools.CashLadderScenariosRoute,
         }.Select(route => "/" + route)
             .Should().OnlyContain(route => getRoutes.Contains(route), "a portfolio tool must only read a route the workstation serves as GET");
     }
