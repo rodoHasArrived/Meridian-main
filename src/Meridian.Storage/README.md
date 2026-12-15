@@ -489,6 +489,8 @@ torn final line first; `JsonlStorageSink` uses the same torn-tail repair for its
 for logs that grow with every event. `AtomicFileWriter.AppendLinesAsync` still copies the whole
 destination per call and remains for small, low-frequency artifacts.
 
+The read-only `meridian_recipes` view supplies [decimal recipes](../../docs/operators/research-working-sets.md#decimal-recipes-in-the-sql-workbench) for unit cost, simple average price and VWAP.
+
 Workstation SQL queries retain a completed result once for export. `DataQuery.MaxRows` limits
 the preview; SQL-authored limits remain part of the result. Retention defaults are 250,000 rows,
 32 MiB per execution, 128 MiB across retained executions and 30 minutes. The optional
