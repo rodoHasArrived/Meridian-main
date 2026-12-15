@@ -1167,6 +1167,12 @@ export interface TradingTrustGateReadiness {
 }
 
 export interface WorkstationBrokerageSyncStatus {
+  linkId?: string | null;
+  environment?: string | null;
+  portfolioReceived?: boolean | null;
+  portfolioComplete?: boolean | null;
+  activityReceived?: boolean | null;
+  activityComplete?: boolean | null;
   fundAccountId: string;
   providerId: string | null;
   externalAccountId: string | null;

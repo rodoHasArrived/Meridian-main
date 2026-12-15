@@ -160,6 +160,7 @@ describe("narrowHouseholdPortfolioToFundScope", () => {
     currency: "USD",
     syncedAt: "2026-11-14T00:00:00Z",
     positionCount: 1,
+    hasDuplicateLink: false,
     cashTransactionCount: 0,
     warnings: []
   });
@@ -212,6 +213,21 @@ describe("narrowHouseholdPortfolioToFundScope", () => {
     const result = narrowHouseholdPortfolioToFundScope(household, UNAVAILABLE_SCOPE_STRUCTURE, { fundId: "F-1" });
     expect(result.portfolio).toBe(household);
     expect(result.accounts.status).toBe("unavailable");
+  });
+
+  it("cannot turn a possible duplicate into a total by filtering away its other link", () => {
+    const flagged = {
+      ...account("A-1", 100, 10), hasDuplicateLink: true,
+      cashValue: { availability: "Complete" as const, currency: "USD", exactValue: "10.001" }
+    };
+    const source = {
+      ...household,
+      accounts: [flagged, { ...flagged, fundAccountId: "A-3" }]
+    };
+    const { portfolio } = narrowHouseholdPortfolioToFundScope(source, STRUCTURE, { fundId: "F-1" });
+    expect(portfolio?.accounts).toEqual([flagged]);
+    expect(portfolio?.currencyTotals).toEqual([{ currency: "USD", cash: null, equity: null, accountCount: 1 }]);
+    expect(householdTotalLabel(portfolio, "cash")).toBe("USD withheld (possible duplicate link)");
   });
 });
 

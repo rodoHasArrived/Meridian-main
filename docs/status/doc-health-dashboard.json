@@ -1,11 +1,11 @@
 {
-  "total_files": 1201,
-  "orphaned_count": 348,
-  "no_heading_count": 233,
+  "total_files": 1198,
+  "orphaned_count": 349,
+  "no_heading_count": 237,
   "stale_count": 0,
-  "todo_count": 293,
-  "health_score": 85,
-  "signal_digest": "sha256:ddc895d22d484eb32e5a4f31026edeeab1b8e32f10dd27ee9e35d65581f7e782",
+  "todo_count": 300,
+  "health_score": 84,
+  "signal_digest": "sha256:c9436f4fd98c80c1f235db3b7801a7bd42a4e746ab8d5e378df202c939de8879",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -315,6 +315,7 @@
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
     "docs/operators/setup-continuity-review.md",
+    "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-14-brokerage-sync.md",
     "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-14-declared-account-capabilities.md",
     "docs/product/reviews/session-fill-evidence-2026-12-11.md",
     "docs/roadmap/generated-doc-policy.md",
@@ -373,6 +374,10 @@
     "benchmarks/results/20260521_182021/results/Meridian.Benchmarks.BatchSerializationBenchmarks-report-github.md",
     "benchmarks/results/20260521_182313/results/Meridian.Benchmarks.JsonSerializationBenchmarks-report-github.md",
     "benchmarks/results/20260521_182521/results/Meridian.Benchmarks.JsonParsingBenchmarks-report-github.md",
+    "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/after-report-github.md",
+    "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/after-rerun-report-github.md",
+    "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-report-github.md",
+    "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-rerun-report-github.md",
     "benchmarks/results/latest-manual/results/Meridian.Benchmarks.WalChecksumBenchmarks-report-github.md",
     "benchmarks/results/reconciliation-run-projection-2026-12-14/after-report-github.md",
     "benchmarks/results/reconciliation-run-projection-2026-12-14/before-report-github.md",
@@ -1084,6 +1089,41 @@
       "stale": false
     },
     {
+      "path": "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/after-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/after-rerun-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-rerun-report-github.md",
+      "has_heading": false,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "benchmarks/results/latest-manual/results/Meridian.Benchmarks.WalChecksumBenchmarks-report-github.md",
       "has_heading": false,
       "todo_count": 0,
@@ -1590,14 +1630,14 @@
     {
       "path": "docs/ai/context/operational-evidence-context.md",
       "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
       "path": "docs/ai/context/README.md",
       "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -1814,7 +1854,7 @@
     {
       "path": "docs/architecture/meridian-development-intelligence-framework.md",
       "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -1828,7 +1868,7 @@
     {
       "path": "docs/architecture/meridian-vision.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 2,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -1842,7 +1882,7 @@
     {
       "path": "docs/architecture/module-map.md",
       "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -2037,6 +2077,13 @@
     },
     {
       "path": "docs/development/central-package-management.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/development/cleanup-and-maintenance.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -2563,7 +2610,7 @@
     {
       "path": "docs/domain/strategy-order-execution.md",
       "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -3919,34 +3966,6 @@
       "stale": false
     },
     {
-      "path": "docs/operations/cleanup-and-maintenance.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operations/live-execution-controls.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operations/operator-runbook.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operations/README.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/operators/account-oversight.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4040,7 +4059,7 @@
     {
       "path": "docs/operators/external-gl-providers.md",
       "has_heading": true,
-      "todo_count": 2,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4283,27 +4302,6 @@
       "stale": false
     },
     {
-      "path": "docs/product/brainstorms/data-provider-accounting-brainstorm-2026-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/brainstorms/excel-onboarding-workbook-brainstorm-2026-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/brainstorms/functionality-deepening-brainstorm-2026-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/brainstorms/fund-capital-discovery.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4311,28 +4309,7 @@
       "stale": false
     },
     {
-      "path": "docs/product/brainstorms/high-value-code-brainstorm-2026-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/brainstorms/settings-preferences-brainstorm-2026-11-16.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/brainstorms/web-ui-improvements-brainstorm-2026-07.md",
+      "path": "docs/product/brainstorms/README.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4481,7 +4458,7 @@
     {
       "path": "docs/product/README.md",
       "has_heading": true,
-      "todo_count": 4,
+      "todo_count": 5,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4599,6 +4576,13 @@
     },
     {
       "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-13-transfer-evidence.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-14-brokerage-sync.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -8520,7 +8504,7 @@
     {
       "path": "src/Meridian.Backtesting/README.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 2,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

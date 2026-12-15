@@ -347,6 +347,30 @@ public sealed class StrategyRunReviewTests : IDisposable
     }
 
     [Theory]
+    [InlineData("\"comparisonSummary\":\"")]
+    [InlineData("\"label\":\"")]
+    [InlineData("\"unit\":\"")]
+    public async Task RecordWhoseDisplayedEvidenceWasAltered_IsNotIntact(string field)
+    {
+        // The summary, a measure's label and its unit are shown as what the reviewer read. A record
+        // changed only there must not read as intact or remain citable.
+        var service = Service(WithinRangePaper(), Backtest());
+        var review = (await service.RecordAsync("paper-1",
+            new RecordStrategyRunReviewRequest(Tokens.ConclusionDoNotProceed, "No."), "reviewer-1", Scope))!.Review!;
+        var path = Path.Combine(_root, "strategies", "run-reviews", "run-reviews.jsonl");
+        var stored = File.ReadAllText(path);
+        var at = stored.IndexOf(field, StringComparison.Ordinal);
+        at.Should().BeGreaterThanOrEqualTo(0);
+        File.WriteAllText(path, stored.Insert(at + field.Length, "Edited "));
+
+        var history = await service.GetAsync("paper-1", Scope);
+        history!.Reviews.Should().BeEmpty();
+        history.UnreadableRecordCount.Should().Be(1);
+        history.HoldsLivePromotion.Should().BeTrue();
+        (await service.VerifyCitationAsync(_runs["paper-1"], Scope, review.ReviewId)).Should().Contain("cannot be verified");
+    }
+
+    [Theory]
     [InlineData("\"runId\":\"paper-1\"", "\"runId\":\"paper-9\"")]
     [InlineData("\"tenantId\":\"tenant-a\"", "\"tenantId\":\"tenant-z\"")]
     [InlineData("\"companyId\":\"company-a\"", "\"companyId\":\"company-z\"")]

@@ -88,8 +88,9 @@ Every step names the setting behind it and who owns it:
 - **Host configuration** — `appsettings.json` keys such as `DataRoot` and `DataSource`.
   Changing `DataRoot` does not move data already stored under the old directory.
 - **Governed** — live trading. Enabling `Execution:Brokerage:LiveExecutionEnabled` is a host
-  change outside setup, and every strategy still needs promotion and approval. See
-  [Live Execution Controls](../operations/live-execution-controls.md).
+  change outside setup, and every strategy still needs promotion and approval. See the
+  [live trading engine safety posture](../engineering/live-trading-engine.md#safety-posture-paper-first)
+  and the [manual override routes](../reference/provider-capability-matrix.md#live-execution-manual-override-routes).
 
 ## Changing the data directory
 

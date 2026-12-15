@@ -45,7 +45,6 @@ lanes are transitional. Detailed rebuild history is preserved in the
 | `docs/security/` | supporting | [Security](security/README.md) | Threat model, vulnerability posture, and compliance material. |
 | `docs/status/` | supporting / generated | [Status](status/README.md) | Automation-owned reports plus compatibility artifacts still consumed by tooling. |
 | `docs/testing/` | supporting | [Testing](testing/README.md) | Scenario-specific acceptance and release-gate references. |
-| `docs/operations/` | transitional | [Compatibility index](operations/README.md) | Legacy paths retained only where tests, monitoring, or active links still consume them. |
 
 ## Current Project-State Sources
 
@@ -78,10 +77,13 @@ same release commit.
 
 ## Remaining Organization Work
 
-1. Retire `docs/operations/` only after monitoring registries, route-consistency tests, and active
-   links no longer require its compatibility paths.
-2. Add lifecycle metadata as hand-authored documents are updated.
-3. Run the structure validator and link checker after every folder move.
+1. Add lifecycle metadata as hand-authored documents are updated.
+2. Run the structure validator and link checker after every folder move.
+
+`docs/operations/` was retired on 2026-12-14: its maintenance guide moved to
+[`development/cleanup-and-maintenance.md`](development/cleanup-and-maintenance.md), its three
+redirect stubs were removed, and the [Operators](operators/README.md) legacy-path table keeps
+routing old paths. No transitional lane remains.
 
 ## Historical Rebuild Evidence
 

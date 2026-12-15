@@ -456,7 +456,11 @@ and applicable input-specific entitlements. It reports identifier, terms, holdin
 inflation, factor, rating, curve and execution coverage separately. Connection verification never
 promotes a workflow to `LiveVerified`; deterministic imports and live provider evidence remain
 distinct. Brokerage position projections preserve accrued interest and cost-derived mark labels.
-New balance snapshots use `brokerage-sync:<provider>:disjoint-components-v2` and separate known
+Brokerage sync checks link identity, environment and connection before using retained projections,
+activity history and source evidence. A new explicit link has its own inbox and balance source
+segment. The legacy source `brokerage-sync:<provider>:disjoint-components-v2` gains the scope key
+after the provider for scoped reads. Only reported cash and equity can produce a shared balance.
+New balance snapshots separate known
 signed accruals in the balance currency from securities, preserving the provider equity total.
 Unknown accrual allocation stays in the full remainder. The explicit source version preserves
 legacy snapshot performance arithmetic without rewriting retained snapshots or raw positions.
@@ -4809,6 +4813,13 @@ evidence prevents duplicates across retries and restart.
 Conflicting evidence under one ID or corrupted accepted records fails closed. Incomplete provider
 retrievals retain evidence without advancing the resume watermark. A caller can supply `Since` to
 rescan for arrivals earlier than the retained watermark; no API page-token durability is assumed.
+
+Cash and performance reads in `BrokeragePortfolioSyncService.Performance.cs` compare the
+accepted cash checksum to the active link's retained history. They clip activity intervals
+to inclusive UTC dates and report gaps without filling them from balance changes. Performance
+requires matching, unambiguous valuation dates and full read coverage. The household checks
+visible projections for duplicate provider identities and incompatible environments before
+summing cash or equity. It retains the account rows when a total is unavailable.
 
 Fund cash-and-financing summaries and the accounting cash-flow endpoints report financing as
 `null` ("unavailable") when any contributing run's financing coverage is unavailable, instead of
