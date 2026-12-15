@@ -365,6 +365,82 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         replay.MutatedLots.Should().ContainSingle().Which.Version.Should().Be(moved.Version);
     }
 
+    // A May re-key approved after the book's policy was revised from 1 June posts under the policy in
+    // force on its accounting date (legacy-v1), not the book's current one (legacy-v2), which storage refuses.
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
+    public async Task ExecuteAsync_AccountRekeyDatedBeforeAPolicyRevision_PostsUnderThePolicyThenInForce()
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        var ledgerBookId = Guid.NewGuid();
+        var periodId = Guid.NewGuid();
+        var openedAt = DateTimeOffset.Parse("2026-05-01T00:00:00Z");
+        var book = new LedgerBookRecord(ledgerBookId, "fund-rekey", Guid.NewGuid(), FundStructureNodeKindDto.Fund,
+            "Re-key Primary Book", "USD", openedAt, openedAt);
+        await database.JournalStore.SaveLedgerBookAsync(book);
+        var savedPeriod = await database.JournalStore.SavePeriodAsync(RekeyPeriod(ledgerBookId, periodId, version: 0), expectedVersion: 0);
+        var authority = await database.SeedLotReferenceAuthorityAsync(ledgerBookId, TestSecurityId, TestBookPositionId);
+        var legacyLot = await SeedLegacyRekeyLotAsync(database, ledgerBookId, periodId, savedPeriod.Version, authority.Versions);
+
+        // June is still open for the revision to start on; May (the re-key's period) stays open too.
+        await database.JournalStore.SavePeriodAsync(new LedgerAccountingPeriod(Guid.NewGuid(), ledgerBookId, 2026, 6, "2026-06",
+            new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30), "Open", DateTimeOffset.Parse("2026-06-01T00:00:00Z"), null, 0), 0);
+        await database.JournalStore.ReviseLedgerBookPolicyAsync(new LedgerBookPolicyRevisionRequest(ledgerBookId,
+            book.AccountingPolicyId, book.AccountingPolicyVersion, book.AccountingPolicyId, "legacy-v2", new DateOnly(2026, 6, 1),
+            "fund-controller", "Synthetic methodology change"));
+        (await database.JournalStore.GetLedgerBookAsync(ledgerBookId))!.AccountingPolicyVersion.Should().Be("legacy-v2");
+
+        var period = (await database.JournalStore.GetPeriodAsync(periodId))!;
+        var openLots = await database.JournalStore.ListOpenTaxLotsAsync(ledgerBookId, LegacyRekeyAccount);
+        var proposal = LedgerSecurityKeyRekeyService.TryPropose(ledgerBookId, period, RekeyAt,
+            ResolvedRekeyRow(10_000m), openLots, out var reason);
+        proposal.Should().NotBeNull(reason);
+        var service = new LedgerSecurityKeyRekeyService(database.JournalStore, database.JournalStore,
+            NSubstitute.Substitute.For<ISecurityResolver>());
+
+        var result = await service.ExecuteAsync(proposal!, RekeyApproval());
+
+        result.MutationKind.Should().Be(AtomicTaxLotMutationKind.AccountRekey);
+        result.MutatedLots.Should().ContainSingle().Which.TaxLotRecordId.Should().Be(legacyLot.TaxLotRecordId);
+        var posted = (await database.JournalStore.GetAtomicTaxLotPostingAsync(proposal!.MutationBatchId))!;
+        posted.Journal.AccountingPolicyVersion.Should().Be("legacy-v1");
+        (await database.JournalStore.ReadTrialBalanceAsOfAsync(ledgerBookId, RekeyAt.AddDays(1)))
+            .GetValueOrDefault(TargetRekeyAccount).Should().Be(10_000m);
+    }
+
+    private static async Task<LedgerTaxLotRecord> SeedLegacyRekeyLotAsync(
+        LedgerPostgresTestDatabase database, Guid ledgerBookId, Guid periodId, long periodVersion,
+        AtomicLotReferenceVersions referenceVersions)
+    {
+        var acquisition = BuildAcquisitionCommand(ledgerBookId, periodId, expectedPeriodVersion: periodVersion,
+            idempotencyKey: "atomic-acquisition:legacy-ticker");
+        var entry = acquisition.Journal.Entry;
+        var legacyLot = acquisition.AcquisitionLot! with { Account = LegacyRekeyAccount };
+        var acquisitionEvidence = BuildEvidence("evidence-acquisition", 'a') with
+        {
+            SubjectType = "OpenLotAcquisition",
+            SubjectId = legacyLot.TaxLotRecordId.ToString("D"),
+            EffectiveDate = legacyLot.AcquiredDate
+        };
+        acquisition = (acquisition with
+        {
+            ReferenceVersions = referenceVersions,
+            AcquisitionLot = legacyLot with
+            {
+                Acquisition = new(Meridian.Contracts.Accounting.Lots.LotQuantityBasis.Units, "USD", "USD", 1m,
+                    10_000m, 10_000m, legacyLot.AcquiredDate, null, [acquisitionEvidence])
+            },
+            Journal = acquisition.Journal with
+            {
+                Entry = new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description,
+                    [RebuildLine(entry.Lines[0], LegacyRekeyAccount, entry.Lines[0].Debit, entry.Lines[0].Credit), entry.Lines[1]],
+                    entry.Metadata with { Symbol = RekeyTicker, Tags = RekeyLineageTags() })
+            }
+        }).WithComputedFingerprint();
+        await database.JournalStore.AppendAssetPostingAsync(acquisition);
+        return legacyLot;
+    }
+
     private static LedgerEntry RebuildLine(LedgerEntry line, LedgerAccount account, decimal debit, decimal credit)
         => new(line.EntryId, line.JournalEntryId, line.Timestamp, account, debit, credit, line.Description, line.Dimensions,
             line.Currency is null ? null : new LedgerEntryCurrency(line.Currency.TransactionCurrency,
