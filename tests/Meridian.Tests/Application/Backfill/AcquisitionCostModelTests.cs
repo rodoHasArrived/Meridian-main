@@ -209,4 +209,27 @@ public sealed class AcquisitionCostModelTests
         unpriced.Should().BeSameAs(baseline);
         counted.Should().Be(1, "requests are counted only when a plan will price them");
     }
+
+    [Fact]
+    public void WholePeriodOverageUsesTheAllowanceBeforeAddingLargeUnitCounts()
+    {
+        var plan = MeteredPlan(long.MaxValue) with { IncludedUnitsPerPeriod = long.MaxValue };
+
+        var cost = AcquisitionCostModel.Estimate("synthetic", plan, 1, Now);
+
+        cost.IncrementalCharge.Should().Be(0.01m);
+        cost.ModeledPeriodTotal.Should().Be(100.01m);
+    }
+
+    [Fact]
+    public void OverRangePricingDoesNotDiscardTheQuotaEstimate()
+    {
+        var baseline = new BackfillQuotaEstimate(10, null, null, null, null, null, null, null, 0, null, null, false, "test");
+        var plan = MeteredPlan(10_000) with { OverageUnitPrice = decimal.MaxValue };
+        var config = new BackfillConfig(PricingPlans: new() { ["synthetic"] = [plan] });
+
+        var estimate = BackfillQuotaPlanner.WithModeledCost(baseline, config, "synthetic", Now, () => 10, null, null);
+
+        estimate.Should().Be(baseline with { ModeledCostUnavailableReason = "The modeled cost exceeds the supported numerical range." });
+    }
 }
