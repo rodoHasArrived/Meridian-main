@@ -237,9 +237,9 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
             throw new ArgumentException("Symbol is required", nameof(symbol));
 
         // Evidence is held per call and per returned result, never on the provider instance, so a
-        // retried provider cannot overwrite the evidence of a result held back as stale.
-        var acquisitions = new System.Collections.Concurrent.ConcurrentDictionary<IReadOnlyList<HistoricalBar>, HistoricalAcquisitionAttestation>(
-            ReferenceEqualityComparer.Instance);
+        // retried provider cannot overwrite the evidence of a result held back as stale. Keys are
+        // weak: a discarded result is collectible together with its evidence.
+        var acquisitions = new System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<HistoricalBar>, HistoricalAcquisitionAttestation>();
         return await ExecuteWithFailoverAsync<HistoricalBar>(
             symbol,
             operationLabel: "bars",
@@ -248,7 +248,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
             {
                 var acquired = await HistoricalAcquisitionEvidence.AcquireAsync(provider, resolved, from, to, token).ConfigureAwait(false);
                 var bound = BindDailyBars(acquired.Bars, symbol, resolved, provider.Name);
-                acquisitions[bound] = acquired.Attestation;
+                acquisitions.AddOrUpdate(bound, acquired.Attestation);
                 return bound;
             },
             describeAccepted: (_, accepted) =>

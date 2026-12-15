@@ -333,11 +333,13 @@ public sealed class ResolvedHistoricalSourceReader
 
             if (bars.Count == 0)
             {
-                // An empty answer for a window that was only partly requested is not evidence of absence.
+                // An empty answer for a window that was only partly requested, or without the evidence
+                // the requirement needs, is not evidence of absence.
                 var verdictEmpty = HistoricalAcquisitionAdmission.Evaluate(completeness, requirement.Use, attestation, expectedSessions);
-                if (attestation.Completeness == HistoricalAcquisitionCompleteness.Partial && !verdictEmpty.Admitted)
+                if (!verdictEmpty.Admitted)
                 {
-                    attempts.Add(new(sourceId, "incomplete", verdictEmpty.Detail, 0, "partial", attestation));
+                    attempts.Add(new(sourceId, "incomplete", verdictEmpty.Detail, 0,
+                        attestation.Completeness == HistoricalAcquisitionCompleteness.Partial ? "partial" : verdictEmpty.Status, attestation));
                     continue;
                 }
 

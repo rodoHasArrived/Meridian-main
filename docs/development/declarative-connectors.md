@@ -347,7 +347,9 @@ acquisition must be. When omitted, the use decides:
 
 `valuation` and `redistribution` can never state `allowPartial` (the policy fails validation and
 resolution throws). For those uses an evidence-retaining source whose receipt could not be written
-is refused (`evidence-retention-failed`); for exploratory uses it is served with that flag.
+is refused (`evidence-retention-failed`); for exploratory uses it is served with that flag. The same
+holds for an empty answer: it counts as evidence of absence for those uses (and under `attested`,
+which also needs a retained receipt) only when its receipt was retained.
 Observations from different sources are never combined, and an incompatible source is never asked
 because the compatible ones were partial: when no eligible source is complete the read status is
 `incomplete` and a source-policy backfill fails the symbol. Under `complete` or `attested`, a source

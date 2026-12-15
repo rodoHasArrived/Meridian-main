@@ -229,9 +229,6 @@ public static class HistoricalAcquisitionAdmission
         if (requirement < MinimumFor(use))
             requirement = MinimumFor(use);
 
-        if (attestation.Completeness == HistoricalAcquisitionCompleteness.Empty)
-            return new(true, "empty", null);
-
         var materiallyPartial = attestation.Completeness == HistoricalAcquisitionCompleteness.Partial &&
                                 (attestation.Gaps.Count == 0 || AffectsExpectedSessions(attestation.Gaps, expectedSessions));
         var evidenceFailed = attestation.Evidence == HistoricalEvidenceRetention.Failed;
@@ -241,6 +238,19 @@ public static class HistoricalAcquisitionAdmission
         {
             return new(false, "evidence-retention-failed",
                 $"{attestation.SourceId} answered but its acquisition receipt could not be retained; {use} use needs retained evidence.");
+        }
+
+        // An empty answer is evidence of absence only when it carries the evidence the requirement needs.
+        if (attestation.Completeness == HistoricalAcquisitionCompleteness.Empty)
+        {
+            if (requirement == HistoricalCompletenessRequirement.RequireAttestedComplete &&
+                (attestation.Evidence != HistoricalEvidenceRetention.Retained || string.IsNullOrEmpty(attestation.ReceiptId)))
+            {
+                return new(false, "evidence-retention-failed",
+                    $"{attestation.SourceId} answered with no bars and retained no receipt; attested completeness is required.");
+            }
+
+            return new(true, "empty", null);
         }
 
         switch (requirement)

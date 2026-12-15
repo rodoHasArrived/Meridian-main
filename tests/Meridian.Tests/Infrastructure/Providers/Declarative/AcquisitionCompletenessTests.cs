@@ -289,6 +289,29 @@ public sealed class AcquisitionCompletenessTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EmptyAnswerWithoutRetainedEvidence_IsNotAdmittedWhereEvidenceIsRequired()
+    {
+        var failing = ActivateMany(StubHandler.Json(Page(null)), new FailingStore(),
+            Instance("acme-us", "acme-api-key") with { PermittedUses = ["research", "valuation"] });
+        var failingReader = new ResolvedHistoricalSourceReader(failing, observeHealth: false);
+
+        var valuation = await failingReader.ReadAsync(Requirement("AAPL", HistoricalDataUse.Valuation));
+        var research = await failingReader.ReadAsync(Requirement("AAPL", HistoricalDataUse.Research));
+
+        valuation.Status.Should().Be("incomplete", "an unverified empty answer is not evidence of absence for a governed use");
+        valuation.Attempts.Should().ContainSingle().Which.AcquisitionStatus.Should().Be("evidence-retention-failed");
+        research.Status.Should().Be("empty");
+
+        // Attested completeness also needs a retained receipt for an empty answer; here no store retains one.
+        var unretained = new ResolvedHistoricalSourceReader(
+            [ActivateOne(StubHandler.Json(Page(null)), Instance("acme-plain", "acme-api-key"))], observeHealth: false);
+        var attested = await unretained.ReadAsync(Requirement("AAPL", HistoricalDataUse.Backtest) with
+        { Completeness = HistoricalCompletenessRequirement.RequireAttestedComplete });
+        attested.Status.Should().Be("incomplete");
+        attested.Attempts.Should().ContainSingle().Which.AcquisitionStatus.Should().Be("evidence-retention-failed");
+    }
+
+    [Fact]
     public async Task NonTradingSessionRow_IsNotAnAcquisitionDefect_AndAnIlliquidSessionIsReportedAsCoverage()
     {
         // The vendor publishes a placeholder row for a Saturday (refused: no volume) and no row for
