@@ -586,16 +586,18 @@ the latest recorded economics, it reads the projection row as before. The adapte
 governing ADR-034 intervals to the period and groups adjacent economically equal versions, preserving
 their stream versions. Identifier edits alone do not split accruals.
 
-Accounting owns the decision to use split accruals. Until approval, receipts and previews use the
-period-end terms for the entire period and retain `SM_TERMS_CHANGED_IN_PERIOD` (Medium).
+Accounting owns the decision to use split accruals. Strict historical mode continues to withhold
+unsupported previews before computing any comparison. In compatibility mode, a mid-period amendment
+retains the period-end accrual and `SM_TERMS_CHANGED_IN_PERIOD` (Medium). If no segment covers the
+period end, the current projection remains a flagged fallback and cannot supply a comparison amount.
 `ReconciliationRunDetail.AccrualComparisons` is separate evidence for new runs. It never posts,
 reopens a period or rewrites a receipt. The economic-only fixed USD CD fixture uses quarterly coupons
 declared in percent and 30/360. On $1 million par in January 2041, the prospective January 16 change
 gives 15 days at 5% plus 15 at 6%. Rounding once gives $4,583.33 versus $5,000.00 (−$416.67).
 
 A change recorded after its applicable date is treated conservatively as a correction for the
-affected period. Corrections, incomplete or overlapping coverage, intraday changes and unsupported
-terms produce `SM_ACCRUAL_COMPARISON_REVIEW` without a comparison amount. Confirm whether the contract
+affected period. In compatibility mode, corrections, incomplete or overlapping coverage, intraday
+changes and unsupported terms produce `SM_ACCRUAL_COMPARISON_REVIEW` without a comparison amount. Confirm whether the contract
 reprices the entire period before considering automatic splitting. Without a valid-time reader the
 existing projection-only behavior remains unchanged.
 
