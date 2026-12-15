@@ -26,6 +26,14 @@ namespace Meridian.Application.Config;
 /// </remarks>
 public sealed class ConfigurationPipeline : IAsyncDisposable
 {
+    /// <summary>
+    /// Reported when a configuration sets the retired <c>OfflineFirstMode</c> switch. The file still
+    /// loads; the switch never had an effect because no host registered a connectivity probe.
+    /// </summary>
+    public const string OfflineFirstModeIgnoredWarning =
+        "'OfflineFirstMode' is retired and has no effect: backfill does not pause for connectivity. " +
+        "Remove 'OfflineFirstMode' to silence this warning.";
+
     private readonly ILogger _log;
     private readonly ProviderCredentialResolver _credentialResolver;
     private readonly ConfigEnvironmentOverride _envOverride;
@@ -213,6 +221,13 @@ public sealed class ConfigurationPipeline : IAsyncDisposable
 
             // Stage 2.7: Warn about provider-specific symbol fields that won't apply
             WarnAboutProviderSpecificSymbolFields(config, warnings);
+
+            // Stage 2.8: Warn that the retired OfflineFirstMode switch has no effect
+            if (config.OfflineFirstMode)
+            {
+                _log.Warning(OfflineFirstModeIgnoredWarning);
+                warnings.Add(OfflineFirstModeIgnoredWarning);
+            }
 
             // Stage 3: Apply environment variable overrides
             config = _envOverride.ApplyOverrides(config);
