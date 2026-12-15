@@ -1,4 +1,5 @@
 using System.Data;
+using Meridian.Ledger;
 using Npgsql;
 
 namespace Meridian.Storage.Ledger;
@@ -32,7 +33,9 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookPolicyRevisi
             await LatestClosedPeriodEndAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false),
             await LatestPostingDateAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false),
             governed.Count == 0 ? null : governed.Max(static revision => revision.EffectiveFrom),
-            DateOnly.FromDateTime(DateTime.UtcNow));
+            DateOnly.FromDateTime(DateTime.UtcNow),
+            await OpenPeriodStartsAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false),
+            await PeriodRangesAsync(connection, transaction, book.LedgerBookId, ct).ConfigureAwait(false));
         LedgerBookPolicyRevisionRules.Validate(request, book, context);
 
         await using var command = connection.CreateCommand();
@@ -141,6 +144,76 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBookPolicyRevisi
             DateTime dateTime => DateOnly.FromDateTime(dateTime),
             _ => null
         };
+    }
+
+    private async Task<IReadOnlyCollection<DateOnly>> OpenPeriodStartsAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, Guid ledgerBookId, CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            $"""
+            select start_date
+            from {Qualified("accounting_periods")}
+            where ledger_book_id = @ledger_book_id
+              and status = 'Open';
+            """;
+        command.Parameters.AddWithValue("ledger_book_id", ledgerBookId);
+        var starts = new HashSet<DateOnly>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            starts.Add(DateOnly.FromDateTime(reader.GetDateTime(0)));
+        return starts;
+    }
+
+    private async Task<IReadOnlyCollection<(DateOnly Start, DateOnly End)>> PeriodRangesAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, Guid ledgerBookId, CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            $"""
+            select start_date, end_date
+            from {Qualified("accounting_periods")}
+            where ledger_book_id = @ledger_book_id;
+            """;
+        command.Parameters.AddWithValue("ledger_book_id", ledgerBookId);
+        var ranges = new List<(DateOnly, DateOnly)>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            ranges.Add((DateOnly.FromDateTime(reader.GetDateTime(0)), DateOnly.FromDateTime(reader.GetDateTime(1))));
+        return ranges;
+    }
+
+    /// <summary>
+    /// Refuses a new period, or a change to a period's dates, that would span a governed policy revision
+    /// of its book, so every period stays governed by one policy version.
+    /// </summary>
+    private async Task RejectPeriodSpanningPolicyRevisionAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        LedgerAccountingPeriod? current,
+        LedgerAccountingPeriod period,
+        CancellationToken ct)
+    {
+        if (period.LedgerBookId is not { } bookId
+            || current is not null && current.LedgerBookId == bookId
+                && current.StartDate == period.StartDate && current.EndDate == period.EndDate)
+            return;
+
+        var spanned = (await LoadGovernedPolicyRevisionsAsync(connection, transaction, bookId, ct).ConfigureAwait(false))
+            .Select(static revision => revision.EffectiveFrom)
+            .OfType<DateOnly>()
+            .Where(effective => period.StartDate < effective && effective <= period.EndDate)
+            .Order()
+            .ToArray();
+        if (spanned.Length > 0)
+        {
+            throw new LedgerValidationException(
+                $"{LedgerBookPolicyRevisionRules.NotPeriodStartCode}: accounting period {period.StartDate:yyyy-MM-dd} to " +
+                $"{period.EndDate:yyyy-MM-dd} would span the book's policy revision effective {spanned[0]:yyyy-MM-dd}, so it would be " +
+                "governed by two policy versions. End the period before that date or start it on that date.");
+        }
     }
 
     /// <summary>The UTC accounting date of the book's latest retained journal, matching the period guard.</summary>

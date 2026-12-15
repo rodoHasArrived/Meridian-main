@@ -170,6 +170,32 @@ public sealed class LotReliefOptimizerTests
     }
 
     [Fact]
+    public void FractionalIncrement_TieBreakNeverOverridesTheMonetaryObjective()
+    {
+        // Close 100 units at 101, minimising realised gain, with a 0.0001 increment. The newer lot
+        // costs 0.0005 more per unit, so relieving it realises 99.95 against 100 for the older lot.
+        // An unscaled per-increment tie-break (1e-7 × 1,000,000 increments) would add 0.10 to the
+        // newer lot and make the solver pick the older lot, which HIFO then dominates.
+        IReadOnlyList<LotReliefCandidate> lots =
+        [
+            new("OLD", new DateOnly(2024, 1, 10), 100m, 100m, "USD"),
+            new("NEW", new DateOnly(2025, 1, 10), 100m, 100.0005m, "USD"),
+        ];
+        var request = new LotReliefRequest("USD", Disposal, 100m, 101m, lots)
+        {
+            Objective = LotReliefObjective.MinimizeRealizedGain,
+            QuantityIncrement = 0.0001m,
+        };
+
+        var result = Optimizer.Optimize(request);
+
+        result.Status.Should().Be(OptimizationStatus.Optimal, Why(result));
+        Relieved(result.Plan!, "NEW").Should().Be(100m);
+        Relieved(result.Plan!, "OLD").Should().Be(0m);
+        result.Plan!.NetRealizedGain.Should().Be(99.95m);
+    }
+
+    [Fact]
     public void LargeNotional_IsVerifiedWithoutLosingCents()
     {
         IReadOnlyList<LotReliefCandidate> lots =

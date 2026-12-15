@@ -133,8 +133,11 @@ public sealed class LotReliefOptimizer
     public const string OptimizedMethod = "Optimized";
 
     /// <summary>
-    /// Currency per quantity increment per rank step that breaks exact objective ties in favour of
-    /// earlier-opened lots. Immaterial to any monetary figure; best effort within the MIP gap.
+    /// Upper bound, in currency per quantity increment per rank step, of the term that breaks exact
+    /// objective ties in favour of earlier-opened lots. The applied value is scaled down so that the
+    /// whole tie-break across the plan stays within a quarter of the request's monetary tolerance,
+    /// and so can never outweigh a real monetary difference at the requested quantity scale.
+    /// Best effort within the MIP gap.
     /// </summary>
     internal const double TieBreakPerIncrement = 1e-7;
 
@@ -168,6 +171,7 @@ public sealed class LotReliefOptimizer
             .Select((p, order) => (p.index, order))
             .ToDictionary(static p => p.index, static p => p.order);
 
+        var tieBreak = ScaledTieBreak(request, n);
         var variables = new List<DecisionVariable>(n);
         var objective = new double[n];
         var quantityRow = new double[n];
@@ -191,7 +195,7 @@ public sealed class LotReliefOptimizer
             var score = request.Objective == LotReliefObjective.MinimizeEstimatedTax
                 ? gainPerIncrement * (longTerm ? request.LongTermRate!.Value : request.ShortTermRate!.Value)
                 : gainPerIncrement;
-            objective[i] = (double)score + TieBreakPerIncrement * rank[i];
+            objective[i] = (double)score + tieBreak * rank[i];
         }
 
         var constraints = new List<LinearConstraint>
@@ -294,6 +298,21 @@ public sealed class LotReliefOptimizer
         var breached = breaches.Count > 0;
         return new LotReliefPlan(method, breached ? LotReliefPlanStatus.ViolatesLimits : LotReliefPlanStatus.Complete,
             slices, shortTerm, longTerm, net, tax, planNotes);
+    }
+
+    /// <summary>
+    /// Tie-break per increment per rank step, bounded so that its total contribution
+    /// (at most total increments × highest rank × value) is no more than a quarter of the
+    /// monetary tolerance used by the decimal dominance checks.
+    /// </summary>
+    internal static double ScaledTieBreak(LotReliefRequest request, int lotCount)
+    {
+        var totalIncrements = (double)(request.QuantityToClose / request.QuantityIncrement);
+        var highestRank = Math.Max(1, lotCount - 1);
+        if (totalIncrements <= 0)
+            return TieBreakPerIncrement;
+        var bound = (double)request.MonetaryTolerance / (4.0 * totalIncrements * highestRank);
+        return Math.Min(TieBreakPerIncrement, bound);
     }
 
     private static LotReliefPlan Ordered(string method, LotReliefRequest request, HashSet<string> restricted, IEnumerable<LotReliefCandidate> order)

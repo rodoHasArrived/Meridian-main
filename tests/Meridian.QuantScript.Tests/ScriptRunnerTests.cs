@@ -135,7 +135,7 @@ public sealed class ScriptRunnerTests
         var result = await runner.RunAsync(source, NoParams);
 
         result.Success.Should().BeTrue("{0}", Describe(result));
-        result.ConsoleOutput.Should().Contain("solver:True:1.16.0");
+        result.ConsoleOutput.Should().Contain($"solver:True:{Meridian.Optimization.Solvers.HighsOptimizationBackend.PackageVersion}");
         result.ConsoleOutput.Should().Contain("status:Optimal");
         result.ConsoleOutput.Should().Contain("cost:970.00");
     }

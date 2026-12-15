@@ -1,11 +1,11 @@
 {
-  "total_files": 1189,
-  "orphaned_count": 349,
+  "total_files": 1191,
+  "orphaned_count": 348,
   "no_heading_count": 233,
   "stale_count": 0,
-  "todo_count": 295,
+  "todo_count": 300,
   "health_score": 84,
-  "signal_digest": "sha256:cea26fbcd5152f0b8a4c61b542dbcc532aaa7c961d99d1c11563bcef7888afc9",
+  "signal_digest": "sha256:0a0e22617dc81f39f0c75d461419b60141460aecba2f2aa32e658d2f9582553d",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -310,7 +310,6 @@
     "docs/engineering/documentation-review-2026-12-14-providers-retention.md",
     "docs/engineering/plans/security-master-review-2026-12-14.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
-    "docs/engineering/security-master-review-2026-12-08.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -2788,7 +2787,7 @@
     {
       "path": "docs/engineering/dead-code-inventory.md",
       "has_heading": true,
-      "todo_count": 3,
+      "todo_count": 8,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -2836,6 +2835,13 @@
     },
     {
       "path": "docs/engineering/documentation-review-2026-12-14-providers-retention.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/documentation-review-2026-12-14.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3207,13 +3213,6 @@
     },
     {
       "path": "docs/engineering/plans/ui-shared-decomposition-plan.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/engineering/plans/web-ui-improvements-implementation-plan-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4886,6 +4885,13 @@
       "stale": false
     },
     {
+      "path": "docs/reference/ledger-posting-close-api-authorization.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/reference/lifecycle-control-plane.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4908,6 +4914,13 @@
     },
     {
       "path": "docs/reference/open-source-references.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/provider-acquisition-api-authorization.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
