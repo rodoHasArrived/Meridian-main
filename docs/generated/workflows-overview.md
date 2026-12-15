@@ -4,7 +4,7 @@
 
 This inventory is generated from `.github/workflows/*.yml` and `.github/workflows/*.yaml` on disk.
 
-- Workflow count: `36`
+- Workflow count: `37`
 
 | Workflow File | Name | Triggers |
 |---|---|---|
@@ -28,6 +28,7 @@ This inventory is generated from `.github/workflows/*.yml` and `.github/workflow
 | `.github/workflows/golden-path-validation.yml` | Golden Path Validation | pull_request, schedule, workflow_dispatch |
 | `.github/workflows/ibapi-runtime.yml` | IB API Official Runtime | workflow_dispatch, schedule |
 | `.github/workflows/ibapi-smoke.yml` | IB API Smoke Build | pull_request, push, workflow_dispatch |
+| `.github/workflows/ledger-write.yml` | Ledger Write | workflow_dispatch |
 | `.github/workflows/maintenance.yml` | Maintenance | pull_request, push, schedule, workflow_dispatch |
 | `.github/workflows/meridian-ci.yml` | Meridian CI | workflow_call, pull_request, push, merge_group, workflow_dispatch |
 | `.github/workflows/phase0-browser.yml` | Phase 0 Windows browsers | workflow_dispatch, pull_request |

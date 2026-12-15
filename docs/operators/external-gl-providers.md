@@ -461,7 +461,7 @@ Meridian export → re-import → zero-break reconciliation for both balance sco
 
 Issue #2752 originally referred to `docs/status/accounting-productization-checklist.md`.
 That historical snapshot is retained in the [archived checklist](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/summaries/accounting-productization-checklist.md).
-Current acceptance is tracked in the [active implementation list](../product/implementation-todo-list.md#acct-checklist-06-external-gl-provider-depth).
+Current acceptance detail is retained in the [production-readiness history](../product/history/production-readiness-2026-11-14.md#acct-checklist-06-external-gl-provider-depth); open work is tracked in the [production-readiness TODO](../product/implementation-todo-list.md).
 Implementation acceptance requires passing validation on the current PR head;
 contract tests do not constitute customer-tenant smoke tests or vendor approval.
 
