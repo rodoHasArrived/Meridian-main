@@ -247,6 +247,7 @@ const hasPeriodSelector = (params: URLSearchParams) => periodFields.some((key) =
 /** Copy context even where the route retains it. Explicit record links own their scope. */
 export function carryScopeToSharedView(url: URL, scope: AppShellOperatingScopeInput): void {
   if (hasExplicitRecordScope(url.searchParams)) return;
+  url.searchParams.set("scopeMode", "complete");
   const hasWindow = hasPeriodSelector(url.searchParams);
   const hasAccount = hasFundAccountAlias(url.pathname.replace(/^\/workstation\//, "/")) && url.searchParams.has("accountId");
   for (const key of operatingScopeQueryParamKeys) {
@@ -443,6 +444,7 @@ export function describeOperatingScopeForRoute(
 
 export function removeOperatingScopeFromSearch(search: string, route: string | null = null): string {
   const params = new URLSearchParams(search);
+  params.delete("scopeMode");
   if (hasFundAccountAlias(route)) params.delete("accountId");
   operatingScopeQueryParamKeys.forEach((key) => params.delete(key));
   const next = params.toString();

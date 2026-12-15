@@ -23,6 +23,7 @@
     "preview": "vite preview --host 127.0.0.1 --outDir ../wwwroot/workstation",
     "build": "node scripts/workstation-governance.mjs && tsc --noEmit && vite build",
     "screenshots": "node ../../../scripts/dev/capture-web-screenshots.mjs",
+    "verify:shell": "node scripts/verify-shell.mjs",
     "smoke:workstation": "node scripts/smoke-workstation.mjs",
     "e2e:historical-window": "node scripts/e2e-historical-identifier-window.mjs",
     "lint": "eslint src && node scripts/check-typography-floor.mjs",
