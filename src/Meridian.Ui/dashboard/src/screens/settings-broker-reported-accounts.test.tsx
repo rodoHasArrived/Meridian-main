@@ -44,6 +44,17 @@ describe("broker-reported accounts", () => {
     expect(report).toHaveTextContent("The broker did not certify this read as complete.");
   });
 
+  it("keeps sub-cent amounts visible and never defaults an absent currency to dollars", async () => {
+    const load = vi.fn().mockResolvedValue([
+      state({ cash: 0.0001 }), state({ fundAccountId: "second", externalAccountId: "PA-2", cash: 500, currency: null })
+    ]);
+    render(<BrokerReportedAccounts {...props} api={{ load }} />);
+    const first = await screen.findByRole("group", { name: "Broker report for account PA-1" });
+    expect(within(first).getByText("Cash").nextSibling).toHaveTextContent("0.0001 USD");
+    const second = screen.getByRole("group", { name: "Broker report for account PA-2" });
+    expect(within(second).getByText("Cash").nextSibling).toHaveTextContent("Not available");
+  });
+
   it("shows no figures when the last sync retained no account report", async () => {
     const load = vi.fn().mockResolvedValue([state({ reportedAt: null, cash: null, equity: null, buyingPower: null, marginDebit: null, status: null,
       completenessIssues: ["Broker cash (TotalCashValue) was not reported; the cash figure is a placeholder, not a balance."] })]);
@@ -93,6 +104,7 @@ describe("broker-reported accounts", () => {
     expect(belongsToConnection(state({ connectionId: null }), props)).toBe(true);
     expect(belongsToConnection(state({ connectionId: null, providerId: "ibkr" }), props)).toBe(false);
     expect(belongsToConnection(state({ connectionId: null, externalAccountId: "PA-2" }), props)).toBe(false);
+    expect(belongsToConnection(state({ connectionId: null, externalAccountId: "pa-1" }), props)).toBe(false);
     expect(belongsToConnection(state({ connectionId: null }), { ...props, externalAccountId: null })).toBe(false);
   });
 });

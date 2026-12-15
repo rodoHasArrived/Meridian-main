@@ -11,6 +11,10 @@ last_reviewed: 2026-11-17
 
 # src/Meridian
 
+The hosted Alpaca and Interactive Brokers sync wrappers expose the gateway's environment
+to the scoped account reader. A registered wrapper provides no account entitlement. An IB
+sync requires a verified session before its environment can be established.
+
 The live market-event tap snapshots the cached data-quality assessment when updating each trade,
 quote or historical-bar observation used by paper matching. Provider/event identity, assessment
 window, calculation time and threshold follow that observation; posting never retrieves a newer

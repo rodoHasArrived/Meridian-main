@@ -93,7 +93,36 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
         => (ProviderLedgerReconciliationService.DescribeCurrencyConflict(ledger, provider) is not null)
             .Should().Be(conflicts);
 
-    private sealed class ForeignCurrencyPortfolioAdapter(string currency) : IBrokeragePortfolioSync
+    [Theory]
+    [InlineData(BrokerageBalanceGaps.Cash, "cash-balance", "total-equity")]
+    [InlineData(BrokerageBalanceGaps.Equity, "total-equity", "cash-balance")]
+    public async Task MissingProviderAmount_BlocksOnlyTheAffectedComparison(
+        BrokerageBalanceGaps gaps, string blockedCheck, string comparableCheck)
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            await using var fixture = await CreateFixtureAsync(root, includeSecurityLookup: true,
+                portfolioAdapter: new ForeignCurrencyPortfolioAdapter("USD", gaps));
+
+            var detail = await fixture.RunReconciliationAsync(
+                fixture.AccountId, new ProviderLedgerReconciliationRequestDto(RequestedBy: "ops-user"));
+
+            var check = detail.Checks.Should().ContainSingle(row => row.CheckId == blockedCheck).Subject;
+            check.Status.Should().Be(ProviderLedgerReconciliationCheckStatusDto.Blocked);
+            check.ActualAmount.Should().BeNull();
+            check.Variance.Should().BeNull();
+            detail.Checks.Should().Contain(row => row.CheckId == comparableCheck
+                && row.Status == ProviderLedgerReconciliationCheckStatusDto.Matched);
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    private sealed class ForeignCurrencyPortfolioAdapter(string currency,
+        BrokerageBalanceGaps gaps = BrokerageBalanceGaps.None) : IBrokeragePortfolioSync
     {
         public string ProviderId => "alpaca";
 
@@ -105,7 +134,7 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
             var retrievedAt = DateTimeOffset.UtcNow;
             return Task.FromResult(new BrokeragePortfolioSnapshotDto(
                 new BrokerageExternalAccountDto("alpaca", externalAccountId, "Provider Ledger Account", "active", currency, retrievedAt),
-                new BrokerageBalanceSnapshotDto(50_000m, 68_750m, 70_000m, currency),
+                new BrokerageBalanceSnapshotDto(50_000m, 68_750m, 70_000m, currency) { Gaps = gaps },
                 [
                     new BrokeragePositionSnapshotDto(
                         "AAPL",

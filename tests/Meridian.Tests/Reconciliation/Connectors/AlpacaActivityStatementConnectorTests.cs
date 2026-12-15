@@ -97,6 +97,42 @@ public sealed class AlpacaActivityStatementConnectorTests : IDisposable
         result.Issues.Should().ContainSingle(issue => issue.Code == "ACCOUNT_SCOPE_MISMATCH");
     }
 
+    [Fact]
+    public async Task Parse_ExplicitZeroIsCashEvidence_ButAnOmittedCashFieldIsNot()
+    {
+        var snapshot = System.Text.Json.Nodes.JsonNode.Parse(
+            StatementConnectorTestData.ReadFixture("alpaca-combined-snapshot.json"))!;
+        var balance = snapshot["portfolio"]!["balance"]!.AsObject();
+        var connector = CreateConnector();
+        StatementSourceDocument Document() => new("alpaca-cash.json", System.Text.Encoding.UTF8.GetBytes(snapshot.ToJsonString()));
+
+        balance["cash"] = 0m;
+        var reported = await connector.ParseAsync(Document());
+        reported.Records.Should().ContainSingle(row => row.Kind == StatementRecordKind.CashBalance)
+            .Which.CashAmount.Should().Be(0m);
+
+        balance.Remove("cash");
+        var missing = await connector.ParseAsync(Document());
+        missing.Records.Should().BeEmpty();
+        missing.Issues.Should().ContainSingle(issue => issue.Code == "INVALID_SNAPSHOT");
+    }
+
+    [Fact]
+    public async Task Parse_CompleteFlagWithUnreportedCash_RejectsPlaceholderBeforeRetainingRecords()
+    {
+        var snapshot = System.Text.Json.Nodes.JsonNode.Parse(
+            StatementConnectorTestData.ReadFixture("alpaca-combined-snapshot.json"))!;
+        var balance = snapshot["portfolio"]!["balance"]!.AsObject();
+        balance["cash"] = 0m;
+        balance["gaps"] = "Cash";
+
+        var result = await CreateConnector().ParseAsync(new StatementSourceDocument(
+            "alpaca-missing-cash.json", System.Text.Encoding.UTF8.GetBytes(snapshot.ToJsonString())));
+
+        result.Records.Should().BeEmpty();
+        result.Issues.Should().ContainSingle(issue => issue.Code == "INCOMPLETE_PORTFOLIO");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(null)]

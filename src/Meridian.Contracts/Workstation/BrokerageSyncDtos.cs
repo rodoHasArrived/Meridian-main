@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
@@ -39,7 +40,43 @@ public sealed record WorkstationBrokerageSyncRunRequestDto(
     string? ExternalAccountId = null,
     string? RequestedBy = null,
     DateTimeOffset? Since = null,
-    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown);
+    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown)
+{
+    public string? ConnectionId { get; init; }
+    public string? Environment { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<BrokerageDiscoveryStatusDto>))]
+public enum BrokerageDiscoveryStatusDto
+{
+    Unavailable = 0,
+    Success,
+    NoVisibleAccounts,
+    Partial,
+    NotRegistered,
+    InvalidResponse
+}
+
+/// <summary>
+/// One scoped catalog read. The count includes only accounts the caller may see. Support means
+/// an adapter is registered, and establishes neither account entitlement nor transaction authority.
+/// </summary>
+public sealed record BrokerageCatalogOutcomeDto(
+    string ProviderId,
+    BrokerageDiscoveryStatusDto Status,
+    int AccountCount,
+    bool PortfolioSupported,
+    bool ActivitySupported);
+
+/// <summary>
+/// Discovery covers authorized links only. Completeness says whether each of those links could be
+/// matched to a catalog entry. It does not attest to the freshness or completeness of a portfolio.
+/// </summary>
+public sealed record BrokerageAccountDiscoveryDto(
+    IReadOnlyList<WorkstationBrokerageAccountDto> Accounts,
+    IReadOnlyList<BrokerageCatalogOutcomeDto> Providers,
+    int UnverifiedLinks,
+    bool IsComplete);
 
 public sealed record WorkstationBrokerageAccountDto(
     string ProviderId,
@@ -58,7 +95,12 @@ public sealed record WorkstationBrokerageAccountLinkDto(
     DateTimeOffset LinkedAt,
     string? LinkedBy = null,
     BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown,
-    string? ConnectionId = null);
+    string? ConnectionId = null)
+{
+    /// <summary>The immutable history record established by an explicit link. Absent on legacy and inferred links.</summary>
+    public Guid? LinkId { get; init; }
+    public string? Environment { get; init; }
+}
 
 public sealed record BrokerageAccountLinkRequestDto(
     string ProviderId,
@@ -66,7 +108,10 @@ public sealed record BrokerageAccountLinkRequestDto(
     string? DisplayName = null,
     string? LinkedBy = null,
     BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown,
-    string? ConnectionId = null);
+    string? ConnectionId = null)
+{
+    public string? Environment { get; init; }
+}
 
 /// <summary>
 /// One immutable, effective-dated link between a fund account and a brokerage account. A relink
@@ -86,6 +131,8 @@ public sealed record BrokerageAccountLinkRecordDto(
     Guid? SupersedesLinkId)
 {
     public const int CurrentSchemaVersion = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Environment { get; init; }
 }
 
 /// <summary>A link record with the end of its effective period; <c>EffectiveTo</c> is null for the current link.</summary>
@@ -115,7 +162,17 @@ public sealed record WorkstationBrokerageSyncStatusDto(
     int CashTransactionCount,
     int SecurityMissingCount,
     IReadOnlyList<string> Warnings,
-    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown);
+    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown)
+{
+    public Guid? LinkId { get; init; }
+    /// <summary>Receipt is per attempt, independent of previously retained evidence and completeness.</summary>
+    public bool? PortfolioReceived { get; init; }
+    public bool? ActivityReceived { get; init; }
+    public bool? PortfolioComplete { get; init; }
+    public bool? ActivityComplete { get; init; }
+    public bool? CashTransactionsSupported { get; init; }
+    public string? Environment { get; init; }
+}
 
 public sealed record BrokerageConnectionStatusDto(
     string ProviderId,
@@ -139,11 +196,23 @@ public sealed record AlpacaBrokerageConnectionRequestDto(
     string? SecretKey,
     string? Environment = "paper");
 
+/// <summary>Half-open UTC bounds of a broker activity read or a gap between reads.</summary>
+public sealed record BrokerageActivityIntervalDto(DateTimeOffset FromInclusive, DateTimeOffset UntilExclusive);
+
+/// <summary>Read coverage as of synchronization. A covered window does not establish settlement or finality.</summary>
+public sealed record BrokerageActivityCoverageReportDto(
+    string Status,
+    DateTimeOffset? FromInclusive,
+    DateTimeOffset? UntilExclusive,
+    IReadOnlyList<BrokerageActivityIntervalDto> CoveredIntervals,
+    IReadOnlyList<BrokerageActivityIntervalDto> MissingIntervals);
+
 public sealed record BrokeragePortfolioPerformancePointDto(
     DateOnly Date,
     decimal Equity,
     decimal Cash,
-    decimal NetCashFlow);
+    decimal NetCashFlow,
+    string? Currency = null);
 
 public sealed record BrokeragePortfolioPerformanceDto(
     Guid FundAccountId,
@@ -155,7 +224,7 @@ public sealed record BrokeragePortfolioPerformanceDto(
     bool HasSufficientHistory,
     decimal? BeginningEquity,
     decimal? EndingEquity,
-    decimal NetCashFlow,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] decimal? NetCashFlow,
     decimal? CashAdjustedReturn,
     decimal? CashAdjustedReturnPercent,
     IReadOnlyList<BrokeragePortfolioPerformancePointDto> Points,
@@ -163,7 +232,18 @@ public sealed record BrokeragePortfolioPerformanceDto(
     // W10-PERF-001 extends this seam rather than adding a parallel performance API.
     // CashAdjustedReturn above keeps its original arithmetic (every cash transaction treated as
     // a flow); these figures treat only deposits, withdrawals, and transfers as external flows.
-    IReadOnlyList<PerformanceReturnFigureDto>? ReturnFigures = null);
+    IReadOnlyList<PerformanceReturnFigureDto>? ReturnFigures = null,
+    string? Currency = null,
+    DateTimeOffset? SyncedAt = null)
+{
+    public BrokerageActivityCoverageReportDto? Coverage { get; init; }
+    public Guid? LinkId { get; init; }
+    // Existing clients keep numeric fields. Browser clients can avoid a round trip through doubles.
+    public string? NetCashFlowExact => NetCashFlow?.ToString(CultureInfo.InvariantCulture);
+    public string? BeginningEquityExact => BeginningEquity?.ToString(CultureInfo.InvariantCulture);
+    public string? EndingEquityExact => EndingEquity?.ToString(CultureInfo.InvariantCulture);
+    public string? CashAdjustedReturnExact => CashAdjustedReturn?.ToString(CultureInfo.InvariantCulture);
+}
 
 public sealed record BrokerageCashFlowEntryDto(
     string TransactionId,
@@ -175,6 +255,27 @@ public sealed record BrokerageCashFlowEntryDto(
     string? Symbol = null,
     string? Description = null);
 
+/// <summary>
+/// Observed cash in a single native currency. Outflows are positive magnitudes. The three signed
+/// components sum to net cash flow and use the brokerage return kernel's capital classification.
+/// Amounts cross the new JSON boundary as exact decimal strings.
+/// </summary>
+[JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
+public sealed record BrokerageCashFlowCurrencyTotalDto(
+    string Currency,
+    decimal TotalInflows,
+    decimal TotalOutflows,
+    decimal NetCashFlow,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] int TransactionCount,
+    decimal ExternalCapital,
+    decimal OtherActivity,
+    decimal Unclassified);
+
+/// <summary>
+/// Retained transactions posted in the requested UTC date range. The legacy scalar totals are
+/// available only for a single known currency without a known activity gap. Currency totals cover
+/// the identified observations only. Entries with unknown currency remain available for review.
+/// </summary>
 public sealed record BrokerageCashFlowSummaryDto(
     Guid FundAccountId,
     string? ProviderId,
@@ -182,13 +283,19 @@ public sealed record BrokerageCashFlowSummaryDto(
     BrokerageAccountKindDto AccountKind,
     DateOnly? From,
     DateOnly? To,
-    decimal TotalInflows,
-    decimal TotalOutflows,
-    decimal NetCashFlow,
-    string Currency,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] decimal? TotalInflows,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] decimal? TotalOutflows,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] decimal? NetCashFlow,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Currency,
     int TransactionCount,
     IReadOnlyList<BrokerageCashFlowEntryDto> Entries,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<BrokerageCashFlowCurrencyTotalDto>? CurrencyTotals = null,
+    DateTimeOffset? SyncedAt = null)
+{
+    public BrokerageActivityCoverageReportDto? Coverage { get; init; }
+    public Guid? LinkId { get; init; }
+}
 
 public sealed record BrokerageHouseholdAccountDto(
     Guid FundAccountId,
@@ -207,7 +314,10 @@ public sealed record BrokerageHouseholdAccountDto(
     IReadOnlyList<string> Warnings,
     WorkstationFinancialValueDto? CashValue = null,
     WorkstationFinancialValueDto? EquityValue = null,
-    WorkstationFinancialValueDto? BuyingPowerValue = null);
+    WorkstationFinancialValueDto? BuyingPowerValue = null,
+    Guid? LinkId = null,
+    string? Environment = null,
+    bool HasDuplicateLink = false);
 
 public sealed record BrokerageHouseholdPositionDto(
     Guid FundAccountId,
@@ -268,10 +378,11 @@ public sealed record BrokerageHouseholdPortfolioDto(
     IReadOnlyList<BrokerageHouseholdPositionDto> Positions,
     IReadOnlyList<string> Warnings);
 
+/// <summary>Only observations in the stated currency. A missing figure is never a zero balance.</summary>
 public sealed record FundAccountBrokerageBalanceSnapshotDto(
-    decimal Cash,
-    decimal Equity,
-    decimal BuyingPower,
+    decimal? Cash,
+    decimal? Equity,
+    decimal? BuyingPower,
     string Currency,
     decimal? MarginBalance);
 
@@ -329,7 +440,12 @@ public sealed record FundAccountBrokerageCashTransactionDto(
     string Currency,
     DateTimeOffset PostedAt,
     string? Symbol = null,
-    string? Description = null);
+    string? Description = null)
+{
+    /// <summary>Category derived from the adapter's matching typed event, when present.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CanonicalCategory { get; init; }
+}
 
 public sealed record FundAccountBrokerageCorporateActionDto(
     string EventId,
@@ -359,6 +475,14 @@ public sealed record FundAccountBrokerageSyncActivityDto(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BrokerageAmountPassportSnapshotDto? AmountPassportSnapshot { get; init; }
+
+    /// <summary>Provider-confirmed equivalent account identifiers, digested for household duplicate checks only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? AccountAliasDigests { get; init; }
+
+    /// <summary>Binds a coverage claim to the retained cash rows for this sync.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CashHistoryChecksum { get; init; }
 
     /// <summary>Provider retrieval time retained even when no amount passport was requested.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -411,7 +535,10 @@ public sealed record BrokerReportedAccountStateDto(
     decimal? MaintenanceMargin,
     decimal? ExcessLiquidity,
     bool IsComplete,
-    IReadOnlyList<string> CompletenessIssues);
+    IReadOnlyList<string> CompletenessIssues)
+{
+    public Guid? LinkId { get; init; }
+}
 
 public sealed record BrokerageAmountPassportSnapshotDto(
     AmountPassportScopeDto Scope, DateTimeOffset CapturedAt, DateTimeOffset AsOf, string ContentHash, bool IsComplete);
