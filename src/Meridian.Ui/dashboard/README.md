@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+`BrokerStatementCash` loads only for the active statement run's Cash tab. Operators can
+filter unresolved differences, inspect native amounts and source identifiers, compare again
+and reopen earlier investigations. Read-only users see retained reviews. Accounting case
+shortcuts stay within the accounting queue. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
+
 The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
 uses scoped case commands for assignment, review and sign-off. The Match page records settlement
 groups separately from the original statement evidence. Re-running the automatic matcher returns
@@ -1022,7 +1027,14 @@ Navigation and overviews (UX Phase D):
   months) and lists every provider in use, untimed ones as "No timestamp".
 - The provider capability matrix has a Freshness column (Current, Stale or No evidence, with the
   age), joined by provider id from the provider rows (`buildCapabilityFreshnessIndex`).
-- The Strategy overview has a run leaderboard: top 5 runs by Sharpe, then unranked runs.
+- The Strategy overview ranks up to five runs by retained Sharpe when they share a documented
+  method. Runs without a supported ratio remain visible and unranked. Mixed methods prevent
+  ranking. The inspector identifies the method used for each available ratio.
+- Run history, linked Portfolio runs and operator readiness keep monetary P&L and fractional
+  return separate. The browser renders the exact decimal text supplied with each metric and
+  identifies an unknown denomination. Legacy percentage labels and proxy ratios are withheld.
+  The full-population CSV labels its return column as a fraction. The browser displays percentages.
+  The comparison panel omits monetary differences for conflicting denominations.
 
 Workflow features (UX Phase E):
 - `lib/due-urgency.ts` and `components/meridian/due-chip.tsx` turn a due date into urgency in UTC
@@ -1061,6 +1073,18 @@ Rendering (UX Phase F):
   `formatAccountingDate`. NAV's prior date and the journal-entry date use `DatePicker`.
 - The screenshot harness adds `detail-rail-clipped` (a detail panel hides content with neither its
   own scroll nor the cue) and `chart-label-overlap` (two labels in one chart overlap).
+- The screenshot harness and `scripts/smoke-workstation.mjs` measure shell geometry (masthead
+  height, `#workbench-content` top, workbench scroll-region top and document horizontal overflow)
+  against the shared budget in `scripts/shell-geometry.mjs` (unit tests in
+  `scripts/shell-geometry.test.mjs`). The budget is report-only until it has been calibrated against a
+  browser run (`SHELL_GEOMETRY_BUDGET_ENFORCED`): breaches are recorded in the manifests as
+  `budgetBreaches`. Once enforced, a breach is the `shell-geometry` capture issue kind and fails
+  the smoke (the smoke can opt in early with `--enforce-shell-geometry`). Misses against the
+  routine target (scroll region at or above 180px) are measured only at 1366x768, recorded as
+  `targetMisses` and never fail a run. The smoke measures every viewport in
+  `SHELL_GEOMETRY_VIEWPORTS`. A capture can override the budget with a `shellGeometry` object in
+  `web-screenshot-routes.json`; a page without the shell sets the masthead and workbench limits
+  to null.
 
 The holdings table, headline figures and holding detail panel read `lib/holdings-model.ts`.
 The portfolio source supplies the signed exact market value with quotation and multiplier
@@ -1503,8 +1527,9 @@ units, as-of, calculation basis, and source links. Historical studies link the s
 Live prints link to the selected tape record and depth points to the captured order-book levels. Report
 Writer keeps rendered grid-row order, including repeated category labels. Portfolio run charts
 link their retained equity and return series, and cash projections link to the contributing flows
-for the selected bucket. PlotTool's scatter and residual distribution are illustrative and disclose
-the lack of retained observations.
+for the selected bucket. PlotTool reads the selected study's timestamped sample rows. The current
+scatter contract provides only SVG positions without observation identities, so the browser omits
+the scatter plot. Distribution buckets retain their source values and order without inferred units.
 
 Loan book accepts numeric and named host enums and preserves unknown values without inventing
 USD. Server `currencyTotals` retain their denomination and an explicit no-FX notice; scalar
@@ -2004,8 +2029,11 @@ resolution, report run, and analysis export each call `recordActivationOutcome` 
 outcome is complete the chip leaves the masthead (it stays while its checklist sheet is open); the
 host keeps the completion record, and the sample-workspace badge and desktop launch remain.
 
-Strategy's PlotTool never substitutes literal values for run-linked metrics: a missing Net P&L,
-total return, Sharpe ratio or max drawdown renders `Unavailable` with a neutral tone.
+Strategy Lab displays analytical results only for the matching study with retained evidence.
+When observations are missing, both PlotTool tabs explain the limitation and preserve access to run
+history. Simulated observations require an explicit `Illustrative` response in a `fixture-only`
+development session. The synthetic examples in `src/test/strategy-plot-fixture.ts` exercise the
+browser contract independently of the production workspace, which returns no PlotTool payload.
 
 Quant Lab plots preserve the worker's calculated series, including fractional cumulative returns
 and drawdowns, without repeating financial transformations in the browser. Notebook execution

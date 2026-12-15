@@ -141,6 +141,7 @@ public static partial class WorkstationEndpoints
         MapDataOperationsAssuranceEndpoints(group);
         MapStatementConnectorEndpoints(group, jsonOptions);
         MapStatementLineageEndpoints(group, jsonOptions);
+        MapBrokerStatementCashEndpoints(group, jsonOptions);
         MapFinancingCostEndpoints(group, jsonOptions);
         MapMarginStressEndpoints(group, jsonOptions);
         MapCashTransferTraceEndpoints(group, jsonOptions);
@@ -206,6 +207,7 @@ public static partial class WorkstationEndpoints
         MapCollateralEndpoints(group, jsonOptions);
         MapOperatorScopePreferenceEndpoints(group, jsonOptions);
         MapOperatorPreferencesEndpoints(group, jsonOptions);
+        MapOperatorWorklistEndpoints(group, jsonOptions);
         MapLocalFirstWorkspaceEndpoints(group, jsonOptions);
         MapScopeOptionEndpoints(group, jsonOptions);
         MapOperatorSurfaceVisitEndpoints(group, jsonOptions);
@@ -1921,19 +1923,26 @@ public static partial class WorkstationEndpoints
             Notes: [book is null ? "No portfolio is available for this scope." : "Portfolio balances are reported by the selected book."]);
 
         // --- Run-linked equity rows ---
-        var runs = allRuns.Select(static run => new WorkstationPortfolioRunRow(
+        // Seeing linked identities under ViewTrades does not grant access to retained strategy performance.
+        var canReadPerformance = CanReadWorkstationTable(context, "strategy-runs");
+        var runs = allRuns.Select(run => new WorkstationPortfolioRunRow(
             RunId: run.RunId,
             StrategyName: run.StrategyName,
             Engine: run.Engine.ToString(),
             Mode: run.Mode.ToString().ToLowerInvariant(),
             Status: run.Status.ToString(),
-            Pnl: run.NetPnl.HasValue ? FormatCurrency(run.NetPnl.Value) : "—",
-            Sharpe: "—",
+            Pnl: canReadPerformance ? FormatRunPnl(run.NetPnl) : "Unavailable",
+            Sharpe: canReadPerformance ? FormatRunSharpe(run) : "Unavailable",
             Dataset: run.DatasetReference ?? "—",
             Window: run.StartedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             LastUpdated: run.LastUpdatedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
             Notes: BuildRunNotes(run),
-            PromotionState: run.Promotion?.State.ToString())).ToArray();
+            PromotionState: run.Promotion?.State.ToString())
+        {
+            NetPnlValue = canReadPerformance ? WorkstationFinancialValueDto.FromDecimal(run.NetPnl, "NetPnl") : null,
+            TotalReturnValue = canReadPerformance ? WorkstationFinancialValueDto.FromDecimal(run.TotalReturn, "TotalReturn") : null,
+            SharpeMethodology = canReadPerformance ? run.SharpeMethodology : null
+        }).ToArray();
 
         return new WorkstationPortfolioPayload(
             Metrics: metrics,
@@ -2014,14 +2023,6 @@ public static partial class WorkstationEndpoints
             ?? new AssetOperationsReadService();
         return await service.GetOperationsAsync(securityId, context.RequestAborted).ConfigureAwait(false);
     }
-
-    private static string ResolveModeVariant(StrategyRunMode? mode)
-        => mode switch
-        {
-            StrategyRunMode.Paper => "paper",
-            StrategyRunMode.Live => "live",
-            _ => "research"
-        };
 
     private static WorkstationAccountingRunRecord BuildAccountingRunCard(
         StrategyRunSummary run,
@@ -2264,37 +2265,6 @@ public static partial class WorkstationEndpoints
         }
 
         return $"{(int)Math.Round(span.TotalDays)}d ago";
-    }
-
-    private static string FormatReturn(decimal? totalReturn, decimal? netPnl)
-    {
-        if (totalReturn is not null)
-        {
-            return FormatPercent(totalReturn.Value);
-        }
-
-        if (netPnl is not null)
-        {
-            return FormatCurrency(netPnl.Value);
-        }
-
-        return "n/a";
-    }
-
-    private static string FormatSharpeProxy(StrategyRunSummary run)
-    {
-        if (run.TotalReturn is null && run.NetPnl is null)
-        {
-            return "n/a";
-        }
-
-        var proxy = (run.TotalReturn ?? 0m) * 12m;
-        if (run.NetPnl is not null)
-        {
-            proxy += Math.Sign(run.NetPnl.Value) * 0.25m;
-        }
-
-        return proxy.ToString("0.00", CultureInfo.InvariantCulture);
     }
 
     /// <summary>

@@ -63,6 +63,7 @@ public sealed class CloseReadinessSubjectSourceTests
         accounts.GetAccountAsync(retained.AccountId, Arg.Any<CancellationToken>()).Returns(_ => current);
         var books = Substitute.For<ILedgerBookService>();
         books.GetBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(_ => book);
+        books.GetBookAsOfAsync(book.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(_ => book);
         var service = new CloseReadinessSubjectSource(books, accounts);
 
         var blocked = await service.GetSubjectAsync(scope);
@@ -92,6 +93,7 @@ public sealed class CloseReadinessSubjectSourceTests
         accounts.GetAccountAsync(account.AccountId, Arg.Any<CancellationToken>()).Returns(account);
         var books = Substitute.For<ILedgerBookService>();
         books.GetBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(book);
+        books.GetBookAsOfAsync(book.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(book);
         return (new(books, accounts),
             new(book.FundProfileId, book.LedgerBookId, account.AccountId, account.EntityId!.Value.ToString("D"), "2026-06"));
     }

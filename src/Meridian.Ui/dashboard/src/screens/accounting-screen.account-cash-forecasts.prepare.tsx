@@ -54,7 +54,7 @@ export function RetainedForecastPreparation({ source, history, onPrepare, onCanc
       return;
     }
     onPrepare({
-      ...input, runId: `cash-forecast-${crypto.randomUUID()}`, recordedAtUtc: new Date().toISOString(),
+      ...input, calculationVersion: "account-cash-forecast-v4", runId: `cash-forecast-${crypto.randomUUID()}`, recordedAtUtc: new Date().toISOString(),
       periodStart, periodEnd, openingCash, closingCash,
       flows: input.flows.filter((_, index) => flows[index]),
       fxConversions: input.fxConversions.filter((_, index) => fx[index]),
@@ -67,7 +67,7 @@ export function RetainedForecastPreparation({ source, history, onPrepare, onCanc
   return <form onSubmit={prepare} aria-label="Prepare cash forecast from retained inputs" className="space-y-4 rounded-md border border-border p-4">
     <div>
       <h3 className="text-sm font-semibold">Prepare from retained inputs</h3>
-      <p className="mt-1 text-sm text-muted-foreground">Reuse the selected forecast's reviewed observations, cash flows and dated FX. Their amounts, dates and evidence remain unchanged. The server rechecks the sources before capture.</p>
+      <p className="mt-1 text-sm text-muted-foreground">New forecasts use v4 to flag unresolved payments. Reuse the selected forecast's reviewed observations, cash flows and dated FX. Their amounts, dates and evidence remain unchanged. The server rechecks the sources before capture.</p>
       <p className="mt-1 text-xs text-muted-foreground">New observations or revised source data still require a reviewed source file. Missing closing cash can support a forecast but prevents cash reconciliation certification.</p>
     </div>
     <FormGrid columns={2}>

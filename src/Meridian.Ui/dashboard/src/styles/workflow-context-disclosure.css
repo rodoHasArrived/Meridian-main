@@ -292,3 +292,8 @@
 .workflow-continuity-expanded-flow span:last-child,
 .workflow-continuity-expanded-decision p,
 .workflow-continuity-expanded-decision a { overflow-wrap: normal; word-break: normal; }
+
+/* The closed summary's workflow state ("· 2 blockers", "· Approval pending"). */
+.workflow-continuity-flow-state { font-weight: 600; }
+.workflow-continuity-flow-state-blocked { color: hsl(var(--danger)); }
+.workflow-continuity-flow-state-review { color: hsl(var(--warning)); }

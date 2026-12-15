@@ -33,6 +33,26 @@ The runtime inventory is declared by
 | Corporate actions | `ICorporateActionProvider` |
 | Brokerage | `IBrokerageGateway` |
 
+**Account capabilities.** A brokerage adapter declares what it does with accounts by the contracts
+it implements; there is no second registration.
+[`ProviderAccountCapabilityCatalog`](../../src/Meridian.Application/ProviderRouting/ProviderAccountCapabilityCatalog.cs)
+reads the catalog's Brokerage type (and any account-sync type listed for the family):
+
+| Contract implemented | Capabilities declared |
+| --- | --- |
+| `IBrokerageGateway` | `OrderExecution` |
+| `IBrokeragePortfolioSync` | `AccountBalances`, `AccountPositions`, `ReconciliationFeed` |
+| `IBrokerageActivitySync` | `ExecutionHistory`, `CashTransactions` |
+
+A family that reaches accounts without a brokerage gateway (a bank aggregator, a statement feed)
+adds explicit entries there naming the implementing type and contract. Once a family has one
+declaration it is described completely: an account capability it does not declare is not offered,
+so declare each one the adapter really implements. If a gateway implements a contract without
+delivering one of its capabilities (the Interactive Brokers gateway returns no cash activity), list
+it in the catalog's `NotDelivered` set with the reason. A declaration states that code exists. It is
+not a connection test, not the institution's permission, and it grants no authority to send
+instructions. `ProviderAccountCapabilityDeclarationTests` holds every declaration to its types.
+
 These contracts do not all live in ProviderSdk. Follow the catalog's actual types and the current
 source declaration rather than deriving a namespace from a project name. For example,
 [`IMarketDataClient`](../../src/Meridian.ProviderSdk/IMarketDataClient.cs) lives in ProviderSdk

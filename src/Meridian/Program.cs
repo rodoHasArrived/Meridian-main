@@ -8,11 +8,16 @@ namespace Meridian;
 public partial class Program
 {
     public static Task<int> Main(string[] args)
-        => DemoWorkspaceCli.Handles(args)
+    {
+        if (args is ["--economic-scenarios", ..])
+            return Task.FromResult(EconomicScenarioCli.Run(args));
+
+        return DemoWorkspaceCli.Handles(args)
             ? DemoWorkspaceCli.RunAsync(args, DashboardServerBridge.Create)
             : ExternalEngineCli.Handles(args)
                 ? ExternalEngineCli.RunAsync(args)
                 : SharedStartupBootstrapper.RunAsync(args, DashboardServerBridge.Create);
+    }
 }
 
 // Partial Program class to support WebApplicationFactory in integration tests

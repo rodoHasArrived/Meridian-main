@@ -847,7 +847,7 @@ public sealed partial class StrategyRunReadService
         foreach (var run in runs.Where(run =>
                      scope is null ? IsVisibleWithoutScope(run) : IsVisibleToScope(run, scope)))
         {
-            var metrics = run.Metrics?.Metrics;
+            var performance = ReadPerformance(run);
             var artifactCompleteness = BuildArtifactCompleteness(run);
             var compatibilityWarnings = BuildCompatibilityWarnings(run, artifactCompleteness);
             results.Add(new StrategyRunComparison(
@@ -856,11 +856,11 @@ public sealed partial class StrategyRunReadService
                 Mode: MapMode(run.RunType),
                 Engine: MapEngine(run),
                 Status: MapStatus(run),
-                NetPnl: metrics?.NetPnl,
-                TotalReturn: metrics?.TotalReturn,
-                FinalEquity: metrics?.FinalEquity,
-                MaxDrawdown: metrics?.MaxDrawdown,
-                SharpeRatio: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.SharpeRatio,
+                NetPnl: performance.NetPnl,
+                TotalReturn: performance.TotalReturn,
+                FinalEquity: performance.FinalEquity,
+                MaxDrawdown: performance.MaxDrawdown,
+                SharpeRatio: performance.SharpeRatio,
                 FillCount: run.RetainedFillCount,
                 LastUpdatedAt: GetLastUpdatedAt(run),
                 PromotionState: BuildPromotionSummary(run, promotionLookup).State,
@@ -869,6 +869,7 @@ public sealed partial class StrategyRunReadService
                 CompatibilityWarnings: compatibilityWarnings,
                 ArtifactCompleteness: artifactCompleteness)
             {
+                SharpeMethodology = performance.Methodology,
                 SourceMixHash = run.Metrics?.EngineMetadata?.InputCoverage?.SourceMixHash,
                 FinancingCoverageStatus = run.Metrics?.EngineMetadata?.FinancingCoverageStatus,
                 RunAttributedMarginInterest = run.Metrics?.EngineMetadata?.RunAttributedMarginInterest
@@ -922,6 +923,7 @@ public sealed partial class StrategyRunReadService
                      scope is null ? IsVisibleWithoutScope(run) : IsVisibleToScope(run, scope)))
         {
             var metrics = run.Metrics?.Metrics;
+            var performance = ReadPerformance(run);
             var continuity = BuildComparisonContinuity(run);
             var artifactCompleteness = BuildArtifactCompleteness(run);
             var compatibilityWarnings = BuildCompatibilityWarnings(run, artifactCompleteness);
@@ -934,15 +936,15 @@ public sealed partial class StrategyRunReadService
                 Status: MapStatus(run),
                 StartedAt: run.StartedAt,
                 CompletedAt: run.EndedAt,
-                NetPnl: metrics?.NetPnl,
-                TotalReturn: metrics?.TotalReturn,
+                NetPnl: performance.NetPnl,
+                TotalReturn: performance.TotalReturn,
                 AnnualizedReturn: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.AnnualizedReturn,
-                FinalEquity: metrics?.FinalEquity,
-                SharpeRatio: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.SharpeRatio,
+                FinalEquity: performance.FinalEquity,
+                SharpeRatio: performance.SharpeRatio,
                 SortinoRatio: metrics?.SortinoRatio,
                 CalmarRatio: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.CalmarRatio,
-                MaxDrawdown: metrics?.MaxDrawdown,
-                MaxDrawdownPercent: metrics?.MaxDrawdownPercent,
+                MaxDrawdown: performance.MaxDrawdown,
+                MaxDrawdownPercent: performance.MaxDrawdown.HasValue ? metrics?.MaxDrawdownPercent : null,
                 MaxDrawdownRecoveryDays: metrics?.MaxDrawdownRecoveryDays ?? 0,
                 ProfitFactor: metrics is not null && !double.IsNaN(metrics.ProfitFactor) ? metrics.ProfitFactor : null,
                 WinRate: metrics is not null && !double.IsNaN(metrics.WinRate) ? metrics.WinRate : null,
@@ -968,6 +970,7 @@ public sealed partial class StrategyRunReadService
                 CompatibilityWarnings: compatibilityWarnings,
                 ArtifactCompleteness: artifactCompleteness)
             {
+                SharpeMethodology = performance.Methodology,
                 SourceMixHash = run.Metrics?.EngineMetadata?.InputCoverage?.SourceMixHash,
                 FinancingCoverageStatus = run.Metrics?.EngineMetadata?.FinancingCoverageStatus,
                 RunAttributedMarginInterest = run.Metrics?.EngineMetadata?.RunAttributedMarginInterest
@@ -1163,7 +1166,7 @@ public sealed partial class StrategyRunReadService
         StrategyRunEntry run,
         IReadOnlyDictionary<string, StrategyPromotionRecord> promotionLookup)
     {
-        var metrics = run.Metrics?.Metrics;
+        var performance = ReadPerformance(run);
         return new StrategyRunSummary(
             RunId: run.RunId,
             StrategyId: run.StrategyId,
@@ -1177,9 +1180,9 @@ public sealed partial class StrategyRunReadService
             FeedReference: run.FeedReference,
             PortfolioId: run.PortfolioId,
             LedgerReference: run.LedgerReference,
-            NetPnl: metrics?.NetPnl,
-            TotalReturn: metrics?.TotalReturn,
-            FinalEquity: metrics?.FinalEquity,
+            NetPnl: performance.NetPnl,
+            TotalReturn: performance.TotalReturn,
+            FinalEquity: performance.FinalEquity,
             FillCount: run.RetainedFillCount,
             LastUpdatedAt: GetLastUpdatedAt(run),
             AuditReference: run.AuditReference,
@@ -1195,6 +1198,8 @@ public sealed partial class StrategyRunReadService
             SweepObjective: run.SweepObjective,
             Parameters: run.ParameterSet)
         {
+            SharpeRatio = performance.Methodology is not null ? performance.SharpeRatio : null,
+            SharpeMethodology = performance.Methodology,
             StrategyVersionSha256 = Live.Designer.DesignerStrategyVersion.Read(run),
             DataProvenanceToken = run.DataProvenanceToken,
             FundAccountId = run.FundAccountId
@@ -1635,6 +1640,10 @@ public sealed partial class StrategyRunReadService
         if (run.Metrics is not { } result)
             return null;
 
+        var retained = ReadPerformance(run);
+        if (retained.MaxDrawdown is null)
+            return null;
+
         var snapshots = result.Snapshots;
         IEnumerable<(DateOnly Date, decimal Equity, decimal Cash, decimal? DailyReturn)> observations;
         if (result.CoveredCallPerformance is { } performance)
@@ -1684,7 +1693,10 @@ public sealed partial class StrategyRunReadService
             MaxDrawdownRecoveryDays: metrics.MaxDrawdownRecoveryDays,
             SharpeRatio: metrics.SharpeRatio,
             SortinoRatio: metrics.SortinoRatio,
-            Points: points);
+            Points: points,
+            SharpeMethodology: retained.Methodology,
+            InitialEquityValue: WorkstationFinancialValueDto.FromDecimal(initial, "InitialEquity"),
+            FinalEquityValue: WorkstationFinancialValueDto.FromDecimal(series[^1].Equity, "FinalEquity"));
     }
 
     /// <summary>

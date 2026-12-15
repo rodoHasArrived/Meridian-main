@@ -166,7 +166,7 @@ describe("CommandPalette", () => {
     await user.type(screen.getByRole("searchbox", { name: "Search command palette" }), "aapl");
 
     expect(await screen.findByLabelText("Entities: 2 entities")).toBeInTheDocument();
-    expect(screen.getByLabelText("Open symbol AAPL in Live quotes")).toHaveAttribute(
+    expect(screen.getByLabelText("Open symbol AAPL in Market data")).toHaveAttribute(
       "href",
       "/data/quotes?symbol=AAPL"
     );

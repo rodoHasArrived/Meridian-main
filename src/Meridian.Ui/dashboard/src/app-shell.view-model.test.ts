@@ -309,6 +309,12 @@ describe("app shell view model", () => {
       fallbackElementId: "workbench-content"
     });
     expect(state.location).toEqual({ kind: "home" });
+    expect(state.routePresentation).toMatchObject({
+      workspaceKey: null,
+      workspaceLabel: null,
+      pageTitle: "Daily Control Tower",
+      isHome: true
+    });
     expect(state.workflowContinuity.contextValue).toBe("Today");
     expect(state.workflowContinuity.title).toBe("Daily Control Tower");
     expect(state.workflowContinuity.steps.map((step) => step.label)).toEqual([
@@ -446,7 +452,7 @@ describe("app shell view model", () => {
         {
           id: "mode",
           label: "Environment",
-          value: "Demo",
+          value: "Paper",
           tone: "review"
         },
         {
@@ -506,7 +512,7 @@ describe("app shell view model", () => {
 
     // LIVE is identity, announced by the alarm-red badge, not a warning on its own...
     expect(liveSimulatedState.trustStrip.items.find((item) => item.id === "mode")).toMatchObject({
-      value: "Demo",
+      value: "Live",
       tone: "review",
       href: null
     });
@@ -553,8 +559,8 @@ describe("app shell view model", () => {
     });
 
     expect(researchRealState.trustStrip.items.find((item) => item.id === "mode")).toMatchObject({
-      value: "Demo",
-      detail: "The Ops session is operating in research mode, shown as Demo."
+      value: "Research",
+      detail: "The Ops session is operating in research mode."
     });
     expect(researchRealState.trustStrip.items.find((item) => item.id === "source")).toMatchObject({
       value: "REAL",
@@ -685,8 +691,8 @@ describe("app shell view model", () => {
 
     expect(state.routeFocus).toMatchObject({
       routeKey: "/data/quotes?symbol=AAPL",
-      announcement: "Market Data, Data loaded.",
-      documentTitle: "Market Data - Data - Meridian",
+      announcement: "Market data, Data loaded.",
+      documentTitle: "Market data - Data - Meridian",
       targetElementId: null,
       fallbackElementId: "workbench-content"
     });

@@ -52,6 +52,7 @@ describe("buildPortfolioEvidenceTimelineItems", () => {
     expect(items[0]).toMatchObject({
       id: "portfolio-run:run-1",
       route: "/portfolio/attribution",
+      detail: "Meridian Native paper run, P&L Not available, promotion ReviewRequired.",
       workspaceLabel: "Portfolio"
     });
   });
