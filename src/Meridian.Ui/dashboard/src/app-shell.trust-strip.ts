@@ -5,6 +5,7 @@ import {
   buildDataProvenanceBadgeViewModel,
   type DataProvenanceKind
 } from "@/app-shell.data-provenance-badge";
+import { buildShellSystemStatus, type ShellSystemStatus } from "@/app-shell.system-status";
 import type { DataWorkspaceResponse, SessionInfo } from "@/types";
 import { countProviderHealth } from "@/lib/cross-screen-counts";
 import type { WorkstationCrossScreenCounts, WorkstationProviderHealthCount } from "@/types/cross-screen-counts";
@@ -46,33 +47,16 @@ export interface AppShellTrustStripState {
 }
 
 function buildTrustStripEnvironment(
-  session: SessionInfo | null,
-  loading: boolean,
-  dataLabel: string | null
+  systemStatus: ShellSystemStatus
 ): AppShellTrustStripEnvironment {
-  return { ...resolveEnvironmentBadge(session, loading), dataLabel };
-}
-
-function resolveEnvironmentBadge(
-  session: SessionInfo | null,
-  loading: boolean
-): Pick<AppShellTrustStripEnvironment, "label" | "variant"> {
-  switch (session?.environment) {
-    case "live":
-      return { label: "LIVE", variant: "live" };
-    case "paper":
-      return { label: "PAPER", variant: "paper" };
-    case "research":
-      return { label: "DEMO", variant: "research" };
-    default:
-      return loading ? { label: "LOADING", variant: "default" } : { label: "DEMO", variant: "research" };
-  }
+  const { badgeLabel, variant } = systemStatus.environment;
+  return { label: badgeLabel, variant, dataLabel: systemStatus.provenance.qualifier };
 }
 
 /**
  * The one rule for the data-source tone, read by the masthead, every page status row and Today.
  *
- * Declared demo data on a PAPER or DEMO session is the expected state: the environment badge
+ * Declared demo data on a PAPER or RESEARCH session is the expected state: the environment badge
  * names it permanently, so it is not also raised as a warning. It becomes an issue only when the
  * operator could be misled: provenance that was never confirmed, or non-real data inside a LIVE
  * session.
@@ -131,36 +115,37 @@ export function buildTrustStripState({
     bootstrapFailed,
     dataWorkspaceError: workspaceErrors.data
   });
-  const resolvedProvenance = usingDevelopmentFixtures
-    ? "seeded"
-    : dataProvenance ?? "unknown";
+  // Environment and provenance come from the shared system-status model: the environment row
+  // names the session's execution environment only, and the provenance row qualifies the data.
+  const systemStatus = buildShellSystemStatus({
+    session,
+    sessionLoading: loading,
+    dataProvenance,
+    usingDevelopmentFixtures
+  });
+  const resolvedProvenance = systemStatus.provenance.kind;
   const provenanceBadge = buildDataProvenanceBadgeViewModel({
     provenance: resolvedProvenance
   });
 
-  const environmentValue = loading
-    ? "Loading"
-    : resolvedProvenance !== "real"
-      ? resolvedProvenance === "unknown" ? "Unverified" : "Demo"
-    : session?.environment === "live"
-      ? "Live"
-      : session?.environment === "paper"
-        ? "Paper"
-        : "Demo";
+  const environmentValue = loading ? "Loading" : systemStatus.environment.label;
   // The environment is identity, not a warning: LIVE is announced by the alarm-red badge and
-  // never counted as an issue on its own.
-  const environmentTone: AppShellTrustStripTone = loading ? "pending" : resolvedProvenance !== "real" ? "review" : "ready";
+  // never counted as an issue on its own. It is reviewed when the data beside it is not verified real.
+  const environmentTone: AppShellTrustStripTone = loading
+    ? "pending"
+    : !systemStatus.provenance.verifiedReal || systemStatus.environment.kind === "unknown" ? "review" : "ready";
+  const provenanceQualifier = systemStatus.provenance.verifiedReal
+    ? ""
+    : resolvedProvenance === "unknown"
+      ? " Data provenance is unverified; the environment does not establish real data."
+      : " Non-real data is loaded; the environment does not change its provenance.";
   const environmentDetail = loading
     ? "Session environment is loading."
-    : resolvedProvenance !== "real"
-      ? resolvedProvenance === "unknown"
-        ? "Session data is unverified; a session environment does not establish real-data provenance."
-        : "Non-real data is loaded; the session environment does not change its provenance."
     : session
-      ? `${describeSessionSubject(session, signedInUsername)} ${session.environment === "research"
-        ? "is operating in research mode, shown as Demo."
-        : `is operating in ${environmentValue.toLowerCase()} mode.`}`
-      : "Session environment is not loaded; Demo is the safe default.";
+      ? `${describeSessionSubject(session, signedInUsername)} is operating in ${environmentValue.toLowerCase()} mode.${provenanceQualifier}`
+      : `Session environment is not loaded.${provenanceQualifier}`;
+  // Readiness navigation only when a LIVE session agrees with verified real data.
+  const liveReady = !loading && systemStatus.environment.kind === "live" && systemStatus.provenance.verifiedReal;
 
   const dataSourceValue = resolvedProvenance.toUpperCase();
   const dataSourceTone = resolveDataSourceTone(resolvedProvenance, session?.environment);
@@ -181,11 +166,7 @@ export function buildTrustStripState({
     // Follows the session itself, not the workspace bootstrap: the session card this badge
     // replaced showed PAPER/LIVE as soon as the session resolved, so a known environment is
     // never hidden behind LOADING while workspace data is still arriving.
-    environment: buildTrustStripEnvironment(
-      session,
-      loading,
-      provenanceBadge.visible ? provenanceBadge.label : null
-    ),
+    environment: buildTrustStripEnvironment(systemStatus),
     items: [
       {
         id: "build",
@@ -204,10 +185,8 @@ export function buildTrustStripState({
         detail: environmentDetail,
         tone: environmentTone,
         ariaLabel: `Environment ${environmentValue}. ${environmentDetail}`,
-        href: environmentValue === "Live"
-          ? WORKSTATION_ROUTE_CATALOG.tradingReadiness
-          : null,
-        actionLabel: environmentValue === "Live" ? "Review readiness" : null
+        href: liveReady ? WORKSTATION_ROUTE_CATALOG.tradingReadiness : null,
+        actionLabel: liveReady ? "Review readiness" : null
       },
       {
         id: "source",

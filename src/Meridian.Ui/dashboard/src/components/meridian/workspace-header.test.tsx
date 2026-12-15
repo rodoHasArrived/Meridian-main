@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as authApi from "@/lib/api/auth.api";
+import { MemoryRouter } from "react-router-dom";
 import { WorkspaceHeader } from "@/components/meridian/workspace-header";
 import { workspaceForKey } from "@/lib/workspace";
 import type { SessionInfo } from "@/types";
@@ -54,8 +55,8 @@ describe("WorkspaceHeader", () => {
     expect(screen.queryByText("Workstation")).not.toBeInTheDocument();
     expect(screen.queryByText("Trading Workstation")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("paper environment")).not.toBeInTheDocument();
-    // Product maturity is not a page badge: it lives in the About section of the overflow menu.
-    expect(screen.queryByLabelText("Trading product maturity Available")).not.toBeInTheDocument();
+    // Available maturity is not a page badge: it lives in the About section of the overflow menu.
+    expect(screen.queryByLabelText(/Trading product maturity/)).not.toBeInTheDocument();
     expect(within(screen.getByLabelText("About Trading")).getByText("Product maturity: Available.")).toBeInTheDocument();
     // No named session yet: the label names the desk, not a person.
     expect(screen.getByLabelText("Desk Ops Desk, role Operator")).toHaveTextContent("Ops Desk");
@@ -66,6 +67,45 @@ describe("WorkspaceHeader", () => {
     expect(screen.queryByLabelText("Canonical route /trading")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("8 commands available in the command palette")).not.toBeInTheDocument();
     expect(screen.getByText("Refreshing Trading workspace data.")).toHaveClass("sr-only");
+  });
+
+  it("keeps Preview and Setup maturity visible beside the heading and in About", () => {
+    render(
+      <WorkspaceHeader
+        breadcrumbItems={[{ label: "Portfolio", current: true }]}
+        workspace={workspaceForKey("portfolio")}
+        session={session}
+      />
+    );
+
+    const heading = screen.getByRole("heading", { level: 1, name: "Portfolio" });
+    const badge = screen.getByLabelText("Portfolio product maturity: Preview");
+    expect(badge).toHaveTextContent("Preview");
+    // Beside the heading, but not inside the breadcrumb trail.
+    expect(heading.closest(".workstation-header-title")).toContainElement(badge);
+    expect(screen.getByLabelText("Breadcrumb")).not.toContainElement(badge);
+    expect(within(screen.getByLabelText("About Portfolio")).getByText("Product maturity: Preview.")).toBeInTheDocument();
+  });
+
+  it("renders route crumbs as in-app links ending in the current page", () => {
+    render(
+      <MemoryRouter initialEntries={["/accounting/ledger"]}>
+        <WorkspaceHeader
+          breadcrumbItems={[
+            { label: "Today", href: "/" },
+            { label: "Accounting", href: "/accounting?ledgerBookId=book-1" },
+            { label: "Ledger explorer", current: true }
+          ]}
+          workspace={workspaceForKey("accounting")}
+          session={session}
+        />
+      </MemoryRouter>
+    );
+
+    const breadcrumb = screen.getByLabelText("Breadcrumb");
+    expect(within(breadcrumb).getByRole("link", { name: "Today" })).toHaveAttribute("href", "/");
+    expect(within(breadcrumb).getByRole("link", { name: "Accounting" })).toHaveAttribute("href", "/accounting?ledgerBookId=book-1");
+    expect(within(breadcrumb).getByRole("heading", { level: 1, name: "Ledger explorer" })).toHaveAttribute("aria-current", "page");
   });
 
   it("names a workspace root by the workspace alone", () => {

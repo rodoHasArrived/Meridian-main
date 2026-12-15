@@ -40,7 +40,8 @@ function HeaderDisclosureMenu({ children, routeKey, summary, summaryAriaLabel, p
       className="workstation-views-menu"
       onKeyDown={(event) => {
         // Nested dialogs own Escape and restore focus to their own controls first.
-        if (event.key !== "Escape" || (event.target as Element).closest('[role="dialog"]')) {
+        // An inner menu or field that already handled Escape keeps the panel open.
+        if (event.key !== "Escape" || event.defaultPrevented || (event.target as Element).closest('[role="dialog"]')) {
           return;
         }
         event.preventDefault();
