@@ -1201,24 +1201,8 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**534 declarations** from **73 source files**.
+**528 declarations** from **73 source files**.
 
-
-### AccountActivityExchangeEndpoints
-
-Source: [src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs)
-
-| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
-| --- | --- | --- | --- | --- | --- |
-| `/api/portfolio/activity-exchange/profiles/{profileId}` | PUT | `async (string profileId, HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | `WithName("SaveAccountActivityProfile")` | [L40](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L40) |
-| `/api/portfolio/activity-exchange/profiles/{profileId}` | GET | `async (string profileId, int? revision, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetAccountActivityProfile")` | [L52](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L52) |
-| `/api/portfolio/activity-exchange/stages` | POST | `async (string profileId, string? fileName, HttpContext context) => …` | `Results.Json` | `WithName("StageAccountActivityFile")` | [L59](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L59) |
-| `/api/portfolio/activity-exchange/stages/{stageId}` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetAccountActivityStage")` | [L69](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L69) |
-| `/api/portfolio/activity-exchange/stages/{stageId}/rejections.csv` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound`; `Results.Text` | `WithName("ExportAccountActivityRejections")` | [L75](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L75) |
-| `/api/portfolio/activity-exchange/stages/{stageId}/activity.csv` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportAccountActivityStage")` | [L81](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L81) |
-| `/api/portfolio/activity-exchange/stages/{stageId}/retain` | POST | `async (string stageId, HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | `WithName("RetainAccountActivityStage")` | [L87](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L87) |
-| `/api/portfolio/activity-exchange/registers/activity.csv` | GET | `async (string sourceSystem, string accountId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportAccountActivityRegister")` | [L100](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L100) |
-| `/api/portfolio/activity-exchange/roll-forwards` | GET | `async (string openingStageId, string closingStageId, ActivityCashDateBasis cashDateBasis, string? activityStageId, string? activitySourceSystem, HttpContext context) => …` | `Results.Json` | `WithName("RollForwardAccountActivity")` | [L110](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L110) |
 
 ### ArchiveMaintenanceEndpoints
 
@@ -1868,6 +1852,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs](../..
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
 | `/api/ledger/books/{ledgerBookId}/identity-revisions` | GET | `async (Guid ledgerBookId, HttpContext context) => …` | `Produces<LedgerBookIdentityHistoryDto>(200)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetLedgerBookIdentityRevisions")` | [L19](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs#L19) |
+| `/api/ledger/books/{ledgerBookId}/policy-revisions` | POST | `async (Guid ledgerBookId, ReviseLedgerBookPolicyRequestDto request, HttpContext context) => …` | `Produces<LedgerBookIdentityHistoryDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(409)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.Json`; `Results.NotFound`; `Results.Conflict` | `WithName("ReviseLedgerBookPolicy")` | [L62](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BookIdentity.cs#L62) |
 
 ### LedgerEndpoints.CloseSnapshots
 
@@ -1924,7 +1909,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/ledger/economic-event-coverage` | GET | `async (string? fundProfileId, Guid? fundStructureNodeId, DateTimeOffset? asOf, HttpContext context) => …` | `Produces<LedgerEconomicEventCoverageDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetLedgerEconomicEventCoverage")` | [L21](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs#L21) |
+| `/api/ledger/economic-event-coverage` | GET | `async (string? fundProfileId, Guid? fundStructureNodeId, DateTimeOffset? asOf, string? requirementSource, HttpContext context) => …` | `Produces<LedgerEconomicEventCoverageDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetLedgerEconomicEventCoverage")` | [L21](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EconomicEventCoverage.cs#L21) |
 
 ### LedgerEndpoints.EntityControls
 
@@ -1940,6 +1925,15 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs](../
 | `/api/fund-structure/entities/{entityId}/lifecycle/history` | GET | `async (Guid entityId, HttpContext context) => …` | `Results.Json` | — | [L87](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs#L87) |
 | `/api/fund-structure/entities/{entityId}/lifecycle/review-preview` | POST | `async (Guid entityId, AppendEntityLifecycleRevisionRequestDto request, HttpContext context) => …` | `Results.BadRequest`; `Results.Conflict`; `Results.Json` | — | [L94](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs#L94) |
 | `/api/fund-structure/entities/{entityId}/lifecycle/revisions` | POST | `async (Guid entityId, AppendEntityLifecycleRevisionRequestDto request, HttpContext context) => …` | `Results.BadRequest`; `Results.Json`; `Results.Conflict` | — | [L120](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs#L120) |
+
+### LedgerEndpoints.EventRecognition
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EventRecognition.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EventRecognition.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/ledger/books/{ledgerBookId}/event-recognition` | GET | `async (Guid ledgerBookId, HttpContext context) => …` | `Produces<LedgerBookEventRecognitionDeclarationDto[]>(200)`; `Produces(403)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetLedgerBookEventRecognitionDeclarations")` | [L18](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EventRecognition.cs#L18) |
+| `/api/ledger/books/{ledgerBookId}/event-recognition` | POST | `async (Guid ledgerBookId, DeclareLedgerBookEventRecognitionRequestDto request, HttpContext context) => …` | `Produces<LedgerBookEventRecognitionDeclarationDto>(200)`; `Produces(400)`; `Produces(403)`; `Produces(404)`; `Produces(409)`; `Produces(503)`; `Results.BadRequest`; `Results.Problem`; `Results.Json`; `Results.NotFound`; `Results.Conflict` | `WithName("DeclareLedgerBookEventRecognition")` | [L47](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EventRecognition.cs#L47) |
 
 ### LedgerEndpoints.IntercompanyAccountBindings
 
@@ -2193,8 +2187,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1322](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1322) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1325](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1325) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1321](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1321) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1324](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1324) |
 
 ### WorkstationEndpoints.OperatorTriage
 

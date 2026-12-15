@@ -2,11 +2,46 @@
 
 # `ledger-contracts` data objects - page 9 of 9
 
-Objects 641-683 of 683. References crossing pages remain available in the dependency manifest.
+Objects 641-687 of 687. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_PrivateCapitalPerformanceFlowDto["PrivateCapitalPerformanceFlowDto"] {
+        +decimal Amount
+        +string CapitalAccountId
+        +DateOnly Date
+        +string FundEventType
+        +bool IsPosted
+        +string Kind
+        +string SubledgerEntryId
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalPostingAuthorityDto["PrivateCapitalPostingAuthorityDto"] {
+        +decimal Amount
+        +string? BankLineId
+        +string? BankTransactionHash
+        +string CallId
+        +string CommitmentId
+        +int CommitmentRevision
+        +DateOnly EffectiveDate
+        +string? FundingReceiptId
+        +string Kind
+        +string PlanHash
+        +PrivateCapitalScopeDto Scope
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto["PrivateCapitalPostingReceiptDto"] {
+        +decimal Amount
+        +string? BankLineId
+        +string CallId
+        +string CommitmentId
+        +DateOnly EffectiveDate
+        +string? FundingReceiptId
+        +string InstallmentId
+        +Guid JournalEntryId
+        +string Kind
+        +string PostingId
+        +PrivateCapitalScopeDto Scope
+    }
     class Meridian_Contracts_Ledger_PrivateCapitalReportOutputDto["PrivateCapitalReportOutputDto"] {
         +string? ApprovalRoute
         +ManualJournalEntryStatusDto ApprovalState
@@ -271,6 +306,14 @@ classDiagram
         +string RequestId
         +Guid WorkflowId
     }
+    class Meridian_Contracts_Ledger_ReviseLedgerBookPolicyRequestDto["ReviseLedgerBookPolicyRequestDto"] {
+        +DateOnly EffectiveFrom
+        +string ExpectedPolicyId
+        +string ExpectedPolicyVersion
+        +string PolicyId
+        +string PolicyVersion
+        +string Reason
+    }
     class Meridian_Contracts_Ledger_RevokeAutomatedPostingGrantRequest["RevokeAutomatedPostingGrantRequest"] {
         +OperationsActionOriginDto ActionOrigin
         +long ExpectedVersion
@@ -429,10 +472,13 @@ classDiagram
         +bool PeriodIsLocked
         +string? TenantId
     }
+    Meridian_Contracts_Ledger_PrivateCapitalPostingAuthorityDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
+    Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterHoldingDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterMovementDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceDto --> Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterSourceMovementDto
+    Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto
     Meridian_Contracts_Ledger_PrivateCapitalWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_ReportExportArtifactDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto
     Meridian_Contracts_Ledger_ReportExportArtifactManifestDto --> Meridian_Contracts_Ledger_ReportDimensionScopeDto

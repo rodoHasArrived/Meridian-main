@@ -16,7 +16,8 @@ public sealed class LedgerEconomicEventCoverageService(ILedgerJournalStore journ
         Guid fundStructureNodeId,
         DateTimeOffset asOf,
         IReadOnlyCollection<Guid>? requiredBookIds = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        LedgerEconomicEventRequirementSourceDto requirementSource = LedgerEconomicEventRequirementSourceDto.Caller)
     {
         if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(companyId))
             throw new UnauthorizedAccessException("An exact tenant and company are required.");
@@ -41,6 +42,11 @@ public sealed class LedgerEconomicEventCoverageService(ILedgerJournalStore journ
         if (books.Length == 0)
             throw new KeyNotFoundException("The reporting entity has no retained ledger books.");
         var required = requiredBookIds ?? [];
+        if (!Enum.IsDefined(requirementSource))
+            throw new ArgumentException("The requirement source is not supported.", nameof(requirementSource));
+        var policyRequirements = requirementSource == LedgerEconomicEventRequirementSourceDto.Policy
+            ? await LoadRequirementsAsync(journals, books, ct).ConfigureAwait(false)
+            : null;
 
         // Bracket the read: a concurrent append, period change or book revision between the two
         // reads means there is no single source population to report on.
@@ -53,7 +59,7 @@ public sealed class LedgerEconomicEventCoverageService(ILedgerJournalStore journ
             // race, and keep the book summaries so the caller can see which entity was read.
             var summary = LedgerEconomicEventCoverage.Evaluate(profile, fundStructureNodeId,
                 books.Select(static book => (book, (IReadOnlyList<LedgerJournalEntryRecord>)[])).ToArray(), required, asOf,
-                consolidation);
+                consolidation, policyRequirements);
             return summary with
             {
                 Status = LedgerEconomicEventCoverageStatusDto.Unavailable,
@@ -63,7 +69,28 @@ public sealed class LedgerEconomicEventCoverageService(ILedgerJournalStore journ
             };
         }
 
-        return LedgerEconomicEventCoverage.Evaluate(profile, fundStructureNodeId, second, required, asOf, consolidation);
+        return LedgerEconomicEventCoverage.Evaluate(profile, fundStructureNodeId, second, required, asOf, consolidation,
+            policyRequirements);
+    }
+
+    /// <summary>
+    /// Each book's retained identity revisions and event-recognition declarations, from which coverage
+    /// decides which books must post each event.
+    /// </summary>
+    internal static async Task<LedgerEventRecognitionRequirements> LoadRequirementsAsync(
+        ILedgerJournalStore journals, IReadOnlyList<LedgerBookRecord> books, CancellationToken ct)
+    {
+        if (journals is not ILedgerBookEventRecognitionStore declarations || journals is not ILedgerBookIdentityHistory history)
+            throw new InvalidOperationException("Declared event-recognition requirements need the authoritative posted ledger.");
+        var evidence = new List<(Guid, IReadOnlyList<LedgerBookIdentityRevisionRecord>, IReadOnlyList<LedgerBookEventRecognitionDeclarationRecord>)>();
+        foreach (var book in books)
+        {
+            evidence.Add((book.LedgerBookId,
+                await history.ListLedgerBookIdentityRevisionsAsync(book.LedgerBookId, ct).ConfigureAwait(false),
+                await declarations.ListEventRecognitionDeclarationsAsync(book.LedgerBookId, ct).ConfigureAwait(false)));
+        }
+
+        return new LedgerEventRecognitionRequirements(evidence);
     }
 
     /// <summary>

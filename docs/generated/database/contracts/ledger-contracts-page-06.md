@@ -2,11 +2,25 @@
 
 # `ledger-contracts` data objects - page 6 of 9
 
-Objects 401-480 of 683. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 687. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto["IntercompanyAgreementWorkItemHistoryDto"] {
+        +string Action
+        +string Actor
+        +Guid CommandId
+        +IReadOnlyList~string~ EvidenceReferences
+        +string? Note
+        +DateOnly ObservedAsOf
+        +string? Owner
+        +string Reason
+        +DateTimeOffset RecordedAtUtc
+        +string RecordHash
+        +string SourceFingerprint
+        +IReadOnlyList~IntercompanyObligationSourceVersionDto~ SourceVersions
+    }
     class Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemStateDto["IntercompanyAgreementWorkItemStateDto"] {
     }
     class Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueConflictException["IntercompanyAgreementWorkQueueConflictException"] {
@@ -533,11 +547,8 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_JournalFileDecimalStyleDto["JournalFileDecimalStyleDto"] {
     }
-    class Meridian_Contracts_Ledger_JournalFileImportCreatedDraftDto["JournalFileImportCreatedDraftDto"] {
-        +string ExternalJournalId
-        +Guid JournalEntryId
-        +int Version
-    }
+    Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemStateDto
+    Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto --> Meridian_Contracts_Ledger_IntercompanyObligationSourceVersionDto
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueDto --> Meridian_Contracts_Ledger_IntercompanyGuaranteeDisclosureDto
     Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionRequest --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionDto
     Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionRequest --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationPartyDto
