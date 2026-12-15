@@ -37,6 +37,7 @@ using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -291,10 +292,16 @@ public sealed class DesignerPaperRehearsalTests
         };
         await oms.StartAsync();
 
-        var builder = WebApplication.CreateBuilder();
+        // The rehearsal makes more mutating calls from one client than the production limiter's
+        // 10-per-minute window allows, so the last call used to queue about a minute for the window
+        // to reset. Like EndpointTestFixture, the Test host opts out through its own configuration
+        // (not process state); throttling itself is covered by the endpoint rate-limit tests.
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Test" });
         builder.WebHost.UseTestServer();
         builder.Services.AddHttpContextAccessor();
-        builder.Services.AddMutationRateLimiter();
+        builder.Services.AddMutationRateLimiter(configuration: new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["MDC_DISABLE_RATE_LIMIT"] = "true" })
+            .Build());
         builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         builder.Services.AddSingleton<IWorkstationTenantContextAccessor, HttpContextWorkstationTenantContextAccessor>();
         builder.Services.AddSingleton<IOperationalCaseHistoryStore>(history);
