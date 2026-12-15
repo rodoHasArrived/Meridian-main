@@ -1,4 +1,4 @@
-import { ChartEvidenceMark, ChartEvidenceView, type ChartEvidence } from "@/components/charts/chart-evidence";
+import { ChartEvidenceView, type ChartEvidence } from "@/components/charts/chart-evidence";
 import { PageHeading } from "@/components/ui/page-heading";
 import { RunComparisonOverlayCharts, RunCompareTray } from "@/screens/strategy-screen.comparison";
 import { Histogram } from "@/components/charts";
@@ -42,7 +42,7 @@ import {
   DialogTitle
 } from "@/components/ui/dialog";
 import { TechnicalDetails } from "@/components/ui/technical-details";
-import { eyebrowClassName, usesTrackedCaps } from "@/design-system/label-case";
+import { eyebrowClassName } from "@/design-system/label-case";
 import { formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
 import { exportTableQuery } from "@/lib/table-workbench";
 import { cn } from "@/lib/utils";
@@ -51,10 +51,8 @@ import type {
   StrategyComparisonTableRow,
   StrategyDiffChangeRow,
   StrategyParameterChangeRow,
-  StrategyPlotLegendItem,
   StrategyPlotMomentRow,
   StrategyPlotSampleRow,
-  StrategyPlotScatterChartState,
   StrategyPlotStatisticsState,
   StrategyPlotStudyDetailState,
   StrategyPlotStudyItem,
@@ -65,12 +63,10 @@ import type {
 import { formatPositionObservation, buildStrategyEquityPathCompareItem, useStrategyRunLibraryViewModel } from "@/screens/strategy-screen.view-model";
 import type { StrategyWorkspaceResponse } from "@/types";
 import {
-  BarChart3,
   BookOpenText,
   ChartScatter,
   Network,
-  Sigma,
-  Sparkles
+  Sigma
 } from "lucide-react";
 import { useMemo, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -99,13 +95,6 @@ const plotToneClass = {
   success: "text-success",
   warning: "text-warning",
   danger: "text-danger"
-} as const;
-
-const plotLegendToneClass = {
-  history: "bg-primary/75",
-  current: "bg-warning",
-  trend: "bg-danger",
-  muted: "bg-muted-foreground/70"
 } as const;
 
 const promotionTitleToneClass = {
@@ -218,7 +207,7 @@ const plotToolObservationColumns: DenseDataTableColumn<StrategyPlotSampleRow>[] 
   },
   {
     id: "implied-vol",
-    label: "3m IV",
+    label: "Implied volatility",
     className: "font-mono",
     render: (row) => row.impliedVolText
   },
@@ -263,7 +252,7 @@ const strategyRouteViewCopy: Record<StrategyRouteViewId, { title: string; descri
   },
   lab: {
     title: "Strategy Lab",
-    description: "Explore run results with charts, notebooks, and statistics."
+    description: "Inspect retained observations and study results."
   }
 };
 
@@ -312,7 +301,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       render: (run) => <EntityLink record={{ kind: "run", id: run.id, label: run.strategyName,
         workspaceHref: `/strategy/promotions?runId=${encodeURIComponent(run.id)}`,
         summary: [{ label: "Mode", value: run.modeLabel }, { label: "Status", value: run.statusText },
-          { label: "P&L", value: run.pnlText }, { label: "Sharpe", value: run.sharpeText }] }} />
+          { label: "P&L", value: run.pnlText }, { label: "Return", value: run.returnText }, { label: "Sharpe", value: run.sharpeText }] }} />
     },
     {
       id: "mode",
@@ -335,10 +324,18 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
     {
       id: "pnl",
       label: "P&L",
-      exportValue: run => run.raw.netPnl,
+      exportValue: run => run.pnlText,
       align: "right",
       className: "font-mono",
       render: (run) => run.pnlText
+    },
+    {
+      id: "return",
+      label: "Return",
+      exportValue: run => run.returnText,
+      align: "right",
+      className: "font-mono",
+      render: (run) => run.returnText
     },
     {
       id: "sharpe",
@@ -523,7 +520,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       <KpiProvider models={{ strategy: { ...data, metrics: data.metrics.map(metric => ({ ...metric, basis: metric.basis ?? "Retained strategy run summaries", source: metric.source ?? "Authorized Strategy workspace run population" })) } }}>
         <StatStrip ids={workspaceKpiIds("strategy", data.metrics)} label="Strategy headline metrics" source="Strategy workspace" figureSource="strategy" />
       </KpiProvider>
-      {vm.plotTool.analyticsEvidenceStatus === "Illustrative" ? <p role="status" className="border-l-2 border-warning px-3 py-2 text-xs">Illustrative PlotTool analytics · simulated observations demonstrate the interface and are not retained market evidence.</p> : null}
+      {showLab && vm.plotTool.analyticsEvidenceStatus === "Illustrative" ? <p role="status" className="border-l-2 border-warning px-3 py-2 text-xs">Development example · Simulated observations</p> : null}
 
       {routeView === "overview" ? <StrategyOverviewHub vm={vm} /> : null}
 
@@ -531,14 +528,17 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       <Card>
         {showLab ? (
         <CardHeader>
-          <div className={eyebrowClassName(vm.plotTool.workspace.eyebrow)}>{vm.plotTool.workspace.eyebrow}</div>
           <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
             <div className="space-y-2">
               <CardTitle className="flex items-center gap-2">
                 <ChartScatter className="h-5 w-5 text-primary" />
                 PlotTool workstation
               </CardTitle>
-              <CardDescription>{vm.plotTool.workspace.description}</CardDescription>
+              <CardDescription>
+                <Link to={{ pathname: "/strategy/promotions", search }} className="font-semibold text-primary underline">
+                  View run history
+                </Link>
+              </CardDescription>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
               <div
@@ -783,6 +783,8 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
           {showLab ? (vm.activePlotToolView === "workspace" ? (
             <PlotToolWorkspacePanel
               vm={vm.plotTool.workspace}
+              sampleTable={vm.plotTool.statistics.sampleTable}
+              hasRuns={vm.runs.length > 0}
               studies={vm.plotTool.studies}
               selectedStudyId={vm.selectedPlotStudyId}
               selectedStudyDetail={vm.selectedPlotStudyDetail}
@@ -790,7 +792,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
               onStudySelect={vm.selectPlotStudy}
             />
           ) : (
-            <PlotToolStatisticsPanel vm={vm.plotTool.statistics} />
+            <PlotToolStatisticsPanel vm={vm.plotTool.statistics} hasRuns={vm.runs.length > 0} />
           )) : null}
         </CardContent>
       </Card>
@@ -834,7 +836,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
               onExportAll={(columns, search, currentSort, signal) => exportTableQuery("strategy-runs", columns, search, currentSort?.columnId, currentSort?.direction, signal)}
               getRowId={(run) => run.id}
               getRowAriaLabel={(run) => run.rowAriaLabel}
-              getRowSelectAriaLabel={(run) => run.rowSelectAriaLabel}
+              getRowSelectAriaLabel={(run) => `${run.rowSelectAriaLabel}. ${run.rowAriaLabel}`}
               getRowAriaControls={(run) => run.detailPanelId}
               getRowAriaExpanded={(run) => run.detailExpanded}
               selectedRowId={vm.inspectedRunId}
@@ -922,7 +924,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                 rows={vm.comparisonTable.rows}
                 getRowId={(row) => row.runId}
                 getRowAriaLabel={(row) => row.ariaLabel}
-                getRowSelectAriaLabel={(row) => row.rowSelectAriaLabel}
+                getRowSelectAriaLabel={(row) => `${row.rowSelectAriaLabel}. ${row.ariaLabel}`}
                 getRowAriaControls={(row) => row.detailPanelId}
                 getRowAriaExpanded={(row) => row.detailExpanded}
                 selectedRowId={vm.selectedComparisonRowId}
@@ -1201,7 +1203,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
 
             {vm.selectedReviewPacket && <RunReviewSourceList packet={vm.selectedReviewPacket} />}
 
-            <StrategyRunParityPanel accountId={fundAccountId} runId={vm.selectedRunDetail.runId} />
+            <StrategyRunParityPanel key={`${fundAccountId}:${vm.selectedRunDetail.runId}`} accountId={fundAccountId} runId={vm.selectedRunDetail.runId} />
             {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunResearchComparisonPanel runId={vm.selectedRunDetail.runId} /> : null}
             <StrategyRunThesisPanel runId={vm.selectedRunDetail.runId} isBacktest={vm.selectedRunDetail.modeBadgeVariant === "research"} />
 
@@ -1339,8 +1341,20 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
   );
 }
 
+function PlotToolObservationsUnavailable({ hasRuns }: { hasRuns: boolean }) {
+  return (
+    <p role="status" aria-label="PlotTool observations unavailable" className="rounded-md border border-dashed border-border/70 bg-secondary/15 px-4 py-4 text-sm">
+      {hasRuns
+        ? "Analytical observations are unavailable for this study. Run history and retained performance results remain available."
+        : "Analytical observations are unavailable for this study. No retained runs are available."}
+    </p>
+  );
+}
+
 function PlotToolWorkspacePanel({
   vm,
+  sampleTable,
+  hasRuns,
   studies,
   selectedStudyId,
   selectedStudyDetail,
@@ -1348,6 +1362,8 @@ function PlotToolWorkspacePanel({
   onStudySelect
 }: {
   vm: StrategyPlotWorkspaceState;
+  sampleTable: StrategyPlotStatisticsState["sampleTable"];
+  hasRuns: boolean;
   studies: StrategyPlotStudyItem[];
   selectedStudyId: string | null;
   selectedStudyDetail: StrategyPlotStudyDetailState | null;
@@ -1355,47 +1371,6 @@ function PlotToolWorkspacePanel({
   onStudySelect: (id: string) => void;
 }) {
   const notebookVm = useQuantNotebookViewModel();
-  const hasPlotToolPayload = studies.length > 0 || vm.scatterChart.points.length > 0;
-
-  if (!hasPlotToolPayload) {
-    return (
-      <section
-        id="plottool-workspace-panel"
-        role="tabpanel"
-        aria-labelledby="plottool-workspace-tab"
-        className="space-y-4"
-      >
-        <EntitySummary
-          eyebrow={vm.eyebrow}
-          title={vm.title}
-          subtitle={vm.metaItems.join(" · ")}
-          description={vm.description}
-          status={<Badge variant={vm.statusBadgeVariant}>{vm.statusBadgeLabel}</Badge>}
-          fields={vm.studySummary.map((field) => ({ label: field.label, value: field.value }))}
-          ariaLabel="PlotTool study brief"
-        />
-        <Card className="border-border/70 bg-background/35">
-          <CardContent className="py-6">
-            <div
-              className="flex flex-col items-center justify-center rounded-md border border-dashed border-border/70 bg-secondary/15 px-6 py-10 text-center"
-              role="status"
-              aria-label="PlotTool scatter observations unavailable"
-            >
-              <ChartScatter className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
-              <div className="mt-3 font-semibold text-foreground">No PlotTool observations yet</div>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{vm.studyTableEmptyText}</p>
-              <Button asChild variant="outline" size="sm" className="mt-4">
-                <Link to="/settings/providers" aria-label="Review provider connections for PlotTool">
-                  Review provider connections
-                </Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </section>
-    );
-  }
-
   const studyColumns: DenseDataTableColumn<StrategyPlotStudyItem>[] = [
     {
       id: "study",
@@ -1431,36 +1406,25 @@ function PlotToolWorkspacePanel({
       id="plottool-workspace-panel"
       role="tabpanel"
       aria-labelledby="plottool-workspace-tab"
-      className="grid gap-4 xl:grid-cols-[0.9fr_1.55fr_0.85fr]"
+      className="space-y-4"
     >
-      <div className="space-y-4">
-        <EntitySummary
-          eyebrow={vm.eyebrow}
-          title={vm.title}
-          subtitle={vm.metaItems.join(" · ")}
-          description={vm.description}
-          status={<Badge variant={vm.statusBadgeVariant}>{vm.statusBadgeLabel}</Badge>}
-          fields={vm.studySummary.map((field) => ({ label: field.label, value: field.value }))}
-          ariaLabel="PlotTool study brief"
-        />
-
+      {studies.length > 0 ? (
         <Card className="border-border/70 bg-background/35">
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
               <BookOpenText className="h-4 w-4 text-primary" />
               Strategy notebooks
             </CardTitle>
-            <CardDescription>Retained runs stay docked beside PlotTool instead of leaving the Strategy route.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <ToolbarStrip
-              ariaLabel={vm.notebookToolbarAriaLabel}
+              ariaLabel="Strategy notebooks"
               items={vm.notebookToolbarItems}
             />
             <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(220px,0.85fr)]">
               <TableWorkbench workbenchId="strategy-plot-studies"
                 columns={tableColumnsWithExport(studyColumns, { study: row => row.title, status: row => row.statusText, metric: row => row.metricText, note: row => row.noteText })}
-                sourceDescription="Retained study catalog in the current PlotTool snapshot."
+                sourceDescription="Studies in the current PlotTool snapshot."
                 completePopulation
                 rows={studies}
                 getRowId={(study) => study.id}
@@ -1470,140 +1434,21 @@ function PlotToolWorkspacePanel({
                 getRowAriaExpanded={(study) => study.detailExpanded}
                 onRowSelect={(study) => onStudySelect(study.id)}
                 selectedRowId={selectedStudyId}
-                emptyText={vm.studyTableEmptyText}
+                emptyText="No studies are available."
                 ariaLabel="Strategy notebooks"
-                caption={vm.studyTableCaption}
+                caption="Select a study to inspect its observations."
               />
               <SelectedPlotStudyDetail
                 id={studyDetailPanelId}
                 detail={selectedStudyDetail}
-                emptyText={vm.selectedStudyEmptyText}
+                emptyText="No study is selected."
               />
             </div>
           </CardContent>
         </Card>
-
-        <Card className="border-border/70 bg-background/35">
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Sparkles className="h-4 w-4 text-primary" />
-              {vm.consoleTitle}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="rounded-md border border-border/70 bg-background/60 px-3 py-3 font-mono text-xs text-foreground">
-              {vm.expression}
-            </div>
-            <p className="text-sm leading-6 text-muted-foreground">{vm.consoleBody}</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="space-y-4">
-        <Card className="border-border/70 bg-background/35">
-          <CardHeader className="pb-3">
-            <ToolbarStrip
-              ariaLabel="PlotTool workspace controls"
-              items={vm.toolbarPills.map((pill, index) => ({
-                id: `plot-pill-${index}`,
-                label: index === 0 ? "Window" : index === 1 ? "Sampling" : index === 2 ? "Overlay" : "Drift",
-                value: pill,
-                active: index === 0
-              }))}
-            />
-            <div className="space-y-2">
-              <div className="eyebrow-label eyebrow-label--sentence">Scatter / residual view</div>
-              <CardTitle>{vm.title}</CardTitle>
-              <CardDescription className="font-mono text-xs">{vm.metaItems.join(" · ")}</CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <PlotToolScatterChart chart={vm.scatterChart} trendLabel={vm.legendItems.find((item) => item.id === "trend")?.detail} />
-            {vm.scatterChart.points.length > 0 ? (
-              <details className="rounded-md border border-border/70 bg-secondary/15 px-3 py-2">
-                <summary className="cursor-pointer text-sm font-semibold text-foreground">
-                  View observation table
-                </summary>
-                <div className="mt-3 overflow-x-auto">
-                  <TableWorkbench workbenchId="strategy-scatter-mark-coordinates"
-                    rows={vm.scatterChart.points.map((point, index) => ({ ...point, ordinal: index + 1 }))}
-                    columns={[
-                      { id: "observation", label: "Observation", rowHeader: true, exportValue: point => point.ordinal, render: point => point.ordinal },
-                      { id: "x", label: "X position", exportValue: point => point.x, render: point => point.x },
-                      { id: "y", label: "Y position", exportValue: point => point.y, render: point => point.y }
-                    ]} getRowId={point => point.id} getRowAriaLabel={point => point.ariaLabel}
-                    getSearchText={point => `${point.ordinal} ${point.x} ${point.y}`} completePopulation
-                    sourceDescription="Displayed scatter marks in chart coordinates; positions are not underlying financial observations."
-                    emptyText="No scatter marks are available." ariaLabel="PlotTool scatter observations" />
-                </div>
-              </details>
-            ) : null}
-            <div className="plottool-chart-legend" aria-label="PlotTool chart legend">
-              {vm.legendItems.map((item) => <PlotToolLegendItem key={item.id} item={item} />)}
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-secondary/15 px-3 py-3 text-xs text-muted-foreground">
-              <div>
-                <div className={eyebrowClassName(vm.focusPoint.label)}>{vm.focusPoint.label}</div>
-                <div className="mt-1 font-mono text-sm text-foreground">
-                  {vm.focusPoint.xValueText}
-                  <span className="px-2 text-muted-foreground">/</span>
-                  {vm.focusPoint.yValueText}
-                </div>
-              </div>
-              <div className="max-w-sm text-right leading-5">{vm.focusPoint.detail}</div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <QuantNotebook vm={notebookVm} studyChips={vm.toolbarPills} />
-      </div>
-
-      <div className="space-y-4">
-        <Card className="border-border/70 bg-background/35">
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Sigma className="h-4 w-4 text-primary" />
-              Signal console
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-3">
-            <div className="rounded-lg border border-border/70 bg-background/70 px-3 py-3">
-              <div className={eyebrowClassName(vm.focusPoint.label)}>{vm.focusPoint.label}</div>
-              <div className="mt-2 flex items-baseline gap-2 font-mono text-lg text-foreground">
-                <span>{vm.focusPoint.xValueText}</span>
-                <span className="text-muted-foreground">/</span>
-                <span>{vm.focusPoint.yValueText}</span>
-              </div>
-              <p className="mt-2 text-xs leading-5 text-muted-foreground">{vm.focusPoint.detail}</p>
-            </div>
-            {vm.signalCards.map((card) => (
-              <div key={card.id} className="rounded-lg border border-border/70 bg-secondary/20 px-3 py-3">
-                <div className={eyebrowClassName(card.label)}>{card.label}</div>
-                <div className={cn("mt-2 font-mono text-lg font-semibold", plotToneClass[card.tone])}>{card.value}</div>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">{card.detail}</p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-
-        <Card className="border-border/70 bg-background/35">
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <BarChart3 className="h-4 w-4 text-primary" />
-              {vm.overlayTitle}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="plottool-overlay-list space-y-3 text-sm text-muted-foreground">
-              {vm.overlayItems.map((item) => (
-                <li key={item} className="rounded-md border border-border/70 bg-secondary/20 px-3 py-3 leading-6">
-                  {item}
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      </div>
+      ) : null}
+      {sampleTable.hasRows ? <PlotToolObservationSheet table={sampleTable} /> : <PlotToolObservationsUnavailable hasRuns={hasRuns} />}
+      {hasRuns || studies.length > 0 ? <QuantNotebook vm={notebookVm} /> : null}
     </section>
   );
 }
@@ -1653,7 +1498,30 @@ function SelectedPlotStudyDetail({
   );
 }
 
-function PlotToolStatisticsPanel({ vm }: { vm: StrategyPlotStatisticsState }) {
+function PlotToolObservationSheet({ table }: { table: StrategyPlotStatisticsState["sampleTable"] }) {
+  return (
+    <Card className="border-border/70 bg-background/35">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">Observation sheet</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <TableWorkbench workbenchId="strategy-plot-observations"
+          columns={tableColumnsWithExport(plotToolObservationColumns, { date: row => row.timestamp, spread: row => row.spreadText, "implied-vol": row => row.impliedVolText, "z-score": row => row.zScoreText, signal: row => row.signalText })}
+          sourceDescription="Recent observations supplied for the selected study."
+          completePopulation
+          rows={table.rows}
+          getRowId={(row) => row.id}
+          getRowAriaLabel={(row) => `${row.timestamp}: spread ${row.spreadText}, implied volatility ${row.impliedVolText}, z-score ${row.zScoreText}, signal ${row.signalText}.`}
+          emptyText={table.emptyText}
+          ariaLabel="PlotTool observation sheet"
+          caption={table.caption}
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+function PlotToolStatisticsPanel({ vm, hasRuns }: { vm: StrategyPlotStatisticsState; hasRuns: boolean }) {
   return (
     <section
       id="plottool-statistics-panel"
@@ -1661,16 +1529,9 @@ function PlotToolStatisticsPanel({ vm }: { vm: StrategyPlotStatisticsState }) {
       aria-labelledby="plottool-statistics-tab"
       className="space-y-4"
     >
-      <Card className="border-border/70 bg-background/35">
-        <CardHeader className="pb-3">
-          <div className={eyebrowClassName(vm.eyebrow)}>{vm.eyebrow}</div>
-          <CardTitle className="flex items-center gap-2">
-            <Sigma className="h-5 w-5 text-primary" />
-            {vm.title}
-          </CardTitle>
-          <CardDescription>{vm.description}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {vm.sampleTable.hasRows ? <PlotToolObservationSheet table={vm.sampleTable} /> : <PlotToolObservationsUnavailable hasRuns={hasRuns} />}
+      {vm.summaryTiles.length > 0 ? (
+        <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Study statistics">
           {vm.summaryTiles.map((tile) => (
             <div key={tile.id} className="rounded-lg border border-border/70 bg-secondary/20 px-3 py-3">
               <div className={eyebrowClassName(tile.label)}>{tile.label}</div>
@@ -1678,31 +1539,24 @@ function PlotToolStatisticsPanel({ vm }: { vm: StrategyPlotStatisticsState }) {
               <div className="mt-1 text-xs text-muted-foreground">{tile.detail}</div>
             </div>
           ))}
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
+        </section>
+      ) : null}
+      {vm.distributionBars.length > 0 ? (
         <Card className="border-border/70 bg-background/35">
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Distribution profile</CardTitle>
-            <CardDescription>Histogram snapshot for the active PlotTool scatter study.</CardDescription>
+            <CardDescription>{vm.distributionSummary}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="rounded-lg border border-border/70 bg-secondary/15 px-3 py-3 text-xs text-muted-foreground">
-              <div className="font-mono uppercase tracking-[0.14em] text-foreground">Residual distribution</div>
-              <p className="mt-2 leading-5">{vm.distributionSummary}</p>
-            </div>
-            {vm.distributionChart.bars.length > 0 ? (
-              <PlotToolDistributionChart chart={vm.distributionChart} />
-            ) : <p className="text-xs text-muted-foreground">Distribution values unavailable.</p>}
+            <PlotToolDistributionChart bars={vm.distributionBars} />
             <p className="text-xs leading-5 text-muted-foreground">{vm.distributionFootnote}</p>
           </CardContent>
         </Card>
-
+      ) : vm.sampleTable.hasRows ? <p className="text-xs text-muted-foreground">Distribution values unavailable.</p> : null}
+      {vm.regression ? (
         <Card className="border-border/70 bg-background/35">
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Regression frame</CardTitle>
-            <CardDescription>OLS summary anchored to run evidence and operator review status.</CardDescription>
+            <CardTitle className="flex items-center gap-2 text-base"><Sigma className="h-4 w-4 text-primary" />Regression</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="rounded-lg border border-border/70 bg-secondary/20 px-4 py-4 text-center font-mono text-lg text-foreground">
@@ -1717,19 +1571,17 @@ function PlotToolStatisticsPanel({ vm }: { vm: StrategyPlotStatisticsState }) {
             </ul>
           </CardContent>
         </Card>
-      </div>
-
-      <div className="grid gap-4 xl:grid-cols-[0.95fr_1.05fr]">
+      ) : null}
+      {vm.momentsTable.hasRows ? (
         <Card className="border-border/70 bg-background/35">
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Moments</CardTitle>
-            <CardDescription>Meridian-ready statistical readout with promotion and evidence cues.</CardDescription>
           </CardHeader>
           <CardContent>
             <TableWorkbench workbenchId="strategy-plot-moments"
-                columns={tableColumnsWithExport(plotToolMomentColumns, { metric: row => row.label, value: row => row.value, benchmark: row => row.benchmark })}
-                sourceDescription="Complete statistical moment set for the selected PlotTool study; source display units retained."
-                completePopulation
+              columns={tableColumnsWithExport(plotToolMomentColumns, { metric: row => row.label, value: row => row.value, benchmark: row => row.benchmark })}
+              sourceDescription="Statistical moments supplied for the selected study."
+              completePopulation
               rows={vm.momentsTable.rows}
               getRowId={(moment) => moment.id}
               getRowAriaLabel={(moment) => `${moment.label}: ${moment.value}. Benchmark ${moment.benchmark}.`}
@@ -1739,251 +1591,33 @@ function PlotToolStatisticsPanel({ vm }: { vm: StrategyPlotStatisticsState }) {
             />
           </CardContent>
         </Card>
-
-        <Card className="border-border/70 bg-background/35">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Observation sheet</CardTitle>
-            <CardDescription>Recent records packaged for analyst review without leaving Strategy.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <TableWorkbench workbenchId="strategy-plot-observations"
-                columns={tableColumnsWithExport(plotToolObservationColumns, { date: row => row.timestamp, spread: row => row.spreadText, "implied-vol": row => row.impliedVolText, "z-score": row => row.zScoreText, signal: row => row.signalText })}
-                sourceDescription="Current recent-observation sample supplied by PlotTool; not complete market history."
-                completePopulation
-              rows={vm.sampleTable.rows}
-              getRowId={(row) => row.id}
-              getRowAriaLabel={(row) => `${row.timestamp}: spread ${row.spreadText}, implied volatility ${row.impliedVolText}, z-score ${row.zScoreText}, signal ${row.signalText}.`}
-              emptyText={vm.sampleTable.emptyText}
-              ariaLabel="PlotTool observation sheet"
-              caption={vm.sampleTable.caption}
-            />
-          </CardContent>
-        </Card>
-      </div>
+      ) : null}
     </section>
   );
 }
 
-function PlotToolDistributionChart({ chart }: { chart: StrategyPlotStatisticsState["distributionChart"] }) {
-  const evidence: ChartEvidence[] = chart.bars.map((bar, index) => ({
-    id: bar.id,
-    label: `Illustrative bucket ${index + 1}`,
-    values: [{ series: "Residual distribution", value: bar.heightPercent, unit: "%", basis: "Preview bucket height with a 4% display floor." }],
-    sourceDetail: "Retained residual observations and timestamps are unavailable."
+function PlotToolDistributionChart({ bars }: { bars: number[] }) {
+  // The contract supplies ordinal buckets without a unit or bin boundaries.
+  const evidence: ChartEvidence[] = bars.map((value, index) => ({
+    id: `distribution-bucket-${index}`,
+    label: `Bucket ${index + 1}`,
+    values: [{ series: "Reported value", value, unit: null, basis: "PlotTool distribution in source order." }],
+    sourceDetail: "Bucket boundaries and units are unavailable."
   }));
   return (
-    <>
-      <p className="text-xs text-warning">Illustrative chart · retained residual proof unavailable</p>
-      <ChartEvidenceView label={chart.ariaLabel} evidence={evidence}>
-        {(inspection) => (
-          <div className="h-[180px] w-full">
-            <Histogram
-              bins={chart.bars.map((bar, index) => ({ x0: index, x1: index + 1, count: bar.heightPercent }))}
-              signed={false}
-              showMean={false}
-              valueFmt={(value) => String(Math.round(value))}
-              countFmt={(count) => `${Math.round(count)}%`}
-              ariaLabel={chart.ariaLabel}
-              inspection={inspection}
-            />
-          </div>
-        )}
-      </ChartEvidenceView>
-    </>
-  );
-}
-
-function PlotToolScatterChart({
-  chart,
-  trendLabel
-}: {
-  chart: StrategyPlotScatterChartState;
-  trendLabel?: string;
-}) {
-  const hasObservations = chart.points.length > 0;
-
-  if (!hasObservations) {
-    return (
-      <div
-        className="flex min-h-[320px] flex-col items-center justify-center rounded-md border border-dashed border-border/70 bg-secondary/15 px-6 text-center"
-        role="status"
-        aria-label="PlotTool scatter observations unavailable"
-      >
-        <ChartScatter className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
-        <div className="mt-3 font-semibold text-foreground">No PlotTool observations yet</div>
-        <p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">
-          Connect an approved Strategy analytics source to load retained notebooks, scatter observations, and statistical evidence.
-        </p>
-        <Button asChild variant="outline" size="sm" className="mt-4">
-          <Link to="/settings/providers" aria-label="Review provider connections for PlotTool">
-            Review provider connections
-          </Link>
-        </Button>
-      </div>
-    );
-  }
-
-  const basis = "Illustrative plot position supplied by the PlotTool preview.";
-  const observations: ChartEvidence[] = chart.points.map((point, index) => ({
-    id: point.id,
-    label: `Illustrative observation ${index + 1}`,
-    values: [
-      { series: "Horizontal position", value: point.x, unit: "SVG units", basis },
-      { series: "Vertical position", value: point.y, unit: "SVG units", basis }
-    ],
-    sourceDetail: "Retained observation values and timestamps are unavailable."
-  }));
-  observations.push({
-    id: "plottool-marker",
-    label: "Current marker",
-    values: [{ series: "Marker label", value: chart.marker.labelText, unit: null, basis: "Values supplied for the illustrative marker label." }],
-    sourceDetail: "Retained observation values and timestamps are unavailable."
-  });
-  if (trendLabel) {
-    observations.push({
-      id: "plottool-fit",
-      label: "Illustrative OLS overlay",
-      values: [{ series: "OLS overlay", value: trendLabel, unit: null, basis: "Preset illustration supplied with the preview." }]
-    });
-  }
-
-  return (
-    <>
-      <p className="text-xs text-warning">Illustrative chart · retained market observation proof unavailable</p>
-      <ChartEvidenceView label="PlotTool scatter observations" evidence={observations} initialIndex={chart.points.length}>
-        {(inspection) => (
-          <div className="plottool-chart-shell">
-            <svg
-              viewBox={chart.viewBox}
-              className="h-[320px] w-full"
-              role="group"
-              aria-labelledby={chart.titleId}
-              aria-describedby={`${chart.descriptionId} ${inspection.hintId}`}
-            >
-              <title id={chart.titleId}>{chart.title}</title>
-              <desc id={chart.descriptionId}>{chart.description}</desc>
-              <g>
-                {chart.gridLines.map((line) => (
-                  <line
-                    key={line.id}
-                    x1={line.x1}
-                    y1={line.y1}
-                    x2={line.x2}
-                    y2={line.y2}
-                    stroke={line.stroke}
-                    strokeWidth={line.strokeWidth}
-                    strokeDasharray={line.strokeDasharray}
-                    opacity={line.opacity}
-                  />
-                ))}
-              </g>
-              <g fill="var(--fg-muted)" fontFamily="var(--font-data, IBM Plex Mono, ui-monospace, Consolas, monospace)" fontSize="10">
-                {chart.yTicks.map((tick) => (
-                  <text key={`y-${tick.value}`} x="44" y={tick.value} textAnchor="end">
-                    {tick.label}
-                  </text>
-                ))}
-                {chart.xTicks.map((tick) => (
-                  <text key={`x-${tick.value}`} x={tick.value + 20} y="304" textAnchor="middle">
-                    {tick.label}
-                  </text>
-                ))}
-                <text x="330" y="318" textAnchor="middle">{chart.xAxisLabel}</text>
-                <text x="16" y="170" textAnchor="middle" transform="rotate(-90 16 170)">{chart.yAxisLabel}</text>
-              </g>
-              {hasObservations ? (
-                <>
-                  <polyline
-                    fill="none"
-                    stroke={chart.trendLine.stroke}
-                    strokeWidth={chart.trendLine.strokeWidth}
-                    strokeDasharray={chart.trendLine.strokeDasharray}
-                    points={chart.trendLine.points}
-                  />
-                  <line
-                    x1={chart.marker.verticalGuide.x1}
-                    y1={chart.marker.verticalGuide.y1}
-                    x2={chart.marker.verticalGuide.x2}
-                    y2={chart.marker.verticalGuide.y2}
-                    stroke={chart.marker.verticalGuide.stroke}
-                    strokeWidth={chart.marker.verticalGuide.strokeWidth}
-                    strokeDasharray={chart.marker.verticalGuide.strokeDasharray}
-                    opacity={chart.marker.verticalGuide.opacity}
-                  />
-                  <line
-                    x1={chart.marker.horizontalGuide.x1}
-                    y1={chart.marker.horizontalGuide.y1}
-                    x2={chart.marker.horizontalGuide.x2}
-                    y2={chart.marker.horizontalGuide.y2}
-                    stroke={chart.marker.horizontalGuide.stroke}
-                    strokeWidth={chart.marker.horizontalGuide.strokeWidth}
-                    strokeDasharray={chart.marker.horizontalGuide.strokeDasharray}
-                    opacity={chart.marker.horizontalGuide.opacity}
-                  />
-                </>
-              ) : null}
-              {chart.points.map((point) => (
-                <circle
-                  key={point.id}
-                  cx={point.x}
-                  cy={point.y}
-                  r={point.radius}
-                  fill={point.fill}
-                  fillOpacity={point.fillOpacity}
-                />
-              ))}
-              {hasObservations ? (
-                <>
-                  <circle
-                    cx={chart.marker.x}
-                    cy={chart.marker.y}
-                    r={chart.marker.radius}
-                    fill={chart.marker.fill}
-                    stroke={chart.marker.stroke}
-                    strokeWidth={chart.marker.strokeWidth}
-                  />
-                  <rect
-                    x={chart.marker.labelX}
-                    y={chart.marker.labelY}
-                    width={chart.marker.labelWidth}
-                    height={chart.marker.labelHeight}
-                    rx={chart.marker.labelRadius}
-                    fill={chart.marker.labelFill}
-                    stroke={chart.marker.labelStroke}
-                  />
-                  <text x={chart.marker.labelTextX} y={chart.marker.labelTextY} fill={chart.marker.labelStroke} fontFamily="var(--font-data, IBM Plex Mono, ui-monospace, Consolas, monospace)" fontSize="10">
-                    {chart.marker.labelText}
-                  </text>
-                </>
-              ) : null}
-              {chart.points.map((point, index) => (
-                <ChartEvidenceMark key={point.id} inspection={inspection} index={index} geometry={{ x: point.x, y: point.y }} />
-              ))}
-              <ChartEvidenceMark
-                inspection={inspection}
-                index={chart.points.length}
-                geometry={{ x: chart.marker.labelX, y: chart.marker.labelY, width: chart.marker.labelWidth, height: chart.marker.labelHeight }}
-                point={chart.marker}
-              />
-              {trendLabel ? (
-                <ChartEvidenceMark inspection={inspection} index={chart.points.length + 1} geometry={{ x: 564, y: 54 }} />
-              ) : null}
-            </svg>
-          </div>
-        )}
-      </ChartEvidenceView>
-    </>
-  );
-}
-
-function PlotToolLegendItem({ item }: { item: StrategyPlotLegendItem }) {
-  return (
-    <div className="plottool-legend-card">
-      <div className="flex items-center gap-2 text-xs text-foreground">
-        <span className={cn("h-2.5 w-2.5 rounded-full", plotLegendToneClass[item.tone])} aria-hidden="true" />
-        <span className={cn("", usesTrackedCaps(item.label) && "type-label--caps")}>{item.label}</span>
-      </div>
-      <div className="mt-1 text-xs text-muted-foreground">{item.detail}</div>
-    </div>
+    <ChartEvidenceView label="PlotTool distribution" evidence={evidence}>
+      {(inspection) => (
+        <div className="h-[180px] w-full">
+          <Histogram
+            bins={bars.map((count, index) => ({ x0: index, x1: index + 1, count }))}
+            signed={false}
+            showMean={false}
+            valueFmt={() => ""}
+            ariaLabel="PlotTool distribution"
+            inspection={inspection}
+          />
+        </div>
+      )}
+    </ChartEvidenceView>
   );
 }

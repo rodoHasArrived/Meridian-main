@@ -1,10 +1,4 @@
-import { formatCount as formatCountValue, formatDecimal, type MoneyFormatOptions, type SignableNumberFormatOptions, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
-
-/** Strategy-run money for `formatMoney` from `@/lib/format`: whole dollars, VALUE_STATE_LABELS.unavailable when missing, e.g. "-$1,235". */
-export const STRATEGY_MONEY: MoneyFormatOptions = { context: "summary", fallback: VALUE_STATE_LABELS.unavailable };
-
-/** `STRATEGY_MONEY` with an explicit sign on gains, e.g. "+$1,235" / "-$1,235" / "$0". */
-export const STRATEGY_SIGNED_MONEY: MoneyFormatOptions = { ...STRATEGY_MONEY, signed: true };
+import { formatCount as formatCountValue, formatDecimal, type SignableNumberFormatOptions, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
 
 /** Signed two-decimal percent for `formatRatioAsPercent` (fraction units), e.g. 0.425 -> "+42.50%". */
 export const STRATEGY_SIGNED_RETURN: SignableNumberFormatOptions = { signed: true, minimumFractionDigits: 2, maximumFractionDigits: 2, fallback: VALUE_STATE_LABELS.unavailable };
@@ -64,23 +58,4 @@ export function formatPromotionState(value: string | null | undefined): string {
   return normalized
     ? `${normalized.charAt(0).toUpperCase()}${normalized.slice(1).toLowerCase()}`
     : VALUE_STATE_LABELS.unavailable;
-}
-
-export function parseDecimalToken(value: string | null | undefined): number | null {
-  if (!value) {
-    return null;
-  }
-
-  const normalized = value.replace(/[^0-9.+-]/g, "");
-  if (!normalized) {
-    return null;
-  }
-
-  const parsed = Number.parseFloat(normalized);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-export function parsePercentToken(value: string | null | undefined): number | null {
-  const parsed = parseDecimalToken(value);
-  return parsed === null ? null : parsed / 100;
 }

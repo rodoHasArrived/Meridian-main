@@ -219,7 +219,7 @@ public sealed partial class WorkstationEndpointsTests
         }, currentUserPermissions: UserPermission.ViewStrategies);
 
         var store = app.Services.GetRequiredService<IStrategyRepository>();
-        await store.RecordRunAsync(BuildReconciliationReadyRun("diff-base") with
+        await store.RecordRunAsync(WithUsdSnapshots(BuildReconciliationReadyRun("diff-base")) with
         {
             StrategyId = "diff-strategy",
             StrategyName = "Diff Base",
@@ -228,7 +228,7 @@ public sealed partial class WorkstationEndpointsTests
                 ["strategyVersion"] = "v1.0.0"
             }
         });
-        await store.RecordRunAsync(BuildActivePaperRun("diff-target", withBreaks: false) with
+        await store.RecordRunAsync(WithUsdSnapshots(BuildActivePaperRun("diff-target", withBreaks: false)) with
         {
             StrategyId = "diff-strategy",
             StrategyName = "Diff Target",
@@ -252,7 +252,11 @@ public sealed partial class WorkstationEndpointsTests
         doc.RootElement.GetProperty("metrics").GetProperty("netPnlDelta").GetDecimal().Should().Be(0m);
         doc.RootElement.GetProperty("metrics").GetProperty("finalEquityDelta").GetDecimal().Should().Be(0m);
         doc.RootElement.GetProperty("metrics").GetProperty("maxDrawdownDelta").GetDecimal().Should().Be(0m);
-        doc.RootElement.GetProperty("metrics").GetProperty("sharpeRatioDelta").GetDouble().Should().Be(0d);
+        // Each run has only one snapshot. Neither zero encodes a measured ratio.
+        var metrics = doc.RootElement.GetProperty("metrics");
+        metrics.GetProperty("baseSharpeRatio").ValueKind.Should().Be(JsonValueKind.Null);
+        metrics.GetProperty("targetSharpeRatio").ValueKind.Should().Be(JsonValueKind.Null);
+        metrics.GetProperty("sharpeRatioDelta").ValueKind.Should().Be(JsonValueKind.Null);
         doc.RootElement.GetProperty("baseMode").GetString().Should().Be("Backtest");
         doc.RootElement.GetProperty("targetMode").GetString().Should().Be("Paper");
         doc.RootElement.GetProperty("baseEngine").GetString().Should().Be("MeridianNative");
@@ -362,7 +366,7 @@ public sealed partial class WorkstationEndpointsTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
         var store = app.Services.GetRequiredService<IStrategyRepository>();
-        var baseline = BuildReconciliationReadyRun("initial-marks") with
+        var baseline = WithUsdSnapshots(BuildReconciliationReadyRun("initial-marks")) with
         {
             ParameterSet = new Dictionary<string, string> { ["strategyVersion"] = "v1" }
         };
@@ -533,6 +537,14 @@ public sealed partial class WorkstationEndpointsTests
         var diff = (await response.Content.ReadFromJsonAsync<StrategyRunDiff>(timeout.Token))!;
         diff.ModifiedPositions.Should().BeEmpty();
         diff.RemovedPositions.Should().ContainSingle().Which.Symbol.Should().Be("TSLA");
+        diff.Metrics.NetPnlDelta.Should().BeNull();
+        diff.Metrics.MaxDrawdownDelta.Should().BeNull();
+        diff.Metrics.FinalEquityDelta.Should().BeNull();
+        diff.Metrics.NetPnlDeltaValue!.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+        diff.Metrics.BaseNetPnlValue!.Currency.Should().Be("USD");
+        diff.Metrics.TargetNetPnlValue!.Currency.Should().Be("EUR");
+        diff.Metrics.TotalReturnDelta.Should().Be(0m);
+        diff.CompatibilityWarnings.Should().Contain(warning => warning.Contains("Run currencies"));
         var unresolved = diff.UnresolvedPositions.Should().ContainSingle().Which;
         unresolved.Symbol.Should().Be("AAPL");
         unresolved.Reason.Should().Contain("ledger currencies");
