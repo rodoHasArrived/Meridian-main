@@ -303,6 +303,8 @@ export function cureLabel(account: MarginStressAccountResult): string {
       ? "selling every long is not enough"
       : cure.longReductionStatus === "ReductionDoesNotHelp"
         ? "selling longs does not help"
+        : cure.longReductionStatus === "PrecisionUnrepresentable"
+          ? "no sale percentage at six decimals cures exactly"
         : "no revalued longs to sell";
   return `${deposit}; ${sale}${cure.basis === "BeforeFinancing" ? " (before financing)" : ""}`;
 }

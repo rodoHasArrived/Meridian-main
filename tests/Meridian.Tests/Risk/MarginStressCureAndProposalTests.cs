@@ -122,6 +122,37 @@ public sealed class MarginStressCureAndProposalTests
     }
 
     [Fact]
+    public void Cure_OnlyCuringSaleRepaysTheLoanExactly_ReportsThatNoSixDecimalPercentageCures()
+    {
+        // Long 150 billion, short -56.25 billion, loan 50 billion, equity 43.75 billion.
+        var baseline = Baseline("RegulationT", equity: 43_750_000_000m, cash: -50_000_000_000m, loan: 50_000_000_000m,
+            Linear("XYZ", 1_000_000_000m, 150_000_000_000m), Linear("ABC", -562_500_000m, -56_250_000_000m));
+        // Long +50%, short unchanged; 25% long and 100% short maintenance; 20% financing for a year.
+        var scenario = Scenario("Long rally, 20% financing", 50m) with
+        {
+            SymbolShocks = [new MarginStressSymbolShockDto("ABC", 0m)],
+            LongMaintenanceRatePercent = 25m,
+            ShortMaintenanceRatePercent = 100m,
+            StressedFinancingRatePercent = 20m,
+            HorizonDays = 365,
+            DayCountBasis = 365
+        };
+
+        var result = LinearAccountStressModel.Evaluate(baseline, scenario);
+
+        // Equity 43.75 + 75 = 118.75 bn; maintenance 225 x 25% + 56.25 x 100% = 112.5 bn; headroom 6.25 bn;
+        // financing 50 x 20% = 10 bn; after financing -3.75 bn.
+        result.StressedHeadroomAfterFinancing.Should().Be(-3_750_000_000m);
+        // Each long contributes G = 75 - 56.25 = +18.75 bn, so selling longs helps only through the loan:
+        // k = (10 - 6.25) / (150 x 0.2 - 18.75) = 1/3, which repays exactly the 50 bn loan. 33.333334% oversells
+        // (-125) and 33.333333% undersells, so no six-decimal percentage cures.
+        result.Cure!.LongReductionStatus.Should().Be("PrecisionUnrepresentable");
+        result.Cure.ProRataLongReductionPercent.Should().BeNull();
+        result.Cure.LongValueToSell.Should().BeNull();
+        result.Cure.CashDepositToRestoreHeadroom.Should().NotBeNull("a deposit still cures");
+    }
+
+    [Fact]
     public void Cure_ScenarioWithSpareHeadroom_ReportsNoDeficitAsZeroNotUnavailable()
     {
         var cure = LinearAccountStressModel.Evaluate(Leveraged(), Scenario("Equity -20%", -20m)).Cure!;

@@ -91,8 +91,11 @@ change, `r` long maintenance rate; `V = Σv`, `G = Σ(v·c − v(1+c)·r)`.
   value (no costs) leaves equity unchanged and repays `k·V` of the loan:
   `H − k·G − max(L − k·V, 0)·f = 0`, solved on the loan piece then the repaid piece.
   `ExceedsLongHoldings` when `k > 1`; `ReductionDoesNotHelp` when the scenario makes longs add
-  headroom (`G ≥ 0`); `NoLinearLongs` when there are none. Shorts, options and unvalued rows are
-  unchanged.
+  headroom (`G ≥ 0`) and no loan saving offsets it; `NoLinearLongs` when there are none;
+  `PrecisionUnrepresentable` when the solved `k` is the only curing point (selling past full loan
+  repayment lowers headroom again) and no six-decimal percentage reaches it. The rounded percentage
+  is always re-checked against both pieces before it is reported. Shorts, options and unvalued rows
+  are unchanged.
 - **Rounding.** Reported cure amounts round toward curing: the deposit up to the cent and the percentage up to six decimals, with the sale value computed from that reported percentage, so applying either reported figure closes the deficit.
 - **Proposals.** Deposits (repay loan first), withdrawals and purchases (positive reported cash
   first, remainder assumed borrowed; refused for cash-regime accounts or when no loan is

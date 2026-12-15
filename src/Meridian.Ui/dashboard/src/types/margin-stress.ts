@@ -52,7 +52,7 @@ export interface MarginStressCure {
   basis: "AfterFinancing" | "BeforeFinancing" | "Unavailable" | string;
   headroomDeficit: number | null;
   cashDepositToRestoreHeadroom: number | null;
-  longReductionStatus: "NoDeficit" | "Solved" | "ExceedsLongHoldings" | "ReductionDoesNotHelp" | "NoLinearLongs" | "Unavailable" | string;
+  longReductionStatus: "NoDeficit" | "Solved" | "ExceedsLongHoldings" | "ReductionDoesNotHelp" | "NoLinearLongs" | "PrecisionUnrepresentable" | "Unavailable" | string;
   proRataLongReductionPercent: number | null;
   longValueToSell: number | null;
 }

@@ -489,6 +489,19 @@ public static partial class LinearAccountStressModel
         // Cure amounts round toward curing: applying the reported deposit or percentage must close the
         // deficit, and the sale value is the value of exactly that reported percentage.
         var percent = fraction.HasValue ? CeilingTo(fraction.Value * 100m, PercentDecimals) : (decimal?)null;
+
+        // Rounding up can cross the point where the loan is fully repaid. Beyond it, selling longs only
+        // lowers headroom when the scenario makes longs add headroom, so check the reported percentage
+        // against both pieces and never report a sale that does not cure.
+        if (percent is { } reported)
+        {
+            var k = reported / 100m;
+            if (h - k * longSensitivity - Math.Max(loan - k * longValue, 0m) * f < 0m)
+            {
+                status = "PrecisionUnrepresentable";
+                percent = null;
+            }
+        }
         return new MarginStressCureDto(
             Basis: basis,
             HeadroomDeficit: Money(-basisHeadroom),

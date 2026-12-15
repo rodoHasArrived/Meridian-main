@@ -160,5 +160,7 @@ describe("cureLabel", () => {
     expect(cureLabel(current({ cure: { basis: "BeforeFinancing", headroomDeficit: 0, cashDepositToRestoreHeadroom: 0, longReductionStatus: "NoDeficit", proRataLongReductionPercent: 0, longValueToSell: 0 } }))).toBe("None needed");
     expect(cureLabel(current({ cure: { basis: "BeforeFinancing", headroomDeficit: 69750, cashDepositToRestoreHeadroom: 69750, longReductionStatus: "ExceedsLongHoldings", proRataLongReductionPercent: null, longValueToSell: null } })))
       .toBe("deposit $69,750.00; selling every long is not enough (before financing)");
+    expect(cureLabel(current({ cure: { basis: "AfterFinancing", headroomDeficit: 3750, cashDepositToRestoreHeadroom: 3125, longReductionStatus: "PrecisionUnrepresentable", proRataLongReductionPercent: null, longValueToSell: null } })))
+      .toBe("deposit $3,125.00; no sale percentage at six decimals cures exactly");
   });
 });

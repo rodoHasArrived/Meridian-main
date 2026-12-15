@@ -196,7 +196,8 @@ public sealed record MarginStressAccountResultDto(
 /// </param>
 /// <param name="LongReductionStatus">
 /// <c>NoDeficit</c>, <c>Solved</c>, <c>ExceedsLongHoldings</c>, <c>ReductionDoesNotHelp</c>,
-/// <c>NoLinearLongs</c> or <c>Unavailable</c>.
+/// <c>NoLinearLongs</c>, <c>PrecisionUnrepresentable</c> (a cure exists but no percentage at six
+/// decimals reaches it, because selling past full loan repayment lowers headroom) or <c>Unavailable</c>.
 /// </param>
 /// <param name="ProRataLongReductionPercent">
 /// Percent of every revalued long sold beforehand, at reported value with proceeds repaying the

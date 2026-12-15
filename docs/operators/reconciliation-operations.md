@@ -408,7 +408,9 @@ How to read it:
   it). Short-sale proceeds stay as cash. The proposal's baseline clears the provider's
   maintenance and excess liquidity because they describe the reported account. A cure status of
   `ExceedsLongHoldings` means selling every long is not enough; `ReductionDoesNotHelp` means the
-  scenario makes longs add headroom. Neither figure is a broker cure requirement or a
+  scenario makes longs add headroom; `PrecisionUnrepresentable` means a sale cures only at exactly
+  the point the loan is repaid, which no six-decimal percentage reaches (a deposit still works).
+  Neither figure is a broker cure requirement or a
   recommendation, and no proposal becomes an order, transfer or borrowing.
 - **Older runs keep their figures.** Runs retained by model v1 or v2 have no cure figures and are
   not enriched; verification compares only the figures they produced.
