@@ -115,7 +115,8 @@ public sealed class PrivateCapitalUnitRegisterViewModel : BindableBase
         _busy = true;
         StatusText = "Loading unit register evidence…";
         NotifyCommands();
-        try { await operation(); }
+        try
+        { await operation(); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { StatusText = "Unit register request cancelled."; }
         catch (Exception exception) { StatusText = exception.Message; }
         finally

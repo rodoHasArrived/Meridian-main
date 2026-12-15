@@ -64,7 +64,8 @@ public sealed class BondAnalyticsViewModel : BindableBase
         get => _calculationVersion;
         set
         {
-            if (!SetProperty(ref _calculationVersion, value)) return;
+            if (!SetProperty(ref _calculationVersion, value))
+                return;
             Invalidate("Calculation version changed. Calculate again.");
             RaisePropertyChanged(nameof(ValueLabel));
             RaisePropertyChanged(nameof(ModelDescription));
@@ -122,7 +123,8 @@ public sealed class BondAnalyticsViewModel : BindableBase
     {
         Invalidate("Calculating from retained inputs…");
         var request = TryBuildRequest(out var problem);
-        if (request is null) { StatusText = problem!; return; }
+        if (request is null)
+        { StatusText = problem!; return; }
         var generation = _generation;
         using var operation = new CancellationTokenSource();
         _operation = operation;
@@ -130,7 +132,8 @@ public sealed class BondAnalyticsViewModel : BindableBase
         try
         {
             var response = await _client.GetBondAnalyticsAsync(request, operation.Token).ConfigureAwait(true);
-            if (generation != _generation) return;
+            if (generation != _generation)
+                return;
             if (!response.Success || response.Data is null)
             {
                 StatusText = response.StatusCode == 403

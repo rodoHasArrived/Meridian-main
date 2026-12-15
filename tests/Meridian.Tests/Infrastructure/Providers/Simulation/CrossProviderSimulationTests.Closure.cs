@@ -45,7 +45,7 @@ public sealed partial class CrossProviderSimulationTests
             queryCount = comparison.Length,
             results = comparison.Select(date => new
             {
-                t = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).ToUnixTimeMilliseconds(),
+                t = new DateTimeOffset(date.ToDateTime(new TimeOnly(5, 0), DateTimeKind.Utc)).ToUnixTimeMilliseconds(),
                 o = 100m,
                 h = 104m,
                 l = 99m,

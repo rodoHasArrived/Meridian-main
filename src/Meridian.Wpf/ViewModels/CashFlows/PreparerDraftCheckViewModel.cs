@@ -77,13 +77,20 @@ public sealed class PreparerDraftCheckViewModel : BindableBase
     }
     private void ClearRead()
     {
-        _workspace = null; _snapshot = null; IsConfirmed = false; SnapshotText = string.Empty;
-        Checks.Clear(); History.Clear(); RevocableReceipts.Clear(); SelectedReceipt = null;
+        _workspace = null;
+        _snapshot = null;
+        IsConfirmed = false;
+        SnapshotText = string.Empty;
+        Checks.Clear();
+        History.Clear();
+        RevocableReceipts.Clear();
+        SelectedReceipt = null;
         Notify();
     }
     public async Task InspectAsync()
     {
-        if (IsBusy || _securityId is not { } security || _runId is not { } run) return;
+        if (IsBusy || _securityId is not { } security || _runId is not { } run)
+            return;
         var revision = ++_revision;
         ClearRead();
         IsBusy = true;
@@ -93,8 +100,10 @@ public sealed class PreparerDraftCheckViewModel : BindableBase
             var snapshotTask = _client.InspectDraftCheckAsync(security, run);
             var workspace = await ReadOrUnavailable(workspaceTask, "Draft-check authority unavailable.").ConfigureAwait(true);
             var snapshot = await ReadOrUnavailable(snapshotTask, "Exact retained draft is unavailable.").ConfigureAwait(true);
-            if (revision != _revision) return;
-            if (!workspace.Success || workspace.Data is null) { Status = workspace.ErrorMessage ?? "Draft-check authority unavailable."; return; }
+            if (revision != _revision)
+                return;
+            if (!workspace.Success || workspace.Data is null)
+            { Status = workspace.ErrorMessage ?? "Draft-check authority unavailable."; return; }
             _workspace = workspace.Data;
             if (snapshot.Success && snapshot.Data is { } source && source.SubjectKind == "contractual-cashflow-draft"
                 && source.SubjectId == SubjectId && !string.IsNullOrWhiteSpace(source.Hash) && !string.IsNullOrWhiteSpace(source.Revision)
@@ -102,7 +111,8 @@ public sealed class PreparerDraftCheckViewModel : BindableBase
             {
                 _snapshot = source;
                 SnapshotText = $"Exact retained draft {source.SubjectId}; revision {source.Revision}; hash {source.Hash}; original preparer {source.PreparedBy}; provenance {source.SourceProvenance}.";
-                foreach (var check in source.Checks) Checks.Add(check);
+                foreach (var check in source.Checks)
+                    Checks.Add(check);
             }
             var receipts = _workspace.State.Receipts.Where(item => item.ActionId == SinglePrincipalAttestationPolicy.DraftCheck
                 && item.SubjectKind == "contractual-cashflow-draft" && item.SubjectId == SubjectId && item.Scope == _workspace.State.Scope);
@@ -143,9 +153,13 @@ public sealed class PreparerDraftCheckViewModel : BindableBase
         ? SubmitAsync(_pending, _pendingContext) : Task.CompletedTask;
     private async Task SubmitAsync(object command, string context)
     {
-        if (IsBusy || CurrentContext != context) return;
+        if (IsBusy || CurrentContext != context)
+            return;
         var revision = _revision;
-        _pending = command; _pendingContext = context; IsConfirmed = false; IsBusy = true;
+        _pending = command;
+        _pendingContext = context;
+        IsConfirmed = false;
+        IsBusy = true;
         try
         {
             var outcome = command switch
@@ -157,26 +171,36 @@ public sealed class PreparerDraftCheckViewModel : BindableBase
             var uncertain = outcome.Code is 0 or 408 || outcome.Code >= 500;
             if (revision != _revision || CurrentContext != context)
             {
-                if (!uncertain) _pending = null;
+                if (!uncertain)
+                    _pending = null;
                 Status = "The original retained-run command completed or is uncertain in its original context. Inspect that run's retained history; the new context is unchanged.";
                 return;
             }
             if (outcome.Success)
             {
-                _pending = null; _pendingContext = null;
-                Reason = RevocationReason = string.Empty; ClearRead();
+                _pending = null;
+                _pendingContext = null;
+                Reason = RevocationReason = string.Empty;
+                ClearRead();
                 Status = "Server retained the exact non-posting command. Inspect the same run again for its updated historical proof.";
             }
-            else if (uncertain) Status = "Command outcome is uncertain. Retry its same retained identity and exact original operands. " + outcome.Error;
-            else { _pending = null; _pendingContext = null; ClearRead(); Status = "Draft-check command refused. Inspect fresh authority and the same retained run again. " + outcome.Error; }
+            else if (uncertain)
+                Status = "Command outcome is uncertain. Retry its same retained identity and exact original operands. " + outcome.Error;
+            else
+            { _pending = null; _pendingContext = null; ClearRead(); Status = "Draft-check command refused. Inspect fresh authority and the same retained run again. " + outcome.Error; }
         }
         catch (Exception) { Status = "The original draft-check command outcome is uncertain. Inspect its original run and retry the same identity."; }
         finally { IsBusy = false; Notify(); }
     }
     private void Notify()
     {
-        OnPropertyChanged(nameof(CanEdit)); OnPropertyChanged(nameof(HasPendingCommand)); OnPropertyChanged(nameof(PendingCommandText));
-        InspectCommand?.NotifyCanExecuteChanged(); RecordCommand?.NotifyCanExecuteChanged(); RevokeCommand?.NotifyCanExecuteChanged(); RetryCommand?.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanEdit));
+        OnPropertyChanged(nameof(HasPendingCommand));
+        OnPropertyChanged(nameof(PendingCommandText));
+        InspectCommand?.NotifyCanExecuteChanged();
+        RecordCommand?.NotifyCanExecuteChanged();
+        RevokeCommand?.NotifyCanExecuteChanged();
+        RetryCommand?.NotifyCanExecuteChanged();
     }
     private static bool Same(string? left, string? right) => !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right)
         && string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
@@ -185,7 +209,8 @@ public sealed class PreparerDraftCheckViewModel : BindableBase
         => (result.Success && result.Data is not null, result.Success && result.Data is null ? 0 : result.StatusCode, result.ErrorMessage);
     private static async Task<ApiResponse<T>> ReadOrUnavailable<T>(Task<ApiResponse<T>> task, string message) where T : class
     {
-        try { return await task.ConfigureAwait(true); }
+        try
+        { return await task.ConfigureAwait(true); }
         catch (Exception) { return ApiResponse<T>.Fail(message); }
     }
 }

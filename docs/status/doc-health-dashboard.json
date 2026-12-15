@@ -1,11 +1,11 @@
 {
-  "total_files": 1208,
+  "total_files": 1210,
   "orphaned_count": 349,
   "no_heading_count": 244,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 84,
-  "signal_digest": "sha256:69616ead807a5b5b74dd4d2d2d2d057b92b8e0603c4fbe4c0c47c728a270b9c6",
+  "signal_digest": "sha256:5f42c86c56f571d3b09784b1a0c4665a52c417dd0885490e7270782c35eca719",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3560,6 +3560,13 @@
       "stale": false
     },
     {
+      "path": "docs/examples/decision-studies/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/examples/provider-template/README.md",
       "has_heading": true,
       "todo_count": 1,
@@ -4947,6 +4954,13 @@
     },
     {
       "path": "docs/reference/database-schema.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/decision-studies.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

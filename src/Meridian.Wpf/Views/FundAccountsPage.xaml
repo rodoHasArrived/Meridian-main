@@ -167,6 +167,43 @@
 
                 <workstation:WorkstationTableInspectorControl.InspectorContent>
                     <StackPanel>
+                        <Expander Header="Decision studies" Margin="0,0,0,12"
+                                  AutomationProperties.AutomationId="FundAccountDecisionStudies">
+                            <StackPanel DataContext="{Binding StudyPanel}" IsEnabled="{Binding CanEdit, FallbackValue=False}">
+                                <ComboBox ItemsSource="{Binding StudyNames}" SelectedIndex="{Binding StudyIndex, Mode=TwoWay}"
+                                          AutomationProperties.Name="Decision study" Margin="0,8" />
+                                <TextBlock Text="Enter JSON assumptions. Replace required nulls with amounts and use decimal rates (0.05 for 5%). Evaluation never submits an order."
+                                           TextWrapping="Wrap" />
+                                <TextBox Text="{Binding Assumptions, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True"
+                                         MinHeight="48" MaxHeight="230" Margin="0,6" FontFamily="Consolas"
+                                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                         AutomationProperties.Name="Study assumptions" />
+                                <WrapPanel>
+                                    <Button Content="Use snapshot" Command="{Binding EvaluateCommand}" Style="{StaticResource SecondaryButtonStyle}" />
+                                    <Button Content="Refresh and evaluate" Command="{Binding RefreshCommand}" Style="{StaticResource PrimaryButtonStyle}" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding Summary}" Margin="0,8" TextWrapping="Wrap" />
+                                <TextBox Text="{Binding Details, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" MaxHeight="220"
+                                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                         AutomationProperties.Name="Decision study results" />
+                                <StackPanel>
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasReview}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="{Binding ReviewText}" TextWrapping="Wrap" Margin="0,8" />
+                                    <CheckBox IsChecked="{Binding Armed}" Content="I reviewed the account, quantity and environment." />
+                                    <Button Content="Submit market buy" Command="{Binding ConfirmCommand}"
+                                            Style="{StaticResource PrimaryButtonStyle}" Margin="0,8" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Expander>
                         <Border Style="{StaticResource WorkspaceToneInspectorCardStyle}">
                             <StackPanel>
                                 <TextBlock Text="Shared Data Access" Style="{StaticResource CardHeaderStyle}" />
