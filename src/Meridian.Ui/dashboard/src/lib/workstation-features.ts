@@ -44,8 +44,8 @@ const ACCOUNTING_FEATURE_PURPOSES: Record<string, FeaturePurpose> = {
   "capital-calls": { description: "Review capital calls, contributions, and funding obligations.", keywords: ["investor funding", "contributions", "commitments"] },
   "security-master": { description: "Review reference-data coverage, identifier conflicts, and trusted instruments.", keywords: ["instrument reference data", "security identifiers", "assets", "fixed income", "bond analytics", "bond yield", "bond ladder", "bond conventions", "floating coupons", "observed fixings", "rates ingestion"] },
   "statement-import": { description: "Upload a statement, preview its records, and validate it before import.", keywords: ["import statement", "upload statement", "bank statement", "broker statement"] },
-  casework: { id: "accounting-reconciliation", paletteLabel: "Reconciliation breaks", description: "Match source activity, investigate differences, and review reconciliation sign-off.", keywords: ["casework", "match transactions", "account differences", "reconcile accounts", "account oversight", "account cash forecast", "close prices"] },
-  "external-gl": { id: "accounting-external-gl-reconciliation", paletteLabel: "External GL reconciliation", description: "Compare Meridian balances with connected accounting systems and review bounded onboarding evidence.", keywords: ["external general ledger", "accounting system balances", "quickbooks", "accounting onboarding", "onboard accounting"] },
+  casework: { id: "accounting-reconciliation", description: "Match source activity, investigate differences, and review reconciliation sign-off.", keywords: ["casework", "reconciliation breaks", "match transactions", "account differences", "reconcile accounts", "account oversight", "account cash forecast", "close prices"] },
+  "external-gl": { id: "accounting-external-gl-reconciliation", description: "Compare Meridian balances with connected accounting systems and review bounded onboarding evidence.", keywords: ["external general ledger", "accounting system balances", "quickbooks", "accounting onboarding", "onboard accounting", "external gl reconciliation"] },
   exceptions: { description: "Investigate accounting exceptions and the blockers that need attention.", keywords: ["errors", "issues", "breaks", "blockers"] },
   approvals: { description: "Review controlled decisions awaiting approval and their supporting evidence.", keywords: ["approval inbox", "pending review", "sign off"] },
   "entity-setup": { description: "Set up entities and the fund structure used by accounting workflows.", keywords: ["fund setup", "entity structure", "new entity"] },
@@ -81,14 +81,14 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
     feature("reportingRunParameters", "Run Report", "Choose a report, set its parameters, and review it before running.", ["run a report", "generate report", "create report"]),
     feature("reportingOperationsRecord", "Operations record", "Trace source records through accounting evidence and report-pack publication.", ["source to report", "audit trail", "operations workflow"]),
     feature("reportingReportPacks", "Report packs", "Open approval-ready report packet review and outputs.", ["report packet", "review reports", "delivery evidence"]),
-    feature("reportingEvidence", "Evidence", "Inspect packet completeness, stale evidence, and lineage.", ["audit evidence", "provenance", "report lineage"], { paletteLabel: "Evidence workbench" }),
+    feature("reportingEvidence", "Evidence", "Inspect packet completeness, stale evidence, and lineage.", ["audit evidence", "provenance", "report lineage", "evidence workbench"]),
     feature("reportingExports", "Exports", "Run on-demand reports and review generated export run status.", ["download reports", "export report", "report files"])
   ],
   strategy: [
     feature("strategy", "Overview", "Review strategy runs, comparisons, and research progress.", [], { match: "exact" }),
     feature("strategyDesigner", "Designer", "Build and review a strategy definition before testing it.", ["design strategy", "create strategy", "strategy builder"]),
-    feature("strategyBuilder", "Builder", "Describe a strategy as data, check it as you type, and run a research backtest.", ["strategy definition", "strategy rules", "research backtest", "rule builder"], { paletteLabel: "Strategy Builder" }),
-    feature("strategyCoveredCall", "Covered call", "Configure covered-call chain preview, run backtests, and review payoff evidence.", ["covered call backtest", "options strategy", "payoff"], { paletteLabel: "Covered call backtest" }),
+    feature("strategyBuilder", "Builder", "Describe a strategy as data, check it as you type, and run a research backtest.", ["strategy definition", "strategy rules", "research backtest", "rule builder", "strategy builder"]),
+    feature("strategyCoveredCall", "Covered call", "Configure covered-call chain preview, run backtests, and review payoff evidence.", ["covered call backtest", "options strategy", "payoff"]),
     feature("strategyPromotions", "Promotions", "Review the evidence gates for advancing a tested strategy to paper trading.", ["strategy promotion", "paper trading approval", "promote strategy"]),
     feature("strategyLab", "Strategy Lab", "Test a strategy with reproducible inputs and review the results.", ["backtest", "test strategy", "research strategies"]),
     feature("strategyQuantLab", "Quant Lab", "Run scripts with parameter hints, templates, plots, and metrics.", ["research scripts", "quantitative research", "python"]),
@@ -96,16 +96,16 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
   ],
   data: [
     feature("data", "Overview", "Review data collection, provider health, and data quality.", [], { match: "exact" }),
-    feature("dataImport", "Import data", "Load a file, preview its records, and validate the import before committing it to a data workflow.", ["upload data", "import file", "csv import"]),
+    feature("dataImport", "Import data", "Load a file, preview its records, and validate the import before committing it to a data workflow.", ["upload data", "import file", "csv import", "import", "data import"]),
     feature("dataProviders", "Providers", "Review provider catalog, onboarding status, connection health, and routing evidence.", ["data provider health", "data connections", "connection status"]),
-    feature("dataQuotes", "Market data", "Inspect quotes, trades, depth, charts, and staged tickets.", ["live quotes", "prices", "market charts", "ticker"], { paletteLabel: "Live quotes" }),
+    feature("dataQuotes", "Market data", "Inspect quotes, trades, depth, charts, and staged tickets.", ["live quotes", "prices", "market charts", "ticker"]),
     { ...feature("dataQuotes", "Options screening", "Inspect provider option chains with greeks, screen calls and puts, construct a strategy basket, and inspect dated broker assessments.", ["options", "delta", "option chain", "greeks", "expirations", "broker assessment", "strategy basket"], { id: "data-options", paletteLabel: "Options screening" }), route: marketDataDeskPath("options") },
-    feature("dataOperations", "Ingestion operations", "Preview, trigger, and review historical data backfill jobs.", ["historical prices", "price history", "historical data", "backfill", "ingestion operations"], { id: "data-backfills", paletteLabel: "Backfill queues" }),
+    feature("dataOperations", "Ingestion operations", "Preview, trigger, and review historical data backfill jobs.", ["historical prices", "price history", "historical data", "backfill", "backfill queues", "operations"], { id: "data-backfills" }),
     // The Backfill queue view used to be reachable only from the Data in-page tab strip; with the
     // sidebar as the single sub-route navigation it needs its own entry. Its own id: the
     // ingestion-operations entry above already owns "data-backfills".
     feature("dataBackfills", "Backfill queue", "Review historical repair jobs with their status, ranges, and result evidence.", ["backfill queue", "historical repair", "repair jobs"], { id: "data-backfill-queue" }),
-    feature("dataAssurance", "Storage assurance", "Review stored-data integrity, coverage, and assurance checks.", ["data quality", "storage checks", "data integrity", "retention", "preservation hold", "legal hold", "disposal receipts"]),
+    feature("dataAssurance", "Storage assurance", "Review stored-data integrity, coverage, and assurance checks.", ["assurance", "data quality", "storage checks", "data integrity", "retention", "preservation hold", "legal hold", "disposal receipts"]),
     feature("dataExports", "Exports", "Review and export retained market data for downstream use.", ["download data", "export market data", "data files"]),
     feature("dataQuery", "SQL query", "Query retained data with SQL and inspect the returned records.", ["sql", "query data", "database query"])
   ],
@@ -123,7 +123,7 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
 /** Existing deep-link views and useful wired routes outside the primary rail. */
 const FEATURE_SHORTCUTS: readonly WorkstationFeatureDefinition[] = [
   { id: "today", label: "Today", description: "Review the ranked operator queue across workspaces.", keywords: ["daily control tower", "home", "queue"], route: "/today" },
-  { id: "operational-readiness", label: "Operational readiness", description: "Review cross-workspace blockers and next actions in Today.", keywords: ["readiness console", "ready to trade", "trading blockers", "paper trading checks"], route: "/today?view=readiness" },
+  { id: "operational-readiness", label: "Operational readiness", description: "Review cross-workspace blockers and next actions in Today.", keywords: ["readiness console", "trading readiness", "ready to trade", "trading blockers", "paper trading checks"], route: "/today?view=readiness" },
   { id: "accounting-bond-analytics", label: "Bond analytics", description: "Select a bond to calculate price, yield, accrued interest, duration, convexity and DV01.", keywords: ["fixed income", "bond yield", "duration", "convexity", "dv01"], route: `${WORKSTATION_ROUTE_CATALOG.accountingSecurityMaster}?tab=evidence&bondAction=analytics`, capabilityIds: ["bond-analytics-migration"] },
   { id: "accounting-bond-conventions", label: "Bond convention migration", description: "Select a bond, preview convention differences and stage a draft for independent review.", keywords: ["coupon units", "bond migration", "day count", "conventions"], route: `${WORKSTATION_ROUTE_CATALOG.accountingSecurityMaster}?tab=evidence&bondAction=migration`, capabilityIds: ["bond-analytics-migration"] },
   { id: "accounting-bond-ladders", label: "Issuer and maturity ladders", description: "Browse retained bonds by issuer or maturity window, then open instrument details.", keywords: ["bond ladder", "issuer ladder", "maturity ladder", "fixed income"], route: `${WORKSTATION_ROUTE_CATALOG.accountingSecurityMaster}#bond-ladders`, capabilityIds: ["issuer-maturity-ladders"] },

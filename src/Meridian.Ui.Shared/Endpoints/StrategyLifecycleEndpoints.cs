@@ -613,10 +613,3 @@ public static class StrategyLifecycleEndpoints
 
 /// <summary>Snapshot of a strategy's current lifecycle state.</summary>
 public sealed record StrategyStatusDto(string StrategyId, string Status);
-
-/// <summary>Result of a lifecycle control action (pause/stop).</summary>
-public sealed record StrategyActionResult(
-    string StrategyId,
-    string Action,
-    bool Success,
-    string? Reason);

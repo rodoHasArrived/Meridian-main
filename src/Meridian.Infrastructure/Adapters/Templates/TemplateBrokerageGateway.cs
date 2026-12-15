@@ -14,7 +14,7 @@ using TimeInForce = Meridian.Execution.Sdk.TimeInForce;
 namespace Meridian.Infrastructure.Adapters.Templates;
 
 /// <summary>
-/// Template brokerage gateway scaffold. Copy this file and fill in the TODOs
+/// Template brokerage gateway scaffold. Copy this file and replace the scaffold methods
 /// to implement a new brokerage provider.
 ///
 /// Steps to implement a new brokerage:
@@ -34,7 +34,7 @@ namespace Meridian.Infrastructure.Adapters.Templates;
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
 [Obsolete("TemplateBrokerageGateway is a scaffold/copy-target and must not be registered or used in production. " +
-          "Copy it to Adapters/{BrokerName}/ and implement all TODO items before use.")]
+          "Copy it to Adapters/{BrokerName}/ and replace every scaffold method before use.")]
 public sealed class TemplateBrokerageGateway : IBrokerageGateway
 {
     private readonly ILogger<TemplateBrokerageGateway> _logger;

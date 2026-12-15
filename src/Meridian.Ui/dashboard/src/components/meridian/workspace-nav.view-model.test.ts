@@ -166,7 +166,7 @@ describe("workspace nav view model", () => {
     ])).toEqual([
       ["Close", ["Close cockpit", "Close", "Close calendar"]],
       ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
-      ["Reconciliation", ["Import statement", "Casework", "External GL"]],
+      ["Reconciliation", ["Import statement", "Reconciliation", "External GL"]],
       ["Review", ["Exceptions", "Approvals"]],
       ["Administration", ["Entity setup", "Configure"]]
     ]);
@@ -243,7 +243,7 @@ describe("workspace nav view model", () => {
 
   it.each([
     ["/accounting/accounts/detail", "Ledger explorer"],
-    ["/accounting/reconciliation/match", "Casework"],
+    ["/accounting/reconciliation/match", "Reconciliation"],
     ["/accounting/journal-entries/detail", "Adjustments"],
     ["/accounting/approvals/inbox", "Approvals"]
   ])("selects one owning Accounting destination for the %s deep link", (pathname, label) => {
@@ -495,5 +495,14 @@ describe("workspace attention badges", () => {
     expect(clear.today).toMatchObject({ attentionCount: 0, attentionTitle: null });
     expect(clear.items.every((entry) => entry.attentionCount === 0 && entry.attentionTitle === null)).toBe(true);
     expect(buildWorkspaceNavViewModel("/").today.attentionTitle).toBeNull();
+  });
+  it("lists no workspace context items on the Daily Control Tower", () => {
+    for (const pathname of ["/", "/today"]) {
+      const model = buildWorkspaceNavViewModel(pathname);
+      expect(model.isHome).toBe(true);
+      expect(model.activeWorkspaceKey).toBeNull();
+      expect(model.contextItems).toEqual([]);
+    }
+    expect(buildWorkspaceNavViewModel("/trading").contextItems.length).toBeGreaterThan(0);
   });
 });

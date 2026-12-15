@@ -173,7 +173,7 @@ const STRATEGY_RUN_PREFIX = "strategy-run:";
 export function describeBlockingReference(reference: string, holds: readonly MarketDataPreservationHold[]): BlockingReferenceView {
   if (reference.startsWith(STRATEGY_RUN_PREFIX)) {
     const runId = reference.slice(STRATEGY_RUN_PREFIX.length);
-    return { id: reference, label: "Retained backtest run", href: `/strategy/runs?runId=${encodeURIComponent(runId)}` };
+    return { id: reference, label: "Retained backtest run", href: `/strategy/promotions?runId=${encodeURIComponent(runId)}` };
   }
 
   const hold = holds.find((candidate) => candidate.holdId === reference);
