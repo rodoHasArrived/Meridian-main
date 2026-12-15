@@ -48,7 +48,8 @@ jobs:
 
     steps:
       # A pull request whose changes cannot affect this language's analysis (documentation,
-      # dashboard-only changes for C#, .NET-only changes for JavaScript/TypeScript) keeps the
+      # tests/ (excluded by .github/codeql/codeql-config.yml), dashboard-only changes for C#,
+      # .NET-only changes for JavaScript/TypeScript) keeps the
       # required "Analyze <language>" check green but skips the ~20 minute build and analysis.
       # Unknown paths and empty diffs analyze. Merge groups, schedules, manual
       # runs and reusable release callers always analyze. The skip is step-level because a
