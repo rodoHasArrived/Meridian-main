@@ -634,7 +634,7 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
       return sortLedgerAmounts(filteredRows, ledgerSort.columnId, ledgerSort.direction);
     }
     const sortValue = ledgerSort ? LEDGER_EXPLORER_COLUMNS.find((column) => column.id === ledgerSort.columnId)?.sortValue : undefined;
-    return ledgerSort && sortValue ? sortRowsByValue(filteredRows, sortValue, ledgerSort.direction) : filteredRows;
+    return ledgerSort && sortValue ? sortRowsByValue<typeof filteredRows[number]>(filteredRows, sortValue, ledgerSort.direction) : filteredRows;
   }, [filteredRows, ledgerSort]);
 
   const ledgerRows = sortedRows.flatMap(group => group.rows);
