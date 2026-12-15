@@ -46,6 +46,7 @@ Lookup tables and contract shape belong in [Reference](../reference/README.md). 
 | Journal file import | [Journal File Import](./journal-file-import.md) | importing GL journal files and Meridian `general-ledger.v1` exports as governed workbench drafts |
 | Whether an investor subscription or redemption has posted | [Capital posting workpaper](capital-posting-workpaper.md) | pending activity, posted investor equity and unresolved evidence by currency |
 | Why a posted balance changed | [Posted Balance Explanations](posted-balance-explanations.md) | exact current/prior drivers, unresolved amounts, journal proof and scoped export |
+| Compare hypothetical cash and funding decisions offline | [Economic scenarios](economic-scenarios.md) | synthetic study, JSON inputs, model limits and decision evidence |
 | Connect a broker or bank account and sync positions and cash | [Brokerage and Bank Account Sync](brokerage-account-sync.md) | connection, fund-account link, sync health and the 30-minute staleness rule, ledger comparison, and what a snapshot does not authorize |
 | Follow an order to its fill, audit trail and ledger entry | [Execution Evidence Review](execution-evidence-review.md) | risk outcomes, paper-fill limits, audit search, fill-posting status, kill switch and cancel-all incidents |
 | Find a cash, margin or collateral figure and what it rests on | [Cash and Collateral](cash-and-collateral.md) | reported balances, broker snapshots, projections and ledger checks; margin control and collateral exposure; desktop locations |
