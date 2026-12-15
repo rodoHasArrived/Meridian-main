@@ -38,7 +38,12 @@ public sealed partial class AlpacaBrokerageGateway
         ArgumentException.ThrowIfNullOrWhiteSpace(externalAccountId);
 
         var completenessIssues = new List<string>();
-        var account = await RequireRequestedAccountAsync(externalAccountId, ct, completenessIssues).ConfigureAwait(false);
+        var evidence = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["environment"] = CurrentCredentials.Environment,
+            ["sourceAuthority"] = "ProviderReported"
+        };
+        var account = await RequireRequestedAccountAsync(externalAccountId, ct, completenessIssues, evidence).ConfigureAwait(false);
         var accountAsOf = DateTimeOffset.UtcNow;
         var positions = await GetPositionsCoreAsync(completenessIssues, ct).ConfigureAwait(false);
         var accountDto = new BrokerageExternalAccountDto(
@@ -56,6 +61,9 @@ public sealed partial class AlpacaBrokerageGateway
 
         var retrievedAt = DateTimeOffset.UtcNow;
         var restrictions = BuildAccountRestrictions(account);
+        // In Alpaca's single-currency account only reported cash can establish a debit or its absence.
+        decimal? marginDebit = (account.Gaps & (BrokerageBalanceGaps.Cash | BrokerageBalanceGaps.Currency)) == 0
+            ? Math.Max(0m, -account.Cash) : null;
         var marginRegime = account.MarginMultiplier switch
         {
             <= 1m => BrokerageMarginRegime.Cash,
@@ -70,8 +78,8 @@ public sealed partial class AlpacaBrokerageGateway
                 Equity: account.Equity,
                 BuyingPower: account.BuyingPower,
                 Currency: account.Currency,
-                // Missing or malformed cash cannot establish a zero financing debit.
-                MarginBalance: account.CashEvidenceComplete == true ? Math.Max(0m, -account.Cash) : null),
+                MarginBalance: marginDebit)
+            { Gaps = account.Gaps },
             Positions: positions
                 .Select(position => new BrokeragePositionSnapshotDto(
                     Symbol: position.Symbol,
@@ -115,13 +123,11 @@ public sealed partial class AlpacaBrokerageGateway
                 MaintenanceMargin: account.MaintenanceMargin,
                 LastMaintenanceMargin: account.LastMaintenanceMargin,
                 ExcessLiquidity: account.MaintenanceMargin.HasValue
+                    && (account.Gaps & (BrokerageBalanceGaps.Equity | BrokerageBalanceGaps.Currency)) == 0
                     ? account.Equity - account.MaintenanceMargin.Value
                     : null,
                 SpecialMemorandumAccount: account.SpecialMemorandumAccount,
-                // An Alpaca account holds one currency, so its cash figure is the whole picture: a debit
-                // is the loan, and no debit is a reported zero.
-                // Preserve unavailable financing evidence instead of deriving zero from the legacy cash fallback.
-                MarginLoan: account.CashEvidenceComplete == true ? Math.Max(0m, -account.Cash) : null,
+                MarginLoan: marginDebit,
                 Multiplier: account.MarginMultiplier,
                 TradingBlocked: account.TradingBlocked,
                 TransfersBlocked: account.TransfersBlocked,
@@ -130,11 +136,8 @@ public sealed partial class AlpacaBrokerageGateway
                 OptionsApprovedLevel: account.OptionsApprovedLevel,
                 OptionsTradingLevel: account.OptionsTradingLevel,
                 Restrictions: restrictions,
-                SourceAttributes: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["environment"] = CurrentCredentials.Environment,
-                    ["sourceAuthority"] = "ProviderReported"
-                }),
+                SourceAttributes: evidence)
+            { Gaps = account.Gaps },
             BorrowPositions: positions
                 .Where(static position => position.Quantity < 0m)
                 .Select(position => new BrokerageBorrowPositionSnapshotDto(

@@ -301,6 +301,33 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BalanceGapInEitherRead_RetainsPreviousObservationButRevokesReadiness(bool firstRead)
+    {
+        var fixture = new Fixture();
+        var previous = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
+        previous.IsReady.Should().BeTrue();
+        // Both reads numerically reconcile USD 0 cash + USD 100 shares to USD 100 equity.
+        // One side has no evidence for its zero, so the pair cannot renew readiness.
+        var zero = fixture.Snapshot(cash: 0m);
+        var gap = firstRead
+            ? zero with { Balance = zero.Balance with { Gaps = BrokerageBalanceGaps.Cash } }
+            : zero with { AccountSnapshot = zero.AccountSnapshot! with { Gaps = BrokerageBalanceGaps.Cash } };
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(firstRead ? gap : zero, firstRead ? zero : gap);
+
+        var status = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
+
+        status.IsReady.Should().BeFalse();
+        status.IsComplete.Should().BeFalse();
+        status.Snapshot.Should().BeSameAs(previous.Snapshot);
+        status.BlockingReasons.Should().Contain(reason => reason.Contains("missing"));
+        fixture.Service.GetRiskSnapshot(fixture.AccountId).Should().BeSameAs(previous.Snapshot);
+        _ = fixture.Gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
     [InlineData("incomplete")]
     [InlineData("cash")]
     [InlineData("currency")]

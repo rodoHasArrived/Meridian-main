@@ -119,8 +119,10 @@ internal static class HostedBrokerageGatewayServiceCollectionExtensions
     private sealed class AlpacaBrokerageSyncAdapter(AlpacaBrokerageGateway gateway) :
         IBrokerageAccountCatalog,
         IBrokeragePortfolioSync,
-        IBrokerageActivitySync
+        IBrokerageActivitySync, IBrokerageSyncEnvironment
     {
+        public string SyncEnvironment => ((IBrokerageSyncEnvironment)_portfolioSync).SyncEnvironment;
+
         private readonly IBrokerageAccountCatalog _accountCatalog = gateway;
         private readonly IBrokeragePortfolioSync _portfolioSync = gateway;
         private readonly IBrokerageActivitySync _activitySync = gateway;
@@ -155,8 +157,10 @@ internal static class HostedBrokerageGatewayServiceCollectionExtensions
     private sealed class IBBrokerageSyncAdapter(IBBrokerageGateway gateway) :
         IBrokerageAccountCatalog,
         IBrokeragePortfolioSync,
-        IBrokerageActivitySync
+        IBrokerageActivitySync, IBrokerageSyncEnvironment
     {
+        public string SyncEnvironment => ((IBrokerageSyncEnvironment)_portfolioSync).SyncEnvironment;
+
         private readonly IBrokerageAccountCatalog _accountCatalog = gateway;
         private readonly IBrokeragePortfolioSync _portfolioSync = gateway;
         private readonly IBrokerageActivitySync _activitySync = gateway;

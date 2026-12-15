@@ -5,7 +5,8 @@
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
 strategy-run position accounting projection (2026-12-13); private-capital report-output linking (2026-12-13);
-strategy-run reconciliation position checks and continuity (2026-12-14)
+strategy-run reconciliation position checks and continuity (2026-12-14);
+historical replay spool as UTF-8 bytes (2026-12-14)
 
 ---
 
@@ -964,7 +965,9 @@ Peak working set was unchanged (~345 MB, mostly fixture generation).
 - Each event is still serialized once into its run and deserialized at source and on read-back.
   Spooling the validated source line instead would remove one round trip but changes which JSON
   is replayed, so it needs its own equivalence decision.
-- Each 128-record page reopens the final run and allocates fresh stream buffers.
+- ~~Each 128-record page reopens the final run and allocates fresh stream buffers~~ — pages now
+  read through an unbuffered stream into a pooled buffer; see "Historical Replay Spool as UTF-8
+  Bytes" below. Each page still opens the run, by design, so no handle survives a yield.
 
 ---
 
@@ -1012,3 +1015,45 @@ Short-job numbers on a shared VM: the baseline rows have ±10% standard deviatio
 What remains at a one-day window (~0.66 s, 540 MB here) is reading and validating the other 19
 days, which scales with total history rather than with the window.
 
+---
+
+## Historical Replay Spool as UTF-8 Bytes (`JsonlReplayer`, 2026-12-14)
+
+**Scope:** the spool stages of `JsonlReplayer.ReadEventsAsync` (sorted-run writes, merge passes and
+page read-back), which every backtest, collector replay and replay endpoint goes through. A
+thread-time trace of a 100,000-event replay put about 12% of thread time in GC polling; the replay
+allocated about 9.2 KB per event, mostly UTF-16 line strings that were only written back out or
+parsed again.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| ~2 KB of strings per event to write a run | Event JSON serialized to a `string`, key fields to strings, then joined and concatenated before `StreamWriter` re-encoded them | Key fields and the event JSON are written straight to UTF-8 in one pooled buffer, flushed in ~64 KiB batches |
+| ~950 B per event per merge pass | `ReadLineAsync` decoded every line to a `string` just to copy it | Lines are byte ranges in a pooled buffer; the key is parsed from bytes and the line copied verbatim |
+| A fresh 64 KiB stream buffer per 128-event page, plus a line string per event | Each page opened a buffered `FileStream` and decoded lines before deserializing | Unbuffered stream, pooled buffer, events deserialized from their UTF-8 bytes |
+
+Same spool format, same `HighPerformanceOptions`, same admission gate, page size and
+no-handle-across-yield rule. Lines split on LF only, which is the only terminator compact JSON and
+the key fields can contain.
+
+`JsonlReplayerBenchmarks`, in-process, `--job short`, 4-vCPU Xeon 2.10 GHz shared VM, .NET 10.0.100.
+Two before/after pairs on the same host; the second ran on a noisier host.
+
+| Events | Before | After | Allocated |
+|---|---|---|---|
+| 100,000 | 1.309 s / 1.503 s | 1.010 s / 1.319 s (−23% / −12%) | 924.6 → 393.6 MB (−57%) |
+| 400,000 | 5.290 s / 6.089 s | 4.127 s / 5.146 s (−22% / −15%) | 3,704.5 → 1,571.4 MB (−58%) |
+
+**Equivalence:** a stopwatch harness hashed the JSON of every replayed event (late arrivals, mixed
+UTC offsets, ranked and unranked); digests were identical before and after at 100,000 and 400,000
+events. `JsonlReplayerSpoolEquivalenceTests.LongAndMultiByteLines_ReplayUnchangedThroughEverySpoolStage`
+adds lines of up to 150,000 characters and multi-byte text through many runs, 2- and 16-way merges
+and several pages against an independent oracle. Evidence and method:
+[results/jsonl-replay-spool-bytes-2026-12-14](results/jsonl-replay-spool-bytes-2026-12-14/README.md).
+
+```bash
+dotnet run --project benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release -- --filter "*JsonlReplayerBenchmarks*" --job short --memory --inProcess
+```
+
+**Still open, not changed here.** Source lines are still decoded to strings and re-encoded for
+validation; reading them as bytes needs its own decision on CRLF, whitespace-only and invalid-UTF-8
+lines. Each event is still deserialized, re-serialized into its run and deserialized on read-back.
