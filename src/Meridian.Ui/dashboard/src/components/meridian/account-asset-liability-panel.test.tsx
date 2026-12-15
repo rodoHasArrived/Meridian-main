@@ -172,6 +172,23 @@ describe("AccountAssetLiabilityPanel", () => {
 
 describe("FundingBreachEvidence", () => {
   const ladder = { ...result.ladders[0], firstShortfallDate: result.analysisStart };
+  it("shows each retained episode and never substitutes a period close for recovery", () => {
+    const first = { breachDate: "2027-01-03", worstShortfall: "1200", worstShortfallDate: "2027-01-04",
+      status: "Recovered" as const, recoveryDate: "2027-01-05" };
+    const second = { breachDate: "2027-01-10", worstShortfall: "25", worstShortfallDate: "2027-01-10",
+      status: "Indeterminate" as const, recoveryDate: null };
+    const { rerender } = render(<FundingBreachEvidence result={result} ladder={{ ...ladder,
+      isComplete: false, firstShortfallDate: first.breachDate, reserveBreachEpisodes: [first, second] }} />);
+    expect(screen.getAllByText(/Investigate USD shortfall/)).toHaveLength(2);
+    expect(screen.getByText(/Worst known shortfall 1,200 USD on 2027-01-04/).textContent).toContain("Recovered to or above reserve on 2027-01-05");
+    expect(screen.getByText(/Signed asset flows from breach through 2027-01-05/)).toBeTruthy();
+    expect(screen.getByText(/Recovery indeterminate/)).toBeTruthy();
+    expect(screen.queryByText(/First reported close/)).toBeNull();
+    rerender(<FundingBreachEvidence result={result} ladder={{ ...ladder, firstShortfallDate: second.breachDate,
+      reserveBreachEpisodes: [{ ...second, status: "Open" }] }} />);
+    expect(screen.getByText(/Open at the end of the horizon/)).toBeTruthy();
+  });
+
   it("rolls overdue obligations to start and excludes opening-day, foreign and later-period receipts", () => {
     const flow = { securityId: "bond", paymentDate: "2027-01-15", currency: "USD", interest: "-3", principal: "0", isForecast: true };
     const payment = { flowId: "prior", paymentDate: "2026-12-30", currency: "USD", basis: "Projected" as const,

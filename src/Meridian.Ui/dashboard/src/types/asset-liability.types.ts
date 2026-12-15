@@ -35,7 +35,15 @@ export interface AlmAssetCashFlow {
 }
 
 export interface AlmLadderBucket { start: string; end: string; assetContractualReceipts: BondDecimal; assetForecastReceipts: BondDecimal; knownLiabilityPayments: BondDecimal; unavailableLiabilityFlows: number; netFlow: BondDecimal | null; closingLiquidity: BondDecimal | null; belowMinimum: boolean; reinvestmentIncome?: BondDecimal | null; reinvestedClosingLiquidity?: BondDecimal | null }
-export interface AlmCurrencyLadder { currency: string; openingLiquidity: BondDecimal | null; buckets: AlmLadderBucket[]; firstShortfallDate?: string | null; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null; closingLiquidity: BondDecimal | null; liabilityFlowsBeyondHorizon: number; isComplete: boolean; issues: string[]; reinvestment?: AlmReinvestmentOutcome | null }
+export interface AlmReserveBreachEpisode {
+  breachDate: string;
+  worstShortfall: BondDecimal;
+  worstShortfallDate: string;
+  recoveryDate: string | null;
+  status: "Recovered" | "Open" | "Indeterminate";
+}
+
+export interface AlmCurrencyLadder { reserveBreachEpisodes?: AlmReserveBreachEpisode[] | null; currency: string; openingLiquidity: BondDecimal | null; buckets: AlmLadderBucket[]; firstShortfallDate?: string | null; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null; closingLiquidity: BondDecimal | null; liabilityFlowsBeyondHorizon: number; isComplete: boolean; issues: string[]; reinvestment?: AlmReinvestmentOutcome | null }
 export interface AlmScenario { scenario: string; assetValue: BondDecimal | null; liabilityValue: BondDecimal | null; surplus: BondDecimal | null; surplusChange: BondDecimal | null }
 export interface AlmEconomicPosition {
   currency: string; assetValue: BondDecimal | null; liabilityValue: BondDecimal | null; surplus: BondDecimal | null; fundingRatio: BondDecimal | null;

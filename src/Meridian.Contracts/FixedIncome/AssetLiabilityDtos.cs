@@ -166,6 +166,13 @@ public sealed record AlmLadderBucketDto(DateOnly Start, DateOnly End, decimal As
     public decimal? ReinvestedClosingLiquidity { get; init; }
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<AlmReserveBreachStatus>))]
+public enum AlmReserveBreachStatus { Recovered, Open, Indeterminate }
+
+/// <summary>One observed base-ladder breach. Recovery requires a known day end at or above reserve.</summary>
+public sealed record AlmReserveBreachEpisodeDto(DateOnly BreachDate, decimal WorstShortfall, DateOnly WorstShortfallDate,
+    DateOnly? RecoveryDate, AlmReserveBreachStatus Status);
+
 /// <summary>
 /// Cumulative liquidity in one currency. A shortfall is measured against the minimum liquidity and
 /// is reported for the first bucket in which it occurs even when later receipts restore liquidity.
@@ -176,6 +183,10 @@ public sealed record AlmCurrencyLadderDto(string Currency, decimal? OpeningLiqui
 {
     /// <summary>First known end-of-day reserve breach. Earlier methodologies retained only the bucket end.</summary>
     public DateOnly? FirstShortfallDate { get; init; }
+
+    /// <summary>Absent on legacy runs. Empty means no observed breach, subject to IsComplete.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmReserveBreachEpisodeDto>? ReserveBreachEpisodes { get; init; }
 
     /// <summary>Present only when a reinvestment rate was declared for this currency.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
