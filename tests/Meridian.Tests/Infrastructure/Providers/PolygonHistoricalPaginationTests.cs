@@ -298,7 +298,11 @@ public sealed class PolygonHistoricalPaginationTests
         var date = DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture);
         using var handler = new SequenceHandler(null, Response(JsonSerializer.Serialize(new
         {
-            ticker = "AAPL", status = "DELAYED", adjusted = true, queryCount = 5, resultsCount = 1,
+            ticker = "AAPL",
+            status = "DELAYED",
+            adjusted = true,
+            queryCount = 5,
+            resultsCount = 1,
             results = new[] { Aggregate(instant.ToUnixTimeMilliseconds()) }
         })));
         using var http = new HttpClient(handler);
@@ -335,7 +339,11 @@ public sealed class PolygonHistoricalPaginationTests
         using var handler = new SequenceHandler(clock,
             Response(JsonSerializer.Serialize(new
             {
-                ticker = "OLD", status = "OK", adjusted = true, resultsCount = 1, queryCount = 1,
+                ticker = "OLD",
+                status = "OK",
+                adjusted = true,
+                resultsCount = 1,
+                queryCount = 1,
                 results = new[] { new { o = 24, h = 26, l = 23, c = 25, v = 0.00m, t = Timestamp(1) } }
             })), Page([Aggregate(Timestamp(2))]));
         using var http = new HttpClient(handler);
@@ -378,8 +386,11 @@ public sealed class PolygonHistoricalPaginationTests
         using var handler = new SequenceHandler(clock, Page([Aggregate(Timestamp(1))], next),
             Response(JsonSerializer.Serialize(new
             {
-                ticker = fault == "wrong-ticker" ? "MSFT" : "AAPL", adjusted = true,
-                status = "OK", queryCount = 1, resultsCount = 1,
+                ticker = fault == "wrong-ticker" ? "MSFT" : "AAPL",
+                adjusted = true,
+                status = "OK",
+                queryCount = 1,
+                resultsCount = 1,
                 results = new[] { new { o = 100, h = 105, l = 95, c = 101, v = 1000, t = Timestamp(1) } }
             })));
         using var http = new HttpClient(handler);

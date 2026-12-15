@@ -853,7 +853,8 @@ public sealed class HistoricalBackfillService : IDisposable
                 bar.Source,
                 bar.SequenceNumber,
                 bar.IsAdjusted,
-                bar.PriceBasis) { AggregateWindow = bar.AggregateWindow })
+                bar.PriceBasis)
+            { AggregateWindow = bar.AggregateWindow })
             .ToArray();
     }
 

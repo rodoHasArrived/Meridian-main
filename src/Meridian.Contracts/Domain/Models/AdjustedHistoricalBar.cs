@@ -74,7 +74,8 @@ public sealed record AdjustedHistoricalBar(
 
     private HistoricalBar CreatePrimaryBar() => new HistoricalBar(
         Symbol, SessionDate, Open, High, Low, Close, Volume, Source, SequenceNumber,
-        PriceBasis: PriceBasis) { AggregateWindow = AggregateWindow };
+        PriceBasis: PriceBasis)
+    { AggregateWindow = AggregateWindow };
 
     private HistoricalBar CreateAdjustedBar()
     {
@@ -94,7 +95,8 @@ public sealed record AdjustedHistoricalBar(
 
         return new HistoricalBar(
             Symbol, SessionDate, open, high, low, close, AdjustedVolume ?? Volume, Source, SequenceNumber,
-            PriceBasis: AdjustedPriceBasis) { AggregateWindow = AggregateWindow };
+            PriceBasis: AdjustedPriceBasis)
+        { AggregateWindow = AggregateWindow };
     }
 }
 

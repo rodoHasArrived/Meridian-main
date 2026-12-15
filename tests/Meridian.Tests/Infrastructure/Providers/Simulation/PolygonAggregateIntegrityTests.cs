@@ -30,7 +30,11 @@ public sealed class PolygonAggregateIntegrityTests
         object Row(decimal close) => new
         {
             t = new DateTimeOffset(2026, 3, 2, 5, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(),
-            o = 24, h = 26, l = 23, c = close, v = shares
+            o = 24,
+            h = 26,
+            l = 23,
+            c = close,
+            v = shares
         };
         var results = scenario switch
         {
@@ -43,8 +47,11 @@ public sealed class PolygonAggregateIntegrityTests
         {
             ticker = scenario == "wrong-instrument" ? "ZZOTHER" : "ZZSYN1",
             adjusted = scenario == "unknown-adjustment" ? (bool?)null : true,
-            request_id = "synthetic-request", status = "DELAYED", queryCount = 2,
-            resultsCount = scenario == "invalid-count" ? 1 : 2, results
+            request_id = "synthetic-request",
+            status = "DELAYED",
+            queryCount = 2,
+            resultsCount = scenario == "invalid-count" ? 1 : 2,
+            results
         });
         using var sim = new ProviderSimulation(new("polygon-" + scenario, 1, "api.polygon.io",
             [new("GET", "/v2/aggs/ticker/ZZSYN1/range/1/day/2026-03-02/2026-03-02", 200, body, "adjusted", "true")]));
