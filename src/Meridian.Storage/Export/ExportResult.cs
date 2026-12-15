@@ -182,6 +182,11 @@ public sealed class ExportedFile
     [JsonPropertyName("symbol")]
     public string? Symbol { get; set; }
 
+    // Combined partitions have a display label and a separate set of observed symbols.
+    internal string[]? MemberSymbols { get; init; }
+
+    internal IEnumerable<string> GetSymbols() => MemberSymbols ?? (Symbol is null ? [] : [Symbol]);
+
     [JsonPropertyName("eventType")]
     public string? EventType { get; set; }
 
