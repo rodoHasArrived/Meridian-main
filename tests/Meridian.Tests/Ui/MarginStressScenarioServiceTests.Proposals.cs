@@ -40,7 +40,7 @@ public sealed partial class MarginStressScenarioServiceTests
         // Current -60% / 10%: headroom -5,000, after 5,000 interest -10,000; deposit (5,000 + 5,000) / 1.1 = 9,090.91.
         var stressed = run.Scenarios[1].Accounts.Single();
         stressed.Cure!.CashDepositToRestoreHeadroom.Should().Be(9_090.91m);
-        stressed.Cure.ProRataLongReductionPercent.Should().Be(8.333333m);
+        stressed.Cure.ProRataLongReductionPercent.Should().Be(8.333334m);
 
         run.Proposals.Should().HaveCount(2);
         var deposit = run.Proposals![0];

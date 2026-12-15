@@ -486,13 +486,22 @@ public static partial class LinearAccountStressModel
             }
         }
 
+        // Cure amounts round toward curing: applying the reported deposit or percentage must close the
+        // deficit, and the sale value is the value of exactly that reported percentage.
+        var percent = fraction.HasValue ? CeilingTo(fraction.Value * 100m, PercentDecimals) : (decimal?)null;
         return new MarginStressCureDto(
             Basis: basis,
             HeadroomDeficit: Money(-basisHeadroom),
-            CashDepositToRestoreHeadroom: Money(deposit),
+            CashDepositToRestoreHeadroom: deposit.HasValue ? CeilingTo(deposit.Value, MoneyDecimals) : null,
             LongReductionStatus: status,
-            ProRataLongReductionPercent: fraction.HasValue ? Percent(fraction.Value) : null,
-            LongValueToSell: fraction.HasValue ? Money(fraction.Value * longValue) : null);
+            ProRataLongReductionPercent: percent,
+            LongValueToSell: percent.HasValue ? CeilingTo(percent.Value / 100m * longValue, MoneyDecimals) : null);
+    }
+
+    private static decimal CeilingTo(decimal value, int decimals)
+    {
+        var scale = decimals switch { 2 => 100m, 6 => 1_000_000m, _ => throw new ArgumentOutOfRangeException(nameof(decimals)) };
+        return Math.Ceiling(value * scale) / scale;
     }
 
     private static ReverseOutcome SolveUniformMove(decimal? headroomBaseline, decimal netLinear, decimal weightedLinear, int linearCount)
