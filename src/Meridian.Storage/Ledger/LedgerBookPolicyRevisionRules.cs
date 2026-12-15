@@ -25,6 +25,11 @@ public sealed record LedgerBookPolicyRevisionRequest(
 /// Start dates of the book's open accounting periods. When supplied, a revision must take effect on one
 /// of them, so every period is governed by exactly one policy version.
 /// </param>
+/// <param name="PeriodRanges">
+/// Date ranges of all of the book's accounting periods. When supplied, a revision may not take effect
+/// strictly inside any of them: overlapping periods are allowed, so starting one period on the
+/// effective date does not mean a longer overlapping period starts there too.
+/// </param>
 /// <param name="Today">
 /// The current UTC accounting date. A revision may not take effect after it: the book's current policy
 /// changes when the revision is saved, and posting producers stamp the current policy, so a future
@@ -35,7 +40,8 @@ public sealed record LedgerBookPolicyRevisionContext(
     DateOnly? LatestPostingDate,
     DateOnly? LatestGovernedEffectiveFrom,
     DateOnly? Today = null,
-    IReadOnlyCollection<DateOnly>? OpenPeriodStarts = null);
+    IReadOnlyCollection<DateOnly>? OpenPeriodStarts = null,
+    IReadOnlyCollection<(DateOnly Start, DateOnly End)>? PeriodRanges = null);
 
 /// <summary>Stores that can apply a governed, effective-dated ledger book policy revision.</summary>
 public interface ILedgerBookPolicyRevisionStore
@@ -116,6 +122,19 @@ public static class LedgerBookPolicyRevisionRules
             throw new LedgerBookValidationException(
                 $"{NotPeriodStartCode}: a policy revision takes effect at the start of an open accounting period of the book, so that each " +
                 $"period is governed by one policy version; {request.EffectiveFrom:yyyy-MM-dd} is not the start of an open period.");
+        }
+
+        var straddled = context.PeriodRanges?
+            .Where(range => range.Start < request.EffectiveFrom && request.EffectiveFrom <= range.End)
+            .OrderBy(static range => range.Start)
+            .Select(static range => ((DateOnly Start, DateOnly End)?)range)
+            .FirstOrDefault();
+        if (straddled is var (start, end))
+        {
+            throw new LedgerBookValidationException(
+                $"{NotPeriodStartCode}: {request.EffectiveFrom:yyyy-MM-dd} falls inside the book's accounting period " +
+                $"{start:yyyy-MM-dd} to {end:yyyy-MM-dd}, which would then be governed by two policy versions. Revise the policy " +
+                "from a date no period of the book spans.");
         }
 
         if (context.LatestClosedPeriodEnd is { } closedEnd && request.EffectiveFrom <= closedEnd)

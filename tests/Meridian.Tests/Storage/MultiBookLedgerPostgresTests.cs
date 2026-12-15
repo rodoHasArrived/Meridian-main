@@ -348,6 +348,29 @@ public sealed class MultiBookLedgerPostgresTests
         (await service.GetBookAsOfAsync(fixture.Primary.LedgerBookId, new DateOnly(2020, 1, 1)))!.AccountingPolicyVersion.Should().Be("synthetic-v1");
     }
 
+    // A period is governed by one policy version: a revision cannot land inside an overlapping longer
+    // period, and a period cannot later be created across a revision date.
+    [LedgerDatabaseFact]
+    public async Task RevisionAndPeriods_CannotStraddleEachOther()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        static LedgerAccountingPeriod Period(Guid book, int no, string label, DateOnly start, DateOnly end)
+            => new(Guid.NewGuid(), book, 2026, no, label, start, end, "Open", DateTimeOffset.UtcNow, null, 0);
+        await fixture.Store.SavePeriodAsync(Period(fixture.Gaap.LedgerBookId, 13, "Q3", new(2026, 7, 1), new(2026, 9, 30)), 0);
+        await fixture.Store.SavePeriodAsync(Period(fixture.Gaap.LedgerBookId, 8, "August", new(2026, 8, 1), new(2026, 8, 31)), 0);
+
+        var insideQ3 = () => fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 8, 1));
+        await insideQ3.Should().ThrowAsync<LedgerBookValidationException>()
+            .WithMessage($"{LedgerBookPolicyRevisionRules.NotPeriodStartCode}*2026-07-01 to 2026-09-30*");
+
+        await fixture.Revise(fixture.Gaap, "synthetic-v2", new DateOnly(2026, 7, 1));
+        var acrossRevision = () => fixture.Store.SavePeriodAsync(
+            Period(fixture.Gaap.LedgerBookId, 14, "June-July", new(2026, 6, 15), new(2026, 7, 15)), 0);
+        await acrossRevision.Should().ThrowAsync<LedgerValidationException>()
+            .WithMessage($"{LedgerBookPolicyRevisionRules.NotPeriodStartCode}*2026-07-01*");
+        await fixture.Store.SavePeriodAsync(Period(fixture.Gaap.LedgerBookId, 15, "Q4", new(2026, 10, 1), new(2026, 12, 31)), 0);
+    }
+
     [LedgerDatabaseFact]
     public async Task GovernedRevision_IsRefused_WhenBackdatedStaleIncompleteOrUngoverned_AndNothingIsRetained()
     {

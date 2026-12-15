@@ -133,8 +133,9 @@ accounting-policy id and version, periods, close status and postings.
   governed revision resolves to that revision's prior policy, so a late posting into an earlier open
   period stays under the earlier version. A book with no governed revision resolves to its current
   policy, as before. A revision must also take effect on the **start date of one of the book's open
-  periods** (`ledger-book.policy-revision-not-period-start`), so exactly one policy version governs
-  each period. Period records report the policy in force at their start, and
+  periods** and may not fall inside any other period of the book, since periods may overlap
+  (`ledger-book.policy-revision-not-period-start`); a period created or re-dated later may not span a
+  governed revision date either. So exactly one policy version governs each period. Period records report the policy in force at their start, and
   `ILedgerBookService.GetBookAsOfAsync(bookId, accountingDate)` returns the book with the policy in
   force on that date. The posting-rule candidate service and the asset accounting event spine load the
   book that way for the posting's accounting date, so a late posting into an earlier open period is
