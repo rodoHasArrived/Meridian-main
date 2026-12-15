@@ -359,12 +359,23 @@ export async function getCashForecast(scope: OversightScope, snapshotId: string,
 
 export async function previewAccountFunding(scope: OversightScope, snapshotId: string,
   assumptions: AccountFundingPreview["assumptions"], options: ApiRequestOptions = {}): Promise<AccountFundingPreview> {
+  const pending = new Map(assumptions.map(row => [row.expectedFlowId, row.paymentDate]));
+  if (pending.size !== assumptions.length) fail("Duplicate hypothetical payment identity.");
   const value = await apiPostJson<AccountFundingPreview>(path(UI_API_ROUTES.LedgerAccountCashForecast, scope, { snapshotId }),
     assumptions, authoritative(options));
   if (value.snapshotId !== snapshotId) fail("The funding preview belongs to a different forecast.");
   array(value.currencyLadders, "Native ladders");
   array(value.residuals, "Outstanding cash");
   array(value.assumptions, "Hypothetical dates");
+  // The server sorts by flow identity. Consume each requested date exactly once.
+  for (const row of value.assumptions) {
+    record(row, "Hypothetical payment");
+    text(row.expectedFlowId, "Expected flow identity");
+    date(row.paymentDate, "Hypothetical payment date");
+    if (pending.get(row.expectedFlowId) !== row.paymentDate) fail("The funding preview changed a hypothetical payment.");
+    pending.delete(row.expectedFlowId);
+  }
+  if (pending.size) fail("The funding preview omitted a hypothetical payment.");
   array(value.blockers, "Preview blockers");
   exactDecimals(value);
   return value;
