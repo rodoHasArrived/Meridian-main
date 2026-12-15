@@ -358,3 +358,35 @@ it("compares a hypothetical payment against a blocked retained baseline without 
   expect(screen.queryByText(/Funding required 55/)).toBeNull();
   expect(api.captureCashForecast).not.toHaveBeenCalled();
 });
+
+it("withholds blocked opening cash and preserves an evidenced zero", async () => {
+  const ladder = { ...snapshot().forecastLadder, openingCash: "0" };
+  api.listCashForecasts.mockResolvedValue([snapshot(request(), {
+    engineVersion: "account-cash-forecast-v4",
+    currencyLadders: [
+      { ...ladder, blockingReasons: ["Opening cash evidence unavailable."] },
+      { ...ladder, baseCurrency: "EUR", isDecisionReady: true, blockingReasons: [] },
+    ],
+  })]);
+  render(view());
+  const funding = within(await screen.findByRole("region", { name: "Native funding" }));
+  expect(funding.getByText(/USD · Opening unavailable/)).toBeInTheDocument();
+  expect(funding.getByText("Opening cash evidence unavailable.")).toBeInTheDocument();
+  expect(funding.getByText(/EUR · Opening 0/)).toBeInTheDocument();
+});
+
+it.each([
+  [null, null, "Not applicable"],
+  ["2026-10-03", null, "None within horizon"],
+  ["2026-10-03", "2026-10-05", "2026-10-05"],
+])("shows breach %s and recovery %s as %s", async (firstBreachDate, firstRecoveryDate, recovery) => {
+  api.listCashForecasts.mockResolvedValue([snapshot(request(), {
+    engineVersion: "account-cash-forecast-v4",
+    currencyLadders: [{ ...snapshot().forecastLadder, isDecisionReady: true, blockingReasons: [], liquidity: {
+      minimumCash: firstBreachDate ? "0" : "20", minimumCashDate: "2026-10-03", firstBreachDate, firstRecoveryDate,
+      additionalFundingRequired: firstBreachDate ? "10" : "0",
+    } }],
+  })]);
+  render(view());
+  expect(await screen.findByText(`First breach ${firstBreachDate ?? "None"} · Recovery ${recovery}`)).toBeInTheDocument();
+});
