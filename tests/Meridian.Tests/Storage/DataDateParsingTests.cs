@@ -76,7 +76,31 @@ public sealed class DataDateParsingTests
     [Theory]
     [InlineData("Asia/Tokyo")]
     [InlineData("America/New_York")]
-    public async Task AnalysisExport_PreservesParquetTimestampTextAndNormalizesCsvTimestampsToUtc(string timeZone)
+    public void ExportTimestampParsing_PreservesDateOnlyAndUnspecifiedDateTimeAsUtc(string timeZone)
+    {
+        using var zone = new LocalTimeZoneScope(timeZone);
+        var expected = new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
+        object[] values =
+        {
+            expected,
+            "2024-01-15",
+            new DateTime(2024, 1, 15),
+            expected.LocalDateTime,
+            "2024-01-15T09:00:00+09:00"
+        };
+
+        foreach (var value in values)
+        {
+            AnalysisExportService.TryParseTimestamp(value, out var timestamp).Should().BeTrue();
+            timestamp.Should().Be(expected);
+            timestamp.Offset.Should().Be(TimeSpan.Zero);
+        }
+    }
+
+    [Theory]
+    [InlineData("Asia/Tokyo")]
+    [InlineData("America/New_York")]
+    public async Task ParquetExport_PreservesTimestampTextAcrossLocalTimeZones(string timeZone)
     {
         using var zone = new LocalTimeZoneScope(timeZone);
         using var source = new TestDirectory();
@@ -100,17 +124,6 @@ public sealed class DataDateParsingTests
         var field = reader.Schema.GetDataFields().Single(column => column.Name == "Timestamp");
         var exported = await group.ReadColumnAsync(field);
         exported.Data.Should().BeOfType<string[]>().Which.Should().Equal(timestamps);
-
-        var csv = await service.ExportAsync(new ExportRequest
-        {
-            ProfileId = "r-stats",
-            OutputDirectory = Path.Combine(output.Path, "csv"),
-            ValidateBeforeExport = false
-        });
-
-        csv.Success.Should().BeTrue(csv.Error);
-        var lines = await File.ReadAllLinesAsync(csv.Files.Should().ContainSingle().Which.Path);
-        lines.Should().Equal(["Timestamp", .. Enumerable.Repeat("2024-01-15T00:00:00.0000000Z", timestamps.Length)]);
     }
 
     private sealed class LocalTimeZoneScope : IDisposable
