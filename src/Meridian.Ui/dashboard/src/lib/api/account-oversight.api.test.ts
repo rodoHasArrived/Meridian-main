@@ -246,6 +246,19 @@ describe("account oversight API authority and exact evidence", () => {
     await expect(api.getCashForecast(scope, "forecast / snapshot 1")).rejects.toThrow();
   });
 
+  it("investigates one retained input through a scoped GET and rejects foreign periods", async () => {
+    const input = forecast();
+    const expectation = input.flows[0];
+    const result = { scope: input.scope, versionId: expectation.versionId, requiresAccountingReview: true, canPost: false,
+      canRecalculate: false, confirmed: [{ snapshotId: "retained", expectation, periods: [] }], possible: [], proposedReplacements: [] };
+    get.mockResolvedValue(result);
+    await expect(api.investigateCashForecast(scope, "retained", expectation.versionId)).resolves.toEqual(result);
+    expect(get).toHaveBeenCalledWith(`${base}/cash-forecasts/retained/impact?versionId=coupon-v1`, { allowDevelopmentFallback: false });
+    get.mockResolvedValue({ ...result, firstAffectedPeriod: { ledgerBookId: foreignAccount } });
+    await expect(api.investigateCashForecast(scope, "retained", expectation.versionId)).rejects.toThrow("another book");
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("rejects rounded JSON numbers anywhere in returned financial evidence", async () => {
     const cash = run(); Object.assign(cash.comparisons[0].evidence[0], { numericDelta: 0.1 }); get.mockResolvedValue(cash);
     await expect(api.replayCashRun(scope, "run / 1")).rejects.toThrow("exact decimal string");

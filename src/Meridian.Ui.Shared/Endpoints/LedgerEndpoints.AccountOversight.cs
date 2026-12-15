@@ -1,3 +1,4 @@
+using Meridian.Instruments.AssetOperations;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -199,6 +200,23 @@ public static partial class LedgerEndpoints
                 return Results.Json(await service.GetHistoryAsync(scope.ForecastScope, context.RequestAborted)
                     .ConfigureAwait(false), jsonOptions);
             }).ConfigureAwait(false)).WithName("ListLedgerAccountCashForecasts"));
+
+        OversightRead(app.MapGet(UiApiRoutes.LedgerAccountCashForecastImpact, async (
+            Guid ledgerBookId, Guid accountId, string snapshotId, string versionId, HttpContext context) =>
+            await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
+            {
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                var service = context.RequestServices.GetService<IAccountCashForecastService>();
+                if (service is null)
+                    return OversightUnavailable("Account cash forecasts are not configured.");
+                var history = await service.GetHistoryAsync(scope.ForecastScope, context.RequestAborted).ConfigureAwait(false);
+                var periods = await context.RequestServices.GetRequiredService<ILedgerBookService>()
+                    .ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: ledgerBookId), context.RequestAborted).ConfigureAwait(false);
+                var impact = CashForecastImpact.Investigate(scope.ForecastScope, history, periods, snapshotId, versionId);
+                var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                context.Response.Headers["Server-Timing"] = FormattableString.Invariant($"investigation;dur={elapsed:F2}");
+                return Results.Json(impact, jsonOptions);
+            }).ConfigureAwait(false)).WithName("InvestigateLedgerAccountCashForecast"));
 
         OversightRead(app.MapGet(UiApiRoutes.LedgerAccountCashForecast, async (
             Guid ledgerBookId, Guid accountId, string snapshotId, HttpContext context) =>

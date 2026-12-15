@@ -64,6 +64,7 @@ after the migration live only in the per-scope layout and are lost to the older 
 | Price preparation | `POST close-price-sets/{valuationDate}` | Immutable retained observations, units, supported overrides and blockers |
 | Price history | `GET close-price-sets/{valuationDate}` | All retained versions and approvals for the exact account/book/date after restart |
 | Price review | `GET close-price-sets/{valuationDate}/{snapshotId}`; `POST .../{snapshotId}/approval` | Independent reviewer and rationale bound to the exact unblocked snapshot |
+| Correction investigation | `GET cash-forecasts/{snapshotId}/impact?versionId=…` | Read-only dependencies of one retained instrument revision or factor observation |
 | Account forecasting | `POST cash-forecasts`; `GET cash-forecasts`; `GET cash-forecasts/{snapshotId}` | Replayable forecasts, cash reconciliation and linked earlier predictions |
 
 Use the shared request contracts in `AccountCashReconciliationModels`, `SecurityMasterClosePrices`
@@ -235,6 +236,32 @@ and append a linked correction with the required independent evidence; never rew
 If a run temporarily omitted a flow, `supersedesVersionId` still names its last retained revision
 with the same expected/actual status. `previousSnapshotId` names the latest snapshot for the
 account/book/period. Reintroducing an unchanged revision preserves its original supersession link.
+
+## Investigate a correction
+
+In **Cash forecast**, select the original retained run. Choose a terms revision or factor
+observation and select **Investigate impact**. Accounting operations can inspect the projection
+run, engine, expectation, source review and position version under each result. The investigation
+uses the book calendar at the economic date. An unresolved period needs investigation even if
+later periods are known. A closed period stays closed.
+
+The MBS restart fixture holds 1,000 face. The original factor of 0.7 gives 700 face and 100
+expected principal. The restated factor of 0.6 gives 600 face and 200 expected principal.
+The first affected period is October 2026. The proposed replacement references the separately
+retained correction. Repeating that revision does not create a second proposal.
+
+Calculation evidence services retain `factorReceipt` on new factor flows. The reviewed source
+flow and handoff must agree on `positionId`, `positionVersion`, `heldFace`, `priorFactor`,
+`currentFactor`, `currentFace` and `occurredAtUtc`. Older forecasts can lack this receipt.
+Do not infer a position or a face amount from cash alone.
+
+The coverage count measures confirmed expectations with projection, position, review and
+period evidence divided by all confirmed and possible expectations in this account and book.
+It excludes proposed replacements. The HTTP `Server-Timing` investigation duration measures
+history retrieval, period lookup and dependency analysis in milliseconds. It excludes operator
+review time. Neither metric establishes coverage of consumers outside retained cash forecasts.
+Review possible dependencies and obtain explicit accounting approval through the governed
+workflow before taking action. This view cannot recalculate, post or approve.
 
 ## Recovery and evidence
 

@@ -1,3 +1,4 @@
+import { ForecastImpact } from "./accounting-screen.forecast-impact";
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
@@ -174,6 +175,7 @@ function ScopedCashForecastsPanel({ scope, context, onDirtyChange }: AccountCash
       {loading ? <p role="status" className="text-sm">Loading authoritative cash forecast history…</p> : null}
       {!loading && !error && history.length === 0 ? <p role="status" className="text-sm">No cash forecasts retained for this account and book.</p> : null}
       {busy === "detail" ? <p role="status" className="text-sm">Reading the selected immutable forecast…</p> : null}
+      {selected && !loading && historyAvailable && !busy ? <ForecastImpact key={selected.snapshotId} scope={scope} snapshot={selected} onInspect={inspect} /> : null}
       {selected ? <ForecastSnapshot snapshot={selected} /> : null}
       {context.canWrite ? <TechnicalDetails label="Capture cash forecast from source handoff" description="Import the supported cash forecast JSON handoff prepared from independently reviewed Evidence Vault source documents. Amounts and FX rates must be decimal strings. The server verifies source bytes, scope and accepted review before retaining any result.">
         <div className="space-y-4">

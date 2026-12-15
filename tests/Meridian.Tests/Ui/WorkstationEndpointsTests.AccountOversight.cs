@@ -564,6 +564,46 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task AccountOversight_ImpactReadsOnlyOwnedHistoryAndPeriods()
+    {
+        var bookId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var scope = new AccountCashForecastScopeDto("tenant-alpha", "company-alpha", accountId.ToString("D"), bookId.ToString("D"), "USD");
+        var evidence = new RetainedEvidenceIdentityDto("id", "vault://source", new string('a', 64), "servicer", "factor",
+            "Accepted", "reviewer", OversightObservedAt, OversightDate, 1, OversightObservedAt, "ops", "account", scope.AccountId);
+        var flow = new AccountCashFlowDto("pool", "v1", scope.AccountId, scope.BookId, AccountCashFlowStatus.Expected,
+            "FactorPaydown", 100m, "USD", OversightDate, OversightDate, OversightDate,
+            new("servicer", "factor", evidence.ContentHashSha256, AccountCashEvidenceRole.Projection, evidence),
+            Guid.NewGuid(), Guid.NewGuid(), "engine", FactorReceipt: new(Guid.NewGuid(), 1, 1000m, .8m, .7m, 700m, OversightObservedAt));
+        var snapshot = Meridian.Instruments.AssetOperations.AccountCashForecastEngine.Build(
+            OversightForecastRequest(bookId, accountId) with { Scope = scope, Flows = [flow] });
+        var forecasts = new Mock<IAccountCashForecastService>(MockBehavior.Strict);
+        forecasts.Setup(service => service.GetHistoryAsync(scope, It.IsAny<CancellationToken>())).ReturnsAsync(new[] { snapshot });
+        var books = OversightBooks(bookId, OversightBook(bookId, accountId) with { BaseCurrency = "USD" });
+        books.Setup(service => service.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: bookId), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { new LedgerPeriodDto(Guid.NewGuid(), bookId, 2026, 1, "Period one", OversightDate,
+                OversightDate, LedgerPeriodStatusDto.Open, OversightObservedAt, null, 1) });
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(books.Object);
+            services.AddSingleton(OversightOwnership(new("oversight-fund", "tenant-alpha", "company-alpha")).Object);
+            services.AddSingleton(forecasts.Object);
+        }, currentUserPermissions: UserPermission.ViewLedgerReports, currentUserTenantId: "tenant-alpha",
+            currentUserCompanyId: "company-alpha", mapLedgerApi: true);
+        var route = OversightBaseRoute(bookId, accountId) + $"/cash-forecasts/{snapshot.SnapshotId}/impact?versionId=v1&tenantId=forged";
+        using var response = await app.GetTestClient().GetAsync(route);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.Contains("Server-Timing").Should().BeTrue();
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        result.GetProperty("firstAffectedPeriod").GetProperty("label").GetString().Should().Be("Period one");
+        result.GetProperty("confirmed")[0].GetProperty("expectation").GetProperty("factorReceipt")
+            .GetProperty("currentFace").GetString().Should().Be("700");
+        result.GetProperty("canPost").GetBoolean().Should().BeFalse();
+        forecasts.Verify(service => service.GetHistoryAsync(scope, It.IsAny<CancellationToken>()), Times.Once);
+        forecasts.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task AccountOversight_ForecastHistoryUsesServerTenantCompanyAndBookCurrency()
     {
         var bookId = Guid.NewGuid();

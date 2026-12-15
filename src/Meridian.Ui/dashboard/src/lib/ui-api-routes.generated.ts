@@ -748,6 +748,7 @@ export const UI_API_ROUTES = {
   LedgerAccountClosePriceSet: "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/close-price-sets/{valuationDate}/{snapshotId:guid}",
   LedgerAccountClosePriceSetApproval: "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/close-price-sets/{valuationDate}/{snapshotId:guid}/approval",
   LedgerAccountCashForecasts: "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts",
+  LedgerAccountCashForecastImpact: "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/impact",
   LedgerAccountCashForecast: "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}",
   LedgerAccountOversightProvision: "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/oversight/provision",
   LedgerAccountOversightContext: "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/oversight/context",

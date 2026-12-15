@@ -17,7 +17,7 @@ public sealed record AccountCashSourceFlow(string FlowId, string VersionId, Acco
     string FlowType, decimal Amount, string Currency, DateOnly? EconomicDate, DateOnly? SettlementDate,
     DateOnly? CashReceiptDate, Guid? SecurityId = null, Guid? ProjectionRunId = null,
     string? ProjectionEngineVersion = null, Guid? TermsVersionId = null, string? TermsHash = null,
-    string? SupersedesVersionId = null);
+    string? SupersedesVersionId = null, FactorCalculationReceiptDto? FactorReceipt = null);
 public sealed record AccountCashSourceFx(string Currency, string BaseCurrency, DateOnly ConversionDate, decimal BaseUnitsPerCurrencyUnit);
 
 /// <summary>
@@ -53,7 +53,7 @@ public sealed class AccountCashForecastEvidenceAdapter(IEvidenceArtifactStore st
             var source = await ReadAsync(flow.Provenance, request.Scope, ct).ConfigureAwait(false);
             var expected = new AccountCashSourceFlow(flow.FlowId, flow.VersionId, flow.Status, flow.FlowType,
                 flow.Amount, flow.Currency, flow.EconomicDate, flow.SettlementDate, flow.CashReceiptDate,
-                flow.SecurityId, flow.ProjectionRunId, flow.ProjectionEngineVersion, flow.TermsVersionId, flow.TermsHash, flow.SupersedesVersionId);
+                flow.SecurityId, flow.ProjectionRunId, flow.ProjectionEngineVersion, flow.TermsVersionId, flow.TermsHash, flow.SupersedesVersionId, flow.FactorReceipt);
             if (source.Kind != "flow" || source.Flow != expected || source.Balance is not null || source.Fx is not null
                 || flow.AccountId != request.Scope.AccountId || flow.BookId != request.Scope.BookId)
                 throw Failure("Submitted flow economics differ from the independently reviewed source JSON.");
