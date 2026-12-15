@@ -326,7 +326,9 @@ public sealed class HistoricalBackfillService : IDisposable
                 var servedBy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 // Acquisitions their source attested partial on expected sessions. Bars stay
                 // published (coverage records only observed sessions), but the symbol never passes.
-                var partialAcquisitions = new ConcurrentQueue<HistoricalAcquisitionAttestation>();
+                // Each is kept with the window it was requested for, so a refusal never reaches
+                // sessions another acquisition served.
+                var partialAcquisitions = new ConcurrentQueue<PartialAcquisition>();
 
                 foreach (var (rangeFrom, rangeTo) in fetchRanges)
                 {
@@ -425,7 +427,7 @@ public sealed class HistoricalBackfillService : IDisposable
                 else if (!partialAcquisitions.IsEmpty)
                     validationSignals.Add(SymbolValidationSignal.Warn(symbol, effectiveFrom, effectiveTo,
                         "Provider acquisition was explicitly partial: " +
-                        string.Join("; ", partialAcquisitions.Select(static a => $"{a.SourceId} {a.Describe()}").Distinct())));
+                        string.Join("; ", partialAcquisitions.Select(static a => $"{a.Attestation.SourceId} {a.Attestation.Describe()}").Distinct())));
                 else if (coversRequestedRange)
                     validationSignals.Add(SymbolValidationSignal.Pass(symbol, symbolBars, effectiveFrom, lastBarDate));
                 else if (isIntraday)
@@ -458,7 +460,7 @@ public sealed class HistoricalBackfillService : IDisposable
                         (attestation.Gaps.Count == 0 ||
                          HistoricalAcquisitionAdmission.AffectsExpectedSessions(attestation.Gaps, ExpectedSessions(schedule, from, to))))
                     {
-                        partialAcquisitions.Enqueue(attestation);
+                        partialAcquisitions.Enqueue(new PartialAcquisition(attestation, from, to));
                     }
                 }
 
@@ -756,37 +758,43 @@ public sealed class HistoricalBackfillService : IDisposable
     private static IReadOnlyList<DateOnly>? ExpectedSessions(HistoricalSessionSchedule? schedule, DateOnly? from, DateOnly? to)
         => schedule?.Sessions.Where(date => (from is null || date >= from) && (to is null || date <= to)).ToArray();
 
+    /// <summary>An explicitly partial acquisition and the window it was requested for.</summary>
+    internal sealed record PartialAcquisition(HistoricalAcquisitionAttestation Attestation, DateOnly? From, DateOnly? To);
+
     /// <summary>
-    /// Dates in a batch window that explicitly partial acquisitions refused rows on. A partial
-    /// acquisition that names no dated refusal (or none bounded by the window) withholds the whole
-    /// window, because which sessions it affects cannot be told.
+    /// Dates in a batch window that explicitly partial acquisitions refused rows on, each limited to
+    /// the window that acquisition was requested for. An acquisition that names no dated refusal
+    /// withholds its whole requested window, because which of those sessions it affects cannot be
+    /// told. <c>All</c> is true only when such a window is unbounded.
     /// </summary>
     internal static (IReadOnlySet<DateOnly> Dates, bool All) WithheldSessions(
-        IEnumerable<HistoricalAcquisitionAttestation> partialAcquisitions, DateOnly? from, DateOnly? to)
+        IEnumerable<PartialAcquisition> partialAcquisitions, DateOnly? from, DateOnly? to)
     {
         var dates = new HashSet<DateOnly>();
-        foreach (var attestation in partialAcquisitions)
+        foreach (var acquisition in partialAcquisitions)
         {
-            if (attestation.Gaps.Count == 0)
-                return (dates, true);
-            foreach (var gap in attestation.Gaps)
+            var lower = Later(acquisition.From, from);
+            var upper = Earlier(acquisition.To, to);
+            if (lower is { } l && upper is { } u && l > u)
+                continue;
+
+            var gaps = acquisition.Attestation.Gaps;
+            var spans = gaps.Count == 0 || gaps.Any(static gap => !gap.Dated)
+                ? [(lower, upper)]
+                : gaps.Select(gap => (Later(gap.From, lower), Earlier(gap.To, upper))).ToArray();
+            foreach (var (start, end) in spans)
             {
-                if (!gap.Dated)
-                    return (dates, true);
-                var start = gap.From ?? from;
-                var end = gap.To ?? to;
                 if (start is null || end is null)
                     return (dates, true);
-                if (from is { } lower && start < lower)
-                    start = lower;
-                if (to is { } upper && end > upper)
-                    end = upper;
                 for (var day = start.Value.DayNumber; day <= end.Value.DayNumber; day++)
                     dates.Add(DateOnly.FromDayNumber(day));
             }
         }
 
         return (dates, false);
+
+        static DateOnly? Later(DateOnly? a, DateOnly? b) => a is null ? b : b is null ? a : a > b ? a : b;
+        static DateOnly? Earlier(DateOnly? a, DateOnly? b) => a is null ? b : b is null ? a : a < b ? a : b;
     }
 
     /// <summary>

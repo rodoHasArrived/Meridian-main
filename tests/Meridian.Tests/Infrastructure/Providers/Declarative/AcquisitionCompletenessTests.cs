@@ -522,6 +522,29 @@ public sealed class AcquisitionCompletenessTests : IAsyncLifetime
                 "a session with refused rows is not recorded as covered");
     }
 
+    [Fact]
+    public void WithheldCoverage_IsLimitedToTheWindowEachPartialAcquisitionWasRequestedFor()
+    {
+        var undated = new HistoricalBackfillService.PartialAcquisition(
+            new HistoricalAcquisitionAttestation("acme-us", HistoricalAcquisitionCompleteness.Partial, 6, 5, 1, 0,
+                new Dictionary<string, int> { ["missing-field"] = 1 }, [new HistoricalAcquisitionGap(null, null, "missing-field", Dated: false)],
+                HistoricalEvidenceRetention.NotRetained),
+            Monday, Friday);
+        var dated = new HistoricalBackfillService.PartialAcquisition(
+            undated.Attestation with { Gaps = [new HistoricalAcquisitionGap(new DateOnly(2026, 1, 7), new DateOnly(2026, 1, 7), "missing-field")] },
+            Monday, Friday);
+
+        var laterPartition = HistoricalBackfillService.WithheldSessions([undated], new DateOnly(2026, 1, 12), new DateOnly(2026, 1, 16));
+        laterPartition.All.Should().BeFalse();
+        laterPartition.Dates.Should().BeEmpty("a later partition's complete acquisition keeps its coverage");
+
+        var samePartition = HistoricalBackfillService.WithheldSessions([undated], Monday, Friday);
+        samePartition.Dates.Should().BeEquivalentTo(Weekdays, "an undated refusal withholds only its own requested window");
+
+        HistoricalBackfillService.WithheldSessions([dated], new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31))
+            .Dates.Should().Equal(new DateOnly(2026, 1, 7));
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────
 
     /// <summary>Monday and Friday admitted, Wednesday refused: the admitted bars span the whole window.</summary>

@@ -410,7 +410,8 @@ Without a policy, routing is unchanged, but backfill no longer reports a symbol 
 acquisition that served it was attested partial on expected sessions: the validation signal is a
 warning naming the source and its refusals (`Provider acquisition was explicitly partial: ...`).
 Admitted bars are still written, and coverage records only observed sessions, never a session on
-which the acquisition refused rows (or none of the window when a refusal carries no date), so
+which the acquisition refused rows (or any of that acquisition's requested window when a refusal
+carries no date; other partitions keep their coverage), so
 resuming from a checkpoint reacquires those sessions and repeats the warning rather than skipping
 the symbol as passed. Composite routing reports such an acceptance as `completed-partial`
 (progress status and routing-attempt reason) instead of `completed`; when every source is stale and
