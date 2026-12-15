@@ -26,7 +26,7 @@ namespace Meridian.Tests.Ui;
 /// Guards the fund-ops brokerage sync lane against account drift, credential outages, and
 /// operator-cancelled provider calls.
 /// </summary>
-public sealed class BrokeragePortfolioSyncServiceTests
+public sealed partial class BrokeragePortfolioSyncServiceTests
 {
     [Fact]
     public async Task GetHouseholdAsync_PreservesInstrumentUnitsAndExactAmountsAcrossCurrencies()
@@ -147,6 +147,14 @@ public sealed class BrokeragePortfolioSyncServiceTests
                 Scope = valueAddress.Scope with { TenantId = "other-tenant" }
             }))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
+            // The same provider, account and position identifiers may recur on a replacement link.
+            time.UtcNow = now.AddHours(2);
+            await service.LinkAccountAsync(accountId, new("alpaca", "PASSPORT-ACCOUNT"));
+            await service.RunSyncAsync(accountId, request, passportTenantId: "tenant", passportCompanyId: "company");
+            var historical = await client.GetFromJsonAsync<AmountPassportDto>(AmountPassportTestRoutes.PassportRoute(valueAddress));
+            historical!.ExactValue.Should().Be("18750.125");
+            historical.History.Should().ContainSingle().Which.Kind.Should().Be("original");
+
             async Task<BrokerageHouseholdPositionDto> GetPositionAsync() =>
                 (await service.GetHouseholdAsync("alpaca", (ids, _) => Task.FromResult<IReadOnlySet<Guid>>(ids.ToHashSet()),
                     passportTenantId: "tenant", passportCompanyId: "company")).Positions.Single();
@@ -168,9 +176,13 @@ public sealed class BrokeragePortfolioSyncServiceTests
         var root = CreateTempRoot();
         try
         {
-            var now = DateTimeOffset.UtcNow;
+            var now = SyntheticDayEnd.AddSeconds(-1);
             var adapter = new AccruedPortfolioAdapter("alpaca", accrued, "USD");
-            var (service, services) = CreateService(root, adapter, new SequencedCashActivityAdapter("alpaca"),
+            var (service, services) = CreateService(root, adapter, new CashWindowAdapter
+            {
+                RetrievedAt = SyntheticDayEnd,
+                Window = new(SyntheticDayEnd.AddDays(-2), SyntheticDayEnd)
+            },
                 includeSecurityLookup: true, timeProvider: new FixedTimeProvider(now));
             await using var provider = services;
             var accounts = provider.GetRequiredService<IFundAccountService>();
@@ -753,14 +765,18 @@ public sealed class BrokeragePortfolioSyncServiceTests
                 .Select(static cash => cash.TransactionId)
                 .Should().BeEquivalentTo(["cash-1", "cash-2", "cash-3"]);
 
+            var beforeRelink = (await service.GetActivityAsync(fundAccountId, cts.Token))!;
+            var retained = await File.ReadAllBytesAsync(beforeRelink.ProjectionPath, cts.Token);
+
             // After a relink the retained rows belong to the previous external account and must
             // not be served as the new account's activity.
             await service.LinkAccountAsync(fundAccountId,
                 new BrokerageAccountLinkRequestDto("alpaca", "PA-RELINKED", "Relinked account", "tests"), cts.Token);
             (await service.GetCashTransactionHistoryAsync(fundAccountId, cts.Token)).Should().BeEmpty();
             (await service.GetFillHistoryAsync(fundAccountId, cts.Token)).Should().BeEmpty();
-            // The projection still holds the previous account's snapshot until the next sync.
-            (await service.GetActivityAsync(fundAccountId, cts.Token)).Should().NotBeNull();
+            // The underlying snapshot survives, but neither current read may serve it for the new link.
+            (await File.ReadAllBytesAsync(beforeRelink.ProjectionPath, cts.Token)).Should().Equal(retained);
+            (await service.GetActivityAsync(fundAccountId, cts.Token)).Should().BeNull();
             (await service.GetActivityForActiveLinkAsync(fundAccountId, cts.Token)).Should().BeNull();
         }
         finally
@@ -1675,8 +1691,8 @@ public sealed class BrokeragePortfolioSyncServiceTests
             var (service, serviceProvider) = CreateService(
                 root,
                 new FixedPortfolioAdapter("robinhood"),
-                new FixedActivityAdapter("robinhood"),
-                includeSecurityLookup: true);
+                new FixedActivityAdapter("robinhood", attestWindow: true),
+                includeSecurityLookup: true, timeProvider: new FixedTimeProvider(SyntheticDayEnd.AddSeconds(-1)));
             var fundAccountId = Guid.NewGuid();
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             var fundAccountService = serviceProvider.GetRequiredService<IFundAccountService>();
@@ -1743,8 +1759,12 @@ public sealed class BrokeragePortfolioSyncServiceTests
             var (service, serviceProvider) = CreateService(
                 root,
                 new FixedPortfolioAdapter("robinhood"),
-                new FixedActivityAdapter("robinhood"),
-                includeSecurityLookup: true);
+                new CashWindowAdapter("robinhood")
+                {
+                    RetrievedAt = SyntheticDayEnd,
+                    Window = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), SyntheticDayEnd)
+                },
+                includeSecurityLookup: true, timeProvider: new FixedTimeProvider(SyntheticDayEnd.AddSeconds(-1)));
             var fundAccountId = Guid.NewGuid();
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             var fundAccountService = serviceProvider.GetRequiredService<IFundAccountService>();
@@ -1784,6 +1804,9 @@ public sealed class BrokeragePortfolioSyncServiceTests
                     ExternalReference: "RH-CASHONLY"),
                 cts.Token);
 
+            AssertPerformanceUnavailable(await service.GetPerformanceAsync(fundAccountId, null, null, cts.Token));
+            await service.RunSyncAsync(fundAccountId, request: null, cts.Token);
+
             var performance = await service.GetPerformanceAsync(
                 fundAccountId,
                 new DateOnly(2026, 1, 1),
@@ -1813,6 +1836,7 @@ public sealed class BrokeragePortfolioSyncServiceTests
         {
             var accountService = new InMemoryFundAccountService();
             var services = new ServiceCollection();
+            services.AddSingleton<TimeProvider>(new FixedTimeProvider(SyntheticDayEnd.AddSeconds(-1)));
             services.AddSingleton<IAccountQueryService>(accountService);
             services.AddSingleton<IAccountManagementService>(accountService);
             services.AddSingleton<ISecurityReferenceLookup>(new StaticSecurityReferenceLookup());
@@ -1821,7 +1845,7 @@ public sealed class BrokeragePortfolioSyncServiceTests
                 new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "robinhood"),
                 catalogs: [],
                 portfolioAdapters: [new FixedPortfolioAdapter("robinhood")],
-                activityAdapters: [new FixedActivityAdapter("robinhood")],
+                activityAdapters: [new FixedActivityAdapter("robinhood", attestWindow: true)],
                 services: serviceProvider,
                 logger: NullLogger<BrokeragePortfolioSyncService>.Instance);
             var fundAccountId = Guid.NewGuid();
@@ -2036,40 +2060,47 @@ public sealed class BrokeragePortfolioSyncServiceTests
         var root = CreateTempRoot();
         try
         {
-            var now = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
-            var time = new FixedTimeProvider(now);
-            var adapter = new AccountStatePortfolioAdapter(now);
-            var (service, services) = CreateService(root, adapter, new SequencedCashActivityAdapter("alpaca"),
-                includeSecurityLookup: false, timeProvider: time);
-            await using var provider = services;
+            var time = new FixedTimeProvider(ScopeTime);
+            var adapter = new ScopedBroker { ReportedCash = -12_500m };
+            var (container, runtime, tracker) = await CreatePaperConnectionsAsync(root, time);
+            await using var provider = container;
+            var service = new BrokeragePortfolioSyncService(new(root, TimeSpan.FromHours(2), "alpaca"),
+                [], [adapter], [adapter], provider, NullLogger<BrokeragePortfolioSyncService>.Instance);
             var id = Guid.NewGuid();
-            await provider.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(
-                id, AccountTypeDto.Brokerage, "PA-1", "Test brokerage", "USD", now.AddDays(-1), "tests"));
-            var link = new BrokerageAccountLinkRequestDto("alpaca", "PA-1", ConnectionId: "first");
+            await AddScopedAccountAsync(provider.GetRequiredService<IFundAccountService>(), id);
+            var link = new BrokerageAccountLinkRequestDto("alpaca", ScopeAccount, ConnectionId: "first");
+            await runtime.BindAsync("alpaca", "first", "tenant");
+            tracker.MarkApplied("alpaca");
             await service.LinkAccountAsync(id, link);
-            var request = new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-1", "tests");
-            await service.RunSyncAsync(id, request);
+            var request = new WorkstationBrokerageSyncRunRequestDto("alpaca", ScopeAccount, "tests");
+            await service.RunSyncAsync(id, request, passportTenantId: "tenant");
             (await service.GetReportedAccountStateAsync(id))!.ConnectionId.Should().Be("first");
             (await Read()).Accounts.Single().CashValue!.ExactValue.Should().Be("-12500");
 
-            time.UtcNow = now.AddMinutes(1);
+            time.UtcNow = ScopeTime.AddMinutes(1);
+            await runtime.BindAsync("alpaca", "second", "tenant");
+            tracker.MarkApplied("alpaca");
             await service.LinkAccountAsync(id, link with { ConnectionId = "second" });
             (await Read()).Accounts.Should().BeEmpty();
             (await service.GetStatusAsync(id)).LastSuccessfulSyncAt.Should().BeNull();
             (await service.GetActivityForActiveLinkAsync(id)).Should().BeNull();
             (await service.GetReportedAccountStateAsync(id)).Should().BeNull();
 
-            adapter.Fail = true;
-            await service.RunSyncAsync(id, request);
+            adapter.FailPortfolio = true;
+            await service.RunSyncAsync(id, request, passportTenantId: "tenant");
             var current = await Read();
             current.Accounts.Single().Cash.Should().BeNull("a failed read must not inherit the old connection's cash");
             current.Accounts.Single().CashValue!.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
             current.CurrencyTotals.Should().BeEmpty();
 
-            adapter.Fail = false;
-            await service.RunSyncAsync(id, request with { ExternalAccountId = "PA-DIFFERENT" });
-            (await service.GetViewAsync(id))!.Link.ConnectionId.Should().BeNull();
-            (await Read()).Accounts.Should().BeEmpty();
+            adapter.FailPortfolio = false;
+            var reads = adapter.Reads;
+            var refused = await service.RunSyncAsync(id, request with { ExternalAccountId = "PA-DIFFERENT" },
+                passportTenantId: "tenant");
+            refused.Health.Should().Be(WorkstationBrokerageSyncHealth.Failed);
+            adapter.Reads.Should().Be(reads, "a changed external account cannot use the selected credentials");
+            (await service.GetViewAsync(id))!.Link.ConnectionId.Should().Be("second");
+            (await Read()).Accounts.Single().Cash.Should().BeNull("the refused request cannot replace the active link");
 
             Task<BrokerageHouseholdPortfolioDto> Read() => service.GetHouseholdAsync("alpaca",
                 (_, _) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { id }));
@@ -2421,7 +2452,9 @@ public sealed class BrokeragePortfolioSyncServiceTests
         }
     }
 
-    private sealed class FixedActivityAdapter(string providerId) : IBrokerageActivitySync
+    private static readonly DateTimeOffset SyntheticDayEnd = new(DateTime.UtcNow.Date.AddDays(1), TimeSpan.Zero);
+
+    private sealed class FixedActivityAdapter(string providerId, bool attestWindow = false) : IBrokerageActivitySync
     {
         private readonly DateTimeOffset _sourceTime = ActivityEconomicTime;
         public string ProviderId { get; } = providerId;
@@ -2435,7 +2468,7 @@ public sealed class BrokeragePortfolioSyncServiceTests
             return Task.FromResult(new BrokerageActivitySnapshotDto(
                 ProviderId,
                 externalAccountId,
-                DateTimeOffset.UtcNow,
+                attestWindow ? SyntheticDayEnd : DateTimeOffset.UtcNow,
                 [
                     new BrokerageOrderSnapshotDto(
                         "ord-open-1",
@@ -2484,7 +2517,11 @@ public sealed class BrokeragePortfolioSyncServiceTests
                         Amount: 0.24m,
                         Currency: "USD",
                         Description: "AAPL dividend")
-                ]));
+                ], Cursor: attestWindow ? new(null, null, 1, 3, true) : null)
+            {
+                CashTransactionsSupported = attestWindow ? true : null,
+                Coverage = attestWindow ? new(SyntheticDayEnd.AddDays(-3), SyntheticDayEnd) : null
+            });
         }
     }
 

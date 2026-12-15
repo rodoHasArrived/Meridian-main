@@ -61,6 +61,18 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
         {
             MaxDepth = _jsonDepthCeiling
         };
+        // An imported file may omit a numeric member without supplying a gap flag. Require
+        // explicit headline amounts here so a missing JSON property cannot become a reported zero.
+        snapshotOptions.TypeInfoResolver = AlpacaStatementSnapshotJsonContext.Default.WithAddedModifier(static typeInfo =>
+        {
+            if (typeInfo.Type != typeof(BrokerageBalanceSnapshotDto) && typeInfo.Type != typeof(BrokerageAccountSnapshotDto))
+                return;
+            foreach (var property in typeInfo.Properties)
+            {
+                if (property.Name is "cash" or "equity" or "buyingPower" or "currency")
+                    property.IsRequired = true;
+            }
+        });
         _snapshotTypeInfo = (JsonTypeInfo<AlpacaStatementSnapshot>)snapshotOptions.GetTypeInfo(
             typeof(AlpacaStatementSnapshot));
         _activitySync = activitySyncs.FirstOrDefault(static sync =>
@@ -218,7 +230,9 @@ public sealed class AlpacaActivityStatementConnector : IFetchingStatementConnect
         // IsComplete is independent of the issue list and defaults to false, so an incomplete or older
         // snapshot that lists no issues is still not complete portfolio evidence.
         if (snapshot.Portfolio is { } portfolio
-            && (!portfolio.IsComplete || portfolio.CompletenessIssues is { Count: > 0 }))
+            && (!portfolio.IsComplete || portfolio.CompletenessIssues is { Count: > 0 }
+                || portfolio.Balance is not { Gaps: BrokerageBalanceGaps.None, ReportedCash: not null }
+                || portfolio.AccountSnapshot is { Gaps: not BrokerageBalanceGaps.None } or { ReportedCurrency: null }))
         {
             issues.Add(StatementParseIssue.Error(
                 "INCOMPLETE_PORTFOLIO", "The Alpaca portfolio reports incomplete financial evidence; refresh it before importing."));

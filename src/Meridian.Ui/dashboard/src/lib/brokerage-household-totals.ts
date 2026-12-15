@@ -1,4 +1,4 @@
-import { parseExactDecimal } from "@/lib/exact-financial-value";
+import { currencyMinorUnits, parseExactDecimal } from "@/lib/exact-financial-value";
 import { isFinancialValue } from "@/lib/financial-value";
 import { formatFinancialValue } from "@/lib/financial-value-format";
 import { formatCurrencyAmount, VALUE_STATE_LABELS } from "@/lib/format";
@@ -21,7 +21,8 @@ function groupByCurrency(accounts: readonly BrokerageHouseholdAccount[]) {
 
 /**
  * A client-side scope change invalidates the server's household totals. One account's
- * balance is already the total for its currency. Multiple accounts need a scoped read.
+ * balance is already the total for its currency unless its link is flagged. Filtering
+ * away a second link cannot clear the broker's identity warning.
  */
 export function buildHouseholdCurrencyTotals(
   accounts: readonly BrokerageHouseholdAccount[]
@@ -30,7 +31,7 @@ export function buildHouseholdCurrencyTotals(
   return [...groups.entries()]
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([currency, members]) => {
-      const account = members.length === 1 ? members[0] : null;
+      const account = members.length === 1 && !members[0].hasDuplicateLink ? members[0] : null;
       return {
         currency, accountCount: members.length,
         cash: account?.cash ?? null, equity: account?.equity ?? null,
@@ -91,6 +92,9 @@ export function householdTotalLabel(
       return VALUE_STATE_LABELS.unavailable;
     }
 
+    if (groups.get(code)?.some(account => account.hasDuplicateLink)) {
+      return `${code} withheld (possible duplicate link)`;
+    }
     const label = brokerageMoney(evidence, total[key], code, { showCode: totals.length > 1 });
     if (isFinancialValue(evidence) && evidence.availability === "Unavailable"
       && evidence.coveredCount != null && evidence.totalCount != null) {
@@ -108,4 +112,14 @@ export function householdCurrencyLabel(portfolio: BrokerageHouseholdPortfolio): 
   const missingCurrency = missingCurrencyLabel(portfolio);
   if (missingCurrency) codes.push(missingCurrency);
   return codes.length > 0 ? codes.join(", ") : VALUE_STATE_LABELS.unavailable;
+}
+
+/** Detail views keep each broker's precision, including nonzero sub-cent observations. */
+export function brokerageAmount(value: string | number | null | undefined, currency: string | null): string {
+  const parsed = parseExactDecimal(value);
+  if (!parsed || !currency?.trim()) return VALUE_STATE_LABELS.unavailable;
+  return formatCurrencyAmount(value, currency, {
+    showCode: true,
+    decimals: Math.max(currencyMinorUnits(currency), parsed.scale)
+  });
 }

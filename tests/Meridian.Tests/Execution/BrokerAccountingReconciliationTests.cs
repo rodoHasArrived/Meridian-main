@@ -101,17 +101,31 @@ public sealed class BrokerAccountingReconciliationTests
             "activity for the provider comes from its own registered activity source, not another provider's");
     }
 
-    private static async Task<ReconciliationReport> ReconcileCashOnlyAsync(decimal? brokerMarginBalance, decimal? accountSnapshotMarginLoan)
+    [Theory]
+    [InlineData(BrokerageBalanceGaps.Cash)]
+    [InlineData(BrokerageBalanceGaps.Currency)]
+    public async Task MissingBrokerCashOrDenomination_BlocksComparisonInsteadOfDeclaringALoss(BrokerageBalanceGaps gaps)
+    {
+        var report = await ReconcileCashOnlyAsync(0m, null, gaps);
+
+        report.CoverageIssues.Should().Contain(issue => issue.Contains("Cash was not compared", StringComparison.Ordinal));
+        report.AccountingBreaks.Should().NotContain(item => item.Reference == "Cash");
+        report.IsClean.Should().BeFalse();
+    }
+
+    private static async Task<ReconciliationReport> ReconcileCashOnlyAsync(decimal? brokerMarginBalance,
+        decimal? accountSnapshotMarginLoan, BrokerageBalanceGaps gaps = BrokerageBalanceGaps.None)
     {
         var registry = new PortfolioRegistry();
         registry.Register("run", new PaperTradingPortfolio([new("cash-only", "Cash", AccountKind.Brokerage, 1_000m)]));
         var service = new PositionReconciliationService(
-            [("cash-only", new CashOnlyBroker(brokerMarginBalance, accountSnapshotMarginLoan))], registry,
+            [("cash-only", new CashOnlyBroker(brokerMarginBalance, accountSnapshotMarginLoan, gaps))], registry,
             Microsoft.Extensions.Options.Options.Create(new PositionSyncOptions()), NullLogger<PositionReconciliationService>.Instance);
         return (await service.ReconcileAsync()).Single();
     }
 
-    private sealed class CashOnlyBroker(decimal? marginBalance, decimal? accountMarginLoan) : IBrokeragePortfolioSync
+    private sealed class CashOnlyBroker(decimal? marginBalance, decimal? accountMarginLoan,
+        BrokerageBalanceGaps gaps = BrokerageBalanceGaps.None) : IBrokeragePortfolioSync
     {
         public string ProviderId => "cash-only";
         public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
@@ -119,7 +133,7 @@ public sealed class BrokerAccountingReconciliationTests
             var asOf = DateTimeOffset.UtcNow;
             return Task.FromResult(new BrokeragePortfolioSnapshotDto(
                 new("cash-only", externalAccountId, "Cash", "active", "USD", asOf),
-                new(1_000m, 1_000m, 1_000m, "USD", marginBalance),
+                new(gaps == BrokerageBalanceGaps.None ? 1_000m : 0m, 1_000m, 1_000m, "USD", marginBalance) { Gaps = gaps },
                 [], asOf,
                 AccountSnapshot: accountMarginLoan is null ? null : new BrokerageAccountSnapshotDto(
                     "cash-only", externalAccountId, asOf, "USD", "ACTIVE", BrokerageMarginRegime.RegulationT,

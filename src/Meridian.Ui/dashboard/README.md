@@ -1352,8 +1352,21 @@ not visible to you not shown."). Without the
 structure read (loading, or the read failed) nothing is narrowed and the note says why. Server
 payloads are unchanged; the narrowing is client-side. Current screens (`FUND_SCOPE_NARROWED_ROUTES`):
 
-- Portfolio > Brokerage sync (`/portfolio/brokerage-sync`): household accounts and positions, with
-  household totals re-summed over the accounts kept. Other Portfolio routes keep the whole household.
+- Portfolio > Brokerage sync (`/portfolio/brokerage-sync`) narrows household accounts and positions.
+  The server supplies household totals by currency and withholds affected totals for potential
+  duplicate links or mixed environments. After narrowing, the browser can show a single unflagged
+  account's balance for its currency. It never adds balances or clears a duplicate warning by
+  filtering out another link. Individual account evidence stays available for investigation.
+  Other Portfolio routes keep the whole household.
+  **Check broker access** explicitly requests all authorized linked catalogs. Select an account,
+  optionally choose **From** and **Through** (both inclusive UTC dates), then choose **Review
+  sync and cash flow**. The dates filter retained cash and performance reads only. Changing the
+  period clears previous results. Review each currency independently and check the covered and
+  missing intervals, whose end instants are exclusive. A complete latest fetch can coexist with
+  earlier gaps. For a provisional cash-adjusted change, choose fully covered days with balances
+  on both endpoints. The server subtracts all net cash activity, including unclassified cash.
+  Late postings can change this figure. It does not certify investment return or settlement.
+  See [brokerage sync](../../../docs/operators/brokerage-account-sync.md#review-the-selected-account).
 - Accounting > Close calendar (`/accounting/close-calendar`): the close-workflow queue and its counts.
 - Accounting > Close (`/accounting/close`): the workflow list and
   its count, keyed by each workflow's fund account. The selected workflow, its detail and its close

@@ -34,6 +34,7 @@ public sealed partial class IBBrokerageGateway :
     IBrokerageRetainedOrderRecoveryGateway,
     IBrokerageOrderAmendmentRecoveryGateway,
     IBrokerageConnectionState,
+    IBrokerageSyncEnvironment,
     IBrokerageAccountCatalog,
     IBrokeragePortfolioSync,
     IBrokerageActivitySync
@@ -70,7 +71,7 @@ public sealed partial class IBBrokerageGateway :
     private TaskCompletionSource<IReadOnlyList<BrokerOrder>>? _openOrdersSnapshotWaiter;
     private ConcurrentDictionary<int, BrokerOrder>? _openOrdersSnapshotBuffer;
     private TaskCompletionSource<IReadOnlyList<AccountScopedBrokerPosition>>? _positionsSnapshotWaiter;
-    private ConcurrentDictionary<AccountPositionKey, AccountScopedBrokerPosition>? _positionsSnapshotBuffer;
+    private PositionSnapshotBuffer? _positionsSnapshotBuffer;
 
     public IBBrokerageGateway(
         IBOptions options,
@@ -140,6 +141,29 @@ public sealed partial class IBBrokerageGateway :
 
     /// <inheritdoc />
     public string ProviderDisplayName => BrokerDisplayName;
+
+    /// <summary>
+    /// Before connection this identifies the configured destination. Once connected a missing,
+    /// mixed or contradictory managed-account report prevents scoped sync. This grants no
+    /// execution authority and is independent of the build's execution mode.
+    /// </summary>
+    public string SyncEnvironment => !IsConnected
+        ? (_options.UsePaperTrading ? "paper" : "live")
+        : TryGetVerifiedEnvironment(_verifiedAccounts, out var environment) ? environment : string.Empty;
+
+    private IReadOnlyDictionary<string, string> AccountSyncEnvironments(long generation)
+    {
+        lock (_sessionGate)
+        {
+            var accounts = _verifiedAccounts;
+            if (!IsConnected || ConnectionGeneration != generation || !TryGetVerifiedEnvironment(accounts, out var environment))
+                return new Dictionary<string, string>();
+
+            // One verified population per catalog read. A summary for any other account receives
+            // no environment evidence, even if its identifier resembles a managed account.
+            return accounts.ToDictionary(static account => account, _ => environment, StringComparer.Ordinal);
+        }
+    }
 
     /// <inheritdoc />
     public BrokerageCapabilities BrokerageCapabilities { get; } = new()
@@ -397,7 +421,7 @@ public sealed partial class IBBrokerageGateway :
             .ToArray();
 
     private async Task<IReadOnlyList<AccountScopedBrokerPosition>> GetAccountPositionsAsync(
-        CancellationToken ct)
+        CancellationToken ct, string? externalAccountId = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         EnsureConnected();
@@ -405,7 +429,7 @@ public sealed partial class IBBrokerageGateway :
         await _positionsGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            _positionsSnapshotBuffer = new ConcurrentDictionary<AccountPositionKey, AccountScopedBrokerPosition>();
+            _positionsSnapshotBuffer = new PositionSnapshotBuffer(externalAccountId);
             _positionsSnapshotWaiter = new TaskCompletionSource<IReadOnlyList<AccountScopedBrokerPosition>>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -463,7 +487,9 @@ public sealed partial class IBBrokerageGateway :
     /// <inheritdoc />
     public async Task<IReadOnlyList<BrokerageExternalAccountDto>> GetAccountsAsync(CancellationToken ct = default)
     {
+        var generation = ConnectionGeneration;
         var accounts = await GetAccountSummariesAsync(ct).ConfigureAwait(false);
+        var environments = AccountSyncEnvironments(generation);
         return accounts
             .Select(static summary => summary.Info)
             .Select(account => new BrokerageExternalAccountDto(
@@ -476,6 +502,7 @@ public sealed partial class IBBrokerageGateway :
                 new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["gatewayId"] = GatewayId,
+                    ["environment"] = environments.GetValueOrDefault(account.AccountId, string.Empty),
                     ["executionMode"] = ExecutionMode.ToString()
                 }))
             .ToArray();
@@ -488,13 +515,14 @@ public sealed partial class IBBrokerageGateway :
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(externalAccountId);
 
+        var generation = ConnectionGeneration;
         var accountsTask = GetAccountSummariesAsync(ct);
-        var positionsTask = GetAccountPositionsAsync(ct);
+        var positionsTask = GetAccountPositionsAsync(ct, externalAccountId);
         await Task.WhenAll(accountsTask, positionsTask).ConfigureAwait(false);
 
         var accounts = await accountsTask.ConfigureAwait(false);
         var summary = accounts.FirstOrDefault(candidate =>
-            string.Equals(candidate.Info.AccountId, externalAccountId, StringComparison.OrdinalIgnoreCase));
+            string.Equals(candidate.Info.AccountId, externalAccountId, StringComparison.Ordinal));
         if (summary is null)
         {
             throw new InvalidOperationException(
@@ -502,9 +530,8 @@ public sealed partial class IBBrokerageGateway :
         }
 
         var account = summary.Info;
-        // The balance contract has no "unknown", so an unreported figure still travels as zero, as it
-        // always has on this path. It is named here so no reader takes that zero for the broker's
-        // statement, and no account evidence is produced from it.
+        // Gap flags preserve what the TWS account summary actually reported alongside legacy
+        // numeric placeholders. The messages also identify the missing fields for operators.
         var gaps = new List<string>();
         if (summary.Cash is null)
             gaps.Add("Broker cash (TotalCashValue) was not reported; the cash figure is a placeholder, not a balance.");
@@ -513,11 +540,11 @@ public sealed partial class IBBrokerageGateway :
         if (summary.BuyingPower is null)
             gaps.Add("Broker buying power was not reported; the buying-power figure is a placeholder, not a balance.");
         if (summary.Currency is null)
-            gaps.Add("Broker base currency was not reported; USD is assumed.");
+            gaps.Add("Broker base currency was missing or inconsistent; the balance amounts cannot be used.");
 
         var positions = (await positionsTask.ConfigureAwait(false))
             .Where(position =>
-                string.Equals(position.AccountId, externalAccountId, StringComparison.OrdinalIgnoreCase))
+                string.Equals(position.AccountId, externalAccountId, StringComparison.Ordinal))
             .ToArray();
         return new BrokeragePortfolioSnapshotDto(
             new BrokerageExternalAccountDto(
@@ -530,12 +557,14 @@ public sealed partial class IBBrokerageGateway :
                 new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["gatewayId"] = GatewayId,
+                    ["environment"] = AccountSyncEnvironments(generation).GetValueOrDefault(account.AccountId, string.Empty),
                     ["executionMode"] = ExecutionMode.ToString()
                 }),
             // Negative reported base cash is a debit. Otherwise the debit is unknown, not zero: a
             // multi-currency account can owe in another currency while base cash is positive.
             new BrokerageBalanceSnapshotDto(account.Cash, account.Equity, account.BuyingPower, account.Currency,
-                MarginBalance: summary.Cash is < 0m and { } debit ? -debit : null),
+                MarginBalance: summary.Currency is not null && summary.Cash is < 0m and { } debit ? -debit : null)
+            { Gaps = account.Gaps },
             positions.Select(position => new BrokeragePositionSnapshotDto(
                 position.Position.Symbol,
                 position.Position.Quantity,
@@ -546,7 +575,7 @@ public sealed partial class IBBrokerageGateway :
                 position.Position.AssetClass,
                 position.Position.Description,
                 position.Position.PositionId,
-                position.Currency ?? account.Currency,
+                position.Currency ?? summary.Currency,
                 position.Position.Metadata)
             {
                 AccruedInterest = position.Position.AccruedInterest,
@@ -584,7 +613,7 @@ public sealed partial class IBBrokerageGateway :
 
         var orders = await GetOpenOrdersAsync(ct).ConfigureAwait(false);
         var fills = _executions.Values
-            .Where(execution => string.Equals(execution.Account, externalAccountId, StringComparison.OrdinalIgnoreCase))
+            .Where(execution => string.Equals(execution.Account, externalAccountId, StringComparison.Ordinal))
             .Where(execution => !since.HasValue || execution.ExecutedAt >= since.Value)
             .OrderBy(execution => execution.ExecutedAt)
             .Select(execution => new BrokerageFillSnapshotDto(
@@ -606,12 +635,13 @@ public sealed partial class IBBrokerageGateway :
                 .Where(order =>
                     int.TryParse(order.OrderId, out var orderId) &&
                     _openOrderAccounts.TryGetValue(orderId, out var accountId) &&
-                    string.Equals(accountId, externalAccountId, StringComparison.OrdinalIgnoreCase))
+                    string.Equals(accountId, externalAccountId, StringComparison.Ordinal))
                 .Select(order => new BrokerageOrderSnapshotDto(
                 order.OrderId, order.ClientOrderId, order.Symbol, order.Side, order.Type, order.Status,
                 order.Quantity, order.FilledQuantity, order.LimitPrice, order.StopPrice, order.CreatedAt)).ToArray(),
             fills,
-            Array.Empty<BrokerageCashTransactionDto>());
+            Array.Empty<BrokerageCashTransactionDto>())
+        { CashTransactionsSupported = false };
     }
 
     /// <inheritdoc />
@@ -934,14 +964,18 @@ public sealed partial class IBBrokerageGateway :
         }
 
         var accountId = update.Account.Trim();
+        // Account sync must filter before the legacy all-account view folds case to
+        // deduplicate callbacks. A case variant must not evict a scoped holding.
+        if (buffer.AccountId is not null && buffer.AccountId != accountId)
+            return;
         var symbol = update.Symbol.Trim();
         var averageCost = (decimal)update.AverageCost;
         var marketValue = Math.Abs(update.Quantity) * averageCost;
         var accruedInterest = TryGetDecimal(update.Metadata, "accrued_interest");
 
         var contractIdentity = BuildPositionContractIdentity(update);
-        var key = new AccountPositionKey(accountId.ToUpperInvariant(), contractIdentity);
-        buffer[key] = new AccountScopedBrokerPosition(
+        var key = new AccountPositionKey(buffer.AccountId ?? accountId.ToUpperInvariant(), contractIdentity);
+        buffer.Rows[key] = new AccountScopedBrokerPosition(
             accountId,
             string.IsNullOrWhiteSpace(update.Currency) ? null : update.Currency.Trim(),
             new BrokerPosition
@@ -963,7 +997,7 @@ public sealed partial class IBBrokerageGateway :
     private void OnPositionsCompleted(object? sender, EventArgs e)
     {
         _positionsSnapshotWaiter?.TrySetResult(
-            _positionsSnapshotBuffer?.Values
+            _positionsSnapshotBuffer?.Rows.Values
                 .OrderBy(p => p.AccountId, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(p => p.Position.Symbol, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(p => p.Position.PositionId, StringComparer.Ordinal)
@@ -1779,6 +1813,11 @@ public sealed partial class IBBrokerageGateway :
         Submit,
         Modify,
         Cancel
+    }
+
+    private sealed record PositionSnapshotBuffer(string? AccountId)
+    {
+        public ConcurrentDictionary<AccountPositionKey, AccountScopedBrokerPosition> Rows { get; } = new();
     }
 
     private readonly record struct AccountPositionKey(string AccountId, string ContractIdentity);

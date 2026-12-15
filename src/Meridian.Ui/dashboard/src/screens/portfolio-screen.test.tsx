@@ -140,6 +140,7 @@ const brokeragePortfolio: BrokerageHouseholdPortfolio = {
       currency: "USD",
       syncedAt: "2026-05-07T12:00:00Z",
       positionCount: 1,
+      hasDuplicateLink: false,
       cashTransactionCount: 1,
       warnings: []
     },
@@ -156,6 +157,7 @@ const brokeragePortfolio: BrokerageHouseholdPortfolio = {
       currency: "USD",
       syncedAt: "2026-05-07T12:00:00Z",
       positionCount: 1,
+      hasDuplicateLink: false,
       cashTransactionCount: 1,
       warnings: []
     }
@@ -1199,6 +1201,61 @@ describe("PortfolioScreen", () => {
     expect(strip.parentElement).not.toHaveTextContent(/Scope: .*Roth IRA/i);
   });
 
+  it("withholds only the affected household currency while retaining individual duplicate link evidence", async () => {
+    const first = {
+      ...brokeragePortfolio.accounts[0], environment: "paper", hasDuplicateLink: true, warnings: ["Possible duplicate brokerage link."],
+      cashValue: { availability: "Complete" as const, currency: "USD", exactValue: "50000.0001" }
+    };
+    const snapshot: BrokerageHouseholdPortfolio = {
+      ...brokeragePortfolio,
+      accounts: [
+        first, { ...first, fundAccountId: "other-link", displayName: "Second mapping" },
+        { ...brokeragePortfolio.accounts[1], currency: "EUR", hasDuplicateLink: false }
+      ],
+      // Even contradictory totals from a server cannot override a duplicate flag.
+      currencyTotals: [
+        { currency: "USD", accountCount: 2, cash: 100000, equity: 250000,
+          cashValue: { currency: "USD", availability: "Complete", exactValue: "100000.0002" } },
+        { currency: "EUR", accountCount: 1, cash: 100000, equity: 250000 }
+      ]
+    };
+    await renderPortfolioScreen(
+      <PortfolioScreen portfolio={portfolio} trading={trading} strategy={strategy} accounting={accounting}
+        brokerageConnection={brokerageConnection} brokeragePortfolio={snapshot} />,
+      { initialEntries: ["/portfolio/brokerage-sync"] }
+    );
+    const trust = screen.getByRole("region", { name: /alpaca paper brokerage sync snapshot/i });
+    expect(trust).toHaveTextContent("USD withheld (possible duplicate link)");
+    expect(trust).toHaveTextContent("100,000 EUR");
+    expect(trust).not.toHaveTextContent(/100,000\.0002|\$250,000/);
+    await userEvent.click(screen.getByRole("button", { name: /show alpaca paper roth ira account · paper · alpaca roth ira/i }));
+    const detail = screen.getByRole("region", { name: /roth ira brokerage account detail/i });
+    expect(detail).toHaveTextContent("Possible duplicate brokerage link.");
+    expect(detail).toHaveTextContent("Environmentpaper");
+    expect(detail).toHaveTextContent("$50,000.0001");
+    expect(screen.getByRole("button", { name: "Review sync and cash flow" })).toBeEnabled();
+  });
+
+  it("identifies paper and live evidence separately and preserves the server's reason for withholding totals", async () => {
+    const withheld = {
+      availability: "Unavailable" as const, currency: "USD",
+      unavailableReason: "Brokerage balances from different environments cannot be combined."
+    };
+    const snapshot: BrokerageHouseholdPortfolio = {
+      ...brokeragePortfolio,
+      accounts: [{ ...brokeragePortfolio.accounts[0], environment: "paper" }, { ...brokeragePortfolio.accounts[1], environment: "live" }],
+      currencyTotals: [{ currency: "USD", accountCount: 2, cash: null, equity: null, cashValue: withheld, equityValue: withheld }]
+    };
+    await renderPortfolioScreen(
+      <PortfolioScreen portfolio={portfolio} trading={trading} strategy={strategy} accounting={accounting}
+        brokerageConnection={brokerageConnection} brokeragePortfolio={snapshot} />,
+      { initialEntries: ["/portfolio/brokerage-sync"] }
+    );
+    expect(screen.getByRole("region", { name: /alpaca brokerage sync snapshot/i })).toHaveTextContent(withheld.unavailableReason);
+    expect(screen.getByRole("row", { name: /alpaca roth ira · paper/i })).toBeVisible();
+    expect(screen.getByRole("row", { name: /alpaca brokerage · live/i })).toBeVisible();
+  });
+
   it("preserves exact brokerage amounts and units in the table, accessible names, titles and inspector", async () => {
     const snapshot: BrokerageHouseholdPortfolio = {
       ...brokeragePortfolio,
@@ -1258,6 +1315,8 @@ describe("PortfolioScreen", () => {
     expect(screen.getByRole("button", { name: /show alpaca paper roth ira account/i })).toBeDefined();
     expect(screen.getByRole("treegrid", { name: /alpaca paper brokerage accounts/i })).toBeDefined();
     expect(screen.getByRole("region", { name: /all brokerage accounts detail/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Check broker access" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Review sync and cash flow" })).toBeNull();
     expect(screen.getByRole("treegrid", { name: /alpaca paper current positions/i })).toBeDefined();
     expect(screen.getAllByText(/alpaca roth ira/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText("AAPL").length).toBeGreaterThan(0);
@@ -1441,6 +1500,7 @@ describe("PortfolioScreen", () => {
     expect(rothRow).toHaveAttribute("aria-selected", "true");
     expect(rothRow).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: /roth ira brokerage account detail/i })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Review sync and cash flow" })).toHaveTextContent("Alpaca Roth IRA");
     let brokerageTable = screen.getByRole("treegrid", { name: /alpaca paper current positions/i });
     expect(within(brokerageTable).getByText("AAPL")).toBeDefined();
     expect(within(brokerageTable).queryByText("MSFT")).toBeNull();

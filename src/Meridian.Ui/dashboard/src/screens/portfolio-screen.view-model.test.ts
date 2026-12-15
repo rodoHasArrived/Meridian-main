@@ -356,6 +356,7 @@ const brokeragePortfolio: BrokerageHouseholdPortfolio = {
       currency: "USD",
       syncedAt: "2026-05-07T12:00:00Z",
       positionCount: 1,
+      hasDuplicateLink: false,
       cashTransactionCount: 1,
       warnings: []
     },
@@ -372,6 +373,7 @@ const brokeragePortfolio: BrokerageHouseholdPortfolio = {
       currency: "USD",
       syncedAt: "2026-05-07T12:00:00Z",
       positionCount: 1,
+      hasDuplicateLink: false,
       cashTransactionCount: 1,
       warnings: []
     }

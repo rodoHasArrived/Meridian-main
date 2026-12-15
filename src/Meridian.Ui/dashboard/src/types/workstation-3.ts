@@ -874,6 +874,10 @@ export interface AccountingSystemReconciliationSummary {
 }
 
 export interface BrokerageHouseholdAccount {
+  linkId?: string | null;
+  environment?: string | null;
+  /** A potential duplicate in the authorized household still applies after narrowing the view. */
+  hasDuplicateLink: boolean;
   cashValue?: WorkstationFinancialValueDto | null;
   equityValue?: WorkstationFinancialValueDto | null;
   buyingPowerValue?: WorkstationFinancialValueDto | null;
@@ -955,17 +959,46 @@ export interface BrokerageCashFlowEntry {
   description: string | null;
 }
 
+export interface BrokerageCashFlowCurrencyTotal {
+  currency: string;
+  transactionCount: number;
+  totalInflows: string;
+  totalOutflows: string;
+  netCashFlow: string;
+  externalCapital: string;
+  otherActivity: string;
+  unclassified: string;
+}
+
+/** UTC instants are half-open. Preserve the server's sub-second precision at each boundary. */
+export interface BrokerageActivityInterval {
+  fromInclusive: string;
+  untilExclusive: string;
+}
+
+export interface BrokerageActivityCoverage {
+  status: "Covered" | "Gaps" | "Unverified" | "Incomplete" | "Unsupported" | "NoWindow";
+  fromInclusive: string | null;
+  untilExclusive: string | null;
+  coveredIntervals: BrokerageActivityInterval[];
+  missingIntervals: BrokerageActivityInterval[];
+}
+
 export interface BrokerageCashFlowSummary {
+  linkId?: string | null;
+  syncedAt?: string | null;
+  coverage?: BrokerageActivityCoverage | null;
+  currencyTotals?: BrokerageCashFlowCurrencyTotal[];
   fundAccountId: string;
   providerId: string | null;
   externalAccountId: string | null;
   accountKind: BrokerageAccountKind;
   from: string | null;
   to: string | null;
-  totalInflows: number;
-  totalOutflows: number;
-  netCashFlow: number;
-  currency: string;
+  totalInflows: number | null;
+  totalOutflows: number | null;
+  netCashFlow: number | null;
+  currency: string | null;
   transactionCount: number;
   entries: BrokerageCashFlowEntry[];
   warnings: string[];
