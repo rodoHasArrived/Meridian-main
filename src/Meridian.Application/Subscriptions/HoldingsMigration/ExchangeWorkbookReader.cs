@@ -249,6 +249,16 @@ public static partial class ExchangeWorkbookReader
                                 value = ReadBoundedContent(reader, cellRef, textBuffer);
                                 continue;
                             case "f":
+                                // An array or data-table formula covers a range; its other cells hold
+                                // only cached results, so the whole range is remembered and refused.
+                                if (reader.GetAttribute("t") is "array" or "dataTable" && reader.GetAttribute("ref") is { } formulaRange
+                                    && TryParseRange(formulaRange, out var range))
+                                {
+                                    if (context.FormulaRanges.Count >= MaxFormulaRanges)
+                                        throw new WorkbookRejectedException("WorkbookLimitExceeded",
+                                            $"The worksheet holds more than {MaxFormulaRanges} array formulas. Paste the values and restage.");
+                                    context.FormulaRanges.Add(range);
+                                }
                                 formula = ReadBoundedContent(reader, cellRef, textBuffer);
                                 continue;
                             case "is":
@@ -265,6 +275,13 @@ public static partial class ExchangeWorkbookReader
             if (converted.Issue is null && converted.Text.Contains('\0', StringComparison.Ordinal))
                 converted = new(converted.Text.Replace('\0', '\uFFFD'), Issue(cellRef, "UnreadableCell",
                     $"Cell {cellRef} holds a NUL character, which is not accepted in exchange fields."));
+            if (converted.Issue is null && formula is null
+                && context.FormulaRanges.Any(r => column >= r.FirstColumn && column <= r.LastColumn && rowNumber >= r.FirstRow && rowNumber <= r.LastRow))
+                converted = converted with
+                {
+                    Issue = Issue(cellRef, "FormulaCell",
+                        $"Cell {cellRef} lies in the range of an array formula, so its value is a cached formula result. Formula results are not trusted; paste the values and restage.")
+                };
             cells[column] = converted;
         }
         return cells;
@@ -685,7 +702,37 @@ public static partial class ExchangeWorkbookReader
 
     private sealed record CellValue(string Text, ExchangeTableIssue? Issue);
 
-    private sealed record CellContext(IReadOnlyList<string> SharedStrings, IReadOnlySet<int> DateStyles, bool Date1904, ExchangeCellConventions Conventions);
+    private sealed record CellContext(IReadOnlyList<string> SharedStrings, IReadOnlySet<int> DateStyles, bool Date1904, ExchangeCellConventions Conventions)
+    {
+        public List<CellRange> FormulaRanges { get; } = [];
+    }
+
+    private readonly record struct CellRange(int FirstColumn, int FirstRow, int LastColumn, int LastRow);
+
+    /// <summary>Most array or data-table formulas one worksheet may hold; each is checked against every later cell.</summary>
+    public const int MaxFormulaRanges = 10_000;
+
+    /// <summary>Parses an A1 reference or range (<c>L2</c>, <c>L2:M5</c>).</summary>
+    private static bool TryParseRange(string reference, out CellRange range)
+    {
+        range = default;
+        var parts = reference.Split(':');
+        if (parts.Length is < 1 or > 2 || !TryParseCell(parts[0], out var firstColumn, out var firstRow))
+            return false;
+        var (lastColumn, lastRow) = (firstColumn, firstRow);
+        if (parts.Length == 2 && !TryParseCell(parts[1], out lastColumn, out lastRow))
+            return false;
+        range = new CellRange(Math.Min(firstColumn, lastColumn), Math.Min(firstRow, lastRow), Math.Max(firstColumn, lastColumn), Math.Max(firstRow, lastRow));
+        return true;
+
+        static bool TryParseCell(string cell, out int column, out int row)
+        {
+            cell = cell.Replace("$", string.Empty, StringComparison.Ordinal);
+            column = ColumnIndex(cell);
+            var parsedRow = int.TryParse(cell.AsSpan(cell.TakeWhile(char.IsAsciiLetter).Count()), NumberStyles.None, CultureInfo.InvariantCulture, out row);
+            return column >= 0 && parsedRow;
+        }
+    }
 
     private sealed class WorkbookRejectedException(string code, string message) : Exception(message)
     {

@@ -30,7 +30,7 @@ recognises a workbook from its content, not its file name.
 | Inexact numbers | A stored value with more than 15 significant digits (for example `0.30000000000000004`, the binary result of `0.1 + 0.2`) is refused with `InexactNumber`. Meridian does not round financial values. A literal that cannot be held as an exact decimal (for example `1E-29`, which would otherwise read as zero) is refused the same way. |
 | Large numbers | A number at or above 10^15 is refused with `NumberBeyondSpreadsheetPrecision`: a spreadsheet keeps 15 significant digits, so an identifier or amount that large may already have lost digits. Store it as text. |
 | Date cells | A cell with a date number format (built-in or custom, including month-name formats such as `mmm`, 1900 or 1904 date system) becomes a calendar date in the profile's date format. A time of day is refused with `DateTimeCell`; the non-existent 1900-02-29 is refused. An ISO date cell keeps its own calendar date and clock whatever its offset; the server's time zone never shifts it. A date typed as text is read as text under the profile's date format. |
-| Formulas | Refused with `FormulaCell`, even when the cached result looks right. Paste values instead. The rejection export shows the formula, neutralized so it cannot run. |
+| Formulas | Refused with `FormulaCell`, even when the cached result looks right. Every cell in an array formula's range is refused too, since only the first cell stores the formula. Paste values instead. The rejection export shows the formula, neutralized so it cannot run. |
 | Errors | Error cells (`#N/A`, `#DIV/0!` …) are refused with `CellError`. |
 | Booleans | Read as `TRUE` / `FALSE` text. |
 

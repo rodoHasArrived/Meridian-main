@@ -485,6 +485,24 @@ public sealed class ExchangeWorkbookTests : IDisposable
             .Should().Throw<InvalidOperationException>().WithMessage("*Export it as CSV*");
     }
 
+    [Fact]
+    public void CellsCoveredByAnArrayFormula_AreRefusedAsCachedResults()
+    {
+        // An array formula over L2:L3 is stored once, in L2; L3 holds only a cached result.
+        // Both rows are refused; row 4, outside the range, is accepted.
+        var stage = StageActivity(Xlsx(Header(ActivityColumns),
+            Row(2, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), new CellSpec("><f t=\"array\" ref=\"L2:L3\">ROUND(J2:J3,2)</f><v>10</v>"), S("USD"), S("D-1"), N("1")),
+            Row(3, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("20"), S("USD"), S("D-2"), N("1")),
+            Row(4, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("30"), S("USD"), S("D-3"), N("1"))));
+
+        stage.Diagnostics.Where(d => d.Code == "FormulaCell").Select(d => (d.RowNumber, d.Field))
+            .Should().BeEquivalentTo(new (int?, string?)[] { (2, "net_cash_amount"), (3, "net_cash_amount") });
+        stage.Rows.Single(r => r.Disposition == ActivityRowDisposition.Accepted).SourceTransactionId.Should().Be("D-3");
+    }
+
     // ---- workbook fixtures, assembled from raw sheet XML ----
 
     private static readonly string[] ActivityColumns = ActivityHeader.Split(',');
