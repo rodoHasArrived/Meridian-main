@@ -56,6 +56,7 @@ public static partial class ExecutionEndpoints
                     || !await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(accountId, context)
                         .ConfigureAwait(false))
                     return Results.StatusCode(StatusCodes.Status403Forbidden);
+                context.Items[AuthorizedBrokerageAccountKey] = accountId;
             }
             return await next(invocation).ConfigureAwait(false);
         });

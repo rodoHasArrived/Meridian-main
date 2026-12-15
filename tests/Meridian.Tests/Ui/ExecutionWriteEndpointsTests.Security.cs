@@ -17,6 +17,40 @@ namespace Meridian.Tests.Ui;
 public sealed partial class ExecutionWriteEndpointsTests
 {
     [Fact]
+    public async Task OrderReads_BeforeBrokerAcknowledgement_StayWithinTheAuthorizedBook()
+    {
+        var fixture = new RetainedPositionFixture();
+        var manager = Substitute.For<IOrderManager>();
+        manager.GetOpenOrders().Returns(Array.Empty<OrderState>());
+        manager.GetCompletedOrders(Arg.Any<int>()).Returns(Array.Empty<OrderState>());
+        var otherAccount = Guid.NewGuid();
+        await using var app = await CreateAppAsync(services =>
+        {
+            fixture.Register(services);
+            services.AddSingleton(manager);
+        }, allowedAccountScopes: [fixture.FundAccountId, otherAccount]);
+        await fixture.SynchronizeAndReadAsync(app);
+
+        var pending = CreateOrderState("unowned", "AAPL", 1m) with { Status = OrderStatus.PendingNew };
+        var owned = pending with { OrderId = "owned", FundAccountId = fixture.FundAccountId };
+        var foreign = pending with { OrderId = "foreign", FundAccountId = otherAccount };
+        manager.GetOpenOrders().Returns([owned, pending, foreign]);
+        manager.GetOrder("unowned").Returns(pending);
+        manager.GetOrder("foreign").Returns(foreign);
+        manager.GetOrder("owned").Returns(owned);
+        using var client = app.GetTestClient();
+        const string path = "/api/execution/orders";
+        using var response = await client.GetAsync(path);
+        (await ReadAsync<OrderState[]>(response)).Select(order => order.OrderId).Should().Equal("owned");
+        using var detail = await client.GetAsync(path + "/owned");
+        detail.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var orphan = await client.GetAsync(path + "/unowned");
+        orphan.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var other = await client.GetAsync(path + "/foreign");
+        other.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task OrderReads_UseTheSameAccountScopeEvenWithoutAnIntent()
     {
         var owner = Guid.NewGuid();

@@ -6,9 +6,16 @@ namespace Meridian.Ui.Shared.Endpoints;
 
 public static partial class ExecutionEndpoints
 {
+    private static readonly object AuthorizedBrokerageAccountKey = new();
+
     private static async Task<List<OrderState>> ReadVisibleOrdersAsync(
         HttpContext context, IReadOnlyList<OrderState> orders)
     {
+        // Pending orders can lack a broker identifier until the gateway acknowledges them.
+        // Keep the exact account authorized by the filter even if the observation changes.
+        if (context.Items[AuthorizedBrokerageAccountKey] is Guid owner)
+            orders = orders.Where(order => order.FundAccountId == owner).ToArray();
+
         var accounts = orders.Select(order => order.FundAccountId).OfType<Guid>()
             .Where(id => id != Guid.Empty).Distinct().ToArray();
         var allowed = await EndpointAuthorization.AuthorizeScopedManyAsync(context, UserPermission.ViewTrades,
