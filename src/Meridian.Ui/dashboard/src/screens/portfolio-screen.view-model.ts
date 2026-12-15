@@ -1103,15 +1103,9 @@ export function buildPortfolioRunDrillInSummary(
   const cashFlow = isCurrentRun ? drillIn?.cashFlow ?? null : null;
   const trades = isCurrentRun ? drillIn?.trades ?? null : null;
   const loadedCount = [attribution, drawdown, cashFlow, trades].filter(Boolean).length;
-  const statusTone = error
-    ? "danger"
-    : isLoading
-      ? "default"
-      : loadedCount === 4
-        ? "success"
-        : loadedCount > 0
-          ? "warning"
-          : "warning";
+  const statusTone = isLoading ? "default"
+    : error && !loadedCount ? "danger"
+    : loadedCount === 4 ? "success" : "warning";
 
   const bridgeRows = buildPortfolioRunBridgeRows(attribution, cashFlow, trades);
   const tradeEvidenceRows = buildPortfolioRunTradeEvidenceRows(trades);
@@ -1124,16 +1118,16 @@ export function buildPortfolioRunDrillInSummary(
     description: !hasSelectedRun
       ? "Select a run to load attribution, drawdown, cash-flow, and trade-level evidence."
       : error
-        ? `Drill-in evidence failed for ${selectedRun.strategyName}: ${error}`
+        ? `${loadedCount}/4 sources loaded for ${selectedRun.strategyName}. ${error} Retry to refresh the evidence.`
         : isLoading
           ? `Loading drill-in evidence for ${selectedRun.strategyName}.`
           : loadedCount > 0
             ? `${loadedCount}/4 drill-in evidence slices loaded for ${selectedRun.strategyName}.`
             : `Load shared drill-in evidence for ${selectedRun.strategyName}.`,
     statusTone,
-    actionLabel: isLoading ? "Loading drill-ins..." : "Load drill-in evidence",
+    actionLabel: isLoading ? "Loading drill-ins..." : error ? "Retry drill-in evidence" : "Load drill-in evidence",
     actionAriaLabel: hasSelectedRun
-      ? `Load portfolio drill-in evidence for ${selectedRun.strategyName}`
+      ? `${error ? "Retry" : "Load"} portfolio drill-in evidence for ${selectedRun.strategyName}`
       : "Load portfolio drill-in evidence unavailable: no run selected",
     cards: [
       {
@@ -1142,7 +1136,7 @@ export function buildPortfolioRunDrillInSummary(
         value: attribution ? formatCurrencyAmount(attribution.totalRealizedPnl + attribution.totalUnrealizedPnl, null, { signed: true, context: "summary" }) : VALUE_STATE_LABELS.unavailable,
         detail: attribution
           ? `Realized ${formatCurrencyAmount(attribution.totalRealizedPnl, null, { signed: true, context: "summary" })}; unrealized ${formatCurrencyAmount(attribution.totalUnrealizedPnl, null, { signed: true, context: "summary" })}; ${formatCountLabel(attribution.bySymbol.length, "symbol")}.`
-          : "Run attribution has not been loaded.",
+          : error ? "Attribution unavailable for this run." : "Run attribution has not been loaded.",
         tone: attribution ? numericPnlTone(attribution.totalRealizedPnl + attribution.totalUnrealizedPnl) : "warning"
       },
       {
@@ -1151,7 +1145,7 @@ export function buildPortfolioRunDrillInSummary(
         value: drawdown ? formatRatioAsPercent(drawdown.maxDrawdownPercent) : VALUE_STATE_LABELS.unavailable,
         detail: drawdown
           ? `${formatCountLabel(drawdown.points.length, "equity point")}; recovery ${drawdown.maxDrawdownRecoveryDays} days; final equity ${formatCurrencyAmount(drawdown.finalEquity, null, { context: "summary" })}.`
-          : "Equity curve and drawdown profile have not been loaded.",
+          : error ? "Drawdown unavailable for this run." : "Equity curve and drawdown profile have not been loaded.",
         tone: drawdown ? drawdown.maxDrawdownPercent > 0.1 ? "danger" : drawdown.maxDrawdownPercent > 0.03 ? "warning" : "success" : "warning"
       },
       {
@@ -1160,7 +1154,7 @@ export function buildPortfolioRunDrillInSummary(
         value: cashFlow ? formatCurrencyAmount(cashFlow.netCashFlow, null, { signed: true, context: "summary" }) : VALUE_STATE_LABELS.unavailable,
         detail: cashFlow
           ? `${cashFlow.totalEntries} cash-flow ${cashFlow.totalEntries === 1 ? "entry" : "entries"}; inflows ${formatCurrencyAmount(cashFlow.totalInflows, null, { context: "summary" })}; outflows ${formatCurrencyAmount(cashFlow.totalOutflows, null, { context: "summary" })}.`
-          : "Cash-flow projection has not been loaded.",
+          : error ? "Cash flow unavailable for this run." : "Cash-flow projection has not been loaded.",
         tone: cashFlow ? numericPnlTone(cashFlow.netCashFlow) : "warning"
       },
       {
@@ -1171,7 +1165,7 @@ export function buildPortfolioRunDrillInSummary(
           ? tradeRowsNotRetained
             ? `${describeFillRowsNotRetained(trades)} Run-level commissions ${formatCurrencyAmount(trades.totalCommissions, null, { context: "summary" })}.`
             : `${formatCountLabel(trades.fills.length, "fill")} with ${formatCurrencyAmount(trades.totalCommissions, null, { context: "summary" })} commissions.`
-          : "Trade-level fill evidence has not been loaded.",
+          : error ? "Fills unavailable for this run." : "Trade-level fill evidence has not been loaded.",
         tone: trades ? trades.totalFills > 0 && !tradeRowsNotRetained ? "success" : "warning" : "warning"
       }
     ],
