@@ -56,7 +56,9 @@ internal sealed class CrossProviderValidator
             // different symbol formats (e.g. "AAPL" vs "aapl.us"), and validating with
             // the unresolved symbol silently compares against the wrong (or no) data.
             var resolvedSymbol = await _resolveSymbolForProvider(symbol, validationProvider.Name, ct).ConfigureAwait(false);
-            var validationBars = await validationProvider.GetDailyBarsAsync(resolvedSymbol, from, to, ct).ConfigureAwait(false);
+            var validationBars = validationProvider is Polygon.PolygonHistoricalDataProvider polygon
+                ? (await polygon.AcquireResolvedDailyAsync(symbol, resolvedSymbol, from, to, ct).ConfigureAwait(false)).Bars
+                : await validationProvider.GetDailyBarsAsync(resolvedSymbol, from, to, ct).ConfigureAwait(false);
 
             var discrepancies = 0;
             if (validationBars.Count > 0)

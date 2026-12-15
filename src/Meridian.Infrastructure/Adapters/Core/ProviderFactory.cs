@@ -27,6 +27,7 @@ using StooqBackfillConfig = Meridian.Core.Config.StooqConfig;
 using TiingoBackfillConfig = Meridian.Core.Config.TiingoConfig;
 
 using Meridian.Infrastructure.Adapters.Declarative;
+using Meridian.ProviderSdk.Declarative;
 
 namespace Meridian.Infrastructure.Adapters.Core;
 
@@ -367,7 +368,10 @@ public sealed partial class ProviderFactory
             EnabledByDefault(cfg?.Enabled),
             "POLYGON_API_KEY",
             cfg?.ApiKey,
-            apiKey => new PolygonHistoricalDataProvider(apiKey: apiKey, log: _log, runtimeOptions: BackfillProviderRuntimeOptions.FromConfig(_config.Backfill?.Providers, "polygon")));
+            apiKey => new PolygonHistoricalDataProvider(apiKey: apiKey, log: _log,
+                runtimeOptions: BackfillProviderRuntimeOptions.FromConfig(_config.Backfill?.Providers, "polygon"),
+                windowSource: (_services?.GetService(typeof(DeclarativeConnectorRuntime)) as DeclarativeConnectorRuntime)?.InstrumentWindows,
+                evidence: _services?.GetService(typeof(IDeclarativeConnectorEvidenceStore)) as IDeclarativeConnectorEvidenceStore));
 
     internal IHistoricalDataProvider? CreateTiingoBackfillProvider(TiingoBackfillConfig? cfg)
         => CreateCredentialGatedBackfillProvider<TiingoHistoricalDataProvider>(

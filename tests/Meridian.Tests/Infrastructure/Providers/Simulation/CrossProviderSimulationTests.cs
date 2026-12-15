@@ -30,7 +30,7 @@ public sealed partial class CrossProviderSimulationTests
             adjusted = true,
             status = "OK",
             request_id = "synthetic-comparison",
-            results = new[] { new { t = new DateTimeOffset(2026, 3, 2, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(),
+            results = new[] { new { t = new DateTimeOffset(2026, 3, 2, 5, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(),
                 o = 100m, h = 110m, l = 90m, c = polygonClose, v = 100m, n = 1 } }
         });
         var clock = new DateTimeOffset(2026, 3, 4, 0, 0, 0, TimeSpan.Zero);
