@@ -61,6 +61,13 @@ public sealed class QuantScriptGlobals
     public Meridian.Optimization.CashFlowMatching.CashFlowMatchingResult MatchCashFlows(Meridian.Optimization.CashFlowMatching.CashFlowMatchingRequest request) =>
         new Meridian.Optimization.CashFlowMatching.CashFlowMatchingOptimizer(PortfolioBuilder.Engine).Optimize(request, cancellationToken: _cancellationTokenProvider());
 
+    /// <summary>
+    /// Tax-aware lot relief for a pending disposal (HiGHS MIP) with FIFO/LIFO/HIFO comparison, re-verified in
+    /// decimal. Decision support, not tax advice; returns an explicit outcome and never throws for solver failures.
+    /// </summary>
+    public Meridian.Optimization.LotRelief.LotReliefResult OptimizeLotRelief(Meridian.Optimization.LotRelief.LotReliefRequest request) =>
+        new Meridian.Optimization.LotRelief.LotReliefOptimizer(PortfolioBuilder.Engine).Optimize(request, cancellationToken: _cancellationTokenProvider());
+
     /// <summary>Reports whether the optimisation solver runtime is available, with its version and licence.</summary>
     public Meridian.Optimization.SolverAvailability OptimizerAvailability() => PortfolioBuilder.OptimizerAvailability();
 

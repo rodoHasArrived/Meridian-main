@@ -7,7 +7,7 @@ using NpgsqlTypes;
 
 namespace Meridian.Storage.SecurityMaster;
 
-public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
+public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, ICurrentSecurityBatchReader
 {
     private const string OptionContractProjectionTable = "option_contract_projection";
     private const string OptionSeriesProjectionTable = "option_series_projection";
@@ -748,6 +748,63 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    private static SecurityProjectionRecord ReadCurrentProjection(NpgsqlDataReader reader)
+        => new(
+            reader.GetGuid(0),
+            reader.GetString(1),
+            SecurityMasterEnumReads.ParseOrFallback(reader.GetString(2), SecurityStatusDto.Unknown),
+            reader.GetString(3),
+            reader.GetString(4),
+            reader.GetString(5),
+            reader.GetString(6),
+            JsonDocument.Parse(reader.GetString(7)).RootElement.Clone(),
+            JsonDocument.Parse(reader.GetString(8)).RootElement.Clone(),
+            JsonDocument.Parse(reader.GetString(9)).RootElement.Clone(),
+            reader.GetInt64(10),
+            new DateTimeOffset(reader.GetDateTime(11), TimeSpan.Zero),
+            reader.IsDBNull(12) ? null : new DateTimeOffset(reader.GetDateTime(12), TimeSpan.Zero),
+            Array.Empty<SecurityIdentifierDto>(),
+            Array.Empty<SecurityAliasDto>());
+
+    private static SecurityIdentifierDto ReadCurrentIdentifier(NpgsqlDataReader reader)
+    {
+        // Read-tolerant: an identifier kind written by a newer node degrades to Unknown so the
+        // row (and every other identifier on the security) stays readable.
+        var kind = SecurityMasterEnumReads.ParseOrFallback(reader.GetString(0), SecurityIdentifierKind.Unknown);
+        var value = reader.GetString(1);
+        var provider = reader.IsDBNull(5) ? null : reader.GetString(5);
+        var normalizedValue = reader.IsDBNull(6)
+            ? SecurityIdentifierNormalizer.NormalizeValue(kind, value)
+            : reader.GetString(6);
+        var normalizedProvider = reader.IsDBNull(7)
+            ? SecurityIdentifierNormalizer.NormalizeProvider(provider)
+            : reader.GetString(7);
+        return new SecurityIdentifierDto(
+            kind,
+            value,
+            reader.GetBoolean(2),
+            new DateTimeOffset(reader.GetDateTime(3), TimeSpan.Zero),
+            reader.IsDBNull(4) ? null : new DateTimeOffset(reader.GetDateTime(4), TimeSpan.Zero),
+            provider,
+            normalizedValue,
+            normalizedProvider);
+    }
+
+    private static SecurityAliasDto ReadCurrentAlias(NpgsqlDataReader reader, Guid securityId)
+        => new(
+            reader.GetGuid(0),
+            securityId,
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.IsDBNull(3) ? null : reader.GetString(3),
+            SecurityMasterEnumReads.ParseOrFallback(reader.GetString(4), SecurityAliasScope.Unknown),
+            reader.IsDBNull(5) ? null : reader.GetString(5),
+            reader.GetString(6),
+            new DateTimeOffset(reader.GetDateTime(7), TimeSpan.Zero),
+            new DateTimeOffset(reader.GetDateTime(8), TimeSpan.Zero),
+            reader.IsDBNull(9) ? null : new DateTimeOffset(reader.GetDateTime(9), TimeSpan.Zero),
+            reader.GetBoolean(10));
+
     private async Task<SecurityProjectionRecord?> GetProjectionCoreAsync(NpgsqlConnection connection, Guid securityId, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
@@ -777,23 +834,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
             return null;
         }
 
-        var projection = new SecurityProjectionRecord(
-            reader.GetGuid(0),
-            reader.GetString(1),
-            SecurityMasterEnumReads.ParseOrFallback(reader.GetString(2), SecurityStatusDto.Unknown),
-            reader.GetString(3),
-            reader.GetString(4),
-            reader.GetString(5),
-            reader.GetString(6),
-            JsonDocument.Parse(reader.GetString(7)).RootElement.Clone(),
-            JsonDocument.Parse(reader.GetString(8)).RootElement.Clone(),
-            JsonDocument.Parse(reader.GetString(9)).RootElement.Clone(),
-            reader.GetInt64(10),
-            new DateTimeOffset(reader.GetDateTime(11), TimeSpan.Zero),
-            reader.IsDBNull(12) ? null : new DateTimeOffset(reader.GetDateTime(12), TimeSpan.Zero),
-            Array.Empty<SecurityIdentifierDto>(),
-            Array.Empty<SecurityAliasDto>());
-
+        var projection = ReadCurrentProjection(reader);
         await reader.CloseAsync().ConfigureAwait(false);
 
         var identifiers = await LoadIdentifiersAsync(connection, securityId, ct).ConfigureAwait(false);
@@ -818,26 +859,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            // Read-tolerant: an identifier kind written by a newer node degrades to Unknown so the
-            // row (and every other identifier on the security) stays readable.
-            var kind = SecurityMasterEnumReads.ParseOrFallback(reader.GetString(0), SecurityIdentifierKind.Unknown);
-            var value = reader.GetString(1);
-            var provider = reader.IsDBNull(5) ? null : reader.GetString(5);
-            var normalizedValue = reader.IsDBNull(6)
-                ? SecurityIdentifierNormalizer.NormalizeValue(kind, value)
-                : reader.GetString(6);
-            var normalizedProvider = reader.IsDBNull(7)
-                ? SecurityIdentifierNormalizer.NormalizeProvider(provider)
-                : reader.GetString(7);
-            results.Add(new SecurityIdentifierDto(
-                kind,
-                value,
-                reader.GetBoolean(2),
-                new DateTimeOffset(reader.GetDateTime(3), TimeSpan.Zero),
-                reader.IsDBNull(4) ? null : new DateTimeOffset(reader.GetDateTime(4), TimeSpan.Zero),
-                provider,
-                normalizedValue,
-                normalizedProvider));
+            results.Add(ReadCurrentIdentifier(reader));
         }
 
         return results;
@@ -874,19 +896,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            results.Add(new SecurityAliasDto(
-                reader.GetGuid(0),
-                securityId,
-                reader.GetString(1),
-                reader.GetString(2),
-                reader.IsDBNull(3) ? null : reader.GetString(3),
-                SecurityMasterEnumReads.ParseOrFallback(reader.GetString(4), SecurityAliasScope.Unknown),
-                reader.IsDBNull(5) ? null : reader.GetString(5),
-                reader.GetString(6),
-                new DateTimeOffset(reader.GetDateTime(7), TimeSpan.Zero),
-                new DateTimeOffset(reader.GetDateTime(8), TimeSpan.Zero),
-                reader.IsDBNull(9) ? null : new DateTimeOffset(reader.GetDateTime(9), TimeSpan.Zero),
-                reader.GetBoolean(10)));
+            results.Add(ReadCurrentAlias(reader, securityId));
         }
 
         return new SecurityAliasSnapshot(results, revisionStamp);

@@ -5,14 +5,15 @@
 | Field | Value |
 | --- | --- |
 | Upstream repository | https://github.com/ERGO-Code/HiGHS |
-| Package | `Highs.Native` 1.16.0 on nuget.org, published 2026-11-11 by ERGO-Code (package is repository-signed by nuget.org) |
-| Upstream commit (from the package nuspec) | `f3f113d230429a8c0014b12ab0dd1a3847e58c55` |
-| Package SHA-512 (NuGet cache) | `fWVYZGNTZ6RUtAYcTpY+Y3wqHiBCmPB5tQi82mDmvcXswWJs0+YbfqH2nqrTnVbXi55axARl0zufPB4wHhbR2Q==` |
+| Package | `Highs.Native` 1.16.1 on nuget.org, published 2026-12-02 by ERGO-Code (package is repository-signed by nuget.org) |
+| Upstream commit (from the package nuspec) | `ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da` |
+| Package SHA-512 (NuGet cache) | `4zLSRI0PLIKpg6C9qbDVEuSoF/BCJeH8X6pH2RK6QKwJxsEeuKXzOtfaZuYlXyyy9OtJ2bpkPGK6p+8GXE86Nw==` |
 | License | MIT (`LICENSE.txt` at the commit above; nuspec license expression `MIT`) |
 | Copyright | Copyright (c) 2026 HiGHS |
-| Contents used | `lib/netstandard2.0/Highs.Native.dll` (managed wrapper generated from `highs/interfaces/highs_csharp_api.cs`) and `runtimes/<rid>/native/highs.{dll,so,dylib}` for win-x64/x86/arm64, linux-x64/arm64, osx-x64/arm64 |
+| Contents used | `lib/netstandard2.0/Highs.Native.dll` (managed wrapper generated from `highs/interfaces/highs_csharp_api.cs`) and `runtimes/<rid>/native/highs.{dll,so,dylib}` for win-x64/x86/arm64, linux-x64/arm64/arm, osx-x64/arm64 |
 | Transitive dependencies | None declared (netstandard2.0 group is empty) |
 | Integration mechanism | Native .NET package dependency, consumed only by `Solvers/HighsOptimizationBackend.cs` |
+| Upstream capabilities used | Dual simplex/IPM (LP), active-set QP, and branch-and-cut MIP (`highs/mip/HighsMipSolver.cpp` at the commit above). Consumers: minimum variance, cash-flow matching, asset-liability dedication and, since 2026-12-14, `LotRelief/LotReliefOptimizer` (integer lot quantities). |
 | Modification status | Unmodified. Meridian adds four `DllImport`s against the documented HiGHS C API (`Highs_versionMajor/Minor/Patch`, `Highs_githash`) to record the loaded runtime version |
 | Redistribution obligations | Keep the MIT notice below with distributions that include the native library |
 | Known restrictions | No mixed-integer QP; QP solver is active-set (convex only); the wrapper exposes no interrupt callback, so solves are bounded by `time_limit` rather than cancellation |
@@ -23,7 +24,8 @@
 1. Review the new release notes and the `highs_csharp_api.cs` diff at the new commit.
 2. Update `Directory.Packages.props`, the `PackageVersion`/`UpstreamCommit` constants in
    `Solvers/HighsOptimizationBackend.cs`, and this file.
-3. Run `dotnet test tests/Meridian.QuantScript.Tests --filter "FullyQualifiedName~Optimization"`.
+3. Run `dotnet test tests/Meridian.QuantScript.Tests --filter "FullyQualifiedName~Optimization"` and
+   `dotnet test tests/Meridian.Optimization.Tests` (includes the lot-relief MIP and dominance suite).
    `Probe_ReportsReviewedHighsRuntimeVersionAndProvenance` fails if the loaded native runtime does
    not match the reviewed version, so a silent bump cannot pass.
 4. Independent review is required for solver upgrades because they can change recommended weights

@@ -189,7 +189,9 @@ public sealed partial class WorkstationEndpointsTests
             Close.GetPeriodPlanScopedAsync(sourceWorkflowId,
                 "tenant-test", "tenant-test", Arg.Any<CancellationToken>()).Returns(_sourcePlan);
             Books.GetBookAsync(sourceBookId, Arg.Any<CancellationToken>()).Returns(sourceBook);
+            Books.GetBookAsOfAsync(sourceBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(sourceBook);
             Books.GetBookAsync(targetBook.LedgerBookId, Arg.Any<CancellationToken>()).Returns(targetBook);
+            Books.GetBookAsOfAsync(targetBook.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(targetBook);
             Books.ListPeriodsAsync(Arg.Is<LedgerPeriodQuery>(query => query.LedgerBookId == sourceBookId),
                 Arg.Any<CancellationToken>()).Returns([sourcePeriod]);
             Books.ListPeriodsAsync(Arg.Is<LedgerPeriodQuery>(query => query.LedgerBookId == targetBook.LedgerBookId),

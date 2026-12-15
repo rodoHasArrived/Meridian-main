@@ -143,6 +143,7 @@ public sealed class LedgerAccountRunningBalanceEndpointTests
                 .Returns([Record(period.PeriodId, 1, 100m, AccountingBasisKindDto.Primary), Record(period.PeriodId, 2, 40m, AccountingBasisKindDto.Gaap)]);
             var books = Substitute.For<ILedgerBookService>();
             books.GetBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(book);
+            books.GetBookAsOfAsync(book.LedgerBookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(book);
             var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
             tenancy.ResolveAsync("fund", Arg.Any<CancellationToken>())
                 .Returns(owner ?? new("fund", "tenant", "company"));

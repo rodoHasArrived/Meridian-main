@@ -551,6 +551,8 @@ public static class UiApiRoutes
     public const string FinancialArrangementAmendmentPreview = "/api/financial-arrangements/amendments/preview";
     public const string FinancialArrangementEvidenceExport = "/api/financial-arrangements/evidence/export";
     public const string FinancialArrangementEvidenceReplay = "/api/financial-arrangements/evidence/replay";
+    public const string FinancialArrangementPeriodComparison = "/api/financial-arrangements/compare/periods";
+    public const string FinancialArrangementObligationLadder = "/api/financial-arrangements/obligation-ladder";
     public const string FinancialArrangementCallScenarios = "/api/financial-arrangements/call-scenarios";
     public const string FinancialArrangementFixingRequirements = "/api/financial-arrangements/fixing-requirements";
     public const string SecurityMasterCashFlowProjectionRuns = "/api/security-master/{subjectId:guid}/cashflow-projections/runs";

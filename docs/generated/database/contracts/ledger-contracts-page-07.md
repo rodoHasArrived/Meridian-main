@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 687. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 689. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -147,6 +147,18 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_LedgerAgreementDimensions["LedgerAgreementDimensions"] {
     }
+    class Meridian_Contracts_Ledger_LedgerBasisBridgeSectionDto["LedgerBasisBridgeSectionDto"] {
+        +int AccountCount
+        +decimal Classification
+        +decimal ComparisonTotal
+        +decimal Measurement
+        +decimal PrimaryTotal
+        +decimal RecognitionOrTiming
+        +LedgerBasisBridgeSectionKindDto Section
+        +decimal UnexplainedResidual
+    }
+    class Meridian_Contracts_Ledger_LedgerBasisBridgeSectionKindDto["LedgerBasisBridgeSectionKindDto"] {
+    }
     class Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto["LedgerBasisDifferenceAttributionDto"] {
         +decimal ComparisonAmount
         +IReadOnlyList~Guid~ ComparisonJournalEntryIds
@@ -176,6 +188,7 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_LedgerBasisReconciliationDto["LedgerBasisReconciliationDto"] {
         +DateTimeOffset AsOf
+        +IReadOnlyList~LedgerBasisBridgeSectionDto~ Bridge
         +LedgerBasisReconciliationBookDto Comparison
         +string? ContentHash
         +IReadOnlyList~LedgerEconomicEventLineageDto~ EconomicEvents
@@ -662,22 +675,6 @@ classDiagram
         +int OpenBreakCount
         +Guid PeriodId
     }
-    class Meridian_Contracts_Ledger_LegacyIntercompanyAttributionDto["LegacyIntercompanyAttributionDto"] {
-        +Guid AccountBindingRevisionId
-        +Guid AccountingArrangementId
-        +Guid AccountingArrangementRevisionId
-        +DateTimeOffset ApprovedAt
-        +string ApprovedBy
-        +Guid AttributionId
-        +string ChartAccountNodeId
-        +string? CompanyId
-        +string EvidenceReference
-        +Guid IntercompanyAgreementId
-        +string IntercompanyAgreementPayloadHash
-        +int IntercompanyAgreementVersion
-    }
-    class Meridian_Contracts_Ledger_LegacyIntercompanyAttributionJsonContext["LegacyIntercompanyAttributionJsonContext"] {
-    }
     Meridian_Contracts_Ledger_JournalFileImportJournalDto --> Meridian_Contracts_Ledger_JournalFileImportIssueDto
     Meridian_Contracts_Ledger_JournalFileImportJournalDto --> Meridian_Contracts_Ledger_JournalFileImportLineDto
     Meridian_Contracts_Ledger_JournalFileImportJournalDto --> Meridian_Contracts_Ledger_JournalFileJournalDispositionDto
@@ -688,9 +685,11 @@ classDiagram
     Meridian_Contracts_Ledger_JournalFileImportReceiptDto --> Meridian_Contracts_Ledger_JournalFileImportCurrencyTotalDto
     Meridian_Contracts_Ledger_LedgerAccountRunningBalanceDto --> Meridian_Contracts_Ledger_LedgerAccountRunningBalancePointDto
     Meridian_Contracts_Ledger_LedgerAdjustmentApprovalMetadataDto --> Meridian_Contracts_Ledger_LedgerAdjustmentApprovalStatusDto
+    Meridian_Contracts_Ledger_LedgerBasisBridgeSectionDto --> Meridian_Contracts_Ledger_LedgerBasisBridgeSectionKindDto
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerBasisDifferenceKindDto
     Meridian_Contracts_Ledger_LedgerBasisDifferenceAttributionDto --> Meridian_Contracts_Ledger_LedgerEconomicEventKeyKindDto
     Meridian_Contracts_Ledger_LedgerBasisReconciliationBookDto --> Meridian_Contracts_Ledger_LedgerBasisPolicyAttributionDto
+    Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerBasisBridgeSectionDto
     Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerBasisReconciliationBookDto
     Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerBasisReconciliationLineDto
     Meridian_Contracts_Ledger_LedgerBasisReconciliationDto --> Meridian_Contracts_Ledger_LedgerBasisReconciliationStatusDto

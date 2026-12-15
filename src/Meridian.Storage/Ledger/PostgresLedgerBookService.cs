@@ -108,6 +108,22 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         return book is null ? null : MapBook(book);
     }
 
+    /// <inheritdoc />
+    public async Task<LedgerBookDto?> GetBookAsOfAsync(Guid ledgerBookId, DateOnly accountingDate, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (ledgerBookId == Guid.Empty)
+        {
+            throw new LedgerBookValidationException("Ledger book id is required.");
+        }
+
+        var book = await _store.GetLedgerBookAsync(ledgerBookId, ct).ConfigureAwait(false);
+        if (book is null)
+            return null;
+        var revisions = await LoadRevisionsAsync([book.LedgerBookId], ct).ConfigureAwait(false);
+        return MapBook(LedgerBookPolicyRevisionRules.InForceBook(book, revisions.GetValueOrDefault(book.LedgerBookId) ?? [], accountingDate));
+    }
+
     public async Task<IReadOnlyList<LedgerBookDto>> ListBooksAsync(LedgerBookQuery query, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -287,7 +303,7 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         };
 
         var saved = await _store.SavePeriodAsync(period, expectedVersion: 0, closeEvent: null, ct).ConfigureAwait(false);
-        return MapPeriod(saved, book);
+        return MapPeriod(saved, book, await LoadRevisionsAsync([book.LedgerBookId], ct).ConfigureAwait(false));
     }
 
     public async Task<IReadOnlyList<LedgerPeriodDto>> ListPeriodsAsync(LedgerPeriodQuery query, CancellationToken ct = default)
@@ -321,7 +337,8 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         }
 
         var bookById = await LoadBooksByIdAsync(periods, ct).ConfigureAwait(false);
-        return periods.Select(period => MapPeriod(period, bookById.GetValueOrDefault(RequireLedgerBookId(period)))).ToArray();
+        var revisions = await LoadRevisionsAsync(bookById.Keys, ct).ConfigureAwait(false);
+        return periods.Select(period => MapPeriod(period, bookById.GetValueOrDefault(RequireLedgerBookId(period)), revisions)).ToArray();
     }
 
     public async Task<IReadOnlyList<LedgerPeriodDto>> ListOpenPeriodsAsync(Guid? ledgerBookId = null, CancellationToken ct = default)
@@ -332,7 +349,8 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             .ListPeriodsAsync(ledgerBookId, OpenStatus, fundProfileId: null, fundStructureNodeId: null, ct)
             .ConfigureAwait(false);
         var bookById = await LoadBooksByIdAsync(periods, ct).ConfigureAwait(false);
-        return periods.Select(period => MapPeriod(period, bookById.GetValueOrDefault(RequireLedgerBookId(period)))).ToArray();
+        var revisions = await LoadRevisionsAsync(bookById.Keys, ct).ConfigureAwait(false);
+        return periods.Select(period => MapPeriod(period, bookById.GetValueOrDefault(RequireLedgerBookId(period)), revisions)).ToArray();
     }
 
     public async Task<LedgerPeriodSummaryDto?> GetPeriodSummaryAsync(Guid periodId, CancellationToken ct = default)
@@ -438,7 +456,8 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             await _operatorInbox.UpsertItemAsync(workItem, ct).ConfigureAwait(false);
         }
 
-        return new LedgerPeriodCloseResultDto(MapPeriod(saved, book), summary, workItem);
+        return new LedgerPeriodCloseResultDto(
+            MapPeriod(saved, book, await LoadRevisionsAsync([book.LedgerBookId], ct).ConfigureAwait(false)), summary, workItem);
     }
 
     public async Task<LedgerPeriodReopenResultDto> ReopenPeriodAsync(
@@ -503,7 +522,7 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             .ConfigureAwait(false);
 
         return new LedgerPeriodReopenResultDto(
-            MapPeriod(saved, book),
+            MapPeriod(saved, book, await LoadRevisionsAsync([book.LedgerBookId], ct).ConfigureAwait(false)),
             current.Status,
             actor,
             now,
@@ -1068,6 +1087,30 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             record.AccountingBasis,
             record.AccountingPolicyId,
             record.AccountingPolicyVersion);
+
+    /// <summary>
+    /// Maps a period with the policy in force at its start. A governed revision takes effect at the start
+    /// of a period, so one policy version governs the whole period.
+    /// </summary>
+    private static LedgerPeriodDto MapPeriod(
+        LedgerAccountingPeriod period,
+        LedgerBookRecord? book,
+        IReadOnlyDictionary<Guid, IReadOnlyList<LedgerBookIdentityRevisionRecord>> revisions)
+        => MapPeriod(period, book is null
+            ? null
+            : LedgerBookPolicyRevisionRules.InForceBook(book, revisions.GetValueOrDefault(book.LedgerBookId) ?? [], period.StartDate));
+
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<LedgerBookIdentityRevisionRecord>>> LoadRevisionsAsync(
+        IEnumerable<Guid> ledgerBookIds,
+        CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, IReadOnlyList<LedgerBookIdentityRevisionRecord>>();
+        if (_store is not ILedgerBookIdentityHistory history)
+            return result;
+        foreach (var id in ledgerBookIds.Distinct())
+            result[id] = await history.ListLedgerBookIdentityRevisionsAsync(id, ct).ConfigureAwait(false);
+        return result;
+    }
 
     private static LedgerPeriodDto MapPeriod(LedgerAccountingPeriod period, LedgerBookRecord? book)
         => new(

@@ -44,6 +44,34 @@ public sealed class LedgerBookPolicyRevisionRulesTests
         LedgerBookPolicyRevisionRules.Validate(Request(), Book(), new(null, null, null, new DateOnly(2026, 7, 1)));
     }
 
+    // One policy version governs each period, so a revision starts with a period.
+    [Fact]
+    public void RevisionNotAtTheStartOfAnOpenPeriod_IsRefused()
+    {
+        IReadOnlyCollection<DateOnly> openStarts = [new DateOnly(2026, 7, 1), new DateOnly(2026, 8, 1)];
+        var midMonth = () => LedgerBookPolicyRevisionRules.Validate(Request() with { EffectiveFrom = new(2026, 7, 15) }, Book(),
+            new(null, null, null, new DateOnly(2026, 9, 1), openStarts));
+
+        midMonth.Should().Throw<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.NotPeriodStartCode}*");
+        LedgerBookPolicyRevisionRules.Validate(Request(), Book(), new(null, null, null, new DateOnly(2026, 9, 1), openStarts));
+    }
+
+    // Overlapping periods are allowed, so starting the August period does not mean a third-quarter
+    // period that overlaps it starts on 1 August too.
+    [Fact]
+    public void RevisionInsideAnOverlappingLongerPeriod_IsRefused_EvenAtTheStartOfAnotherPeriod()
+    {
+        IReadOnlyCollection<DateOnly> openStarts = [new DateOnly(2026, 7, 1), new DateOnly(2026, 8, 1)];
+        IReadOnlyCollection<(DateOnly, DateOnly)> ranges =
+            [(new DateOnly(2026, 7, 1), new DateOnly(2026, 9, 30)), (new DateOnly(2026, 8, 1), new DateOnly(2026, 8, 31))];
+        var straddling = () => LedgerBookPolicyRevisionRules.Validate(Request() with { EffectiveFrom = new(2026, 8, 1) }, Book(),
+            new(null, null, null, new DateOnly(2026, 9, 1), openStarts, ranges));
+
+        straddling.Should().Throw<LedgerBookValidationException>()
+            .WithMessage($"{LedgerBookPolicyRevisionRules.NotPeriodStartCode}*2026-07-01 to 2026-09-30*");
+        LedgerBookPolicyRevisionRules.Validate(Request(), Book(), new(null, null, null, new DateOnly(2026, 9, 1), openStarts, ranges));
+    }
+
     [Fact]
     public void MissingEffectiveDate_IsRefused()
     {
