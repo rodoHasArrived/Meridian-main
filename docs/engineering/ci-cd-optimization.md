@@ -494,6 +494,21 @@ script test suite 7.1 (run 47874446911).
 
 Expected job time is about 9 minutes; confirm on post-merge runs.
 
+### Test-free CodeQL and copilot-setup hardening — December 14, 2026
+
+Evidence from the 1,000 most recent workflow runs (14:47–20:11Z, December 14) and per-workflow
+history since December 1:
+
+- *CodeQL no longer analyzes `tests/`.* `Analyze csharp` ran 46 times at a median 25.9 minutes
+  (1,159 of 5,762 runner-minutes, about 20%); its analysis step alone took a median 25.0 minutes,
+  and 43 of 44 runs analyzed. `tests/` holds 1.05M of 2.38M C# lines and ships in no product.
+  `paths-ignore` applies to C# because both languages use `build-mode: none`. A test-only PR now
+  keeps both required `Analyze <language>` checks green without analysis, as for documentation.
+  Shipped sources under `src/` keep full coverage. Confirm the per-run saving on post-merge runs;
+  revert by removing the `tests` entry and the detector's `TESTS_ROOT` rule.
+- `copilot-setup-steps.yml`, the one workflow without top-level permissions or
+  `persist-credentials: false`, now has both.
+
 ### Main-push fan-out and CodeQL build removal — December 7, 2026
 
 Runner queueing, not job execution, set PR wall-clock. Measured Meridian CI runs on December 7

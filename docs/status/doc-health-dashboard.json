@@ -1,11 +1,11 @@
 {
-  "total_files": 1179,
-  "orphaned_count": 348,
+  "total_files": 1181,
+  "orphaned_count": 349,
   "no_heading_count": 233,
   "stale_count": 0,
   "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:b41b5f2d50212fa65eeeb8065ef9860aa5d64d4ef4ae86cc736482035f838125",
+  "signal_digest": "sha256:41b105f3c1850ca306dd1084ad6d4e1f2557e1077b830e0d6e785c2072912840",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -307,6 +307,7 @@
     "docs/docfx/api/index.md",
     "docs/engineering/accounting-lifecycle-investigation.md",
     "docs/engineering/accounting-opportunity-review.md",
+    "docs/engineering/documentation-review-2026-12-14-providers-retention.md",
     "docs/engineering/plans/security-master-review-2026-12-14.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
     "docs/engineering/security-master-review-2026-12-08.md",
@@ -2841,6 +2842,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/documentation-review-2026-12-14-providers-retention.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/etl-execution-ownership.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4025,6 +4033,13 @@
     },
     {
       "path": "docs/operators/ledger-currency-backfill.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/market-data-retention.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
