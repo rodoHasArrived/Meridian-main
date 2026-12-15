@@ -1,6 +1,7 @@
 // Execution quality for the selected account: each retained order's fills measured against the
 // quote retained when it was dispatched, added up by strategy. Read-only evidence; an order that
-// cannot be measured is listed with the reason and left out of the totals.
+// cannot be measured is listed with the reason and left out of the totals. Orders a strategy run
+// placed also carry the price the run was acting on, and are measured from that price as well.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
@@ -32,6 +33,21 @@ export const EXECUTION_QUALITY_COVERAGE_LABELS: Record<string, string> = {
   "stale-reference": "The quote was more than 30 seconds old or observed after dispatch",
   "charges-incomplete": "A commission, fee or explicit slippage charge is missing",
   "unsupported-instrument": "Not recorded as a US-dollar US equity"
+};
+
+/** Why an order is not measured from its strategy's decision price, in the operator's words. */
+export const DECISION_COVERAGE_LABELS: Record<string, string> = {
+  measured: "Measured from the decision price",
+  "no-decision-price": "No decision price was retained. Operator tickets, and orders placed outside a market event in their own symbol, carry none",
+  "decision-after-dispatch": "The decision is timed after dispatch, so the clocks disagree",
+  "dispatch-unmeasured": "Not measured at dispatch, so not measured from the decision"
+};
+export const decisionCoverageLabel = (coverage: string | null | undefined) =>
+  coverage == null ? "No fill yet" : DECISION_COVERAGE_LABELS[coverage] ?? coverage;
+const DECISION_SOURCE_LABELS: Record<string, string> = {
+  "strategy-event:trade": "price of the trade the strategy was handling",
+  "strategy-event:bar-close": "close of the bar the strategy was handling",
+  "strategy-event:quote-midpoint": "midpoint of the quote the strategy was handling"
 };
 
 export const coverageLabel = (coverage: string) => EXECUTION_QUALITY_COVERAGE_LABELS[coverage] ?? coverage;
@@ -87,6 +103,19 @@ function OrderCosts({ order, budget }: { order: JournalExecutionQualityOrder; bu
       <div><dt>Dispatch quote / average fill</dt><dd>{formatPrice(order.referencePrice)} / {formatPrice(order.averageFillPrice)}</dd></div>
       <div><dt>Quote source and observation</dt><dd>{order.referenceSource ?? UNAVAILABLE} · {order.referenceObservedAt ? formatTimestamp(new Date(order.referenceObservedAt)) : UNAVAILABLE}</dd></div>
     </dl>
+    <div className="space-y-2 border-t border-border pt-3" data-testid="order-decision-evidence">
+      <p className="font-semibold">From the strategy's decision</p>
+      {order.decision ? <>
+        <dl className="grid grid-cols-2 gap-2 tabular-nums">
+          <div><dt>Decision price</dt><dd>{formatPrice(order.decision.price)} · {DECISION_SOURCE_LABELS[order.decision.source] ?? order.decision.source}</dd></div>
+          <div><dt>Decided</dt><dd>{formatTimestamp(new Date(order.decision.observedAt))} · {formatSeconds(order.decision.secondsToDispatch)} before dispatch</dd></div>
+          <div><dt>Decision to dispatch quote</dt><dd>{formatShortfall(order.decision.decisionToDispatchCost)} · {formatShortfallBasisPoints(order.decision.decisionToDispatchBasisPoints)}</dd></div>
+          <div><dt>Dispatch quote to fills</dt><dd>{formatShortfall(order.priceShortfall)}</dd></div>
+          <div><dt>Fills against the decision price</dt><dd className="font-semibold">{formatShortfall(order.decision.decisionShortfall)} · {formatShortfallBasisPoints(order.decision.decisionShortfallBasisPoints)}</dd></div>
+        </dl>
+        <p className="text-muted-foreground">Basis points are of the filled quantity at the decision price. The dispatch quote is the side the order trades against, so the first figure includes the spread to that side.{order.unfilledQuantity > 0 ? " The unfilled quantity is not priced." : ""}</p>
+      </> : <p>{decisionCoverageLabel(order.decisionCoverage)}.</p>}
+    </div>
     <div className="space-y-2 border-t border-border pt-3">
       {order.cost ? <CostAmounts cost={order.cost} budget={budget} /> : <>
         <p>Total cost unavailable. {costCoverage(order)}</p>
@@ -162,6 +191,7 @@ export function ExecutionQualityPanel({ accountId }: { accountId: string }) {
   const shown = loadedKey === key ? quality : null;
   const selected = selection ? shown?.orders.find(order => orderKey(order) === selection) : null;
   const cost = shown?.total.cost;
+  const decision = shown?.total.decision;
   const unmeasured = shown ? shown.total.filledOrders - shown.total.measuredOrders : 0;
   return (
     <section aria-label="Execution quality" aria-busy={loading} className="panel-surface space-y-3 rounded-lg border border-border p-4">
@@ -210,6 +240,23 @@ export function ExecutionQualityPanel({ accountId }: { accountId: string }) {
               Total cost adds commissions, fees and explicit slippage charges to price shortfall. Select an order to inspect its cash flow and any missing evidence.
             </p>
           </section>
+          <section className="space-y-2 border-b border-border pb-3" aria-label="Cost from decision to fill">
+            <h4 className="text-sm font-semibold">From decision to fill</h4>
+            {decision ? <>
+              <p className="text-xs">
+                {formatCount(decision.measuredOrders)} of {formatCount(shown.total.measuredOrders)} measured {shown.total.measuredOrders === 1 ? "order retains" : "orders retain"} the price the strategy run was acting on. These figures include only those orders.
+              </p>
+              <dl className="grid grid-cols-2 gap-2 text-xs tabular-nums md:grid-cols-4" data-testid="execution-quality-decision">
+                <div><dt>Value at decision prices</dt><dd>{amount(decision.decisionValue)}</dd></div>
+                <div><dt>Decision to dispatch quote</dt><dd>{formatShortfall(decision.decisionToDispatchCost)}</dd></div>
+                <div><dt>Dispatch quote to fills</dt><dd>{formatShortfall(decision.dispatchToFillCost)}</dd></div>
+                <div><dt>Fills against decision prices</dt><dd className="font-semibold">{formatShortfall(decision.decisionShortfall)} · {formatShortfallBasisPoints(decision.decisionShortfallBasisPoints)}</dd></div>
+              </dl>
+            </> : <p className="text-xs" data-testid="execution-quality-no-decision">No measured order in this selection retains a decision price. Only orders placed by a strategy run carry one.</p>}
+            <p className="text-xs text-muted-foreground">
+              The decision price is the trade price, bar close or quote midpoint of the market event the strategy was handling when it placed the order. The dispatch quote is the side the order trades against, so the move to it includes the spread. Explicit slippage charges are not in these figures. Quantity left unfilled is not priced.
+            </p>
+          </section>
           {shown.byStrategy.length > 0 ? (
             <DenseDataTable<JournalExecutionQualityGroup>
               ariaLabel="Execution quality by strategy"
@@ -221,6 +268,9 @@ export function ExecutionQualityPanel({ accountId }: { accountId: string }) {
                 { id: "measured", label: "Orders measured", render: (group) => describeMeasured(group) },
                 { id: "shortfall", label: "Shortfall", numeric: true, sortValue: (group) => group.priceShortfall, render: (group) => formatShortfall(group.priceShortfall) },
                 { id: "bps", label: "Share of value", numeric: true, sortValue: (group) => group.priceShortfallBasisPoints, render: (group) => formatShortfallBasisPoints(group.priceShortfallBasisPoints) },
+                { id: "decided", label: "Measured from decision", render: (group) => group.decision ? `${group.decision.measuredOrders} of ${group.measuredOrders}` : UNAVAILABLE },
+                { id: "toDispatch", label: "Decision to dispatch", numeric: true, sortValue: (group) => group.decision?.decisionToDispatchCost, render: (group) => formatShortfall(group.decision?.decisionToDispatchCost) },
+                { id: "fromDecision", label: "From decision (bp)", numeric: true, sortValue: (group) => group.decision?.decisionShortfallBasisPoints, render: (group) => formatShortfallBasisPoints(group.decision?.decisionShortfallBasisPoints) },
                 { id: "covered", label: "Cost coverage", render: (group) => group.cost ? `${group.cost.coveredOrders} of ${group.filledOrders}` : UNAVAILABLE },
                 { id: "cost", label: "Total cost", numeric: true, sortValue: (group) => group.cost?.totalCost, render: (group) => formatShortfall(group.cost?.totalCost) },
                 { id: "costBps", label: "Total cost (bp)", numeric: true, sortValue: (group) => group.cost?.totalCostBasisPoints, render: (group) => formatShortfallBasisPoints(group.cost?.totalCostBasisPoints) }
@@ -248,6 +298,10 @@ export function ExecutionQualityPanel({ accountId }: { accountId: string }) {
               { id: "average", label: "Average fill", priority: "medium", numeric: true, render: (order) => formatPrice(order.averageFillPrice), exportValue: (order) => order.averageFillPrice ?? "" },
               { id: "shortfall", label: "Shortfall", numeric: true, render: (order) => formatShortfall(order.priceShortfall), exportValue: (order) => order.priceShortfall ?? "" },
               { id: "bps", label: "Share of value", priority: "medium", numeric: true, render: (order) => formatShortfallBasisPoints(order.priceShortfallBasisPoints), exportValue: (order) => order.priceShortfallBasisPoints ?? "" },
+              { id: "decisionPrice", label: "Decision price", priority: "low", numeric: true, render: (order) => formatPrice(order.decision?.price), exportValue: (order) => order.decision?.price ?? "" },
+              { id: "toDispatch", label: "Decision to dispatch", priority: "medium", numeric: true, sortValue: (order) => order.decision?.decisionToDispatchCost, render: (order) => formatShortfall(order.decision?.decisionToDispatchCost), exportValue: (order) => order.decision?.decisionToDispatchCost ?? "" },
+              { id: "fromDecision", label: "Fills against decision", priority: "medium", numeric: true, sortValue: (order) => order.decision?.decisionShortfall, render: (order) => formatShortfall(order.decision?.decisionShortfall), exportValue: (order) => order.decision?.decisionShortfall ?? "" },
+              { id: "decisionCoverage", label: "Decision coverage", priority: "low", wrap: true, render: (order) => decisionCoverageLabel(order.decisionCoverage), exportValue: (order) => decisionCoverageLabel(order.decisionCoverage) },
               { id: "cost", label: "Total cost", numeric: true, sortValue: (order) => order.cost?.totalCost, render: (order) => formatShortfall(order.cost?.totalCost), exportValue: (order) => order.cost?.totalCost ?? "" },
               { id: "excess", label: "Cost less budget", numeric: true, hideWhenEmpty: () => !budget, sortValue: (order) => order.cost?.excessCost, render: (order) => formatShortfall(order.cost?.excessCost), exportValue: (order) => order.cost?.excessCost ?? "" },
               { id: "attempt", label: "Attempt", priority: "low", render: (order) => order.attemptId ?? UNAVAILABLE, exportValue: (order) => order.attemptId ?? "" },

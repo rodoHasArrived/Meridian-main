@@ -548,6 +548,82 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         }
     }
 
+    /// <summary>
+    /// With full activity coverage and one valuation per day, only the link-history guard stands
+    /// between a paper opening equity and a live closing equity for the same external account.
+    /// </summary>
+    [Fact]
+    public async Task GetPerformanceAsync_FullyCoveredWindowAcrossRelink_RejectsPriorEnvironmentEquity()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var id = Guid.NewGuid();
+            var time = new FixedTimeProvider(ScopeTime);
+            var adapter = new DatedBroker(time);
+            var config = new CoreConfigStore(Path.Combine(root, "appsettings.json"));
+            await config.SaveAsync(new AppConfig(DataRoot: root, ProviderConnections: new ProviderConnectionsConfig(
+                Connections: [
+                    new ProviderConnectionConfig("paper-conn", "alpaca", "Paper", TenantId: "tenant",
+                        ExternalAccountId: ScopeAccount, CredentialEnvironment: "paper"),
+                    new ProviderConnectionConfig("live-conn", "alpaca", "Live", TenantId: "tenant",
+                        ExternalAccountId: ScopeAccount, CredentialEnvironment: "live")
+                ])));
+            var tracker = new ProviderRuntimeCredentialApplicationTracker();
+            var runtime = new ProviderRuntimeCredentialService(config, Substitute.For<IProviderCredentialStore>(), applicationTracker: tracker);
+            await using var services = new ServiceCollection().AddSingleton(config).AddSingleton(runtime)
+                .AddSingleton<TimeProvider>(time)
+                .AddSingleton<IFundAccountService, InMemoryFundAccountService>().BuildServiceProvider();
+            await AddScopedAccountAsync(services.GetRequiredService<IFundAccountService>(), id);
+            BrokeragePortfolioSyncService Restart() => new(new(root, TimeSpan.FromHours(2), "alpaca"),
+                [], [adapter], [adapter], services, NullLogger<BrokeragePortfolioSyncService>.Instance);
+            async Task SyncOnAsync(BrokeragePortfolioSyncService service, int day, decimal equity)
+            {
+                var close = new DateTimeOffset(2026, 12, day + 1, 0, 0, 0, TimeSpan.Zero);
+                time.UtcNow = close.AddMinutes(-1);
+                adapter.Equity = equity;
+                adapter.Window = new(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), close);
+                (await service.RunSyncAsync(id, passportTenantId: "tenant")).Health
+                    .Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+            }
+
+            await runtime.BindAsync("alpaca", "paper-conn", "tenant");
+            tracker.MarkApplied("alpaca");
+            var service = Restart();
+            (await service.LinkAccountAsync(id, new("alpaca", ScopeAccount, ConnectionId: "paper-conn")))!
+                .Environment.Should().Be("paper");
+            await SyncOnAsync(service, 8, 100_000m);
+
+            adapter.SyncEnvironment = "live";
+            await runtime.BindAsync("alpaca", "live-conn", "tenant");
+            tracker.MarkApplied("alpaca");
+            (await service.LinkAccountAsync(id, new("alpaca", ScopeAccount, ConnectionId: "live-conn")))!
+                .Environment.Should().Be("live");
+            await SyncOnAsync(service, 9, 125_000m);
+            await SyncOnAsync(service, 10, 126_250m);
+
+            service = Restart();
+            var contaminated = await service.GetPerformanceAsync(id, new DateOnly(2026, 12, 8), new DateOnly(2026, 12, 10));
+            contaminated.Coverage!.Status.Should().Be("Covered", "activity coverage alone must not be what blocks this window");
+            contaminated.HasSufficientHistory.Should().BeFalse();
+            contaminated.CashAdjustedReturn.Should().BeNull("26.25% would be paper opening equity against live closing equity");
+            contaminated.ReturnFigures.Should().BeEmpty();
+            contaminated.Warnings.Should().Contain(warning => warning.Contains("cannot be attributed"));
+
+            var live = await service.GetPerformanceAsync(id, new DateOnly(2026, 12, 9), new DateOnly(2026, 12, 10));
+            live.Coverage!.Status.Should().Be("Covered");
+            live.HasSufficientHistory.Should().BeTrue();
+            live.CashAdjustedReturn.Should().Be(1_250m);
+            var twr = live.ReturnFigures.Should().ContainSingle(row => row.Convention == "TimeWeighted").Which;
+            twr.Status.Should().Be("Reported");
+            twr.Value.Should().Be(0.01m);
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
     private static Task<IReadOnlySet<Guid>> AllowScope(IReadOnlyCollection<Guid> ids, CancellationToken ct)
         => Task.FromResult<IReadOnlySet<Guid>>(ids.ToHashSet());
 
@@ -602,5 +678,31 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
                 Cursor: Coverage is null ? null : new("cash-1", ScopeTime, 1, 1, IsComplete: true))
             { CashTransactionsSupported = ProvidesCash, Coverage = Coverage });
         }
+    }
+
+    /// <summary>One USD valuation per sync date, no positions and an attested empty cash window.</summary>
+    private sealed class DatedBroker(TimeProvider time) : IBrokeragePortfolioSync, IBrokerageActivitySync, IBrokerageSyncEnvironment
+    {
+        public string ProviderId => "alpaca";
+        public string SyncEnvironment { get; set; } = "paper";
+        public decimal Equity { get; set; }
+        public BrokerageActivityCoverageDto? Window { get; set; }
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+        {
+            var now = time.GetUtcNow();
+            var account = new BrokerageExternalAccountDto(ProviderId, externalAccountId, "Synthetic", "active", "USD",
+                now, new Dictionary<string, string> { ["environment"] = SyncEnvironment });
+            var nested = new BrokerageAccountSnapshotDto(ProviderId, externalAccountId, now, "USD", "active",
+                BrokerageMarginRegime.Cash, Equity, Equity, Equity, TradingBlocked: false);
+            return Task.FromResult(new BrokeragePortfolioSnapshotDto(account,
+                new BrokerageBalanceSnapshotDto(Equity, Equity, Equity, "USD"), [], now, nested, IsComplete: true));
+        }
+
+        public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(string externalAccountId,
+            DateTimeOffset? since = null, CancellationToken ct = default)
+            => Task.FromResult(new BrokerageActivitySnapshotDto(ProviderId, externalAccountId,
+                Window!.UntilExclusive, [], [], [], Cursor: new(null, null, 1, 0, IsComplete: true))
+            { CashTransactionsSupported = true, Coverage = Window });
     }
 }

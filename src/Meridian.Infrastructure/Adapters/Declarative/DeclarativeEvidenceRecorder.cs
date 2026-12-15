@@ -60,6 +60,13 @@ public sealed class DeclarativeEvidenceRecorder
 
     /// <summary>Retains the revision (first time only) and a receipt for <paramref name="acquisition"/>.</summary>
     public async Task<bool> RetainAsync(DeclarativeBarAcquisition acquisition, string? responseDigest, ILogger log)
+        => await RetainReceiptAsync(acquisition, responseDigest, log).ConfigureAwait(false) is not null;
+
+    /// <summary>
+    /// Retains the revision (first time only) and a receipt for <paramref name="acquisition"/>, and
+    /// returns the sealed receipt, or null when it could not be retained.
+    /// </summary>
+    public async Task<DeclarativeAcquisitionReceipt?> RetainReceiptAsync(DeclarativeBarAcquisition acquisition, string? responseDigest, ILogger log)
     {
         ArgumentNullException.ThrowIfNull(acquisition);
         try
@@ -70,15 +77,16 @@ public sealed class DeclarativeEvidenceRecorder
                 Volatile.Write(ref _revisionRetained, 1);
             }
 
-            await _store.AppendReceiptAsync(ToReceipt(acquisition, responseDigest), CancellationToken.None).ConfigureAwait(false);
-            return true;
+            var receipt = ToReceipt(acquisition, responseDigest);
+            await _store.AppendReceiptAsync(receipt, CancellationToken.None).ConfigureAwait(false);
+            return receipt;
         }
         catch (Exception ex)
         {
             Interlocked.Increment(ref _failures);
             log.Warning(ex, "Declarative provider {InstanceId} could not retain acquisition evidence for {Symbol}",
                 acquisition.Provenance.InstanceId, LogSanitizer.Sanitize(acquisition.RequestedSymbol));
-            return false;
+            return null;
         }
     }
 

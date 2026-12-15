@@ -45,6 +45,11 @@ public enum HistoricalDataUse
 /// When set, only these sources may serve the request (historical reproducibility). Pinning never
 /// overrides any other constraint.
 /// </param>
+/// <param name="Completeness">
+/// How complete an acquisition must be. Null applies the use's default: research and display allow
+/// explicitly partial acquisitions; backtest, valuation and redistribution require complete ones.
+/// Valuation and redistribution can never allow partial acquisitions.
+/// </param>
 public sealed record HistoricalSourceRequirement(
     string Symbol,
     DateOnly? From,
@@ -53,7 +58,12 @@ public sealed record HistoricalSourceRequirement(
     string? Currency,
     HistoricalDataUse Use = HistoricalDataUse.Research,
     string? Market = null,
-    IReadOnlyList<string>? PinnedSources = null);
+    IReadOnlyList<string>? PinnedSources = null,
+    HistoricalCompletenessRequirement? Completeness = null)
+{
+    /// <summary>The completeness requirement in force: the stated one, or the use's default.</summary>
+    public HistoricalCompletenessRequirement EffectiveCompleteness => Completeness ?? HistoricalAcquisitionAdmission.DefaultFor(Use);
+}
 
 /// <summary>
 /// A persisted, symbol-independent source requirement for backfill requests, jobs and schedules.
@@ -76,6 +86,12 @@ public sealed record HistoricalSourcePolicy
     /// <summary>When set, only these sources may serve, in this order.</summary>
     public IReadOnlyList<string>? PinnedSources { get; init; }
 
+    /// <summary>
+    /// <c>allowPartial</c>, <c>complete</c> or <c>attested</c>; null applies the use's default
+    /// (research and display allow partial acquisitions, every other use requires complete ones).
+    /// </summary>
+    public string? Completeness { get; init; }
+
     /// <summary>Every problem with the policy's values; empty when valid.</summary>
     public IReadOnlyList<string> Validate()
     {
@@ -90,6 +106,16 @@ public sealed record HistoricalSourcePolicy
             problems.Add("At most 32 sources may be pinned.");
         if (PinnedSources?.Any(string.IsNullOrWhiteSpace) == true)
             problems.Add("Pinned source names cannot be empty.");
+        if (!string.IsNullOrWhiteSpace(Completeness))
+        {
+            var completeness = HistoricalAcquisitionAdmission.Parse(Completeness);
+            if (completeness is null)
+                problems.Add("completeness must be allowPartial, complete or attested.");
+            else if (!string.IsNullOrWhiteSpace(Use) && HistoricalSourceResolver.ParseUse(Use) is { } use &&
+                     completeness < HistoricalAcquisitionAdmission.MinimumFor(use))
+                problems.Add($"{use.ToString().ToLowerInvariant()} use cannot allow partial acquisitions.");
+        }
+
         return problems;
     }
 
@@ -104,7 +130,8 @@ public sealed record HistoricalSourcePolicy
             string.IsNullOrWhiteSpace(Currency) ? null : Currency.Trim().ToUpperInvariant(),
             string.IsNullOrWhiteSpace(Use) ? HistoricalDataUse.Research : HistoricalSourceResolver.ParseUse(Use)!.Value,
             string.IsNullOrWhiteSpace(Market) ? null : Market.Trim(),
-            PinnedSources is { Count: > 0 } ? PinnedSources.Select(static p => p.Trim()).ToArray() : null);
+            PinnedSources is { Count: > 0 } ? PinnedSources.Select(static p => p.Trim()).ToArray() : null,
+            string.IsNullOrWhiteSpace(Completeness) ? null : HistoricalAcquisitionAdmission.Parse(Completeness));
     }
 
     /// <summary>Short stable label, for example <c>basis=raw;currency=USD;use=research</c>.</summary>
@@ -116,6 +143,9 @@ public sealed record HistoricalSourcePolicy
             $"use={(string.IsNullOrWhiteSpace(Use) ? "research" : Use.Trim().ToLowerInvariant())}",
             string.IsNullOrWhiteSpace(Market) ? null : $"market={Market.Trim()}",
             PinnedSources is { Count: > 0 } ? $"pinned={string.Join(',', PinnedSources)}" : null,
+            // Only an explicit requirement is named, so feeds written before it existed keep their label.
+            string.IsNullOrWhiteSpace(Completeness) ? null
+                : $"completeness={HistoricalAcquisitionAdmission.Name(HistoricalAcquisitionAdmission.Parse(Completeness) ?? HistoricalCompletenessRequirement.RequireComplete)}",
         }.Where(static p => p is not null));
 }
 
@@ -239,6 +269,8 @@ public static class HistoricalSourceResolver
             throw new ArgumentException("An unknown price basis cannot be required; omit it to accept any declared basis.", nameof(requirement));
         if (requirement.From is { } from && requirement.To is { } to && from > to)
             throw new ArgumentException("From must not be after To.", nameof(requirement));
+        if (requirement.EffectiveCompleteness < HistoricalAcquisitionAdmission.MinimumFor(requirement.Use))
+            throw new ArgumentException($"{requirement.Use} use cannot allow partial acquisitions.", nameof(requirement));
 
         var pinned = requirement.PinnedSources is { Count: > 0 } pins
             ? pins.Select(static p => p.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase)

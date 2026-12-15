@@ -88,9 +88,56 @@ No journal record is rewritten and no adjustment is posted.
 
 An order is measured only when every retained fill is priced, the fills account for the whole filled quantity, a quote was retained no more than 30 seconds before dispatch (the bound order admission uses), and the dispatch was recorded as a US-dollar US equity. Otherwise its row carries the reason (`unfilled`, `no-reference`, `stale-reference`, `fills-incomplete`, `unsupported-instrument`) and null figures. Totals by strategy, by symbol and overall add up measured orders only and state `measuredOrders` of `filledOrders`, so a partly covered total is never read as complete. This differs from the summary's `slippage`, which stays all-or-nothing for the account and window.
 
-The quote is the one observed at dispatch. The interval between a strategy's decision and dispatch is not priced, and neither is quantity left unfilled; `unfilledQuantity` is reported so it is not overlooked. The window selects orders by dispatch time and measures all of an order's fills, so an order belongs to one window; the summary's window selects fills by fill time, so the two need not agree for the same dates. Quantity that filled without a price is recovered only by a later cumulative-average report; a later increment price is not applied to it, and the order (and the summary's economics) is then incomplete. The report reads retained evidence, posts nothing and is not an input to any risk control or promotion check.
+The quote is the one observed at dispatch. Quantity left unfilled is not priced; `unfilledQuantity` is reported so it is not overlooked. The interval between a strategy's decision and dispatch is priced only for orders that retain a decision price (see below). The window selects orders by dispatch time and measures all of an order's fills, so an order belongs to one window; the summary's window selects fills by fill time, so the two need not agree for the same dates. Quantity that filled without a price is recovered only by a later cumulative-average report; a later increment price is not applied to it, and the order (and the summary's economics) is then incomplete. The report reads retained evidence, posts nothing and is not an input to any risk control or promotion check.
 
 The Orders screen includes filters, an inspector for retained events and notification deep links. Under the journal, an Execution quality panel shows the totals, a table by strategy and a row per order for the same account. Account/date totals are labeled separately from order-list symbol/strategy/tag/status filters.
+
+#### From decision to fill
+
+A strategy run records, on each order it places, the price in the market event its strategy
+was handling at that moment (`OrderRequest.DecisionReference`, set in
+`LiveStrategyExecutionContext.BeginMarketEvent`): the price of a trade event, the close of a bar
+event, or the midpoint of a quote event whose two sides are positive and uncrossed. Its time is
+the event's time. Only an order in the event's own symbol retains it. An order in another
+symbol, one placed from a fill callback, and one placed on an order-book or one-sided quote
+event retain nothing; an older price from the feed cache is never substituted. An operator
+ticket cannot supply one: order preview and submission refuse a ticket that carries
+`decisionReference`, because the submitter would be choosing the baseline their own cost is
+measured against. The decision price is evidence only. It does not price, size, route or admit
+an order.
+
+For an order that is measured at dispatch and retains a decision price, the report adds a
+`decision` block over the filled quantity:
+
+```text
+decisionToDispatchCost = (dispatch quote − decision price) × filled quantity × side
+decisionShortfall      = Σ (fill price − decision price) × fill quantity × side
+                       = decisionToDispatchCost + priceShortfall
+```
+
+`side` is +1 for a buy and −1 for a sell, so a positive figure is a cost. Basis points divide
+by the filled quantity valued at the decision price. A buy of 10 decided at $100.00, dispatched
+against a $100.20 quote and filled at $100.50 has $2.00 from decision to dispatch, $3.00 from
+dispatch to fill and $5.00 (50 bp) against the decision.
+
+Read the first figure with its basis in mind. The dispatch quote is the side the order trades
+against (the ask for a buy, the bid for a sell), while the decision price is a trade, a bar
+close or a midpoint. The move between them therefore includes the spread to that side as well
+as any drift while the order waited, including time parked for approval. `secondsToDispatch`
+reports that wait. It compares the event's time with the OMS clock; a feed clock ahead of the
+OMS clock yields `decision-after-dispatch` and no figure.
+
+Slippage charged as separate cash, as the paper engine does, is not in fill prices and so is
+not in these figures. Each group's `decision.explicitSlippageCost` totals it for the same
+orders, and is null when any of them reports none.
+
+`decisionCoverage` says why an order with a fill has no `decision` block: `no-decision-price`,
+`decision-after-dispatch` (the two clocks disagree, so nothing is measured) or
+`dispatch-unmeasured` (the order is not measured at dispatch either). Each group's `decision`
+totals cover only orders with the block and state `measuredOrders`, so its `dispatchToFillCost`
+can be less than the group's `priceShortfall`. Orders dispatched before this field existed have
+no decision price and read as `no-decision-price`. Unfilled quantity is not priced from the
+decision either: there is no opportunity-cost figure.
 
 #### Compare a run with a cost assumption
 
@@ -135,6 +182,26 @@ Enabling a webhook requires an absolute non-loopback HTTPS URL without embedded 
 The strategy warms up over the slow window, consumes one ordered observation per symbol/time, targets long-only equity market intents and maintains pending quantity through partial fills. A reversal waits until the entry completes. Pending identity is released by a complete fill or a terminal observer notification. The live adapter and backtest matching pass notify that observer for their terminal removals. The current backtest day-end expiry path removes Day orders without that callback. An unfilled or partially filled Day order can therefore leave its pending identity retained and suppress later decisions; those runs do not establish expiry-handling parity.
 
 `GET /api/execution/strategy-parity?accountId=...&runId=...` compares an authorized run with its authorized retained parent. It requires matching strategy/version/parameters, bar input, data provenance, execution realism, initial capital, universe and full ended-run evidence. It compares normalized fill sequences and net P&L within one cent. Missing evidence is `not-comparable`; mismatches are `observed-differences`. Agreement grants no promotion or live authority. Actual paper fills may differ from a replay even when the decision implementation is shared.
+
+The same report carries a `cost` block when execution assumptions are retained for the parent
+run, or for the run itself when it has no parent with them. It sets the flat slippage the
+research assumed (`ExecutionRealismDescriptor.SlippageBasisPoints`) beside what the run's
+retained orders cost against their decision prices (`fromDecisionBasisPoints`, from the
+execution-quality report above filtered to the run). Slippage charged to those orders as
+separate cash is added when every one of them reports it (`explicitSlippageIncluded`), so a
+paper run cannot read as inside the assumption on fill prices alone; otherwise none is added
+and the check says so. A backtest applies its slippage to each
+fill off the bar price the strategy saw, so the decision price is the like-for-like baseline;
+the dispatch-quote figure leaves out the move from decision to dispatch and is shown as context
+only. Both sides are slippage in basis points of traded value and exclude commissions and
+fees. `status` is `within-assumption`, `above-assumption`, or `no-observed-cost` when no order
+of the run is measured from a decision price. The counts say how many filled orders the observed
+figure covers; a figure from one order of twenty is not a verdict on the run. A non-zero
+`assumedMarketImpactCoefficient` means the research also modelled size-dependent impact, which
+the flat figure leaves out. A `COST_ASSUMPTION` check states the same in words; if the journal
+cannot be read it is `unassessed` and the rest of the report is returned. It never
+changes the report's parity `status`, and nothing here alters an assumption, a limit, a
+promotion decision or an order.
 
 ## Hermetic tests and opt-in broker probe
 

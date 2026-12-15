@@ -26,3 +26,48 @@ it("withholds comparison evidence and journal links returned for another run", a
   expect(await screen.findByText(/comparison evidence is unavailable/)).toBeVisible();
   expect(screen.queryByRole("link")).toBeNull();
 });
+
+it("sets the research slippage assumption beside the cost observed against decision prices", async () => {
+  // 50 bp observed on 1 of 2 filled orders against a 20 bp assumption: 30 bp above.
+  vi.spyOn(api, "apiGetJson").mockResolvedValue({
+    ...report,
+    cost: {
+      assumptionRunId: "backtest", assumptionSource: "parent-run", assumedSlippageBasisPoints: 20, assumedMarketImpactCoefficient: 0.1,
+      filledOrders: 2, measuredOrders: 2, dispatchToFillBasisPoints: 29.94,
+      decisionMeasuredOrders: 1, fromDecisionBasisPoints: 50, fromDecisionLessAssumedBasisPoints: 30, status: "above-assumption", explicitSlippageIncluded: true
+    }
+  });
+  renderWithRouter(<StrategyRunParityPanel runId="paper" accountId="a" />);
+  const cost = await screen.findByTestId("parity-cost");
+  expect(cost).toHaveTextContent("Observed cost is above the assumption.");
+  expect(cost).toHaveTextContent("Assumed slippage (parent run)20.00 bp");
+  expect(cost).toHaveTextContent("Observed against decision prices50.00 bp · 1 of 2 filled orders");
+  expect(cost).toHaveTextContent("Observed less assumed+30.00 bp");
+  expect(cost).toHaveTextContent("Against dispatch quotes only (not compared)29.94 bp · 2 of 2 filled orders");
+  expect(cost).toHaveTextContent("size-dependent impact");
+  expect(cost).toHaveTextContent("Price cost plus slippage charged as separate cash. Commissions and fees are excluded.");
+  expect(cost).toHaveTextContent("This changes no assumption, limit or approval.");
+});
+
+it("keeps an unmeasured observed cost apart from zero and shows no block without an assumption", async () => {
+  vi.spyOn(api, "apiGetJson").mockResolvedValue({
+    ...report,
+    cost: {
+      assumptionRunId: "paper", assumptionSource: "run", assumedSlippageBasisPoints: 5, assumedMarketImpactCoefficient: 0,
+      filledOrders: 1, measuredOrders: 1, dispatchToFillBasisPoints: 29.94,
+      decisionMeasuredOrders: 0, fromDecisionBasisPoints: null, fromDecisionLessAssumedBasisPoints: null, status: "no-observed-cost"
+    }
+  });
+  const first = renderWithRouter(<StrategyRunParityPanel runId="paper" accountId="a" />);
+  const cost = await screen.findByTestId("parity-cost");
+  expect(cost).toHaveTextContent("No order is measured from a decision price, so nothing is compared.");
+  expect(cost).toHaveTextContent(`Observed less assumed${VALUE_STATE_LABELS.unavailable}`);
+  expect(cost).toHaveTextContent("Assumed slippage (this run)5.00 bp");
+  expect(cost).not.toHaveTextContent("size-dependent impact");
+  first.unmount();
+
+  vi.spyOn(api, "apiGetJson").mockResolvedValue(report);
+  renderWithRouter(<StrategyRunParityPanel runId="paper" accountId="a" />);
+  expect(await screen.findByText(/not-comparable/)).toBeVisible();
+  expect(screen.queryByTestId("parity-cost")).toBeNull();
+});

@@ -60,6 +60,10 @@ public static partial class ExecutionEndpoints
             return Refuse(errors[0].Message);
         if (request.Quantity <= 0m)
             return Refuse("Order quantity must be positive.");
+        // A decision price is evidence a strategy run records about itself. Taken from a ticket it
+        // would let the submitter choose the baseline their own execution cost is measured against.
+        if (request.DecisionReference is not null)
+            return Refuse("A decision price is recorded by a strategy run and cannot be supplied on a ticket.");
         if (request.Type is OrderType.Market or OrderType.Limit or OrderType.StopMarket or OrderType.StopLimit)
         {
             if (request.TrailPrice.HasValue || request.TrailPercent.HasValue)

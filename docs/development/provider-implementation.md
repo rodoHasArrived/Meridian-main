@@ -171,6 +171,18 @@ Projected primary and adjusted columns retain their own distinct basis companion
 features require a consistent known historical basis; a raw/adjusted transition cannot become an
 investment return. Incompatible mixed export schemas fail explicitly instead of dropping bar fields.
 
+### Acquisition completeness
+
+A nonempty `GetDailyBarsAsync` result does not establish that the requested window was acquired
+completely. An adapter that can tell (it admits or refuses rows, or knows sessions it could not
+request) should also implement `IHistoricalAcquisitionEvidenceProvider.AcquireDailyBarsAsync` and
+return a `HistoricalAcquisitionAttestation` for that call: completeness, rows received, admitted and
+refused, refusal codes, dated gaps, and the retained receipt ID when it keeps evidence. Return the
+evidence with the call; never derive it from mutable "last acquisition" state. Adapters without the
+capability stay compatible and are classified `Unattested`. Source policies refuse attested-partial
+acquisitions for backtest, valuation and redistribution use, and composite routing reports them as
+`completed-partial`. See [declarative connectors](declarative-connectors.md#acquisition-completeness).
+
 ### Registration in CompositeHistoricalDataProvider
 
 Do not assume that adding a service to DI makes the composite discover it. Add the compatible
