@@ -31,8 +31,10 @@ public sealed class ConfigurationChangeStatusViewModel : BindableBase
         {
             var status = await _load(ct);
             ct.ThrowIfCancellationRequested();
-            if (version != _version) return;
-            if (status is null) throw new InvalidOperationException("Host setting status unavailable.");
+            if (version != _version)
+                return;
+            if (status is null)
+                throw new InvalidOperationException("Host setting status unavailable.");
             Paths = string.Join(Environment.NewLine, status.PendingChanges.Select(change => $"{change.Path}: {change.Impact}"));
             if (status.RequiresRestart)
             {
@@ -58,7 +60,8 @@ public sealed class ConfigurationChangeStatusViewModel : BindableBase
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception)
         {
-            if (version != _version) return;
+            if (version != _version)
+                return;
             Title = "Setting activation unavailable";
             Detail = hasLocalSave
                 ? "Desktop settings are saved locally, but host application is unverified. Restore the host connection and refresh; restart Meridian before relying on changed provider settings."

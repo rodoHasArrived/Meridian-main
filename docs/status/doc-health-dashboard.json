@@ -1,11 +1,11 @@
 {
-  "total_files": 1208,
+  "total_files": 1209,
   "orphaned_count": 349,
   "no_heading_count": 244,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 84,
-  "signal_digest": "sha256:48c4f817a4bca3c8ea04b5b5cb242bc2a2a56a7aab0d114358fddba1a25f131b",
+  "signal_digest": "sha256:6cd250d0e1306db059402bf1b9693cd102e0d7b065034f249a4386b9a0a7835d",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3553,6 +3553,13 @@
       "stale": false
     },
     {
+      "path": "docs/examples/decision-studies/README.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/examples/provider-template/README.md",
       "has_heading": true,
       "todo_count": 1,
@@ -4114,13 +4121,6 @@
     },
     {
       "path": "docs/operators/economic-scenarios.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operators/exact-parquet.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4947,6 +4947,13 @@
     },
     {
       "path": "docs/reference/database-schema.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/decision-studies.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

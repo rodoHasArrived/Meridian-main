@@ -122,7 +122,7 @@ XLSX, Parquet or Arrow. It owns format IO, formula-safe spreadsheet escaping and
 interpreting accounting records. Ledger-backed `ExportLedgerAsync` projections are extension methods
 compiled by `Meridian.Storage.Accounting`, keeping the primitives assembly independent of Ledger.
 
-The [exact Parquet operator guide](../../docs/operators/exact-parquet.md) describes event-specific
+The [exact Parquet operator guide](../../docs/operators/research-working-sets.md#exact-parquet-market-data-exports) describes event-specific
 artifacts, the DECIMAL(38) admission limit and the manifest-bound Python loader.
 
 The `arrow-feather` analysis profile preserves signed Int64 values and exactly admitted CLR

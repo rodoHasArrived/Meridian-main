@@ -316,7 +316,8 @@ public sealed class ResolvedHistoricalSourceReader
             {
                 _log.Warning("Historical source {Source} could not serve {Symbol}: {Reason}", sourceId, LogSanitizer.Sanitize(requirement.Symbol), ex.GetType().Name);
                 attempts.Add(new(sourceId, "failed", $"{ex.GetType().Name}: {ex.Message}", 0, ClassifyFailure(ex),
-                    (ex as DeclarativeResponseRejectedException)?.Acquisition?.ToAttestation()));
+                    (ex as DeclarativeResponseRejectedException)?.Acquisition?.ToAttestation()
+                    ?? (ex as Polygon.PolygonRejectedException)?.Attestation));
                 continue;
             }
 
@@ -389,6 +390,7 @@ public sealed class ResolvedHistoricalSourceReader
         Meridian.Core.Exceptions.RateLimitException => "rate-limited",
         DeclarativeInstrumentUnresolvedException => "unavailable",
         DeclarativeResponseRejectedException => "invalid",
+        Polygon.PolygonRejectedException rejected => rejected.Status,
         _ => "unavailable"
     };
 
