@@ -17,7 +17,7 @@ failover, coverage resume and every downstream consumer use it unchanged.
 | --- | --- | --- |
 | Provider type | definition file, `connectorId` | `acme-prices` |
 | Provider instance | `Backfill.DeclarativeConnectors[]`, `InstanceId` | `acme-us`, `acme-sandbox` |
-| Credential | secret store, by `secretReference` name | `MERIDIAN_CONNECTOR_SECRET__ACME_API_KEY` |
+| Credential | Host process environment, using the normalized `secretReference` | `MERIDIAN_CONNECTOR_SECRET__ACME_API_KEY` |
 | Definition revision | computed `sha256:` of the definition | recorded on every acquisition |
 | Instance revision | computed `sha256:` of definition + instance settings | recorded on every acquisition |
 
@@ -299,10 +299,11 @@ Use **Validate and preview offline** to inspect admitted bars and refusal reason
 mapping and run again, or cancel to discard the draft.
 
 After a preview admits bars, download the validated revision as JSON. The export excludes
-samples. Bearer authentication uses the connector ID as a secret reference. Supply the value
-separately on the host. Verify entitlement independently, install the file, configure the
-instance under `Backfill.DeclarativeConnectors` as described above, restart Meridian and reload
-the catalog to verify the registered revision.
+samples. Bearer authentication uses the connector ID as a secret reference. Set the environment
+variable shown in the installation instructions on the Meridian host process before restarting.
+For `example-daily`, that variable is `MERIDIAN_CONNECTOR_SECRET__EXAMPLE_DAILY`. Verify entitlement
+independently, install the file, configure the instance under `Backfill.DeclarativeConnectors` as
+described above, restart Meridian and reload the catalog to verify the registered revision.
 
 For API clients, run the definition against responses copied from the vendor's
 documentation or a sandbox account:

@@ -177,6 +177,7 @@ describe("Daily-bar authoring from the catalog", () => {
     const close = form.getByLabelText("Close path");
     const submit = form.getByText("Validate and preview offline");
     await user.selectOptions(form.getByLabelText("Price basis"), "splitAdjusted");
+    await user.selectOptions(form.getByLabelText("Authentication"), "bearer");
     await user.type(close, ".*");
     await user.click(submit);
     expect(await form.findByRole("alert")).toHaveTextContent("historicalBars.fields.close (invalid-path)");
@@ -190,6 +191,7 @@ describe("Daily-bar authoring from the catalog", () => {
     expect(await form.findByRole("table", { name: "Admitted daily bars" })).toHaveTextContent("105");
     expect(form.getByText(/Expected USD/)).toBeInTheDocument();
     expect(form.getByText(/Mapped symbol/)).toHaveTextContent("AAPL · Session date (yyyy-MM-dd) · USD · Split adjusted");
+    expect(form.getByText("MERIDIAN_CONNECTOR_SECRET__EXAMPLE_DAILY").closest("li")).toHaveTextContent("Meridian host process environment before restarting");
     expect(form.getByText(/"DefinitionPath"/)).toHaveTextContent('"Enabled": false');
     const exportLink = form.getByRole("link", { name: /Export definition v1.0.0/ });
     expect(decodeURIComponent(exportLink.getAttribute("href")!.split(",")[1])).toBe(canonical);

@@ -50,7 +50,7 @@ function PreviewResult({ preview }: { preview: Preview }) {
         <h5 className="font-semibold">Manual installation required</h5>
         <ol className="list-decimal space-y-1 pl-5">
           <li>Confirm vendor entitlement and place {filename} in the host’s config/connectors directory.</li>
-          {preview.bearer && <li>Supply the bearer token through the host secret store under reference <code>{connectorId}</code>.</li>}
+          {preview.bearer && <li>Set <code>MERIDIAN_CONNECTOR_SECRET__{connectorId.toUpperCase().replace(/[.-]/g, "_")}</code> to the bearer token in the Meridian host process environment before restarting.</li>}
           <li>
             In the host’s backfill configuration, append a disabled instance to the declarative connectors list.
             Choose a unique instance ID and verify the file path. Enable the instance only when authorized.
