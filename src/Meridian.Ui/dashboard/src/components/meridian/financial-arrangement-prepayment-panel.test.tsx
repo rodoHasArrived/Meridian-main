@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
 import * as arrangementApi from "@/lib/api/financial-arrangement.api";
@@ -93,4 +93,25 @@ describe("FinancialArrangementPrepaymentPanel", () => {
     expect(await screen.findByText(/balance after scheduled principal is 80000/)).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Prepayment scenario rows" })).not.toBeInTheDocument();
   });
+
+  it("discards a pending response when an input changes before it arrives", async () => {
+    let resolve: (value: FinancialArrangementPrepaymentScenario) => void = () => {};
+    let signal: AbortSignal | undefined;
+    api.previewFinancialArrangementPrepaymentScenario.mockImplementation((_request, options) => {
+      signal = options?.signal;
+      return new Promise((r) => { resolve = r; });
+    });
+    render(<FinancialArrangementPrepaymentPanel definition={loan} discountRateUnit="Percent" />);
+    fill("2027-01-01", "30000");
+    fireEvent.change(screen.getByLabelText("Prepayment application"), { target: { value: "PreserveInstallments" } });
+    fireEvent.click(screen.getByRole("button", { name: "Project hypothetical prepayment" }));
+
+    fireEvent.change(screen.getByLabelText("Prepayment application"), { target: { value: "RecastInstallments" } });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { resolve(result); });
+
+    expect(screen.queryByRole("table", { name: "Prepayment scenario rows" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Project hypothetical prepayment" })).toBeEnabled();
+  });
 });
+

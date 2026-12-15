@@ -49,6 +49,14 @@ export function FinancialArrangementPrepaymentPanel({ definition, discountRateUn
 
   if (definition.prepayment == null) return null;
 
+  /** Any input edit discards the shown result and any pending request, so an old scenario never reappears under new inputs. */
+  function invalidate() {
+    inFlight.current?.abort();
+    inFlight.current = null;
+    setScenario(null);
+    setBusy(false);
+  }
+
   async function run() {
     const trimmedAmount = amount.trim();
     const rate = discountRate.trim();
@@ -91,21 +99,21 @@ export function FinancialArrangementPrepaymentPanel({ definition, discountRateUn
     <div className="grid gap-2 border-t border-border/60 pt-3" aria-label="Voluntary prepayment scenario">
       <div className="flex flex-wrap items-end gap-2">
         <label className="grid gap-1 font-medium text-muted-foreground">Prepayment date (scheduled payment date)
-          <Input aria-label="Prepayment date" type="date" value={date} onChange={(e) => { setDate(e.target.value); setScenario(null); }} />
+          <Input aria-label="Prepayment date" type="date" value={date} onChange={(e) => { setDate(e.target.value); invalidate(); }} />
         </label>
         <label className="grid gap-1 font-medium text-muted-foreground">Prepaid principal ({definition.currency})
-          <Input aria-label="Prepaid principal" value={amount} onChange={(e) => { setAmount(e.target.value); setScenario(null); }} />
+          <Input aria-label="Prepaid principal" value={amount} onChange={(e) => { setAmount(e.target.value); invalidate(); }} />
         </label>
         <label className="grid gap-1 font-medium text-muted-foreground">Later installments
           <Select aria-label="Prepayment application" value={application}
-            onChange={(e) => { setApplication(e.target.value as ArrangementPrepaymentApplication | ""); setScenario(null); }}>
+            onChange={(e) => { setApplication(e.target.value as ArrangementPrepaymentApplication | ""); invalidate(); }}>
             <option value="">Choose the agreement's election…</option>
             <option value="PreserveInstallments">{applicationLabel.PreserveInstallments}</option>
             <option value="RecastInstallments">{applicationLabel.RecastInstallments}</option>
           </Select>
         </label>
         <label className="grid gap-1 font-medium text-muted-foreground">Discount rate ({discountRateUnit}, optional)
-          <Input aria-label="Prepayment discount rate" value={discountRate} onChange={(e) => { setDiscountRate(e.target.value); setScenario(null); }} />
+          <Input aria-label="Prepayment discount rate" value={discountRate} onChange={(e) => { setDiscountRate(e.target.value); invalidate(); }} />
         </label>
         <Button type="button" size="sm" variant="outline" disabled={busy} aria-busy={busy} onClick={() => void run()}>
           {busy ? "Projecting…" : "Project hypothetical prepayment"}
