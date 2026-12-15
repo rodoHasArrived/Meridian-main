@@ -138,6 +138,17 @@ queued job has committed 700. A 500-request plan is refused because only 300 rem
 
 ### Modeled acquisition cost
 
+In Data → Backfills, preview a request. With **Manage providers** permission, open
+**Manage pricing terms** and choose **Add period** or **Edit period**. Terms apply
+to the provider across the host. Effective dates are inclusive in UTC. End the earlier
+period before the next starts. Enter the usage reading and its UTC timestamp.
+Choose **Preview estimate** to compare both schedules using the same request count.
+Today uses the current instant and other dates use the end of the selected UTC day.
+
+Choose **Save revision** and preview the backfill again. After a conflicting edit,
+**Reload periods** keeps the draft for comparison. Review the updated terms and
+preview again. All amounts are estimates and no invoice is generated.
+
 Operators can declare each provider account's commercial terms in `Backfill.PricingPlans`, keyed by
 runtime historical provider ID. The backfill preview, the estimate retained at submission, and the
 completion receipt then show a modeled cost for the planned and observed requests. Meridian never

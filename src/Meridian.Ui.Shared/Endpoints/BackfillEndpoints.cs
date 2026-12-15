@@ -38,6 +38,7 @@ public static class BackfillEndpoints
     {
         var group = app.MapGroup("").WithTags("Backfill");
         group.RequireWorkstationTenantScope();
+        group.MapPricing();
 
         group.MapGet(UiApiRoutes.BackfillReceipts, (Guid? before, HttpContext context, [FromServices] BackfillCoordinator? backfill) =>
         {
@@ -180,7 +181,10 @@ public static class BackfillEndpoints
                 var preview = queue is null
                     ? await backfill.PreviewAsync(request, tenantId, ct).ConfigureAwait(false)
                     : await queue.PreviewAsync(request, tenantId, ct).ConfigureAwait(false);
-                return Results.Json(preview, jsonOptionsIndented);
+                return Results.Json(preview with
+                {
+                    CanManagePricing = EndpointAuthorization.HasPermission(context, UserPermission.ManageProviders)
+                }, jsonOptionsIndented);
             }
             catch (InvalidOperationException ex)
             {
@@ -211,7 +215,7 @@ public static class BackfillEndpoints
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
         .ProducesProblem(StatusCodes.Status504GatewayTimeout)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
-        .RequirePermission(UserPermission.TriggerBackfill);
+        .RequireAnyPermission(UserPermission.TriggerBackfill, UserPermission.ManageProviders);
 
         // Run backfill
         group.MapPost(UiApiRoutes.BackfillRun, async (

@@ -236,7 +236,7 @@ public static class AcquisitionCostModel
 
         // Whole-period total: fixed fee plus every unit beyond the allowance this period.
         long? periodBeyond = terms.Included is { } periodAllowance && terms.Used is { } periodUsed
-            ? Math.Max(0, periodUsed + units - periodAllowance)
+            ? Math.Max(0, checked(periodUsed + units) - periodAllowance)
             : null;
         var periodBeyondMin = periodBeyond ?? beyondMin;
         var overageKnown = terms.OverageAllowed && terms.OveragePrice is { } knownPrice ? periodBeyondMin * knownPrice : 0m;
@@ -255,7 +255,8 @@ public static class AcquisitionCostModel
             terms.FixedFee, terms.OveragePrice, incremental, lower, upper, unpriced, periodTotal, knownPortion,
             ExceedsPlanAllowance: beyondMin > 0,
             MayExceedPlanAllowance: beyondMax > 0,
-            IsComplete: incremental is not null && periodTotal is not null,
+            IsComplete: incremental is not null && periodTotal is not null &&
+                (!terms.OverageAllowed || terms.OveragePrice is not null),
             Assumptions: assumptions.Distinct(StringComparer.Ordinal).ToArray());
     }
 
