@@ -148,7 +148,7 @@ public static class ExchangeWorkbookWriter
             w.WriteStartElement("c", MainNs);
             w.WriteAttributeString("r", ExchangeWorkbookReader.ColumnName(c) + r);
             var kind = kinds?[c] ?? Kind.Text;
-            if (kind == Kind.Number && decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))
+            if (kind == Kind.Number && IsSpreadsheetExact(value))
             {
                 // The stored literal is the canonical decimal itself, so its scale and digits survive.
                 w.WriteElementString("v", MainNs, value);
@@ -175,6 +175,16 @@ public static class ExchangeWorkbookWriter
         }
         w.WriteEndElement();
     }
+
+    /// <summary>
+    /// A value is written as a number cell only when a spreadsheet holds it exactly (at most 15
+    /// significant digits, below 10^15) and the import reader accepts it unchanged. Anything else is a
+    /// text cell, so exporting never makes valid financial data unimportable or open to rounding.
+    /// </summary>
+    private static bool IsSpreadsheetExact(string value)
+        => decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number)
+           && ExchangeWorkbookReader.SignificantDigits(value) <= 15
+           && Math.Abs(number) < 1_000_000_000_000_000m;
 
     private static void ContentTypes(XmlWriter w)
     {

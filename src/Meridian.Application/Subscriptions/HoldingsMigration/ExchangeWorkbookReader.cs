@@ -29,6 +29,13 @@ public static class ExchangeWorkbookReader
     public const int MaxColumns = 1_024;
     public const int MaxCellLength = 32_767;
 
+    /// <summary>
+    /// Data cells materialized across all rows. Sparse rows are widened to the header, so this bounds
+    /// memory independently of the compressed or decompressed size. A 16 MiB CSV cannot hold more
+    /// fields than this either.
+    /// </summary>
+    public const long MaxMaterializedCells = 10_000_000;
+
     /// <summary>Largest exact integer a spreadsheet keeps (15 significant digits).</summary>
     private const decimal SpreadsheetPrecisionLimit = 1_000_000_000_000_000m;
 
@@ -119,6 +126,7 @@ public static class ExchangeWorkbookReader
         var rows = new List<ExchangeTableRow>();
         int? limitRow = null;
         var lastRow = 0;
+        long materialized = 0;
         using var reader = XmlReader.Create(new MemoryStream(xml, writable: false), XmlSettings);
         while (reader.Read())
         {
@@ -138,7 +146,8 @@ public static class ExchangeWorkbookReader
                 if (headerIssue is not null)
                     return ExchangeTable.Failed(ExchangeSourceFormat.Workbook, new(rowNumber, null, "MalformedHeader",
                         $"The header row holds a cell that is not plain text: {headerIssue.Message}"));
-                headerCount = cells.Keys.Max() + 1;
+                // Formatting-only cells past the table are not columns.
+                headerCount = cells.Where(c => c.Value.Text.Trim().Length > 0).Select(c => c.Key + 1).DefaultIfEmpty(0).Max();
                 header = new ExchangeTableRow(rowNumber, Enumerable.Range(0, headerCount)
                     .Select(i => cells.TryGetValue(i, out var c) ? c.Text.Trim() : string.Empty).ToArray());
                 continue;
@@ -149,6 +158,10 @@ public static class ExchangeWorkbookReader
                 break;
             }
             var width = Math.Max(headerCount, cells.Where(c => c.Value.Text.Length > 0 || c.Value.Issue is not null).Select(c => c.Key + 1).DefaultIfEmpty(0).Max());
+            materialized += width;
+            if (materialized > MaxMaterializedCells)
+                throw new WorkbookRejectedException("WorkbookLimitExceeded",
+                    $"The worksheet holds more than {MaxMaterializedCells} cells across its rows and columns. Split the file.");
             var values = new string[width];
             var issues = new List<ExchangeTableIssue>();
             for (var i = 0; i < width; i++)
@@ -256,6 +269,9 @@ public static class ExchangeWorkbookReader
             return new(string.Empty, null);
         if (!decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
             return new(value, Issue(cellRef, "UnreadableCell", $"Cell {cellRef} holds a number that cannot be represented exactly."));
+        if (!PreservesLiteral(value, number))
+            return new(value, Issue(cellRef, "InexactNumber",
+                $"Cell {cellRef} stores {value}, which cannot be held as an exact decimal. Store it as text; Meridian does not round financial values."));
         if (context.DateStyles.Contains(style))
             return SerialDate(cellRef, value, number, context);
         if (SignificantDigits(value) > 15)
@@ -303,6 +319,16 @@ public static class ExchangeWorkbookReader
                 $"Cell {cellRef} holds a date, but the profile date format '{context.Conventions.DateFormat}' cannot express a date."));
         }
     }
+
+    /// <summary>
+    /// True when the parsed decimal has exactly the literal's significant digits, so parsing neither
+    /// rounded nor underflowed (for example <c>1E-29</c> parses to zero).
+    /// </summary>
+    public static bool PreservesLiteral(string literal, decimal value)
+        => string.Equals(Digits(literal), Digits(value.ToString(CultureInfo.InvariantCulture)), StringComparison.Ordinal);
+
+    private static string Digits(string literal)
+        => literal.Split('E', 'e')[0].TrimStart('-', '+').Replace(".", string.Empty, StringComparison.Ordinal).Trim('0');
 
     /// <summary>Digits of the stored literal's mantissa, ignoring sign, point, exponent and leading or trailing zeros.</summary>
     public static int SignificantDigits(string literal)

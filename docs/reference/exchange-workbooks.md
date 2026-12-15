@@ -23,11 +23,11 @@ recognises a workbook from its content, not its file name.
 | Rule | Behaviour |
 | --- | --- |
 | Sheet | The first visible worksheet is read. The stage records which sheet was read and which were not (`WorkbookSource` warning). |
-| Header | The first non-empty row is the header. Its cells must be plain text. |
+| Header | The first non-empty row is the header. Its cells must be plain text. Formatted but empty cells after the last named column are not columns. |
 | Row numbers | Diagnostics use the worksheet's own row numbers. Empty rows are skipped. |
 | Text cells | Read exactly, so leading zeros are kept. |
 | Number cells | Read from the stored literal, never through a rounded display. Under a `Comma` profile the decimal point is written as a comma before the profile reads it. |
-| Inexact numbers | A stored value with more than 15 significant digits (for example `0.30000000000000004`, the binary result of `0.1 + 0.2`) is refused with `InexactNumber`. Meridian does not round financial values. |
+| Inexact numbers | A stored value with more than 15 significant digits (for example `0.30000000000000004`, the binary result of `0.1 + 0.2`) is refused with `InexactNumber`. Meridian does not round financial values. A literal that cannot be held as an exact decimal (for example `1E-29`, which would otherwise read as zero) is refused the same way. |
 | Large numbers | A number at or above 10^15 is refused with `NumberBeyondSpreadsheetPrecision`: a spreadsheet keeps 15 significant digits, so an identifier or amount that large may already have lost digits. Store it as text. |
 | Date cells | A cell with a date number format (built-in or custom, 1900 or 1904 date system) becomes a calendar date in the profile's date format. A time of day is refused with `DateTimeCell`; the non-existent 1900-02-29 is refused. A date typed as text is read as text under the profile's date format. |
 | Formulas | Refused with `FormulaCell`, even when the cached result looks right. Paste values instead. The rejection export shows the formula, neutralized so it cannot run. |
@@ -44,7 +44,7 @@ rejection export.
 | Macros, external links | Never read or run. Their presence is noted on the stage. |
 | Entity expansion, external entities | Document type definitions are prohibited; no external resource is resolved. |
 | Decompression bombs | Each part is limited to 64 MiB and the whole workbook to 160 MiB of decompressed bytes, counted as they are read rather than taken from the archive's own size fields. The compressed upload limit (16 MiB) and the 200,000-row limit still apply. |
-| Oversized content | At most 512 archive parts, 1,024 columns, 2,000,000 shared strings and 32,767 characters per cell. |
+| Oversized content | At most 512 archive parts, 1,024 columns, 2,000,000 shared strings, 32,767 characters per cell and 10,000,000 cells across all data rows (sparse rows count at the header's width). |
 | Non-workbook archives | A ZIP without `xl/workbook.xml` is refused with `UnsupportedWorkbook`. |
 
 ## Export
@@ -63,7 +63,7 @@ can be compared) and `X-Meridian-Exchange-Omitted-Fields` headers, plus `X-Merid
 
 | Sheet | Content |
 | --- | --- |
-| 1 (`holdings` or `activity`) | The canonical columns. Quantities, prices and amounts are number cells whose stored literal is the canonical decimal (`1000.10` keeps its scale); dates are date cells (`yyyy-mm-dd`); identifiers are text cells. Text that a spreadsheet could read as a formula keeps the canonical export's neutralizing apostrophe. No cell is a formula. |
+| 1 (`holdings` or `activity`) | The canonical columns. Quantities, prices and amounts are number cells whose stored literal is the canonical decimal (`1000.10` keeps its scale); a value a spreadsheet cannot hold exactly (more than 15 significant digits, or 10^15 and above) is written as text instead, so it reimports unchanged; dates are date cells (`yyyy-mm-dd`); identifiers are text cells. Text that a spreadsheet could read as a formula keeps the canonical export's neutralizing apostrophe. No cell is a formula. |
 | 2 (`columns`) | What each column means. |
 | 3 (`about`) | Schema and version, canonical content hash, row count and every omitted field. |
 

@@ -218,6 +218,63 @@ public sealed class ExchangeWorkbookTests : IDisposable
         stage.Diagnostics.Should().Contain(d => d.Code == "MissingMappedColumn" && d.Field == "fees");
     }
 
+    [Fact]
+    public void FormattingOnlyHeaderCells_PastTheTableAreNotColumns()
+    {
+        // A styled but empty cell at P1 (three columns past the 15-column header) used to add three
+        // unnamed duplicate columns and block an otherwise valid file.
+        var header = Header(ActivityColumns).Concat([Empty(), Empty(), Empty(), new CellSpec("s=\"1\">")]).ToArray();
+        var stage = StageActivity(Xlsx(header,
+            Row(2, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(), Empty(), Empty(), Empty(), Empty(), N("10"), S("USD"), S("D-1"), N("1"))));
+
+        stage.Status.Should().Be(ActivityStageStatus.Ready);
+        stage.SourceHeaders.Should().Equal(ActivityColumns);
+    }
+
+    [Fact]
+    public void LiteralsThatDecimalParsingWouldRoundOrUnderflow_AreRefused()
+    {
+        // 1E-29 is below decimal's 28-digit scale: parsing yields 0, which must never become a zero balance.
+        var stage = StageActivity(Xlsx(Header(ActivityColumns),
+            Row(2, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(), Empty(), Empty(), Empty(), Empty(), N("1E-29"), S("USD"), S("D-1"), N("1")),
+            Row(3, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(), Empty(), Empty(), Empty(), Empty(), N("1E-3"), S("USD"), S("D-2"), N("1"))));
+
+        stage.Diagnostics.Should().Contain(d => d.RowNumber == 2 && d.Code == "InexactNumber" && d.Field == "net_cash_amount");
+        stage.Rows.Single(r => r.Disposition == ActivityRowDisposition.Accepted).NetCashAmount.Should().Be(0.001m);
+        ExchangeWorkbookReader.PreservesLiteral("1000.10", 1000.10m).Should().BeTrue();
+        ExchangeWorkbookReader.PreservesLiteral("1E-29", 0m).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ValuesBeyondSpreadsheetPrecision_ExportAsTextAndReimportExactly()
+    {
+        // 1234567890123.456 has 16 significant digits: a spreadsheet number cell cannot hold it.
+        var service = HoldingsService();
+        var source = await service.StageAsync(Tenant, Company, "operator-a", HoldingsSnapshotSchema.CanonicalProfileId, "h.csv", Stream(Csv(HoldingsHeader,
+            "1,cash,ACCT-001,2026-12-01,,,,,USD,,,1234567890123.456,",
+            "1,cash,ACCT-001,2026-12-01,,,,,EUR,,,2000.00,")));
+
+        var workbook = ExchangeWorkbookWriter.FromCanonicalCsv(HoldingsSnapshotCsvWriter.FromStage(source), HoldingsSnapshotSchema.WorkbookLayout);
+        var sheet = Part(workbook, "xl/worksheets/sheet1.xml");
+        sheet.Should().NotContain("<v>1234567890123.456</v>").And.Contain("<t xml:space=\"preserve\">1234567890123.456</t>");
+        sheet.Should().Contain("<v>2000.00</v>", "exact values stay numeric");
+
+        var reimported = await service.StageAsync(Tenant, Company, "operator-a", HoldingsSnapshotSchema.CanonicalProfileId, "h.xlsx", new MemoryStream(workbook));
+        reimported.Status.Should().Be(HoldingsStageStatus.Ready);
+        reimported.Rows.Single(r => r.Currency == "USD").Amount.Should().Be(1234567890123.456m);
+    }
+
+    [Fact]
+    public void SparseWideWorksheets_AreBoundedByMaterializedCellsNotJustBytes()
+    {
+        // 1,024 header columns × 9,766 one-cell rows = 10,000,384 widened cells, just over the
+        // 10,000,000 budget, from a worksheet of well under a megabyte.
+        var header = Enumerable.Range(0, 1024).Select(i => S("c" + i)).ToArray();
+        var rows = Enumerable.Range(2, 9_766).Select(n => Row(n, S("x"))).ToArray();
+
+        Diagnose(Xlsx(header, rows)).Should().Be("WorkbookLimitExceeded");
+    }
+
     // ---- workbook fixtures, assembled from raw sheet XML ----
 
     private static readonly string[] ActivityColumns = ActivityHeader.Split(',');
