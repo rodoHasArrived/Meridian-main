@@ -32,6 +32,9 @@ public sealed record SecurityMasterAccountingEventRequest(
     IReadOnlyList<SecurityActualCashActivity>? ActualActivity = null,
     decimal AmountTolerance = 0.01m)
 {
+    public bool StrictHistoricalPreview { get; init; }
+    public IReadOnlyList<SecurityAccountingTermsCoverage> TermsCoverage { get; init; } = [];
+
     /// <summary>Retained input coverage failures, even when no safe position can be calculated.</summary>
     public IReadOnlyList<SecurityMasterAccountingIssueDto> SourceCoverageIssues { get; init; } = [];
 }
@@ -175,7 +178,11 @@ public sealed record SecurityMasterAccountingEventResult(
     IReadOnlyList<ExpectedAccountingEventDto> ExpectedEvents,
     IReadOnlyList<AccrualCalculationResultDto> AccrualCalculations,
     IReadOnlyList<ExpectedJournalPreviewDto> JournalPreviews,
-    IReadOnlyList<SecurityMasterAccountingIssueDto> Issues);
+    IReadOnlyList<SecurityMasterAccountingIssueDto> Issues)
+{
+    public IReadOnlyList<SecurityAccountingTermsCoverage> TermsCoverage { get; init; } = [];
+    public int UnsupportedHistoricalPreviewCount => TermsCoverage.Count(static row => !row.SupportsSingleTermsPreview);
+}
 
 /// <summary>Indicates that no Security Master accounting-event request is available from the configured source.</summary>
 /// <summary>
@@ -230,6 +237,11 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
         var previews = new List<ExpectedJournalPreviewDto>();
         var issues = new List<SecurityMasterAccountingIssueDto>(request.SourceCoverageIssues);
 
+        var exclusiveEnd = new DateTimeOffset(request.PeriodEnd.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var coverage = request.TermsCoverage
+            .Where(row => row.PeriodStart == request.PeriodStart && row.PeriodEnd == request.PeriodEnd)
+            .ToDictionary(static row => row.SecurityId);
+
         foreach (var position in request.Positions)
         {
             // SHORT positions fail closed BEFORE any generation: the position magnitudes are
@@ -250,6 +262,30 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             }
 
             var security = ResolveSecurity(position, securities, securitiesBySymbol);
+            var id = position.SecurityId ?? security?.SecurityId;
+            var evidence = id is Guid key ? coverage.GetValueOrDefault(key) : null;
+            if (id is Guid heldId && (evidence is null ||
+                (evidence.SupportsSingleTermsPreview && !MatchesValidity(evidence, security?.TermsValidity, exclusiveEnd))))
+            {
+                evidence = new(heldId, request.PeriodStart, request.PeriodEnd, SecurityTermsHistoryStatus.Unknown, null, false);
+                coverage[heldId] = evidence;
+            }
+
+            if (request.StrictHistoricalPreview && evidence?.SupportsSingleTermsPreview != true)
+            {
+                var reason = evidence?.ChangedWithinPeriodAt is { } change
+                    ? $"Economics changed at {change:O}."
+                    : $"History is {evidence?.History ?? SecurityTermsHistoryStatus.Unknown}.";
+                if (evidence?.UsedCompatibilityFallback == true)
+                    reason += " The current projection is a compatibility fallback.";
+                issues.Add(CreateIssue("SM_HISTORICAL_TERMS_UNSUPPORTED", "security-master",
+                    position.Symbol, position.AccountId,
+                    $"Withheld preview for security '{id}' (source version {evidence?.SourceVersion?.ToString() ?? "unknown"}) " +
+                    $"for [{request.PeriodStart:yyyy-MM-dd}, {request.PeriodEnd:yyyy-MM-dd}). {reason}",
+                    ReconciliationBreakSeverity.High));
+                continue;
+            }
+
             if (security is null)
             {
                 issues.Add(CreateIssue(
@@ -338,15 +374,27 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             GenerateFactorPaydownEvents(request, security, position, events, previews, issues);
         }
 
-        // Coverage failures can repeat across positions. Cash breaks, however, represent
-        // individual expected events and provider occurrences, even without a transaction ID.
+        var unmatched = new List<SecurityMasterAccountingIssueDto>();
+        ReconcileActualActivity(request, events, issues, unmatched);
+        // Repeated expectations may report the same break. Preserve every unmatched provider occurrence.
         var resultIssues = issues
             .DistinctBy(static issue => $"{issue.Code}|{issue.Source}|{issue.Symbol}|{issue.AccountId}|{issue.Reason}", StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        ReconcileActualActivity(request, events, resultIssues);
+            .Concat(unmatched)
+            .ToArray();
 
-        return new SecurityMasterAccountingEventResult(events, accruals, previews, resultIssues);
+        return new SecurityMasterAccountingEventResult(events, accruals, previews, resultIssues)
+        {
+            TermsCoverage = coverage.Values.ToArray()
+        };
     }
+
+    // Identifier-only revisions can start inside the period. The timeline assessment supplies
+    // continuity, while the final segment must govern the instant just before the exclusive end.
+    private static bool MatchesValidity(SecurityAccountingTermsCoverage evidence,
+        SecurityAccountingTermsValidity? validity, DateTimeOffset exclusiveEnd)
+        => validity is { ChangedWithinPeriodAt: null } &&
+            validity.StreamVersion == evidence.SourceVersion && validity.ValidFrom < exclusiveEnd &&
+            (validity.ValidTo is null || validity.ValidTo >= exclusiveEnd);
 
     private static SecurityMasterAccountingSecurity? ResolveSecurity(
         SecurityMasterAccountingPosition position,
@@ -726,7 +774,8 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
     private static void ReconcileActualActivity(
         SecurityMasterAccountingEventRequest request,
         IReadOnlyList<ExpectedAccountingEventDto> expectedEvents,
-        List<SecurityMasterAccountingIssueDto> issues)
+        List<SecurityMasterAccountingIssueDto> issues,
+        List<SecurityMasterAccountingIssueDto> unmatched)
     {
         var actualRows = (request.ActualActivity ?? [])
             .Where(row => row.PayDate >= request.PeriodStart && row.PayDate < request.PeriodEnd)
@@ -789,15 +838,20 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
                 continue;
             }
 
-            var sameKindCandidates = candidates
-                .Where(actual => MatchesExpectedKind(expected, actual))
-                .ToArray();
-            var oppositeKindCandidates = candidates
-                .Where(actual => !MatchesExpectedKind(expected, actual))
-                .ToArray();
+            var hasSameKind = false;
+            decimal actualAmount = 0m;
+            foreach (var actual in candidates)
+            {
+                if (MatchesExpectedKind(expected, actual))
+                {
+                    hasSameKind = true;
+                    actualAmount += ResolveComparableAmount(actual, expected);
+                }
+            }
+
             var expectedAmount = expected.PrincipalAmount > 0m ? expected.PrincipalAmount : expected.IncomeAmount;
 
-            if (sameKindCandidates.Length == 0 && oppositeKindCandidates.Length > 0)
+            if (!hasSameKind)
             {
                 issues.Add(CreateIssue(
                     expected.PrincipalAmount > 0m ? "FACTOR_PAYDOWN_CLASSIFICATION_MISMATCH" : "ACCRUAL_CLASSIFICATION_MISMATCH",
@@ -813,7 +867,6 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
                 continue;
             }
 
-            var actualAmount = sameKindCandidates.Sum(actual => ResolveComparableAmount(actual, expected));
             if (Math.Abs(actualAmount - expectedAmount) > request.AmountTolerance)
             {
                 issues.Add(CreateIssue(
@@ -844,7 +897,7 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             var reason = actual.SecurityId is Guid supplied
                 ? $"no expected cash for supplied security ID {supplied}"
                 : "the symbol does not identify exactly one expected security";
-            issues.Add(CreateIssue(
+            unmatched.Add(CreateIssue(
                 code,
                 actual.SourceName,
                 actual.Symbol ?? actual.SecurityId?.ToString("N") ?? "unknown",

@@ -95,7 +95,7 @@ public sealed partial class AnalysisExportService
 
         try
         {
-            var sourceFiles = FindSourceFiles(request);
+            var sourceFiles = FindSourceFiles(request, profile.Format == ExportFormat.Parquet);
 
             var symbols = sourceFiles
                 .Where(f => f.Symbol != null)
@@ -120,11 +120,20 @@ public sealed partial class AnalysisExportService
                 var fileInfo = new FileInfo(file.Path);
                 totalSourceBytes += fileInfo.Length;
 
-                await foreach (var record in ReadJsonlRecordsAsync(file.Path, ct, preserveExactNumbers: profile.Format == ExportFormat.Arrow))
+                await foreach (var record in ReadJsonlRecordsAsync(file.Path, ct, profile.Format))
                 {
                     totalRecords++;
                     if (sampleRecords.Count < sampleSize)
+                    {
+                        if (profile.Format == ExportFormat.Parquet)
+                        {
+                            ValidateMembership(record, file.Symbol, CanonicalEvent(file.EventType));
+                            foreach (var key in record.Keys)
+                                if (record[key] is ExactNumber number)
+                                    record[key] = number.ToInvariantString();
+                        }
                         sampleRecords.Add(record);
+                    }
                 }
             }
 
@@ -267,7 +276,7 @@ public sealed partial class AnalysisExportService
             }
 
             // Find source files to export
-            var sourceFiles = FindSourceFiles(request);
+            var sourceFiles = FindSourceFiles(request, profile.Format == ExportFormat.Parquet);
 
             // The collector may replace a partition between assessment and export. Both steps
             // must read the same bytes. Keep original paths for output names and lineage only.
@@ -366,8 +375,7 @@ public sealed partial class AnalysisExportService
             result.TotalRecords = exportedFiles.Sum(f => f.RecordCount);
             result.TotalBytes = exportedFiles.Sum(f => f.SizeBytes);
             result.Symbols = exportedFiles
-                .Where(f => f.Symbol != null)
-                .Select(f => f.Symbol!)
+                .SelectMany(f => f.GetSymbols())
                 .Distinct()
                 .ToArray();
 
@@ -386,7 +394,7 @@ public sealed partial class AnalysisExportService
                 result.DataDictionaryPath = dictPath;
             }
 
-            if (profile.IncludeLoaderScript)
+            if (profile.IncludeLoaderScript && (profile.Format != ExportFormat.Parquet || request.IncludeManifest))
             {
                 var scriptPath = await GenerateLoaderScriptAsync(
                     request.OutputDirectory, profile, exportedFiles, ct);
@@ -445,7 +453,7 @@ public sealed partial class AnalysisExportService
         }
     }
 
-    private List<SourceFile> FindSourceFiles(ExportRequest request)
+    private List<SourceFile> FindSourceFiles(ExportRequest request, bool requireEvent = false)
     {
         if (!Directory.Exists(_dataRoot))
             return new List<SourceFile>();
@@ -458,10 +466,11 @@ public sealed partial class AnalysisExportService
             .Select(f => f!)
             .Where(f => request.Symbols is not { Length: > 0 } ||
                         request.Symbols.Contains(f.Symbol, StringComparer.OrdinalIgnoreCase))
-            .Where(f => request.EventTypes is not { Length: > 0 } ||
-                        request.EventTypes.Contains(f.EventType, StringComparer.OrdinalIgnoreCase))
             .Where(f => !f.Date.HasValue ||
                         (f.Date.Value >= request.StartDate.Date && f.Date.Value <= request.EndDate.Date))
+            .Where(f => request.EventTypes is not { Length: > 0 } ||
+                        request.EventTypes.Contains(requireEvent ? CanonicalEvent(f.EventType) : f.EventType,
+                            StringComparer.OrdinalIgnoreCase))
             .OrderBy(f => f.Symbol)
             .ThenBy(f => f.Date)
             .ToList();

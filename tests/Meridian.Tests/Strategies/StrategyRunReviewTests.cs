@@ -76,6 +76,54 @@ public sealed class StrategyRunReviewTests : IDisposable
     }
 
     [Fact]
+    public async Task ReviewOfAnAccountBoundPaperRun_RecordsNoWholeAccountReturnOrDrawdown()
+    {
+        // Same session as WithinRangePaper, but trading inside a fund account: its retained 3%
+        // return and 8% drawdown are the whole account's, which every other surface withholds.
+        var bound = WithinRangePaper() with { FundAccountId = Guid.Parse("7d1f3a52-0c4e-4b8a-9a61-2f0e5b8c4d11") };
+        var service = Service(WithinRangePaper(), Backtest());
+        var unboundFingerprint = (await service.GetAsync("paper-1", Scope))!.CurrentFingerprint;
+        _runs["paper-1"] = bound;
+
+        var before = await service.GetAsync("paper-1", Scope);
+        before!.CurrentFingerprint.Should().NotBe(unboundFingerprint, "the withheld figures are not part of what was read");
+        before.MeasuresToAcknowledge.Should().Equal(["max-drawdown"]);
+
+        var result = await service.RecordAsync("paper-1",
+            new RecordStrategyRunReviewRequest(Tokens.ConclusionContinueObserving, "Account-bound session.",
+                ExpectedFingerprint: before.CurrentFingerprint),
+            "reviewer-1", Scope);
+
+        var review = result!.Review!;
+        review.Measures.Single(measure => measure.Code == "return-per-day")
+            .Should().Be(new StrategyRunReviewMeasureDto("return-per-day", "Net return per weekday", "fraction", 0.0005m, null, "not-judged"));
+        review.Measures.Single(measure => measure.Code == "max-drawdown").Observed.Should().BeNull();
+        (await service.GetAsync("paper-1", Scope))!.Standing.Should().Be(Tokens.StandingCurrent);
+    }
+
+    [Fact]
+    public async Task ReviewAgainstALeanImportWithoutAReportedReturn_RecordsNoResearchReturn()
+    {
+        var lean = Fixture.Run("bt-1", RunType.Backtest, new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31),
+            totalReturn: 0m, maxDrawdown: 0m,
+            tca: new TcaCostSummary(13_100m, 13_100_000m, 13_100_000m, 26_200_000m, 5.0, 524, 262, 262),
+            retainedFillCount: 524,
+            leanImport: new ImportedMetricCoverage(StartingCapital: false, TotalReturn: false, SharpeRatio: false))
+            .WithStrategyArtifact(Version);
+        var service = Service(WithinRangePaper(), lean);
+
+        var before = await service.GetAsync("paper-1", Scope);
+        var result = await service.RecordAsync("paper-1",
+            new RecordStrategyRunReviewRequest(Tokens.ConclusionContinueObserving, "Imported research.",
+                ExpectedFingerprint: before!.CurrentFingerprint),
+            "reviewer-1", Scope);
+
+        var perDay = result!.Review!.Measures.Single(measure => measure.Code == "return-per-day");
+        perDay.Research.Should().BeNull("a Lean placeholder zero is not a reported return");
+        perDay.Observed.Should().Be(0.002m);
+    }
+
+    [Fact]
     public async Task SupportingReview_MustAcknowledgeEveryMeasureOutsideItsRange()
     {
         // 75 fills: fills and turnover per weekday are 2.5x research and the 10% drawdown exceeds 8%.
