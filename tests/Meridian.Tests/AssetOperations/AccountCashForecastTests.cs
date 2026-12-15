@@ -1,3 +1,4 @@
+using Meridian.Contracts.Ledger;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.AssetOperations;
@@ -12,8 +13,35 @@ public sealed class AccountCashForecastTests : IDisposable
     private static readonly DateOnly Start = new(2026, 10, 1);
     private static readonly DateOnly End = Start.AddDays(6);
     private static readonly DateTimeOffset Recorded = new(2026, 10, 8, 0, 0, 0, TimeSpan.Zero);
-    private static readonly AccountCashForecastScopeDto Scope = new("tenant", "company", "account-a", "book-a", "USD");
+    private static readonly AccountCashForecastScopeDto Scope = new("tenant", "company", "account-a", "26a00000-aaaa-4000-8000-000000000001", "USD");
     private readonly string _dataRoot = Path.Combine(Path.GetTempPath(), "meridian-account-cash-tests", Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public void Impact_UsesRevisionAndBookCalendarAndSeparatesUnpinnedExpectations()
+    {
+        var book = Guid.NewGuid();
+        var scope = Scope with { BookId = book.ToString("D") };
+        var original = Flow("coupon", "original", AccountCashFlowStatus.Expected, 25m) with
+        {
+            BookId = scope.BookId,
+            SecurityId = Guid.NewGuid(),
+            TermsVersionId = Guid.NewGuid()
+        };
+        var possible = original with { FlowId = "other", VersionId = "missing", TermsVersionId = null };
+        var unrelated = original with { FlowId = "other-security", VersionId = "excluded", SecurityId = Guid.NewGuid() };
+        var snapshot = AccountCashForecastEngine.Build(Request([original, possible, unrelated], 100m) with { Scope = scope });
+        var period = new LedgerPeriodDto(Guid.NewGuid(), book, 2026, 10, "October", Start, End,
+            LedgerPeriodStatusDto.HardClosed, Recorded, Recorded, 2);
+        var reused = original with { TermsVersionId = Guid.NewGuid() };
+        var otherWindow = AccountCashForecastEngine.Build(Request([reused], 100m) with { Scope = scope, PeriodEnd = End.AddDays(1) });
+        var impact = CashForecastImpact.Investigate(scope, [snapshot, otherWindow], [period with { LedgerBookId = Guid.NewGuid() }, period],
+            snapshot.SnapshotId, original.VersionId);
+        impact.Confirmed.Should().ContainSingle().Which.Expectation.Should().Be(original);
+        impact.Possible.Should().ContainSingle().Which.Expectation.Should().Be(possible);
+        impact.FirstAffectedPeriod.Should().Be(period);
+        FluentActions.Invoking(() => CashForecastImpact.Investigate(Scope, [snapshot], [], snapshot.SnapshotId, original.VersionId))
+            .Should().Throw<InvalidDataException>();
+    }
 
     [Fact]
     public void Build_ReconcilesActualCashAndRecognizesReceiptInsteadOfEconomicOrSettlementDate()
@@ -398,6 +426,39 @@ public sealed class AccountCashForecastTests : IDisposable
         history[1].Inputs.Flows.Single().Amount.Should().Be(200m);
         history[1].Inputs.Flows.Single().SupersedesVersionId.Should().Be(original.VersionId);
         history[0].Inputs.Flows.Single().ProjectionEngineVersion.Should().Be(FactorPaydownProjectionService.EngineVersion);
+        var october = new LedgerPeriodDto(Guid.NewGuid(), Guid.Parse(Scope.BookId), 2026, 10, "October 2026",
+            Start, new(2026, 10, 31), LedgerPeriodStatusDto.HardClosed, Recorded, Recorded, 2);
+        var impact = CashForecastImpact.Investigate(Scope, history, [october], first.SnapshotId, original.VersionId);
+        var retained = impact.Confirmed.Should().ContainSingle().Which;
+        retained.Expectation.FactorReceipt!.CurrentFace.Should().Be(700m);
+        retained.Expectation.FactorReceipt.PositionId.Should().Be(position);
+        retained.Expectation.FactorReceipt.PositionVersion.Should().Be(1);
+        var proposal = impact.ProposedReplacements.Should().ContainSingle().Which;
+        proposal.OriginalVersionId.Should().Be(original.VersionId);
+        proposal.RetainedRevision.Expectation.FactorReceipt!.CurrentFace.Should().Be(600m);
+        proposal.RetainedRevision.Expectation.Amount.Should().Be(200m);
+        impact.RequiresAccountingReview.Should().BeTrue();
+        impact.CanPost.Should().BeFalse();
+        impact.CanRecalculate.Should().BeFalse();
+        impact.FirstAffectedPeriod.Should().Be(october);
+        impact.CompleteDependencies.Should().Be(1);
+        var unknown = CashForecastImpact.Investigate(Scope, history, [], first.SnapshotId, original.VersionId);
+        unknown.FirstAffectedPeriod.Should().BeNull();
+        unknown.CompleteDependencies.Should().Be(0);
+        var later = original with
+        {
+            EconomicDate = Start.AddDays(3),
+            VersionId = "later",
+            FlowId = "next-payment",
+            Provenance = Provenance("later", AccountCashEvidenceRole.Projection, Start.AddDays(3)),
+            FactorReceipt = null
+        };
+        var next = AccountCashForecastEngine.Build(Request([later], 100m));
+        CashForecastImpact.Investigate(Scope, [first, next], [], first.SnapshotId, original.VersionId)
+            .Possible.Should().ContainSingle().Which.Expectation.Should().Be(later);
+        var altered = original with { FactorReceipt = original.FactorReceipt! with { CurrentFace = 900m } };
+        await restarted.Invoking(s => s.CaptureAsync(Request([altered], 100m))).Should().ThrowAsync<ArgumentException>();
+        (await restarted.GetHistoryAsync(Scope)).Should().BeEquivalentTo(history);
         var repeated = await restarted.CaptureAsync(Request([revised], 100m) with
         {
             ClosingCash = null,
@@ -406,7 +467,10 @@ public sealed class AccountCashForecastTests : IDisposable
             CorrectionRationale = "Retain the unchanged revised factor prediction on the following run."
         });
         repeated.Inputs.Flows.Single().SupersedesVersionId.Should().Be(original.VersionId);
-        (await restarted.GetHistoryAsync(Scope)).Should().HaveCount(3);
+        var allRuns = await restarted.GetHistoryAsync(Scope);
+        allRuns.Should().HaveCount(3);
+        CashForecastImpact.Investigate(Scope, allRuns, [], first.SnapshotId, original.VersionId)
+            .ProposedReplacements.Should().ContainSingle();
     }
 
     [Fact]

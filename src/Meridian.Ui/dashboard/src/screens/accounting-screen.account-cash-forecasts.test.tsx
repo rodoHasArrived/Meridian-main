@@ -11,7 +11,7 @@ import type {
 } from "@/types/account-oversight";
 
 vi.mock("@/lib/api/account-oversight.api", () => ({
-  previewAccountFunding: vi.fn(), listCashForecasts: vi.fn(), getCashForecast: vi.fn(), captureCashForecast: vi.fn(),
+  investigateCashForecast: vi.fn(), previewAccountFunding: vi.fn(), listCashForecasts: vi.fn(), getCashForecast: vi.fn(), captureCashForecast: vi.fn(),
   parseCashForecastImport: vi.fn((text: string) => JSON.parse(text))
 }));
 const api = vi.mocked(oversightApi);
@@ -204,6 +204,29 @@ describe("AccountCashForecastsPanel", () => {
     expect(screen.getAllByRole("link", { name: "Inspect evidence and review", hidden: true })[0]).toHaveAttribute("href", `/reporting/evidence?subjectKind=account&subjectId=${scope.accountId}`);
     expect(screen.getAllByText("135.664386886625").length).toBeGreaterThan(0);
     expect(screen.getByText("Select an earlier retained run to inspect its original predictions. Corrections append a linked version and preserve the earlier inputs.")).toBeInTheDocument();
+  });
+
+  it("traces a retained MBS factor without authorizing accounting or capturing a new forecast", async () => {
+    const user = userEvent.setup();
+    const factor = { ...request().flows[0], flowType: "FactorPaydown", amount: "100", currency: "USD",
+      factorReceipt: { positionId: "pool-position", positionVersion: 1, heldFace: "1000", priorFactor: "0.8", currentFactor: "0.7", currentFace: "700" } };
+    const retained = snapshot(request({ flows: [factor] }));
+    const period = { periodId: "period-1", ledgerBookId: scope.ledgerBookId, label: "October", status: "HardClosed" };
+    const row = { snapshotId: retained.snapshotId, runId: retained.inputs.runId, expectation: factor, periods: [period], reason: "Same observation" };
+    api.listCashForecasts.mockResolvedValue([retained]);
+    api.investigateCashForecast.mockResolvedValue({
+      scope: retained.inputs.scope, versionId: factor.versionId, confirmed: [row], possible: [],
+      firstAffectedPeriod: period, completeDependencies: 1, requiresAccountingReview: true, canPost: false, canRecalculate: false,
+      proposedReplacements: [{ originalVersionId: factor.versionId, retainedRevision: { ...row, runId: "revised", snapshotId: "snapshot-2",
+        expectation: { ...factor, versionId: "v2", amount: "200", factorReceipt: { ...factor.factorReceipt, currentFactor: "0.6", currentFace: "600" } } } }]
+    });
+    render(view(scope, { ...context, canWrite: false }));
+    await user.click(await screen.findByRole("button", { name: "Investigate impact" }));
+    expect(await screen.findByText(/Original face 700/)).toBeInTheDocument();
+    expect(screen.getByText(/Revised face 600/)).toBeInTheDocument();
+    expect(screen.getByText("October")).toBeInTheDocument();
+    expect(screen.getByText(/separate explicit review/)).toBeInTheDocument();
+    expect(api.captureCashForecast).not.toHaveBeenCalled();
   });
 
   it("retains earlier predictions when a linked factor correction is inspected", async () => {

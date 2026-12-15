@@ -2,7 +2,7 @@ import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { LedgerBook } from "@/types";
 import type {
-  AccountCashForecastRequest, AccountCashForecastSnapshot, AccountCashReconciliationCase, AccountFundingPreview,
+  CashForecastImpact, AccountCashForecastRequest, AccountCashForecastSnapshot, AccountCashReconciliationCase, AccountFundingPreview,
   AccountCashReconciliationRequest, AccountCashReconciliationRun, ApproveClosePriceSetRequest,
   ClosePriceSet, CreateClosePriceSetRequest, OversightContext, OversightScope
 } from "@/types/account-oversight";
@@ -13,6 +13,8 @@ const decimal = /^-?\d+(?:\.\d+)?$/;
 const sha256 = /^(?!0{64}$)[0-9a-f]{64}$/i;
 const decimalFields = new Set([
   "minimumCash", "additionalFundingRequired", "remainingAmount", "receivedGrossAmount", "expectedAmount", "grossAmount", "netAmount", "withholdingTax", "fees",
+
+  "heldFace", "priorFactor", "currentFactor", "currentFace",
   "amount", "amountBase", "baseAmount", "quantity", "price", "marketValue", "numericDelta",
   "absoluteCashTolerance", "basisPointCashTolerance", "quantityTolerance", "marketValueTolerance", "priceTolerance",
   "goldenCopyPrice", "pctDiffFromGoldenCopy", "closePrice", "maxSourceDispersionPercent", "baseUnitsPerCurrencyUnit",
@@ -366,6 +368,24 @@ export async function previewAccountFunding(scope: OversightScope, snapshotId: s
   array(value.residuals, "Outstanding cash");
   array(value.assumptions, "Hypothetical dates");
   array(value.blockers, "Preview blockers");
+  exactDecimals(value);
+  return value;
+}
+
+export async function investigateCashForecast(scope: OversightScope, snapshotId: string, versionId: string, options: ApiRequestOptions = {}): Promise<CashForecastImpact> {
+  const route = path(UI_API_ROUTES.LedgerAccountCashForecastImpact, scope, { snapshotId });
+  const value = await apiGetJson<CashForecastImpact>(`${route}?versionId=${encodeURIComponent(versionId)}`, authoritative(options));
+  scopeMatches(value.scope, scope, "bookId", true);
+  normalizeWireEnums(value);
+  if (value.firstAffectedPeriod && value.firstAffectedPeriod.ledgerBookId !== scope.ledgerBookId) fail("First affected period belongs to another book.");
+  if (value.versionId !== versionId || value.requiresAccountingReview !== true || value.canPost !== false || value.canRecalculate !== false ||
+      !value.confirmed.some(row => row.snapshotId === snapshotId && row.expectation.versionId === versionId))
+    fail("Investigation does not match the selected read-only evidence.");
+  for (const row of [...value.confirmed, ...value.possible, ...value.proposedReplacements.map(item => item.retainedRevision)]) {
+    scopeMatches(row.expectation, scope, "bookId");
+    provenance(row.expectation.provenance);
+    if (row.periods.some(period => period.ledgerBookId !== scope.ledgerBookId)) fail("Accounting period belongs to another book.");
+  }
   exactDecimals(value);
   return value;
 }

@@ -2,7 +2,7 @@
 
 # `asset-operations-contracts` data objects - page 1 of 3
 
-Objects 1-80 of 161. References crossing pages remain available in the dependency manifest.
+Objects 1-80 of 162. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -24,12 +24,12 @@ classDiagram
         +DateOnly? CashReceiptDate
         +string Currency
         +DateOnly? EconomicDate
+        +FactorCalculationReceiptDto? FactorReceipt
         +string FlowId
         +string FlowType
         +string? ProjectionEngineVersion
         +Guid? ProjectionRunId
         +AccountCashProvenanceDto Provenance
-        +Guid? SecurityId
     }
     class Meridian_Contracts_AssetOperations_AccountCashFlowStatus["AccountCashFlowStatus"] {
     }
