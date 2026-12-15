@@ -1,11 +1,11 @@
 {
-  "total_files": 1193,
-  "orphaned_count": 348,
+  "total_files": 1186,
+  "orphaned_count": 349,
   "no_heading_count": 233,
   "stale_count": 0,
-  "todo_count": 300,
+  "todo_count": 295,
   "health_score": 84,
-  "signal_digest": "sha256:233fb2dacca52e800381b79fdcd17f7ee09e68b85fcabfbfa4e55970efa80591",
+  "signal_digest": "sha256:8342628a95dfcb531a33f662f3788609f5595a24666e3125b0079f6d093d61ae",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -310,12 +310,13 @@
     "docs/engineering/documentation-review-2026-12-14-providers-retention.md",
     "docs/engineering/plans/security-master-review-2026-12-14.md",
     "docs/engineering/security-master-bulk-onboarding-review.md",
+    "docs/engineering/security-master-review-2026-12-08.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
     "docs/operators/setup-continuity-review.md",
-    "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-14-declared-account-capabilities.md",
+    "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-13-institution-relationships.md",
     "docs/product/reviews/session-fill-evidence-2026-12-11.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
@@ -2787,7 +2788,7 @@
     {
       "path": "docs/engineering/dead-code-inventory.md",
       "has_heading": true,
-      "todo_count": 8,
+      "todo_count": 3,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -2835,13 +2836,6 @@
     },
     {
       "path": "docs/engineering/documentation-review-2026-12-14-providers-retention.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/engineering/documentation-review-2026-12-14.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -2975,34 +2969,6 @@
     },
     {
       "path": "docs/engineering/open-source-acquisition-2026-12-11/validation.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/engineering/open-source-acquisition-2026-12-14/acquisition-register.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/engineering/open-source-acquisition-2026-12-14/opportunity-portfolio.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/engineering/open-source-acquisition-2026-12-14/README.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/engineering/open-source-acquisition-2026-12-14/validation.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3213,6 +3179,13 @@
     },
     {
       "path": "docs/engineering/plans/ui-shared-decomposition-plan.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/web-ui-improvements-implementation-plan-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3465,13 +3438,6 @@
     },
     {
       "path": "docs/generated/database/contracts/asset-operations-contracts-page-02.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/generated/database/contracts/asset-operations-contracts-page-03.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4108,6 +4074,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/operator-worklists.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/plaid-provider-operations.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4591,13 +4564,6 @@
       "stale": false
     },
     {
-      "path": "docs/product/reviews/financial-connectivity/financial-connectivity-review-2026-12-14-declared-account-capabilities.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/reviews/financial-intelligence-opportunities-2026-12-09.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4899,13 +4865,6 @@
       "stale": false
     },
     {
-      "path": "docs/reference/ledger-posting-close-api-authorization.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/reference/lifecycle-control-plane.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4928,13 +4887,6 @@
     },
     {
       "path": "docs/reference/open-source-references.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/reference/provider-acquisition-api-authorization.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

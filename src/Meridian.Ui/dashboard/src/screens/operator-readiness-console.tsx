@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { GateRail, ReadinessPanel, SeverityBadge } from "@/components/operations";
+import { OperatorWorklistsPanel } from "@/components/meridian/operator-worklists-panel";
 import { MetricTile } from "@/components/data/concrete";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { cn } from "@/lib/utils";
@@ -315,6 +316,8 @@ export function OperatorReadinessConsole({
           )}
         </CardContent>
       </Card>
+
+      <OperatorWorklistsPanel fundAccountId={fundAccountId} refreshKey={vm.inboxAsOf} />
     </div>
   );
 }
