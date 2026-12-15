@@ -231,7 +231,7 @@
                     </Grid>
 
                     <!-- Provider Configuration -->
-                    <Grid Margin="0,0,0,10">
+                    <Grid Margin="0,0,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="180" />
@@ -247,26 +247,6 @@
                         <TextBlock x:Name="ProviderStatusText" Grid.Column="2" Text="Not checked"
                                    Foreground="{StaticResource ConsoleTextMutedBrush}"
                                    VerticalAlignment="Center" />
-                    </Grid>
-
-                    <!-- Connectivity Status -->
-                    <Grid Margin="0,0,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="180" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Ellipse x:Name="ConnectivityStatusDot" Grid.Column="0"
-                                 Width="10" Height="10"
-                                 Fill="{StaticResource ConsoleTextMutedBrush}"
-                                 VerticalAlignment="Center" Margin="0,0,10,0" />
-                        <TextBlock Grid.Column="1" Text="Connectivity"
-                                   Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                   VerticalAlignment="Center" />
-                        <TextBlock x:Name="ConnectivityStatusText" Grid.Column="2" 
-                                   Text="{Binding ConnectivityStatus}"
-                                   Foreground="{StaticResource ConsoleTextPrimaryBrush}"
-                                   VerticalAlignment="Center" FontWeight="SemiBold" />
                     </Grid>
                 </StackPanel>
             </Border>

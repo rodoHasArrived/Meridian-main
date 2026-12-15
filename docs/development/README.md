@@ -59,6 +59,7 @@ For a broader docs map, return to the main [docs index](../README.md).
 | [Engineering](../engineering/README.md) | choose a narrow build, test, or local run command |
 | [Tooling Architecture](tooling-architecture.md) | understand tooling layers, ownership, and local-to-CI command mapping |
 | [Local Development Tools](local-dev-tools.md) | run PostgreSQL suites on an isolated local cluster, find fixtures, reproduce pinned financial defects |
+| [Cleanup and Maintenance](cleanup-and-maintenance.md) | preview and reclaim generated build output, caches and temp folders without touching retained evidence |
 | [Publish Standalone EXE archive](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/developer/publish-standalone-exe.md) | review historical standalone publish guidance |
 | [Repository Organization Guide](repository-organization-guide.md) | place code, docs, assets, or new project files in the right location |
 | [Repository Rule Set](repository-rule-set.md) | understand non-negotiable contribution, quality, and repo hygiene rules |

@@ -1,11 +1,11 @@
 {
-  "total_files": 1206,
+  "total_files": 1198,
   "orphaned_count": 349,
-  "no_heading_count": 241,
+  "no_heading_count": 237,
   "stale_count": 0,
-  "todo_count": 300,
+  "todo_count": 293,
   "health_score": 84,
-  "signal_digest": "sha256:17ee441d03b1b71b30ec5b7c96c125725e659986daa99f41af76d76461066129",
+  "signal_digest": "sha256:1df17e63e67995e90954fc7c95b5a995b8e2068dd6c9bba35c9416c77776f3a1",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -379,10 +379,6 @@
     "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-report-github.md",
     "benchmarks/results/jsonl-replay-spool-bytes-2026-12-14/before-rerun-report-github.md",
     "benchmarks/results/latest-manual/results/Meridian.Benchmarks.WalChecksumBenchmarks-report-github.md",
-    "benchmarks/results/posted-ledger-and-attribution-2026-12-15/after-attribution-report-github.md",
-    "benchmarks/results/posted-ledger-and-attribution-2026-12-15/after-posted-ledger-report-github.md",
-    "benchmarks/results/posted-ledger-and-attribution-2026-12-15/before-attribution-report-github.md",
-    "benchmarks/results/posted-ledger-and-attribution-2026-12-15/before-posted-ledger-report-github.md",
     "benchmarks/results/reconciliation-run-projection-2026-12-14/after-report-github.md",
     "benchmarks/results/reconciliation-run-projection-2026-12-14/before-report-github.md",
     "benchmarks/results/short-run-short/results/Meridian.Benchmarks.WalChecksumBenchmarks-report-github.md",
@@ -1142,41 +1138,6 @@
       "stale": false
     },
     {
-      "path": "benchmarks/results/posted-ledger-and-attribution-2026-12-15/after-attribution-report-github.md",
-      "has_heading": false,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "benchmarks/results/posted-ledger-and-attribution-2026-12-15/after-posted-ledger-report-github.md",
-      "has_heading": false,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "benchmarks/results/posted-ledger-and-attribution-2026-12-15/before-attribution-report-github.md",
-      "has_heading": false,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "benchmarks/results/posted-ledger-and-attribution-2026-12-15/before-posted-ledger-report-github.md",
-      "has_heading": false,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "benchmarks/results/posted-ledger-and-attribution-2026-12-15/README.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "benchmarks/results/reconciliation-run-projection-2026-12-14/after-report-github.md",
       "has_heading": false,
       "todo_count": 0,
@@ -1669,14 +1630,14 @@
     {
       "path": "docs/ai/context/operational-evidence-context.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
       "path": "docs/ai/context/README.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -1893,7 +1854,7 @@
     {
       "path": "docs/architecture/meridian-development-intelligence-framework.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -1907,7 +1868,7 @@
     {
       "path": "docs/architecture/meridian-vision.md",
       "has_heading": true,
-      "todo_count": 2,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -1921,7 +1882,7 @@
     {
       "path": "docs/architecture/module-map.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -2116,6 +2077,13 @@
     },
     {
       "path": "docs/development/central-package-management.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/development/cleanup-and-maintenance.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -2642,7 +2610,7 @@
     {
       "path": "docs/domain/strategy-order-execution.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -3998,34 +3966,6 @@
       "stale": false
     },
     {
-      "path": "docs/operations/cleanup-and-maintenance.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operations/live-execution-controls.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operations/operator-runbook.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operations/README.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/operators/account-oversight.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4119,7 +4059,7 @@
     {
       "path": "docs/operators/external-gl-providers.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 2,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4518,7 +4458,7 @@
     {
       "path": "docs/product/README.md",
       "has_heading": true,
-      "todo_count": 5,
+      "todo_count": 4,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -8564,7 +8504,7 @@
     {
       "path": "src/Meridian.Backtesting/README.md",
       "has_heading": true,
-      "todo_count": 2,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

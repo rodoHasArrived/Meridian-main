@@ -122,7 +122,8 @@ public sealed partial class BrokeragePortfolioSyncService
                 if (!string.Equals(row.ProviderId, providerId, StringComparison.OrdinalIgnoreCase)
                     || string.IsNullOrWhiteSpace(row.AccountId)
                     || row.AccountId != row.AccountId.Trim()
-                    || (runtime.ExternalAccountId is not null && !string.Equals(runtime.ExternalAccountId, row.AccountId, StringComparison.Ordinal))
+                    // A runtime bound by a verified alias (Alpaca's UUID) names this row as well.
+                    || (runtime.ExternalAccountId is not null && !ids.Contains(runtime.ExternalAccountId))
                     || (runtime.Environment is not null && (row.Metadata is null
                         || !row.Metadata.TryGetValue("environment", out var environment)
                         || !string.Equals(runtime.Environment, environment, StringComparison.OrdinalIgnoreCase)))

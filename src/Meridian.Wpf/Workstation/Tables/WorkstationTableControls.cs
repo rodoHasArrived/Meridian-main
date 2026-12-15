@@ -25,13 +25,6 @@ public sealed class DenseDataGridControl : DataGrid
 }
 
 /// <summary>
-/// Provides a content surface for table search and filter controls.
-/// </summary>
-public sealed class SearchFilterBarControl : ContentControl
-{
-}
-
-/// <summary>
 /// Displays read-only key-value facts using virtualized rows and columns.
 /// </summary>
 public sealed class KeyValueFactGridControl : DataGrid

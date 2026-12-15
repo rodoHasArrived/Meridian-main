@@ -13,7 +13,6 @@ class Route:
     directory: str
     description: str
     generated: bool = False
-    legacy_new_docs_discouraged: bool = False
 
 
 ROUTES = {
@@ -24,11 +23,8 @@ ROUTES = {
     "evaluation": Route("docs/evaluations/", "analysis, assessment, option comparison, or eval report"),
     "evaluations": Route("docs/evaluations/", "analysis, assessment, option comparison, or eval report"),
     "generated": Route("docs/generated/", "generated documentation output", generated=True),
-    "operations": Route(
-        "docs/operations/",
-        "legacy linked operator material; prefer operators for new operator-facing docs",
-        legacy_new_docs_discouraged=True,
-    ),
+    # docs/operations/ was retired on 2026-12-14; the alias keeps `--kind operations` working.
+    "operations": Route("docs/operators/", "operator workflow (the retired docs/operations/ lane)"),
     "operators": Route("docs/operators/", "operator workflow, runbook, provider setup, or recovery guidance"),
     "product": Route("docs/product/", "product scope, stakeholder framing, or capability context"),
     "reference": Route("docs/reference/", "stable API, config, command, schema, or lookup reference"),
@@ -79,8 +75,6 @@ def main() -> int:
     action = "update-existing" if args.existing_doc else "create-new"
     if route.generated and not args.existing_doc:
         action = "update-generator"
-    if route.legacy_new_docs_discouraged and not args.existing_doc:
-        action = "prefer-docs-operators-for-new-doc"
 
     payload = {
         "kind": args.kind,
