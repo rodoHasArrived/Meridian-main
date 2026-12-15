@@ -142,6 +142,7 @@ public sealed class PrivateCapitalEndpointsTests
     {
         var fixture = new Fixture();
         fixture.Books.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(Book() with { FundStructureNodeKind = kind });
+        fixture.Books.GetBookAsOfAsync(BookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(Book() with { FundStructureNodeKind = kind });
         await using var app = await fixture.StartAsync();
 
         var response = await app.GetTestClient().GetAsync(Url("/workbench"));
@@ -409,6 +410,7 @@ public sealed class PrivateCapitalEndpointsTests
             Journals.GetLedgerBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(
                 new LedgerBookRecord(BookId, Fund, EntityId, FundStructureNodeKindDto.Entity, "Synthetic capital book", "USD", Now, Now));
             Books.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(Book());
+            Books.GetBookAsOfAsync(BookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(Book());
             Books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>()).Returns([Period()]);
             Registry.ResolveAsync(Fund, Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership(Fund, Tenant, Company));
             Store.ListCommitmentsAsync(Arg.Any<PrivateCapitalScopeDto>(), Arg.Any<CancellationToken>()).Returns([]);

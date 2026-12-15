@@ -158,6 +158,7 @@ public sealed partial class WorkstationEndpointsTests
             "Synthetic MCP book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var books = Substitute.For<ILedgerBookService>();
         books.GetBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(book);
+        books.GetBookAsOfAsync(bookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(book);
         builder.Services.AddSingleton(books);
         var source = BuildReconciliationReadyRun("mcp-posted-source");
         var records = source.Metrics!.Ledger.Journal.Select((entry, index) => new LedgerJournalEntryRecord(entry,
