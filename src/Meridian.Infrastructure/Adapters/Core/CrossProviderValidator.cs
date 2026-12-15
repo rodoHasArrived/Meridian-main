@@ -96,7 +96,9 @@ internal sealed class CrossProviderValidator
             IReadOnlyList<HistoricalBar> validationBars;
             try
             {
-                validationBars = await validationProvider.GetDailyBarsAsync(resolvedSymbol, from, to, ct).ConfigureAwait(false);
+                validationBars = validationProvider is Polygon.PolygonHistoricalDataProvider polygon
+                    ? (await polygon.AcquireResolvedDailyAsync(symbol, resolvedSymbol, from, to, ct).ConfigureAwait(false)).Bars
+                    : await validationProvider.GetDailyBarsAsync(resolvedSymbol, from, to, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
             {

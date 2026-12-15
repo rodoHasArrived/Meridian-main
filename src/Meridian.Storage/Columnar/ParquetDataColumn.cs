@@ -151,6 +151,7 @@ public static class ParquetColumnExtensions
             new ColumnCodec<float>(),
             new ColumnCodec<double>(),
             new ColumnCodec<decimal>(),
+            new ColumnCodec<Parquet.Data.BigDecimal>(),
             new ColumnCodec<DateTime>(),
             new ColumnCodec<DateOnly>(),
             new ColumnCodec<TimeOnly>(),

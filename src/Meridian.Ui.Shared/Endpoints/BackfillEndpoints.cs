@@ -24,7 +24,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// Extension methods for registering backfill-related API endpoints.
 /// Shared between web dashboard and desktop application hosts.
 /// </summary>
-public static class BackfillEndpoints
+public static partial class BackfillEndpoints
 {
     // Symbols should be 1-20 uppercase alphanumeric chars, dots, or hyphens
     private static readonly Regex SymbolPattern = new(@"^[A-Za-z0-9.\-]{1,20}$", RegexOptions.Compiled);
@@ -39,6 +39,7 @@ public static class BackfillEndpoints
         var group = app.MapGroup("").WithTags("Backfill");
         group.RequireWorkstationTenantScope();
         group.MapPricing();
+        MapBudgets(group, jsonOptions);
 
         group.MapGet(UiApiRoutes.BackfillReceipts, (Guid? before, HttpContext context, [FromServices] BackfillCoordinator? backfill) =>
         {

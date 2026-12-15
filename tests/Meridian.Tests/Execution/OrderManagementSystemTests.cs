@@ -1810,6 +1810,9 @@ public sealed class OrderManagementSystemGateTests : IDisposable
         result.EscalationId.Should().Be(queue.GetPending().Single().EscalationId);
         result.OrderState!.Status.Should().Be(OrderStatus.AwaitingApproval);
         oms.GetOrder("CLIENT-PARKED").Should().Be(result.OrderState);
+        // Neither input to the live portfolio fingerprint may change just because a cover parked.
+        oms.GetAllRetainedOrderStates().Should().BeEmpty();
+        oms.GetExposureReservingOrders().Should().BeEmpty();
         oms.GetOpenOrders().Should().BeEmpty();
         oms.GetCompletedOrders().Should().BeEmpty();
     }

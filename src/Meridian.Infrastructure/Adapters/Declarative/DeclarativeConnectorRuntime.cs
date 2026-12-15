@@ -114,6 +114,7 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
     private readonly bool _enableResilience;
     private readonly IDeclarativeConnectorEvidenceStore? _evidence;
     private readonly IDeclarativeInstrumentWindowSource? _instrumentWindows;
+    internal IDeclarativeInstrumentWindowSource? InstrumentWindows => _instrumentWindows;
     private readonly ConcurrentDictionary<string, HttpMessageHandler> _handlers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.Ordinal);
     private bool _disposed;

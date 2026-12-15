@@ -1,3 +1,4 @@
+import { DecisionStudies } from "./trading-screen.decision-studies";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workbench-shell";
@@ -673,6 +674,12 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
         variant={showOverview && fundAccountId ? "full" : "row"}
         reviewHref={`${WORKSTATION_ROUTE_CATALOG.trading}${search}#brokerage-recovery`}
       />
+
+      {showPositions && fundAccountId && (
+        <DecisionStudies key={fundAccountId} account={fundAccountId} onAction={() => {
+          void Promise.all([executionEvidence.refresh(), tradingReadiness.refresh(), governedApprovals.refresh()]);
+        }} />
+      )}
 
       {showOverview ? tradingConfidence : null}
 

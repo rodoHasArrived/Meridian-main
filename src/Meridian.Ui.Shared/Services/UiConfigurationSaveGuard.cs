@@ -131,7 +131,7 @@ public static class UiConfigurationSaveGuard
         CheckChanges(before, after, "", confirmDataSemantics, errors);
         if (wholeDocument)
         {
-            foreach (var path in new[] { "Backfill.ValidationProfiles", "Backfill.ValidationProfileAudit", "DataSources.FailoverRules", "DataSources.FailoverRuleAudit", "DataQuality.CrossProvider", "DataQuality.CrossProviderAudit", "ProviderConnections" })
+            foreach (var path in new[] { "Backfill.OperationalBudgets", "Backfill.ValidationProfiles", "Backfill.ValidationProfileAudit", "DataSources.FailoverRules", "DataSources.FailoverRuleAudit", "DataQuality.CrossProvider", "DataQuality.CrossProviderAudit", "ProviderConnections" })
             {
                 if (!JsonNode.DeepEquals(At(before, path), At(after, path)))
                     errors[path] = ["Use the dedicated provider editor so validation reasons and audit evidence are retained."];

@@ -8,317 +8,317 @@
  viewBox="0.00 0.00 1129.00 1439.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
 <g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(28.8 1409.8)">
 <title>WpfStrategyScreens</title>
-<polygon fill="#0f172a" stroke="none" points="-28.8,28.8 -28.8,-1409.8 1099.86,-1409.8 1099.86,28.8 -28.8,28.8"/>
-<text xml:space="preserve" text-anchor="middle" x="535.53" y="-1359" font-family="Segoe UI" font-size="20.00">Meridian WPF Strategy screens</text>
-<text xml:space="preserve" text-anchor="middle" x="535.53" y="-1335" font-family="Segoe UI" font-size="20.00">(auto&#45;generated from live shell registry)</text>
+<polygon fill="#0f172a" stroke="none" points="-28.8,28.8 -28.8,-1409.8 1100.64,-1409.8 1100.64,28.8 -28.8,28.8"/>
+<text xml:space="preserve" text-anchor="middle" x="535.92" y="-1359" font-family="Segoe UI" font-size="20.00">Meridian WPF Strategy screens</text>
+<text xml:space="preserve" text-anchor="middle" x="535.92" y="-1335" font-family="Segoe UI" font-size="20.00">(auto&#45;generated from live shell registry)</text>
 <g id="clust1" class="cluster">
 <title>cluster_section_1</title>
-<path fill="#0f172a" stroke="#334155" d="M388.86,-879C388.86,-879 1009.06,-879 1009.06,-879 1015.06,-879 1021.06,-885 1021.06,-891 1021.06,-891 1021.06,-1305 1021.06,-1305 1021.06,-1311 1015.06,-1317 1009.06,-1317 1009.06,-1317 388.86,-1317 388.86,-1317 382.86,-1317 376.86,-1311 376.86,-1305 376.86,-1305 376.86,-891 376.86,-891 376.86,-885 382.86,-879 388.86,-879"/>
-<text xml:space="preserve" text-anchor="middle" x="698.96" y="-1295" font-family="Segoe UI" font-size="20.00">Analysis</text>
+<path fill="#0f172a" stroke="#334155" d="M389.65,-879C389.65,-879 1009.84,-879 1009.84,-879 1015.84,-879 1021.84,-885 1021.84,-891 1021.84,-891 1021.84,-1305 1021.84,-1305 1021.84,-1311 1015.84,-1317 1009.84,-1317 1009.84,-1317 389.65,-1317 389.65,-1317 383.65,-1317 377.65,-1311 377.65,-1305 377.65,-1305 377.65,-891 377.65,-891 377.65,-885 383.65,-879 389.65,-879"/>
+<text xml:space="preserve" text-anchor="middle" x="699.74" y="-1295" font-family="Segoe UI" font-size="20.00">Analysis</text>
 </g>
 <g id="clust2" class="cluster">
 <title>cluster_section_2</title>
-<path fill="#0f172a" stroke="#334155" d="M559.58,-765C559.58,-765 952.3,-765 952.3,-765 958.3,-765 964.3,-771 964.3,-777 964.3,-777 964.3,-859 964.3,-859 964.3,-865 958.3,-871 952.3,-871 952.3,-871 559.58,-871 559.58,-871 553.58,-871 547.58,-865 547.58,-859 547.58,-859 547.58,-777 547.58,-777 547.58,-771 553.58,-765 559.58,-765"/>
-<text xml:space="preserve" text-anchor="middle" x="755.94" y="-849" font-family="Segoe UI" font-size="20.00">Desk</text>
+<path fill="#0f172a" stroke="#334155" d="M560.37,-765C560.37,-765 953.08,-765 953.08,-765 959.08,-765 965.08,-771 965.08,-777 965.08,-777 965.08,-859 965.08,-859 965.08,-865 959.08,-871 953.08,-871 953.08,-871 560.37,-871 560.37,-871 554.37,-871 548.37,-865 548.37,-859 548.37,-859 548.37,-777 548.37,-777 548.37,-771 554.37,-765 560.37,-765"/>
+<text xml:space="preserve" text-anchor="middle" x="756.72" y="-849" font-family="Segoe UI" font-size="20.00">Desk</text>
 </g>
 <g id="clust3" class="cluster">
 <title>cluster_section_3</title>
-<path fill="#0f172a" stroke="#334155" d="M554.33,-485C554.33,-485 1051.06,-485 1051.06,-485 1057.06,-485 1063.06,-491 1063.06,-497 1063.06,-497 1063.06,-745 1063.06,-745 1063.06,-751 1057.06,-757 1051.06,-757 1051.06,-757 554.33,-757 554.33,-757 548.33,-757 542.33,-751 542.33,-745 542.33,-745 542.33,-497 542.33,-497 542.33,-491 548.33,-485 554.33,-485"/>
-<text xml:space="preserve" text-anchor="middle" x="802.69" y="-735" font-family="Segoe UI" font-size="20.00">Launchpad</text>
+<path fill="#0f172a" stroke="#334155" d="M555.12,-485C555.12,-485 1051.84,-485 1051.84,-485 1057.84,-485 1063.84,-491 1063.84,-497 1063.84,-497 1063.84,-745 1063.84,-745 1063.84,-751 1057.84,-757 1051.84,-757 1051.84,-757 555.12,-757 555.12,-757 549.12,-757 543.12,-751 543.12,-745 543.12,-745 543.12,-497 543.12,-497 543.12,-491 549.12,-485 555.12,-485"/>
+<text xml:space="preserve" text-anchor="middle" x="803.48" y="-735" font-family="Segoe UI" font-size="20.00">Launchpad</text>
 </g>
 <g id="clust4" class="cluster">
 <title>cluster_section_4</title>
-<path fill="#0f172a" stroke="#334155" d="M559.58,-122C559.58,-122 979.51,-122 979.51,-122 985.51,-122 991.51,-128 991.51,-134 991.51,-134 991.51,-465 991.51,-465 991.51,-471 985.51,-477 979.51,-477 979.51,-477 559.58,-477 559.58,-477 553.58,-477 547.58,-471 547.58,-465 547.58,-465 547.58,-134 547.58,-134 547.58,-128 553.58,-122 559.58,-122"/>
-<text xml:space="preserve" text-anchor="middle" x="769.55" y="-455" font-family="Segoe UI" font-size="20.00">Studio</text>
+<path fill="#0f172a" stroke="#334155" d="M560.37,-122C560.37,-122 980.3,-122 980.3,-122 986.3,-122 992.3,-128 992.3,-134 992.3,-134 992.3,-465 992.3,-465 992.3,-471 986.3,-477 980.3,-477 980.3,-477 560.37,-477 560.37,-477 554.37,-477 548.37,-471 548.37,-465 548.37,-465 548.37,-134 548.37,-134 548.37,-128 554.37,-122 560.37,-122"/>
+<text xml:space="preserve" text-anchor="middle" x="770.33" y="-455" font-family="Segoe UI" font-size="20.00">Studio</text>
 </g>
 <g id="clust5" class="cluster">
 <title>cluster_section_5</title>
-<path fill="#0f172a" stroke="#334155" d="M556.66,-8C556.66,-8 956.19,-8 956.19,-8 962.19,-8 968.19,-14 968.19,-20 968.19,-20 968.19,-102 968.19,-102 968.19,-108 962.19,-114 956.19,-114 956.19,-114 556.66,-114 556.66,-114 550.66,-114 544.66,-108 544.66,-102 544.66,-102 544.66,-20 544.66,-20 544.66,-14 550.66,-8 556.66,-8"/>
-<text xml:space="preserve" text-anchor="middle" x="756.43" y="-92" font-family="Segoe UI" font-size="20.00">Inspectors</text>
+<path fill="#0f172a" stroke="#334155" d="M557.45,-8C557.45,-8 956.98,-8 956.98,-8 962.98,-8 968.98,-14 968.98,-20 968.98,-20 968.98,-102 968.98,-102 968.98,-108 962.98,-114 956.98,-114 956.98,-114 557.45,-114 557.45,-114 551.45,-114 545.45,-108 545.45,-102 545.45,-102 545.45,-20 545.45,-20 545.45,-14 551.45,-8 557.45,-8"/>
+<text xml:space="preserve" text-anchor="middle" x="757.21" y="-92" font-family="Segoe UI" font-size="20.00">Inspectors</text>
 </g>
 <!-- generated -->
 <g id="node1" class="node">
 <title>generated</title>
-<polygon fill="#1d4ed8" stroke="#60a5fa" points="197.39,-634.2 0,-634.2 0,-575.8 203.39,-575.8 203.39,-628.2 197.39,-634.2"/>
-<polyline fill="none" stroke="#60a5fa" points="197.39,-634.2 197.39,-628.2"/>
-<polyline fill="none" stroke="#60a5fa" points="203.39,-628.2 197.39,-628.2"/>
-<text xml:space="preserve" text-anchor="middle" x="101.69" y="-617.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Source fingerprint: f4c6d731fe27</text>
-<text xml:space="preserve" text-anchor="middle" x="101.69" y="-600.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Strategy screens: 14</text>
-<text xml:space="preserve" text-anchor="middle" x="101.69" y="-584" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Sections: 5</text>
+<polygon fill="#1d4ed8" stroke="#60a5fa" points="198.17,-634.2 0,-634.2 0,-575.8 204.17,-575.8 204.17,-628.2 198.17,-634.2"/>
+<polyline fill="none" stroke="#60a5fa" points="198.17,-634.2 198.17,-628.2"/>
+<polyline fill="none" stroke="#60a5fa" points="204.17,-628.2 198.17,-628.2"/>
+<text xml:space="preserve" text-anchor="middle" x="102.09" y="-617.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Source fingerprint: f6afb052b77b</text>
+<text xml:space="preserve" text-anchor="middle" x="102.09" y="-600.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Strategy screens: 14</text>
+<text xml:space="preserve" text-anchor="middle" x="102.09" y="-584" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Sections: 5</text>
 </g>
 <!-- workspace -->
 <g id="node2" class="node">
 <title>workspace</title>
-<polygon fill="#0f766e" stroke="#2dd4bf" points="489.33,-625.8 486.33,-629.8 465.33,-629.8 462.33,-625.8 264.39,-625.8 264.39,-584.2 489.33,-584.2 489.33,-625.8"/>
-<text xml:space="preserve" text-anchor="middle" x="376.86" y="-609.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Strategy workspace</text>
-<text xml:space="preserve" text-anchor="middle" x="376.86" y="-592.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary 6 | Secondary 3 | Overflow 3</text>
+<polygon fill="#0f766e" stroke="#2dd4bf" points="490.12,-625.8 487.12,-629.8 466.12,-629.8 463.12,-625.8 265.17,-625.8 265.17,-584.2 490.12,-584.2 490.12,-625.8"/>
+<text xml:space="preserve" text-anchor="middle" x="377.65" y="-609.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Strategy workspace</text>
+<text xml:space="preserve" text-anchor="middle" x="377.65" y="-592.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary 6 | Secondary 3 | Overflow 3</text>
 </g>
 <!-- generated&#45;&gt;workspace -->
 <g id="edge1" class="edge">
 <title>generated&#45;&gt;workspace</title>
-<path fill="none" stroke="#38bdf8" stroke-width="1.2" d="M203.63,-605C220.46,-605 238.06,-605 255.31,-605"/>
-<polygon fill="#38bdf8" stroke="#38bdf8" stroke-width="1.2" points="254.98,-607.63 262.48,-605 254.98,-602.38 254.98,-607.63"/>
+<path fill="none" stroke="#38bdf8" stroke-width="1.2" d="M204.56,-605C221.26,-605 238.72,-605 255.84,-605"/>
+<polygon fill="#38bdf8" stroke="#38bdf8" stroke-width="1.2" points="255.44,-607.63 262.94,-605 255.44,-602.38 255.44,-607.63"/>
 </g>
 <!-- section_1 -->
 <g id="node3" class="node">
 <title>section_1</title>
-<polygon fill="#172554" stroke="#93c5fd" points="623.28,-1060.8 620.28,-1064.8 599.28,-1064.8 596.28,-1060.8 555.58,-1060.8 555.58,-1019.2 623.28,-1019.2 623.28,-1060.8"/>
-<text xml:space="preserve" text-anchor="middle" x="589.43" y="-1044.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Analysis</text>
-<text xml:space="preserve" text-anchor="middle" x="589.43" y="-1027.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">5 screens</text>
+<polygon fill="#172554" stroke="#93c5fd" points="624.07,-1060.8 621.07,-1064.8 600.07,-1064.8 597.07,-1060.8 556.37,-1060.8 556.37,-1019.2 624.07,-1019.2 624.07,-1060.8"/>
+<text xml:space="preserve" text-anchor="middle" x="590.22" y="-1044.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Analysis</text>
+<text xml:space="preserve" text-anchor="middle" x="590.22" y="-1027.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">5 screens</text>
 </g>
 <!-- workspace&#45;&gt;section_1 -->
 <g id="edge2" class="edge">
 <title>workspace&#45;&gt;section_1</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M388.16,-626.28C422.73,-697.68 534.65,-928.9 574.33,-1010.86"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="571.73,-1011.52 577.36,-1017.13 576.46,-1009.24 571.73,-1011.52"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M388.95,-626.28C423.51,-697.68 535.44,-928.9 575.11,-1010.86"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="572.52,-1011.52 578.15,-1017.13 577.24,-1009.24 572.52,-1011.52"/>
 </g>
 <!-- section_2 -->
 <g id="node9" class="node">
 <title>section_2</title>
-<polygon fill="#172554" stroke="#93c5fd" points="623.28,-818.8 620.28,-822.8 599.28,-822.8 596.28,-818.8 555.58,-818.8 555.58,-777.2 623.28,-777.2 623.28,-818.8"/>
-<text xml:space="preserve" text-anchor="middle" x="589.43" y="-802.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Desk</text>
-<text xml:space="preserve" text-anchor="middle" x="589.43" y="-785.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">1 screens</text>
+<polygon fill="#172554" stroke="#93c5fd" points="624.07,-818.8 621.07,-822.8 600.07,-822.8 597.07,-818.8 556.37,-818.8 556.37,-777.2 624.07,-777.2 624.07,-818.8"/>
+<text xml:space="preserve" text-anchor="middle" x="590.22" y="-802.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Desk</text>
+<text xml:space="preserve" text-anchor="middle" x="590.22" y="-785.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">1 screens</text>
 </g>
 <!-- workspace&#45;&gt;section_2 -->
 <g id="edge8" class="edge">
 <title>workspace&#45;&gt;section_2</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M398.42,-626.26C428.86,-657.39 488.16,-716.69 542.33,-763 545.6,-765.79 549.06,-768.63 552.56,-771.41"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="550.79,-773.36 558.31,-775.92 554.02,-769.23 550.79,-773.36"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M399.2,-626.26C429.64,-657.39 488.95,-716.69 543.12,-763 546.39,-765.79 549.85,-768.63 553.34,-771.41"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="551.58,-773.36 559.1,-775.92 554.81,-769.23 551.58,-773.36"/>
 </g>
 <!-- section_3 -->
 <g id="node11" class="node">
 <title>section_3</title>
-<polygon fill="#172554" stroke="#93c5fd" points="628.53,-625.8 625.53,-629.8 604.53,-629.8 601.53,-625.8 550.33,-625.8 550.33,-584.2 628.53,-584.2 628.53,-625.8"/>
-<text xml:space="preserve" text-anchor="middle" x="589.43" y="-609.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Launchpad</text>
-<text xml:space="preserve" text-anchor="middle" x="589.43" y="-592.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">3 screens</text>
+<polygon fill="#172554" stroke="#93c5fd" points="629.31,-625.8 626.31,-629.8 605.31,-629.8 602.31,-625.8 551.12,-625.8 551.12,-584.2 629.31,-584.2 629.31,-625.8"/>
+<text xml:space="preserve" text-anchor="middle" x="590.22" y="-609.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Launchpad</text>
+<text xml:space="preserve" text-anchor="middle" x="590.22" y="-592.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">3 screens</text>
 </g>
 <!-- workspace&#45;&gt;section_3 -->
 <g id="edge10" class="edge">
 <title>workspace&#45;&gt;section_3</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M489.62,-605C507.72,-605 525.56,-605 540.99,-605"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="540.96,-607.63 548.46,-605 540.96,-602.38 540.96,-607.63"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M490.41,-605C508.5,-605 526.34,-605 541.78,-605"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="541.74,-607.63 549.24,-605 541.74,-602.38 541.74,-607.63"/>
 </g>
 <!-- section_4 -->
 <g id="node15" class="node">
 <title>section_4</title>
-<polygon fill="#172554" stroke="#93c5fd" points="623.28,-345.8 620.28,-349.8 599.28,-349.8 596.28,-345.8 555.58,-345.8 555.58,-304.2 623.28,-304.2 623.28,-345.8"/>
-<text xml:space="preserve" text-anchor="middle" x="589.43" y="-329.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Studio</text>
-<text xml:space="preserve" text-anchor="middle" x="589.43" y="-312.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">4 screens</text>
+<polygon fill="#172554" stroke="#93c5fd" points="624.07,-345.8 621.07,-349.8 600.07,-349.8 597.07,-345.8 556.37,-345.8 556.37,-304.2 624.07,-304.2 624.07,-345.8"/>
+<text xml:space="preserve" text-anchor="middle" x="590.22" y="-329.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Studio</text>
+<text xml:space="preserve" text-anchor="middle" x="590.22" y="-312.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">4 screens</text>
 </g>
 <!-- workspace&#45;&gt;section_4 -->
 <g id="edge14" class="edge">
 <title>workspace&#45;&gt;section_4</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M393.69,-583.95C431.03,-534.29 524.68,-409.77 567.04,-353.45"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="568.92,-355.31 571.33,-347.74 564.72,-352.16 568.92,-355.31"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M394.47,-583.95C431.82,-534.29 525.47,-409.77 567.82,-353.45"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="569.7,-355.31 572.11,-347.74 565.51,-352.16 569.7,-355.31"/>
 </g>
 <!-- section_5 -->
 <g id="node20" class="node">
 <title>section_5</title>
-<polygon fill="#172554" stroke="#93c5fd" points="626.2,-69.8 623.2,-73.8 602.2,-73.8 599.2,-69.8 552.66,-69.8 552.66,-28.2 626.2,-28.2 626.2,-69.8"/>
-<text xml:space="preserve" text-anchor="middle" x="589.43" y="-53.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Inspectors</text>
-<text xml:space="preserve" text-anchor="middle" x="589.43" y="-36.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">1 screens</text>
+<polygon fill="#172554" stroke="#93c5fd" points="626.99,-69.8 623.99,-73.8 602.99,-73.8 599.99,-69.8 553.45,-69.8 553.45,-28.2 626.99,-28.2 626.99,-69.8"/>
+<text xml:space="preserve" text-anchor="middle" x="590.22" y="-53.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Inspectors</text>
+<text xml:space="preserve" text-anchor="middle" x="590.22" y="-36.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">1 screens</text>
 </g>
 <!-- workspace&#45;&gt;section_5 -->
 <g id="edge19" class="edge">
 <title>workspace&#45;&gt;section_5</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M382.65,-584.16C399.01,-515.03 456.43,-287.85 542.33,-116 549.01,-102.64 558.05,-88.87 566.35,-77.32"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="568.27,-79.14 570.59,-71.54 564.04,-76.04 568.27,-79.14"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M383.44,-584.16C399.8,-515.03 457.22,-287.85 543.12,-116 549.8,-102.64 558.83,-88.87 567.13,-77.32"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="569.06,-79.14 571.38,-71.54 564.82,-76.04 569.06,-79.14"/>
 </g>
 <!-- screen_LeanIntegration -->
 <g id="node4" class="node">
 <title>screen_LeanIntegration</title>
-<path fill="#431407" stroke="#475569" d="M980.05,-945.2C980.05,-945.2 764.53,-945.2 764.53,-945.2 758.53,-945.2 752.53,-939.2 752.53,-933.2 752.53,-933.2 752.53,-898.8 752.53,-898.8 752.53,-892.8 758.53,-886.8 764.53,-886.8 764.53,-886.8 980.05,-886.8 980.05,-886.8 986.05,-886.8 992.05,-892.8 992.05,-898.8 992.05,-898.8 992.05,-933.2 992.05,-933.2 992.05,-939.2 986.05,-945.2 980.05,-945.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-928.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Lean integration</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-911.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">LeanIntegration → LeanIntegrationPage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-895" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Overflow | order 90</text>
+<path fill="#431407" stroke="#475569" d="M980.83,-945.2C980.83,-945.2 765.32,-945.2 765.32,-945.2 759.32,-945.2 753.32,-939.2 753.32,-933.2 753.32,-933.2 753.32,-898.8 753.32,-898.8 753.32,-892.8 759.32,-886.8 765.32,-886.8 765.32,-886.8 980.83,-886.8 980.83,-886.8 986.83,-886.8 992.83,-892.8 992.83,-898.8 992.83,-898.8 992.83,-933.2 992.83,-933.2 992.83,-939.2 986.83,-945.2 980.83,-945.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-928.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Lean integration</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-911.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">LeanIntegration → LeanIntegrationPage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-895" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Overflow | order 90</text>
 </g>
 <!-- section_1&#45;&gt;screen_LeanIntegration -->
 <g id="edge3" class="edge">
 <title>section_1&#45;&gt;screen_LeanIntegration</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M609.62,-1019.01C628.22,-999.95 658.15,-972.53 689.53,-957 706.3,-948.7 724.77,-942.06 743.31,-936.75"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="743.84,-939.33 750.37,-934.81 742.45,-934.27 743.84,-939.33"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M610.4,-1019.01C629,-999.95 658.94,-972.53 690.31,-957 707.08,-948.7 725.55,-942.06 744.1,-936.75"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="744.62,-939.33 751.16,-934.81 743.23,-934.27 744.62,-939.33"/>
 </g>
 <!-- screen_EventReplay -->
 <g id="node5" class="node">
 <title>screen_EventReplay</title>
-<path fill="#431407" stroke="#475569" d="M962.96,-1028.2C962.96,-1028.2 781.62,-1028.2 781.62,-1028.2 775.62,-1028.2 769.62,-1022.2 769.62,-1016.2 769.62,-1016.2 769.62,-981.8 769.62,-981.8 769.62,-975.8 775.62,-969.8 781.62,-969.8 781.62,-969.8 962.96,-969.8 962.96,-969.8 968.96,-969.8 974.96,-975.8 974.96,-981.8 974.96,-981.8 974.96,-1016.2 974.96,-1016.2 974.96,-1022.2 968.96,-1028.2 962.96,-1028.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-1011.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Event replay</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-994.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">EventReplay → EventReplayPage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-978" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Overflow | order 100</text>
+<path fill="#431407" stroke="#475569" d="M963.75,-1028.2C963.75,-1028.2 782.41,-1028.2 782.41,-1028.2 776.41,-1028.2 770.41,-1022.2 770.41,-1016.2 770.41,-1016.2 770.41,-981.8 770.41,-981.8 770.41,-975.8 776.41,-969.8 782.41,-969.8 782.41,-969.8 963.75,-969.8 963.75,-969.8 969.75,-969.8 975.75,-975.8 975.75,-981.8 975.75,-981.8 975.75,-1016.2 975.75,-1016.2 975.75,-1022.2 969.75,-1028.2 963.75,-1028.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-1011.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Event replay</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-994.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">EventReplay → EventReplayPage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-978" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Overflow | order 100</text>
 </g>
 <!-- section_1&#45;&gt;screen_EventReplay -->
 <g id="edge4" class="edge">
 <title>section_1&#45;&gt;screen_EventReplay</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M623.75,-1035.14C657.4,-1030.22 711.26,-1022.36 760.15,-1015.22"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="760.38,-1017.84 767.42,-1014.16 759.62,-1012.65 760.38,-1017.84"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M624.54,-1035.14C658.19,-1030.22 712.04,-1022.36 760.94,-1015.22"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="761.16,-1017.84 768.21,-1014.16 760.41,-1012.65 761.16,-1017.84"/>
 </g>
 <!-- screen_Charts -->
 <g id="node6" class="node">
 <title>screen_Charts</title>
-<path fill="#1e293b" stroke="#475569" d="M933.42,-1111.2C933.42,-1111.2 811.16,-1111.2 811.16,-1111.2 805.16,-1111.2 799.16,-1105.2 799.16,-1099.2 799.16,-1099.2 799.16,-1064.8 799.16,-1064.8 799.16,-1058.8 805.16,-1052.8 811.16,-1052.8 811.16,-1052.8 933.42,-1052.8 933.42,-1052.8 939.42,-1052.8 945.42,-1058.8 945.42,-1064.8 945.42,-1064.8 945.42,-1099.2 945.42,-1099.2 945.42,-1105.2 939.42,-1111.2 933.42,-1111.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-1094.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Charts</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-1077.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Charts → ChartingPage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-1061" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 40</text>
+<path fill="#1e293b" stroke="#475569" d="M934.21,-1111.2C934.21,-1111.2 811.95,-1111.2 811.95,-1111.2 805.95,-1111.2 799.95,-1105.2 799.95,-1099.2 799.95,-1099.2 799.95,-1064.8 799.95,-1064.8 799.95,-1058.8 805.95,-1052.8 811.95,-1052.8 811.95,-1052.8 934.21,-1052.8 934.21,-1052.8 940.21,-1052.8 946.21,-1058.8 946.21,-1064.8 946.21,-1064.8 946.21,-1099.2 946.21,-1099.2 946.21,-1105.2 940.21,-1111.2 934.21,-1111.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-1094.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Charts</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-1077.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Charts → ChartingPage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-1061" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 40</text>
 </g>
 <!-- section_1&#45;&gt;screen_Charts -->
 <g id="edge5" class="edge">
 <title>section_1&#45;&gt;screen_Charts</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M623.75,-1044.98C664.36,-1051.05 734.38,-1061.53 789.61,-1069.78"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="789.08,-1072.36 796.89,-1070.87 789.86,-1067.17 789.08,-1072.36"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M624.54,-1044.98C665.14,-1051.05 735.16,-1061.53 790.39,-1069.78"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="789.87,-1072.36 797.68,-1070.87 790.65,-1067.17 789.87,-1072.36"/>
 </g>
 <!-- screen_AdvancedAnalytics -->
 <g id="node7" class="node">
 <title>screen_AdvancedAnalytics</title>
-<path fill="#312e81" stroke="#475569" d="M1001.06,-1194.2C1001.06,-1194.2 743.53,-1194.2 743.53,-1194.2 737.53,-1194.2 731.53,-1188.2 731.53,-1182.2 731.53,-1182.2 731.53,-1147.8 731.53,-1147.8 731.53,-1141.8 737.53,-1135.8 743.53,-1135.8 743.53,-1135.8 1001.06,-1135.8 1001.06,-1135.8 1007.06,-1135.8 1013.06,-1141.8 1013.06,-1147.8 1013.06,-1147.8 1013.06,-1182.2 1013.06,-1182.2 1013.06,-1188.2 1007.06,-1194.2 1001.06,-1194.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-1177.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Advanced analytics</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-1160.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">AdvancedAnalytics → AdvancedAnalyticsPage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-1144" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 70</text>
+<path fill="#312e81" stroke="#475569" d="M1001.84,-1194.2C1001.84,-1194.2 744.31,-1194.2 744.31,-1194.2 738.31,-1194.2 732.31,-1188.2 732.31,-1182.2 732.31,-1182.2 732.31,-1147.8 732.31,-1147.8 732.31,-1141.8 738.31,-1135.8 744.31,-1135.8 744.31,-1135.8 1001.84,-1135.8 1001.84,-1135.8 1007.84,-1135.8 1013.84,-1141.8 1013.84,-1147.8 1013.84,-1147.8 1013.84,-1182.2 1013.84,-1182.2 1013.84,-1188.2 1007.84,-1194.2 1001.84,-1194.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-1177.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Advanced analytics</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-1160.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">AdvancedAnalytics → AdvancedAnalyticsPage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-1144" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 70</text>
 </g>
 <!-- section_1&#45;&gt;screen_AdvancedAnalytics -->
 <g id="edge6" class="edge">
 <title>section_1&#45;&gt;screen_AdvancedAnalytics</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M609.57,-1061.25C628.13,-1080.54 658.04,-1108.3 689.53,-1124 700.02,-1129.23 711.19,-1133.81 722.64,-1137.8"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="721.76,-1140.28 729.71,-1140.17 723.43,-1135.3 721.76,-1140.28"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M610.35,-1061.25C628.92,-1080.54 658.83,-1108.3 690.31,-1124 700.81,-1129.23 711.98,-1133.81 723.42,-1137.8"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="722.55,-1140.28 730.49,-1140.17 724.22,-1135.3 722.55,-1140.28"/>
 </g>
 <!-- screen_QuantScript -->
 <g id="node8" class="node">
 <title>screen_QuantScript</title>
-<path fill="#312e81" stroke="#475569" d="M958.3,-1277.2C958.3,-1277.2 786.28,-1277.2 786.28,-1277.2 780.28,-1277.2 774.28,-1271.2 774.28,-1265.2 774.28,-1265.2 774.28,-1230.8 774.28,-1230.8 774.28,-1224.8 780.28,-1218.8 786.28,-1218.8 786.28,-1218.8 958.3,-1218.8 958.3,-1218.8 964.3,-1218.8 970.3,-1224.8 970.3,-1230.8 970.3,-1230.8 970.3,-1265.2 970.3,-1265.2 970.3,-1271.2 964.3,-1277.2 958.3,-1277.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-1260.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Quant script</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-1243.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">QuantScript → QuantScriptPage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-1227" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 80</text>
+<path fill="#312e81" stroke="#475569" d="M959.09,-1277.2C959.09,-1277.2 787.07,-1277.2 787.07,-1277.2 781.07,-1277.2 775.07,-1271.2 775.07,-1265.2 775.07,-1265.2 775.07,-1230.8 775.07,-1230.8 775.07,-1224.8 781.07,-1218.8 787.07,-1218.8 787.07,-1218.8 959.09,-1218.8 959.09,-1218.8 965.09,-1218.8 971.09,-1224.8 971.09,-1230.8 971.09,-1230.8 971.09,-1265.2 971.09,-1265.2 971.09,-1271.2 965.09,-1277.2 959.09,-1277.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-1260.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Quant script</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-1243.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">QuantScript → QuantScriptPage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-1227" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 80</text>
 </g>
 <!-- section_1&#45;&gt;screen_QuantScript -->
 <g id="edge7" class="edge">
 <title>section_1&#45;&gt;screen_QuantScript</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M596.84,-1061.2C608.85,-1097.14 638.26,-1169.73 689.53,-1207 711.51,-1222.98 738.64,-1232.88 765.16,-1238.98"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="764.47,-1241.52 772.35,-1240.53 765.57,-1236.39 764.47,-1241.52"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M597.63,-1061.2C609.63,-1097.14 639.05,-1169.73 690.31,-1207 712.29,-1222.98 739.42,-1232.88 765.95,-1238.98"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="765.26,-1241.52 773.14,-1240.53 766.36,-1236.39 765.26,-1241.52"/>
 </g>
 <!-- screen_Watchlist -->
 <g id="node10" class="node">
 <title>screen_Watchlist</title>
-<path fill="#431407" stroke="#475569" d="M944.3,-831.2C944.3,-831.2 800.29,-831.2 800.29,-831.2 794.29,-831.2 788.29,-825.2 788.29,-819.2 788.29,-819.2 788.29,-784.8 788.29,-784.8 788.29,-778.8 794.29,-772.8 800.29,-772.8 800.29,-772.8 944.3,-772.8 944.3,-772.8 950.3,-772.8 956.3,-778.8 956.3,-784.8 956.3,-784.8 956.3,-819.2 956.3,-819.2 956.3,-825.2 950.3,-831.2 944.3,-831.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-814.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Watchlist</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-797.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Watchlist → WatchlistPage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-781" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Overflow | order 110</text>
+<path fill="#431407" stroke="#475569" d="M945.08,-831.2C945.08,-831.2 801.07,-831.2 801.07,-831.2 795.07,-831.2 789.07,-825.2 789.07,-819.2 789.07,-819.2 789.07,-784.8 789.07,-784.8 789.07,-778.8 795.07,-772.8 801.07,-772.8 801.07,-772.8 945.08,-772.8 945.08,-772.8 951.08,-772.8 957.08,-778.8 957.08,-784.8 957.08,-784.8 957.08,-819.2 957.08,-819.2 957.08,-825.2 951.08,-831.2 945.08,-831.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-814.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Watchlist</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-797.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Watchlist → WatchlistPage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-781" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Overflow | order 110</text>
 </g>
 <!-- section_2&#45;&gt;screen_Watchlist -->
 <g id="edge9" class="edge">
 <title>section_2&#45;&gt;screen_Watchlist</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M623.75,-798.47C661.73,-799.02 725.45,-799.92 778.72,-800.68"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="778.5,-803.3 786.04,-800.79 778.58,-798.05 778.5,-803.3"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M624.54,-798.47C662.52,-799.02 726.23,-799.92 779.51,-800.68"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="779.29,-803.3 786.83,-800.79 779.37,-798.05 779.29,-803.3"/>
 </g>
 <!-- screen_StrategyShell -->
 <g id="node12" class="node">
 <title>screen_StrategyShell</title>
-<path fill="#1e293b" stroke="#475569" d="M997.57,-551.2C997.57,-551.2 747.02,-551.2 747.02,-551.2 741.02,-551.2 735.02,-545.2 735.02,-539.2 735.02,-539.2 735.02,-504.8 735.02,-504.8 735.02,-498.8 741.02,-492.8 747.02,-492.8 747.02,-492.8 997.57,-492.8 997.57,-492.8 1003.57,-492.8 1009.57,-498.8 1009.57,-504.8 1009.57,-504.8 1009.57,-539.2 1009.57,-539.2 1009.57,-545.2 1003.57,-551.2 997.57,-551.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-534.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Strategy Workspace</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-517.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">StrategyShell → StrategyWorkspaceShellPage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-501" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 0</text>
+<path fill="#1e293b" stroke="#475569" d="M998.35,-551.2C998.35,-551.2 747.8,-551.2 747.8,-551.2 741.8,-551.2 735.8,-545.2 735.8,-539.2 735.8,-539.2 735.8,-504.8 735.8,-504.8 735.8,-498.8 741.8,-492.8 747.8,-492.8 747.8,-492.8 998.35,-492.8 998.35,-492.8 1004.35,-492.8 1010.35,-498.8 1010.35,-504.8 1010.35,-504.8 1010.35,-539.2 1010.35,-539.2 1010.35,-545.2 1004.35,-551.2 998.35,-551.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-534.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Strategy Workspace</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-517.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">StrategyShell → StrategyWorkspaceShellPage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-501" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 0</text>
 </g>
 <!-- section_3&#45;&gt;screen_StrategyShell -->
 <g id="edge11" class="edge">
 <title>section_3&#45;&gt;screen_StrategyShell</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M628.89,-586.8C647,-578.73 669.07,-569.58 689.53,-563 701.17,-559.25 713.35,-555.72 725.63,-552.41"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="726.26,-554.96 732.84,-550.51 724.92,-549.89 726.26,-554.96"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M629.67,-586.8C647.78,-578.73 669.86,-569.58 690.31,-563 701.96,-559.25 714.13,-555.72 726.42,-552.41"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="727.05,-554.96 733.63,-550.51 725.71,-549.89 727.05,-554.96"/>
 </g>
 <!-- screen_HomeWorkspace -->
 <g id="node13" class="node">
 <title>screen_HomeWorkspace</title>
-<path fill="#431407" stroke="#475569" d="M987.83,-634.2C987.83,-634.2 756.75,-634.2 756.75,-634.2 750.75,-634.2 744.75,-628.2 744.75,-622.2 744.75,-622.2 744.75,-587.8 744.75,-587.8 744.75,-581.8 750.75,-575.8 756.75,-575.8 756.75,-575.8 987.83,-575.8 987.83,-575.8 993.83,-575.8 999.83,-581.8 999.83,-587.8 999.83,-587.8 999.83,-622.2 999.83,-622.2 999.83,-628.2 993.83,-634.2 987.83,-634.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-617.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Home</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-600.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">HomeWorkspace → HomeWorkspacePage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-584" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Unspecified | order 25</text>
+<path fill="#431407" stroke="#475569" d="M988.61,-634.2C988.61,-634.2 757.54,-634.2 757.54,-634.2 751.54,-634.2 745.54,-628.2 745.54,-622.2 745.54,-622.2 745.54,-587.8 745.54,-587.8 745.54,-581.8 751.54,-575.8 757.54,-575.8 757.54,-575.8 988.61,-575.8 988.61,-575.8 994.61,-575.8 1000.61,-581.8 1000.61,-587.8 1000.61,-587.8 1000.61,-622.2 1000.61,-622.2 1000.61,-628.2 994.61,-634.2 988.61,-634.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-617.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Home</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-600.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">HomeWorkspace → HomeWorkspacePage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-584" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Unspecified | order 25</text>
 </g>
 <!-- section_3&#45;&gt;screen_HomeWorkspace -->
 <g id="edge12" class="edge">
 <title>section_3&#45;&gt;screen_HomeWorkspace</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M628.89,-605C656.83,-605 696.44,-605 735.57,-605"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="735.12,-607.63 742.62,-605 735.12,-602.38 735.12,-607.63"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M629.68,-605C657.61,-605 697.23,-605 736.35,-605"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="735.9,-607.63 743.4,-605 735.9,-602.38 735.9,-607.63"/>
 </g>
 <!-- screen_OperatorReadinessConsole -->
 <g id="node14" class="node">
 <title>screen_OperatorReadinessConsole</title>
-<path fill="#431407" stroke="#475569" d="M1043.06,-717.2C1043.06,-717.2 701.53,-717.2 701.53,-717.2 695.53,-717.2 689.53,-711.2 689.53,-705.2 689.53,-705.2 689.53,-670.8 689.53,-670.8 689.53,-664.8 695.53,-658.8 701.53,-658.8 701.53,-658.8 1043.06,-658.8 1043.06,-658.8 1049.06,-658.8 1055.06,-664.8 1055.06,-670.8 1055.06,-670.8 1055.06,-705.2 1055.06,-705.2 1055.06,-711.2 1049.06,-717.2 1043.06,-717.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-700.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Operator readiness</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-683.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">OperatorReadinessConsole → OperatorReadinessConsolePage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-667" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Unspecified | order 26</text>
+<path fill="#431407" stroke="#475569" d="M1043.84,-717.2C1043.84,-717.2 702.31,-717.2 702.31,-717.2 696.31,-717.2 690.31,-711.2 690.31,-705.2 690.31,-705.2 690.31,-670.8 690.31,-670.8 690.31,-664.8 696.31,-658.8 702.31,-658.8 702.31,-658.8 1043.84,-658.8 1043.84,-658.8 1049.84,-658.8 1055.84,-664.8 1055.84,-670.8 1055.84,-670.8 1055.84,-705.2 1055.84,-705.2 1055.84,-711.2 1049.84,-717.2 1043.84,-717.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-700.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Operator readiness</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-683.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">OperatorReadinessConsole → OperatorReadinessConsolePage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-667" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Unspecified | order 26</text>
 </g>
 <!-- section_3&#45;&gt;screen_OperatorReadinessConsole -->
 <g id="edge13" class="edge">
 <title>section_3&#45;&gt;screen_OperatorReadinessConsole</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M628.89,-623.2C647,-631.27 669.07,-640.42 689.53,-647 699.39,-650.17 709.63,-653.2 720,-656.05"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="719.06,-658.52 726.98,-657.94 720.43,-653.45 719.06,-658.52"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M629.67,-623.2C647.78,-631.27 669.86,-640.42 690.31,-647 700.18,-650.17 710.42,-653.2 720.79,-656.05"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="719.84,-658.52 727.77,-657.94 721.21,-653.45 719.84,-658.52"/>
 </g>
 <!-- screen_Backtest -->
 <g id="node16" class="node">
 <title>screen_Backtest</title>
-<path fill="#1e293b" stroke="#475569" d="M938.86,-188.2C938.86,-188.2 805.73,-188.2 805.73,-188.2 799.73,-188.2 793.73,-182.2 793.73,-176.2 793.73,-176.2 793.73,-141.8 793.73,-141.8 793.73,-135.8 799.73,-129.8 805.73,-129.8 805.73,-129.8 938.86,-129.8 938.86,-129.8 944.86,-129.8 950.86,-135.8 950.86,-141.8 950.86,-141.8 950.86,-176.2 950.86,-176.2 950.86,-182.2 944.86,-188.2 938.86,-188.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-171.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Backtest</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-154.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Backtest → BacktestPage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-138" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 10</text>
+<path fill="#1e293b" stroke="#475569" d="M939.64,-188.2C939.64,-188.2 806.51,-188.2 806.51,-188.2 800.51,-188.2 794.51,-182.2 794.51,-176.2 794.51,-176.2 794.51,-141.8 794.51,-141.8 794.51,-135.8 800.51,-129.8 806.51,-129.8 806.51,-129.8 939.64,-129.8 939.64,-129.8 945.64,-129.8 951.64,-135.8 951.64,-141.8 951.64,-141.8 951.64,-176.2 951.64,-176.2 951.64,-182.2 945.64,-188.2 939.64,-188.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-171.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Backtest</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-154.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Backtest → BacktestPage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-138" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 10</text>
 </g>
 <!-- section_4&#45;&gt;screen_Backtest -->
 <g id="edge15" class="edge">
 <title>section_4&#45;&gt;screen_Backtest</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M601.06,-304.09C616.54,-275.86 648.03,-226.09 689.53,-200 717.82,-182.22 752.87,-172.11 784.62,-166.38"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="784.73,-169.02 791.69,-165.18 783.85,-163.85 784.73,-169.02"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M601.85,-304.09C617.33,-275.86 648.81,-226.09 690.31,-200 718.6,-182.22 753.65,-172.11 785.4,-166.38"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="785.52,-169.02 792.47,-165.18 784.64,-163.85 785.52,-169.02"/>
 </g>
 <!-- screen_StrategyRuns -->
 <g id="node17" class="node">
 <title>screen_StrategyRuns</title>
-<path fill="#1e293b" stroke="#475569" d="M966.09,-271.2C966.09,-271.2 778.49,-271.2 778.49,-271.2 772.49,-271.2 766.49,-265.2 766.49,-259.2 766.49,-259.2 766.49,-224.8 766.49,-224.8 766.49,-218.8 772.49,-212.8 778.49,-212.8 778.49,-212.8 966.09,-212.8 966.09,-212.8 972.09,-212.8 978.09,-218.8 978.09,-224.8 978.09,-224.8 978.09,-259.2 978.09,-259.2 978.09,-265.2 972.09,-271.2 966.09,-271.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-254.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Strategy runs</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-237.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">StrategyRuns → StrategyRunsPage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-221" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 20</text>
+<path fill="#1e293b" stroke="#475569" d="M966.88,-271.2C966.88,-271.2 779.28,-271.2 779.28,-271.2 773.28,-271.2 767.28,-265.2 767.28,-259.2 767.28,-259.2 767.28,-224.8 767.28,-224.8 767.28,-218.8 773.28,-212.8 779.28,-212.8 779.28,-212.8 966.88,-212.8 966.88,-212.8 972.88,-212.8 978.88,-218.8 978.88,-224.8 978.88,-224.8 978.88,-259.2 978.88,-259.2 978.88,-265.2 972.88,-271.2 966.88,-271.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-254.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Strategy runs</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-237.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">StrategyRuns → StrategyRunsPage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-221" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 20</text>
 </g>
 <!-- section_4&#45;&gt;screen_StrategyRuns -->
 <g id="edge16" class="edge">
 <title>section_4&#45;&gt;screen_StrategyRuns</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M623.35,-309.29C642.37,-300.66 666.94,-290.27 689.53,-283 711.14,-276.04 734.56,-269.82 757.18,-264.45"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="757.66,-267.03 764.37,-262.77 756.47,-261.92 757.66,-267.03"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M624.14,-309.29C643.16,-300.66 667.72,-290.27 690.31,-283 711.93,-276.04 735.35,-269.82 757.97,-264.45"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="758.45,-267.03 765.16,-262.77 757.26,-261.92 758.45,-267.03"/>
 </g>
 <!-- screen_RunMat -->
 <g id="node18" class="node">
 <title>screen_RunMat</title>
-<path fill="#1e293b" stroke="#475569" d="M936.54,-354.2C936.54,-354.2 808.04,-354.2 808.04,-354.2 802.04,-354.2 796.04,-348.2 796.04,-342.2 796.04,-342.2 796.04,-307.8 796.04,-307.8 796.04,-301.8 802.04,-295.8 808.04,-295.8 808.04,-295.8 936.54,-295.8 936.54,-295.8 942.54,-295.8 948.54,-301.8 948.54,-307.8 948.54,-307.8 948.54,-342.2 948.54,-342.2 948.54,-348.2 942.54,-354.2 936.54,-354.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-337.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Run scripts</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-320.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">RunMat → RunMatPage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-304" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 50</text>
+<path fill="#1e293b" stroke="#475569" d="M937.32,-354.2C937.32,-354.2 808.83,-354.2 808.83,-354.2 802.83,-354.2 796.83,-348.2 796.83,-342.2 796.83,-342.2 796.83,-307.8 796.83,-307.8 796.83,-301.8 802.83,-295.8 808.83,-295.8 808.83,-295.8 937.32,-295.8 937.32,-295.8 943.32,-295.8 949.32,-301.8 949.32,-307.8 949.32,-307.8 949.32,-342.2 949.32,-342.2 949.32,-348.2 943.32,-354.2 937.32,-354.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-337.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Run scripts</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-320.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">RunMat → RunMatPage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-304" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 50</text>
 </g>
 <!-- section_4&#45;&gt;screen_RunMat -->
 <g id="edge17" class="edge">
 <title>section_4&#45;&gt;screen_RunMat</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M623.75,-325C663.67,-325 732.01,-325 786.79,-325"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="786.48,-327.63 793.98,-325 786.48,-322.38 786.48,-327.63"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M624.54,-325C664.45,-325 732.8,-325 787.57,-325"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="787.27,-327.63 794.77,-325 787.27,-322.38 787.27,-327.63"/>
 </g>
 <!-- screen_BatchBacktest -->
 <g id="node19" class="node">
 <title>screen_BatchBacktest</title>
-<path fill="#312e81" stroke="#475569" d="M971.51,-437.2C971.51,-437.2 773.07,-437.2 773.07,-437.2 767.07,-437.2 761.07,-431.2 761.07,-425.2 761.07,-425.2 761.07,-390.8 761.07,-390.8 761.07,-384.8 767.07,-378.8 773.07,-378.8 773.07,-378.8 971.51,-378.8 971.51,-378.8 977.51,-378.8 983.51,-384.8 983.51,-390.8 983.51,-390.8 983.51,-425.2 983.51,-425.2 983.51,-431.2 977.51,-437.2 971.51,-437.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-420.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Batch backtest</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-403.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">BatchBacktest → BatchBacktestPage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-387" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 60</text>
+<path fill="#312e81" stroke="#475569" d="M972.3,-437.2C972.3,-437.2 773.86,-437.2 773.86,-437.2 767.86,-437.2 761.86,-431.2 761.86,-425.2 761.86,-425.2 761.86,-390.8 761.86,-390.8 761.86,-384.8 767.86,-378.8 773.86,-378.8 773.86,-378.8 972.3,-378.8 972.3,-378.8 978.3,-378.8 984.3,-384.8 984.3,-390.8 984.3,-390.8 984.3,-425.2 984.3,-425.2 984.3,-431.2 978.3,-437.2 972.3,-437.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-420.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Batch backtest</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-403.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">BatchBacktest → BatchBacktestPage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-387" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Secondary | order 60</text>
 </g>
 <!-- section_4&#45;&gt;screen_BatchBacktest -->
 <g id="edge18" class="edge">
 <title>section_4&#45;&gt;screen_BatchBacktest</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M623.35,-340.71C642.37,-349.34 666.94,-359.73 689.53,-367 709.47,-373.42 730.95,-379.21 751.91,-384.29"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="751.19,-386.81 759.1,-386 752.41,-381.71 751.19,-386.81"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M624.14,-340.71C643.16,-349.34 667.72,-359.73 690.31,-367 710.25,-373.42 731.73,-379.21 752.7,-384.29"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="751.98,-386.81 759.88,-386 753.19,-381.71 751.98,-386.81"/>
 </g>
 <!-- screen_RunDetail -->
 <g id="node21" class="node">
 <title>screen_RunDetail</title>
-<path fill="#1e293b" stroke="#475569" d="M948.19,-74.2C948.19,-74.2 796.39,-74.2 796.39,-74.2 790.39,-74.2 784.39,-68.2 784.39,-62.2 784.39,-62.2 784.39,-27.8 784.39,-27.8 784.39,-21.8 790.39,-15.8 796.39,-15.8 796.39,-15.8 948.19,-15.8 948.19,-15.8 954.19,-15.8 960.19,-21.8 960.19,-27.8 960.19,-27.8 960.19,-62.2 960.19,-62.2 960.19,-68.2 954.19,-74.2 948.19,-74.2"/>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-57.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Run detail</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-40.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">RunDetail → RunDetailPage</text>
-<text xml:space="preserve" text-anchor="middle" x="872.29" y="-24" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 30</text>
+<path fill="#1e293b" stroke="#475569" d="M948.98,-74.2C948.98,-74.2 797.18,-74.2 797.18,-74.2 791.18,-74.2 785.18,-68.2 785.18,-62.2 785.18,-62.2 785.18,-27.8 785.18,-27.8 785.18,-21.8 791.18,-15.8 797.18,-15.8 797.18,-15.8 948.98,-15.8 948.98,-15.8 954.98,-15.8 960.98,-21.8 960.98,-27.8 960.98,-27.8 960.98,-62.2 960.98,-62.2 960.98,-68.2 954.98,-74.2 948.98,-74.2"/>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-57.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Run detail</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-40.8" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">RunDetail → RunDetailPage</text>
+<text xml:space="preserve" text-anchor="middle" x="873.08" y="-24" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Primary | order 30</text>
 </g>
 <!-- section_5&#45;&gt;screen_RunDetail -->
 <g id="edge20" class="edge">
 <title>section_5&#45;&gt;screen_RunDetail</title>
-<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M626.57,-48.49C663.89,-47.95 723.72,-47.1 774.87,-46.37"/>
-<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="774.71,-49 782.17,-46.27 774.63,-43.75 774.71,-49"/>
+<path fill="none" stroke="#94a3b8" stroke-width="1.2" d="M627.36,-48.49C664.68,-47.95 724.5,-47.1 775.66,-46.37"/>
+<polygon fill="#94a3b8" stroke="#94a3b8" stroke-width="1.2" points="775.5,-49 782.96,-46.27 775.42,-43.75 775.5,-49"/>
 </g>
 </g>
 </svg>
