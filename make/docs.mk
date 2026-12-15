@@ -2,7 +2,7 @@
 # Documentation
 # =============================================================================
 
-.PHONY: verify-docs docs docs-health docs-stale-mark docs-stale-update docs-hashes-refresh docs-source-readmes-sync docs-source-readmes-tree-check gen-context verify-adrs verify-contracts verify-tooling-metadata docs-lint \
+.PHONY: verify-docs docs docs-health docs-stale-mark docs-stale-update docs-hashes-refresh docs-source-readmes-sync docs-source-readmes-tree-check gen-context verify-adrs verify-provider-matrix verify-contracts verify-tooling-metadata docs-lint \
         gen-interfaces gen-structure gen-providers gen-workflows gen-workflow-manifest \
         update-claude-md docs-all check-workflow-docs-parity check-status-delivery-claims generate-icons generate-diagrams
 
@@ -62,6 +62,9 @@ verify-adrs: ## Verify ADR index status and ADR implementation links
 		--adr-dir docs/adr \
 		--src-dir .
 	@echo "$(GREEN)ADR verification complete$(NC)"
+
+verify-provider-matrix: ## Verify the provider capability matrix covers every adapter folder
+	@python3 build/scripts/docs/check-provider-capability-matrix.py --summary
 
 verify-contracts: build ## Verify runtime contracts at startup
 	@echo "$(BLUE)Verifying contracts...$(NC)"
