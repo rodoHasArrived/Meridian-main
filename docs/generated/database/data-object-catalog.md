@@ -4,7 +4,7 @@
 
 This is a source inventory of public DTOs and related contract objects. Database-to-contract links are explicit module associations; they do not assert one-to-one structural equivalence.
 
-- Public contract objects: 4912
+- Public contract objects: 4920
 - Namespaces: 66
 
 ## Classifications
@@ -12,15 +12,15 @@ This is a source inventory of public DTOs and related contract objects. Database
 | Classification | Count |
 | --- | ---: |
 | `catalog` | 14 |
-| `class` | 472 |
+| `class` | 473 |
 | `configuration` | 21 |
 | `dto` | 2285 |
-| `enum` | 627 |
+| `enum` | 628 |
 | `event` | 7 |
 | `payload` | 64 |
-| `record` | 723 |
+| `record` | 728 |
 | `record_struct` | 10 |
-| `request` | 300 |
+| `request` | 301 |
 | `response` | 99 |
 | `result` | 70 |
 | `service_contract` | 211 |
