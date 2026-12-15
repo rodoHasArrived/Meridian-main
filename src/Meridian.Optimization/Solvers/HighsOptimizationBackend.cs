@@ -12,9 +12,9 @@ namespace Meridian.Optimization.Solvers;
 public sealed class HighsOptimizationBackend : IOptimizationBackend
 {
     public const string PackageId = "Highs.Native";
-    public const string PackageVersion = "1.16.0";
+    public const string PackageVersion = "1.16.1";
     public const string UpstreamRepository = "https://github.com/ERGO-Code/HiGHS";
-    public const string UpstreamCommit = "f3f113d230429a8c0014b12ab0dd1a3847e58c55";
+    public const string UpstreamCommit = "ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da";
     public const string License = "MIT";
 
     private readonly Func<HighsLpSolver> _solverFactory;
