@@ -670,7 +670,8 @@ public static class BackfillEndpoints
                     Currency = policy.Currency,
                     Use = policy.Use,
                     Market = policy.Market,
-                    PinnedSources = policy.PinnedSources
+                    PinnedSources = policy.PinnedSources,
+                    Completeness = policy.Completeness
                 }
         };
     }

@@ -65,6 +65,19 @@ export interface JournalExecutionCost {
   totalCost: number; totalCostBasisPoints: number;
   budgetAmount?: number | null; excessCost?: number | null;
 }
+/** Why an order's fills could or could not also be measured from the price its strategy run was acting on. */
+export type JournalDecisionCoverage = "measured" | "no-decision-price" | "decision-after-dispatch" | "dispatch-unmeasured";
+/** Filled quantity measured from the decision price. decisionShortfall = decisionToDispatchCost + the order's priceShortfall. */
+export interface JournalDecisionShortfall {
+  price: number; observedAt: string; source: string; secondsToDispatch: number; decisionValue: number;
+  decisionToDispatchCost: number; decisionToDispatchBasisPoints: number;
+  decisionShortfall: number; decisionShortfallBasisPoints: number;
+}
+/** Covers only measured orders that retain a usable decision price, so dispatchToFillCost can be less than the group's priceShortfall. */
+export interface JournalDecisionShortfallGroup {
+  measuredOrders: number; decisionValue: number; decisionToDispatchCost: number; dispatchToFillCost: number;
+  decisionShortfall: number; decisionShortfallBasisPoints: number;
+}
 export interface JournalExecutionQualityOrder {
   orderId: string; attemptId?: string | null; symbol: string; side: string; status: string;
   strategyId?: string | null; runId?: string | null; tag?: string | null;
@@ -77,10 +90,13 @@ export interface JournalExecutionQualityOrder {
   coverage: JournalExecutionQualityCoverage | string;
   slippageCost?: number | null; netFillCashFlow?: number | null;
   costCoverage?: string; cost?: JournalExecutionCost | null;
+  /** Null for an order with no retained fill. */
+  decisionCoverage?: JournalDecisionCoverage | string | null; decision?: JournalDecisionShortfall | null;
 }
 /** Price figures cover measured orders. Cost can cover fewer orders. */
 export interface JournalExecutionQualityGroup {
   cost?: JournalExecutionCost | null;
+  decision?: JournalDecisionShortfallGroup | null;
   key?: string | null; filledOrders: number; measuredOrders: number; referenceValue: number;
   priceShortfall?: number | null; priceShortfallBasisPoints?: number | null; commissions?: number | null; fees?: number | null;
 }

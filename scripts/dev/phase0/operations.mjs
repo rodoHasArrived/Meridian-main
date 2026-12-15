@@ -231,6 +231,9 @@ async function checkWidth(locator) {
 
 async function activity({ page, capture, audit }, name, title) {
   const trigger = page.getByRole("button", { name: /^Activity (—|history)/ });
+  const utilities = page.getByRole("button", { name: /^Workstation utilities/ });
+  const compact = !await trigger.isVisible();
+  if (compact) await enter(utilities);
   const dialog = page.getByRole("dialog", { name: "Activity", exact: true });
   await enter(trigger);
   await dialog.getByText(title, { exact: true }).waitFor();
@@ -246,7 +249,8 @@ async function activity({ page, capture, audit }, name, title) {
   await audit('[aria-labelledby="activity-center-title"]', name);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
-  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Activity "));
+  const opener = compact ? utilities : trigger;
+  await page.waitForFunction(element => element === document.activeElement, await opener.elementHandle());
 }
 
 async function remediation(context, state) {

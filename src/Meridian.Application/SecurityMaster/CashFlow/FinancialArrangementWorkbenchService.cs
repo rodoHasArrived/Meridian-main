@@ -18,6 +18,7 @@ public interface IFinancialArrangementWorkbenchService
     Task<FinancialArrangementObligationLadder> BuildObligationLadderAsync(FinancialArrangementObligationLadderRequest request, CancellationToken ct = default);
     FinancialArrangementCallScenarios CallScenarios(ArrangementCallScenarioRequest request, CancellationToken ct = default);
     Task<FinancialArrangementFixingInventory> FixingRequirementsAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
+    Task<FinancialArrangementPrepaymentScenario> PrepaymentScenarioAsync(ArrangementPrepaymentScenarioRequest request, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -136,6 +137,22 @@ public sealed class FinancialArrangementWorkbenchService(
         ct.ThrowIfCancellationRequested();
         var inventory = FinancialArrangementScenarios.FixingRequirements(request, calendars, curves);
         return issues.Count == 0 ? inventory : inventory with { Diagnostics = [.. issues, .. inventory.Diagnostics] };
+    }
+
+    /// <summary>
+    /// The contractual projection beside the same arrangement under stated hypothetical prepayments,
+    /// with curves resolved exactly as the preview resolves them. Nothing is prepaid, recorded or posted.
+    /// </summary>
+    public async Task<FinancialArrangementPrepaymentScenario> PrepaymentScenarioAsync(ArrangementPrepaymentScenarioRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Definition);
+        ct.ThrowIfCancellationRequested();
+        var asOf = request.AsOfDate ?? request.Definition.StartDate;
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Definition.Currency, asOf, request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var scenario = FinancialArrangementPrepayments.Scenario(request, calendars, curves);
+        return issues.Count == 0 ? scenario : scenario with { Diagnostics = [.. issues, .. scenario.Diagnostics] };
     }
 
     private async Task<(IReadOnlyList<CashFlowCurveSnapshot> Curves, IReadOnlyList<ArrangementDiagnostic> Issues)> ResolveCurvesAsync(

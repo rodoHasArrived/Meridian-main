@@ -83,6 +83,8 @@ export interface OperatingScopeBarSegment {
 }
 
 export interface AppShellOperatingScopeState {
+  /** Omitted dimensions stay empty when following links from a shared view. */
+  completeScope?: boolean;
   label: string;
   summary: string;
   /** Optional so hand-built scope states predating the entity and fund dimensions stay valid. */
@@ -161,6 +163,8 @@ export function buildOperatingScopeFromSearch(
   activeRoute: string | null = null
 ): AppShellOperatingScopeState {
   const routeScope = readOperatingScopeFromSearch(search, activeRoute);
+  const completeScope = readSearchValue(search, "scopeMode") === "complete";
+  if (completeScope) fallback = null;
   const entityId = routeScope.entityId ?? normalizeScopeToken(fallback?.entityId, 72);
   const fundId = routeScope.fundId ?? normalizeScopeToken(fallback?.fundId, 72);
   const subjectSymbol = routeScope.symbol ?? normalizeSubjectSymbol(fallback?.symbol ?? null);
@@ -203,6 +207,7 @@ export function buildOperatingScopeFromSearch(
 
   return {
     label: "Operating scope",
+    ...(completeScope ? { completeScope: true } : {}),
     summary,
     entityId,
     fundId,
@@ -247,6 +252,7 @@ const hasPeriodSelector = (params: URLSearchParams) => periodFields.some((key) =
 /** Copy context even where the route retains it. Explicit record links own their scope. */
 export function carryScopeToSharedView(url: URL, scope: AppShellOperatingScopeInput): void {
   if (hasExplicitRecordScope(url.searchParams)) return;
+  url.searchParams.set("scopeMode", "complete");
   const hasWindow = hasPeriodSelector(url.searchParams);
   const hasAccount = hasFundAccountAlias(url.pathname.replace(/^\/workstation\//, "/")) && url.searchParams.has("accountId");
   for (const key of operatingScopeQueryParamKeys) {
@@ -258,6 +264,12 @@ export function carryScopeToSharedView(url: URL, scope: AppShellOperatingScopeIn
 }
 
 export function appendOperatingScopeToRoute(route: string, operatingScope: AppShellOperatingScopeState): string {
+  // Even an empty selection must stay isolated on the next page or in a new tab.
+  if (operatingScope.completeScope) {
+    const destination = new URLSearchParams(route.split("#")[0].split("?")[1] ?? "");
+    if (hasExplicitRecordScope(destination)) return route;
+    route = appendSearchValue(route, "scopeMode", "complete", true);
+  }
   if (!operatingScope.hasScope) return route;
   const carriedScopeKeys = operatingScopeCarriedKeysForRoute(route);
   return operatingScope.queryParams
@@ -443,6 +455,7 @@ export function describeOperatingScopeForRoute(
 
 export function removeOperatingScopeFromSearch(search: string, route: string | null = null): string {
   const params = new URLSearchParams(search);
+  params.delete("scopeMode");
   if (hasFundAccountAlias(route)) params.delete("accountId");
   operatingScopeQueryParamKeys.forEach((key) => params.delete(key));
   const next = params.toString();
@@ -758,7 +771,11 @@ function operatingScopeCarriedKeysForRoute(route: string): Set<AppShellOperating
   const params = new URLSearchParams(route.split("#")[0].split("?")[1] ?? "");
   if (hasExplicitRecordScope(params)) return new Set();
 
-  const keys = workspaceTransportKeysForRoute(route);
+  // Complete links cannot recover retained selections from recipient preferences.
+  // Transport every dimension without changing the destination's filter applicability.
+  const keys = params.get("scopeMode") === "complete"
+    ? new Set<AppShellOperatingScopeQueryKey>(["symbol", "fundAccountId", "runId", "provider", "window"])
+    : workspaceTransportKeysForRoute(route);
   keys.add("entityId");
   keys.add("fundId");
   // A destination owns its period and account. Do not describe a retained id as preserved

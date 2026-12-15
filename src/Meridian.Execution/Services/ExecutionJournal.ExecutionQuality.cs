@@ -28,6 +28,68 @@ public static class JournalExecutionQualityCoverage
     public const string UnsupportedInstrument = "unsupported-instrument";
 }
 
+/// <summary>Whether an order's cost could also be measured from the price its strategy acted on.</summary>
+public static class JournalDecisionCoverage
+{
+    /// <summary>The order is measured at dispatch and a usable decision price was retained with it.</summary>
+    public const string Measured = "measured";
+
+    /// <summary>No decision price was retained: an operator ticket, or a strategy order placed outside a priced market event in its own symbol.</summary>
+    public const string NoDecisionPrice = "no-decision-price";
+
+    /// <summary>The decision is timed after the order's dispatch record, so the two clocks disagree and nothing is measured.</summary>
+    public const string DecisionAfterDispatch = "decision-after-dispatch";
+
+    /// <summary>The order's fills could not be measured at dispatch, so they are not measured from the decision either.</summary>
+    public const string DispatchUnmeasured = "dispatch-unmeasured";
+}
+
+/// <summary>
+/// One order's filled quantity measured from the price its strategy run was acting on.
+/// <see cref="DecisionShortfall"/> is always <see cref="DecisionToDispatchCost"/> plus the order's
+/// <see cref="JournalExecutionQualityOrder.PriceShortfall"/>. Quantity left unfilled is not priced.
+/// </summary>
+/// <param name="Price">The trade price, bar close or quote midpoint of the market event the strategy was handling when it placed the order.</param>
+/// <param name="ObservedAt">That event's time.</param>
+/// <param name="Source">One of <see cref="OrderDecisionReferenceSources"/>.</param>
+/// <param name="SecondsToDispatch">From the decision to the dispatch record, including any time parked for approval.</param>
+/// <param name="DecisionValue">The filled quantity valued at the decision price.</param>
+/// <param name="DecisionToDispatchCost">
+/// How far the dispatch quote stood from the decision price, over the filled quantity: positive
+/// when a buy's quote was higher or a sell's lower. The dispatch quote is the side the order
+/// trades against, so against a last trade or midpoint this includes the spread to that side.
+/// </param>
+/// <param name="DecisionToDispatchBasisPoints"><paramref name="DecisionToDispatchCost"/> over <paramref name="DecisionValue"/>.</param>
+/// <param name="DecisionShortfall">What the fills cost against the decision price; positive is a cost.</param>
+/// <param name="DecisionShortfallBasisPoints"><paramref name="DecisionShortfall"/> over <paramref name="DecisionValue"/>.</param>
+public sealed record JournalDecisionShortfall(
+    decimal Price, DateTimeOffset ObservedAt, string Source, double SecondsToDispatch, decimal DecisionValue,
+    decimal DecisionToDispatchCost, decimal DecisionToDispatchBasisPoints,
+    decimal DecisionShortfall, decimal DecisionShortfallBasisPoints);
+
+/// <summary>
+/// Orders measured from their decision price, added up under one key. The orders counted here
+/// are a subset of the group's measured orders, so <see cref="DispatchToFillCost"/> can be less
+/// than the group's price shortfall.
+/// </summary>
+/// <param name="MeasuredOrders">Orders with a usable decision price.</param>
+/// <param name="DecisionValue">Their filled quantity valued at their decision prices.</param>
+/// <param name="DecisionToDispatchCost">Their combined cost between decision and dispatch.</param>
+/// <param name="DispatchToFillCost">The same orders' combined price shortfall against their dispatch quotes.</param>
+/// <param name="DecisionShortfall">The two added together: what their fills cost against their decision prices.</param>
+/// <param name="DecisionShortfallBasisPoints"><paramref name="DecisionShortfall"/> over <paramref name="DecisionValue"/>.</param>
+public sealed record JournalDecisionShortfallGroup(
+    int MeasuredOrders, decimal DecisionValue, decimal DecisionToDispatchCost, decimal DispatchToFillCost,
+    decimal DecisionShortfall, decimal DecisionShortfallBasisPoints)
+{
+    /// <summary>
+    /// Slippage these orders were charged as separate cash, as the paper engine does, and which
+    /// is therefore not in their fill prices or in <see cref="DecisionShortfall"/>. Null when any
+    /// of them does not report one; a missing charge is not a charge of zero.
+    /// </summary>
+    public decimal? ExplicitSlippageCost { get; init; }
+}
+
 /// <summary>One order's fills measured against the quote retained when it was dispatched.</summary>
 /// <param name="OrderId">The order.</param>
 /// <param name="AttemptId">The routed attempt, where the journal distinguishes several.</param>
@@ -69,6 +131,12 @@ public sealed record JournalExecutionQualityOrder(
 
     /// <summary>Present only with both price and explicit charge evidence.</summary>
     public JournalExecutionCost? Cost { get; init; }
+
+    /// <summary>One of <see cref="JournalDecisionCoverage"/>; null for an order with no retained fill.</summary>
+    public string? DecisionCoverage { get; init; }
+
+    /// <summary>Present only when <see cref="DecisionCoverage"/> is <see cref="JournalDecisionCoverage.Measured"/>.</summary>
+    public JournalDecisionShortfall? Decision { get; init; }
 }
 
 /// <summary>Measured orders added up under one key. Money figures cover the measured orders only.</summary>
@@ -86,6 +154,9 @@ public sealed record JournalExecutionQualityGroup(
 {
     /// <summary>Totals for the strictly covered subset. Its denominator can differ from ReferenceValue above.</summary>
     public JournalExecutionCost? Cost { get; init; }
+
+    /// <summary>Totals for the measured orders that also retain a usable decision price; null when none does.</summary>
+    public JournalDecisionShortfallGroup? Decision { get; init; }
 }
 
 /// <summary>
@@ -121,7 +192,9 @@ public sealed record JournalExecutionQuality(
     /// <summary>The one method this report uses.</summary>
     public const string DispatchReferenceMethod =
         "Each order's retained fills against the quote retained when it was dispatched. " +
-        "The time between a strategy's decision and dispatch, and quantity left unfilled, are not priced.";
+        "Where a strategy run retained the price it was acting on, the same fills are also measured from that price, " +
+        "split into the move to the dispatch quote and the fills against that quote. " +
+        "An order without a retained decision price, and quantity left unfilled, are not priced from the decision.";
 }
 
 public sealed partial class ExecutionJournal
@@ -210,6 +283,28 @@ public sealed partial class ExecutionJournal
                 Allowance(referenceValue, budgetBasisPoints));
         }
 
+        string? decisionCoverage = null;
+        JournalDecisionShortfall? decision = null;
+        if (order.FilledQuantity > 0m)
+        {
+            var retained = dispatch?.Request?.DecisionReference;
+            decisionCoverage =
+                coverage != JournalExecutionQualityCoverage.Measured ? JournalDecisionCoverage.DispatchUnmeasured
+                : retained is not { Price: > 0m } ? JournalDecisionCoverage.NoDecisionPrice
+                : retained.ObservedAt > dispatch!.RecordedAt ? JournalDecisionCoverage.DecisionAfterDispatch
+                : JournalDecisionCoverage.Measured;
+            if (decisionCoverage == JournalDecisionCoverage.Measured)
+            {
+                var decisionValue = retained!.Price * quantity;
+                var delay = (reference!.Price - retained.Price) * quantity * (buy ? 1m : -1m);
+                var total = delay + shortfall!.Value;
+                decision = new(retained.Price, retained.ObservedAt, retained.Source,
+                    (dispatch!.RecordedAt - retained.ObservedAt).TotalSeconds, decisionValue,
+                    delay, Math.Round(delay / decisionValue * 10_000m, 2),
+                    total, Math.Round(total / decisionValue * 10_000m, 2));
+            }
+        }
+
         double? Since(DateTimeOffset? at) => dispatch is not null && at is { } value ? (value - dispatch.RecordedAt).TotalSeconds : null;
         return new(order.OrderId, order.AttemptId, order.Symbol, order.Side, order.Status, order.StrategyId, order.RunId, order.Tag,
             order.Quantity, order.FilledQuantity, Math.Max(order.Quantity - order.FilledQuantity, 0m), average,
@@ -223,7 +318,9 @@ public sealed partial class ExecutionJournal
             SlippageCost = slippage,
             NetFillCashFlow = cash,
             CostCoverage = coverage == JournalExecutionQualityCoverage.Measured && cost is null ? "charges-incomplete" : coverage,
-            Cost = cost
+            Cost = cost,
+            DecisionCoverage = decisionCoverage,
+            Decision = decision
         };
     }
 
@@ -236,6 +333,9 @@ public sealed partial class ExecutionJournal
         decimal? shortfall = measured.Length > 0 ? measured.Sum(row => row.PriceShortfall!.Value) : null;
         var costs = measured.Select(row => row.Cost).OfType<JournalExecutionCost>().ToArray();
         var coveredValue = costs.Sum(cost => cost.ReferenceValue);
+        var decided = measured.Where(row => row.Decision is not null).ToArray();
+        var decisionValue = decided.Sum(row => row.Decision!.DecisionValue);
+        var decisionShortfall = decided.Sum(row => row.Decision!.DecisionShortfall);
         return new(key, filled.Length, measured.Length, referenceValue, shortfall,
             shortfall is { } value && referenceValue > 0m ? Math.Round(value / referenceValue * 10_000m, 2) : null,
             measured.Length > 0 && measured.All(row => row.Commissions.HasValue) ? measured.Sum(row => row.Commissions!.Value) : null,
@@ -243,7 +343,13 @@ public sealed partial class ExecutionJournal
         {
             Cost = costs.Length == 0 ? null : new(costs.Length, coveredValue, costs.Sum(cost => cost.PriceShortfall),
                 costs.Sum(cost => cost.Commissions), costs.Sum(cost => cost.Fees), costs.Sum(cost => cost.SlippageCost),
-                Allowance(coveredValue, budgetBasisPoints))
+                Allowance(coveredValue, budgetBasisPoints)),
+            Decision = decided.Length == 0 ? null : new(decided.Length, decisionValue,
+                decided.Sum(row => row.Decision!.DecisionToDispatchCost), decided.Sum(row => row.PriceShortfall!.Value),
+                decisionShortfall, Math.Round(decisionShortfall / decisionValue * 10_000m, 2))
+            {
+                ExplicitSlippageCost = decided.All(row => row.SlippageCost.HasValue) ? decided.Sum(row => row.SlippageCost!.Value) : null
+            }
         };
     }
 
