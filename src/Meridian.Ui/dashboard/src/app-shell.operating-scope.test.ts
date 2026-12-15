@@ -431,3 +431,26 @@ describe("unambiguous operating scope links", () => {
     expect(summarizeOperatingScopeForRoute(target, buildOperatingScopeFromSearch("", previous))).toBeNull();
   });
 });
+
+describe("complete shared scope navigation", () => {
+  it("retains the account through Data and the subject and period through Settings", () => {
+    const search = "?scopeMode=complete&symbol=AAPL&fundAccountId=A&runId=R&asOf=2026-11-30";
+    let scope = buildOperatingScopeFromSearch(search);
+    for (const path of ["/data", "/settings", "/trading"]) {
+      const link = appendOperatingScopeToRoute(path, scope);
+      expect(link).toBe(path + search);
+      scope = buildOperatingScopeFromSearch(new URL(link, "https://example.test").search, null, path);
+    }
+    expect(appendOperatingScopeToRoute("/portfolio?accountId=B&from=2026-01-01", scope))
+      .toBe("/portfolio?accountId=B&from=2026-01-01&scopeMode=complete&symbol=AAPL&runId=R");
+  });
+
+
+  it.each(["", "&symbol=AAPL"])("preserves isolation through shell links %s", selection => {
+    const search = "?scopeMode=complete" + selection;
+    const scope = buildOperatingScopeFromSearch(search, { fundAccountId: "recipient", symbol: "IBM" });
+    expect(appendOperatingScopeToRoute("/trading#orders", scope)).toBe("/trading" + search + "#orders");
+    expect(appendOperatingScopeToRoute("/trading?recordScope=1", scope)).toBe("/trading?recordScope=1");
+    expect(removeOperatingScopeFromSearch(search + "&tab=history")).toBe("?tab=history");
+  });
+});

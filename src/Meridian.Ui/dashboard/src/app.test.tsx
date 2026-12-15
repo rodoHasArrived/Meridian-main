@@ -586,7 +586,7 @@ describe("App", () => {
     window.localStorage.removeItem(OPERATING_CONTEXT_STORAGE_KEY);
   });
 
-  it("keeps the operator's default scope out of a record search link", async () => {
+  it.each(["recordScope=1", "scopeMode=complete"])("keeps the operator's default scope out of %s", async marker => {
     window.localStorage.removeItem(OPERATING_CONTEXT_STORAGE_KEY);
     vi.mocked(getOperatorScopePreference).mockResolvedValue({
       defaultScope: { symbol: "MSFT" },
@@ -594,7 +594,7 @@ describe("App", () => {
     });
 
     await act(async () => {
-      renderWithRouter(<App />, { initialEntries: ["/portfolio?recordScope=1"] });
+      renderWithRouter(<App />, { initialEntries: [`/portfolio?${marker}`] });
     });
 
     expect(getOperatorScopePreference).toHaveBeenCalled();

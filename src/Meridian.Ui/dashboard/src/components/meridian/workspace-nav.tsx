@@ -46,6 +46,16 @@ export function WorkspaceNav({
 }: WorkspaceNavProps) {
   const location = useLocation();
   const viewModel = buildWorkspaceNavViewModel(location.pathname, undefined, location.search, operatingContextScope, attention, attentionItems);
+  // scrollIntoView changes Chromium's first Tab destination on direct entry.
+  // Scroll just the navigation container so the skip link stays first.
+  const revealActive = React.useCallback((link: HTMLAnchorElement | null) => {
+    const rail = link?.closest("aside");
+    if (!link || !rail) return;
+    const frame = rail.getBoundingClientRect();
+    const row = link.getBoundingClientRect();
+    if (row.top < frame.top) rail.scrollTop += row.top - frame.top;
+    else if (row.bottom > frame.bottom) rail.scrollTop += row.bottom - frame.bottom;
+  }, []);
   const compact = density === "compact";
   const activeWorkspaceKey = viewModel.activeWorkspaceKey ?? undefined;
   const { expandedWorkspaces, toggleWorkspace } = useWorkspaceExpansion(activeWorkspaceKey, location.pathname);
@@ -96,8 +106,9 @@ export function WorkspaceNav({
         const renderSubItem = (sub: (typeof item.subItems)[number]) => (
           <Link
             key={sub.route}
+            ref={sub.active ? revealActive : undefined}
             to={sub.route}
-            aria-current={sub.ariaCurrent}
+            aria-current={sub.ariaCurrent ?? (sub.active ? "location" : undefined)}
             aria-label={sub.ariaLabel}
             title={sub.label}
             className={cn(
@@ -116,7 +127,7 @@ export function WorkspaceNav({
               <div className={designSystemNavRailClasses.row}>
                 <Link
                   to={item.route}
-                  aria-current={item.ariaCurrent}
+                  aria-current={expanded && item.railSubItems.some(sub => sub.active) ? undefined : item.ariaCurrent}
                   aria-label={item.ariaLabel}
                   // Product maturity moved from a rail pill into the tooltip; the link's name
                   // already states it. The tooltip also names the badge's unit.
