@@ -230,6 +230,21 @@ public sealed class AccountingPositionSnapshotCaptureServiceTests
             .WithMessage("*configured scopes*required services are unavailable*");
     }
 
+    [Fact]
+    public async Task CaptureBrokerageSyncAsync_UnreportedCash_CannotCreateAZeroCashHistory()
+    {
+        var accountId = Guid.NewGuid();
+        var store = new RecordingPositionSnapshotStore();
+        var service = CreateConfiguredService(accountId, store, [DailySchedule(accountId, "missing-cash")], []);
+        var source = Projection(accountId);
+        var projection = source with { Balance = source.Balance! with { Cash = null } };
+
+        var act = () => service.CaptureBrokerageSyncAsync(projection, SourceAsOf);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*reported cash*");
+        store.Saved.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("balance")]
     [InlineData("position")]
