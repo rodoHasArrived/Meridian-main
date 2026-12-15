@@ -347,6 +347,138 @@ public sealed class LedgerEconomicEventCoverageTests
         act.Should().Throw<InvalidDataException>().WithMessage("*reversed by both*");
     }
 
+    // Declared requirements: the books' own declarations decide who must post each event type.
+    [Fact]
+    public void PolicyRequirement_DeclaredBooksMustPost_AndOthersAreNotMissing()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var cash = Book(AccountingBasisKindDto.Cash);
+        var tax = Book(AccountingBasisKindDto.Tax);
+        var accrual = Guid.NewGuid();
+        var requirements = Requirements(
+            (primary, ["synthetic.accrual", "synthetic.trade"]),
+            (gaap, ["synthetic.accrual"]),
+            (cash, ["synthetic.trade"]));
+
+        var result = LedgerEconomicEventCoverage.Evaluate(Fund, Entity,
+            [(primary, [Posting(primary, accrual, 5m, type: "synthetic.accrual")]), (gaap, []), (cash, []), (tax, [])],
+            [], AsOf, policyRequirements: requirements);
+
+        result.RequirementSource.Should().Be(LedgerEconomicEventRequirementSourceDto.Policy);
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Incomplete);
+        var item = result.Events.Single();
+        item.EventType.Should().Be("synthetic.accrual");
+        item.AccountingDate.Should().Be(DateOnly.FromDateTime(Trade.UtcDateTime));
+        item.MissingRequiredBookIds.Should().Equal(gaap.LedgerBookId);
+        item.UndeclaredBookIds.Should().Equal(tax.LedgerBookId);
+        item.MissingRequiredBookIds.Should().NotContain(cash.LedgerBookId, "the Cash book does not declare accruals");
+    }
+
+    [Fact]
+    public void PolicyRequirement_EventWithoutARetainedType_IsNotEvaluated()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var requirements = Requirements((primary, ["synthetic.trade"]));
+
+        var result = LedgerEconomicEventCoverage.Evaluate(Fund, Entity, [(primary, [Posting(primary, Guid.NewGuid(), 5m)])],
+            [], AsOf, policyRequirements: requirements);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.NotEvaluated);
+        result.Events.Single().NotEvaluatedReason.Should().Contain("No source event type");
+    }
+
+    [Fact]
+    public void PolicyRequirement_ConflictingRetainedTypes_AreNotEvaluated()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var shared = Guid.NewGuid();
+        var requirements = Requirements((primary, ["a.type", "b.type"]), (gaap, ["a.type", "b.type"]));
+
+        var result = LedgerEconomicEventCoverage.Evaluate(Fund, Entity,
+            [(primary, [Posting(primary, shared, 5m, type: "a.type")]), (gaap, [Posting(gaap, shared, 5m, type: "b.type")])],
+            [], AsOf, policyRequirements: requirements);
+
+        result.Events.Single().NotEvaluatedReason.Should().Contain("conflicting");
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.NotEvaluated);
+    }
+
+    // A revised policy with a different declaration changes the requirement only from its effective date.
+    [Fact]
+    public void PolicyRequirement_FollowsThePolicyInForceOnTheEventDate()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaapV2 = Book(AccountingBasisKindDto.Gaap) with { AccountingPolicyVersion = "v2" };
+        var july = new DateTimeOffset(2026, 7, 10, 0, 0, 0, TimeSpan.Zero);
+        var juneEvent = Guid.NewGuid();
+        var julyEvent = Guid.NewGuid();
+        var requirements = new LedgerEventRecognitionRequirements(
+        [
+            (primary.LedgerBookId, [], [Declaration(primary, "v1", "synthetic.fee")]),
+            (gaapV2.LedgerBookId,
+                [Revision(gaapV2, 2, "v2", "v1", new DateOnly(2026, 7, 1))],
+                [Declaration(gaapV2, "v1", "synthetic.fee"), Declaration(gaapV2, "v2")])
+        ]);
+
+        var result = LedgerEconomicEventCoverage.Evaluate(Fund, Entity,
+            [(primary, [Posting(primary, juneEvent, 3m, type: "synthetic.fee"), Posting(primary, julyEvent, 4m, at: july, type: "synthetic.fee")]),
+             (gaapV2, [])],
+            [], july.AddDays(1), policyRequirements: requirements);
+
+        result.Events.Single(e => e.EventKey == juneEvent.ToString("D")).MissingRequiredBookIds.Should().Equal(gaapV2.LedgerBookId);
+        result.Events.Single(e => e.EventKey == julyEvent.ToString("D")).Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete,
+            "under v2 the GAAP book no longer recognizes the fee, so only the Primary book is required");
+    }
+
+    // Policy-derived requirements are not hashed as book flags, so the missing book must be.
+    [Fact]
+    public void PolicyRequirement_ResultsDifferingOnlyInTheMissingBook_HaveDifferentHashes()
+    {
+        var a = Book(AccountingBasisKindDto.Primary);
+        var b = Book(AccountingBasisKindDto.Gaap);
+        var c = Book(AccountingBasisKindDto.Tax);
+        var purchase = Guid.NewGuid();
+        (LedgerBookRecord, IReadOnlyList<LedgerJournalEntryRecord>)[] population =
+            [(a, [Posting(a, purchase, 10m, type: "synthetic.trade")]), (b, []), (c, [])];
+
+        var missingB = LedgerEconomicEventCoverage.Evaluate(Fund, Entity, population, [], AsOf,
+            policyRequirements: Requirements((a, ["synthetic.trade"]), (b, ["synthetic.trade"]), (c, [])));
+        var missingC = LedgerEconomicEventCoverage.Evaluate(Fund, Entity, population, [], AsOf,
+            policyRequirements: Requirements((a, ["synthetic.trade"]), (b, []), (c, ["synthetic.trade"])));
+
+        missingB.Events.Single().MissingRequiredBookIds.Should().Equal(b.LedgerBookId);
+        missingC.Events.Single().MissingRequiredBookIds.Should().Equal(c.LedgerBookId);
+        missingB.ContentHash.Should().NotBe(missingC.ContentHash);
+    }
+
+    [Fact]
+    public void CallerAndPolicyRequirements_CannotBeCombined()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+
+        var act = () => LedgerEconomicEventCoverage.Evaluate(Fund, Entity, [(primary, [])], [primary.LedgerBookId], AsOf,
+            policyRequirements: Requirements((primary, [])));
+
+        act.Should().Throw<ArgumentException>().WithMessage("*either from the caller or from the books' declarations*");
+    }
+
+    private static LedgerEventRecognitionRequirements Requirements(params (LedgerBookRecord Book, string[] Types)[] books)
+        => new(books.Select(pair => (pair.Book.LedgerBookId, (IReadOnlyList<LedgerBookIdentityRevisionRecord>)[],
+            (IReadOnlyList<LedgerBookEventRecognitionDeclarationRecord>)[Declaration(pair.Book, pair.Book.AccountingPolicyVersion, pair.Types)])));
+
+    private static LedgerBookEventRecognitionDeclarationRecord Declaration(LedgerBookRecord book, string version, params string[] types)
+        => new(book.LedgerBookId, book.AccountingPolicyId, version, types, "synthetic-controller", "Synthetic declaration", Trade);
+
+    private static LedgerBookIdentityRevisionRecord Revision(LedgerBookRecord book, int no, string version, string prior, DateOnly effective)
+        => new(book.LedgerBookId, no, LedgerBookIdentityChangeKind.PolicyRevised, Fund, Entity, FundStructureNodeKindDto.Entity, "USD",
+            book.AccountingBasis, book.AccountingPolicyId, version, book.AccountingPolicyId, prior, 1, Trade)
+        {
+            EffectiveFrom = effective,
+            RevisedBy = "synthetic-controller",
+            Reason = "Synthetic methodology change"
+        };
+
     [Fact]
     public void SameRetainedPopulation_ReproducesTheSameContentHash()
     {
@@ -385,7 +517,7 @@ public sealed class LedgerEconomicEventCoverageTests
     }
 
     private static LedgerJournalEntryRecord Posting(LedgerBookRecord book, Guid? sourceEvent, decimal amount,
-        Guid? fill = null, DateTimeOffset? at = null)
+        Guid? fill = null, DateTimeOffset? at = null, string? type = null)
     {
         var id = Guid.NewGuid();
         var when = at ?? Trade;
@@ -393,7 +525,9 @@ public sealed class LedgerEconomicEventCoverageTests
         var journal = new JournalEntry(id, when, description,
             [new LedgerEntry(Guid.NewGuid(), id, when, Investments, amount, 0m, description),
              new LedgerEntry(Guid.NewGuid(), id, when, amount > 100m ? UnrealizedGain : Cash, 0m, amount, description)],
-            new JournalEntryMetadata(FillId: fill));
+            new JournalEntryMetadata(FillId: fill, Tags: type is null
+                ? null
+                : new Dictionary<string, string> { [LedgerEconomicEventCoverage.SourceEventTypeTag] = type }));
         return new LedgerJournalEntryRecord(journal, book.LedgerBookId, Guid.NewGuid(), Guid.NewGuid(), null, 1, when,
             book.AccountingBasis, book.AccountingPolicyId, book.AccountingPolicyVersion, SourceEventId: sourceEvent);
     }

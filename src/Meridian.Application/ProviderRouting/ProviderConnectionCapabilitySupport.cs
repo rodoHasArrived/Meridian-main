@@ -9,7 +9,10 @@ public enum ProviderCapabilitySupportBasis : byte
     /// <summary>Neither the provider family nor the connection type offers the capability.</summary>
     NotSupported = 0,
 
-    /// <summary>The provider family's adapter registered the capability.</summary>
+    /// <summary>
+    /// The provider family's adapter registered the capability, or the family's account adapter
+    /// implements the contract for it (<see cref="ProviderAccountCapabilityCatalog"/>).
+    /// </summary>
     DeclaredByAdapter = 1,
 
     /// <summary>
@@ -71,10 +74,10 @@ public static class ProviderConnectionCapabilitySupport
                     : "The connection is disabled.");
         }
 
-        var basis = EvaluateOffer(connection, adapter, capability);
+        var (basis, refusal) = EvaluateOffer(connection, adapter, capability);
         if (basis is ProviderCapabilitySupportBasis.NotSupported)
         {
-            return new(basis, $"Provider family '{connection.ProviderFamilyId}' does not support capability '{capability}'.");
+            return new(basis, refusal ?? $"Provider family '{connection.ProviderFamilyId}' does not support capability '{capability}'.");
         }
 
         if (IsInstructionCapability(capability) && !ModeAllowsInstructions(connection.ConnectionMode))
@@ -86,28 +89,84 @@ public static class ProviderConnectionCapabilitySupport
         return new(basis, null);
     }
 
-    private static ProviderCapabilitySupportBasis EvaluateOffer(
+    /// <summary>
+    /// The adapter type and contract behind a declared account capability, for example
+    /// "AlpacaBrokerageGateway implements IBrokeragePortfolioSync". Null when the capability is not
+    /// declared through <see cref="ProviderAccountCapabilityCatalog"/>.
+    /// </summary>
+    public static string? DescribeDeclaration(ProviderConnectionConfig connection, ProviderCapabilityKind capability)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return ProviderAccountCapabilityCatalog.Find(connection.ProviderFamilyId, capability)?.Evidence;
+    }
+
+    private static (ProviderCapabilitySupportBasis Basis, string? Refusal) EvaluateOffer(
         ProviderConnectionConfig connection,
         IProviderFamilyAdapter? adapter,
         ProviderCapabilityKind capability)
     {
+        var isAccountConnection = connection.ConnectionType is
+            ProviderConnectionType.Brokerage or ProviderConnectionType.Bank or ProviderConnectionType.Custodian;
+        var isAccountCapability = ProviderAccountCapabilityCatalog.Covers(capability);
+
+        // What the connection's type allows is a ceiling for account capabilities whoever declares
+        // them: market-data keys reach no account, a bank sends no orders, and a custodian reports
+        // no cash transactions.
+        if (isAccountCapability && adapter?.SupportsCapability(capability) == true && !TypeAllows(connection.ConnectionType, capability))
+        {
+            return (ProviderCapabilitySupportBasis.NotSupported,
+                $"A {connection.ConnectionType} connection does not offer capability '{capability}'.");
+        }
+
         if (adapter?.SupportsCapability(capability) == true)
-            return ProviderCapabilitySupportBasis.DeclaredByAdapter;
+            return (ProviderCapabilitySupportBasis.DeclaredByAdapter, null);
+
+        // A family whose account adapters are declared is described completely: what it does not
+        // declare it does not offer, whatever the connection's type suggests.
+        if (isAccountCapability && ProviderAccountCapabilityCatalog.Describes(connection.ProviderFamilyId))
+        {
+            if (!TypeAllows(connection.ConnectionType, capability))
+            {
+                return (ProviderCapabilitySupportBasis.NotSupported,
+                    $"A {connection.ConnectionType} connection does not offer capability '{capability}'.");
+            }
+
+            return ProviderAccountCapabilityCatalog.Find(connection.ProviderFamilyId, capability) is not null
+                ? (ProviderCapabilitySupportBasis.DeclaredByAdapter, null)
+                : (ProviderCapabilitySupportBasis.NotSupported,
+                    $"Provider family '{connection.ProviderFamilyId}' declares its account capabilities, and '{capability}' is not one of them.");
+        }
 
         // Legacy family catalogs describe market-data capabilities, not account relationships.
-        // Preserve the bounded Brokerage/Bank/Custodian compatibility below even for cataloged
-        // families, while a known market-data family's negative report remains authoritative.
-        if (adapter is not null && connection.ConnectionType is not
-            (ProviderConnectionType.Brokerage or ProviderConnectionType.Bank or ProviderConnectionType.Custodian))
-            return ProviderCapabilitySupportBasis.NotSupported;
+        // Preserve the bounded Brokerage/Bank/Custodian compatibility below for families that
+        // declare no account capability, while a known market-data family's negative report
+        // remains authoritative.
+        if (adapter is not null && !isAccountConnection)
+            return (ProviderCapabilitySupportBasis.NotSupported, null);
 
-        var assumed = connection.ConnectionType switch
+        // Cash transactions on a brokerage connection are offered only when declared: nothing
+        // vouches for them on a family this build has no adapter for.
+        var assumed = TypeAllows(connection.ConnectionType, capability) &&
+            !(connection.ConnectionType is ProviderConnectionType.Brokerage && capability is ProviderCapabilityKind.CashTransactions);
+
+        return (assumed
+            ? ProviderCapabilitySupportBasis.AssumedFromConnectionType
+            : ProviderCapabilitySupportBasis.NotSupported, null);
+    }
+
+    /// <summary>
+    /// What a connection of this type may offer. For account capabilities it is a ceiling on any
+    /// declaration; for a family with no declaration it is also the assumption.
+    /// </summary>
+    private static bool TypeAllows(ProviderConnectionType type, ProviderCapabilityKind capability)
+        => type switch
         {
             ProviderConnectionType.Brokerage => capability is
                 ProviderCapabilityKind.OrderExecution or
                 ProviderCapabilityKind.ExecutionHistory or
                 ProviderCapabilityKind.AccountBalances or
                 ProviderCapabilityKind.AccountPositions or
+                ProviderCapabilityKind.CashTransactions or
                 ProviderCapabilityKind.ReconciliationFeed,
 
             ProviderConnectionType.Bank => capability is
@@ -135,9 +194,4 @@ public static class ProviderConnectionCapabilitySupport
 
             _ => false
         };
-
-        return assumed
-            ? ProviderCapabilitySupportBasis.AssumedFromConnectionType
-            : ProviderCapabilitySupportBasis.NotSupported;
-    }
 }

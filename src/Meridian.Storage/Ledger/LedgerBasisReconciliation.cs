@@ -97,9 +97,78 @@ public static class LedgerBasisReconciliation
 
         var primaryDto = primarySide.ToDto();
         var comparisonDto = comparisonSide.ToDto();
-        var result = new LedgerBasisReconciliationDto(status, reason, asOf, currency, primaryDto, comparisonDto, lines, events, null);
+        var result = new LedgerBasisReconciliationDto(status, reason, asOf, currency, primaryDto, comparisonDto, lines, events, null)
+        {
+            Bridge = BuildBridge(lines)
+        };
         return result with { ContentHash = ComputeContentHash(result) };
     }
+
+    /// <summary>
+    /// Sums the account lines into statement sections. Each line already satisfies
+    /// <c>Difference = Explained + UnexplainedResidual</c> with the explained part split by
+    /// attribution kind, so every section satisfies
+    /// <c>Primary + Measurement + Classification + RecognitionOrTiming + Residual = Comparison</c>
+    /// exactly. Net assets is assets less liabilities; nothing else is combined across signs.
+    /// </summary>
+    internal static IReadOnlyList<LedgerBasisBridgeSectionDto> BuildBridge(IReadOnlyList<LedgerBasisReconciliationLineDto> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        var sections = new List<LedgerBasisBridgeSectionDto>();
+        foreach (var (type, section) in SectionTypes)
+        {
+            var typed = lines.Where(line => string.Equals(line.AccountType, type.ToString(), StringComparison.Ordinal)).ToArray();
+            if (typed.Length == 0)
+                continue;
+            sections.Add(new LedgerBasisBridgeSectionDto(section, typed.Length,
+                typed.Sum(static line => line.PrimaryBalance),
+                SumKind(typed, LedgerBasisDifferenceKindDto.Measurement),
+                SumKind(typed, LedgerBasisDifferenceKindDto.Classification),
+                SumKind(typed, LedgerBasisDifferenceKindDto.RecognitionOrTiming),
+                typed.Sum(static line => line.UnexplainedResidual),
+                typed.Sum(static line => line.ComparisonBalance)));
+        }
+
+        if (lines.Any(static line => !SectionTypes.Any(pair => string.Equals(pair.Type.ToString(), line.AccountType, StringComparison.Ordinal))))
+            throw new InvalidDataException("A reconciled account has no supported account type, so it cannot be placed in a statement section.");
+
+        var assets = sections.FirstOrDefault(static s => s.Section == LedgerBasisBridgeSectionKindDto.Assets);
+        var liabilities = sections.FirstOrDefault(static s => s.Section == LedgerBasisBridgeSectionKindDto.Liabilities);
+        if (assets is not null || liabilities is not null)
+        {
+            decimal Net(Func<LedgerBasisBridgeSectionDto, decimal> pick)
+                => (assets is null ? 0m : pick(assets)) - (liabilities is null ? 0m : pick(liabilities));
+            sections.Add(new LedgerBasisBridgeSectionDto(LedgerBasisBridgeSectionKindDto.NetAssets,
+                (assets?.AccountCount ?? 0) + (liabilities?.AccountCount ?? 0),
+                Net(static s => s.PrimaryTotal), Net(static s => s.Measurement), Net(static s => s.Classification),
+                Net(static s => s.RecognitionOrTiming), Net(static s => s.UnexplainedResidual), Net(static s => s.ComparisonTotal)));
+        }
+
+        foreach (var section in sections)
+        {
+            if (section.PrimaryTotal + section.Measurement + section.Classification + section.RecognitionOrTiming
+                + section.UnexplainedResidual != section.ComparisonTotal)
+            {
+                throw new InvalidDataException($"The {section.Section} bridge does not reconcile; the account lines are inconsistent.");
+            }
+        }
+
+        return sections;
+    }
+
+    private static readonly (LedgerAccountType Type, LedgerBasisBridgeSectionKindDto Section)[] SectionTypes =
+    [
+        (LedgerAccountType.Asset, LedgerBasisBridgeSectionKindDto.Assets),
+        (LedgerAccountType.Liability, LedgerBasisBridgeSectionKindDto.Liabilities),
+        (LedgerAccountType.Equity, LedgerBasisBridgeSectionKindDto.Equity),
+        (LedgerAccountType.Revenue, LedgerBasisBridgeSectionKindDto.Revenue),
+        (LedgerAccountType.Expense, LedgerBasisBridgeSectionKindDto.Expenses)
+    ];
+
+    private static decimal SumKind(IEnumerable<LedgerBasisReconciliationLineDto> lines, LedgerBasisDifferenceKindDto kind)
+        => lines.SelectMany(static line => line.Attributions)
+            .Where(attribution => attribution.Kind == kind)
+            .Sum(static attribution => attribution.Difference);
 
     private static LedgerBasisReconciliationLineDto BuildLine(LedgerAccount account, Side primary, Side comparison)
     {

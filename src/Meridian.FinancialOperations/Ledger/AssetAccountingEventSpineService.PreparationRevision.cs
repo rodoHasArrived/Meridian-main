@@ -72,7 +72,7 @@ public sealed partial class AssetAccountingEventSpineService
         var position = await _positionStore.GetBookPositionAsync(projected.Scope.BookPositionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The authoritative factor book position is unavailable.");
         ValidatePosition(projected, position);
-        var book = await _ledgerBookService.GetBookAsync(projected.Scope.LedgerBookId, ct).ConfigureAwait(false)
+        var book = await _ledgerBookService.GetBookAsOfAsync(projected.Scope.LedgerBookId, projected.EffectiveDate, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The authoritative factor ledger book is unavailable.");
         ValidateBook(projected, position, book);
         var periods = await _ledgerBookService.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: book.LedgerBookId), ct).ConfigureAwait(false);

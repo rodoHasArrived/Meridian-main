@@ -5,7 +5,7 @@ namespace Meridian.Instruments.AssetOperations;
 
 public static partial class PortfolioCashLadderEngine
 {
-    // Only the portfolio path requests a summary. Retained account snapshots must
+    // Portfolio and v4 forecasts request summaries. Earlier account snapshots must
     // serialize identically when replayed by their original engine version.
     private sealed class DailyLiquidity(DateOnly start, decimal opening, decimal threshold)
     {
@@ -79,7 +79,8 @@ public static partial class PortfolioCashLadderEngine
                 }
             }
 
-            cumulative = RoundCash(cumulative + net);
+            // Only historical account snapshots round at reporting boundaries.
+            cumulative = liquidity is null ? RoundCash(cumulative + net) : runningBalance;
 
             var sources = rows
                 .GroupBy(static row => row.SourceLane, StringComparer.Ordinal)
