@@ -142,7 +142,7 @@ prerequisites to a routine PR; AI critique cannot substitute for a required huma
 | Synthetic or paper rehearsal | Retained expected outcomes and failure cases prove the declared simulation and workflow scope; they do not establish live compatibility. |
 | Separately authorized broker-backed operation | A live-support claim names the tested configuration and retains broker evidence, owner authorization, and applicable product approvals; untested configurations remain explicit. |
 
-The [implementation tracker](../product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives)
+The [production-readiness history](../product/history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives)
 links the W13 work to existing hardening tasks. Product-scope adoption does not change delivery
 ranks, accept those tasks, certify a release, or authorize broker activity.
 

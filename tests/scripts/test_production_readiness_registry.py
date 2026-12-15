@@ -56,9 +56,14 @@ class ProductionReadinessRegistryTests(unittest.TestCase):
         self.assertEqual(43, len(old_ids))
         self.assertEqual(set(old_ids), {item['id'] for item in data['items']})
         tracker = renderer.render(ROOT)
+        # Snapshot sections collapse into the Detailed History index; every one stays linked.
+        snapshot_name = Path(data['registry']['migration_snapshot']).name
+        for section in data['detail_sections']:
+            self.assertIn(f"[{section['heading']}](history/{snapshot_name}#{section['anchor']})", tracker)
         for line in snapshot.splitlines():
-            if re.match(r'^#{2,3} ', line):
-                self.assertIn('\n' + line + '\n', tracker)
+            match = re.match(r'^#{2,3} (.+)$', line)
+            if match:
+                self.assertIn(match.group(1), {s['heading'] for s in data['detail_sections']})
         # Important reservations must remain explicit in the fast context and complete detail.
         self.assertIn('same release commit', tracker)
         self.assertIn('All eight workflows', snapshot)
@@ -122,6 +127,32 @@ class ProductionReadinessRegistryTests(unittest.TestCase):
                     section['heading'] = 'Release concerns'
         errors = self.mutate(mutate)
         self.assertTrue(any('required priority section' in error for error in errors), errors)
+
+
+    def test_p0_rows_split_by_remaining_work(self):
+        tracker = renderer.render(ROOT)
+        impl, evidence = tracker.split('### Needs implementation', 1)[1].split('### Needs release-commit evidence only', 1)
+        evidence = evidence.split('\n## ', 1)[0]
+        data = load_data(ROOT / renderer.DATA)
+        for item in data['items']:
+            if item['priority'] != 'P0':
+                continue
+            row = f"| `{item['id']}` |"
+            target, other = (impl, evidence) if item['status'] in renderer.NEEDS_IMPLEMENTATION else (evidence, impl)
+            self.assertIn(row, target, item['id'])
+            self.assertNotIn(row, other, item['id'])
+
+    def test_glance_counts_match_items_and_priority_anchors_render(self):
+        data = load_data(ROOT / renderer.DATA)
+        tracker = renderer.render(ROOT)
+        total = next(line for line in tracker.splitlines() if line.startswith('| **Total** |'))
+        self.assertTrue(total.rstrip().endswith(f"| {len(data['items'])} |"), total)
+        for heading in renderer.PRIORITY_HEADINGS.values():
+            self.assertIn(f'\n## {heading}\n', tracker)
+            self.assertIn(f'(#{renderer._anchor(heading)})', tracker)
+        # Every backlog row renders exactly once.
+        for item in data['items']:
+            self.assertEqual(1, tracker.count(f"| `{item['id']}` |"), item['id'])
 
 
 if __name__ == '__main__':

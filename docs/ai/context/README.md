@@ -21,7 +21,7 @@ for calculation contracts, optionality, forecast assumptions, replay and nonpost
 The [current charter](../../product/meridian-design-document.md#227-strategy-and-order-management-direction)
 includes strategy formulation, order management, and governed execution alongside financial
 operations. Load the [strategy, order, and execution dictionary](../../domain/strategy-order-execution.md)
-for business meanings and the [expanded-objective tracker](../../product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives)
+for business meanings and the [expanded-objective tracker](../../product/history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives)
 for remaining work. Earlier baselines and the close package do not exclude these objectives.
 
 ## Execution boundary context
