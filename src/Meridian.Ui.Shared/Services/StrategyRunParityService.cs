@@ -1,14 +1,20 @@
 using System.Globalization;
 using Meridian.Backtesting.Sdk;
+using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
+using Meridian.Strategies.Services;
 
 namespace Meridian.Ui.Shared.Services;
 
 public sealed record StrategyRunParityReport(string RunId, string? BaselineRunId, string Status,
     string InputMode, decimal? BaselineNetPnl, decimal? ObservedNetPnl, int? BaselineFills, int? ObservedFills,
-    IReadOnlyList<OrderCheck> Checks, string JournalRoute);
+    IReadOnlyList<OrderCheck> Checks, string JournalRoute)
+{
+    public WorkstationFinancialValueDto BaselineNetPnlValue => WorkstationFinancialValueDto.FromDecimal(BaselineNetPnl, "NetPnl");
+    public WorkstationFinancialValueDto ObservedNetPnlValue => WorkstationFinancialValueDto.FromDecimal(ObservedNetPnl, "NetPnl");
+}
 
 /// <summary>Compares retained operands/results; agreement never grants promotion or live authority.</summary>
 public sealed class StrategyRunParityService(IStrategyRepository repository)
@@ -41,15 +47,18 @@ public sealed class StrategyRunParityService(IStrategyRepository repository)
             checks.Add(new("DATA_AND_EXECUTION", sharedData && realism ? "passed" : "unassessed",
                 "Controlled parity requires the same retained data provenance and execution assumptions; real broker fills can differ."));
         }
+        var baselineNetPnl = baseline is null ? null : StrategyRunReadService.GetRetainedNetPnl(baseline);
+        var observedNetPnl = StrategyRunReadService.GetRetainedNetPnl(run);
+        comparable &= baselineNetPnl.HasValue && observedNetPnl.HasValue;
         var matched = comparable && baseline!.Metrics!.Fills.Select(FillKey).SequenceEqual(run.Metrics!.Fills.Select(FillKey))
-            && Math.Abs(baseline.Metrics.Metrics.NetPnl - run.Metrics.Metrics.NetPnl) <= 0.01m;
+            && Math.Abs(baselineNetPnl!.Value - observedNetPnl!.Value) <= 0.01m;
         checks.Add(new("EXECUTION_EVIDENCE", !comparable ? "unassessed" : matched ? "passed" : "warning",
             !comparable ? "Evidence is incomplete or represents different inputs; no parity claim is available."
                 : matched ? "Retained normalized fills and net P&L agree within one cent."
                 : "Observed fills or net P&L differ. Inspect the run assumptions and journal evidence."));
         return new(runId, baseline?.RunId, !comparable ? "not-comparable" : matched ? "controlled-evidence-agrees" : "observed-differences",
             run.ParameterSet?.GetValueOrDefault("inputMode") ?? "legacy/unspecified",
-            baseline?.Metrics?.Metrics.NetPnl, run.Metrics?.Metrics.NetPnl, RetainedFills(baseline), RetainedFills(run),
+            baselineNetPnl, observedNetPnl, RetainedFills(baseline), RetainedFills(run),
             checks, $"/trading/orders?fundAccountId={account:D}&runId={Uri.EscapeDataString(runId)}");
     }
     // A research run is size-bounded before retention: its Metrics.Fills is empty and the true count

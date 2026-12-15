@@ -1,3 +1,4 @@
+import type { WorkstationFinancialValueDto } from "./financial-value";
 import type {
   AccountingBookContext,
   AccountingRulePackReference,
@@ -436,6 +437,9 @@ export interface RunComparisonRow {
   financingCoverageStatus?: string | null;
   compatibilityWarnings?: string[] | null;
   artifactCompleteness?: StrategyRunArtifactCompleteness | null;
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
+  sharpeMethodology?: string | null;
 }
 
 export interface StrategyRunArtifactCompleteness {
@@ -494,6 +498,12 @@ export interface MetricsDiff {
   targetMaxDrawdown?: number | null;
   baseSharpeRatio?: number | null;
   targetSharpeRatio?: number | null;
+  netPnlDeltaValue?: WorkstationFinancialValueDto | null;
+  totalReturnDeltaValue?: WorkstationFinancialValueDto | null;
+  baseNetPnlValue?: WorkstationFinancialValueDto | null;
+  targetNetPnlValue?: WorkstationFinancialValueDto | null;
+  baseTotalReturnValue?: WorkstationFinancialValueDto | null;
+  targetTotalReturnValue?: WorkstationFinancialValueDto | null;
 }
 
 export interface RunDiff {

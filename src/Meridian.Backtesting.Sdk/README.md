@@ -11,6 +11,11 @@ last_reviewed: 2026-12-11
 
 # src/Meridian.Backtesting.Sdk
 
+`BacktestEngineMetadata.ImportedMetrics` records which Lean starting capital, total
+return and Sharpe inputs were read successfully. Legacy imports have no coverage object.
+The workstation uses this distinction to preserve explicit zeros and to withhold amounts
+when initial capital came from normalization defaults.
+
 The composed strategy records when an expression evaluates a reference-data constant.
 Instrument-level overrides take precedence. Strategy Builder uses this distinction to
 retain which versioned preferred or convertible terms the engine evaluated.

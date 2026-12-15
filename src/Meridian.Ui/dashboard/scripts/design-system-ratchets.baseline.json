@@ -220,8 +220,7 @@
     "src/screens/asset-detail-screen.tsx": 1,
     "src/screens/settings-screen.brokerage-sections.tsx": 1,
     "src/screens/statement-import-panel.tsx": 9,
-    "src/screens/statement-import-preview.tsx": 3,
-    "src/screens/strategy-screen.tsx": 1
+    "src/screens/statement-import-preview.tsx": 3
   },
   "rawSelects": {
     "src/components/ui/select.tsx": 2
