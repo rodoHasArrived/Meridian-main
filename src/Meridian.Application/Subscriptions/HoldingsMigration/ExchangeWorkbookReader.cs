@@ -53,6 +53,7 @@ public static partial class ExchangeWorkbookReader
 
     /// <summary>Largest exact integer a spreadsheet keeps (15 significant digits).</summary>
     private const decimal SpreadsheetPrecisionLimit = 1_000_000_000_000_000m;
+    private static readonly string[] IsoDateTimeFormats = ["yyyy-MM-dd'T'HH:mmK", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK"];
 
     private static readonly XmlReaderSettings XmlSettings = new()
     {
@@ -145,6 +146,8 @@ public static partial class ExchangeWorkbookReader
         var lastRow = 0;
         long materialized = 0;
         long retained = 0;
+        var wholeNumberColumns = new HashSet<int>();
+        var textBuffer = new char[1024];
         using var reader = XmlReader.Create(xml, XmlSettings);
         while (reader.Read())
         {
@@ -154,7 +157,7 @@ public static partial class ExchangeWorkbookReader
             if (rowNumber <= lastRow)
                 throw new WorkbookRejectedException("UnreadableWorkbook", $"Worksheet row {rowNumber} is out of order.");
             lastRow = rowNumber;
-            var cells = ReadRowCells(reader, rowNumber, context);
+            var cells = ReadRowCells(reader, rowNumber, context, wholeNumberColumns, textBuffer);
             if (cells.Count == 0 || cells.Values.All(c => c.Text.Length == 0 && c.Issue is null))
                 continue;
 
@@ -168,6 +171,9 @@ public static partial class ExchangeWorkbookReader
                 headerCount = cells.Where(c => c.Value.Text.Trim().Length > 0).Select(c => c.Key + 1).DefaultIfEmpty(0).Max();
                 header = new ExchangeTableRow(rowNumber, Enumerable.Range(0, headerCount)
                     .Select(i => cells.TryGetValue(i, out var c) ? c.Text.Trim() : string.Empty).ToArray());
+                for (var i = 0; i < header.Values.Count; i++)
+                    if (context.Conventions.WholeNumberColumns.Contains(header.Values[i]))
+                        wholeNumberColumns.Add(i);
                 continue;
             }
             if (rows.Count >= maxRows)
@@ -204,7 +210,8 @@ public static partial class ExchangeWorkbookReader
         return new ExchangeTable(ExchangeSourceFormat.Workbook, null, header.RowNumber, header.Values, rows, limitRow, notes);
     }
 
-    private static Dictionary<int, CellValue> ReadRowCells(XmlReader reader, int rowNumber, CellContext context)
+    private static Dictionary<int, CellValue> ReadRowCells(
+        XmlReader reader, int rowNumber, CellContext context, IReadOnlySet<int> wholeNumberColumns, char[] textBuffer)
     {
         var cells = new Dictionary<int, CellValue>();
         if (reader.IsEmptyElement)
@@ -239,25 +246,26 @@ public static partial class ExchangeWorkbookReader
                         switch (reader.LocalName)
                         {
                             case "v":
-                                value = ReadBoundedContent(reader, cellRef);
+                                value = ReadBoundedContent(reader, cellRef, textBuffer);
                                 continue;
                             case "f":
-                                formula = ReadBoundedContent(reader, cellRef);
+                                formula = ReadBoundedContent(reader, cellRef, textBuffer);
                                 continue;
                             case "is":
-                                inline = ReadRichText(reader);
+                                inline = ReadRichText(reader, textBuffer);
                                 break;
                         }
                     }
                     reader.Read();
                 }
             }
-            cells[column] = Convert(cellRef, type, style, value, formula, inline, context);
+            cells[column] = Convert(cellRef, type, style, value, formula, inline, context, wholeNumberColumns.Contains(column));
         }
         return cells;
     }
 
-    private static CellValue Convert(string cellRef, string? type, int style, string? value, string? formula, string? inline, CellContext context)
+    private static CellValue Convert(
+        string cellRef, string? type, int style, string? value, string? formula, string? inline, CellContext context, bool wholeNumberColumn)
     {
         if (formula is not null)
             return new(formula.Length == 0 ? "=" : "=" + formula, Issue(cellRef, "FormulaCell",
@@ -279,7 +287,9 @@ public static partial class ExchangeWorkbookReader
             case "d":
                 // DateTimeOffset keeps the source's own calendar date and clock, whatever its offset,
                 // so neither the check nor the date depends on the server's time zone.
-                if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var stamp))
+                if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                    return FormatDate(cellRef, date, context);
+                if (!DateTimeOffset.TryParseExact(value, IsoDateTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var stamp))
                     return new(value ?? string.Empty, Issue(cellRef, "UnreadableCell", $"Cell {cellRef} holds a date that could not be read."));
                 return stamp.TimeOfDay != TimeSpan.Zero
                     ? new(value!, Issue(cellRef, "DateTimeCell", $"Cell {cellRef} holds a date with a time of day; the field takes a date only."))
@@ -304,9 +314,10 @@ public static partial class ExchangeWorkbookReader
         if (Math.Abs(number) >= SpreadsheetPrecisionLimit)
             return new(value, Issue(cellRef, "NumberBeyondSpreadsheetPrecision",
                 $"Cell {cellRef} stores {value}. Spreadsheets keep only 15 significant digits, so a value this large (an identifier or amount) may already have lost digits; store it as text."));
-        // A whole number is written without a fractional part ("1.0" → "1"), so integer fields such as
-        // schema_version and source_revision read as the integer the cell holds. Values are unchanged.
-        var text = (number == decimal.Truncate(number) ? decimal.Truncate(number) : number).ToString(CultureInfo.InvariantCulture);
+        // Only columns bound to integer fields drop fractional zeros. Other cells keep their
+        // existing decimal spelling, including numeric cells used as source identities.
+        var wholeNumber = decimal.Truncate(number);
+        var text = (wholeNumberColumn && number == wholeNumber ? wholeNumber : number).ToString(CultureInfo.InvariantCulture);
         return new(context.Conventions.DecimalConvention == HoldingsDecimalConvention.Comma ? text.Replace('.', ',') : text, null);
     }
 
@@ -364,7 +375,7 @@ public static partial class ExchangeWorkbookReader
     }
 
     /// <summary>Concatenates the text runs of a rich-text element, skipping phonetic guides; ends on its end element.</summary>
-    private static string ReadRichText(XmlReader reader)
+    private static string ReadRichText(XmlReader reader, char[] textBuffer)
     {
         if (reader.IsEmptyElement)
             return string.Empty;
@@ -380,7 +391,7 @@ public static partial class ExchangeWorkbookReader
                 phoneticDepth = -1;
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "t" && phoneticDepth < 0)
             {
-                AppendBoundedContent(reader, builder, "A workbook text value");
+                AppendBoundedContent(reader, builder, "A workbook text value", textBuffer);
                 continue;
             }
             reader.Read();
@@ -404,6 +415,7 @@ public static partial class ExchangeWorkbookReader
     private static List<string> ReadSharedStrings(byte[] xml)
     {
         var strings = new List<string>();
+        var textBuffer = new char[1024];
         using var reader = XmlReader.Create(new MemoryStream(xml, writable: false), XmlSettings);
         while (reader.Read())
         {
@@ -411,7 +423,7 @@ public static partial class ExchangeWorkbookReader
                 continue;
             if (strings.Count >= MaxSharedStrings)
                 throw new WorkbookRejectedException("WorkbookLimitExceeded", $"The workbook holds more than {MaxSharedStrings} distinct text values.");
-            strings.Add(ReadRichText(reader));
+            strings.Add(ReadRichText(reader, textBuffer));
         }
         return strings;
     }
@@ -563,10 +575,10 @@ public static partial class ExchangeWorkbookReader
         return name;
     }
 
-    private static string ReadBoundedContent(XmlReader reader, string cellRef)
+    private static string ReadBoundedContent(XmlReader reader, string cellRef, char[] textBuffer)
     {
         var builder = new StringBuilder();
-        AppendBoundedContent(reader, builder, $"Cell {cellRef}");
+        AppendBoundedContent(reader, builder, $"Cell {cellRef}", textBuffer);
         return builder.ToString();
     }
 
@@ -575,31 +587,26 @@ public static partial class ExchangeWorkbookReader
     /// crossed, so a huge (highly compressible) text node is never materialized. Like
     /// <see cref="XmlReader.ReadElementContentAsString()"/>, it ends past the element.
     /// </summary>
-    private static void AppendBoundedContent(XmlReader reader, StringBuilder builder, string what)
+    private static void AppendBoundedContent(XmlReader reader, StringBuilder builder, string what, char[] textBuffer)
     {
         if (reader.IsEmptyElement)
         {
             reader.Read();
             return;
         }
-        var depth = reader.Depth;
-        var chunk = new char[4096];
-        reader.Read();
-        while (!reader.EOF && !(reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth))
+        reader.ReadStartElement();
+        while (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
         {
-            if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+            int read;
+            while ((read = reader.ReadValueChunk(textBuffer, 0, textBuffer.Length)) > 0)
             {
-                int read;
-                while ((read = reader.ReadValueChunk(chunk, 0, chunk.Length)) > 0)
-                {
-                    if (builder.Length + read > MaxCellLength)
-                        throw new WorkbookRejectedException("WorkbookLimitExceeded", $"{what} is longer than {MaxCellLength} characters.");
-                    builder.Append(chunk, 0, read);
-                }
+                if (read > MaxCellLength - builder.Length)
+                    throw new WorkbookRejectedException("WorkbookLimitExceeded", $"{what} is longer than {MaxCellLength} characters.");
+                builder.Append(textBuffer, 0, read);
             }
             reader.Read();
         }
-        reader.Read();
+        reader.ReadEndElement();
     }
 
     private static ExchangeTableIssue Issue(string cellRef, string code, string message) => new(null, cellRef, code, message);

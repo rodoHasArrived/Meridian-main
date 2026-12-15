@@ -101,7 +101,9 @@ public static class AccountActivityStager
         }
 
         var table = ExchangeTableReader.Read(content, profile.Delimiter,
-            new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention), MaxRows, "Activity files");
+            new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention)
+                .WithWholeNumberColumns(profile.Columns, AccountActivitySchema.SchemaVersionField, AccountActivitySchema.SourceRevision),
+            MaxRows, "Activity files");
         ExchangeTableReader.AddNotes(table, diagnostics);
         if (table.FileIssue is { } fileIssue)
         {

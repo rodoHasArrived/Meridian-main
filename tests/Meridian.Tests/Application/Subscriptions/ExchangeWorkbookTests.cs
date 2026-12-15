@@ -378,11 +378,30 @@ public sealed class ExchangeWorkbookTests : IDisposable
         // Some writers store 1 as "1.0". schema_version and source_revision are integers.
         var stage = StageActivity(Xlsx(Header(ActivityColumns),
             Row(2, N("1.0"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
-                Empty(), Empty(), Empty(), Empty(), N("10.00"), S("USD"), S("D-1"), N("2.0"))));
+                Empty(), Empty(), Empty(), Empty(), N("10.00"), S("USD"), N("123.00"), N("2.0"))));
 
         stage.Status.Should().Be(ActivityStageStatus.Ready);
         var row = stage.Rows.Single();
         (row.SourceRevision, row.NetCashAmount).Should().Be((2, 10m));
+        row.SourceTransactionId.Should().Be("123.00");
+    }
+
+    [Fact]
+    public void NonIntegralRevision_IsRejectedRatherThanTruncated()
+    {
+        var stage = StageActivity(Xlsx(Header(ActivityColumns),
+            Row(2, N("1.0"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("10"), S("USD"), S("D-1"), N("2.5"))));
+
+        stage.Diagnostics.Should().Contain(d => d.Code == "InvalidRevision" && d.Field == "source_revision");
+        stage.Rows.Should().OnlyContain(row => row.Disposition == ActivityRowDisposition.Rejected);
+    }
+
+    [Fact]
+    public void CellValueWithNestedMarkup_IsRejectedRatherThanFlattened()
+    {
+        var cell = new CellSpec("><v>1<unexpected/>.0</v>");
+        Diagnose(Xlsx(Header(ActivityColumns), Row(2, cell))).Should().Be("UnreadableWorkbook");
     }
 
     [Fact]

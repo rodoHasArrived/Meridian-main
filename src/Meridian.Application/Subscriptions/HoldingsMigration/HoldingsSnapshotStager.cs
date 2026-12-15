@@ -80,7 +80,9 @@ public static class HoldingsSnapshotStager
         }
 
         var table = ExchangeTableReader.Read(content, profile.Delimiter,
-            new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention), MaxRows, "Holdings files");
+            new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention)
+                .WithWholeNumberColumns(profile.Columns, HoldingsSnapshotSchema.SchemaVersionField),
+            MaxRows, "Holdings files");
         ExchangeTableReader.AddNotes(table, diagnostics);
         if (table.FileIssue is { } fileIssue)
         {

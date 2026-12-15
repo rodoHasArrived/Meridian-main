@@ -42,7 +42,17 @@ public sealed record ExchangeTable(
 /// The value conventions a profile declares. A workbook stores dates and numbers as typed values,
 /// so they are rendered under the profile's own conventions before the profile interprets them.
 /// </summary>
-public sealed record ExchangeCellConventions(string DateFormat, HoldingsDecimalConvention DecimalConvention);
+public sealed record ExchangeCellConventions(string DateFormat, HoldingsDecimalConvention DecimalConvention)
+{
+    internal IReadOnlySet<string> WholeNumberColumns { get; init; } = new HashSet<string>();
+
+    internal ExchangeCellConventions WithWholeNumberColumns(IReadOnlyDictionary<string, string> columns, params string[] fields)
+        => this with
+        {
+            WholeNumberColumns = fields.Where(columns.ContainsKey)
+                .Select(field => columns[field].Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase)
+        };
+}
 
 /// <summary>
 /// Reads one untrusted exchange file into header and rows, shared by the holdings-snapshot and
