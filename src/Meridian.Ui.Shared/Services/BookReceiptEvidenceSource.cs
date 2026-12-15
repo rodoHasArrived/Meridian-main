@@ -57,7 +57,8 @@ public sealed partial class BookReceiptEvidenceSource(
             var receipts = new List<BookReceiptDto>();
             var postings = new List<BookReceiptPostingDto>();
             var windows = new List<(Guid Account, DateOnly Start, DateOnly End)>();
-            var ledger = await ReadLedgerAsync(query, coverage, ct).ConfigureAwait(false);
+            var expectationsByDue = ExpectationsByDue(expectations);
+            var ledger = new JournalIndex(await ReadLedgerAsync(query, coverage, ct).ConfigureAwait(false), query.AsOfDate);
             var scope = new ReconciliationBreakQueueScope(query.Scope.TenantId, query.Scope.CompanyId);
             var runs = await reconciliation.ListStatementRunsAsync(scope, ct).ConfigureAwait(false);
             foreach (var run in runs.OrderBy(r => r.RunId, StringComparer.Ordinal))
@@ -146,7 +147,7 @@ public sealed partial class BookReceiptEvidenceSource(
                     || artifact.SourceComparisonPopulationKinds?.Contains("Transaction", StringComparer.OrdinalIgnoreCase) != true)
                     coverage.Add(new("posting-comparison", false, "The retained internal transaction comparison is incomplete; provider cash remains separately observed."));
                 ProjectPostings(artifact.MatchGroups, runReceipts, ledger, book.BaseCurrency, authority.FundAccountId,
-                    import.ExternalAccountId, query.AsOfDate, expectations, postings, coverage);
+                    import.ExternalAccountId, expectationsByDue, postings, coverage);
             }
             await AddProviderCoverageAsync(book, query, windows, expectations, coverage, ct).ConfigureAwait(false);
             var merged = receipts.GroupBy(r => r.ReceiptId, StringComparer.Ordinal)
@@ -159,7 +160,7 @@ public sealed partial class BookReceiptEvidenceSource(
                     : g.Any(p => p.ObligationKey.Length > 0) ? g.Where(p => p.ObligationKey.Length > 0) : g)
                 .DistinctBy(p => p.PostingId).ToArray();
             var overallocated = uniquePostings.GroupBy(p => (p.JournalEntryId, p.Currency))
-                .Where(g => g.Sum(p => p.Amount) > ledger.Where(r => r.Entry.JournalEntryId.ToString("D") == g.Key.JournalEntryId)
+                .Where(g => g.Sum(p => p.Amount) > ledger.Records(g.Key.JournalEntryId)
                     .SelectMany(r => r.Entry.Lines).Where(IsCashLine)
                     .Where(l => Equal(Currency(l, book.BaseCurrency), g.Key.Currency)).Sum(CashAmount))
                 .Select(g => g.Key.JournalEntryId).ToHashSet(StringComparer.Ordinal);
