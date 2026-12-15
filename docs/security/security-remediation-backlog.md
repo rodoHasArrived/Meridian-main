@@ -24,7 +24,7 @@ This backlog converts the threat-model residual concerns into tracked remediatio
 ## Cookie/TLS hardening
 
 ### SEC-002 — Secure-cookie enforcement and TLS deployment guardrails
-- **Affected module/path:** `src/Meridian.Identity/Application/LoginSessionService.cs`; `src/Meridian/UiServer.cs`; deployment docs under `docs/operations/`.
+- **Affected module/path:** `src/Meridian.Identity/Application/LoginSessionService.cs`; `src/Meridian/UiServer.cs`; deployment docs under `docs/operators/` (`deployment-packaging.md`).
 - **Risk rating:** **High** (session-cookie exposure on non-TLS/non-secure-cookie deployments).
 - **Required code/tests:**
   - Set auth cookie `Secure=true` in non-development modes and document local-dev override behavior.
@@ -183,6 +183,6 @@ This backlog converts the threat-model residual concerns into tracked remediatio
 
 ## Weekly governance and status expectations
 
-- Review all open security backlog items weekly using the workflow in `docs/operations/operator-runbook.md` (Security remediation cadence section).
+- Review all open security backlog items weekly. (An earlier revision pointed to a "Security remediation cadence" section of the retired operations-lane operator runbook; no such section existed there or in `docs/operators/operator-runbook.md`.)
 - No item may move to `Done` without linked closure evidence that includes code/tests and threat-model residual update references.
 - If any `High` item misses its target date, escalate in the weekly readiness review and record the mitigation/exception rationale.

@@ -38,8 +38,8 @@ specific existing document. Create a new document only when no existing home cov
   - Use for generated outputs only. Do not hand-author unless the repo workflow explicitly says to.
 - `docs/evaluations/`
   - Use for analysis documents, assessments, test/eval reports, and option comparisons.
-- Legacy linked areas such as `docs/operations/`, `docs/developer/`, `docs/development/`, and
-  `docs/status/` may still contain active linked material. Update an existing legacy doc in place
+- Legacy linked areas such as `docs/development/` and `docs/status/` may still contain active
+  linked material. `docs/operations/` and `docs/developer/` are retired; do not recreate them. Update an existing legacy doc in place
   when it is the canonical linked home for the topic, but route new operator-facing docs to
   `docs/operators/`.
 

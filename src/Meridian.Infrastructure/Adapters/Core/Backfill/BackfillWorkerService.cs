@@ -30,7 +30,6 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
     private readonly AppConfig _appConfig;
     private readonly IBackfillBarWriter _barWriter;
     private readonly ILogger _log;
-    private readonly IConnectivityProbeService? _connectivityProbe;
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _concurrencySemaphore;
     private readonly BackfillProgressTracker _progressTracker;
@@ -98,7 +97,6 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         BackfillJobsConfig config,
         AppConfig appConfig,
         IBackfillBarWriter barWriter,
-        IConnectivityProbeService? connectivityProbe = null,
         ILogger? log = null,
         ISymbolResolver? symbolResolver = null)
     {
@@ -127,15 +125,8 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         _config = config;
         _appConfig = appConfig;
         _barWriter = barWriter ?? throw new ArgumentNullException(nameof(barWriter));
-        _connectivityProbe = connectivityProbe;
         _log = log ?? LoggingSetup.ForContext<BackfillWorkerService>();
         _concurrencySemaphore = new SemaphoreSlim(config.MaxConcurrentRequests);
-
-        // Subscribe to connectivity changes if offline-first mode is enabled
-        if (_appConfig.OfflineFirstMode && _connectivityProbe != null)
-        {
-            _connectivityProbe.ConnectivityChanged += OnConnectivityChanged;
-        }
 
         _provider.OnProgressUpdate += HandleProviderProgress;
         _jobCancellationRegistration = _jobManager.RegisterJobCancellationHandler(
@@ -299,13 +290,6 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         {
             try
             {
-                if (_appConfig.OfflineFirstMode &&
-                    _connectivityProbe is { IsOnline: false })
-                {
-                    await Task.Delay(EmptyPollMaxDelay, ct).ConfigureAwait(false);
-                    continue;
-                }
-
                 // Wait for a slot
                 await _concurrencySemaphore.WaitAsync(ct).ConfigureAwait(false);
 
@@ -578,24 +562,6 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         try
         {
             ct.ThrowIfCancellationRequested();
-
-            // Check offline-first mode
-            if (_appConfig.OfflineFirstMode && _connectivityProbe != null && !_connectivityProbe.IsOnline)
-            {
-                scopedLog.Warning("Offline mode: queueing backfill for {Symbol} until connectivity restored", request.Symbol);
-                activity?.SetTag("backfill.outcome", "offline_queued");
-                var requeued = await _requestQueue.RequeueInFlightAttemptAsync(
-                    request,
-                    attemptToken,
-                    "Waiting for connectivity to be restored.",
-                    ct).ConfigureAwait(false);
-                if (!requeued)
-                {
-                    throw new InvalidOperationException(
-                        $"Backfill request {request.RequestId} attempt {attemptToken.Value} lost queue ownership before offline requeue.");
-                }
-                return;
-            }
 
             var retryAttempt = 0;
 
@@ -1253,23 +1219,6 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Logs connectivity state changes. It does not wake the worker loop: while offline the loop
-    /// re-checks <see cref="IConnectivityProbeService.IsOnline"/> every <see cref="EmptyPollMaxDelay"/>,
-    /// so offline-queued requests resume within that interval after connectivity returns.
-    /// </summary>
-    private void OnConnectivityChanged(object? sender, bool isOnline)
-    {
-        if (isOnline)
-        {
-            _log.Information("Connectivity restored; offline-queued backfill requests resume on the worker's next poll");
-        }
-        else
-        {
-            _log.Information("Connectivity lost, future backfill requests will be queued offline");
-        }
-    }
-
     public void Dispose()
         => DisposeAsync().AsTask().GetAwaiter().GetResult();
 
@@ -1303,13 +1252,6 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
             failures.Add(ex);
         }
 
-        CaptureCleanupFailure(
-            failures,
-            () =>
-            {
-                if (_appConfig.OfflineFirstMode && _connectivityProbe != null)
-                    _connectivityProbe.ConnectivityChanged -= OnConnectivityChanged;
-            });
         CaptureCleanupFailure(
             failures,
             () =>
@@ -1380,8 +1322,7 @@ public sealed class BackfillServiceFactory
         AppConfig appConfig,
         BackfillConfig config,
         string dataRoot,
-        IEnumerable<IHistoricalDataProvider> providers,
-        IConnectivityProbeService? connectivityProbe = null)
+        IEnumerable<IHistoricalDataProvider> providers)
     {
         var jobsConfig = config.Jobs ?? new BackfillJobsConfig();
         var dataRootGuard = new RootedPathGuard(dataRoot);
@@ -1426,7 +1367,7 @@ public sealed class BackfillServiceFactory
             RetainReceiptAsync = _retainReceiptAsync is null ? null : (job, ct) => _retainReceiptAsync(dataRoot, job, ct)
         };
 
-        // Create worker service with offline-first support
+        // Create worker service
         var worker = new BackfillWorkerService(
             jobManager,
             requestQueue,
@@ -1435,7 +1376,6 @@ public sealed class BackfillServiceFactory
             jobsConfig,
             appConfig,
             _barWriterFactory(dataRoot),
-            connectivityProbe,
             _log,
             _symbolResolver)
         {

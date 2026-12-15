@@ -121,8 +121,7 @@ internal sealed class BackfillFeatureRegistration : IServiceFeatureRegistration
                 var active = sp.GetRequiredService<BackfillRoutingRuntime>().Current
                     ?? throw new InvalidOperationException("Scheduled backfill requires an active historical routing runtime.");
                 return sp.GetRequiredService<BackfillServiceFactory>().CreateServices(config, config.Backfill ?? new(),
-                    store.GetDataRoot(config), active.Providers.Select(provider => provider.Provider),
-                    sp.GetService<Meridian.Contracts.Services.IConnectivityProbeService>());
+                    store.GetDataRoot(config), active.Providers.Select(provider => provider.Provider));
             });
             services.AddSingleton(sp =>
             {

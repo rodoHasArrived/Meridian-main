@@ -51,10 +51,12 @@ class ValidateDocsStructureTests(unittest.TestCase):
     def test_top_level_model_warns_for_transitional_lane(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             docs_dir = Path(tmp) / "docs"
-            write_text(Path(tmp), "docs/operations/README.md", "# Operations\n")
+            write_text(Path(tmp), "docs/legacy-lane/README.md", "# Legacy lane\n")
 
             output = io.StringIO()
-            with redirect_stdout(output):
+            with redirect_stdout(output), patch.object(
+                validate_docs_structure, "TRANSITIONAL_TOP_LEVEL_DIRS", {"legacy-lane"}
+            ):
                 errors, warnings = validate_docs_structure.check_top_level_model(
                     docs_dir,
                     github_actions=False,
@@ -69,6 +71,8 @@ class ValidateDocsStructureTests(unittest.TestCase):
             docs_dir = Path(tmp) / "docs"
             write_text(Path(tmp), "docs/providers/README.md", "# Providers\n")
             write_text(Path(tmp), "docs/plans/README.md", "# Plans\n")
+            # docs/operations/ was a transitional lane until 2026-12-14; recreating it is an error.
+            write_text(Path(tmp), "docs/operations/README.md", "# Operations\n")
 
             output = io.StringIO()
             with redirect_stdout(output):
@@ -77,10 +81,11 @@ class ValidateDocsStructureTests(unittest.TestCase):
                     github_actions=False,
                 )
 
-            self.assertEqual(2, len(errors))
+            self.assertEqual(3, len(errors))
             self.assertEqual([], warnings)
             self.assertIn("Unexpected top-level docs folder docs/providers/", output.getvalue())
             self.assertIn("Unexpected top-level docs folder docs/plans/", output.getvalue())
+            self.assertIn("Unexpected top-level docs folder docs/operations/", output.getvalue())
 
     def test_scoped_top_level_front_matter_checks_ignore_other_folders(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

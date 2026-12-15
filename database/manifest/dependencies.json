@@ -1654,48 +1654,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityReportDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowAvailabilityDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowAvailabilityStates"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowNames"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowProviderDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowProviderStates"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.KernelPromotionRecommendationResponse"
     },
     {
@@ -20381,12 +20339,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Services.IBacktestPreflightService"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Services.IConnectivityProbeService"
     },
     {
       "kind": "contract-set-member",
@@ -43223,24 +43175,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.HealthSummaryResponse",
       "target": "contract:Meridian.Contracts.Api.HealthSummaryProviders"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityDto",
-      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowAvailabilityDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityReportDto",
-      "target": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Api.InstrumentWorkflowAvailabilityDto",
-      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowProviderDto"
     },
     {
       "kind": "contract-reference",
@@ -83951,7 +83885,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "bad8eadc1b9a4ffdb2a7d1d93ccd2587a72411e987daca28afc2badc80fade82",
+  "fingerprint": "ae69d3f4520f04367ce2388498ad02b9e76c15e1277161773d2264737af07e98",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -85653,48 +85587,6 @@
       "id": "contract:Meridian.Contracts.Api.IProviderInstrumentCapabilityMatrixService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.IProviderInstrumentCapabilityMatrixService"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.InstrumentCapabilityAvailabilityDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityReportDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.InstrumentCapabilityAvailabilityReportDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Api.InstrumentWorkflowAvailabilityDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.InstrumentWorkflowAvailabilityDto"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Api.InstrumentWorkflowAvailabilityStates",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.InstrumentWorkflowAvailabilityStates"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Api.InstrumentWorkflowNames",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.InstrumentWorkflowNames"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Api.InstrumentWorkflowProviderDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.InstrumentWorkflowProviderDto"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Api.InstrumentWorkflowProviderStates",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.InstrumentWorkflowProviderStates"
     },
     {
       "classification": "response",
@@ -104385,12 +104277,6 @@
       "id": "contract:Meridian.Contracts.Services.IBacktestPreflightService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Services.IBacktestPreflightService"
-    },
-    {
-      "classification": "service_contract",
-      "id": "contract:Meridian.Contracts.Services.IConnectivityProbeService",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Services.IConnectivityProbeService"
     },
     {
       "classification": "service_contract",
@@ -123377,11 +123263,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5191,
-    "contract_set_memberships": 6900,
-    "edges": 13951,
+    "contract_references": 5188,
+    "contract_set_memberships": 6892,
+    "edges": 13940,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6835
+    "nodes": 6827
   }
 }
