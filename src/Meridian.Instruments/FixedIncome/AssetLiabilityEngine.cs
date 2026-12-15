@@ -344,7 +344,9 @@ public static class AssetLiabilityEngine
                 return !remove;
             }).Select(f =>
             {
-                if (stress.AssetReceiptDelayDays == 0)
+                // Only positive receipts are delayed: a payment owed on a short holding keeps its due date,
+                // so a delay never pushes an outflow past the horizon and flatters liquidity.
+                if (stress.AssetReceiptDelayDays == 0 || f.Total <= 0m)
                     return f;
                 var delayed = f with { PaymentDate = f.PaymentDate.AddDays(stress.AssetReceiptDelayDays) };
                 if (InHorizon(f.PaymentDate, start, horizon) && delayed.PaymentDate > horizon)

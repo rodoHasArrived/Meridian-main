@@ -140,6 +140,25 @@ public sealed class AssetLiabilityFundingStressTests
     }
 
     [Fact]
+    public void DelayedReceipts_KeepShortHoldingPaymentsOnTheirDueDate()
+    {
+        // A short holding owes 30 on day 10. Opening 100, liability 90 on day 15, horizon day 20, receipts 15 days late.
+        // Only positive receipts are delayed, so the payment stays on day 10: 100 - 30 - 90 = -20.
+        // Delaying the payment to day 25 (past the horizon) would wrongly show 100 - 90 = 10.
+        var shortHolding = Asset(HeldB, "USD", [Receipt(HeldB, Start.AddDays(10), -30m, false)]);
+        var inputs = Inputs(Profile(Flow("payment", Start.AddDays(15), "USD", 90m)), [shortHolding], [new("USD", 100m, "statement")],
+            Start.AddDays(20)) with
+        {
+            FundingStresses = [new("receipts fifteen days late", AssetReceiptDelayDays: 15)]
+        };
+
+        var row = AssetLiabilityEngine.Build(inputs).FundingStresses!.Single().Currencies.Single();
+        row.ClosingLiquidity.Should().Be(-20m);
+        row.ClosingLiquidityChange.Should().Be(0m);
+        row.ReceiptsPushedBeyondHorizon.Should().Be(0);
+    }
+
+    [Fact]
     public void ExcludingForecastReceipts_RemovesOnlyCurveProjectedReceipts()
     {
         // Opening 0; contractual 40 and forecast 50 on day 10; liability 60 on day 15.
