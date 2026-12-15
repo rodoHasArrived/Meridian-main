@@ -464,6 +464,60 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         (await rule.EvaluateAsync(order with { Metadata = new Dictionary<string, string> { ["currency"] = "EUR" } })).Code.Should().Be("BROKER_CURRENCY_MISMATCH");
     }
 
+    /// <summary>
+    /// Readiness rejects missing balance evidence of any kind, not only cash. Here every numeric
+    /// field still reconciles ($900 cash + $100 shares = $1,000 equity, $800 buying power), so only
+    /// the buying-power gap flag can block an order the broker's own figures would otherwise allow.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task MissingBuyingPower_InEitherBrokerRead_BlocksOtherwiseAffordableOrder(bool firstRead, bool headline)
+    {
+        var fixture = new Fixture();
+        var previous = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
+        previous.IsReady.Should().BeTrue();
+        var complete = fixture.Snapshot();
+        var gap = headline
+            ? complete with { Balance = complete.Balance with { Gaps = BrokerageBalanceGaps.BuyingPower } }
+            : complete with { AccountSnapshot = complete.AccountSnapshot! with { Gaps = BrokerageBalanceGaps.BuyingPower } };
+        gap.Balance.BuyingPower.Should().Be(800m, "the numeric compatibility field still reports the amount");
+        gap.AccountSnapshot!.BuyingPower.Should().Be(800m);
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(firstRead ? gap : complete, firstRead ? complete : gap);
+
+        var status = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
+
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+            orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
+        var rule = new BrokeragePortfolioStateRule(provider);
+        var order = new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 1m,
+            LimitPrice = 100m,
+            FundAccountId = fixture.AccountId
+        };
+        status.IsReady.Should().BeFalse();
+        status.Snapshot.Should().BeSameAs(previous.Snapshot);
+        provider.GetSnapshot(fixture.AccountId).IsComplete.Should().BeFalse();
+        var decision = await rule.EvaluateAsync(order);
+        decision.IsApproved.Should().BeFalse();
+        decision.Code.Should().Be("BROKER_PORTFOLIO_BLOCKED");
+
+        // Complete evidence restores the broker's $800 buying power as the exact ceiling.
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(_ => fixture.Current);
+        (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
+        (await rule.EvaluateAsync(order with { Quantity = 8m })).IsApproved.Should().BeTrue();
+        (await rule.EvaluateAsync(order with { Quantity = 8m, LimitPrice = 100.00125m })).Code
+            .Should().Be("BROKER_BUYING_POWER_EXCEEDED");
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
