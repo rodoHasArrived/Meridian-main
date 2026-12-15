@@ -48,6 +48,29 @@ public static partial class ExecutionEndpoints
         }
     }
 
+    /// <summary>
+    /// True when the request carries any non-whitespace body. Cancel-all accepts no parameters, so
+    /// any body is an apparent scope selector the handler would otherwise silently ignore.
+    /// </summary>
+    private static async Task<bool> HasRequestBodyAsync(HttpRequest request, CancellationToken ct)
+    {
+        if (request.ContentLength == 0)
+            return false;
+
+        var buffer = new byte[256];
+        int read;
+        while ((read = await request.Body.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        {
+            for (var i = 0; i < read; i++)
+            {
+                if (buffer[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
     private static async Task<bool> CanSweepBookAsync(
         HttpContext context, IOrderManager manager, IReadOnlyList<OrderState> orders)
     {
