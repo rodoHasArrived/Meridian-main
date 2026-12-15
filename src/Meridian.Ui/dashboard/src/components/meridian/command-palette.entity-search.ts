@@ -175,6 +175,6 @@ function buildSymbolEntityItem(record: PaletteSymbol): CommandPaletteEntityItem 
     sourceLabel: "Symbol",
     statusLabel: record.status ?? "Configured",
     commandLabel: `Open ${symbol} quotes`,
-    ariaLabel: `Open symbol ${symbol} in Live quotes`
+    ariaLabel: `Open symbol ${symbol} in Market data`
   };
 }

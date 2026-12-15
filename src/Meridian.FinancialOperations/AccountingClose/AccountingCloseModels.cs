@@ -11,12 +11,6 @@ public enum ClosePeriodState
     Closed
 }
 
-public sealed record LedgerDefinition(
-    string LedgerId,
-    string DisplayName,
-    string FunctionalCurrency,
-    string ReportingCurrency);
-
 public sealed record FxRate(
     string FromCurrency,
     string ToCurrency,

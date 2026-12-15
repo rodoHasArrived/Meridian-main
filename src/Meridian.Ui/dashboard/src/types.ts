@@ -83,6 +83,7 @@ export * from "./types/asset-liability.types";
 export * from "./types/contractual-cash-flow.types";
 export * from "./types/financial-arrangement.types";
 export * from "./types/financial-arrangement-evidence.types";
+export * from "./types/financial-arrangement-obligations.types";
 export * from "./types/provider-ownership.types";
 export * from "./types/private-capital";
 export * from "./types/private-capital.types";
@@ -91,6 +92,7 @@ export * from "./types/option-visualization.types";
 export type * from "./types/strategy-builder.types";
 export type * from "./types/research-working-sets.types";
 export type * from "./types/strategy-lifecycle";
+export type * from "./types/investment-thesis";
 export * from "./types/intercompany-agreements";
 
 export * from "./types/number-passport-reference";

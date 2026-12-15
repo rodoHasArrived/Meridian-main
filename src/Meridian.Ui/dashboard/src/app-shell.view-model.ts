@@ -12,6 +12,11 @@ import {
   type AppShellRouteFocusState
 } from "@/app-shell.route-focus";
 import {
+  isWorkstationHomePath,
+  resolveWorkstationRoutePresentation,
+  type WorkstationRoutePresentation
+} from "@/lib/workstation-route-presentation";
+import {
   buildShellFailureItems,
   buildShellStatusPanel,
   type AppShellWorkspaceErrorMap,
@@ -99,6 +104,8 @@ export interface AppShellViewState {
   statusPanel: ShellStatusPanel | null;
   canRenderRoutes: boolean;
   routeFocus: AppShellRouteFocusState;
+  /** The one route naming the title, announcement, header, breadcrumb and fallbacks read. */
+  routePresentation: WorkstationRoutePresentation;
   trustStrip: AppShellTrustStripState;
   /** The single attention state the masthead pill, page status rows, Today and the footer read. */
   attention: AppShellAttentionState;
@@ -166,6 +173,7 @@ export function buildAppShellViewState({
 }: BuildAppShellViewStateOptions): AppShellViewState {
   const activeWorkspace = getWorkspaceForPath(pathname);
   const location = resolveAppShellLocation(pathname);
+  const routePresentation = resolveWorkstationRoutePresentation(pathname, search, hash);
   const failedItems = buildShellFailureItems(workspaceErrors, workflowError);
   const hasAnyPayload = Boolean(
     payload.session
@@ -216,7 +224,8 @@ export function buildAppShellViewState({
       bootstrapFailed
     }),
     canRenderRoutes,
-    routeFocus: buildRouteFocusState(pathname, search, hash, activeWorkspace),
+    routeFocus: buildRouteFocusState(pathname, search, hash, routePresentation),
+    routePresentation,
     trustStrip,
     attention: buildAppShellAttentionState({
       loading,
@@ -235,8 +244,7 @@ export function buildAppShellViewState({
 }
 
 export function resolveAppShellLocation(pathname: string): AppShellLocation {
-  const normalized = pathname.split(/[?#]/, 1)[0]?.replace(/\/+$/, "") || "/";
-  return normalized === "/" || normalized === "/today"
+  return isWorkstationHomePath(pathname)
     ? { kind: "home" }
     : { kind: "workspace", workspaceKey: normalizeWorkspacePath(pathname) };
 }

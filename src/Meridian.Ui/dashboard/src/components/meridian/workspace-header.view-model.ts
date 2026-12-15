@@ -1,5 +1,6 @@
 import type { SessionInfo, WorkspaceSummary } from "@/types";
 import type { DataProvenanceKind } from "@/app-shell.data-provenance-badge";
+import { buildShellSystemStatus } from "@/app-shell.system-status";
 
 export type WorkspaceHeaderBadgeVariant =
   | "default"
@@ -47,7 +48,7 @@ export interface WorkspaceHeaderViewModel {
   title: string;
   description: string;
   badges: WorkspaceHeaderBadge[];
-  /** Shown in the About disclosure: the product maturity that used to be a page badge. */
+  /** Shown in the About disclosure for every maturity; Preview and Setup also show a badge. */
   maturityNote: string;
   /** Accessible name of the About section in the overflow menu. */
   aboutLabel: string;
@@ -83,7 +84,10 @@ export function buildWorkspaceHeaderViewModel({
   pageTitle,
   dataProvenance = "unknown"
 }: BuildWorkspaceHeaderViewModelOptions): WorkspaceHeaderViewModel {
-  const isLiveEnvironment = session?.environment === "live" && dataProvenance === "real";
+  // The live rule comes from the shared system-status model: a LIVE session agreeing with verified
+  // real data. LIVE with unverified data keeps the masthead's LIVE badge and provenance qualifier.
+  const systemStatus = buildShellSystemStatus({ session, sessionLoading: false, dataProvenance });
+  const isLiveEnvironment = systemStatus.environment.kind === "live" && !systemStatus.liveWithUnverifiedData;
   const refreshLabel = refreshing ? "Refreshing" : "Refresh";
   const refreshDisabledReason = refreshing
     ? `${workspace.label} workspace data is refreshing.`
@@ -94,9 +98,16 @@ export function buildWorkspaceHeaderViewModel({
     // The breadcrumb's last crumb is the heading; the route body carries the task title.
     title: pageTitle ?? workspace.label,
     description: workspace.description,
-    // Product maturity told an operator nothing about what is wrong or what to do as a page
-    // badge, so it lives in the About section of the overflow menu instead.
-    badges: [],
+    // Available maturity is the normal state and lives only in About. Preview and Setup change
+    // what an operator can rely on, so they stay visible beside the heading.
+    badges: workspace.maturity === "Available"
+      ? []
+      : [{
+          id: "maturity",
+          label: workspace.maturity,
+          variant: workspace.maturity === "Preview" ? "research" : "warning",
+          ariaLabel: `${workspace.label} product maturity: ${workspace.maturity}`
+        }],
     maturityNote: `Product maturity: ${workspace.maturity}.`,
     aboutLabel: `About ${workspace.label}`,
     metaItems: [],

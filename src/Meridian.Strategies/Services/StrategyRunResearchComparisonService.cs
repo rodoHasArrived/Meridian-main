@@ -335,6 +335,19 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             ? null
             : string.Equals(run.StrategyArtifactId, research.StrategyArtifactId, StringComparison.Ordinal);
 
+    /// <summary>
+    /// The figures a retained result carries under this service's rules for what is measured:
+    /// a fill count is null when no fill evidence is retained, and a drawdown is null for an
+    /// imported summary. Null when the run retained no result.
+    /// </summary>
+    internal static StrategyRunRetainedFigures? ReadRetainedFigures(StrategyRunEntry run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        return ReadSide(run) is { } side
+            ? new StrategyRunRetainedFigures(side.From, side.To, side.FillCount, side.TotalReturn, side.MaxDrawdownFraction)
+            : null;
+    }
+
     /// <summary>The retained figures of one run, or null when it retained no result.</summary>
     private static Side? ReadSide(StrategyRunEntry run)
     {
@@ -477,3 +490,11 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             new(From, To, Weekdays, InitialCapital, FillCount, TradedNotional);
     }
 }
+
+/// <summary>Figures read from one retained result. A null figure is not retained; it is not zero.</summary>
+internal sealed record StrategyRunRetainedFigures(
+    DateOnly From,
+    DateOnly To,
+    int? FillCount,
+    decimal TotalReturn,
+    decimal? MaxDrawdownFraction);

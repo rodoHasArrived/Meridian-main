@@ -57,7 +57,7 @@ export function InstrumentDossierScreen({ portfolio, trading, accounting, broker
   }, [id]);
 
   if (identityState === "loading" || entry && !sameInstrument(entry.securityId, id)) return <p role="status">Loading instrument dossier…</p>;
-  if (identityState === "error" || !entry) return <Card><CardHeader><h1 className="card-title font-semibold">Instrument unavailable</h1><CardDescription>The requested Security Master identity could not be loaded. No symbol substitution was applied.</CardDescription></CardHeader></Card>;
+  if (identityState === "error" || !entry) return <Card><CardHeader><h2 className="card-title font-semibold">Instrument unavailable</h2><CardDescription>The requested Security Master identity could not be loaded. No symbol substitution was applied.</CardDescription></CardHeader></Card>;
 
   const brokerageScope = narrowRowsWithFundScopeContext(fundScope, brokeragePortfolio?.positions ?? [], row => row.fundAccountId, "positions");
   const liveScope = narrowRowsWithFundScopeContext(fundScope, portfolio?.positions ?? trading?.positions ?? [], row => row.markFreshness?.financialAccountId, "positions");
@@ -77,7 +77,7 @@ export function InstrumentDossierScreen({ portfolio, trading, accounting, broker
     && row.price !== null && row.pricePassport?.freshness !== "stale" && row.pricePassport?.freshness !== "blocked");
   return <div className="min-w-0 space-y-4" data-instrument-id={entry.securityId}>
     <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
-      <div className="min-w-0"><p className="text-xs text-muted-foreground">Instrument dossier</p><h1 className="text-xl font-semibold">{entry.displayName}</h1><p className="break-all font-mono text-xs text-muted-foreground">{entry.classification.primaryIdentifierValue ?? "Identifier not recorded"} · {entry.economicDefinition.currency}</p></div>
+      <div className="min-w-0"><p className="text-xs text-muted-foreground">Instrument dossier</p><h2 className="text-xl font-semibold">{entry.displayName}</h2><p className="break-all font-mono text-xs text-muted-foreground">{entry.classification.primaryIdentifierValue ?? "Identifier not recorded"} · {entry.economicDefinition.currency}</p></div>
       <div className="flex flex-wrap gap-2"><Badge variant="outline">{entry.status}</Badge><Badge variant={allMarksCurrent ? "success" : "warning"}>{allMarksCurrent ? "Marks current" : positionState.rows.length > 0 ? "Marks need review" : "Mark unavailable"}</Badge></div>
     </header>
     {record ? <RecordIdentitySpine record={record} context={recordContext} /> : null}

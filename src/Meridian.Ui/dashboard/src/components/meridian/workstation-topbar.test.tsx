@@ -163,3 +163,18 @@ it("offers unknown-provenance retry through the same status disclosure", async (
   await userEvent.click(screen.getByRole("button", { name: "Retry live Meridian workspace data" }));
   expect(retry).toHaveBeenCalledOnce();
 });
+
+it("links the Meridian brand to the Daily Control Tower with the carried scope", async () => {
+  render(<MemoryRouter initialEntries={["/trading/orders"]}><WorkstationTopbar
+    brandMarkSrc="/brand.svg" homeRoute="/?fundId=fund-1" workspaceLabel="Trading" navOpen={false} onOpenNavigation={vi.fn()}
+    commandTrigger={{ label: "Commands", placeholder: "Search", shortcutLabel: "Ctrl K", controlsId: "commands", expanded: false, hasPopup: "dialog" }}
+    onOpenCommandPalette={vi.fn()} trustStrip={trustStrip} session={session}
+  /></MemoryRouter>);
+  const brand = screen.getByRole("link", { name: "Meridian home, Daily Control Tower" });
+  expect(brand).toHaveAttribute("href", "/?fundId=fund-1");
+  expect(brand).toHaveTextContent("Meridian");
+  await userEvent.tab();
+  await userEvent.tab();
+  expect(brand).toHaveFocus();
+});
+
