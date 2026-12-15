@@ -272,6 +272,21 @@ describe("Reconciliation workbench", () => {
     expect(services.execute.mock.calls[1][0]).toEqual(services.execute.mock.calls[0][0]);
   });
 
+  it("keeps accounting shortcuts out of the broker cash investigation table", async () => {
+    const user = userEvent.setup();
+    const { assignBreak, resolveBreak } = renderWorkbench(
+      <table><tbody><tr data-dense-row-id="fee-1"><td><button>Claim investigation</button></td></tr></tbody></table>
+    );
+    screen.getByRole("button", { name: "Claim investigation" }).focus();
+    await user.keyboard("a");
+    expect(assignBreak).not.toHaveBeenCalled();
+    expect(resolveBreak).not.toHaveBeenCalled();
+
+    queueRows()[0]!.focus();
+    await user.keyboard("a");
+    expect(assignBreak).toHaveBeenCalledExactlyOnceWith("cash-1");
+  });
+
   it("keeps the break queue visible when activating a statement-run selector row", async () => {
     const user = userEvent.setup();
     renderWorkbench(<table><tbody><tr tabIndex={0} data-dense-row-id="statement-run" aria-label="Select statement run"><td>Statement run</td></tr></tbody></table>);
