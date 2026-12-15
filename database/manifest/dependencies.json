@@ -20782,6 +20782,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageAccountDiscoveryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageAccountKindDto"
     },
     {
@@ -20812,7 +20818,25 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageActivityIntervalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageAmountPassportSnapshotDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowCurrencyTotalDto"
     },
     {
       "kind": "contract-set-member",
@@ -20830,6 +20854,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageCatalogOutcomeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageConnectionStateDto"
     },
     {
@@ -20837,6 +20867,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageConnectionStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageDiscoveryStatusDto"
     },
     {
       "kind": "contract-set-member",
@@ -61377,6 +61413,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageAccountDiscoveryDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageCatalogOutcomeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageAccountDiscoveryDto",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationBrokerageAccountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokerageAccountLinkHistoryDto",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageAccountLinkPeriodDto"
     },
@@ -61401,6 +61449,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageActivityIntervalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokerageAmountPassportSnapshotDto",
       "target": "contract:Meridian.Contracts.Workstation.AmountPassportScopeDto"
     },
@@ -61414,7 +61468,25 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowSummaryDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowSummaryDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowCurrencyTotalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowSummaryDto",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowEntryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageCatalogOutcomeDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageDiscoveryStatusDto"
     },
     {
       "kind": "contract-reference",
@@ -61499,6 +61571,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokeragePortfolioPerformanceDto",
       "target": "contract:Meridian.Contracts.Workstation.BrokerageAccountKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokeragePortfolioPerformanceDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto"
     },
     {
       "kind": "contract-reference",
@@ -82834,7 +82912,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "2bb6445d1651b12c0fb0876a787bcc1592b4c942313d24577dc894a442c2cffd",
+  "fingerprint": "ef6318019add9ef43b075ccfd60705a59024b551e58999b4cf5f64ef4de6ecd3",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -103666,6 +103744,12 @@
       "label": "Meridian.Contracts.Workstation.BrokerReportedAccountStateDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageAccountDiscoveryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageAccountDiscoveryDto"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Workstation.BrokerageAccountKindDto",
       "kind": "contract-type",
@@ -103697,9 +103781,27 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageActivityIntervalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageActivityIntervalDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.BrokerageAmountPassportSnapshotDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BrokerageAmountPassportSnapshotDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageCashFlowCurrencyTotalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageCashFlowCurrencyTotalDto"
     },
     {
       "classification": "dto",
@@ -103714,6 +103816,12 @@
       "label": "Meridian.Contracts.Workstation.BrokerageCashFlowSummaryDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageCatalogOutcomeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageCatalogOutcomeDto"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Workstation.BrokerageConnectionStateDto",
       "kind": "contract-type",
@@ -103724,6 +103832,12 @@
       "id": "contract:Meridian.Contracts.Workstation.BrokerageConnectionStatusDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BrokerageConnectionStatusDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageDiscoveryStatusDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageDiscoveryStatusDto"
     },
     {
       "classification": "dto",
@@ -121683,11 +121797,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5111,
-    "contract_set_memberships": 6805,
-    "edges": 13765,
+    "contract_references": 5118,
+    "contract_set_memberships": 6811,
+    "edges": 13778,
     "foreign_keys": 227,
     "logical_references": 6,
-    "nodes": 6737
+    "nodes": 6743
   }
 }
