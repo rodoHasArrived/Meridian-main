@@ -4,7 +4,7 @@ This matrix defines the single promotion-gating domain policy used by `Promotion
 
 ## Scope
 
-- Source services inventoried: `PromotionService`, `BacktestToLivePromoter`, and `ExecutionOperatorControlService`.
+- Source services inventoried: `PromotionService` and `ExecutionOperatorControlService`. `BacktestToLivePromoter` only builds the promotion record; it evaluates nothing.
 - Target transitions: `Backtest -> Paper` and `Paper -> Live`.
 - Policy evaluation owner: F# kernel (`Meridian.FSharp.Promotion.PromotionPolicy`).
 - Manual-override authorization and audit ownership: C# orchestration (`PromotionService` + `ExecutionOperatorControlService`).
@@ -50,5 +50,5 @@ The two paper-review rules are evaluated in C# (`PromotionService`), outside the
 - F# policy kernel: `src/Meridian.FSharp/Promotion/PromotionPolicy.fs`
 - Policy domain types: `src/Meridian.FSharp/Promotion/PromotionTypes.fs`
 - C# orchestrator integration: `src/Meridian.Strategies/Services/PromotionService.cs`
-- Promotion adapter bridge: `src/Meridian.Strategies/Promotions/BacktestToLivePromoter.cs`
+- Promotion record builder: `src/Meridian.Strategies/Promotions/BacktestToLivePromoter.cs`
 - Control authorization: `src/Meridian.Execution/Services/ExecutionOperatorControlService.cs`

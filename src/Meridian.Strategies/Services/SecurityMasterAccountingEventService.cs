@@ -31,6 +31,9 @@ public sealed record SecurityMasterAccountingEventRequest(
     IReadOnlyList<SecurityActualCashActivity>? ActualActivity = null,
     decimal AmountTolerance = 0.01m)
 {
+    public bool StrictHistoricalPreview { get; init; }
+    public IReadOnlyList<SecurityAccountingTermsCoverage> TermsCoverage { get; init; } = [];
+
     /// <summary>Retained input coverage failures, even when no safe position can be calculated.</summary>
     public IReadOnlyList<SecurityMasterAccountingIssueDto> SourceCoverageIssues { get; init; } = [];
 }
@@ -178,6 +181,8 @@ public sealed record SecurityMasterAccountingEventResult(
     IReadOnlyList<ExpectedJournalPreviewDto> JournalPreviews,
     IReadOnlyList<SecurityMasterAccountingIssueDto> Issues)
 {
+    public IReadOnlyList<SecurityAccountingTermsCoverage> TermsCoverage { get; init; } = [];
+    public int UnsupportedHistoricalPreviewCount => TermsCoverage.Count(static row => !row.SupportsSingleTermsPreview);
     public IReadOnlyList<AccrualComparisonDto> AccrualComparisons { get; init; } = [];
 }
 
@@ -234,6 +239,11 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
         var previews = new List<ExpectedJournalPreviewDto>();
         var issues = new List<SecurityMasterAccountingIssueDto>(request.SourceCoverageIssues);
 
+        var exclusiveEnd = new DateTimeOffset(request.PeriodEnd.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var coverage = request.TermsCoverage
+            .Where(row => row.PeriodStart == request.PeriodStart && row.PeriodEnd == request.PeriodEnd)
+            .ToDictionary(static row => row.SecurityId);
+
         foreach (var position in request.Positions)
         {
             // SHORT positions fail closed BEFORE any generation: the position magnitudes are
@@ -254,6 +264,30 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             }
 
             var security = ResolveSecurity(position, securities, securitiesBySymbol);
+            var id = position.SecurityId ?? security?.SecurityId;
+            var evidence = id is Guid key ? coverage.GetValueOrDefault(key) : null;
+            if (id is Guid heldId && (evidence is null ||
+                (evidence.SupportsSingleTermsPreview && !MatchesValidity(evidence, security?.TermsValidity, exclusiveEnd))))
+            {
+                evidence = new(heldId, request.PeriodStart, request.PeriodEnd, SecurityTermsHistoryStatus.Unknown, null, false);
+                coverage[heldId] = evidence;
+            }
+
+            if (request.StrictHistoricalPreview && evidence?.SupportsSingleTermsPreview != true)
+            {
+                var reason = evidence?.ChangedWithinPeriodAt is { } change
+                    ? $"Economics changed at {change:O}."
+                    : $"History is {evidence?.History ?? SecurityTermsHistoryStatus.Unknown}.";
+                if (evidence?.UsedCompatibilityFallback == true)
+                    reason += " The current projection is a compatibility fallback.";
+                issues.Add(CreateIssue("SM_HISTORICAL_TERMS_UNSUPPORTED", "security-master",
+                    position.Symbol, position.AccountId,
+                    $"Withheld preview for security '{id}' (source version {evidence?.SourceVersion?.ToString() ?? "unknown"}) " +
+                    $"for [{request.PeriodStart:yyyy-MM-dd}, {request.PeriodEnd:yyyy-MM-dd}). {reason}",
+                    ReconciliationBreakSeverity.High));
+                continue;
+            }
+
             if (security is null)
             {
                 issues.Add(CreateIssue(
@@ -362,8 +396,19 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             issues
                 .DistinctBy(static issue => $"{issue.Code}|{issue.Source}|{issue.Symbol}|{issue.AccountId}|{issue.Reason}", StringComparer.OrdinalIgnoreCase)
                 .ToArray())
-        { AccrualComparisons = comparisons };
+        {
+            AccrualComparisons = comparisons,
+            TermsCoverage = coverage.Values.ToArray()
+        };
     }
+
+    // Identifier-only revisions can start inside the period. The timeline assessment supplies
+    // continuity, while the final segment must govern the instant just before the exclusive end.
+    private static bool MatchesValidity(SecurityAccountingTermsCoverage evidence,
+        SecurityAccountingTermsValidity? validity, DateTimeOffset exclusiveEnd)
+        => validity is { ChangedWithinPeriodAt: null } &&
+            validity.StreamVersion == evidence.SourceVersion && validity.ValidFrom < exclusiveEnd &&
+            (validity.ValidTo is null || validity.ValidTo >= exclusiveEnd);
 
     private static SecurityMasterAccountingSecurity? ResolveSecurity(
         SecurityMasterAccountingPosition position,
@@ -750,11 +795,17 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             .Where(static item => item.EventKind is ExpectedAccountingEventKindDto.ReceiveCashInterest or ExpectedAccountingEventKindDto.RecognizePrincipalPaydown)
             .ToArray();
 
+        // Avoid building indexes for small scans. Repeated identical expectations can
+        // share the same ordered occurrences, even when their classifications differ.
+        var index = expectedCashEvents.Length >= 8 && actualRows.Count >= 16
+            ? new CashActivityIndex(actualRows)
+            : null;
+
         foreach (var expected in expectedCashEvents)
         {
-            var candidates = actualRows
-                .Where(actual => IsSameCashEvent(expected, actual))
-                .ToArray();
+            var candidates = index is null
+                ? actualRows.Where(actual => IsSameCashEvent(expected, actual)).ToArray()
+                : index.Match(expected);
             if (candidates.Length == 0)
             {
                 issues.Add(CreateIssue(
@@ -769,15 +820,20 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
                 continue;
             }
 
-            var sameKindCandidates = candidates
-                .Where(actual => MatchesExpectedKind(expected, actual))
-                .ToArray();
-            var oppositeKindCandidates = candidates
-                .Where(actual => !MatchesExpectedKind(expected, actual))
-                .ToArray();
+            var hasSameKind = false;
+            decimal actualAmount = 0m;
+            foreach (var actual in candidates)
+            {
+                if (MatchesExpectedKind(expected, actual))
+                {
+                    hasSameKind = true;
+                    actualAmount += ResolveComparableAmount(actual, expected);
+                }
+            }
+
             var expectedAmount = expected.PrincipalAmount > 0m ? expected.PrincipalAmount : expected.IncomeAmount;
 
-            if (sameKindCandidates.Length == 0 && oppositeKindCandidates.Length > 0)
+            if (!hasSameKind)
             {
                 issues.Add(CreateIssue(
                     expected.PrincipalAmount > 0m ? "FACTOR_PAYDOWN_CLASSIFICATION_MISMATCH" : "ACCRUAL_CLASSIFICATION_MISMATCH",
@@ -793,7 +849,6 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
                 continue;
             }
 
-            var actualAmount = sameKindCandidates.Sum(actual => ResolveComparableAmount(actual, expected));
             if (Math.Abs(actualAmount - expectedAmount) > request.AmountTolerance)
             {
                 issues.Add(CreateIssue(
@@ -808,9 +863,11 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             }
         }
 
-        foreach (var actual in actualRows)
+        for (var i = 0; i < actualRows.Count; i++)
         {
-            var hasExpected = expectedCashEvents.Any(expected => IsSameCashEvent(expected, actual));
+            var actual = actualRows[i];
+            var hasExpected = index?.Matched[i] ??
+                expectedCashEvents.Any(expected => IsSameCashEvent(expected, actual));
             if (hasExpected)
             {
                 continue;
@@ -828,6 +885,126 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
                 ReconciliationBreakSeverity.Medium,
                 expectedAmount: null,
                 actual.CashAmount));
+        }
+    }
+
+    private sealed class CashActivityIndex
+    {
+        private readonly IReadOnlyList<SecurityActualCashActivity> _rows;
+        private readonly Dictionary<DateOnly, Dictionary<string, Bucket>> _days = [];
+        private ExpectedAccountingEventDto? _previous;
+        private SecurityActualCashActivity[] _candidates = [];
+
+        private sealed class Bucket
+        {
+            public Dictionary<Guid, List<int>> ById { get; } = [];
+            public Dictionary<string, List<int>> BySymbol { get; } = new(StringComparer.OrdinalIgnoreCase);
+        }
+
+        public bool[] Matched { get; }
+
+        public CashActivityIndex(IReadOnlyList<SecurityActualCashActivity> rows)
+        {
+            _rows = rows;
+            Matched = new bool[rows.Count];
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                if (!_days.TryGetValue(row.PayDate, out var day))
+                {
+                    _days[row.PayDate] = day = new(StringComparer.OrdinalIgnoreCase);
+                }
+
+                var account = row.AccountId ?? string.Empty;
+                if (!day.TryGetValue(account, out var bucket))
+                {
+                    day[account] = bucket = new Bucket();
+                }
+
+                if (row.SecurityId is Guid id)
+                {
+                    Add(bucket.ById, id, i);
+                }
+
+                if (!string.IsNullOrWhiteSpace(row.Symbol))
+                {
+                    Add(bucket.BySymbol, row.Symbol, i);
+                }
+            }
+        }
+
+        private static void Add<TKey>(Dictionary<TKey, List<int>> map, TKey key, int index) where TKey : notnull
+        {
+            if (!map.TryGetValue(key, out var positions))
+            {
+                map[key] = positions = [];
+            }
+
+            positions.Add(index);
+        }
+
+        public SecurityActualCashActivity[] Match(ExpectedAccountingEventDto expected)
+        {
+            if (_previous is { } last && last.SecurityId == expected.SecurityId &&
+                last.Symbol == expected.Symbol && last.AccountId == expected.AccountId &&
+                last.EventDate == expected.EventDate)
+            {
+                return _candidates;
+            }
+
+            if (!_days.TryGetValue(expected.EventDate, out var day) ||
+                !day.TryGetValue(expected.AccountId ?? string.Empty, out var bucket))
+            {
+                return [];
+            }
+
+            var ids = bucket.ById.GetValueOrDefault(expected.SecurityId);
+            var symbols = expected.Symbol is null ? null : bucket.BySymbol.GetValueOrDefault(expected.Symbol);
+            var matches = new List<SecurityActualCashActivity>();
+            // Scan dense buckets in source order instead of merging two long position lists.
+            if ((ids?.Count ?? 0) + (symbols?.Count ?? 0) >= _rows.Count)
+            {
+                for (var position = 0; position < _rows.Count; position++)
+                {
+                    AddIfMatched(position);
+                }
+
+                _previous = expected;
+                return _candidates = matches.ToArray();
+            }
+
+            // Both lists are in source order. Advance both on ties so only the
+            // same occurrence is deduplicated, never two equal financial records.
+            int i = 0, j = 0;
+            while (i < (ids?.Count ?? 0) || j < (symbols?.Count ?? 0))
+            {
+                var left = ids is not null && i < ids.Count ? ids[i] : int.MaxValue;
+                var right = symbols is not null && j < symbols.Count ? symbols[j] : int.MaxValue;
+                var position = Math.Min(left, right);
+                if (left == position)
+                {
+                    i++;
+                }
+
+                if (right == position)
+                {
+                    j++;
+                }
+
+                AddIfMatched(position);
+            }
+
+            _previous = expected;
+            return _candidates = matches.ToArray();
+
+            void AddIfMatched(int position)
+            {
+                if (IsSameCashEvent(expected, _rows[position]))
+                {
+                    Matched[position] = true;
+                    matches.Add(_rows[position]);
+                }
+            }
         }
     }
 

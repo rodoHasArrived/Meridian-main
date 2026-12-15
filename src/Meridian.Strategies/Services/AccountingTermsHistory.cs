@@ -22,25 +22,26 @@ public sealed record AccountingTermsHistory(
         DateTimeOffset? changedAt = null;
         SecurityTermsValidTimeSegment? previous = null;
         var versions = new HashSet<long>();
-        SecurityTermsValidTimeSegment? atEnd = null;
-        for (var index = 0; index < timeline.Count; index++)
+        SecurityTermsValidTimeSegment? preceding = null;
+        foreach (var segment in timeline)
         {
-            var segment = timeline[index];
-            if (segment.ValidFrom >= end)
+            if (segment.SecurityId != securityId || segment.Definition.SecurityId != securityId || segment.ValidFrom >= end)
                 continue;
-
-            atEnd = segment;
-            var economicChange = index > 0 &&
-                !SecurityTermsValidTime.EconomicallyEqual(timeline[index - 1].Definition, segment.Definition);
-            if (economicChange && segment.ValidFrom > start)
-                changedAt = segment.ValidFrom;
             if (segment.ValidTo <= start)
+            {
+                preceding = segment;
                 continue;
+            }
+
+            var prior = previous ?? preceding;
+            var economicChange = prior is not null &&
+                !SecurityTermsValidTime.EconomicallyEqual(prior.Definition, segment.Definition);
+            if (previous is not null && economicChange)
+                changedAt = segment.ValidFrom;
 
             var from = segment.ValidFrom < start ? start : segment.ValidFrom;
             var to = segment.ValidTo is { } until && until < end ? until : end;
-            incomplete |= from != cursor || to <= from || segment.SecurityId != securityId ||
-                segment.Definition.SecurityId != securityId || segment.StreamVersion <= 0 ||
+            incomplete |= from != cursor || to <= from || segment.StreamVersion <= 0 ||
                 !versions.Add(segment.StreamVersion);
             if (previous is not null && !economicChange && cursor == from)
             {
@@ -52,7 +53,7 @@ public sealed record AccountingTermsHistory(
                 // ADR-034 supplies only governing assertions. A late replacement can govern
                 // the opening day as well, without leaving an in-period boundary.
                 correction |= segment.RecordedAt > from &&
-                    (economicChange || (index == 0 && segment.StreamVersion > 1));
+                    (economicChange || (prior is null && segment.StreamVersion > 1));
                 intervals.Add(new(from, to, [segment]));
             }
 
@@ -60,8 +61,9 @@ public sealed record AccountingTermsHistory(
             previous = segment;
         }
 
-        var validity = atEnd is null ? null : new SecurityAccountingTermsValidity(
-            atEnd.StreamVersion, atEnd.ValidFrom, atEnd.ValidTo, changedAt);
+        var validity = previous is not null && previous.Covers(end.AddTicks(-1))
+            ? new SecurityAccountingTermsValidity(previous.StreamVersion, previous.ValidFrom, previous.ValidTo, changedAt)
+            : null;
         var change = incomplete || cursor != end ? AccrualChangeKind.IncompleteCoverage
             : correction ? AccrualChangeKind.RetroactiveCorrection
             : changedAt.HasValue ? AccrualChangeKind.ProspectiveAmendment

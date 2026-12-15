@@ -242,7 +242,9 @@ public sealed class ReconciliationRunService : IReconciliationRunService
             securityMasterAccountingResult?.Issues.Count ?? 0,
             securityMasterAccountingResult?.Issues.Count > 0)
         {
-            BankEntityId = request.BankEntityId
+            BankEntityId = request.BankEntityId,
+            StrictHistoricalPreview = request.StrictHistoricalPreview,
+            UnsupportedHistoricalPreviewCount = securityMasterAccountingResult?.UnsupportedHistoricalPreviewCount ?? 0
         };
 
         var detail = new ReconciliationRunDetail(summary, matches, breaks, securityCoverageIssues,
@@ -252,6 +254,7 @@ public sealed class ReconciliationRunService : IReconciliationRunService
             securityMasterAccountingResult?.JournalPreviews.Count > 0 ? securityMasterAccountingResult.JournalPreviews : null,
             securityMasterAccountingResult?.Issues.Count > 0 ? securityMasterAccountingResult.Issues : null)
         {
+            TermsCoverage = securityMasterAccountingResult?.TermsCoverage ?? [],
             AccrualComparisons = securityMasterAccountingResult?.AccrualComparisons is { Count: > 0 } comparisons
                 ? comparisons : null
         };
@@ -556,7 +559,10 @@ public sealed class ReconciliationRunService : IReconciliationRunService
         }
 
         ct.ThrowIfCancellationRequested();
-        return _securityMasterAccountingEventService.Generate(accountingRequest);
+        return _securityMasterAccountingEventService.Generate(accountingRequest with
+        {
+            StrictHistoricalPreview = request.StrictHistoricalPreview || accountingRequest.StrictHistoricalPreview
+        });
     }
 
     /// <summary>

@@ -37,6 +37,10 @@ public sealed class SecurityMasterAccountingValidTimeTests
         request!.PeriodStart.Should().Be(new DateOnly(2041, 1, 1));
         request.PeriodEnd.Should().Be(new DateOnly(2041, 2, 1));
         var security = request.Securities.Should().ContainSingle().Subject;
+        var coverage = request.TermsCoverage.Should().ContainSingle().Subject;
+        coverage.Should().Be(new SecurityAccountingTermsCoverage(id, request.PeriodStart, request.PeriodEnd,
+            SecurityTermsHistoryStatus.MissingReader, 2, UsedCompatibilityFallback: true));
+        AssertUnsupported(request);
         security.TermsValidity.Should().BeNull();
         security.FixedIncomeTerms!.CouponRate.Should().Be(6m);
         var result = new SecurityMasterAccountingEventService().Generate(request);
@@ -85,6 +89,7 @@ public sealed class SecurityMasterAccountingValidTimeTests
         var security = request!.Securities.Should().ContainSingle().Subject;
         security.FixedIncomeTerms!.CouponRate.Should().Be(6m, "the period-end segment differs from the latest, so its definition is used");
         security.TermsValidity.Should().Be(new SecurityAccountingTermsValidity(2, changeFrom, laterFrom, changeFrom));
+        AssertUnsupported(request);
         var result = new SecurityMasterAccountingEventService().Generate(request);
         var issue = result.Issues.Should().ContainSingle(static issue => issue.Code == SecurityMasterAccountingEventService.SecurityTermsChangedInPeriodCode).Subject;
         issue.Severity.Should().Be(ReconciliationBreakSeverity.Medium);
@@ -208,6 +213,10 @@ public sealed class SecurityMasterAccountingValidTimeTests
         var request = await adapter.BuildRequestAsync(Detail(id), new ReconciliationRunRequest("vt-run"));
 
         var security = request!.Securities.Should().ContainSingle().Subject;
+        var coverage = request.TermsCoverage.Should().ContainSingle().Subject;
+        coverage.Should().Be(new SecurityAccountingTermsCoverage(id, request.PeriodStart, request.PeriodEnd,
+            SecurityTermsHistoryStatus.NoApplicableDefinition, 1, UsedCompatibilityFallback: true));
+        AssertUnsupported(request);
         security.TermsValidity.Should().BeNull();
         security.FixedIncomeTerms!.CouponRate.Should().Be(7m);
         await query.Received(1).GetEconomicDefinitionByIdAsync(id, Arg.Any<CancellationToken>());
@@ -311,7 +320,14 @@ public sealed class SecurityMasterAccountingValidTimeTests
         }
 
         var result = await GenerateAsync(last, timeline);
-        result.AccrualCalculations.Single().AccruedAmount.Should().Be(SixPercentJanuary);
+        // With no governing end segment the compatibility path uses the projection.
+        if (scenario == "missing-end")
+        {
+            result.TermsCoverage.Single().UsedCompatibilityFallback.Should().BeTrue();
+            result.TermsCoverage.Single().History.Should().Be(SecurityTermsHistoryStatus.Partial);
+        }
+        result.AccrualCalculations.Single().AccruedAmount.Should().Be(
+            scenario == "missing-end" ? SevenPercentJanuary : SixPercentJanuary);
         var comparison = result.AccrualComparisons.Single();
         comparison.Change.Should().Be(expected);
         comparison.ReviewReason.Should().NotBeNullOrEmpty();
@@ -340,6 +356,74 @@ public sealed class SecurityMasterAccountingValidTimeTests
             validTime: new FakeValidTimeReader(timeline));
         var request = await adapter.BuildRequestAsync(Detail(latest.SecurityId), new ReconciliationRunRequest("vt-run"));
         return new SecurityMasterAccountingEventService().Generate(request!);
+    }
+
+    [Fact]
+    public async Task StrictPreview_UsesGoverningVersionAndRejectsMismatchedEvidence()
+    {
+        var id = Guid.NewGuid();
+        var original = Definition(id, 1, 5m);
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, original)));
+        var adapter = new SecurityMasterAccountingEventSourceAdapter(QueryReturning(id, Definition(id, 2, 7m)), validTime: reader);
+        var request = await adapter.BuildRequestAsync(Detail(id),
+            new ReconciliationRunRequest("vt-run") { StrictHistoricalPreview = true });
+
+        request!.StrictHistoricalPreview.Should().BeTrue();
+        var result = new SecurityMasterAccountingEventService().Generate(request);
+        result.TermsCoverage.Should().ContainSingle().Which.Should().Be(new SecurityAccountingTermsCoverage(
+            id, request.PeriodStart, request.PeriodEnd, SecurityTermsHistoryStatus.Complete, 1, false));
+        result.UnsupportedHistoricalPreviewCount.Should().Be(0);
+        result.AccrualCalculations.Should().ContainSingle().Which.AccruedAmount.Should().Be(FivePercentJanuary);
+        AssertUnsupported(request with { TermsCoverage = [request.TermsCoverage.Single() with { SourceVersion = 2 }] });
+        AssertUnsupported(request with { PeriodStart = request.PeriodStart.AddDays(-1) });
+    }
+
+    [Fact]
+    public async Task StrictPreview_RejectsPartialHistoryOnceAcrossAccounts()
+    {
+        var id = Guid.NewGuid();
+        var definition = Definition(id, 1, 5m);
+        var reader = new FakeValidTimeReader(Segments((IssueInstant.AddDays(1), definition)));
+        var adapter = new SecurityMasterAccountingEventSourceAdapter(QueryReturning(id, definition), validTime: reader);
+        var request = await adapter.BuildRequestAsync(Detail(id), new ReconciliationRunRequest("vt-run"));
+
+        request!.TermsCoverage.Single().History.Should().Be(SecurityTermsHistoryStatus.Partial);
+        var position = request.Positions.Single();
+        AssertUnsupported(request with { Positions = [position, position with { AccountId = "second" }] });
+    }
+
+    [Fact]
+    public async Task StrictPreview_KeepsCoveredSecurityWhenAnotherHasNoDefinition()
+    {
+        var id = Guid.NewGuid();
+        var missing = Guid.NewGuid();
+        var definition = Definition(id, 1, 5m);
+        var adapter = new SecurityMasterAccountingEventSourceAdapter(QueryReturning(id, definition),
+            validTime: new FakeValidTimeReader(Segments((IssueInstant, definition))));
+        var detail = Detail(id);
+        var row = detail.Portfolio!.AccountingPositions.Single();
+        var portfolio = detail.Portfolio with { AccountingPositions = [row, row with { SecurityId = missing, Symbol = "MISSING" }] };
+        var request = await adapter.BuildRequestAsync(detail with { Portfolio = portfolio },
+            new ReconciliationRunRequest("vt-run") { StrictHistoricalPreview = true });
+
+        var result = new SecurityMasterAccountingEventService().Generate(request!);
+        result.TermsCoverage.Should().Contain(new SecurityAccountingTermsCoverage(missing,
+            request!.PeriodStart, request.PeriodEnd, SecurityTermsHistoryStatus.NoApplicableDefinition, null, false));
+        result.UnsupportedHistoricalPreviewCount.Should().Be(1);
+        result.AccrualCalculations.Should().ContainSingle().Which.AccruedAmount.Should().Be(FivePercentJanuary);
+        result.ExpectedEvents.Should().OnlyContain(item => item.SecurityId == id);
+    }
+
+    private static void AssertUnsupported(SecurityMasterAccountingEventRequest request)
+    {
+        var result = new SecurityMasterAccountingEventService().Generate(request with { StrictHistoricalPreview = true });
+        result.UnsupportedHistoricalPreviewCount.Should().Be(1);
+        result.Issues.Should().Contain(issue => issue.Code == "SM_HISTORICAL_TERMS_UNSUPPORTED" &&
+            issue.Severity == ReconciliationBreakSeverity.High);
+        result.ExpectedEvents.Should().BeEmpty();
+        result.AccrualCalculations.Should().BeEmpty();
+        result.JournalPreviews.Should().BeEmpty();
+        result.AccrualComparisons.Should().BeEmpty();
     }
 
     private static ISecurityMasterQueryService QueryReturning(Guid id, SecurityEconomicDefinitionRecord definition)

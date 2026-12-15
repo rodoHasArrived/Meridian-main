@@ -707,14 +707,16 @@ public sealed class InvestmentThesisService(
                     // Its annualized figure is either the source's own or derived from that total,
                     // so each measure is judged on its own figure: a zero may be a placeholder.
                     var figure = criterion.Measure == Tokens.MeasureTotalReturn ? figures.TotalReturn : metrics.AnnualizedReturn;
-                    if (run.RunType == RunType.Backtest && run.HasSummaryOnlyResult && figure == 0m)
+                    if (figure is null)
+                        detail = "The run's return is withheld: its retained result describes a whole account or carries no reported return.";
+                    else if (run.RunType == RunType.Backtest && run.HasSummaryOnlyResult && figure == 0m)
                         detail = "The result is an imported summary whose return of zero may be a placeholder.";
                     else
                         observed = figure;
                     break;
                 case Tokens.MeasureMaxDrawdown:
                     observed = figures.MaxDrawdownFraction;
-                    detail = observed is null ? "The result is an imported summary that carries no measured drawdown." : null;
+                    detail = observed is null ? "The result carries no measured drawdown for this run: it is an imported summary, or it describes a whole account." : null;
                     break;
                 case Tokens.MeasureSharpeRatio:
                     // An imported summary reports 0 when its source carried no Sharpe ratio.
