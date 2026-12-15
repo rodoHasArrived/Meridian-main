@@ -16,8 +16,9 @@ import {
   type DenseDataTableSortState
 } from "@/components/meridian/ui-kit-primitives";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { formatCurrency, formatMoney, formatUtcDate, formatUtcMonthYear, VALUE_STATE_LABELS } from "@/lib/format";
-import { formatUnknownCurrencyAmount, pluralizeCount } from "@/lib/format";
+import { formatCurrency, formatUtcDate, formatUtcMonthYear, VALUE_STATE_LABELS } from "@/lib/format";
+import { pluralizeCount } from "@/lib/format";
+import { ledgerFooter, ledgerGroup, ledgerMoney, ledgerNumberFormat, sortLedgerAmounts, type LedgerRow } from "./ledger-explorer-amounts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -485,8 +486,8 @@ const LEDGER_EXPLORER_COLUMNS: LedgerExplorerColumn[] = [
   { id: "date", label: "Date", sortValue: (line) => timestampSortValue(line.timestamp) },
   { id: "journalEntryId", label: "Journal ID", sortValue: (line) => line.journalEntryId },
   { id: "account", label: "Account", sortValue: (line) => line.accountScopeDisplayName },
-  { id: "debit", label: "Debit", numeric: true, sortValue: (line) => line.totalDebits },
-  { id: "credit", label: "Credit", numeric: true, sortValue: (line) => line.totalCredits },
+  { id: "debit", label: "Debit", numeric: true },
+  { id: "credit", label: "Credit", numeric: true },
   { id: "entity", label: "Entity", sortValue: (line) => line.entityScopeDisplayName },
   { id: "source", label: "Source", sortValue: (line) => line.description },
   // Every row is posted, so status has nothing to order by.
@@ -499,7 +500,7 @@ const LEDGER_SORT_PARAM = "ledgerSort";
 /** "debit:desc" back to a sort state; unknown columns or directions read as no sort. */
 export function parseLedgerSort(value: string | null): DenseDataTableSortState | null {
   const [columnId, direction] = (value ?? "").split(":");
-  const column = LEDGER_EXPLORER_COLUMNS.find((candidate) => candidate.id === columnId && candidate.sortValue);
+  const column = LEDGER_EXPLORER_COLUMNS.find((candidate) => candidate.id === columnId && (candidate.numeric || candidate.sortValue));
   return column && (direction === "asc" || direction === "desc") ? { columnId: column.id, direction } : null;
 }
 
@@ -588,7 +589,6 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
   // switching tabs showed A, and switching back showed B under a URL that said A. Only the tab
   // on screen syncs — two active writers would race each other's edits.
   usePostedLedgerRouteScope(postedLedger, active);
-  const journalLines = postedLedger.journalLines;
   const loading = postedLedger.journalLoading;
 
   const baseCurrency = postedLedger.view.baseCurrency;
@@ -597,17 +597,21 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
   const sourceLedgerContextHref = workstationRouteWithQuery("accountingLedger", {
     ...Object.fromEntries(tabSearchParams), ledgerBookId: selectedBookId, periodId: postedLedger.selectedPeriodId
   });
-  // The trial balance on the sibling tab is labelled in the book's base currency; these are the
-  // same governed debits and credits, so they carry it too rather than defaulting to dollars.
-  const postedMoney = (value: number) => baseCurrency
-    ? formatMoney(value, { context: "accounting", currency: baseCurrency })
-    : formatUnknownCurrencyAmount(value);
+  const basis = postedLedger.selectedBook?.accountingBasis;
+  const journalLines = useMemo(() => postedLedger.journalLines.map(journal => ledgerGroup(journal, {
+    basis, currency: baseCurrency, bookId: selectedBookId, fundId: selectedFundId, periodId: postedLedger.selectedPeriodId
+  })), [postedLedger.journalLines, postedLedger.selectedPeriodId, selectedBookId, selectedFundId, baseCurrency, basis]);
 
   const filteredRows = useMemo(() => {
     const needle = searchText.trim().toLowerCase();
     if (!needle) {
       return journalLines;
     }
+    // A G29 posting may omit the trailing zeros a reader sees in the grid.
+    const amountTerms = (value: string | null) => {
+      const display = ledgerMoney(value, baseCurrency);
+      return [value, display, display.replaceAll(",", "")];
+    };
     return journalLines.filter((line) => [
       line.journalEntryId,
       line.description,
@@ -618,46 +622,42 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
       line.dimensions?.entityId,
       line.dimensions?.fundId,
       line.dimensions?.instrumentId,
-      String(line.totalDebits),
-      String(line.totalCredits),
-      ...(line.postedLines ?? []).flatMap((posting) => [posting.accountName, posting.symbol, posting.dimensions?.entityId, posting.dimensions?.fundId, posting.dimensions?.instrumentId, posting.description, String(posting.debit), String(posting.credit)])
+      ...line.rows.flatMap(row => [
+        row.posting?.accountName, row.posting?.symbol, row.posting?.dimensions?.entityId, row.posting?.dimensions?.fundId,
+        row.posting?.dimensions?.instrumentId, row.posting?.description,
+        ...amountTerms(row.debit), ...amountTerms(row.credit)
+      ])
     ].some((value) => String(value ?? "").toLowerCase().includes(needle)));
-  }, [journalLines, searchText]);
+  }, [journalLines, searchText, baseCurrency]);
   const sortedRows = useMemo(() => {
+    if (ledgerSort?.columnId === "debit" || ledgerSort?.columnId === "credit") {
+      return sortLedgerAmounts(filteredRows, ledgerSort.columnId, ledgerSort.direction);
+    }
     const sortValue = ledgerSort ? LEDGER_EXPLORER_COLUMNS.find((column) => column.id === ledgerSort.columnId)?.sortValue : undefined;
     return ledgerSort && sortValue ? sortRowsByValue(filteredRows, sortValue, ledgerSort.direction) : filteredRows;
   }, [filteredRows, ledgerSort]);
 
-  type PostedLine = (typeof journalLines)[number]["postedLines"][number];
-  const ledgerRows = sortedRows.flatMap((journal) => [
-    { id: `journal:${journal.journalEntryId}`, journal, posting: null as PostedLine | null },
-    ...(journal.postedLines ?? []).map((posting) => ({ id: `posting:${journal.journalEntryId}:${posting.entryId}`, journal, posting }))
-  ]);
-  // Totals over the posting lines shown, in exact cents so a balanced ledger reads exactly 0.
-  const ledgerTotals = useMemo(() => {
-    const postings = sortedRows.flatMap((journal) => journal.postedLines ?? []);
-    if (postings.length === 0) return null;
-    const cents = (value: number) => Math.round(value * 100);
-    const debitCents = postings.reduce((sum, posting) => sum + cents(posting.debit), 0);
-    const creditCents = postings.reduce((sum, posting) => sum + cents(posting.credit), 0);
-    return { debit: debitCents / 100, credit: creditCents / 100, balanced: debitCents === creditCents };
-  }, [sortedRows]);
-  function postingAmountCell(row: (typeof ledgerRows)[number], side: "debit" | "credit") {
-    const posting = row.posting;
-    const value = posting ? posting[side] : side === "debit" ? row.journal.totalDebits : row.journal.totalCredits;
-    const reference = posting && value !== 0 ? posting.amountPassport : null;
-    const displayValue = reference?.currency
-      ? formatMoney(value, { context: "accounting", currency: reference.currency })
-      : postedMoney(value);
+  const ledgerRows = sortedRows.flatMap(group => group.rows);
+  const ledgerTotals = useMemo(() => ledgerFooter(filteredRows, baseCurrency), [filteredRows, baseCurrency]);
+  const exportNumberFormat = ledgerNumberFormat(ledgerRows, baseCurrency);
+
+  function postingAmountCell(row: LedgerRow, side: "debit" | "credit") {
+    const { posting } = row;
+    const value = row[side];
+    if (value === null) return VALUE_STATE_LABELS.unavailable;
+    const zero = /^0(?:\.0+)?$/.test(value);
+    const reference = posting && !zero ? posting.amountPassport : null;
+    const displayValue = ledgerMoney(value, baseCurrency);
     return <AmountPassportTrigger
-      ariaLabel={posting && value !== 0 ? `Inspect ${side} ${displayValue} for ${posting.accountName} in journal ${row.journal.journalEntryId}` : undefined}
-      className="ledger-proof-button"
+      compact
+      ariaLabel={posting && !zero ? `Inspect ${side} ${displayValue} for ${posting.accountName} in journal ${row.journal.journalEntryId}` : undefined}
+      className="whitespace-nowrap tabular-nums"
       selection={{
         label: posting ? `${posting.accountName} ${side}` : `Journal total ${side}`, displayValue, reference,
-        currency: baseCurrency, unit: "currency", zero: value === 0, origin: posting ? "unavailable" : "calculated",
+        currency: baseCurrency, unit: "currency", zero, origin: posting ? "unavailable" : "calculated",
         asOf: posting?.timestamp ?? row.journal.timestamp, basis: postedLedger.selectedBook?.accountingBasis,
         unavailableReason: !posting ? "The journal subtotal has no retained amount address."
-          : value === 0 ? "This side has zero and carries no posting amount." : "The posted line did not supply its complete retained scope and revision."
+          : zero ? "This side has zero and carries no posting amount." : "The posted line did not supply its complete retained scope and revision."
       }}>{displayValue}</AmountPassportTrigger>;
   }
 
@@ -749,7 +749,7 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
               sort={ledgerSort}
               onToggleSort={(columnId) => {
                 const column = LEDGER_EXPLORER_COLUMNS.find(candidate => candidate.id === columnId);
-                if (column?.sortValue) setLedgerSort(current => nextDenseSort(current, column));
+                if (column?.numeric || column?.sortValue) setLedgerSort(current => nextDenseSort(current, column));
               }}
               onRestoreView={(view) => {
                 const next = new URLSearchParams(tabSearchParams);
@@ -762,25 +762,21 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
               ariaLabel="Ledger Explorer results" rows={ledgerRows} getRowId={(row) => row.id}
               getRowClassName={(row) => row.posting ? "ledger-row--posting" : "ledger-row--journal"}
               footerLabel="Ledger totals"
-              footerExport={ledgerTotals ? {
-                date: "Totals",
-                debit: { value: ledgerTotals.debit, display: postedMoney(ledgerTotals.debit) },
-                credit: { value: ledgerTotals.credit, display: postedMoney(ledgerTotals.credit) },
-                source: ledgerTotals.balanced ? "Balanced" : `Difference ${postedMoney(ledgerTotals.debit - ledgerTotals.credit)}`
-              } : undefined}
+              footerExport={ledgerTotals ? { date: "Totals", ...ledgerTotals } : undefined}
               footerCells={ledgerTotals ? {
-                date: "Totals",
-                debit: postedMoney(ledgerTotals.debit),
-                credit: postedMoney(ledgerTotals.credit),
-                source: ledgerTotals.balanced ? "Balanced" : `Difference ${postedMoney(ledgerTotals.debit - ledgerTotals.credit)}`
+                date: "Totals", debit: ledgerTotals.debit.display, credit: ledgerTotals.credit.display, source: ledgerTotals.source
               } : undefined}
               emptyText={postedLedger.view.periodSelector.options.length === 0 ? postedLedger.view.periodSelector.errorText ?? postedLedger.view.periodSelector.loadingText ?? postedLedger.view.periodSelector.emptyText ?? "No ledger periods are available for this accounting scope." : "No posted entries match the current search."}
               columns={[
                 { id: "date", label: "Date", className: "whitespace-nowrap", render: (row) => row.posting ? null : formatAccountingDate(row.journal.timestamp), exportValue: (row) => row.journal.timestamp, exportDisplay: (row) => row.posting ? "" : formatAccountingDate(row.journal.timestamp) },
                 { id: "journalEntryId", label: "Journal ID", sortable: true, render: (row) => row.posting ? null : <EntityLink ariaLabel={`Open journal ${row.journal.journalEntryId}`} record={{ kind: "journal", id: row.journal.journalEntryId, label: row.journal.journalEntryId, workspaceHref: workstationRouteWithQuery("accountingJournalEntryDetail", { journalEntryId: row.journal.journalEntryId, periodId: postedLedger.selectedPeriodId }), summary: [{ label: "Status", value: "Posted" }, { label: "Date", value: formatAccountingDate(row.journal.timestamp) }, { label: "Description", value: row.journal.description || "Ledger posting" }] }}>{row.journal.journalEntryId}</EntityLink>, exportValue: (row) => row.journal.journalEntryId },
                 { id: "account", label: "Account", className: "ledger-cell--account", render: (row) => row.posting ? `${row.posting.accountName}${row.posting.symbol ? ` - ${row.posting.symbol}` : ""}` : row.journal.accountScopeId ? <EntityLink record={{ kind: "account", id: row.journal.accountScopeId, label: row.journal.accountScopeDisplayName ?? "Account name unavailable", workspaceHref: sourceLedgerContextHref, summary: [{ label: "Source", value: "Posted ledger dimensions" }, { label: "Workspace destination", value: "Source Ledger context · selected book and period" }] }} /> : row.journal.accountScopeDisplayName ?? "Multiple accounts", exportValue: (row) => row.posting?.accountName ?? row.journal.accountScopeDisplayName },
-                { id: "debit", label: "Debit", align: "right", className: "tabular-nums", render: (row) => postingAmountCell(row, "debit"), exportValue: (row) => row.posting?.debit ?? row.journal.totalDebits, exportDisplay: (row) => postedMoney(row.posting?.debit ?? row.journal.totalDebits), exportNumberFormat: "#,##0.00;(#,##0.00)" },
-                { id: "credit", label: "Credit", align: "right", className: "tabular-nums", render: (row) => postingAmountCell(row, "credit"), exportValue: (row) => row.posting?.credit ?? row.journal.totalCredits, exportDisplay: (row) => postedMoney(row.posting?.credit ?? row.journal.totalCredits), exportNumberFormat: "#,##0.00;(#,##0.00)" },
+                ...(["debit", "credit"] as const).map(side => ({
+                  id: side, label: side === "debit" ? "Debit" : "Credit", align: "right" as const,
+                  sortable: true, className: "tabular-nums", render: (row: LedgerRow) => postingAmountCell(row, side),
+                  exportType: "decimal" as const, exportValue: (row: LedgerRow) => row[side],
+                  exportDisplay: (row: LedgerRow) => ledgerMoney(row[side], baseCurrency), exportNumberFormat
+                })),
                 { id: "entity", label: "Entity",
                   // When no row's entity has a display name, say so once instead of on every row.
                   hideWhenEmpty: (row) => { const entityId = row.posting ? row.posting.dimensions?.entityId : row.journal.entityScopeId; return !entityId || !(row.journal.entityScopeDisplayName && row.journal.entityScopeDisplayName !== entityId && row.journal.entityScopeId === entityId); },

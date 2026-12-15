@@ -119,6 +119,8 @@ export function resolvePostedEntryEntityId(entry: LedgerPostedJournalEntry): str
 }
 
 export interface PostedLedgerJournalLine extends LedgerJournalLine {
+  accountingBasis?: LedgerPostedJournalEntry["accountingBasis"];
+  isBalanced?: boolean;
   postedLines: LedgerPostedJournalEntry["lines"];
   ledgerBookId: string | null;
   periodId: string;
@@ -130,6 +132,8 @@ export function toLedgerJournalLine(entry: LedgerPostedJournalEntry): PostedLedg
   return {
     journalEntryId: entry.journalEntryId,
     postedLines: entry.lines,
+    accountingBasis: entry.accountingBasis,
+    isBalanced: entry.isBalanced,
     ledgerBookId: entry.ledgerBookId,
     periodId: entry.periodId,
     timestamp: entry.timestamp,

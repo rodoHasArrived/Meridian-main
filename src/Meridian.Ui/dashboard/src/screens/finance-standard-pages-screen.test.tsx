@@ -490,6 +490,38 @@ describe("finance standard pages", () => {
     );
   });
 
+  it("shows the retained cents at rest and balances the displayed postings without double counting the journal", async () => {
+    mockPostedBook();
+    const posting = (entryId: string, side: "debit" | "credit", exactValue: string) => {
+      const identity = passportIdentity({ subjectId: `je-large:${entryId}:${side}` });
+      identity.scope = { ...identity.scope, ledgerBookId: LEDGER_BOOK_ID, periodId: LEDGER_PERIOD_ID, fundProfileId: "fund-alpha" };
+      return {
+        entryId, journalEntryId: "je-large", timestamp: "2026-07-31T00:00:00Z",
+        accountName: entryId, accountType: "Asset", description: "Settlement",
+        debit: side === "debit" ? Number(exactValue) : 0,
+        credit: side === "credit" ? Number(exactValue) : 0,
+        amountPassport: createAmountPassport(identity, entryId, exactValue).reference
+      };
+    };
+    const total = "9007199254740993.01";
+    vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockResolvedValue([{
+      journalEntryId: "je-large", periodId: LEDGER_PERIOD_ID, ledgerBookId: LEDGER_BOOK_ID,
+      timestamp: "2026-07-31T00:00:00Z", description: "Settlement", isBalanced: true,
+      totalDebits: Number(total), totalCredits: Number(total),
+      lines: [posting("Cash", "debit", "0.01"), posting("Cost", "debit", "9007199254740993"), posting("Fees", "credit", total)]
+    }]);
+    await renderPage(<LedgerExplorerScreen data={data} />, "/accounting/ledger");
+    const table = await screen.findByRole("table", { name: "Ledger Explorer results" });
+    const footer = within(table).getByRole("row", { name: "Ledger totals" });
+    expect(footer).toHaveTextContent("Totals$9,007,199,254,740,993.01$9,007,199,254,740,993.01Balanced");
+    expect(table.querySelector("tr.ledger-row--journal")).toHaveTextContent("$9,007,199,254,740,993.01");
+    const amount = within(table).getByRole("button", { name: "Inspect credit $9,007,199,254,740,993.01 for Fees in journal je-large" });
+    expect(amount).toBeVisible();
+    fireEvent.change(screen.getByRole("searchbox", { name: /Search by account/ }), { target: { value: "9007199254740993.00" } });
+    expect(await screen.findByRole("row", { name: "Ledger totals" })).toHaveTextContent("Balanced");
+    expect(table.querySelectorAll("tr.ledger-row--posting")).toHaveLength(3);
+  });
+
   it("selects a retained posting amount by entry identity and exact book, period and fund scope", async () => {
     const proofPacket = mockPostedAmount();
     await renderPage(<LedgerExplorerScreen data={data} />, "/accounting/ledger");
