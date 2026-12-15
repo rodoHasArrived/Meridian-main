@@ -62523,6 +62523,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.EquityCurveSummary",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.EvidenceArtifactCaptureDto",
       "target": "contract:Meridian.Contracts.Workstation.EvidenceDocumentIntakeChannelDto"
     },
@@ -64811,6 +64817,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.MeridianAssuranceScoreDto",
       "target": "contract:Meridian.Contracts.Workstation.EvidenceStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MetricsDiff",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "kind": "contract-reference",
@@ -70071,6 +70083,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyBriefingRun",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyDesignDocument",
       "target": "contract:Meridian.Contracts.Workstation.StrategyDesignCell"
     },
@@ -70805,6 +70823,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategySavedComparisonMode",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategySavedComparisonMode",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "kind": "contract-reference",
@@ -71627,6 +71651,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.WorkstationPortfolioPayload",
       "target": "contract:Meridian.Contracts.Workstation.WorkstationTradingRiskState"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.WorkstationPortfolioRunRow",
+      "target": "contract:Meridian.Contracts.Workstation.WorkstationFinancialValueDto"
     },
     {
       "kind": "contract-reference",
@@ -83705,7 +83735,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "90be2dc79e1f1a29c07e9d94cab4a4920ef35505c2b3434191800a80eafc5a47",
+  "fingerprint": "e5919f969f41ad62ea80baae359525ed6db88108670e1cb63b4f080648392e55",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -123005,9 +123035,9 @@
     }
   ],
   "summary": {
-    "contract_references": 5171,
+    "contract_references": 5176,
     "contract_set_memberships": 6879,
-    "edges": 13910,
+    "edges": 13915,
     "foreign_keys": 228,
     "logical_references": 6,
     "nodes": 6814

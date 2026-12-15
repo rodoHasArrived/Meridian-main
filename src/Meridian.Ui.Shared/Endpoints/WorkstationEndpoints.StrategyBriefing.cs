@@ -1,3 +1,4 @@
+using System.Globalization;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
 
@@ -7,7 +8,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// Strategy run briefing helpers for the workstation API surface: run digests, run and
 /// strategy cards, insight feeds, saved comparisons, briefing alerts, what-changed items,
 /// drill-in links, timeline/mode-comparison cards, and run-mode parsing. Split out of the
-/// WorkstationEndpoints core partial. The shared ResolveModeVariant helper stays in core.
+/// WorkstationEndpoints core partial.
 /// </summary>
 public static partial class WorkstationEndpoints
 {
@@ -25,6 +26,30 @@ public static partial class WorkstationEndpoints
             SecurityCoverage: BuildSecurityCoverage(detail));
     }
 
+    // Run metrics have no denomination in the retained contract. Never use the
+    // workstation's default-currency formatter here, even for legacy labels.
+    private static string FormatRunPnl(decimal? value) => value.HasValue
+        ? $"{value.Value.ToString(CultureInfo.InvariantCulture)} · Currency unavailable"
+        : "Unavailable";
+
+    private static string FormatRunReturn(decimal? value) => value.HasValue
+        ? value.Value.ToString("+0.00########################%;-0.00########################%;0.00%", CultureInfo.InvariantCulture)
+        : "Unavailable";
+
+    private static string FormatRunSharpe(StrategyRunSummary run)
+    {
+        if (run.SharpeMethodology is null || run.SharpeRatio is not double value || !double.IsFinite(value))
+            return "Unavailable";
+
+        // Preserve all significant digits of the retained ratio when ranking close results.
+        var text = value.ToString("R", CultureInfo.InvariantCulture);
+        if (!decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var ratio)
+            || (ratio == 0m && value != 0d))
+            return "Unavailable";
+
+        return ratio.ToString("0.00##########################", CultureInfo.InvariantCulture);
+    }
+
     private static WorkstationStrategyRunCard BuildStrategyRunCard(StrategyRunSummary run, StrategyRunDetail? detail)
     {
         return new WorkstationStrategyRunCard(
@@ -35,8 +60,8 @@ public static partial class WorkstationEndpoints
             Status: run.Status.ToString(),
             Dataset: run.DatasetReference ?? run.FeedReference ?? "Unassigned",
             Window: FormatWindow(run.StartedAt, run.CompletedAt),
-            Pnl: FormatReturn(run.TotalReturn, run.NetPnl),
-            Sharpe: FormatSharpeProxy(run),
+            Pnl: FormatRunPnl(run.NetPnl),
+            Sharpe: FormatRunSharpe(run),
             LastUpdated: FormatRelativeTime(run.LastUpdatedAt),
             Notes: BuildRunNotes(run),
             PromotionState: run.Promotion?.State.ToString(),
@@ -48,7 +73,10 @@ public static partial class WorkstationEndpoints
             SecurityCoverage: BuildSecurityCoverage(detail),
             DrillIn: BuildRunDrillInLinks(run),
             BiasDisclosure: detail?.BiasDisclosure,
-            SearchText: StrategyRunTableSearchText(run));
+            SearchText: StrategyRunTableSearchText(run))
+        {
+            SharpeMethodology = run.SharpeMethodology
+        };
     }
 
     private static InsightFeed BuildBriefingInsightFeed(
@@ -72,7 +100,7 @@ public static partial class WorkstationEndpoints
                 WidgetId: $"insight-{run.RunId}",
                 Title: run.StrategyName,
                 Subtitle: $"{run.Mode} · {run.Status}",
-                Headline: FormatReturn(run.TotalReturn, run.NetPnl),
+                Headline: FormatRunReturn(run.TotalReturn),
                 Tone: GetInsightTone(run, detail),
                 Summary: BuildInsightSummary(run, detail),
                 RunId: run.RunId,
@@ -96,15 +124,23 @@ public static partial class WorkstationEndpoints
             Status: run.Status,
             Dataset: run.DatasetReference ?? run.FeedReference ?? "Unassigned",
             WindowLabel: FormatWindow(run.StartedAt, run.CompletedAt),
-            ReturnLabel: FormatReturn(run.TotalReturn, run.NetPnl),
-            SharpeLabel: FormatSharpeProxy(run),
+            ReturnLabel: FormatRunReturn(run.TotalReturn),
+            SharpeLabel: FormatRunSharpe(run),
             LastUpdatedLabel: FormatRelativeTime(run.LastUpdatedAt),
             Notes: BuildInsightSummary(run, detail),
             PromotionState: run.Promotion?.State,
             NetPnl: run.NetPnl,
             TotalReturn: run.TotalReturn,
             FinalEquity: run.FinalEquity,
-            DrillIn: BuildStrategyDrillInLinks(run));
+            DrillIn: BuildStrategyDrillInLinks(run),
+            NetPnlValue: WorkstationFinancialValueDto.FromDecimal(run.NetPnl, "NetPnl"),
+            TotalReturnValue: WorkstationFinancialValueDto.FromDecimal(run.TotalReturn, "TotalReturn"),
+            SharpeMethodology: run.SharpeMethodology);
+
+    private static StrategySavedComparisonMode BuildSavedComparisonMode(StrategyRunSummary run)
+        => new(run.RunId, run.Mode, run.Status, run.NetPnl, run.TotalReturn, BuildStrategyDrillInLinks(run),
+            WorkstationFinancialValueDto.FromDecimal(run.NetPnl, "NetPnl"),
+            WorkstationFinancialValueDto.FromDecimal(run.TotalReturn, "TotalReturn"));
 
     private static IReadOnlyList<StrategySavedComparison> BuildSavedComparisons(IReadOnlyList<StrategyRunSummary> runs)
     {
@@ -114,13 +150,7 @@ public static partial class WorkstationEndpoints
             {
                 var modes = group
                     .OrderBy(static run => run.Mode)
-                    .Select(static run => new StrategySavedComparisonMode(
-                        RunId: run.RunId,
-                        Mode: run.Mode,
-                        Status: run.Status,
-                        NetPnl: run.NetPnl,
-                        TotalReturn: run.TotalReturn,
-                        DrillIn: BuildStrategyDrillInLinks(run)))
+                    .Select(BuildSavedComparisonMode)
                     .ToArray();
 
                 return new StrategySavedComparison(
@@ -147,13 +177,7 @@ public static partial class WorkstationEndpoints
 
         var syntheticModes = runs
             .Take(2)
-            .Select(static run => new StrategySavedComparisonMode(
-                RunId: run.RunId,
-                Mode: run.Mode,
-                Status: run.Status,
-                NetPnl: run.NetPnl,
-                TotalReturn: run.TotalReturn,
-                DrillIn: BuildStrategyDrillInLinks(run)))
+            .Select(BuildSavedComparisonMode)
             .ToArray();
 
         return
@@ -296,7 +320,7 @@ public static partial class WorkstationEndpoints
             return "default";
         }
 
-        return (run.NetPnl ?? 0m) >= 0m ? "success" : "warning";
+        return run.TotalReturn switch { > 0m => "success", < 0m => "warning", _ => "default" };
     }
 
     private static int GetSecurityCoverageIssueCount(StrategyRunDetail? detail)

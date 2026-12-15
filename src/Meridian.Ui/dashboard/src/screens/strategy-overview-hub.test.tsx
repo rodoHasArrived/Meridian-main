@@ -6,7 +6,7 @@ import type { StrategyRunRecord } from "@/types";
 
 function run(id: string, sharpe: string, extra: Partial<StrategyRunRecord> = {}): StrategyRunRecord {
   return { id, strategyName: `Strategy ${id}`, engine: "Meridian", mode: "backtest", status: "Completed", dataset: "d", window: "w",
-    pnl: "+1.0%", sharpe, lastUpdated: "today", notes: "", ...extra };
+    pnl: "+1.0%", sharpe, sharpeMethodology: "Daily excess returns", lastUpdated: "today", notes: "", ...extra };
 }
 
 describe("RunLeaderboard", () => {

@@ -45,6 +45,8 @@ const sevenRuns: StrategyWorkspaceResponse = {
 function curve(runId: string, equities: number[]): EquityCurveSummary {
   return {
     runId,
+    initialEquityValue: { exactValue: String(equities[0] ?? 0), basis: "InitialEquity", availability: "Complete" },
+    finalEquityValue: { exactValue: String(equities[equities.length - 1] ?? 0), basis: "FinalEquity", availability: "Complete" },
     initialEquity: equities[0] ?? 0,
     finalEquity: equities[equities.length - 1] ?? 0,
     maxDrawdown: 0,
@@ -158,7 +160,7 @@ describe("StrategyScreen equity paths on one scale", () => {
   it("leaves the two-run compare and diff selection untouched", async () => {
     const user = userEvent.setup();
     renderScreen(twoRuns);
-    const secondRow = screen.getByRole("row", { name: "Inspect Index Momentum run detail" });
+    const secondRow = screen.getByRole("row", { name: /^Inspect Index Momentum run detail\./ });
 
     await user.click(chartToggle("Mean Reversion FX"));
     await user.click(chartToggle("Index Momentum"));
@@ -271,8 +273,8 @@ describe("StrategyScreen equity paths on one scale", () => {
     expect(within(momentum).getAllByRole("cell").map((cell) => cell.textContent)).toEqual([
       "2026-05-01 to 2026-05-08",
       "8",
-      "$2,000,000",
-      "$1,900,000",
+      "2,000,000 · Currency unavailable",
+      "1,900,000 · Currency unavailable",
       "Not reported",
       "100",
       "99.5",
@@ -285,7 +287,7 @@ describe("StrategyScreen equity paths on one scale", () => {
     ]);
     const fx = within(table).getByRole("row", { name: /^Mean Reversion FX/ });
     expect(within(fx).getAllByRole("cell")[4]).toHaveTextContent("+4.20%");
-    expect(within(fx).getAllByRole("cell")[2]).toHaveTextContent("$100,000");
+    expect(within(fx).getAllByRole("cell")[2]).toHaveTextContent("100,000 · Currency unavailable");
   });
 
   it("shows a run whose curve is unavailable in place, with the reason, instead of dropping it", async () => {

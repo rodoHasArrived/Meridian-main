@@ -61,24 +61,26 @@ public static class CanonicalBacktestResultNormalizer
             }
         }
 
-        var totalReturn = 0m;
+        decimal? reportedTotalReturn = null;
         decimal? reportedAnnualReturn = null;
-        var sharpeRatio = 0d;
+        double? reportedSharpe = null;
         var totalTrades = 0;
-        if (root.TryGetProperty("Statistics", out var stats))
+        if (root.TryGetProperty("Statistics", out var stats) && stats.ValueKind == JsonValueKind.Object)
         {
-            totalReturn = ParsePercentageStatistic(stats, "Total Return") ?? 0m;
+            reportedTotalReturn = ParsePercentageStatistic(stats, "Total Return");
             // Lean reports its own compounded annual rate; prefer it over re-deriving one.
             reportedAnnualReturn = ParsePercentageStatistic(stats, "Compounding Annual Return");
-            sharpeRatio = ParseDoubleStatistic(stats, "Sharpe Ratio");
+            reportedSharpe = ParseDoubleStatistic(stats, "Sharpe Ratio");
             totalTrades = ParseIntStatistic(stats, "Total Trades");
         }
 
         // A total return is not an annual one: 50% over three years compounds to about 14.47% a
         // year. Without Lean's own figure, annualize over the reported calendar period.
+        var totalReturn = reportedTotalReturn ?? 0m;
         var annualizedReturn = reportedAnnualReturn ?? AnnualizeTotalReturn(totalReturn, startedAt, endedAt);
 
-        var initialCapital = ParseDecimalPath(root, "Portfolio", "StartingCapital") ?? 100000m;
+        var reportedCapital = ParseDecimalPath(root, "Portfolio", "StartingCapital");
+        var initialCapital = reportedCapital ?? 100000m;
         var finalEquity = initialCapital * (1m + totalReturn);
         var netPnl = finalEquity - initialCapital;
 
@@ -95,7 +97,7 @@ public static class CanonicalBacktestResultNormalizer
             NetPnl: netPnl,
             TotalReturn: totalReturn,
             AnnualizedReturn: annualizedReturn,
-            SharpeRatio: sharpeRatio,
+            SharpeRatio: reportedSharpe ?? 0d,
             SortinoRatio: 0d,
             CalmarRatio: 0d,
             MaxDrawdown: 0m,
@@ -126,7 +128,11 @@ public static class CanonicalBacktestResultNormalizer
                 EngineId: "Lean",
                 ExternalRunId: backtestId,
                 ResultKind: BacktestResultKinds.SummaryOnly,
-                CoverageWarnings: LeanSummaryOnlyWarnings));
+                CoverageWarnings: LeanSummaryOnlyWarnings)
+            {
+                ImportedMetrics = new ImportedMetricCoverage(
+                    reportedCapital.HasValue, reportedTotalReturn.HasValue, reportedSharpe.HasValue)
+            });
     }
 
     /// <summary>
@@ -165,16 +171,16 @@ public static class CanonicalBacktestResultNormalizer
             : null;
     }
 
-    private static double ParseDoubleStatistic(JsonElement stats, string key)
+    private static double? ParseDoubleStatistic(JsonElement stats, string key)
     {
         if (!stats.TryGetProperty(key, out var element) || element.ValueKind != JsonValueKind.String)
-            return 0d;
+            return null;
 
         var raw = element.GetString();
         return double.TryParse(raw, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var value)
             && double.IsFinite(value)
                 ? value
-                : 0d;
+                : null;
     }
 
     private static int ParseIntStatistic(JsonElement stats, string key)
@@ -188,7 +194,7 @@ public static class CanonicalBacktestResultNormalizer
 
     private static decimal? ParseDecimalPath(JsonElement root, string parent, string field)
     {
-        if (!root.TryGetProperty(parent, out var parentElement))
+        if (!root.TryGetProperty(parent, out var parentElement) || parentElement.ValueKind != JsonValueKind.Object)
             return null;
 
         if (!parentElement.TryGetProperty(field, out var fieldElement))
