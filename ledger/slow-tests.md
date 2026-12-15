@@ -4,44 +4,49 @@ Scheduled task: find the tests that cost Meridian CI the most time, speed up one
 
 ## Slowest tests
 
-Source: hosted Meridian CI run 46559888757 (main b29561ea, 2026-12-01), artifacts `meridian-ci-dotnet-8957-1` and `meridian-ci-integrations-8957-1` (TRX). Lane share = class test-seconds / lane test-seconds. verify-dotnet: 38,858 tests, 1,160 test-s, job 13m28s. integration-gate: 1,858 tests, 1,336 test-s, job 18m (critical path). It runs two concurrent processes: tax-lot-journal (9m55s) and remainder (8m52s).
+Source: hosted Meridian CI run 49422381831 (main 7ff2d995, 2026-12-14), artifacts `meridian-ci-dotnet-10635-1` and `meridian-ci-integrations-10635-1` (TRX). Lane share = class test-seconds / lane test-seconds. verify-dotnet: 1,185 test-s; job 17m17s; longest shard core-ui-other at 196 s wall. integration-gate: 751 test-s; job 13m41s; meridian-integrations remainder process at 6m36s, tax-lot-journal process at 5m23s.
 
-| # | Test or class | Lane / project / shard | Time | Lane share | Notes |
+| # | Test or class | Lane / shard | Time | Lane share | Notes |
 |---|---|---|---|---|---|
-| 1 | AtomicTaxLotJournalStoreTests (197) | integration / Meridian.Tests / tax-lot-journal process | 519 s | 38.8% | serial own process; fresh migrated schema per scenario; attempted slow-tests-002 |
-| 2 | ProjectReferenceGraphTests (33) | dotnet / Meridian.Tests / core-platform-domain-root | 70 s | 6.0% | ExpandingPropertyCycle 31.6 s |
-| 3 | DesignerPaperRehearsalTests (7) | dotnet / core-ui-other | 62 s | 5.3% | ScopedDesigner_ReplaysRealEngine... 61.4 s single test |
-| 4 | WorkstationEndpointsTests (226, base) | dotnet / core-ui-workstation-endpoints | 62 s | 5.3% | host per test |
-| 5 | RoleAuthorizationTests (41) | integration / remainder | 56 s | 4.2% | max 9.0 s |
-| 6 | WorkstationEndpointsTests (413, map) | dotnet / core-ui-workstation-endpoints-map | 52 s | 4.5% | |
-| 7 | QuantScript ScriptRunnerTests (41) | dotnet / quantscript | 49 s | 4.2% | worker processes; flaky-fix family ci-health-023 |
-| 8 | WorkstationEndpointsTests (179, A-C) | dotnet / core-ui-workstation-endpoints-a-c | 47 s | 4.1% | |
-| 9 | EndpointTestFixtureProviderCatalogLifetimeTests (5) | integration / remainder | 46 s | 3.5% | max 13.7 s |
-| 10 | LayerBoundaryTests (15) | dotnet / core-platform-domain-root | 40 s | 3.4% | UiReconciliationApi 23.3 s |
-| 11 | SecurityMasterIdentifierRevisionMigrationTests (8) | integration / remainder | 33 s | 2.4% | Upgrade_LargeBaseline... 29.6 s |
-| 12 | WorkstationAbstractionsBoundaryTests (5) | dotnet / core-platform-domain-root | 22 s | 1.9% | Debug+Release 11 s each |
-| 13 | DedupWalOrderingTests (37) | dotnet / core-application | 21 s | 1.8% | one test 10.0 s |
-| 14 | CoveredCallEndpointAuthorizationTests (11) | integration / remainder | 21 s | 1.6% | max 11.9 s |
-| 15 | SecurityMasterWriteRefusalEndpointsTests (61) | dotnet / core-ui-other | 20 s | 1.7% | |
+| 1 | AtomicTaxLotJournalStoreTests (197) | integration / meridian-integrations tax-lot-journal | 198 s | 26.3% | was 519 s on 12-01; reduced by slow-tests-002 (#3873) and #3916 (template DB) |
+| 2 | QuantScript ScriptRunnerTests (42) | dotnet / quantscript | 66 s | 5.6% | worker processes; flaky-fix family ci-health-023 |
+| 3 | DesignerPaperRehearsalTests (7) | dotnet / core-ui-other | 60.5 s | 5.1% | one test 60.3 s; rate-limiter queue; slow-tests-003 |
+| 4 | ProjectReferenceGraphTests (35) | dotnet / core-platform-domain-root | 59 s | 5.0% | ExpandingPropertyCycle 20.0 s; #4069 merged |
+| 5 | AcceptanceRehearsalScenarioTests (2) | integration / rehearsal-integrations | 53 s | 7.0% | 27.9 s + 24.9 s |
+| 6 | SecurityMasterIdentifierRevisionMigrationTests (8) | integration / meridian-integrations | 41 s | 5.5% | Upgrade_LargeBaseline 37.0 s |
+| 7 | FundStructureTenantBackfillPostgresTests (19) | integration / meridian-integrations | 38 s | 5.1% | max 3.5 s |
+| 8 | WorkstationEndpointsTests (346, base) | dotnet / core-ui-workstation-endpoints | 36 s | 3.0% | |
+| 9 | LayerBoundaryTests (19) | dotnet / core-platform-domain-root | 33 s | 2.8% | UiReconciliationApi 28.1 s |
+| 10 | WorkstationEndpointsTests (247, A-C) | dotnet / core-ui-workstation-endpoints-a-c | 29 s | 2.5% | |
+| 11 | WorkstationEndpointsTests (457, map) | dotnet / core-ui-workstation-endpoints-map | 27 s | 2.3% | |
+| 12 | RemittanceIdentityPostgresTests (11) | integration / direct-lending-integrations | 22 s | 3.0% | |
+| 13 | DedupWalOrderingTests (37) | dotnet / core-application | 20 s | 1.7% | one test 10.2 s |
+| 14 | FileEvidenceArtifactStoreExportTests (15) | dotnet / core-ui-other | 19 s | 1.6% | max 6.2 s |
+| 15 | OpenLotBackfillPostgresTests (10) | integration / meridian-integrations | 18 s | 2.4% | |
 
-CollateralExposureServiceTests (rank 4 on 11-25, 102 s) no longer appears in the top 15. Browser lane not re-measured this run; on 11-25 accounting-screen.test.tsx was the slowest file at 33 s.
+Other notable single tests: ToolProcessRunnerTests.RunAsync_DeadlineExpiry 12.0 s (core-remainder), ThreeWayFillMatcherEquivalenceTests.RandomizedPopulations 10.7 s (core-ui-other), DualPathEventPipelineTests.ConcurrentHotPathProducers 10.2 s, IBBrokerageGatewayTests.ModifyOrderAsync_StoppedWait 10.0 s. The browser lane was not re-measured in this run.
 
 ## Attempts
 
 | ID | Tests | Cause | Before | After | PR | State |
 |---|---|---|---|---|---|---|
-| slow-tests-001 | CollateralExposureServiceTests: PastCapacity, AtCapacity (pair), AtCapacityAcrossManyObservations, SnapshotCurrent_ReportsEveryRetainedExposure | Filled the 20,000-row window with one IngestBatch per row; each call copies and re-keys the whole window, so the fill is O(n^2). Fix: batched prefill of distinct observations to 200 rows short of the cap, then single-row deliveries across the cap. | CI 102 s; local class 80 s; local core-ui-other shard 305 s wall | local class 5 s; shard 267 s wall | https://github.com/rodoHasArrived/Meridian-main/pull/3787 | closed unmerged 2026-11-30 (Codex review failed to run; no human comment found) |
-| slow-tests-002 | AtomicTaxLotJournalStoreTests: DisposalAllocation_ResultScopeAndSide... (24 scen.), DisposalHistory_CertifiesRetainedReplacementRecipient... (13), _CertifiesCarryDates... (8), _CertifiesEveryDeferralSecurity... (8), _CarriedHoldingPeriod... (8), ReferenceAuthority_...MixedCaseActivePositions (6), CorporateActionSuccessors_SeparateDeferral... (6), ShortOpeningAndPartialCover... (3), DisposalHistory_CertifiesAggregateMatchedQuantity... (4) | Each scenario builds its own freshly migrated schema (78 ledger + SM + asset-ops migrations, about 1.5 s of DDL) and shares nothing, but the loops ran the scenarios serially. Fix: test-only IndependentLedgerScenarios.RunAsync runs at most 3 at once, names failing scenarios, and leaves scenarios and assertions unchanged. | CI 167 s for the 9; local 229.6 s and 271.7 s (2 baselines); class local 12m35s and 14m51s | local 86.1 s (median of 10); class local 11m11s; expected CI about 62 s (about -105 s on the tax-lot process, about -60 s on integration-gate wall) | https://github.com/rodoHasArrived/Meridian-main/pull/3873 | draft, open |
+| slow-tests-001 | CollateralExposureServiceTests capacity tests | O(n^2) per-row fill of a 20,000-row window | CI 102 s | local 5 s | https://github.com/rodoHasArrived/Meridian-main/pull/3787 | closed unmerged 2026-11-30 (class now 13 s in CI) |
+| slow-tests-002 | AtomicTaxLotJournalStoreTests (9 scenario-loop tests) | independent per-scenario migrated schemas run serially | CI 167 s for the 9 | local 86 s | https://github.com/rodoHasArrived/Meridian-main/pull/3873 | merged 2026-12-01 |
+| (other session) | ledger integration tests | per-test schema migration | - | - | https://github.com/rodoHasArrived/Meridian-main/pull/3916 | merged 2026-12-02 (pre-migrated template DB); not recorded here at the time |
+| (other session) | endpoint hosts | runtime minimal-API delegate generation | - | - | https://github.com/rodoHasArrived/Meridian-main/pull/3917 | merged 2026-12-03 |
+| (other session) | ProjectReferenceGraphTests / boundary graph walks | repeated project evaluation | - | - | https://github.com/rodoHasArrived/Meridian-main/pull/4069 | merged 2026-12-08 |
+| slow-tests-003 | DesignerPaperRehearsalTests.ScopedDesigner_ReplaysRealEngineAndRetainsReviewedSimulatedPaperEvidence | The in-process host used the production mutation limiter (10 per minute per IP, queue 2). All TestServer requests share the "unknown" partition, and the test makes more than 10 mutations, so its final submits queued about 58 s for the window reset. Fix: Test environment plus host-scoped MDC_DISABLE_RATE_LIMIT=true, matching EndpointTestFixture and RehearsalHost. | CI 60.3 s; local 61 s; local core-ui-other filter 116 s wall | local 1-3 s; core-ui-other 104 s wall; expect up to about -58 s on the longest .NET shard | https://github.com/rodoHasArrived/Meridian-main/pull/4330 | draft, open |
 
 ## Not safely fixable
 
 | Tests | Reason |
 |---|---|
-| (none recorded yet) | Candidates for later runs, not yet diagnosed: DesignerPaperRehearsalTests (61 s single test), ProjectReferenceGraphTests.ExpandingPropertyCycle (32 s), LayerBoundaryTests/WorkstationAbstractionsBoundaryTests (repeated project-graph walks), WorkstationEndpointsTests (host per test), SecurityMasterIdentifierRevisionMigrationTests.Upgrade_LargeBaseline (30 s), and the remaining AtomicTaxLotJournalStoreTests (about 1.5 s of per-test schema migration; a shared pre-migrated template would need a production or CI change). |
+| (none confirmed) | Candidates not yet diagnosed: SecurityMasterIdentifierRevisionMigrationTests.Upgrade_LargeBaseline (37 s; large data set may be intentional), AcceptanceRehearsalScenarioTests (2 x 25-28 s), LayerBoundaryTests.UiReconciliationApi (28 s), ProjectReferenceGraphTests.ExpandingPropertyCycle (20 s), QuantScript ScriptRunnerTests (worker processes; coordinate with flaky-fix). |
 
-Possible coverage gap (not changed; the rest of the class was not run against it): none of the 9 converted tests, including DisposalHistory_CarriedHoldingPeriodRequiresImmediateSourceAndRecipientEvidence, caught the mutation of `> item.WindowDays` to `>=` at PostgresLedgerJournalStore.TaxLotHoldingPeriodEvidence.cs:83. Noted for test-quality. Also pre-existing from slow-tests-001: CollateralExposureServiceTests.AtCapacity_EvictsWholeObservationsRatherThanRows misses a row-trim mutation.
+Coverage notes for test-quality: (1) From slow-tests-002, the `> item.WindowDays` to `>=` mutation at PostgresLedgerJournalStore.TaxLotHoldingPeriodEvidence.cs:83 was not caught. (2) From slow-tests-001, CollateralExposure AtCapacity misses a row-trim mutation. (3) From slow-tests-003, disabling only the scoped-permission check in ExecutionEndpoints.cs (~line 995, HasScopedPermissionAsync) did not fail the Designer rehearsal, probably because the scoped paper-book gate refuses first. The 409 to 400 conflict mutation was caught.
 
 ## Run log
 
-- 2026-11-25 | first recorded run | main be2baba0 | Hosted TRX from run 45657856947 (every later main run was cancelled). Picked CollateralExposureServiceTests (O(n^2) fill). PR #3787 opened as a draft. Equivalence: snapshots identical element by element (temporary test). Stability: 20/20 class runs and 4/4 shard runs passed. Mutation checks: 2 of 3 mutations caught; the row-trim mutation is missed by the original test too. Product note for the owner: IngestBatch does O(n) work per delivery while holding the gate.
-- 2026-12-01 | main 24073c9f | Hosted TRX from main run 46559888757 (verify-dotnet + integration-gate). slow-tests-001 PR #3787 closed unmerged on 11-30, so CollateralExposure was not reworked. No open flaky-fix PR. Picked AtomicTaxLotJournalStoreTests (39% of integration-gate test time; its process is the job's longer process by 64 s), specifically the 9 tests with serial scenario loops. PR #3873 opened as a draft. Equivalence: 197/197 pass with identical test names; the diff changes only the loop wrappers. Stability: 10/10 runs of the 9 tests, plus a full-class run concurrent with 385 other Storage integration tests. Mutation checks: 2 of 2 caught, with the failing scenarios named. Owner recommendations: none needed for this PR; consider a pre-migrated template database for ledger integration tests (CI/test-infra change).
+- 2026-11-25 | first recorded run | main be2baba0 | Picked CollateralExposureServiceTests; PR #3787 (later closed unmerged).
+- 2026-12-01 | main 24073c9f | Picked AtomicTaxLotJournalStoreTests scenario loops; PR #3873 (merged 12-01).
+- 2026-12-15 | main 8eae2545 | Hosted TRX from main run 49422381831. No open [slow-test] or [flaky-fix] PR. PRs #3916, #3917 and #4069 had merged since the last entry and were not in this ledger; they are now backfilled. Picked the 60 s Designer rehearsal test: rate-limiter window queueing, found with per-statement timing markers. A per-client IP split did not help, because the operator alone exceeds 10 mutations. Used the established Test-host limiter opt-out. PR #4330 (draft). Equivalence: 1-file diff touches host construction only, and all 7 cases are unchanged. Stability: 10/10 class runs and 2/2 core-ui-other shard runs (the only shard failure was the Docker-only OperatorTriagePostgresTests). Mutation: 409 to 400 caught at line 651. Owner recommendations: refresh SHARD_DURATION_HINTS for core-ui-other after merge (CI script, owner review).
