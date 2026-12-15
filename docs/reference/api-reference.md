@@ -2129,7 +2129,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/RiskEndpoints.cs](../../src/Meridian.U
 | `/rules/{ruleName}/config` (relative declaration on `group`)<br>Caller-derived mounts: `/api/risk/rules/{ruleName}/config`; `/api/v1/risk/rules/{ruleName}/config` | PUT | `async (string ruleName, RiskRuleConfigUpdateRequest request, HttpContext context) => …` | `Produces<RiskRuleConfigDto>(200)`; `Produces(400)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json`; `Results.BadRequest` | — | [L202](../../src/Meridian.Ui.Shared/Endpoints/RiskEndpoints.cs#L202) |
 | `/escalations` (relative declaration on `group`)<br>Caller-derived mounts: `/api/risk/escalations`; `/api/v1/risk/escalations` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<RiskEscalationDto>>(200)`; `Produces(403)`; `Produces(503)`; `Results.Problem`; `Results.Json` | — | [L239](../../src/Meridian.Ui.Shared/Endpoints/RiskEndpoints.cs#L239) |
 | `/escalations/{escalationId}/approve` (relative declaration on `group`)<br>Caller-derived mounts: `/api/risk/escalations/{escalationId}/approve`; `/api/v1/risk/escalations/{escalationId}/approve` | POST | `async (string escalationId, RiskEscalationResolutionRequest? request, HttpContext context) => …` | `Produces<RiskEscalationApprovalResponse>(200)`; `Produces(403)`; `Produces(404)`; `Produces(409)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json`; `Results.Conflict` | — | [L295](../../src/Meridian.Ui.Shared/Endpoints/RiskEndpoints.cs#L295) |
-| `/escalations/{escalationId}/deny` (relative declaration on `group`)<br>Caller-derived mounts: `/api/risk/escalations/{escalationId}/deny`; `/api/v1/risk/escalations/{escalationId}/deny` | POST | `async (string escalationId, RiskEscalationResolutionRequest? request, HttpContext context) => …` | `Produces<RiskEscalationDto>(200)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L469](../../src/Meridian.Ui.Shared/Endpoints/RiskEndpoints.cs#L469) |
+| `/escalations/{escalationId}/deny` (relative declaration on `group`)<br>Caller-derived mounts: `/api/risk/escalations/{escalationId}/deny`; `/api/v1/risk/escalations/{escalationId}/deny` | POST | `async (string escalationId, RiskEscalationResolutionRequest? request, HttpContext context) => …` | `Produces<RiskEscalationDto>(200)`; `Produces(403)`; `Produces(404)`; `Produces(503)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | — | [L474](../../src/Meridian.Ui.Shared/Endpoints/RiskEndpoints.cs#L474) |
 
 ### SecureReportingDistributionEndpoints
 
@@ -2203,8 +2203,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1324](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1324) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1327](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1327) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1326](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1326) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1329](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1329) |
 
 ### WorkstationEndpoints.OperatorTriage
 

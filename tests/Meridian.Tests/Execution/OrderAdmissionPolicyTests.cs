@@ -396,6 +396,26 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
             Assert.Contains("ShortingEnabled", decision.Refusal?.Reason);
     }
 
+    [Fact]
+    public async Task EquityCoverRetainsBrokerCloseIntentWithoutRequiringOptionEntitlement()
+    {
+        var calls = new List<string>();
+        var source = new PermissionSource(new(DateTimeOffset.UtcNow, true, false, false, 0, 0));
+        var policy = CreatePolicy(new TestGateway(ExecutionMode.Live, calls), calls, permissions: source);
+        var cover = Request() with
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Metadata = new Dictionary<string, string> { ["asset_class"] = "us_equity", ["position_intent"] = "buy_to_close" }
+        };
+        var prepared = PrepareLiveRun(policy, cover, "cover");
+
+        var result = await policy.EvaluatePreflightAsync(prepared, default);
+
+        Assert.True(result.IsApproved, result.Refusal?.Reason);
+        Assert.Equal(PositionIntent.BuyToClose, PositionIntentMetadata.Resolve(cover));
+    }
+
     private sealed class PermissionSource(OrderAccountPermissions evidence) : IOrderAccountPermissionSource
     {
         public Guid? Account { get; private set; }

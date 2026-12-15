@@ -97,7 +97,10 @@ public sealed class PreparerDraftCheckViewModelTests
         var fixture = new Fixture();
         fixture.Workspace = fixture.Workspace with
         {
-            CanAttest = false, CanAttestDrafts = false, CanRevoke = false, CanRevokeDrafts = true,
+            CanAttest = false,
+            CanAttestDrafts = false,
+            CanRevoke = false,
+            CanRevokeDrafts = true,
             State = fixture.Workspace.State with
             {
                 PolicyEnabled = false,
