@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { FundingBreachEvidence } from "./funding-breach-evidence";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -243,7 +244,9 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
             { id: "reinvestedClosing", label: "Closing with reinvestment", align: "right" as const, className: "font-mono", render: (b: AlmCurrencyLadder["buckets"][number]) => bondDecimalText(b.reinvestedClosingLiquidity) }
           ] : [])
         ]}
-      />{ladder.reinvestment ? <p className="text-xs text-muted-foreground">{reinvestmentSummary(ladder)}</p> : null}{ladder.issues.length ? <ul className="text-xs text-warning">{ladder.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : null}</div>)}
+      />
+        <FundingBreachEvidence key={result.runId} result={result} ladder={ladder} />
+        {ladder.reinvestment ? <p className="text-xs text-muted-foreground">{reinvestmentSummary(ladder)}</p> : null}{ladder.issues.length ? <ul className="text-xs text-warning">{ladder.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : null}</div>)}
       <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">Immunization checks · meeting every check is not a guarantee</caption><thead><tr>{["Currency", "Condition", "Status", "Detail"].map((label) => <th key={label} className="p-2">{label}</th>)}</tr></thead><tbody>{result.immunization.map((c, index) => <tr key={index} className="border-t border-border"><td className="p-2">{c.currency}</td><td className="p-2">{c.condition}</td><td className="p-2">{statusLabel[c.status]}</td><td className="p-2">{c.detail}</td></tr>)}</tbody></table></div>
       <details><summary className="cursor-pointer text-sm">Methodology and limitations</summary><ul className="list-disc space-y-1 pl-5 pt-2 text-xs">{result.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></details>
       <FormRow label="Compare with retained run ID" labelFor={`${id}-compare`}><Input id={`${id}-compare`} value={compareRunId} onChange={(e) => { setComparison(null); setCompareRunId(e.target.value); }} /></FormRow>
