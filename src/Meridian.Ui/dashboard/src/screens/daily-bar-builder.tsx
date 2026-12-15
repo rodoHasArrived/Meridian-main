@@ -51,7 +51,17 @@ function PreviewResult({ preview }: { preview: Preview }) {
         <ol className="list-decimal space-y-1 pl-5">
           <li>Confirm vendor entitlement and place {filename} in the host’s config/connectors directory.</li>
           {preview.bearer && <li>Supply the bearer token through the host secret store under reference <code>{connectorId}</code>.</li>}
-          <li>Add an instance to Backfill.DeclarativeConnectors with a unique InstanceId and DefinitionPath pointing to the file. Set Enabled to true only when authorized.</li>
+          <li>
+            In the host’s backfill configuration, append a disabled instance to the declarative connectors list.
+            Choose a unique instance ID and verify the file path. Enable the instance only when authorized.
+            <pre className="mt-2 overflow-x-auto border border-border p-2 text-xs"><code>{JSON.stringify({
+              Backfill: { DeclarativeConnectors: [{
+                InstanceId: `${connectorId.slice(0, 42)}-daily`,
+                DefinitionPath: `config/connectors/${filename}`,
+                Enabled: false
+              }] }
+            }, null, 2)}</code></pre>
+          </li>
           <li>Restart Meridian, then reload this catalog and check the instance and revision.</li>
         </ol>
       </>}

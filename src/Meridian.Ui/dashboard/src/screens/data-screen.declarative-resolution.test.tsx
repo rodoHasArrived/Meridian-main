@@ -190,6 +190,7 @@ describe("Daily-bar authoring from the catalog", () => {
     expect(await form.findByRole("table", { name: "Admitted daily bars" })).toHaveTextContent("105");
     expect(form.getByText(/Expected USD/)).toBeInTheDocument();
     expect(form.getByText(/Mapped symbol/)).toHaveTextContent("AAPL · Session date (yyyy-MM-dd) · USD · Split adjusted");
+    expect(form.getByText(/"DefinitionPath"/)).toHaveTextContent('"Enabled": false');
     const exportLink = form.getByRole("link", { name: /Export definition v1.0.0/ });
     expect(decodeURIComponent(exportLink.getAttribute("href")!.split(",")[1])).toBe(canonical);
     const base = "/api/providers/declarative-connectors";
