@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { FinancialArrangementContingencyPanel } from "@/components/meridian/financial-arrangement-contingency-panel";
 import { FinancialArrangementEvidencePanel } from "@/components/meridian/financial-arrangement-evidence-panel";
+import { FinancialArrangementObligationPanel } from "@/components/meridian/financial-arrangement-obligation-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -382,6 +383,7 @@ export function FinancialArrangementBuilder() {
               <p className="text-muted-foreground">{comparison.methodology}</p>
             </>
           ) : null}
+          <FinancialArrangementObligationPanel alternatives={alternatives} discountRate={discountRate} rateUnit={draft.rateUnit} />
         </div>
       ) : null}
       {preview?.isCalculated && draft.chargeOpeningBalanceFee && (
