@@ -117,6 +117,7 @@ public sealed class ExchangeWorkbookTests : IDisposable
         ExchangeWorkbookReader.IsDateFormatCode("dd.mm.yyyy").Should().BeTrue();
         ExchangeWorkbookReader.IsDateFormatCode("#,##0.00\" days\"").Should().BeFalse("quoted text is not a format token");
         ExchangeWorkbookReader.IsDateFormatCode("[Red]0.00").Should().BeFalse();
+        ExchangeWorkbookReader.IsDateFormatCode("mmm").Should().BeTrue("a month-name format displays a date");
         ExchangeWorkbookReader.SignificantDigits("1.23456789012346E+17").Should().Be(15);
         ExchangeWorkbookReader.SignificantDigits("-1005.10").Should().Be(5);
     }
@@ -397,6 +398,35 @@ public sealed class ExchangeWorkbookTests : IDisposable
 
         stage.Diagnostics.Should().Contain(d => d.RowNumber == 2 && d.Code == "DateTimeCell");
         stage.Rows.Single(r => r.Disposition == ActivityRowDisposition.Accepted).TradeDate.Should().Be(new DateOnly(2026, 12, 2));
+    }
+
+    [Fact]
+    public void ManyIndividuallyLegalLongCells_AreBoundedByRetainedText()
+    {
+        // 2,000 rows × one 32,700-character cell = 65,400,000 characters: every cell is legal and the
+        // cell count is tiny, but the retained text exceeds the 64,000,000-character budget.
+        var header = SheetXml(Header(ActivityColumns), [], out var strings);
+        var split = header.IndexOf("</sheetData>", StringComparison.Ordinal);
+        var cell = new string('A', 32_700);
+        using var buffer = new MemoryStream();
+        using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, content) in PartsOf(header, strings))
+            {
+                using var stream = archive.CreateEntry(name).Open();
+                if (name != "xl/worksheets/sheet1.xml")
+                {
+                    stream.Write(Encoding.UTF8.GetBytes(content));
+                    continue;
+                }
+                stream.Write(Encoding.UTF8.GetBytes(header[..split]));
+                for (var r = 2; r <= 2_001; r++)
+                    stream.Write(Encoding.UTF8.GetBytes($"<row r=\"{r}\"><c r=\"N{r}\" t=\"inlineStr\"><is><t>{cell}</t></is></c></row>"));
+                stream.Write(Encoding.UTF8.GetBytes(header[split..]));
+            }
+        }
+
+        Diagnose(buffer.ToArray()).Should().Be("WorkbookLimitExceeded");
     }
 
     // ---- workbook fixtures, assembled from raw sheet XML ----

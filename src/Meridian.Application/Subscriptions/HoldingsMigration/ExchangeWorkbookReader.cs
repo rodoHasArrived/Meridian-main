@@ -44,6 +44,13 @@ public static partial class ExchangeWorkbookReader
     /// </summary>
     public const long MaxMaterializedCells = 10_000_000;
 
+    /// <summary>
+    /// Characters retained across all data rows (about 128 MB as UTF-16). Individually legal cells can
+    /// still add up, so retained text is budgeted as well as the cell count. A 16 MiB CSV, the CSV
+    /// upload limit, holds at most 16,777,216 characters.
+    /// </summary>
+    public const long MaxRetainedCharacters = 64_000_000;
+
     /// <summary>Largest exact integer a spreadsheet keeps (15 significant digits).</summary>
     private const decimal SpreadsheetPrecisionLimit = 1_000_000_000_000_000m;
 
@@ -137,6 +144,7 @@ public static partial class ExchangeWorkbookReader
         int? limitRow = null;
         var lastRow = 0;
         long materialized = 0;
+        long retained = 0;
         using var reader = XmlReader.Create(xml, XmlSettings);
         while (reader.Read())
         {
@@ -169,6 +177,10 @@ public static partial class ExchangeWorkbookReader
             }
             var width = Math.Max(headerCount, cells.Where(c => c.Value.Text.Length > 0 || c.Value.Issue is not null).Select(c => c.Key + 1).DefaultIfEmpty(0).Max());
             materialized += width;
+            retained += cells.Values.Sum(c => (long)c.Text.Length);
+            if (retained > MaxRetainedCharacters)
+                throw new WorkbookRejectedException("WorkbookLimitExceeded",
+                    $"The worksheet holds more than {MaxRetainedCharacters} characters of cell text. Split the file.");
             if (materialized > MaxMaterializedCells)
                 throw new WorkbookRejectedException("WorkbookLimitExceeded",
                     $"The worksheet holds more than {MaxMaterializedCells} cells across its rows and columns. Split the file.");
@@ -486,7 +498,7 @@ public static partial class ExchangeWorkbookReader
 
     private static bool IsBuiltInDateFormat(int id) => id is (>= 14 and <= 22) or (>= 27 and <= 36) or (>= 45 and <= 47) or (>= 50 and <= 58);
 
-    /// <summary>A number format displays a date or time when, outside quoted text and bracketed sections, it uses y, d, h or s.</summary>
+    /// <summary>A number format displays a date or time when, outside quoted text and bracketed sections, it uses y, m, d, h or s.</summary>
     public static bool IsDateFormatCode(string code)
     {
         var inQuote = false;
@@ -516,7 +528,8 @@ public static partial class ExchangeWorkbookReader
                     i++;
                     break;
                 default:
-                    if (char.ToLowerInvariant(c) is 'y' or 'd' or 'h' or 's')
+                    // m is a month (mmm, mmmm) or, beside h or s, a minute: either way a date-time format.
+                    if (char.ToLowerInvariant(c) is 'y' or 'm' or 'd' or 'h' or 's')
                         return true;
                     break;
             }
