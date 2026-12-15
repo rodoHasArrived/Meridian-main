@@ -704,6 +704,55 @@ public sealed class KillSwitchBrokerTruthTests
         sweep.StillWorking.Should().BeEmpty();
         sweep.LocalBookOnly.Should().BeFalse();
         sweep.BrokerVerified.Should().BeFalse("the adapter may have returned only a page or normalized missing data to []");
+        sweep.BrokerListingUncertified.Should().BeTrue();
+        sweep.RequiresOperatorAction.Should().BeTrue(
+            "successful known cancellations do not prove the uncertified broker book converged");
+        sweep.Describe().Should().ContainEquivalentOf("verify the broker book");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelAllAsync_CertifiedEmptyListingNeedsNoBrokerVerification(bool hasKnownOrder)
+    {
+        await using var gateway = new CompleteBookGateway();
+        using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance);
+        await oms.StartAsync();
+        if (hasKnownOrder)
+            gateway.BrokerOpenOrders.Add(new BrokerOrder
+            {
+                OrderId = "broker-known",
+                Symbol = "MSFT",
+                Side = OrderSide.Sell,
+                Type = OrderType.Limit,
+                Status = OrderStatus.Accepted,
+                Quantity = 1m
+            });
+
+        var sweep = await oms.CancelAllAsync();
+
+        sweep.Outcome.Should().Be(KillSwitchSweepOutcome.Completed);
+        sweep.Cancelled.Should().Be(hasKnownOrder ? 1 : 0);
+        sweep.BrokerVerified.Should().BeTrue();
+        sweep.BrokerListingUncertified.Should().BeFalse();
+        sweep.RequiresOperatorAction.Should().BeFalse();
+        sweep.Describe().Should().NotContainEquivalentOf("verify");
+    }
+
+    [Fact]
+    public async Task CancelAllAsync_LocalPaperBookNeedsNoBrokerVerification()
+    {
+        await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance);
+        using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance);
+        await oms.StartAsync();
+
+        var sweep = await oms.CancelAllAsync();
+
+        sweep.Outcome.Should().Be(KillSwitchSweepOutcome.Completed);
+        sweep.LocalBookOnly.Should().BeTrue();
+        sweep.BrokerVerified.Should().BeFalse("a paper book has no separate broker to verify");
+        sweep.BrokerListingUncertified.Should().BeFalse();
+        sweep.RequiresOperatorAction.Should().BeFalse();
     }
 
     private sealed class CompleteBookGateway : UnionSweepBrokerageGateway, ICompleteOpenOrderBookGateway

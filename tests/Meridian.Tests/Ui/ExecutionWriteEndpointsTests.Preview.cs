@@ -116,6 +116,52 @@ public sealed partial class ExecutionWriteEndpointsTests
         await evidence.Risk.DidNotReceive().ValidateOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Preview_ConflictingTicketAndTickerIdentity_BlocksImpactAndSubmission(bool conflicting)
+    {
+        // Deterministic and distinct from ImpactEvidence.Security: the ticker now resolves to a
+        // different instrument than the one the reviewed ticket names. Without a Security Master
+        // admission gate, only the preview's own identity guard stands between this ticket and
+        // a plausible position projection and dollar estimate against the wrong instrument.
+        var tickerIdentity = conflicting
+            ? Guid.Parse("0b7c4f3e-5d1a-4e2b-9c6f-8a1d2e3f4a5b")
+            : ImpactEvidence.Security;
+        var evidence = new ImpactEvidence();
+        evidence.Coverage.ResolveUsdEquityIdAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns((Guid?)tickerIdentity);
+        var book = new PaperTradingPortfolio(100_000m);
+        await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance);
+        await using var orders = ImpactEvidence.Manager(gateway, book);
+
+        var result = await evidence.Service(gateway, orders)
+            .PreviewAsync(ImpactEvidence.Order with { SecurityId = ImpactEvidence.Security });
+
+        if (conflicting)
+        {
+            result.CanSubmit.Should().BeFalse();
+            result.Checks.Should().Contain(check => check.Code == "PREVIEW_IDENTITY_CHANGED" && check.Status == "blocked");
+            result.Impact!.SecurityId.Should().BeNull();
+            result.Impact.CurrentQuantity.Should().BeNull();
+            result.Impact.ProjectedQuantity.Should().BeNull();
+            result.Impact.EstimatedNotional.Should().BeNull();
+            result.EstimatedNotional.Should().BeNull();
+        }
+        else
+        {
+            result.CanSubmit.Should().BeTrue(JsonSerializer.Serialize(result.Checks));
+            result.Checks.Should().NotContain(check => check.Code == "PREVIEW_IDENTITY_CHANGED");
+            result.Impact!.SecurityId.Should().Be(ImpactEvidence.Security);
+            result.Impact.CurrentQuantity.Should().Be("0");
+            result.Impact.ProjectedQuantity.Should().Be("-9");
+            result.Impact.EstimatedNotional.Should().Be("91.125");
+            result.EstimatedNotional.Should().Be(91.125m);
+        }
+
+        orders.GetOpenOrders().Should().BeEmpty("a preview never dispatches");
+    }
+
     [Fact]
     public async Task Preview_SuppressesDecimalRoundingAndNotionalUnderflow()
     {
