@@ -482,6 +482,16 @@ function screenshotCoveragePath(routePath) {
   }
 }
 
+export function assertCaptureNames(captures) {
+  const names = new Set();
+  for (const { name } of captures) {
+    if (typeof name !== "string" || !name.trim() || /[\\/]/.test(name) || names.has(name.toLowerCase())) {
+      throw new Error(`Invalid or duplicate screenshot filename: ${name}`);
+    }
+    names.add(name.toLowerCase());
+  }
+}
+
 function assertCaptureRouteStateIdentity(captures) {
   const capturesByPath = new Map();
 
@@ -1378,7 +1388,13 @@ async function captureRoute(page, pageErrors, capture, outputDir, baseUrl, defau
   const started = Date.now();
 
   await waitForCaptureStep(
-    page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs }),
+    page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs }).then(response => {
+      // Playwright resolves navigation even for HTTP errors. Retry immediately
+      // instead of waiting for the app shell on a server error page.
+      if (response && response.status() >= 400) {
+        throw new Error(`Capture ${capture.name} navigation returned HTTP ${response.status()} for ${url}.`);
+      }
+    }),
     pageErrors,
     capture.name,
     "loading the route"
@@ -1668,7 +1684,10 @@ async function captureRoute(page, pageErrors, capture, outputDir, baseUrl, defau
   const holdingsTables = await collectHoldingsTables(page);
 
   await fs.mkdir(outputDir, { recursive: true });
-  const buffer = await page.screenshot({ path: outputPath, fullPage: true });
+  const buffer = await page.screenshot({
+    path: outputPath, fullPage: true, animations: "disabled", timeout: timeoutMs
+  });
+  assertNoCaptureBrowserError(pageErrors, capture.name);
   if (buffer.length < minBytes) {
     throw new Error(`Screenshot ${fileName} is ${buffer.length} bytes, below minimum ${minBytes}`);
   }
@@ -1867,6 +1886,7 @@ async function main() {
       ? selectCaptures(allCaptures, captureSelectors)
       : selectCaptures(allCaptures, [new URL(selectedScenario.previewPath, "http://meridian.local").pathname]);
     captures = selected.map((capture) => selectedScenario ? scenarioCapture(capture, selectedScenario, scenarioSource.module) : capture);
+    assertCaptureNames(captures);
   } catch (error) {
     await scenarioSource?.close();
     throw error;

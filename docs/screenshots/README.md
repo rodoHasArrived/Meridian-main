@@ -130,6 +130,10 @@ kept there pass. A route that cannot comply yet lists the rule with a `reason` u
 excuses nothing, and the manifest records each excused excerpt. Pass `--text-dir <dir>` to write
 each route's rendered main text as `<capture>.txt` when reviewing copy across the catalog.
 
+Give each capture a unique filename stem without path separators. The harness rejects
+case-insensitive collisions before launching the browser. HTTP error pages trigger an immediate
+retry within the configured attempt limit. Browser errors during the screenshot also reject the frame.
+
 The capture script checkpoints its manifest after each completed route. Failed attempts remove
 rejected PNGs, and cleanup failures retain diagnostics and the original render error. An interrupted
 run may therefore retain a `running` manifest with completed routes and unattempted counts; it does
