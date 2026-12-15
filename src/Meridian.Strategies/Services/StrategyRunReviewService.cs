@@ -503,9 +503,13 @@ public sealed class StrategyRunReviewService(
         Append(text, review.ReviewedAt.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture));
         Append(text, review.ResultRecordedAt?.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture));
         Append(text, review.ComparisonStatus);
+        // The summary, labels and units are shown as what the reviewer read, so they are covered too.
+        Append(text, review.ComparisonSummary);
         foreach (var measure in review.Measures)
         {
             Append(text, measure.Code);
+            Append(text, measure.Label);
+            Append(text, measure.Unit);
             Append(text, Number(measure.Research));
             Append(text, Number(measure.Observed));
             Append(text, measure.Reading);

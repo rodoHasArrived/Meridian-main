@@ -44,7 +44,7 @@ public sealed partial class IBBrokerageGateway
     private sealed class AccountSummaryCollector
     {
         private readonly ConcurrentDictionary<string, AccountSummaryState> _accounts =
-            new(StringComparer.OrdinalIgnoreCase);
+            new(StringComparer.Ordinal);
         private readonly bool _paper;
 
         public AccountSummaryCollector(bool paper)
@@ -86,6 +86,7 @@ public sealed partial class IBBrokerageGateway
         private decimal? _cash;
         private decimal? _buyingPower;
         private string? _currency;
+        private bool _currencyConflict;
         private decimal? _settledCash;
         private decimal? _initialMargin;
         private decimal? _maintenanceMargin;
@@ -106,25 +107,22 @@ public sealed partial class IBBrokerageGateway
                 if (update.ReceivedAt > _retrievedAt)
                     _retrievedAt = update.ReceivedAt;
 
-                if (string.Equals(update.Tag, "Currency", StringComparison.OrdinalIgnoreCase))
+                // A single summary cannot denominate different figures in different currencies.
+                // A later callback must not silently relabel all the preceding amounts.
+                var currencyTag = string.Equals(update.Tag, "Currency", StringComparison.OrdinalIgnoreCase);
+                var currency = (currencyTag ? update.Value : update.Currency)?.Trim();
+                if (!string.IsNullOrEmpty(currency))
                 {
-                    if (!string.IsNullOrWhiteSpace(update.Value))
-                        _currency = update.Value.Trim();
-                    return;
+                    _currency ??= currency;
+                    _currencyConflict |= !string.Equals(_currency, currency, StringComparison.OrdinalIgnoreCase);
                 }
-
-                if (!string.IsNullOrWhiteSpace(update.Currency))
-                    _currency = update.Currency.Trim();
-
-                if (!decimal.TryParse(
-                        update.Value,
-                        NumberStyles.Number | NumberStyles.AllowExponent,
-                        CultureInfo.InvariantCulture,
-                        out var numericValue))
-                {
+                if (currencyTag)
                     return;
-                }
 
+                // A comma may be a decimal separator. Reject ambiguous input instead of
+                // interpreting it as a grouping separator and changing the amount.
+                decimal? numericValue = decimal.TryParse(update.Value, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
                 if (string.Equals(update.Tag, "NetLiquidation", StringComparison.OrdinalIgnoreCase))
                     _equity = numericValue;
                 else if (string.Equals(update.Tag, "TotalCashValue", StringComparison.OrdinalIgnoreCase))
@@ -148,17 +146,19 @@ public sealed partial class IBBrokerageGateway
         {
             lock (_sync)
             {
+                var currency = _currencyConflict ? null : _currency;
                 var info = new AccountInfo
                 {
                     AccountId = _accountId,
+                    Gaps = BrokerageBalanceSnapshotDto.IdentifyGaps(_cash, _equity, _buyingPower, currency),
                     Equity = _equity ?? 0m,
                     Cash = _cash ?? 0m,
                     BuyingPower = _buyingPower ?? 0m,
-                    Currency = _currency ?? "USD",
+                    Currency = currency ?? string.Empty,
                     Status = _paper ? "paper" : "active",
                     RetrievedAt = _retrievedAt == default ? DateTimeOffset.UtcNow : _retrievedAt
                 };
-                return new IbAccountSummary(info, _cash, _equity, _buyingPower, _currency,
+                return new IbAccountSummary(info, _cash, _equity, _buyingPower, currency,
                     _settledCash, _initialMargin, _maintenanceMargin, _excessLiquidity, _sma);
             }
         }

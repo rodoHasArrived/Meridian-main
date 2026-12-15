@@ -107,7 +107,27 @@ public sealed class RobinhoodHostedSynchronizationTests
             {
                 request.Method.Should().Be(HttpMethod.Get);
                 SyncTokens.Add(request.Headers.Authorization!.ToString());
-                json = request.RequestUri.AbsolutePath == "/accounts" ? "[]" : "{}";
+                json = request.RequestUri.AbsolutePath switch
+                {
+                    "/accounts" => "[]",
+                    "/portfolio/account-1" => """
+                        {
+                          "account": {
+                            "providerId": "robinhood", "accountId": "account-1", "displayName": "Synthetic account",
+                            "status": "active", "currency": "USD", "retrievedAt": "2026-05-07T12:00:00Z"
+                          },
+                          "balance": { "cash": 100, "equity": 100, "buyingPower": 100, "currency": "USD" },
+                          "positions": [], "retrievedAt": "2026-05-07T12:00:00Z"
+                        }
+                        """,
+                    "/activity/account-1" => """
+                        {
+                          "providerId": "robinhood", "accountId": "account-1", "retrievedAt": "2026-05-07T12:00:00Z",
+                          "orders": [], "fills": [], "cashTransactions": []
+                        }
+                        """,
+                    _ => throw new InvalidOperationException("Unexpected brokerage sync endpoint.")
+                };
             }
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
