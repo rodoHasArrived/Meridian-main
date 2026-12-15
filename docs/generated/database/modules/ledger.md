@@ -2,9 +2,9 @@
 
 # `ledger` schema
 
-- Relations: 77
-- Functions/procedures: 43
-- Triggers: 89
+- Relations: 78
+- Functions/procedures: 44
+- Triggers: 91
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -607,6 +607,16 @@ erDiagram
         text activated_by
         text migration_receipt_id
     }
+    ledger_ledger_book_event_recognition_declarations {
+        uuid ledger_book_id PK,FK
+        text accounting_policy_id PK
+        text accounting_policy_version PK
+        jsonb source_event_types
+        text declared_by
+        text reason
+        timestamp_with_time_zone recorded_at_utc
+        text tenant_id
+    }
     ledger_ledger_book_identity_revisions {
         uuid ledger_book_id PK,FK
         integer revision_no PK
@@ -1022,6 +1032,7 @@ erDiagram
     ledger_ledger_books ||--o{ ledger_ledger_balance_checkpoints : "ledger_balance_checkpoints_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_ledger_book_control_activation : "ledger_book_control_activation_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_ledger_book_controls : "ledger_book_controls_ledger_book_id_fkey"
+    ledger_ledger_books ||--o{ ledger_ledger_book_event_recognition_declarations : "ledger_book_event_recognition_declarations_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_ledger_book_identity_revisions : "ledger_book_identity_revisions_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_legacy_intercompany_attributions : "legacy_intercompany_attributions_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_open_lot_backfill_evidence : "open_lot_backfill_evidence_ledger_book_id_fkey"
@@ -1104,6 +1115,7 @@ erDiagram
 | `ledger_balance_checkpoints` | table | 14 | `checkpoint_id` | 3 | 4 | Immutable cumulative balances captured atomically with an authoritative hard close and bound to its retained audit evidence. |
 | `ledger_book_control_activation` | table | 8 | `receipt_id` | 1 | 1 | - |
 | `ledger_book_controls` | table | 8 | `ledger_book_id` | 1 | 1 | - |
+| `ledger_book_event_recognition_declarations` | table | 8 | `ledger_book_id`, `accounting_policy_id`, `accounting_policy_version` | 1 | 2 | - |
 | `ledger_book_identity_revisions` | table | 18 | `ledger_book_id`, `revision_no` | 1 | 3 | - |
 | `ledger_books` | table | 13 | `ledger_book_id` | 0 | 7 | - |
 | `ledger_event_audit_events` | table | 13 | `chain_sequence` | 0 | 4 | Ledger facts and actor attribution, hash chained in the same transaction as journal and period mutations. Null actor explicitly means unattributed; it is never synthesized from an approver. Verification checks covered facts as well as links. Coherent rollback of the head, suffix and corresponding facts requires an external retained checkpoint to detect. |

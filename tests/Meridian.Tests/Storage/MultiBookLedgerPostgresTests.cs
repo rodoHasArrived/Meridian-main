@@ -408,6 +408,98 @@ public sealed class MultiBookLedgerPostgresTests
         await earlierThanLast.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerBookPolicyRevisionRules.BackdatedCode}*");
     }
 
+    // A book's own posting that it fully reversed, with no other book posting the event, is a
+    // cancellation and must not block that book's close.
+    [LedgerDatabaseFact]
+    public async Task Close_IsNotBlockedByABooksOwnFullyReversedEvent()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Declare(fixture.Primary, "synthetic.purchase");
+        await fixture.Declare(fixture.Gaap, "synthetic.purchase");
+        var original = fixture.Write(fixture.Gaap, fixture.GaapPeriod, Guid.NewGuid(), 50m, type: "synthetic.purchase");
+        await fixture.Store.AppendAsync(original);
+        var reversalEntry = LedgerJournalReversal.Reverse(original.Entry, Guid.NewGuid(),
+            original.Entry.Timestamp.AddDays(1), "synthetic cancellation");
+        await fixture.Store.AppendAsync(new LedgerJournalEntryWrite(reversalEntry, fixture.Gaap.LedgerBookId, fixture.GaapPeriod.PeriodId,
+            AccountingBasis: fixture.Gaap.AccountingBasis, AccountingPolicyId: fixture.Gaap.AccountingPolicyId,
+            AccountingPolicyVersion: "synthetic-v1", SourceEventId: Guid.NewGuid(),
+            SourceJournalEntryId: original.Entry.JournalEntryId, PostingKind: LedgerPostingKindDto.Adjustment,
+            LedgerBookId: fixture.Gaap.LedgerBookId));
+        var service = new PostgresLedgerBookService(fixture.Store);
+
+        var closed = await service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId,
+            new CloseLedgerPeriodRequest(LedgerPeriodCloseKindDto.SoftClose, "synthetic-controller"));
+
+        closed.Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed);
+    }
+
+    // Declared requirements gate close: the GAAP book cannot close June while missing a purchase its
+    // own declaration requires and the Primary book posted; the Primary book closes independently.
+    [LedgerDatabaseFact]
+    public async Task Close_IsRefusedForTheBookMissingADeclaredEvent_AndAllowedOnceItPosts()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Declare(fixture.Primary, "synthetic.purchase");
+        await fixture.Declare(fixture.Gaap, "synthetic.purchase");
+        var purchase = Guid.NewGuid();
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, purchase, 100m, type: "synthetic.purchase"));
+        var service = new PostgresLedgerBookService(fixture.Store);
+        var close = new CloseLedgerPeriodRequest(LedgerPeriodCloseKindDto.SoftClose, "synthetic-controller");
+
+        var gaapClose = () => service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId, close);
+        await gaapClose.Should().ThrowAsync<LedgerBookValidationException>()
+            .WithMessage($"{LedgerPeriodRequiredEventGate.MissingCode}*synthetic.purchase*{purchase:D}*");
+        (await fixture.Store.GetPeriodAsync(fixture.GaapPeriod.PeriodId))!.Status.Should().Be("Open");
+
+        var coverage = await new LedgerEconomicEventCoverageService(fixture.Store, fixture.Tenancy).GetAsync("tenant-a", "company-a",
+            "multibook-fixture", fixture.EntityId, new DateTimeOffset(2026, 6, 30, 23, 59, 59, TimeSpan.Zero),
+            requirementSource: LedgerEconomicEventRequirementSourceDto.Policy);
+        coverage.Events.Single().MissingRequiredBookIds.Should().Equal(fixture.Gaap.LedgerBookId);
+
+        (await service.ClosePeriodAsync(fixture.PrimaryPeriod.PeriodId, close)).Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed,
+            "the Primary book is not missing anything; the GAAP book's gap is the GAAP book's close question");
+
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Gaap, fixture.GaapPeriod, purchase, 110m, type: "synthetic.purchase"));
+        (await service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId, close)).Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed);
+    }
+
+    [LedgerDatabaseFact]
+    public async Task Declarations_AreImmutablePerPolicyVersion_AndAnEntityWithoutThemClosesAsBefore()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var service = new PostgresLedgerBookService(fixture.Store);
+        await fixture.Store.AppendAsync(fixture.Write(fixture.Primary, fixture.PrimaryPeriod, Guid.NewGuid(), 10m, type: "synthetic.purchase"));
+        (await service.ClosePeriodAsync(fixture.GaapPeriod.PeriodId, new(LedgerPeriodCloseKindDto.SoftClose, "synthetic-controller")))
+            .Period.Status.Should().Be(LedgerPeriodStatusDto.SoftClosed, "no book has declared anything, so nothing is required");
+
+        var first = await fixture.Declare(fixture.Primary, "synthetic.purchase", "synthetic.fee");
+        var replay = await fixture.Declare(fixture.Primary, "synthetic.fee", "synthetic.purchase");
+        var different = () => fixture.Declare(fixture.Primary, "synthetic.purchase");
+        var unknownPolicy = () => fixture.Store.DeclareEventRecognitionAsync(new LedgerBookEventRecognitionDeclarationRequest(
+            fixture.Primary.LedgerBookId, "synthetic-cost", "synthetic-v9", ["synthetic.purchase"], "synthetic-controller", "Synthetic declaration"));
+
+        replay.SourceEventTypes.Should().Equal(first.SourceEventTypes);
+        await different.Should().ThrowAsync<LedgerBookValidationException>().WithMessage($"{LedgerEventRecognitionRequirements.DeclarationConflictCode}*");
+        await unknownPolicy.Should().ThrowAsync<LedgerBookValidationException>().WithMessage("*never been a policy*");
+        var restarted = new PostgresLedgerJournalStore(fixture.Database.Options, new FixtureTenant());
+        (await restarted.ListEventRecognitionDeclarationsAsync(fixture.Primary.LedgerBookId)).Should().ContainSingle()
+            .Which.SourceEventTypes.Should().Equal("synthetic.fee", "synthetic.purchase");
+
+        await using var connection = new Npgsql.NpgsqlConnection(fixture.Database.Options.ConnectionString);
+        await connection.OpenAsync();
+        foreach (var sql in new[]
+        {
+            $"update \"{fixture.Database.Options.SchemaName}\".ledger_book_event_recognition_declarations set reason = 'rewritten'",
+            $"delete from \"{fixture.Database.Options.SchemaName}\".ledger_book_event_recognition_declarations",
+            $"truncate table \"{fixture.Database.Options.SchemaName}\".ledger_book_event_recognition_declarations",
+        })
+        {
+            await using var command = new Npgsql.NpgsqlCommand(sql, connection);
+            var mutate = () => command.ExecuteNonQueryAsync();
+            await mutate.Should().ThrowAsync<Npgsql.PostgresException>().WithMessage("*immutable*");
+        }
+    }
+
     // Read-only duplicate audit: one source event posted under two aggregates in one book is reported;
     // the same event posted once per book is not.
     [LedgerDatabaseFact]
@@ -521,7 +613,7 @@ public sealed class MultiBookLedgerPostgresTests
         /// <summary>A book-specific posting: the book is its own aggregate, so idempotency is book-scoped.</summary>
         public LedgerJournalEntryWrite Write(LedgerBookRecord book, LedgerAccountingPeriod period, Guid sourceEvent,
             decimal amount, LedgerAccount? credit = null, string policyVersion = "synthetic-v1", DateTimeOffset? at = null,
-            string? idempotencySuffix = null)
+            string? type = null, string? idempotencySuffix = null)
         {
             var effective = at ?? Effective;
             var id = Guid.NewGuid();
@@ -533,7 +625,8 @@ public sealed class MultiBookLedgerPostgresTests
                 new JournalEntryMetadata
                 {
                     EffectiveDate = DateOnly.FromDateTime(effective.UtcDateTime),
-                    IdempotencyKey = $"multibook:{book.LedgerBookId:D}:{sourceEvent:D}{idempotencySuffix}"
+                    IdempotencyKey = $"multibook:{book.LedgerBookId:D}:{sourceEvent:D}{idempotencySuffix}",
+                    Tags = type is null ? null : new Dictionary<string, string> { [LedgerEconomicEventCoverage.SourceEventTypeTag] = type }
                 });
             return new(journal, book.LedgerBookId, period.PeriodId, AccountingBasis: book.AccountingBasis,
                 AccountingPolicyId: book.AccountingPolicyId, AccountingPolicyVersion: policyVersion,
@@ -560,6 +653,11 @@ public sealed class MultiBookLedgerPostgresTests
                 expectedVersion ?? "synthetic-v1", book.AccountingPolicyId, version, effectiveFrom, "synthetic-controller",
                 "Synthetic methodology change"));
         }
+
+        /// <summary>A synthetic declaration of the event types a book recognizes under its current policy.</summary>
+        public Task<LedgerBookEventRecognitionDeclarationRecord> Declare(LedgerBookRecord book, params string[] types)
+            => Store.DeclareEventRecognitionAsync(new LedgerBookEventRecognitionDeclarationRequest(book.LedgerBookId,
+                book.AccountingPolicyId, book.AccountingPolicyVersion, types, "synthetic-controller", "Synthetic declaration"));
 
         public ValueTask DisposeAsync() => Database.DisposeAsync();
     }
