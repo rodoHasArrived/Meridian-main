@@ -1,0 +1,340 @@
+using System.Text.Json.Serialization;
+
+namespace Meridian.Application.Subscriptions.HoldingsMigration;
+
+/// <summary>
+/// The Meridian-native, versioned account-activity exchange contract
+/// (<c>meridian.account-activity</c> v1). One row is one external transaction of one account:
+/// a trade, an income or fee cash movement, an external cash movement, or a security transfer.
+/// It complements the opening-state holdings contract: an opening snapshot plus the activity after
+/// it can be rolled forward and reconciled against a closing snapshot. The contract carries only the
+/// activity a file supplies; it never claims that an account's history is complete.
+/// </summary>
+public static class AccountActivitySchema
+{
+    public const string SchemaId = "meridian.account-activity";
+    public const int SchemaVersion = 1;
+    public const string CanonicalProfileId = "meridian-account-activity-v1";
+    public const string HistoryClaim = "SuppliedActivityOnly";
+
+    public const string SchemaVersionField = "schema_version";
+    public const string ActivityType = "activity_type";
+    public const string AccountId = "account_id";
+    public const string TradeDate = "trade_date";
+    public const string SettlementDate = "settlement_date";
+    public const string InstrumentIdType = "instrument_id_type";
+    public const string InstrumentId = "instrument_id";
+    public const string Quantity = "quantity";
+    public const string Price = "price";
+    public const string GrossAmount = "gross_amount";
+    public const string Fees = "fees";
+    public const string NetCashAmount = "net_cash_amount";
+    public const string Currency = "currency";
+    public const string SourceTransactionId = "source_transaction_id";
+    public const string SourceRevision = "source_revision";
+
+    /// <summary>Columns written by the canonical export, in order.</summary>
+    public static readonly IReadOnlyList<string> CanonicalColumns =
+    [
+        SchemaVersionField, ActivityType, AccountId, TradeDate, SettlementDate, InstrumentIdType, InstrumentId,
+        Quantity, Price, GrossAmount, Fees, NetCashAmount, Currency, SourceTransactionId, SourceRevision
+    ];
+
+    /// <summary>Every field a mapping profile may bind to a source column.</summary>
+    public static readonly IReadOnlySet<string> MappableFields = new HashSet<string>(CanonicalColumns, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Context fields a profile may declare as a file-wide constant. Types, dates, quantities,
+    /// amounts and transaction identities are never defaultable.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ConstantFields = new HashSet<string>(StringComparer.Ordinal)
+    {
+        AccountId, InstrumentIdType, Currency
+    };
+
+    /// <summary>
+    /// Fields every profile must bind. Type-specific fields (quantity, instrument, net cash) are
+    /// required row by row, so a cash-only source need not carry instrument columns.
+    /// </summary>
+    public static readonly IReadOnlyList<string> RequiredFields =
+        [ActivityType, AccountId, TradeDate, Currency, SourceTransactionId];
+
+    /// <summary>The canonical activity vocabulary profiles map source codes onto.</summary>
+    public static readonly IReadOnlyDictionary<string, AccountActivityType> Vocabulary =
+        new Dictionary<string, AccountActivityType>(StringComparer.Ordinal)
+        {
+            ["buy"] = AccountActivityType.Buy,
+            ["sell"] = AccountActivityType.Sell,
+            ["dividend"] = AccountActivityType.Dividend,
+            ["interest"] = AccountActivityType.Interest,
+            ["fee"] = AccountActivityType.Fee,
+            ["deposit"] = AccountActivityType.Deposit,
+            ["withdrawal"] = AccountActivityType.Withdrawal,
+            ["transfer_in"] = AccountActivityType.TransferIn,
+            ["transfer_out"] = AccountActivityType.TransferOut
+        };
+
+    public static string Code(AccountActivityType type) => Vocabulary.First(pair => pair.Value == type).Key;
+}
+
+public enum AccountActivityType { Buy, Sell, Dividend, Interest, Fee, Deposit, Withdrawal, TransferIn, TransferOut }
+
+/// <summary>
+/// How a source states the direction of its net cash amount. There is no default: the same
+/// <c>-1005.00</c> means money leaving the account in one system and money arriving in another.
+/// </summary>
+public enum ActivityCashSignConvention
+{
+    /// <summary>Positive is cash arriving in the account; negative is cash leaving it.</summary>
+    InflowPositive,
+    /// <summary>Positive is cash leaving the account (debit-style statements); negative is cash arriving.</summary>
+    OutflowPositive,
+    /// <summary>Amounts are magnitudes; the activity type alone states the direction.</summary>
+    UnsignedByActivityType
+}
+
+/// <summary>Which date places a cash movement inside a roll-forward window.</summary>
+public enum ActivityCashDateBasis { TradeDate, SettlementDate }
+
+/// <summary>
+/// A reusable, revisioned mapping from one external system's transaction export to the v1
+/// contract. Activity codes are translated through an explicit value map; nothing is inferred from
+/// field names and no expression is evaluated.
+/// </summary>
+public sealed record AccountActivityProfile(
+    string ProfileId,
+    string SourceSystem,
+    IReadOnlyDictionary<string, string> Columns,
+    ActivityCashSignConvention? CashSign,
+    string DateFormat = "yyyy-MM-dd",
+    HoldingsDecimalConvention DecimalConvention = HoldingsDecimalConvention.Point,
+    IReadOnlyDictionary<string, string>? Constants = null,
+    IReadOnlyDictionary<string, string>? ActivityTypeValues = null,
+    char Delimiter = ',');
+
+public sealed record AccountActivityProfileRecord(
+    AccountActivityProfile Profile, int Revision, string ProfileHash, string SavedBy, DateTimeOffset SavedAtUtc);
+
+public enum ActivityRowDisposition
+{
+    /// <summary>Interpreted without a blocking diagnostic.</summary>
+    Accepted,
+    /// <summary>Blocked by a row diagnostic; nothing about it is retained except the evidence.</summary>
+    Rejected,
+    /// <summary>An exact repeat (identity, revision and content) of an earlier row in the same file.</summary>
+    Duplicate,
+    /// <summary>An earlier revision of a transaction that a later row in the same file revises.</summary>
+    Superseded
+}
+
+/// <summary>How an accepted row relates to the activity already retained for the same source account.</summary>
+public enum ActivityRegisterClassification
+{
+    /// <summary>No retained observation has this source transaction id.</summary>
+    New,
+    /// <summary>The retained observation has identical economic content; retaining adds nothing.</summary>
+    Unchanged,
+    /// <summary>A higher source revision with different content: a correction of the retained observation.</summary>
+    Revision,
+    /// <summary>Same transaction id and revision but different content: the source reused an identity.</summary>
+    Conflict,
+    /// <summary>A lower revision than the one retained, with different content: an outdated observation.</summary>
+    Stale
+}
+
+public enum ActivityStageStatus
+{
+    /// <summary>Every row is retainable.</summary>
+    Ready,
+    /// <summary>Some rows are rejected or conflicting; the rest are retainable only with explicit consent.</summary>
+    ReadyWithExclusions,
+    /// <summary>A file-level problem (schema drift, encoding, several accounts, no rows) blocks every row.</summary>
+    Blocked
+}
+
+/// <summary>
+/// One interpreted source row. Quantity is a magnitude (the type states direction) and
+/// <see cref="NetCashAmount"/> is normalized to inflow-positive. <see cref="SourceValues"/> retains
+/// the original observation.
+/// </summary>
+public sealed record StagedActivityRow(
+    int RowNumber,
+    ActivityRowDisposition Disposition,
+    ActivityRegisterClassification? Classification,
+    AccountActivityType? ActivityType,
+    string? AccountId,
+    DateOnly? TradeDate,
+    DateOnly? SettlementDate,
+    string? InstrumentIdType,
+    string? InstrumentId,
+    decimal? Quantity,
+    decimal? Price,
+    decimal? GrossAmount,
+    decimal? Fees,
+    decimal? NetCashAmount,
+    string? Currency,
+    string? SourceTransactionId,
+    int SourceRevision,
+    string? ContentHash,
+    string? SupersedesContentHash,
+    IReadOnlyList<string> SourceValues)
+{
+    /// <summary>Signed change in units held: buys and transfers in add; sells and transfers out remove.</summary>
+    [JsonIgnore]
+    public decimal? PositionDelta => ActivityType switch
+    {
+        AccountActivityType.Buy or AccountActivityType.TransferIn => Quantity,
+        AccountActivityType.Sell or AccountActivityType.TransferOut => -Quantity,
+        _ => null
+    };
+
+    /// <summary>
+    /// Whether retaining this row appends an observation: a new transaction, a correction, or an
+    /// unchanged observation under a higher source revision (which advances the revision high-water mark).
+    /// </summary>
+    [JsonIgnore]
+    public bool IsRetainable => Disposition == ActivityRowDisposition.Accepted
+        && (Classification is ActivityRegisterClassification.New or ActivityRegisterClassification.Revision
+            || Classification == ActivityRegisterClassification.Unchanged && SupersedesContentHash is not null);
+}
+
+/// <summary>Native-currency activity totals. Unknown fees are counted, never summed as zero.</summary>
+public sealed record ActivityCurrencyTotals(
+    string Currency,
+    int CashRows,
+    decimal Inflows,
+    decimal Outflows,
+    decimal NetCash,
+    decimal KnownFees,
+    int UnknownFeeRows);
+
+public sealed record ActivityInstrumentTotal(string InstrumentKey, decimal QuantityIn, decimal QuantityOut, decimal NetQuantity);
+
+public sealed record ActivityControlTotals(
+    int Rows,
+    IReadOnlyDictionary<string, int> RowsByType,
+    IReadOnlyList<ActivityCurrencyTotals> Currencies,
+    IReadOnlyList<ActivityInstrumentTotal> Instruments);
+
+/// <summary>
+/// A read-only, retained preview of one activity file interpreted through one profile revision and
+/// classified against the account's register as it stood at <see cref="RegisterHeadHash"/>.
+/// Staging never changes the register, accounts or the ledger.
+/// </summary>
+public sealed record AccountActivityStage(
+    string StageId,
+    string StageHash,
+    string TenantId,
+    string CompanyId,
+    string SchemaId,
+    int SchemaVersion,
+    string ProfileId,
+    int ProfileRevision,
+    string ProfileHash,
+    string SourceSystem,
+    string SourceFileName,
+    string SourceContentHash,
+    long SourceBytes,
+    string? AccountId,
+    DateOnly? FirstTradeDate,
+    DateOnly? LastTradeDate,
+    string RegisterHeadHash,
+    int RegisterEntries,
+    string StagedBy,
+    DateTimeOffset StagedAtUtc,
+    ActivityStageStatus Status,
+    string HistoryClaim,
+    IReadOnlyList<string> SourceHeaders,
+    IReadOnlyList<string> UnmappedColumns,
+    IReadOnlyList<StagedActivityRow> Rows,
+    IReadOnlyList<HoldingsDiagnostic> Diagnostics,
+    IReadOnlyDictionary<string, int> Classifications,
+    ActivityControlTotals ControlTotals)
+{
+    /// <summary>Content hash of this retained record (computed with this field null).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EvidenceHash { get; init; }
+}
+
+public sealed record AccountActivityRetainRequest(string ExpectedStageHash, bool RetainWithExclusions = false);
+
+/// <summary>
+/// One retained source observation. Entries are append-only and hash-chained; a revision is a new
+/// entry that names the content it supersedes, so every original observation remains readable.
+/// </summary>
+public sealed record AccountActivityRegisterEntry(
+    int Sequence,
+    string SourceTransactionId,
+    int SourceRevision,
+    string ContentHash,
+    string? SupersedesContentHash,
+    StagedActivityRow Row,
+    string StageId,
+    string StageHash,
+    string ProfileId,
+    int ProfileRevision,
+    string SourceContentHash,
+    string RetainedBy,
+    DateTimeOffset RetainedAtUtc,
+    string PreviousEntryHash,
+    string EntryHash);
+
+public sealed record AccountActivityRetentionReceipt(
+    string StageId,
+    string StageHash,
+    string SourceSystem,
+    string AccountId,
+    bool AlreadyRetained,
+    int NewTransactions,
+    int Revisions,
+    int Unchanged,
+    int Excluded,
+    string PreviousHeadHash,
+    string HeadHash,
+    int RegisterEntries,
+    string RetainedBy,
+    DateTimeOffset RetainedAtUtc);
+
+public enum RollForwardLineStatus { Matched, Break, NotComparable }
+
+public sealed record RollForwardInstrumentLine(
+    string InstrumentKey,
+    decimal Opening,
+    decimal ActivityDelta,
+    decimal ExpectedClosing,
+    decimal? ActualClosing,
+    decimal? Difference,
+    RollForwardLineStatus Status);
+
+public sealed record RollForwardCashLine(
+    string Currency,
+    decimal? Opening,
+    decimal ActivityNet,
+    int ActivityRows,
+    decimal? ExpectedClosing,
+    decimal? ActualClosing,
+    decimal? Difference,
+    RollForwardLineStatus Status,
+    string? Note);
+
+/// <summary>
+/// Opening holdings + supplied activity = expected closing holdings, compared with an independent
+/// closing snapshot per instrument and per native currency at zero tolerance. Differences are
+/// reported, never adjusted, and a reconciled roll-forward proves only that the supplied activity
+/// explains the change between two observations.
+/// </summary>
+public sealed record AccountActivityRollForwardReport(
+    string OpeningLabel,
+    string ActivityLabel,
+    string ClosingLabel,
+    string AccountId,
+    DateOnly OpeningAsOf,
+    DateOnly ClosingAsOf,
+    ActivityCashDateBasis CashDateBasis,
+    HoldingsReconciliationStatus Status,
+    int ActivityRowsInWindow,
+    int ActivityRowsOutsideWindow,
+    IReadOnlyList<RollForwardInstrumentLine> Instruments,
+    IReadOnlyList<RollForwardCashLine> Cash,
+    IReadOnlyList<string> Notes,
+    string HistoryClaim);
