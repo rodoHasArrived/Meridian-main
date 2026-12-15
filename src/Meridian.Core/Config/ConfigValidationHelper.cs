@@ -11,6 +11,13 @@ public sealed class AppConfigValidator : AbstractValidator<AppConfig>
 {
     public AppConfigValidator()
     {
+        When(x => x.Backfill is not null, () =>
+            RuleFor(x => x.Backfill!.OperationalBudgets)
+                .Must(budgets => budgets is null ||
+                    (budgets.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == budgets.Count &&
+                     budgets.Values.All(policy => policy is { ReserveHeadroomPercent: >= 0 and <= 99, MaxConcurrentRequests: null or > 0 })))
+                .WithMessage("Use one budget per provider, 0–99% reserved headroom and an optional positive concurrency cap."));
+
         RuleFor(x => x.TenantScopeEnforcement)
             .Must(value =>
             {
