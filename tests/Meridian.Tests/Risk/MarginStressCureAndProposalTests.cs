@@ -80,6 +80,24 @@ public sealed class MarginStressCureAndProposalTests
     }
 
     [Fact]
+    public void Cure_FinancingFactorOfMinusOne_StillSolvesTheRepaidLoanPiece()
+    {
+        // Long 200,000, short -100,000, loan 50,000, equity 50,000; no price change.
+        var baseline = Baseline("RegulationT", equity: 50_000m, cash: -50_000m, loan: 50_000m,
+            Linear("XYZ", 2_000m, 200_000m), Linear("ABC", -1_000m, -100_000m));
+        // -10% for 3,600 days on a 360 basis: f = -0.1 x 10 = -1.
+        var scenario = Scenario("Negative rates", 0m) with { StressedFinancingRatePercent = -10m, HorizonDays = 3_600, DayCountBasis = 360 };
+
+        var result = LinearAccountStressModel.Evaluate(baseline, scenario);
+
+        // Maintenance 200,000 x 25% + 100,000 x 130% = 180,000; headroom -130,000; after financing -130,000 + 50,000 = -80,000.
+        result.StressedHeadroomAfterFinancing.Should().Be(-80_000m);
+        // The loan piece has slope 1 + f = 0, so it cannot reach zero. A 130,000 deposit repays the loan
+        // (no financing left) and restores exactly zero headroom.
+        result.Cure!.CashDepositToRestoreHeadroom.Should().Be(130_000m);
+    }
+
+    [Fact]
     public void Cure_ScenarioWithSpareHeadroom_ReportsNoDeficitAsZeroNotUnavailable()
     {
         var cure = LinearAccountStressModel.Evaluate(Leveraged(), Scenario("Equity -20%", -20m)).Cure!;
@@ -234,6 +252,25 @@ public sealed class MarginStressCureAndProposalTests
         comparison.StressedHeadroomChange.Should().Be(-20_000m);
         // Interest 100,000 x 7.5% = 7,500 against 3,750.
         comparison.StressedFinancingCostChange.Should().Be(3_750m);
+    }
+
+    [Fact]
+    public void Proposal_ShortThenFullCover_UsesTheShortProceedsInsteadOfBorrowing()
+    {
+        // Reported cash is a 50,000 debit; short 10,000 of ABC, then cover all of it.
+        var baseline = Leveraged();
+        var proposal = Proposal("Round trip",
+            new MarginStressAdjustmentDto(MarginStressAdjustmentKinds.AddPosition, Amount: -10_000m, Symbol: "ABC"),
+            new MarginStressAdjustmentDto(MarginStressAdjustmentKinds.ReducePosition, Symbol: "ABC", ReducePercent: 100m));
+
+        var (adjusted, _, warnings) = MarginStressProposalModel.Apply(baseline, proposal);
+
+        // The 10,000 short proceeds pay for the cover: cash, loan and positions return to the baseline.
+        adjusted.ProviderMarginLoan.Should().Be(50_000m, "an equity-neutral round trip invents no debt");
+        adjusted.ReportedCash.Should().Be(-50_000m);
+        adjusted.ReportedEquity.Should().Be(100_000m);
+        adjusted.Positions.Should().ContainSingle(p => p.Symbol == "XYZ");
+        warnings.Should().NotContain(w => w.Contains("additional margin borrowing"));
     }
 
     [Fact]

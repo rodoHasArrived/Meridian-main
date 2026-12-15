@@ -92,6 +92,7 @@ describe("MarginStressPanel proposals", () => {
     expect(row).toHaveTextContent("-$1,000.00");
     expect(row).toHaveTextContent("-8.89 pts");
     expect(screen.getByLabelText("Adjustments in Deposit 10k")).toHaveTextContent("repays 10,000.00 USD of the margin loan");
+    expect(row).toHaveTextContent("After horizon financing");
     const results = screen.getByRole("table", { name: "Stress results by scenario and account" });
     expect(results).toHaveTextContent("deposit $9,090.91; or sell 8.33% of longs ($12,500.00)");
     expect((await axe(container)).violations).toHaveLength(0);
@@ -112,6 +113,27 @@ describe("MarginStressPanel proposals", () => {
   it("disables proposals when no account snapshot is visible", async () => {
     renderWithRouter(<MarginStressPanel />);
     expect(await screen.findByRole("button", { name: "Add proposal" })).toBeDisabled();
+  });
+});
+
+describe("ProposalResults basis", () => {
+  it("falls back to before-financing headroom on both sides and says so when financing was not computed", async () => {
+    const noFinancing = { stressedHeadroomAfterFinancing: null, horizonFinancingCostAtStressedRate: null };
+    const base = run.proposals![0];
+    vi.mocked(api.listMarginStressRuns).mockResolvedValue([]);
+    vi.mocked(api.runMarginStress).mockResolvedValue({
+      ...run,
+      scenarios: [{ ...run.scenarios[0], accounts: [current(noFinancing)] }],
+      proposals: [{ ...base, comparisons: [{ ...base.comparisons[0], proposed: current({ ...noFinancing, stressedModeledHeadroom: 5000 }), headroomAfterFinancingChange: null }] }]
+    });
+    const user = userEvent.setup();
+    renderWithRouter(<MarginStressPanel />);
+    await user.click(await screen.findByRole("button", { name: "Run scenarios" }));
+
+    const row = within(await screen.findByRole("table", { name: "Scenario comparison for Deposit 10k" })).getAllByRole("row")[1];
+    expect(row).toHaveTextContent("-$5,000.00 → $5,000.00");
+    expect(row).toHaveTextContent("+$10,000.00");
+    expect(row).toHaveTextContent("Before financing (financing not computed)");
   });
 });
 

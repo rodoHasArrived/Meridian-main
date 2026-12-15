@@ -190,6 +190,9 @@ public static class MarginStressProposalModel
         private readonly MarginStressBaselineDto _baseline;
         private readonly bool _loanReportedNegative;
         private decimal? _loan;
+        // Cash a proposal can spend: positive reported cash, plus deposits and proceeds that did not
+        // repay the loan. Reported cash can stay negative (a debit) while short proceeds are available.
+        private decimal _spendable;
 
         public State(MarginStressBaselineDto baseline)
         {
@@ -199,6 +202,7 @@ public static class MarginStressProposalModel
             _loanReportedNegative = baseline.ProviderMarginLoan < 0m;
             _loan = baseline.ProviderMarginLoan is { } loan ? Math.Abs(loan) : null;
             Positions = [.. baseline.Positions ?? []];
+            _spendable = Math.Max(baseline.ReportedCash, 0m);
         }
 
         public decimal Equity { get; private set; }
@@ -282,6 +286,7 @@ public static class MarginStressProposalModel
             }
 
             Cash += -amount;
+            _spendable += -amount;
             return $"Sell short {Format(-amount)} {Currency} of {symbol}; proceeds are held as cash and do not repay the loan.";
         }
 
@@ -312,24 +317,25 @@ public static class MarginStressProposalModel
         private decimal Receive(decimal amount)
         {
             Cash += amount;
-            if (_loan is not { } loan || loan == 0m)
-                return 0m;
-            var repaid = Math.Min(loan, amount);
-            _loan = loan - repaid;
+            var repaid = _loan is { } loan && loan > 0m ? Math.Min(loan, amount) : 0m;
+            if (repaid > 0m)
+                _loan -= repaid;
+            _spendable += amount - repaid;
             return repaid;
         }
 
         /// <summary>Spends cash; beyond positive reported cash the remainder is borrowed. Returns the amount borrowed.</summary>
         private decimal Pay(decimal amount, string purpose)
         {
-            var fromCash = Math.Min(Math.Max(Cash, 0m), amount);
+            var fromCash = Math.Min(_spendable, amount);
+            _spendable -= fromCash;
             var borrowed = amount - fromCash;
             if (borrowed > 0m)
             {
                 if (_baseline.MarginRegime == "Cash")
-                    throw new ArgumentException($"The {purpose} needs {Format(borrowed)} {Currency} more than positive reported cash, and a cash account cannot borrow.");
+                    throw new ArgumentException($"The {purpose} needs {Format(borrowed)} {Currency} more than the cash available to it, and a cash account cannot borrow.");
                 if (_loan is null)
-                    throw new ArgumentException($"The {purpose} needs {Format(borrowed)} {Currency} more than positive reported cash, and the provider reported no margin loan, so borrowing cannot be modeled.");
+                    throw new ArgumentException($"The {purpose} needs {Format(borrowed)} {Currency} more than the cash available to it, and the provider reported no margin loan, so borrowing cannot be modeled.");
                 _loan += borrowed;
                 Warnings.Add($"The {purpose} assumes {Format(borrowed)} {Currency} of additional margin borrowing is available; Meridian does not confirm borrowing capacity.");
             }

@@ -227,6 +227,7 @@ interface ComparisonRow {
   beforeHeadroom: number | null;
   afterHeadroom: number | null;
   headroomChange: number | null;
+  afterFinancing: boolean;
   currentBreach: boolean | null;
   proposedBreach: boolean | null;
   financingChange: number | null;
@@ -244,9 +245,10 @@ function ProposalComparison({ run, result }: { run: MarginStressRun; result: Mar
     const after = comparison.proposed;
     return {
       scenarioName: comparison.scenarioName,
-      beforeHeadroom: before?.stressedHeadroomAfterFinancing ?? before?.stressedModeledHeadroom ?? null,
-      afterHeadroom: after.stressedHeadroomAfterFinancing ?? after.stressedModeledHeadroom,
-      headroomChange: after.stressedHeadroomAfterFinancing != null ? comparison.headroomAfterFinancingChange : comparison.stressedHeadroomChange,
+      // One basis for both sides: after financing only when both sides computed it.
+      ...(before?.stressedHeadroomAfterFinancing != null && after.stressedHeadroomAfterFinancing != null
+        ? { afterFinancing: true, beforeHeadroom: before.stressedHeadroomAfterFinancing, afterHeadroom: after.stressedHeadroomAfterFinancing, headroomChange: comparison.headroomAfterFinancingChange }
+        : { afterFinancing: false, beforeHeadroom: before?.stressedModeledHeadroom ?? null, afterHeadroom: after.stressedModeledHeadroom, headroomChange: comparison.stressedHeadroomChange }),
       currentBreach: comparison.currentModeledBreach,
       proposedBreach: comparison.proposedModeledBreach,
       financingChange: comparison.stressedFinancingCostChange,
@@ -267,7 +269,8 @@ function ProposalComparison({ run, result }: { run: MarginStressRun; result: Mar
           rows={rows}
           columns={[
             { id: "scenario", label: "Scenario", exportValue: (row) => row.scenarioName, render: (row) => <>{row.scenarioName}</> },
-            { id: "headroom", label: "Headroom after financing: current → proposed", exportValue: (row) => row.afterHeadroom, render: (row) => <span className="font-mono tabular-nums">{money(row.beforeHeadroom, currency)} → {money(row.afterHeadroom, currency)}</span> },
+            { id: "headroom", label: "Modeled headroom: current → proposed", exportValue: (row) => row.afterHeadroom, render: (row) => <span className="font-mono tabular-nums">{money(row.beforeHeadroom, currency)} → {money(row.afterHeadroom, currency)}</span> },
+            { id: "basis", label: "Headroom basis", exportValue: (row) => (row.afterFinancing ? "AfterFinancing" : "BeforeFinancing"), render: (row) => <>{row.afterFinancing ? "After horizon financing" : "Before financing (financing not computed)"}</> },
             { id: "change", label: "Change", exportValue: (row) => row.headroomChange, render: (row) => <span className="font-mono tabular-nums">{signedMoney(row.headroomChange, currency)}</span> },
             { id: "breach", label: "Modeled breach", exportValue: (row) => `${breachLabel(row.currentBreach)} → ${breachLabel(row.proposedBreach)}`, render: (row) => <>{breachLabel(row.currentBreach)} → {breachLabel(row.proposedBreach)}</> },
             { id: "financing", label: "Financing cost change", exportValue: (row) => row.financingChange, render: (row) => <span className="font-mono tabular-nums">{signedMoney(row.financingChange, currency)}</span> },

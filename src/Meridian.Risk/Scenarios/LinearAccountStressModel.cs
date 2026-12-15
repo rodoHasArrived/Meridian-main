@@ -430,15 +430,24 @@ public static partial class LinearAccountStressModel
             return new MarginStressCureDto(basis, 0m, 0m, "NoDeficit", 0m, 0m);
 
         // Deposit D: H + D - max(L - D, 0) f = 0.
+        // While the loan is outstanding the piece has slope 1 + f; once repaid it has slope 1. Each
+        // piece is solved on its own, so a factor at or below -1 still reaches the repaid piece.
         decimal? deposit = null;
-        if (withFinancing && 1m + f > 0m)
-        {
-            var onLoan = (loan * f - h) / (1m + f);
-            deposit = onLoan <= loan ? onLoan : -h;
-        }
-        else if (!withFinancing)
+        if (!withFinancing)
         {
             deposit = -h;
+        }
+        else
+        {
+            if (1m + f > 0m)
+            {
+                var onLoan = (loan * f - h) / (1m + f);
+                if (onLoan <= loan)
+                    deposit = onLoan;
+            }
+
+            if (deposit is null && -h >= loan)
+                deposit = -h;
         }
 
         // Fraction k of longs: H - k G - max(L - k V, 0) f = 0.
