@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+`BrokerStatementCash` loads only for the active statement run's Cash tab. Operators can
+filter unresolved differences, inspect native amounts and source identifiers, compare again
+and reopen earlier investigations. Read-only users see retained reviews. Accounting case
+shortcuts stay within the accounting queue. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
+
 The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
 uses scoped case commands for assignment, review and sign-off. The Match page records settlement
 groups separately from the original statement evidence. Re-running the automatic matcher returns

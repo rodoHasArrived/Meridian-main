@@ -20,6 +20,7 @@ export type * from "./types/intercompany-confirmations";
 export type * from "./types/intercompany-accrual-schedules";
 export type * from "./types/intercompany-work-queue";
 export * from "./types/brokerage-recovery";
+export type * from "./types/broker-statement-cash.types";
 export type * from "./types/cancel-incidents.types";
 export * from "./types/close-preparation";
 export type * from "./types/cost-and-fill-presets";
