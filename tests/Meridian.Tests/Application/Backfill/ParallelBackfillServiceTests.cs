@@ -25,6 +25,11 @@ namespace Meridian.Tests.Application.Backfill;
 /// </summary>
 public sealed class ParallelBackfillServiceTests : IAsyncLifetime
 {
+    private readonly Xunit.Abstractions.ITestOutputHelper _output;
+
+    public ParallelBackfillServiceTests(Xunit.Abstractions.ITestOutputHelper output) => _output = output;
+
+
     private NoOpStorageSink _sink = null!;
     private EventPipeline _pipeline = null!;
 
@@ -1397,5 +1402,38 @@ public sealed class ParallelBackfillServiceTests : IAsyncLifetime
         public ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default) => ValueTask.CompletedTask;
         public Task FlushAsync(CancellationToken ct = default) => Task.CompletedTask;
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task SaturatedDispatch_CancelsWithoutStartingQueuedSymbols()
+    {
+        var benchmark = Environment.GetEnvironmentVariable("MERIDIAN_RUNTIME_BENCH") == "1";
+        var symbols = Enumerable.Range(0, benchmark ? 50_000 : 256).Select(i => $"SYM{i}").ToArray();
+        var request = new AppBackfillRequest("test", symbols, MaxConcurrentSymbols: 8);
+        for (var round = 0; round < (benchmark ? 24 : 1); round++)
+        {
+            using var cancellation = new CancellationTokenSource();
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int started = 0;
+            var provider = new ControllableProvider("test", async (_, token) =>
+            {
+                if (Interlocked.Increment(ref started) == 8)
+                    entered.SetResult();
+                await Task.Delay(Timeout.Infinite, token);
+                return [];
+            });
+            using var service = new HistoricalBackfillService([provider]);
+            var before = benchmark ? GC.GetTotalMemory(true) : 0;
+            var run = service.RunAsync(request, _pipeline, cancellation.Token);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var bytes = benchmark ? GC.GetTotalMemory(true) - before : 0;
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
+            timer.Stop();
+            started.Should().Be(8);
+            if (benchmark && round >= 3)
+                _output.WriteLine($"dispatch {timer.Elapsed.TotalMilliseconds:F4} {bytes}");
+        }
     }
 }
