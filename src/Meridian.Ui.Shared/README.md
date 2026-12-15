@@ -11,6 +11,12 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+The broker cash endpoints authorize a statement run and use Financial Operations for
+comparison and retention. Brokerage sync supplies the verified, scoped raw delivery.
+The statement-run broker cash routes require reconciliation visibility and account-scoped
+brokerage access. The host stores immutable comparisons and investigation claims under
+`reconciliation/broker-statement-cash`. See the [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
+
 The account-scoped execution journal quality GET accepts an optional exact `runId` and
 a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
 apply before retrieving fills. The response separates quote coverage from complete cost

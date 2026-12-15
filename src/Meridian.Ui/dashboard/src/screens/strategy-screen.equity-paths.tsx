@@ -6,6 +6,7 @@ import {
   useSelectionCompare,
   type CompareSheetColumn
 } from "@/components/charts/SelectionCompare";
+import { StrategyRunPortfolioStudyPanel } from "@/screens/strategy-screen.portfolio-study";
 import { useStrategyEquityPathCompare } from "@/screens/strategy-screen.equity-paths.view-model";
 import type { StrategyRunRecord } from "@/types";
 
@@ -76,6 +77,7 @@ export function StrategyRunEquityPathCompare({ runs, children }: { runs: Strateg
           </ul>
         )}
       />
+      <StrategyRunPortfolioStudyPanel />
       {children}
     </SelectionCompareProvider>
   );
