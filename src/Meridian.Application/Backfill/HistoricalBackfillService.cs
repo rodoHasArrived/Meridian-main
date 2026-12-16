@@ -31,7 +31,6 @@ public sealed class HistoricalBackfillService : IDisposable
     private readonly ILogger _log;
     private readonly IEventMetrics _metrics;
     private readonly BackfillJobsConfig _jobsConfig;
-    private static readonly TimeSpan AdaptiveConcurrencyRetryDelay = TimeSpan.FromMilliseconds(100);
     private readonly BackfillStatusStore? _checkpointStore;
     private readonly Meridian.Contracts.SecurityMaster.IHistoricalSymbolTimelineResolver? _symbolTimelineResolver;
     private readonly TimeZoneInfo _intradaySessionTimeZone;
@@ -239,27 +238,42 @@ public sealed class HistoricalBackfillService : IDisposable
         // interrupted fetch cannot erase an earlier durable batch or share its pipeline counters.
         using var batchCommit = new SemaphoreSlim(1);
 
-        // Adaptive concurrency gate: starts at maxConcurrent, decrements by 1 on RateLimitException
-        int currentConcurrency = maxConcurrent;
-        var semaphore = new SemaphoreSlim(maxConcurrent, maxConcurrent);
-        // Workers currently past the admission gate. The semaphore caps them at maxConcurrent; the
-        // gate below also holds them at currentConcurrency, which shrinks after a rate limit. The
-        // reduced value used to be logged but never enforced, so a throttled provider kept getting
-        // the full parallel load.
+        // The sorted array is the queue. Admission and throttle updates share
+        // a short lock. Surplus workers retire after completing in-flight work.
+        var admission = new object();
+        int workerCount = Math.Min(maxConcurrent, sortedSymbols.Length);
+        int currentConcurrency = workerCount;
         int activeWorkers = 0;
+        int nextSymbol = 0;
 
-        async Task ProcessSymbolAsync(string symbol, CancellationToken ct = default)
+        async Task RunWorkerAsync()
         {
-            await semaphore.WaitAsync(ct).ConfigureAwait(false);
-            while (Interlocked.Increment(ref activeWorkers) > Volatile.Read(ref currentConcurrency))
+            while (true)
             {
-                // Over the adaptive limit: hand the slot back and retry shortly.
-                Interlocked.Decrement(ref activeWorkers);
-                semaphore.Release();
-                await Task.Delay(AdaptiveConcurrencyRetryDelay, ct).ConfigureAwait(false);
-                await semaphore.WaitAsync(ct).ConfigureAwait(false);
-            }
+                ct.ThrowIfCancellationRequested();
+                string symbol;
+                lock (admission)
+                {
+                    if (activeWorkers >= currentConcurrency || nextSymbol == sortedSymbols.Length)
+                        return;
+                    activeWorkers++;
+                    symbol = sortedSymbols[nextSymbol++];
+                }
 
+                try
+                {
+                    await ProcessSymbolAsync(symbol, ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    lock (admission)
+                        activeWorkers--;
+                }
+            }
+        }
+
+        async Task ProcessSymbolAsync(string symbol, CancellationToken ct)
+        {
             try
             {
                 ct.ThrowIfCancellationRequested();
@@ -669,18 +683,15 @@ public sealed class HistoricalBackfillService : IDisposable
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (RateLimitException ex)
             {
-                // Adaptive throttle: reduce available concurrency by 1 (floor: 1) via lock-free CAS
-                int observed;
-                do
+                int reduced;
+                lock (admission)
                 {
-                    observed = Volatile.Read(ref currentConcurrency);
-                    if (observed <= 1)
-                        break;
+                    currentConcurrency = Math.Max(1, currentConcurrency - 1);
+                    reduced = currentConcurrency;
                 }
-                while (Interlocked.CompareExchange(ref currentConcurrency, observed - 1, observed) != observed);
 
                 _log.Warning(ex, "Rate limit hit for {Symbol} via {Provider}; active concurrency reduced to {Concurrency}",
-                    symbol, provider.Name, Volatile.Read(ref currentConcurrency));
+                    symbol, provider.Name, reduced);
                 failedSymbols.Add(symbol);
                 errorMessages.Add($"{symbol}: {ex.Message}");
                 validationSignals.Add(SymbolValidationSignal.Fail(symbol, request.From, request.To, $"Rate limit exceeded: {ex.Message}"));
@@ -692,14 +703,11 @@ public sealed class HistoricalBackfillService : IDisposable
                 errorMessages.Add($"{symbol}: {ex.Message}");
                 validationSignals.Add(SymbolValidationSignal.Fail(symbol, request.From, request.To, ex.Message));
             }
-            finally
-            {
-                Interlocked.Decrement(ref activeWorkers);
-                semaphore.Release();
-            }
         }
 
-        var tasks = sortedSymbols.Select(s => ProcessSymbolAsync(s, ct)).ToArray();
+        var tasks = new Task[workerCount];
+        for (var i = 0; i < tasks.Length; i++)
+            tasks[i] = RunWorkerAsync();
         await Task.WhenAll(tasks).ConfigureAwait(false);
 
         string? flushError = null;
