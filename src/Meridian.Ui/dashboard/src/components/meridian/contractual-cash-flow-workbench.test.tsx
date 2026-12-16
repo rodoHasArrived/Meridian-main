@@ -23,7 +23,7 @@ vi.mock("@/lib/api/contractual-cash-flow.api", async () => {
   };
 });
 
-vi.mock("@/lib/api/security-curves.api", () => ({ listSecurityCurves: vi.fn(), listSecurityCurveVersions: vi.fn() }));
+vi.mock("@/lib/api/security-curves.api", () => ({ listSecurityCurves: vi.fn(), listCurveVersionHeaders: vi.fn() }));
 
 const api = vi.mocked(cashFlowApi);
 beforeEach(() => api.listContractualCashFlowRuns.mockResolvedValue([]));
@@ -244,8 +244,8 @@ describe("ContractualCashFlowWorkbench", () => {
     vi.mocked(curveApi.listSecurityCurves).mockResolvedValue([{
       curveId: "curve-1", curveKey: "SOFR", kind: "Forward", currency: "USD", dayCount: "Act360", interpolation: "Linear", source: "test", createdBy: "operator", createdAt: "2026-10-30T00:00:00Z"
     }]);
-    vi.mocked(curveApi.listSecurityCurveVersions).mockResolvedValue([{
-      curveId: "curve-1", curveVersionId: "version-1", curveKey: "SOFR", version: 1, asOf: "2026-10-29", recordedAt: "2026-10-29T00:00:00Z", source: "test", publishedBy: "operator", contentSha256: "curve-sha", points: []
+    vi.mocked(curveApi.listCurveVersionHeaders).mockResolvedValue([{
+      curveId: "curve-1", curveVersionId: "version-1", version: 1, asOf: "2026-10-29", recordedAt: "2026-10-29T00:00:00Z", contentSha256: "curve-sha"
     }]);
     api.previewContractualCashFlows.mockResolvedValue(calculated);
     api.retainContractualCashFlowRun.mockImplementation(async (kind, subjectId, request) => ({
