@@ -110,7 +110,7 @@ currently enabled.
 | `Failover` | — | — | — | — | — | — | Composite streaming orchestration over catalogued providers; no independent family descriptor. |
 | `Finnhub` (`finnhub`) | — | Yes | Yes | — | Yes | — | Split-adjusted daily candles and symbol search; dividend/split endpoint projection is review-only. Raw intraday candles (1–60 minutes) by UTC calendar month return bars and window evidence in memory only; no production caller routes them into backfill storage, strategies or fills. |
 | `Fred` (`fred`) | — | Yes | Yes | — | — | — | Economic-series observations and discovery, with module-owned factories; legacy synthetic OHLC compatibility is not point-in-time evidence. Separate native-level date-vintage research acquisition and scoped receipts are Batch N candidates (validation pending). |
-| `InteractiveBrokers` (`ibkr`) | Yes | Yes | — | — | — | Yes | Default build surfaces can simulate; real broker connectivity requires the official vendor runtime described below. |
+| `InteractiveBrokers` (`ibkr`) | Yes | Yes | — | — | — | Yes | Default build surfaces can simulate; real broker connectivity requires the official vendor runtime described below; install it with the [IB quick setup](../operators/provider-onboarding-interactive-brokers.md#quick-setup-connect-the-official-ib-runtime). |
 | `NasdaqDataLink` (`nasdaq`) | — | Yes | Yes | — | Yes | — | Dataset history and exact `DATABASE/DATASET` search; review-only dividend/split projection depends on dataset fields. |
 | `NasdaqTrader` | — | — | — | — | — | — | Public symbol-directory files for Security Master reference ingest; no market-data provider capability. |
 | `NYSE` (`nyse`) | Yes | — | — | — | — | — | Shared streaming adapter plus a separate ProviderSdk compatibility data source. |
