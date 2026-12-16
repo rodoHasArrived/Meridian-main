@@ -5,7 +5,8 @@ namespace Meridian.Mcp.Tools;
 /// <summary>
 /// Read-only strategy-run investigation: which runs exist, how a paper or live run is behaving
 /// beside the backtest it descends from, what changed between strategy versions and whether the
-/// change was assessed, where a run's P&amp;L came from, and the run's review packet. Every tool is a
+/// change was assessed, where a run's P&amp;L came from, the run's review packet, the reviews retained
+/// for a run, and which runs need a reviewer. Every tool is a
 /// GET through the operator's own workstation session, so the API's permissions, tenant and company
 /// scope and per-run access decide what is visible. No tool starts, stops, promotes, approves or
 /// submits anything.
@@ -90,6 +91,38 @@ public sealed class StrategyRunTools(LedgerApiClient api)
         return ReadAsync("Strategy run review packet", "api/workstation/runs/{runId}/review-packet",
             RunRoute(runId), new Dictionary<string, string?> { ["fundAccountId"] = account }, ct);
     }
+
+    [McpServerTool(Name = "get_strategy_run_reviews")]
+    [Description("Read the reviews retained for a paper or live run and whether the latest still describes it: standing (none, current, superseded, stale), what changed since the latest review, the comparison with research as read now, the measures a supporting review would have to acknowledge, whether a live promotion of the run is held and why, and each review's conclusion (supports-next-stage, continue-observing, reassess-research, do-not-proceed), reason, reviewer and the figures it read. A review is one person's reading; it is not a statistical test and it approves, starts and stops nothing. This tool cannot record a review.")]
+    public Task<string> GetStrategyRunReviewsAsync(
+        [Description("Paper or live strategy run identifier")] string runId,
+        [Description("Optional age limit in days, 1 to 3650; a latest review older than this reads as stale")] int? maxAgeDays = null,
+        CancellationToken ct = default) =>
+        ReadAsync("Strategy run reviews", "api/workstation/runs/{runId}/reviews",
+            RunRoute(runId), new Dictionary<string, string?> { ["maxAgeDays"] = OptionalAge(maxAgeDays) }, ct);
+
+    [McpServerTool(Name = "get_strategy_run_review_queue")]
+    [Description("List the paper and live runs that need a reviewer, most pressing first, with counts for every deployed run read. States: adverse-review (the latest deciding review concludes against the run; for a paper run a live promotion is held), review-superseded (the run or its research changed since the review), awaiting-review (the run ended and nobody reviewed it), review-stale (older than maxAgeDays), observing (more observation was asked for). An adverse item reports what was started for the strategy since the review (none, research-since, deployed-since); a later run does not by itself answer the review. Urgency orders attention and is not a risk measure. A run that is not listed has not been found sound, and a run with no recorded end is counted but never listed. When storeUnreadableReason is set, say so first: every live promotion is held until the store is restored. Reading the queue changes nothing.")]
+    public Task<string> GetStrategyRunReviewQueueAsync(
+        [Description("Optional age limit in days, 1 to 3650; without it no review is listed as stale")] int? maxAgeDays = null,
+        [Description("Maximum items, 1 to 200 (default 50); counts are not cut")] int limit = 50,
+        CancellationToken ct = default)
+    {
+        if (limit is < 1 or > 200)
+            throw new ArgumentOutOfRangeException(nameof(limit), "limit must be between 1 and 200.");
+        return ReadAsync("Strategy run review queue", "api/workstation/run-reviews/queue", null, new Dictionary<string, string?>
+        {
+            ["maxAgeDays"] = OptionalAge(maxAgeDays),
+            ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
+        }, ct);
+    }
+
+    private static string? OptionalAge(int? maxAgeDays) => maxAgeDays switch
+    {
+        null => null,
+        < 1 or > 3650 => throw new ArgumentOutOfRangeException(nameof(maxAgeDays), "maxAgeDays must be between 1 and 3650."),
+        _ => maxAgeDays.Value.ToString(CultureInfo.InvariantCulture)
+    };
 
     private Task<string> ReadAsync(string subject, string route, IReadOnlyDictionary<string, string>? routeValues,
         IReadOnlyDictionary<string, string?>? query, CancellationToken ct) =>
