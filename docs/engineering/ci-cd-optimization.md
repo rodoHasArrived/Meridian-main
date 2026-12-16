@@ -444,6 +444,39 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Failed tests named in annotations and job summaries — December 16, 2026 (cicd-optimization-008)
+
+**Measured problem.** A red .NET or service-backed integration lane did not say which test
+failed. On 2026-12-16 `main` went red three times (runs 49711727724, 49720248355, 49734209405)
+and nine PR runs failed between 03:23Z and 03:48Z. The check-run annotations of the failed
+`verify-dotnet` and `integration-gate` jobs were "Process completed with exit code 1" plus ten
+compiler warnings; the integration validator printed only "production certification contains 1
+failed tests". The test name (for example
+`ReportingDistributionStoreTests.DeploymentProbe_IsNotBlockedByLockedSameNamedTablesInAnotherSchema`)
+was on line 2941 of an 8,074-line log, most of it PostgreSQL service-container output, and the
+.NET summary table counted failures per shard without naming them.
+
+**Change.** `build/scripts/ci/test_evidence.py` reads failed `UnitTestResult` entries from the TRX
+files the lanes already write: test name, result file and the first message line (400 characters).
+`run-dotnet-ci-tests.py` (the `verify-dotnet` lane, local `scripts/ci.sh`, Targeted Test) and
+`validate-test-results.py` (the `integration-gate` and Production Certification service-backed
+suites, and IB API smoke) use it to:
+
+- emit at most ten `::error` annotations per step, the GitHub per-step limit, with the tenth
+  pointing at the summary when more tests failed; only when `GITHUB_ACTIONS=true`;
+- add a `#### Failed tests` table (up to 50 rows per evidence set) to the job summary and the
+  retained `ci-dotnet-test-summary.md`;
+- record `failedTests` in `ci-dotnet-test-summary.json` and `skip-evidence.json`.
+
+Test names and messages are escaped as workflow-command data, so a newline in a message cannot
+start another command. Pass/fail decisions, totals, identity digests, required-suite rules and
+check names are unchanged; the new fields are only written when a test failed.
+
+**Expected effect.** The failing test and its assertion appear on the PR checks page and the run
+summary instead of only in the raw log. No runner-minute change.
+
+**Rollback.** Revert the commit; no workflow, permission, secret or required check changed.
+
 ### Blocked `pull_request_target` triggers removed — December 14, 2026 (cicd-optimization-006)
 
 **Measured problem.** GitHub blocks `pull_request_target` by default in public repositories from
@@ -975,6 +1008,63 @@ No required pull-request check changes.
 completes (success or findings) within 60 minutes and uploads `commit-secret-scan-*`. Revert if a
 hosted run times out at 60 minutes, if Gitleaks reports a partial scan, or if a reviewer shows
 content that `-m` reports and the three passes do not.
+
+### Line-scoped secret-scan exceptions — December 15, 2026 (cicd-optimization-007)
+
+**Measured problem.** The nightly `Secret Scan` was red on December 13, 14 and 15 (runs
+49055838126, 49197803380, 49445879466; `verify-full` passed each night), and the main-push scan
+failed at b8a594ea (run 49629991793). Run 49445879466's SARIF held 106 `generic-api-key`
+findings across eight files, all non-credentials: SHA-256 project digests in
+`build/nuget-locks/*/manifest.json` (737f1195, cf8a7570), SHA-256 reproducibility keys in
+`docs/testing/evidence/external-engine-interop-2026-12-11/` (990a1b55), and two labelled
+synthetic secrets in the declarative connector tests (04653ad3, 0e606bd1).
+
+Reproducing them locally exposed a larger defect. Gitleaks 8.25.1 skips a whole file when any
+top-level `[[allowlists]]` entry's `paths` match it, before any rule runs, even when the entry
+also sets `condition = "AND"` with `regexes` or `stopwords` (`--log-level trace` prints
+`Skipping file due to global allowlist`). Fifteen of the sixteen entries in `.gitleaks.toml`
+were written as line-scoped exceptions ("match the whole JSON entry, so a non-hash string in
+these files still reports"), but each one left every other line of its files unscanned. A
+high-entropy `apiKey` planted beside the excused value in an allowlisted test file, design-system
+manifest, NuGet lock manifest or evidence manifest was not reported.
+
+**Change.**
+
+- Line-scoped exceptions move under `[[rules]] id = "generic-api-key"` as
+  `[[rules.allowlists]]`. Extending the default rule keeps its regex, entropy and keywords; a path
+  match now excuses only the listed placeholder or digest line. Paths, stopwords and regexes are
+  unchanged, so nothing new is excused in the existing entries.
+- Three entries cover the new findings, in the existing style: digest-only JSON lines in the NuGet
+  lock manifests and in dated `external-engine-interop-*` evidence manifests, and the two exact
+  synthetic secrets in the declarative connector tests.
+- The only top-level allowlist left is the paths-only whole-file exclusion for the generated
+  `database/manifest/catalog.json`.
+- `tests/scripts/test_gitleaks_config.py` fails if a top-level allowlist sets `condition`,
+  `regexes`, `regexTarget`, `stopwords` or `commits`, if a new whole-file exclusion appears, if
+  the generic rule's detection is redefined, or if a rule exception lacks a path or a placeholder.
+
+**Verification.** Planted keys beside excused values in four of the affected file families report
+with the new configuration and are skipped with the old one; the excused digests and placeholders
+stay quiet. The complete three-pass history scan (`scan-commit-secrets.py`, Gitleaks 8.25.1, a
+full clone of `main` at f9286ef7, four vCPUs) took 26 minutes. Pass 1 (14,078 commits, 10 min)
+and pass 2 reported nothing; the old configuration's pass 1 reported nine. Pass 3 reported four
+findings from merge 865889263 ("merge main into a branch", December 14), which re-shows Design
+System localStorage key names, the SettingsAdmin fixture idempotency label and a test variable
+name that `.gitleaksignore` already clears at the same lines under other merges. They are
+non-credentials and are cleared the same way, by exact fingerprint, following the December 6
+owner decision. Moving the exceptions under the rule surfaced no other finding in the files the
+old entries skipped whole.
+
+**Residual risk.** Every "merge main into a branch" commit can re-show already-cleared lines in
+pass 3 under a new merge SHA, so the nightly can turn red again without a new credential. A
+fingerprint that ignores the commit (or a pass-3 exception for lines pass 1 already cleared) would
+remove that recurring cost and is a candidate follow-up. The Finnhub and Plaid exceptions now
+apply only to `generic-api-key`; the history scan shows no `finnhub-access-token` or
+`plaid-client-id` finding outside `.gitleaksignore`, and a new one would report in the pull
+request that adds it.
+
+**Rollback.** Revert `.gitleaks.toml` and the test. The nightly scan returns to red on the 106
+findings and the allowlisted files return to being skipped whole.
 
 ### Benchmark promotion criteria
 

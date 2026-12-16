@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { FundingBreachEvidence } from "./funding-breach-evidence";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -268,7 +269,9 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
             { id: "reinvestedClosing", label: "Closing with reinvestment", align: "right" as const, className: "font-mono", render: (b: AlmCurrencyLadder["buckets"][number]) => bondDecimalText(b.reinvestedClosingLiquidity) }
           ] : [])
         ]}
-      />{ladder.reinvestment ? <p className="text-xs text-muted-foreground">{reinvestmentSummary(ladder)}</p> : null}{ladder.issues.length ? <ul className="text-xs text-warning">{ladder.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : null}</div>)}
+      />
+        <FundingBreachEvidence key={result.runId} result={result} ladder={ladder} />
+        {ladder.reinvestment ? <p className="text-xs text-muted-foreground">{reinvestmentSummary(ladder)}</p> : null}{ladder.issues.length ? <ul className="text-xs text-warning">{ladder.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : null}</div>)}
       {result.fundingStresses?.length ? <div className="space-y-1"><DenseDataTable
         ariaLabel="Funding stresses" caption="Funding stresses · hypothetical contractual-ladder re-runs beside the base · no repricing, reinvestment, recovery or currency conversion"
         emptyText="No funding stresses." rows={result.fundingStresses.flatMap((s) => s.currencies.map((c) => ({ ...c, stress: s.definition })))}

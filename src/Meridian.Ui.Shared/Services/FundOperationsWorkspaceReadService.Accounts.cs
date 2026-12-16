@@ -144,8 +144,8 @@ public sealed partial class FundOperationsWorkspaceReadService
                 RunId: account.RunId,
                 StructureLabel: BuildStructureLabel(account),
                 WorkflowLabel: BuildWorkflowLabel(account),
-                ReportedPendingSettlement: latestSnapshot?.PendingSettlement,
-                BalanceCurrency: latestSnapshot?.Currency);
+                ReportedPendingSettlement: TreasuryCashBasis.ReportedSettlement(latestSnapshot),
+                BalanceCurrency: latestSnapshot is null ? null : TreasuryCashBasis.NormalizeCurrency(latestSnapshot.Currency));
 
             projections.Add(new AccountWorkspaceProjection(summary, latestSnapshot, account.FundId,
                 reconciliationRuns, reconciliationResults));
