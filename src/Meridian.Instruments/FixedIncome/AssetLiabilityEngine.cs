@@ -129,6 +129,9 @@ public sealed record AlmEngineInputs(string RunId, AccountCashForecastScopeDto S
 
     /// <summary>Declared reinvestment rates, at most one per currency.</summary>
     public IReadOnlyList<AlmReinvestmentAssumptionDto> Reinvestment { get; init; } = [];
+
+    /// <summary>Named funding stresses re-run on the contractual ladder; empty skips them.</summary>
+    public IReadOnlyList<AlmFundingStressDto> FundingStresses { get; init; } = [];
 }
 
 /// <summary>
@@ -241,13 +244,135 @@ public static class AssetLiabilityEngine
             limitations.Add($"Key-rate DV01s use ±{KeyRateBumpBps}bp triangular bumps between the {string.Join(", ", inputs.KeyRates.Select(k => k.Tenor))} vertices on both sides. They are first-order, sum approximately to the parallel DV01 and exclude spread, basis and option effects.");
         if (inputs.Reinvestment.Count > 0)
             limitations.Add("Reinvestment paths are hypothetical: positive balances grow at the declared annual-effective rate (ACT/365) and deficits are neither funded nor charged. The rate is an assumption, not an available yield.");
+        if (inputs.FundingStresses.Count > 0)
+            limitations.Add("Funding stresses re-run only the contractual ladder; they do not reprice assets or liabilities, apply reinvestment, assume recoveries on defaulted holdings, or convert between currencies. They are hypothetical and are not forecasts.");
         if (inputs.Profile.Flows.Any(f => f.Basis == AlmLiabilityBasis.Projected))
             limitations.Add($"Projected liability flows depend on the supplied assumptions of '{inputs.Profile.Source}' version {inputs.Profile.Version}; they are not confirmed obligations.");
 
         var complete = issues.Count == 0 && ladders.All(l => l.IsComplete) && positions.All(p => p.IsComplete);
         return new(inputs.RunId, MethodologyVersion, inputs.Scope, inputs.Context, start, inputs.HorizonEnd,
             inputs.HoldingsBatchId, inputs.HoldingsContentHash, inputs.Profile.ProfileId, inputs.Profile.Version, profileHash,
-            inputs.Discount?.Basis, inputs.Assets, liabilities, ladders, positions, checks, limitations, issues, complete, inputs.GeneratedAt);
+            inputs.Discount?.Basis, inputs.Assets, liabilities, ladders, positions, checks, limitations, issues, complete, inputs.GeneratedAt)
+        {
+            FundingStresses = inputs.FundingStresses.Count == 0
+                ? null
+                : inputs.FundingStresses.Select(stress => FundingStress(inputs, stress, currencies, ladders)).ToArray()
+        };
+    }
+
+    public const string FundingStressMethodologyVersion = "alm-funding-stress-v1";
+    public const int MaxFundingStresses = 10;
+    public const int MaxStressDays = 3660;
+
+    /// <summary>Validates funding stress definitions and returns refusals; an empty list means they are usable.</summary>
+    public static IReadOnlyList<string> ValidateFundingStresses(IReadOnlyList<AlmFundingStressDto>? stresses)
+    {
+        if (stresses is null)
+            return [];
+        var errors = new List<string>();
+        if (stresses.Count > MaxFundingStresses)
+            errors.Add($"At most {MaxFundingStresses} funding stresses are supported.");
+        if (stresses.Any(s => s is null))
+            return [.. errors, "Funding stresses cannot be null."];
+        if (stresses.Any(s => string.IsNullOrWhiteSpace(s.Name)))
+            errors.Add("Every funding stress needs a name.");
+        foreach (var duplicate in stresses.Where(s => !string.IsNullOrWhiteSpace(s.Name))
+                     .GroupBy(s => s.Name.Trim(), StringComparer.Ordinal).Where(g => g.Count() > 1))
+            errors.Add($"Funding stress name '{duplicate.Key}' is used more than once.");
+        foreach (var stress in stresses)
+        {
+            if (stress.ProjectedLiabilityIncreasePercent is < 0m or > 1000m)
+                errors.Add($"Funding stress '{stress.Name}': the projected liability increase must be between 0% and 1000%.");
+            if (stress.ProjectedLiabilityAccelerationDays is < 0 or > MaxStressDays || stress.AssetReceiptDelayDays is < 0 or > MaxStressDays)
+                errors.Add($"Funding stress '{stress.Name}': acceleration and delay must be between 0 and {MaxStressDays} days.");
+            if (stress.DefaultedSecurityIds is { } ids && (ids.Count > 100 || ids.Any(id => id == Guid.Empty)))
+                errors.Add($"Funding stress '{stress.Name}': at most 100 non-empty defaulted security ids are supported.");
+            if (stress.ProjectedLiabilityIncreasePercent == 0m && stress.ProjectedLiabilityAccelerationDays == 0
+                && stress.AssetReceiptDelayDays == 0 && stress.DefaultedSecurityIds is not { Count: > 0 } && !stress.ExcludeForecastReceipts)
+                errors.Add($"Funding stress '{stress.Name}' changes nothing; set at least one stress lever.");
+        }
+        return errors;
+    }
+
+    /// <summary>
+    /// Re-runs the contractual ladder of every currency with stressed liability and asset flows. The base
+    /// ladder is passed in unchanged for comparison; reinvestment is never applied to a stressed path.
+    /// </summary>
+    private static AlmFundingStressResultDto FundingStress(AlmEngineInputs inputs, AlmFundingStressDto stress,
+        IReadOnlyList<string> currencies, IReadOnlyList<AlmCurrencyLadderDto> baseLadders)
+    {
+        var start = inputs.AnalysisStart;
+        var horizon = inputs.HorizonEnd;
+        var notes = new List<string>();
+        var defaulted = new HashSet<Guid>(stress.DefaultedSecurityIds ?? []);
+        foreach (var missing in defaulted.Where(id => inputs.Assets.All(a => a.SecurityId != id)).OrderBy(id => id))
+            notes.Add($"Security {missing:D} is not an accepted holding; its default changes nothing.");
+        var stressesLiabilities = stress.ProjectedLiabilityIncreasePercent > 0m || stress.ProjectedLiabilityAccelerationDays > 0;
+        if (stressesLiabilities && inputs.Profile.Flows.All(f => f.Basis != AlmLiabilityBasis.Projected))
+            notes.Add("Every liability flow is contractual; the projected liability increase and acceleration change nothing.");
+
+        static bool InHorizon(DateOnly date, DateOnly start, DateOnly horizon) => date > start && date <= horizon;
+
+        var stressedFlowIds = new HashSet<string>(StringComparer.Ordinal);
+        var flows = inputs.Profile.Flows.Select(flow =>
+        {
+            if (flow.Basis != AlmLiabilityBasis.Projected)
+                return flow;
+            var amount = flow.Amount is { } value && stress.ProjectedLiabilityIncreasePercent > 0m
+                ? value * (1m + stress.ProjectedLiabilityIncreasePercent / 100m)
+                : flow.Amount;
+            // An overdue flow is already treated as payable on the start date; acceleration never moves a flow before it.
+            var date = flow.PaymentDate > start && stress.ProjectedLiabilityAccelerationDays > 0
+                ? DateOnly.FromDayNumber(Math.Max(start.DayNumber, flow.PaymentDate.DayNumber - stress.ProjectedLiabilityAccelerationDays))
+                : flow.PaymentDate;
+            if (amount == flow.Amount && date == flow.PaymentDate)
+                return flow;
+            stressedFlowIds.Add(flow.FlowId);
+            return flow with { Amount = amount, PaymentDate = date };
+        }).ToArray();
+
+        var removed = new Dictionary<string, int>(StringComparer.Ordinal);
+        var pushed = new Dictionary<string, int>(StringComparer.Ordinal);
+        var assets = inputs.Assets.Select(asset => asset with
+        {
+            CashFlows = asset.CashFlows.Where(f =>
+            {
+                // Only positive receipts are removed: payments owed on a short holding stay, so a stress never flatters liquidity.
+                var remove = f.Total > 0m && (defaulted.Contains(asset.SecurityId) || (stress.ExcludeForecastReceipts && f.IsForecast));
+                if (remove && InHorizon(f.PaymentDate, start, horizon))
+                    removed[f.Currency] = removed.GetValueOrDefault(f.Currency) + 1;
+                return !remove;
+            }).Select(f =>
+            {
+                // Only positive receipts are delayed: a payment owed on a short holding keeps its due date,
+                // so a delay never pushes an outflow past the horizon and flatters liquidity.
+                if (stress.AssetReceiptDelayDays == 0 || f.Total <= 0m)
+                    return f;
+                var delayed = f with { PaymentDate = f.PaymentDate.AddDays(stress.AssetReceiptDelayDays) };
+                if (InHorizon(f.PaymentDate, start, horizon) && delayed.PaymentDate > horizon)
+                    pushed[f.Currency] = pushed.GetValueOrDefault(f.Currency) + 1;
+                return delayed;
+            }).ToArray()
+        }).ToArray();
+
+        var stressed = inputs with
+        {
+            Profile = inputs.Profile with { Flows = flows },
+            Assets = assets,
+            Reinvestment = []
+        };
+        var rows = currencies.Select(currency =>
+        {
+            var baseLadder = baseLadders.Single(l => l.Currency == currency);
+            var ladder = Ladder(stressed, currency);
+            var bothComplete = ladder.IsComplete && baseLadder.IsComplete;
+            var stressedCount = flows.Count(f => f.Currency == currency && stressedFlowIds.Contains(f.FlowId));
+            return new AlmFundingStressCurrencyDto(currency, ladder.IsComplete, ladder.ClosingLiquidity, ladder.FirstShortfallDate,
+                ladder.LargestShortfall, bothComplete ? ladder.ClosingLiquidity - baseLadder.ClosingLiquidity : null,
+                bothComplete ? baseLadder.FirstShortfallDate is null && ladder.FirstShortfallDate is not null : null,
+                removed.GetValueOrDefault(currency), pushed.GetValueOrDefault(currency), stressedCount, ladder.Issues);
+        }).ToArray();
+        return new(FundingStressMethodologyVersion, stress, rows, notes);
     }
 
     private static IReadOnlyList<AlmLiabilityValuationFlowDto> ValueLiabilities(AlmEngineInputs inputs, decimal parallelBps,

@@ -16,7 +16,7 @@ namespace Meridian.Tests.Ui;
 /// snapshot the Margin Control Center shows, scenario comparison, retention, reproduction and
 /// drift after the evidence changes. Expected figures are worked by hand.
 /// </summary>
-public sealed class MarginStressScenarioServiceTests : IDisposable
+public sealed partial class MarginStressScenarioServiceTests : IDisposable
 {
     private static readonly DateTimeOffset AsOf = new(2026, 12, 4, 21, 0, 0, TimeSpan.Zero);
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"meridian-margin-stress-{Guid.NewGuid():N}");

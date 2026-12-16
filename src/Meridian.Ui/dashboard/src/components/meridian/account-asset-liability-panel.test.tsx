@@ -168,6 +168,43 @@ describe("AccountAssetLiabilityPanel", () => {
     expect(region.textContent).toContain("largest shortfall No amount reported → No amount reported");
     expect(region.textContent).toContain("keeps its original projection");
   });
+  it("sends declared funding stresses and shows a new shortfall beside the unchanged base ladder", async () => {
+    const stressed: AssetLiabilityAnalysisResult = { ...result, fundingStresses: [{
+      methodologyVersion: "alm-funding-stress-v1",
+      definition: { name: "withdrawal surge", projectedLiabilityIncreasePercent: "50", assetReceiptDelayDays: 10 },
+      currencies: [{ currency: "USD", isComplete: true, closingLiquidity: "-50", firstShortfallDate: "2027-01-31", largestShortfall: "50", closingLiquidityChange: "-100", newShortfall: true, receiptsRemoved: 0, receiptsPushedBeyondHorizon: 1, liabilityFlowsStressed: 1, issues: [] }],
+      notes: ["Security 5555 is not an accepted holding; its default changes nothing."]
+    }] };
+    const analyze = vi.fn(async () => stressed);
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
+    fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile) } });
+    fireEvent.change(screen.getByLabelText(/Settled opening liquidity JSON/), { target: { value: '[{"currency":"USD","amount":"10000","source":"statement"}]' } });
+    fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: "2027-02-28" } });
+    fireEvent.change(screen.getByLabelText(/Optional funding stresses JSON/), { target: { value: '[{"name":"withdrawal surge","projectedLiabilityIncreasePercent":"50","assetReceiptDelayDays":10}]' } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
+
+    await screen.findByText("New shortfall from 2027-01-31");
+    expect(analyze).toHaveBeenCalledWith("book", "account", expect.objectContaining({
+      fundingStresses: [{ name: "withdrawal surge", projectedLiabilityIncreasePercent: "50", assetReceiptDelayDays: 10 }]
+    }), expect.anything());
+    expect(screen.getByText("projected liabilities +50% · receipts 10 days late")).toBeTruthy();
+    expect(screen.getByText("1 liability · 0 receipts removed · 1 past horizon")).toBeTruthy();
+    expect(screen.getByText(/withdrawal surge: Security 5555 is not an accepted holding/)).toBeTruthy();
+    expect(screen.getByRole("table", { name: "USD funding ladder" })).toBeTruthy();
+  });
+
+  it("refuses malformed funding stress JSON before calling the service", async () => {
+    const analyze = vi.fn(async () => result);
+    render(<AccountAssetLiabilityPanel bookId="book" accountId="account" asOf="2027-01-01" analyze={analyze} />);
+    fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile) } });
+    fireEvent.change(screen.getByLabelText(/Settled opening liquidity JSON/), { target: { value: "[]" } });
+    fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: "2027-02-28" } });
+    fireEvent.change(screen.getByLabelText(/Optional funding stresses JSON/), { target: { value: "{not json" } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze assets against liabilities" }));
+
+    expect(await screen.findByText("Funding stresses must be valid JSON.")).toBeTruthy();
+    expect(analyze).not.toHaveBeenCalled();
+  });
 });
 
 describe("FundingBreachEvidence", () => {

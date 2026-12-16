@@ -2685,3 +2685,17 @@ async function findClosePublishButton() {
   const table = await screen.findByRole("table", { name: "Financial Operations command spine" });
   return within(table).findByRole("button", { name: "Publish close package for 2026-05" }, { timeout: 3000 });
 }
+
+it("keeps close checklist filters in the scoped URL without granting command access", async () => {
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={["/accounting/close?periodId=2026-05&closeTab=checklist#tasks"]}>
+    <OperationsContinuityScreen closeHub /><CurrentCloseLocation />
+  </MemoryRouter>);
+  const filters = within(await screen.findByRole("group", { name: "Filter close tasks" }));
+  await user.click(filters.getByRole("button", { name: "Can acknowledge 0" }));
+  expect(screen.getByTestId("close-location")).toHaveTextContent("periodId=2026-05&closeTab=checklist&closeTasks=acknowledge#tasks");
+  expect(screen.getByText(/No tasks match this filter/)).toBeInTheDocument();
+  await user.click(filters.getByRole("button", { name: "Blocked 1" }));
+  expect(screen.getByRole("table", { name: "Operations continuity close checklist" })).toHaveTextContent("Ledger posting controller check");
+  expect(acknowledgeOperationsContinuityChecklistTask).not.toHaveBeenCalled();
+});

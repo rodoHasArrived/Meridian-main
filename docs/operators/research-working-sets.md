@@ -168,13 +168,15 @@ print(trades.dtypes)
 Omit the symbol to select all admitted symbols. The default request includes Trade and
 BboQuote. The quote loader also admits Quote if explicitly exported. Historical and
 option events stay separate. A combined export still produces one file per event type.
-Symbol selection uses the row's Symbol in combined files. Each split file has one
-symbol. The loader treats symbols literally.
+Symbol selection uses the effective symbol in combined files. Each split file has one
+effective symbol. The loader treats symbols literally and preserves the row's original
+provider symbol.
 
 ### What the export guarantees
 
 - The storage partition must identify a known event. Declared row Type, EventType,
-  payload kind and Symbol must agree with that partition. Rows without event labels
+  payload kind and effective symbol must agree with that partition. The effective
+  symbol is CanonicalSymbol when supplied and Symbol otherwise. Rows without event labels
   inherit the partition identity. Check upstream classification before using these
   data for financial decisions.
 - Top-level JSON numbers are written as DECIMAL(38, s). The largest fractional
