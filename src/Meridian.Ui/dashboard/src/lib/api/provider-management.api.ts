@@ -334,7 +334,9 @@ export function getSecurityMasterCoverageDraft(symbol: string) {
 }
 
 export function getSecurityMasterQualityReport() {
-  return getJson<import("@/types").SecurityMasterQualityReport>(SECURITY_MASTER_API_ENDPOINTS.qualityReportLatest);
+  return getJson<import("@/types").SecurityMasterQualityReport>(SECURITY_MASTER_API_ENDPOINTS.qualityReportLatest, {
+    requireCompleteResponse: true
+  });
 }
 
 export function acceptCorporateActionInboxProposal(request: import("@/types").CorporateActionInboxAcceptRequest) {
