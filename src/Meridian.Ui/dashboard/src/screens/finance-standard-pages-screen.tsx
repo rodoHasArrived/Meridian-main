@@ -712,91 +712,108 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
             </Select>
           </FormRow>
         </CardContent>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-1 text-xs text-muted-foreground">
-            <h3 className="sr-only">Ledger search results</h3>
-            <p>
-              {loading
-                ? "Loading the posted journal."
-                : postedLedger.journalErrorText
-                  ? postedLedger.journalErrorText
-                  : `${pluralizeCount(filteredRows.length, "posted entry", { plural: "posted entries" })}${postedLedger.selectedPeriodLabel ? ` for ${postedLedger.selectedPeriodLabel}` : ""}.${filteredRows.length > 0 ? " Select a posting amount to open its proof." : ""}`}
-            </p>
-            <Badge variant={filteredRows.length > 0 ? "success" : "outline"}>{filteredRows.length}</Badge>
-            <PostedJournalCsvButton periodId={postedLedger.selectedPeriod?.periodId ?? null} bookId={postedLedger.selectedBook?.ledgerBookId ?? null} />
-            <SectionDescription descriptionKey="accounting:ledger-explorer" label="About Ledger Explorer">
-              Search journal activity by account, amount, journal ID, source, security, or entity.
-            </SectionDescription>
-        </div>
-        <CardContent className="px-3 pb-3 pt-0">
-          <div className="overflow-x-auto rounded-md border border-border/70">
-            <TableWorkbench<(typeof ledgerRows)[number]>
-              compactToolbar
-              workbenchId="accounting-ledger-search" sourceKey={`${selectedBookId}:${postedLedger.selectedPeriodId ?? "unavailable"}`}
-              exportContext={{ "Ledger book": selectedBookId, "Ledger period": postedLedger.selectedPeriodId ?? VALUE_STATE_LABELS.unavailable, Basis: postedLedger.selectedBook?.accountingBasis ?? VALUE_STATE_LABELS.unavailable, Currency: baseCurrency ?? VALUE_STATE_LABELS.unavailable }}
-              sourceDescription={`Posted journal · ${postedLedger.view.selectedBookLabel ?? "Book unavailable"} · ${postedLedger.selectedPeriodLabel ?? "Period unavailable"} · ${postedLedger.selectedBook?.accountingBasis ?? "Basis unavailable"} · ${baseCurrency ?? "Currency unavailable"}. Journal summaries and their posting lines are separate rows; do not sum both.`}
-              completePopulation={postedLedger.periodsSettled && !loading && !postedLedger.journalErrorText}
-              filters={<label className="flex items-center gap-2 text-xs" htmlFor="ledger-search"><span>Search</span>
-            <Input
-              id="ledger-search"
-              aria-label="Search by account, amount, journal ID, source, security, entity"
-              type="search"
-              value={searchText}
-              onChange={(event) => setSearchText(event.target.value)}
-              placeholder="Cash, $120,500, AAPL, cash sweep"
-            />
-          </label>}
-              filterState={{ search: searchText }}
-              sort={ledgerSort}
-              onToggleSort={(columnId) => {
-                const column = LEDGER_EXPLORER_COLUMNS.find(candidate => candidate.id === columnId);
-                if (column?.numeric || column?.sortValue) setLedgerSort(current => nextDenseSort(current, column));
-              }}
-              onRestoreView={(view) => {
-                const next = new URLSearchParams(tabSearchParams);
-                const search = view.filters?.search ?? "";
-                if (search) next.set(LEDGER_SEARCH_PARAM, search); else next.delete(LEDGER_SEARCH_PARAM);
-                const restoredSort = parseLedgerSort(`${view.sortColumnId ?? ""}:${view.sortDirection ?? ""}`);
-                if (restoredSort) next.set(LEDGER_SORT_PARAM, `${restoredSort.columnId}:${restoredSort.direction}`); else next.delete(LEDGER_SORT_PARAM);
-                setTabSearchParams(next, { replace: true });
-              }}
-              ariaLabel="Ledger Explorer results" rows={ledgerRows} getRowId={(row) => row.id}
-              getRowClassName={(row) => row.posting ? "ledger-row--posting" : "ledger-row--journal"}
-              footerLabel="Ledger totals"
-              footerExport={ledgerTotals ? { date: "Totals", ...ledgerTotals } : undefined}
-              footerCells={ledgerTotals ? {
-                date: "Totals", debit: ledgerTotals.debit.display, credit: ledgerTotals.credit.display, source: ledgerTotals.source
-              } : undefined}
-              emptyText={postedLedger.view.periodSelector.options.length === 0 ? postedLedger.view.periodSelector.errorText ?? postedLedger.view.periodSelector.loadingText ?? postedLedger.view.periodSelector.emptyText ?? "No ledger periods are available for this accounting scope." : "No posted entries match the current search."}
-              columns={[
-                { id: "date", label: "Date", className: "whitespace-nowrap", render: (row) => row.posting ? null : formatAccountingDate(row.journal.timestamp), exportValue: (row) => row.journal.timestamp, exportDisplay: (row) => row.posting ? "" : formatAccountingDate(row.journal.timestamp) },
-                { id: "journalEntryId", label: "Journal ID", sortable: true, render: (row) => row.posting ? null : <EntityLink ariaLabel={`Open journal ${row.journal.journalEntryId}`} record={{ kind: "journal", id: row.journal.journalEntryId, label: row.journal.journalEntryId, workspaceHref: workstationRouteWithQuery("accountingJournalEntryDetail", { journalEntryId: row.journal.journalEntryId, periodId: postedLedger.selectedPeriodId }), summary: [{ label: "Status", value: "Posted" }, { label: "Date", value: formatAccountingDate(row.journal.timestamp) }, { label: "Description", value: row.journal.description || "Ledger posting" }] }}>{row.journal.journalEntryId}</EntityLink>, exportValue: (row) => row.journal.journalEntryId },
-                { id: "account", label: "Account", className: "ledger-cell--account", render: (row) => row.posting ? `${row.posting.accountName}${row.posting.symbol ? ` - ${row.posting.symbol}` : ""}` : row.journal.accountScopeId ? <EntityLink record={{ kind: "account", id: row.journal.accountScopeId, label: row.journal.accountScopeDisplayName ?? "Account name unavailable", workspaceHref: sourceLedgerContextHref, summary: [{ label: "Source", value: "Posted ledger dimensions" }, { label: "Workspace destination", value: "Source Ledger context · selected book and period" }] }} /> : row.journal.accountScopeDisplayName ?? "Multiple accounts", exportValue: (row) => row.posting?.accountName ?? row.journal.accountScopeDisplayName },
-                ...(["debit", "credit"] as const).map(side => ({
-                  id: side, label: side === "debit" ? "Debit" : "Credit", align: "right" as const,
-                  sortable: true, className: "tabular-nums", render: (row: LedgerRow) => postingAmountCell(row, side),
-                  exportType: "decimal" as const, exportValue: (row: LedgerRow) => row[side],
-                  exportDisplay: (row: LedgerRow) => ledgerMoney(row[side], baseCurrency), exportNumberFormat
-                })),
-                { id: "entity", label: "Entity",
-                  // When no row's entity has a display name, say so once instead of on every row.
-                  hideWhenEmpty: (row) => { const entityId = row.posting ? row.posting.dimensions?.entityId : row.journal.entityScopeId; return !entityId || !(row.journal.entityScopeDisplayName && row.journal.entityScopeDisplayName !== entityId && row.journal.entityScopeId === entityId); },
-                  emptyNote: "Entity: no posting has an entity name; entity IDs are in each journal's detail and in exports",
-                  render: (row) => { const entityId = row.posting ? row.posting.dimensions?.entityId : row.journal.entityScopeId; return entityId ? <EntityLink record={{ kind: "entity", id: entityId, label: row.journal.entityScopeDisplayName && row.journal.entityScopeDisplayName !== entityId && row.journal.entityScopeId === entityId ? row.journal.entityScopeDisplayName : "Entity name unavailable", workspaceHref: sourceLedgerContextHref, summary: [{ label: "Source", value: "Posted ledger dimensions" }, { label: "Workspace destination", value: "Source Ledger context · selected book and period" }] }} /> : "Not scoped to one entity"; }, exportValue: (row) => row.posting ? row.posting.dimensions?.entityId : row.journal.entityScopeId },
-                { id: "source", label: "Source", render: (row) => row.posting?.description || row.journal.description || "Ledger posting", exportValue: (row) => row.posting?.description || row.journal.description },
-                { id: "status", label: "Status", render: (row) => row.posting ? null : <DesignSystemStatus status="posted">Posted</DesignSystemStatus>, exportValue: (row) => row.posting ? "Posting line" : "Posted journal summary" }
-              ]}
-            />
-          </div>
-          {filteredRows.length > 0 ? (
-            <TechnicalDetails label="Journal references" className="mt-3">
-              <ul className="space-y-1 text-xs text-muted-foreground">
-                {filteredRows.map((line) => (
-                  <li key={line.journalEntryId} className="break-all font-mono">{line.journalEntryId}{line.entityScopeId ? ` · Entity reference: ${line.entityScopeId}` : ""}</li>
-                ))}
-              </ul>
-            </TechnicalDetails>
-          ) : null}
-        </CardContent>
+        {postedLedger.routePeriodUnresolved ? (
+          <CardContent className="px-3 pb-3 pt-0">
+            <StatusBanner role="status" tone="warning" title="Ledger period unconfirmed"
+              detail="Choose a ledger period to view entries and downloads while the linked period is unavailable." />
+          </CardContent>
+        ) : postedLedger.journalErrorText ? (
+          <CardContent className="space-y-2 px-3 pb-3 pt-0">
+            <StatusBanner role="alert" tone="danger" title="Posted journal unavailable" detail={postedLedger.journalErrorText} />
+            <Button type="button" size="sm" variant="outline" onClick={() => {
+              document.getElementById("ledger-period-select")?.focus();
+              postedLedger.retryJournal();
+            }}>Retry journal</Button>
+          </CardContent>
+        ) : loading ? (
+          <p role="status" className="px-3 pb-3 text-xs text-muted-foreground">Loading the posted journal.</p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-1 text-xs text-muted-foreground">
+              <h3 className="sr-only">Ledger search results</h3>
+              <p role="status">
+                {pluralizeCount(filteredRows.length, "posted entry", { plural: "posted entries" })}
+                {postedLedger.selectedPeriodLabel ? ` for ${postedLedger.selectedPeriodLabel}` : ""}.
+                {filteredRows.length > 0 ? " Select a posting amount to open its proof." : ""}
+              </p>
+              <Badge variant={filteredRows.length > 0 ? "success" : "outline"}>{filteredRows.length}</Badge>
+              <PostedJournalCsvButton periodId={postedLedger.selectedPeriod?.periodId ?? null} bookId={postedLedger.selectedBook?.ledgerBookId ?? null} />
+              <SectionDescription descriptionKey="accounting:ledger-explorer" label="About Ledger Explorer">
+                Search journal activity by account, amount, journal ID, source, security, or entity.
+              </SectionDescription>
+            </div>
+            <CardContent className="px-3 pb-3 pt-0">
+              <div className="overflow-x-auto rounded-md border border-border/70">
+                <TableWorkbench<(typeof ledgerRows)[number]>
+                  compactToolbar
+                  workbenchId="accounting-ledger-search" sourceKey={`${selectedBookId}:${postedLedger.selectedPeriodId ?? "unavailable"}`}
+                  exportContext={{ "Ledger book": selectedBookId, "Ledger period": postedLedger.selectedPeriodId ?? VALUE_STATE_LABELS.unavailable, Basis: postedLedger.selectedBook?.accountingBasis ?? VALUE_STATE_LABELS.unavailable, Currency: baseCurrency ?? VALUE_STATE_LABELS.unavailable }}
+                  sourceDescription={`Posted journal · ${postedLedger.view.selectedBookLabel ?? "Book unavailable"} · ${postedLedger.selectedPeriodLabel ?? "Period unavailable"} · ${postedLedger.selectedBook?.accountingBasis ?? "Basis unavailable"} · ${baseCurrency ?? "Currency unavailable"}. Journal summaries and their posting lines are separate rows; do not sum both.`}
+                  completePopulation={postedLedger.periodsSettled}
+                  filters={<label className="flex items-center gap-2 text-xs" htmlFor="ledger-search"><span>Search</span>
+                <Input
+                  id="ledger-search"
+                  aria-label="Search by account, amount, journal ID, source, security, entity"
+                  type="search"
+                  value={searchText}
+                  onChange={(event) => setSearchText(event.target.value)}
+                  placeholder="Cash, $120,500, AAPL, cash sweep"
+                />
+              </label>}
+                  filterState={{ search: searchText }}
+                  sort={ledgerSort}
+                  onToggleSort={(columnId) => {
+                    const column = LEDGER_EXPLORER_COLUMNS.find(candidate => candidate.id === columnId);
+                    if (column?.numeric || column?.sortValue) setLedgerSort(current => nextDenseSort(current, column));
+                  }}
+                  onRestoreView={(view) => {
+                    const next = new URLSearchParams(tabSearchParams);
+                    const search = view.filters?.search ?? "";
+                    if (search) next.set(LEDGER_SEARCH_PARAM, search); else next.delete(LEDGER_SEARCH_PARAM);
+                    const restoredSort = parseLedgerSort(`${view.sortColumnId ?? ""}:${view.sortDirection ?? ""}`);
+                    if (restoredSort) next.set(LEDGER_SORT_PARAM, `${restoredSort.columnId}:${restoredSort.direction}`); else next.delete(LEDGER_SORT_PARAM);
+                    setTabSearchParams(next, { replace: true });
+                  }}
+                  ariaLabel="Ledger Explorer results" rows={ledgerRows} getRowId={(row) => row.id}
+                  getRowClassName={(row) => row.posting ? "ledger-row--posting" : "ledger-row--journal"}
+                  footerLabel="Ledger totals"
+                  footerExport={ledgerTotals ? { date: "Totals", ...ledgerTotals } : undefined}
+                  footerCells={ledgerTotals ? {
+                    date: "Totals", debit: ledgerTotals.debit.display, credit: ledgerTotals.credit.display, source: ledgerTotals.source
+                  } : undefined}
+                  emptyText={postedLedger.view.periodSelector.options.length === 0 ? postedLedger.view.periodSelector.errorText ?? postedLedger.view.periodSelector.loadingText ?? postedLedger.view.periodSelector.emptyText ?? "No ledger periods are available for this accounting scope." : "No posted entries match the current search."}
+                  columns={[
+                    { id: "date", label: "Date", className: "whitespace-nowrap", render: (row) => row.posting ? null : formatAccountingDate(row.journal.timestamp), exportValue: (row) => row.journal.timestamp, exportDisplay: (row) => row.posting ? "" : formatAccountingDate(row.journal.timestamp) },
+                    { id: "journalEntryId", label: "Journal ID", sortable: true, render: (row) => row.posting ? null : <EntityLink ariaLabel={`Open journal ${row.journal.journalEntryId}`} record={{ kind: "journal", id: row.journal.journalEntryId, label: row.journal.journalEntryId, workspaceHref: workstationRouteWithQuery("accountingJournalEntryDetail", { journalEntryId: row.journal.journalEntryId, periodId: postedLedger.selectedPeriodId }), summary: [{ label: "Status", value: "Posted" }, { label: "Date", value: formatAccountingDate(row.journal.timestamp) }, { label: "Description", value: row.journal.description || "Ledger posting" }] }}>{row.journal.journalEntryId}</EntityLink>, exportValue: (row) => row.journal.journalEntryId },
+                    { id: "account", label: "Account", className: "ledger-cell--account", render: (row) => row.posting ? `${row.posting.accountName}${row.posting.symbol ? ` - ${row.posting.symbol}` : ""}` : row.journal.accountScopeId ? <EntityLink record={{ kind: "account", id: row.journal.accountScopeId, label: row.journal.accountScopeDisplayName ?? "Account name unavailable", workspaceHref: sourceLedgerContextHref, summary: [{ label: "Source", value: "Posted ledger dimensions" }, { label: "Workspace destination", value: "Source Ledger context · selected book and period" }] }} /> : row.journal.accountScopeDisplayName ?? "Multiple accounts", exportValue: (row) => row.posting?.accountName ?? row.journal.accountScopeDisplayName },
+                    ...(["debit", "credit"] as const).map(side => ({
+                      id: side, label: side === "debit" ? "Debit" : "Credit", align: "right" as const,
+                      sortable: true, className: "tabular-nums", render: (row: LedgerRow) => postingAmountCell(row, side),
+                      exportType: "decimal" as const, exportValue: (row: LedgerRow) => row[side],
+                      exportDisplay: (row: LedgerRow) => ledgerMoney(row[side], baseCurrency), exportNumberFormat
+                    })),
+                    { id: "entity", label: "Entity",
+                      // When no row's entity has a display name, say so once instead of on every row.
+                      hideWhenEmpty: (row) => { const entityId = row.posting ? row.posting.dimensions?.entityId : row.journal.entityScopeId; return !entityId || !(row.journal.entityScopeDisplayName && row.journal.entityScopeDisplayName !== entityId && row.journal.entityScopeId === entityId); },
+                      emptyNote: "Entity: no posting has an entity name; entity IDs are in each journal's detail and in exports",
+                      render: (row) => { const entityId = row.posting ? row.posting.dimensions?.entityId : row.journal.entityScopeId; return entityId ? <EntityLink record={{ kind: "entity", id: entityId, label: row.journal.entityScopeDisplayName && row.journal.entityScopeDisplayName !== entityId && row.journal.entityScopeId === entityId ? row.journal.entityScopeDisplayName : "Entity name unavailable", workspaceHref: sourceLedgerContextHref, summary: [{ label: "Source", value: "Posted ledger dimensions" }, { label: "Workspace destination", value: "Source Ledger context · selected book and period" }] }} /> : "Not scoped to one entity"; }, exportValue: (row) => row.posting ? row.posting.dimensions?.entityId : row.journal.entityScopeId },
+                    { id: "source", label: "Source", render: (row) => row.posting?.description || row.journal.description || "Ledger posting", exportValue: (row) => row.posting?.description || row.journal.description },
+                    { id: "status", label: "Status", render: (row) => row.posting ? null : <DesignSystemStatus status="posted">Posted</DesignSystemStatus>, exportValue: (row) => row.posting ? "Posting line" : "Posted journal summary" }
+                  ]}
+                />
+              </div>
+              {filteredRows.length > 0 ? (
+                <TechnicalDetails label="Journal references" className="mt-3">
+                  <ul className="space-y-1 text-xs text-muted-foreground">
+                    {filteredRows.map((line) => (
+                      <li key={line.journalEntryId} className="break-all font-mono">{line.journalEntryId}{line.entityScopeId ? ` · Entity reference: ${line.entityScopeId}` : ""}</li>
+                    ))}
+                  </ul>
+                </TechnicalDetails>
+              ) : null}
+            </CardContent>
+          </>
+        )}
       </Card>
       <AccountingPeriodComparison bookId={selectedBookId} periodId={postedLedger.selectedPeriodId} expectedBasis={postedLedger.selectedBook?.accountingBasis} enabled={postedLedger.periodsSettled} periodOptions={postedLedger.view.periodSelector.options} />
       <nav className="flex flex-wrap gap-3 text-sm" aria-label="Related accounting workflows">

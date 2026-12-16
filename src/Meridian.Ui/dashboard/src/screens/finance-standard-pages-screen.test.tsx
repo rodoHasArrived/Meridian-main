@@ -1,4 +1,5 @@
 import { createAmountPassport, passportIdentity } from "@/test/amount-passport-fixtures";
+import { ApiError } from "@/lib/api-errors";
 import { getAmountPassport } from "@/lib/amount-passport-api";
 import { AmountPassportProvider } from "@/components/meridian/amount-passport";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -488,6 +489,57 @@ describe("finance standard pages", () => {
       "href",
       `/accounting/journal-entries/detail?journalEntryId=je-cash-1&periodId=${LEDGER_PERIOD_ID}`
     );
+  });
+
+  it.each([
+    { periodId: "prior-period" },
+    { ledgerBookId: "other-book" },
+    { ledgerBookId: null },
+    { lines: [{
+      entryId: "line-1", journalEntryId: "unrelated-parent", timestamp: "2026-07-31T00:00:00Z",
+      accountName: "Cash", accountType: "Asset", debit: 5, credit: 0, description: "Mismatched posting"
+    }] }
+  ])("rejects an entire journal response with a foreign or missing scope %j and retries in place", async mismatch => {
+    mockPostedBook();
+    const entry = {
+      journalEntryId: "valid-entry", ledgerBookId: LEDGER_BOOK_ID, periodId: LEDGER_PERIOD_ID,
+      timestamp: "2026-07-31T00:00:00Z", description: "Matching cash sweep",
+      totalDebits: 500, totalCredits: 500, isBalanced: true, lines: []
+    };
+    const other = { ...entry, ...mismatch, journalEntryId: "foreign-entry", description: "Foreign cash sweep" };
+    const journal = vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries)
+      .mockResolvedValueOnce([entry, other]).mockResolvedValueOnce([entry]);
+
+    await renderPage(<LedgerExplorerScreen data={data} />, "/accounting/ledger");
+    expect(await screen.findByText("Posted journal unavailable")).toBeVisible();
+    expect(screen.getByText(/does not match the selected book and period/).closest('[role="alert"]')).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Ledger Explorer results" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/foreign-entry|valid-entry|cash sweep/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Journal references")).not.toBeInTheDocument();
+    expect(screen.queryByText("Table options")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download journal CSV" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/No posted entries match/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry journal" }));
+    expect(await screen.findByRole("table", { name: "Ledger Explorer results" })).toHaveTextContent("Matching cash sweep");
+    expect(journal).toHaveBeenCalledTimes(2);
+    expect(journal).toHaveBeenLastCalledWith(LEDGER_PERIOD_ID);
+    expect(screen.queryByText("Posted journal unavailable")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Ledger period")).toHaveFocus();
+  });
+
+  it("distinguishes a missing journal period from a successful empty response", async () => {
+    mockPostedBook();
+    vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries)
+      .mockRejectedValueOnce(new ApiError({ path: "/api/ledger/periods/x/journal-entries", status: 404 }))
+      .mockResolvedValueOnce([]);
+    await renderPage(<LedgerExplorerScreen data={data} />, "/accounting/ledger");
+    expect(await screen.findByText(/selected ledger period could not be found/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Download journal CSV" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/0 posted entries/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry journal" }));
+    expect(await screen.findByText(/0 posted entries/)).toBeVisible();
+    expect(screen.queryByText("Posted journal unavailable")).not.toBeInTheDocument();
   });
 
   it("shows the retained cents at rest and balances the displayed postings without double counting the journal", async () => {
@@ -1387,6 +1439,10 @@ describe("finance standard pages", () => {
     await waitForAsyncEffects();
     await waitForAsyncEffects();
 
+    expect(screen.getByText("Ledger period unconfirmed")).toBeVisible();
+    expect(screen.queryByText(/0 posted entries/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download journal CSV" })).not.toBeInTheDocument();
+
     // The operator picks the other cached period.
     const periodSelect = document.getElementById("ledger-period-select") as HTMLSelectElement;
     fireEvent.change(periodSelect, { target: { value: LEDGER_PERIOD_ID } });
@@ -1396,6 +1452,7 @@ describe("finance standard pages", () => {
     expect(periodSelect.value).toBe(LEDGER_PERIOD_ID);
     expect(search()).toContain(LEDGER_PERIOD_ID);
     expect(search()).not.toContain(JUNE_PERIOD_ID);
+    expect(screen.queryByText("Ledger period unconfirmed")).not.toBeInTheDocument();
   });
 
   it("offers no ledger filter it does not apply", async () => {
