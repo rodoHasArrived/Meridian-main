@@ -799,17 +799,21 @@ public sealed partial class AccountingConfigurationService
             // A lot-mutation component that resolves to zero (a par lot's realized result, or the
             // unused side of a gain/loss pair) generates no line: the draft refuses zero lines and
             // the component is genuinely absent from the journal rather than posted as nothing.
+            // An economic component supplied as zero (a payment with no interest) likewise generates no
+            // line; a component that was not supplied at all is a dry-run issue, never a zero.
             generatedLines = rule.GeneratedPostings
                 .Where(line => !IsZeroLotMutationComponent(line, rule.Formulas, request.LotMutationComponents))
+                .Where(line => !IsZeroEconomicComponent(line, rule.Formulas, request.EconomicComponents))
                 .Select(line =>
                 {
                     var lineCurrency = string.IsNullOrWhiteSpace(line.Currency) ? NormalizeCurrency(request.Currency) : line.Currency.Trim().ToUpperInvariant();
                     return line with
                     {
                         Amount = ResolveFormulaAmount(line.AmountFormulaId, line.Amount, rule.Formulas, request.EventAmount,
-                            request.LotMutationComponents, lineCurrency),
+                            request.LotMutationComponents, lineCurrency, request.EconomicComponents),
                         Currency = lineCurrency,
-                        Dimensions = MergeDimensions(rule.Scope, eventDimensions, line.Dimensions)
+                        Dimensions = MergeDimensions(rule.Scope, eventDimensions, line.Dimensions),
+                        Description = StampEconomicComponent(line.Description, line.AmountFormulaId, rule.Formulas)
                     };
                 })
                 .ToArray();
@@ -840,7 +844,8 @@ public sealed partial class AccountingConfigurationService
         IReadOnlyList<AccountingRuleFormulaDto> formulas,
         decimal eventAmount,
         IReadOnlyDictionary<string, decimal>? lotMutationComponents = null,
-        string? lineCurrency = null)
+        string? lineCurrency = null,
+        IReadOnlyDictionary<string, decimal>? economicComponents = null)
     {
         var formula = formulas.FirstOrDefault(item => string.Equals(item.FormulaId, formulaId, StringComparison.OrdinalIgnoreCase));
         if (formula is null)
@@ -863,6 +868,9 @@ public sealed partial class AccountingConfigurationService
             // never a substitute, since basis relieved and realized result are not derivable from it.
             AccountingRuleFormulaKindDto.LotMutationComponent => lotMutationComponents is not null
                 && lotMutationComponents.TryGetValue(formula.FormulaId, out var component) ? component : 0m,
+            // The measured component or nothing; never the event amount or the line's static amount.
+            // A component the event did not supply is reported by the dry run, which then generates no lines.
+            AccountingRuleFormulaKindDto.EconomicComponent => ResolveEconomicComponent(formula.FormulaId, economicComponents),
             _ => fallbackAmount
         };
     }

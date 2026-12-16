@@ -165,7 +165,10 @@ public sealed partial class AccountingPostingCandidateService :
                     // under another intent never reaches the rule's formulas.
                     LotMutationComponents: request.AssetLotMutation is { Intent: AssetLotMutationIntentDto.FactorPaydown, FactorPaydown: { } factorPaydownComponents }
                         ? Meridian.Contracts.Accounting.Lots.OpenLotFactorPaydown.Components(factorPaydownComponents)
-                        : null),
+                        : null,
+                    // Measured parts of the event (principal, interest, accrued interest, commission,
+                    // fee) from its calculation owner. The rule maps them to accounts; it never derives them.
+                    EconomicComponents: request.EconomicComponents),
                 ct)
             .ConfigureAwait(false);
 

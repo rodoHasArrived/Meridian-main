@@ -75,7 +75,15 @@ public enum AccountingRuleFormulaKindDto
     /// supplied by the governed lot instruction behind the dry run; a component that resolves to
     /// zero generates no line. Never derivable from the event amount alone.
     /// </summary>
-    LotMutationComponent = 4
+    LotMutationComponent = 4,
+    /// <summary>
+    /// Resolves to the measured economic component the formula id names (one of
+    /// <see cref="AccountingEconomicComponents"/>, for example <c>component.principal</c> or
+    /// <c>component.interest</c>), supplied with the event by its calculation owner. The formula's
+    /// <see cref="AccountingRuleFormulaDto.Value"/> is not used. A missing component is never treated as
+    /// zero: the dry run reports it and generates no journal. A component supplied as zero generates no line.
+    /// </summary>
+    EconomicComponent = 5
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AllocationRuleBasisDto>))]
@@ -967,7 +975,12 @@ public sealed record RuleDryRunRequestDto(
     // Supplied only by governed lot instructions (a factor paydown's principal, basis relieved and
     // realized result); absent for every event whose lines derive from the event amount alone.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyDictionary<string, decimal>? LotMutationComponents = null);
+    IReadOnlyDictionary<string, decimal>? LotMutationComponents = null,
+    // Measured economic components of the event (principal, interest, accrued interest, commission,
+    // fee), keyed by AccountingEconomicComponents id, that EconomicComponent formulas resolve against.
+    // Every supplied non-zero component must be consumed by the selected rule.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyDictionary<string, decimal>? EconomicComponents = null);
 
 public sealed record AccountingRuleDryRunMatchDto(
     string RuleId,
@@ -1050,6 +1063,14 @@ public sealed record PostingRuleJournalCandidateRequestDto(
     /// Generic callers cannot use this property to bypass server-side event authority.
     /// </summary>
     public AssetLotMutationInstructionDto? AssetLotMutation { get; init; }
+
+    /// <summary>
+    /// Measured economic components of the event, keyed by <see cref="AccountingEconomicComponents"/> id,
+    /// supplied by the event's calculation owner. Passed unchanged to the rule dry run; the posting path
+    /// rebuilds the candidate from them, so a changed component cannot replay as the reviewed journal.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, decimal>? EconomicComponents { get; init; }
 
     public long? ExpectedPeriodVersion { get; init; }
 }

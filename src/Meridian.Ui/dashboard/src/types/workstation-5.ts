@@ -653,7 +653,24 @@ export type AccountingTemplateLineSide = "Debit" | "Credit";
 export type ManualJournalEntryStatus = "Draft" | "NeedsFix" | "Submitted" | "Approved" | "Rejected" | "Posted" | "Reversed" | "Rebooked" | "CloseLocked";
 export type AccountingRuleConditionOperator = "Equals" | "NotEquals" | "Contains" | "AmountGreaterThanOrEqual" | "AmountLessThanOrEqual" | "AmountBetween" | "IsPresent";
 export type AccountingRuleConditionGroupOperator = "All" | "Any";
-export type AccountingRuleFormulaKind = "FixedAmount" | "SourceAmount" | "PercentageOfSourceAmount" | "AllocationResidual" | "LotMutationComponent";
+export type AccountingRuleFormulaKind =
+  | "FixedAmount"
+  | "SourceAmount"
+  | "PercentageOfSourceAmount"
+  | "AllocationResidual"
+  | "LotMutationComponent"
+  | "EconomicComponent";
+
+/**
+ * Supported economic component ids (`AccountingEconomicComponents` on the server). An
+ * `EconomicComponent` formula's id must be one of these; the event supplies the measured amount.
+ */
+export type AccountingEconomicComponentId =
+  | "component.principal"
+  | "component.interest"
+  | "component.accruedInterest"
+  | "component.commission"
+  | "component.fee";
 export type AllocationRuleBasis = "FixedPercent" | "InvestorCommitment" | "CapitalAccountBalance" | "StrategyWeight" | "CustomFormula";
 export type JournalEntryLifecycleAction = "Validate" | "Submit" | "Approve" | "Reject" | "Post" | "Reverse" | "Rebook" | "LockAfterClose";
 export type PrivateCapitalFundEventLedgerReadiness =
@@ -1556,6 +1573,8 @@ export interface RuleDryRunRequest {
   counterpartyId?: string | null;
   instrumentSymbol?: string | null;
   correlationId?: string | null;
+  /** Measured parts of the event keyed by component id. A missing component is reported, never zero. */
+  economicComponents?: Partial<Record<AccountingEconomicComponentId, number>> | null;
 }
 
 export interface AccountingRuleDryRunMatch {

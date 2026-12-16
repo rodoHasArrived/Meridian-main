@@ -4655,7 +4655,12 @@ function formatAccountingRuleConditionGroup(group: NonNullable<PostingRule["cond
 }
 
 function formatAccountingRuleFormula(formula: NonNullable<PostingRule["formulas"]>[number]): string {
-  return `${formula.formulaId}: ${formula.kind} ${formatCurrencyAmount(formula.value, formula.currency, { showCode: true })}${formula.description ? ` - ${formula.description}` : ""}`;
+  const description = formula.description ? ` - ${formula.description}` : "";
+  // A component formula has no configured amount: the event supplies the measured value.
+  if (formula.kind === "EconomicComponent") {
+    return `${formula.formulaId}: ${formula.kind} (amount supplied by the event)${description}`;
+  }
+  return `${formula.formulaId}: ${formula.kind} ${formatCurrencyAmount(formula.value, formula.currency, { showCode: true })}${description}`;
 }
 
 function formatAllocationRule(allocation: AllocationRule): string {

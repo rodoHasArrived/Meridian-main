@@ -2291,4 +2291,62 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
     expect(withBook.dryRunRule).toHaveBeenCalledWith(expect.objectContaining({ currency: "EUR" }));
   });
 
+  it("shows economic-component formulas as event-supplied amounts, not as a configured zero", async () => {
+    const workspace: AccountingConfigurationWorkspace = {
+      fundProfileId: "fund-alpha",
+      ledgerBookId: "book-primary",
+      status: "Draft",
+      configurationVersion: "v1",
+      updatedAtUtc: "2026-06-30T12:00:00Z",
+      ledgerBooks: [],
+      chartOfAccounts: [],
+      journalTemplates: [],
+      postingRules: [{
+        ruleId: "posting.loan-payment",
+        displayName: "Loan payment received",
+        sourceEventType: "LoanPaymentReceived",
+        templateId: "generated",
+        ruleVersion: "v1",
+        isArchived: false,
+        priority: 100,
+        formulas: [
+          { formulaId: "cash-received", kind: "SourceAmount", value: 0, currency: "USD" },
+          { formulaId: "component.interest", kind: "EconomicComponent", value: 0, currency: "USD", description: "Interest not accrued before payment." }
+        ]
+      }],
+      validationIssues: [],
+      auditTrail: [],
+      ruleTestCases: []
+    };
+    const services = {
+      getConfiguration: vi.fn().mockResolvedValue(workspace),
+      assessProductionReadiness: vi.fn().mockResolvedValue(null),
+      listMigrationRunArtifacts: vi.fn().mockResolvedValue({ fundProfileId: "fund-alpha", ledgerBookId: "book-primary", artifacts: [] }),
+      listMigrationWorkerPlans: vi.fn().mockResolvedValue({ fundProfileId: "fund-alpha", ledgerBookId: "book-primary", kind: null, plans: [] }),
+      listExternalGlMappingProfiles: vi.fn().mockResolvedValue([]),
+      upsertExternalGlMappingProfile: vi.fn(),
+      getProductionCertificationProfile: vi.fn(),
+      upsertProductionCertificationProfile: vi.fn(),
+      getTenantAdministrationProfile: vi.fn(),
+      upsertTenantAdministrationProfile: vi.fn(),
+      createLedgerBook: vi.fn(),
+      previewTemplate: vi.fn(),
+      upsertChartNode: vi.fn(),
+      upsertRule: vi.fn(),
+      dryRunRule: vi.fn(),
+      buildJournalCandidate: vi.fn(),
+      runRuleTests: vi.fn(),
+      saveRuleTestCase: vi.fn(),
+      approveRulePromotion: vi.fn(),
+      activate: vi.fn()
+    } as AccountingConfigurationServices;
+
+    const { result } = renderHook(() => useAccountingConfigurationViewModel(services));
+    await waitFor(() => expect(result.current.rules).toHaveLength(1));
+
+    const rows = result.current.selectedRule?.formulaRows.join("\n") ?? "";
+    expect(rows).toContain("component.interest: EconomicComponent (amount supplied by the event) - Interest not accrued before payment.");
+    expect(rows).not.toContain("component.interest: EconomicComponent 0");
+  });
+
 });

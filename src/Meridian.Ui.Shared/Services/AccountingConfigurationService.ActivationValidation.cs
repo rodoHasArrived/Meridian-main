@@ -600,6 +600,7 @@ public sealed partial class AccountingConfigurationService
             }
         }
 
+        issues.AddRange(ValidateEconomicComponentFormulas(rule));
         return issues;
     }
 
@@ -769,6 +770,8 @@ public sealed partial class AccountingConfigurationService
             // A lot-mutation component is supplied per dry run by the governed instruction, so no
             // static activation check can declare it always non-positive.
             AccountingRuleFormulaKindDto.LotMutationComponent => false,
+            // Rejected as an allocation weight by ValidateEconomicComponentFormulas.
+            AccountingRuleFormulaKindDto.EconomicComponent => false,
             _ => false
         };
 

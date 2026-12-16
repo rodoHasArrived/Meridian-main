@@ -2,7 +2,7 @@
 
 **Owner:** Accounting and Ledger
 **Scope:** Event-backed accounting postings, durable journal writes, and audit evidence
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-16
 
 ## Purpose
 
@@ -417,6 +417,52 @@ and fail closed:
   found. The comparison activates nothing and never re-evaluates posted journals, which keep the
   policy and rule versions they recorded.
 
+### Economic components in Rules Studio postings
+
+One economic event often carries several measured parts: a $1,200 loan payment is $1,000 principal
+and $200 interest; a bond purchase pays principal, accrued interest bought and commission in one cash
+movement. Before this slice a Rules Studio rule could price lines only from the single event amount
+(`SourceAmount`, `PercentageOfSourceAmount`, `FixedAmount`), or from a governed lot instruction
+(`LotMutationComponent`), so a mixed event had to be split into artificial events or approximated
+with fixed percentages.
+
+- `AccountingRuleFormulaKindDto.EconomicComponent` resolves a line's amount from a measured component
+  the event supplies on `RuleDryRunRequestDto.EconomicComponents` /
+  `PostingRuleJournalCandidateRequestDto.EconomicComponents`. The formula id names the component; the
+  formula value is unused.
+- The vocabulary is closed (`AccountingEconomicComponents` in
+  `src/Meridian.Contracts/Ledger/AccountingEconomicComponents.cs`): `component.principal`,
+  `component.interest`, `component.accruedInterest`, `component.commission`, `component.fee`. Adding one
+  is a reviewed code change because it adds a financial meaning, not an account mapping.
+- `component.interest` is interest not recognized before the event (normally income);
+  `component.accruedInterest` is interest already in, or added to, a receivable (a collection relieves
+  it; a purchase records it). The caller states which applies from the event's accrual history, so a
+  collection cannot recognize the same income twice through a rule choice.
+- Measurement stays with the calculation owner. A rule maps components to accounts; remapping a
+  component (for example capitalizing commission instead of expensing it) changes accounts, never amounts.
+- Fail-closed controls (all critical; the dry run then generates no lines and no candidate posting
+  command): `rule-dry-run.economic-component-missing` (a component the selected rule posts was not
+  supplied; missing is not zero), `-unmapped` (a non-zero supplied component has no line in the selected
+  rule, so it would silently drop out of the journal), `-unknown`, `-duplicate`, `-negative` and
+  `-precision` (more decimals than the currency's minor unit). Rule configuration rejects an
+  `EconomicComponent` formula whose id is not supported (`posting-rule.economic-component-unsupported`)
+  and an allocation weighted by a component (`posting-rule.allocation-economic-component`). A component
+  supplied as zero generates no line. Balance still applies: components that do not reconcile to the cash
+  line leave the journal unbalanced (`rule.generated-unbalanced`).
+- The generic post path rebuilds the candidate from the request, including its components, so a stale
+  review is revalidated against the current rule and mapping, and a changed split under an already-posted
+  source event is refused rather than replayed. Saved rule test cases and impact scenarios replay the
+  components because they live on the dry-run request.
+- The generated line keeps the component as its formula id and a `[component.*]` tag in its description
+  in the dry run and candidate preview. The immutable journal keeps the amounts and accounts, but ledger
+  lines currently take the journal description, so per-line component lineage on the posted journal is
+  not retained yet.
+
+Not covered yet for economic components: no producer populates components automatically (callers such as a
+servicer import or settlement calculation must supply them), the browser Rules Studio dry run does not yet
+collect component inputs (it reports the missing-component issue instead), and the Asset Accounting Event
+Spine does not pass components.
+
 Not covered yet: the Postgres automated-posting grant store still applies its own exact-match rule
 check (the storage layer cannot reference `FinancialOperations`). The in-memory policy registry is
 not persisted.
@@ -433,6 +479,9 @@ Focused coverage lives in:
 - `AccountingPostingCandidateServiceTests.BuildCandidateAsync_MbsFactorPaydown_RecalculatesPersistedProjectionBeforeDrafting`
 - `AccountingPostingCandidateServiceTests.BuildCandidateAsync_MbsFactorPaydown_PremiumLotRelievesProRataBasisAndBooksTheLoss`
 - `AssetAccountingEventSpineServiceTests.FactorPaydown_RequiresRetainedInstructionAndIndependentApproval_ThenPostsAtomicallyAndReplays`
+- `AccountingPostingCandidateServiceTests.EconomicComponents` (principal/interest, accrued-interest relief,
+  purchase with accrued interest and commission, missing/unmapped/invalid components, saved regression
+  replay, post/replay/duplicate refusal, rule revision history, hard-closed period)
 - `AssetAccountingEventSpineServiceTests` (projection across all eight kinds, drafting authority
   resolution, evidence-only lifecycle-stage restrictions, positive-event-amount gates)
 - `AssetAccountingEventSpineContractTests` (lifecycle contract plus acquisition, disposal, and

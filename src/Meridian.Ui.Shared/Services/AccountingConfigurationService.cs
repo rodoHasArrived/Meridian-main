@@ -755,7 +755,12 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
                 "Review the dry-run match explanations, event predicates, amount thresholds, and dimensional scope before promoting or posting this rule set."));
         }
 
-        IReadOnlyList<GeneratedPostingLineDto> generatedPostingLines = selectedRule is null
+        // Component problems block the journal outright: lines built around a missing or unmapped
+        // component would look plausible and could even balance.
+        var componentIssues = ValidateDryRunEconomicComponents(selectedRule, request);
+        var componentsBlockJournal = componentIssues.Any(static issue => issue.Severity == AccountingConfigurationValidationSeverityDto.Critical);
+        issues.AddRange(componentIssues);
+        IReadOnlyList<GeneratedPostingLineDto> generatedPostingLines = selectedRule is null || componentsBlockJournal
             ? []
             : BuildGeneratedPostingLines(selectedRule, templateById.GetValueOrDefault(selectedRule.TemplateId), request);
         if (selectedRule is not null)
@@ -802,7 +807,7 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         var totalDebits = generatedPostingLines.Where(static line => line.Side == AccountingTemplateLineSideDto.Debit).Sum(static line => line.Amount);
         var totalCredits = generatedPostingLines.Where(static line => line.Side == AccountingTemplateLineSideDto.Credit).Sum(static line => line.Amount);
         var isBalanced = generatedPostingLines.Count > 0 && totalDebits == totalCredits;
-        if (selectedRule is not null && !isBalanced)
+        if (selectedRule is not null && !isBalanced && !componentsBlockJournal)
         {
             issues.Add(Issue("rule.generated-unbalanced", AccountingConfigurationValidationSeverityDto.Critical, $"Posting rule '{selectedRule.RuleId}' generated unbalanced lines: debits={totalDebits}, credits={totalCredits}.", selectedRule.RuleId, "Adjust formulas, allocations, or generated posting lines so debits equal credits."));
         }
