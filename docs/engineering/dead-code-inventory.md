@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-15
+**Reviewed:** 2026-12-16
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -281,7 +281,24 @@ open pull request diffs.
 | `BacktestToLivePromoter.MeetsPromotionThresholds` / `EvaluatePromotionThresholds`, F# `PromotionInterop.EvaluateBacktestPromotion` | No production caller. They fed fixed "every other gate passes" inputs to the F# policy, so they skipped the walk-forward, trust-evidence, circuit-breaker and override rules that `PromotionService` enforces (brainstorm `DEP-3`). | Removed. `PromotionService` -> `PromotionInterop.EvaluatePromotionPolicy` is the only evaluation path. `BacktestToLivePromoter.CreatePromotionRecord` stays. The three tests now build the equivalent paper-target policy input. |
 | `Meridian.Risk.Rules.DrawdownCircuitBreaker`, F# `RiskRules.drawdownCircuitBreaker`, `RiskInterop.EvaluateDrawdownCircuitBreaker`, `RiskContext.InitialCapital` / `MaxDrawdownPercent` | Never composed by a host. It reported under the same rule name as the enforced `DrawdownGuardrailRule` but measured loss since inception, not from the persisted high-water mark. | Removed with its nine unit tests. `RiskInterop.CreateContext` loses its two drawdown parameters. The HTTP rule name `DrawdownCircuitBreaker` belongs to the guardrail and is unchanged. |
 | `IPositionTracker.GetPortfolioValue`, `GetCash`, `GetUnrealizedPnl`, `GetRealizedPnl` | `GetPortfolioValue` lost its only rule consumer with the breaker. | Retain. Public SDK interface with two implementations; narrow it in a separate change. |
-| `docs/diagrams/uml/sequence-diagram-strategy-promotion.puml` and `sequence-diagram-paper-trading.puml` | Still draw `MeetsPromotionThresholds` and a `DrawdownCircuitBreaker.Validate()` step. The promotion diagram was already stale (it also names an `EvaluatePaperPromotion` that never existed). | Candidate. Redraw with the rendered SVG and PNG in a change that can run the PlantUML render. |
+| `docs/diagrams/uml/sequence-diagram-strategy-promotion.puml` and `sequence-diagram-paper-trading.puml` | Still draw `MeetsPromotionThresholds` and a `DrawdownCircuitBreaker.Validate()` step. The promotion diagram was already stale (it also names an `EvaluatePaperPromotion` that never existed). | Redrawn 2026-12-16 (see that pass). |
+
+### 2026-12-16 pass: duplicate artifacts, a second maintenance lane and stale diagrams
+
+Baseline `0c2a2b73`. Each item was traced through C#, F#, XAML, Python, shell, make, workflows,
+skills (all three hosts), docs and open pull request diffs.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| 13 kebab-case PNGs in `docs/diagrams/uml/` (`use-case-diagram.png`, `sequence-diagram.png`, `state-diagram*.png`, `timing-diagram*.png` and others) | LFS copies of older renders. PlantUML names output after the `@startuml` title, so the render step writes only the titled `{png,svg}` files listed in `maintained-generation-outputs.json`; nothing regenerated or linked these. The only other mention is the dated `lfs-migration.json` evidence manifest. | Removed. The README inventory lists only the titled artifacts. The evidence manifest is unchanged: it records the files at its capture commit, and git history keeps them. |
+| `sequence-diagram-strategy-promotion.puml`, `sequence-diagram-paper-trading.puml` (2026-12-15 candidate) | Drew the removed `MeetsPromotionThresholds` / `EvaluatePaperPromotion` path and the removed `DrawdownCircuitBreaker` rule. | Redrawn: promotion goes through `PromotionService.EvaluateAsync` -> `PromotionInterop.EvaluatePromotionPolicy` and `ApproveAsync` -> `BacktestToLivePromoter.CreatePromotionRecord`; the paper-trading risk step names `DrawdownGuardrailRule`. Rendered with PlantUML 1.2026.9, the version in the committed SVGs; the CI image may lay text out slightly differently. |
+| `scripts/ai/maintenance.sh` and the `ai-repo-updater.py` `maintenance-light` / `maintenance-full` commands | A second implementation of the maintenance lanes. `make ai-maintenance-*` and `route-maintenance.sh` run `maintenance-light.sh` / `maintenance-full.sh`; the Python lane was reached only through `maintenance.sh`, which only `setup.sh` help text named. It had drifted (it advised installing the .NET 9 SDK and built the whole solution). | Removed, with `MaintenanceStep`, `detect_environment` and the `--status-file` / `--summary-file` flags. `setup.sh` now suggests the two shell lanes. `MaintenanceEntryPointTests` fails if setup or make suggests a missing `scripts/ai` script or the updater regains a maintenance command. |
+| `SecurityMasterMapping.FromProjectionPayload`, `SecurityMasterConflictDetection.DetectForProjection`, `SecurityEconomicDefinitionAdapter.GetSubType` | `internal` helpers with no caller. Ingest conflict detection uses the batch `DetectForProjections` in both conflict services. | Removed. No behavior change. |
+| `IAggregatePortfolioService.GetCrossStrategyExposure` / `GetNetPositionForSymbol` | `[Obsolete]` since 2026-12-04 with only test callers. | Retain until the two-minor-release or 60-day window in `contract-compatibility-matrix.md` ends (not before 2027-02-02). |
+| Dash-named wrappers in `build/scripts/ai/` (`context-budget.py`, `promptfoo-adapter.py`, `throughput-metrics.py` and three more) | Six-line CLIs over importable underscore modules. | Retain: deliberate pattern (dash-named CLI, importable module), and the docs name the dash form. |
+| Scripts cited only by docs or their own tests (`prepare-next-work-acceptance.ps1`, `wpf_finance_ux_checks.py`, `measure-size.ps1`, `duplication-audit.ps1`, `desktop-workspace-generator.ps1`, `ui-shared-inventory.py`, `validate-design-module-conformance.py`, `compare_benchmarks.py` and others) | No workflow, make target or hook runs them. Several are cited by dated evidence. | Candidates; owner decision per script. |
+| Unused public members found by a declared-name scan: `StatementReconciliationRun`, `ProviderTrustSnapshot`, `DrawdownSchedule`, `UflOutboxMessage<T>`, `IDecisionKernel`, unused Contracts DTOs, `JsonElementExtensions` getters, `MarketEvent.Create*` factories, `PathValidation.IsWithinBase` | Public or SDK surface, or (for `IsWithinBase`) a security guard whose missing caller should be reviewed before removal. | Candidates. Remove public members in a separate reviewed change. |
+| `docs/engineering/plans/browser-workstation-ux-program.md` and four overlapping browser UX plans | Implemented plan plus several active plans on one subject. | Candidate for a docs consolidation pass; two are cited from roadmap data and source READMEs. |
 
 ## Removal Rules
 

@@ -14,6 +14,7 @@ import {
   type QualityGapCellContext
 } from "./data-screen.cell-actions";
 import type { ToastApi } from "@/components/ui/toast";
+import { archiveSymbol, getSymbols } from "@/lib/api/market-data.api";
 import { createApiErrorFromResponseBody } from "@/lib/api-errors";
 import { ActivityLogProvider, useActivityLog } from "@/lib/activity-log/store";
 import { buildDataQualityPanelModel } from "./data-screen.data-quality.view-model";
@@ -24,6 +25,9 @@ const coverageContext: CoverageGapCellContext = {
   symbol: "GME",
   sourcesLabel: "configured-streaming"
 };
+
+const archiveReceipt = { httpStatus: 200, archived: "GME", message: "Symbol removed from monitoring. Historical data is preserved." };
+const configured = { symbol: "MSFT", status: "Monitored", provider: null, lastEventAt: null, eventCount: 0, hasHistoricalData: false };
 
 const anomalyContext: AnomalyCellContext = {
   kind: "anomaly",
@@ -63,6 +67,11 @@ describe("buildCellActions", () => {
     ]);
     const exclude = buildCellActions(coverageContext, () => undefined).find((entry) => entry.id === "exclude");
     expect(exclude?.type !== "divider" && exclude?.danger).toBe(true);
+  });
+
+  it.each(["", " ", "?"])("disables monitoring changes when the coverage symbol is unresolved (%j)", (symbol) => {
+    const action = buildCellActions({ ...coverageContext, symbol }, vi.fn()).find((entry) => entry.id === "exclude");
+    expect(action).toMatchObject({ disabled: true });
   });
 
   it("projects anomaly actions without a destructive item", () => {
@@ -201,36 +210,42 @@ describe("useCellActions", () => {
     }
   );
 
-  it("gates exclude behind a confirmation dialog before archiving", async () => {
+  it("explains the monitoring change before archiving and verifies the configured list", async () => {
     const user = userEvent.setup();
     const toast = stubToast();
-    const archiveSymbol = vi.fn().mockResolvedValue({ success: true, symbol: "GME" });
+    const archiveSymbol = vi.fn().mockResolvedValue(archiveReceipt);
+    const getSymbols = vi.fn().mockResolvedValue([configured]);
 
-    render(<Harness context={coverageContext} toast={toast} api={{ archiveSymbol }} />);
+    render(<Harness context={coverageContext} toast={toast} api={{ archiveSymbol, getSymbols }} />);
 
     await user.click(screen.getByRole("button", { name: "Open actions" }));
-    await user.click(await screen.findByRole("menuitem", { name: /Exclude symbol/ }));
+    await user.click(await screen.findByRole("menuitem", { name: /Stop monitoring/ }));
 
     // The archive must not fire until the operator confirms.
     expect(archiveSymbol).not.toHaveBeenCalled();
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("Exclude GME?");
+    expect(dialog).toHaveAccessibleName("Stop monitoring GME?");
+    expect(dialog).toHaveAccessibleDescription(/Historical data is preserved.*coverage report/i);
 
-    await user.click(screen.getByRole("button", { name: "Exclude symbol" }));
+    await user.click(screen.getByRole("button", { name: "Stop monitoring" }));
     await waitFor(() => expect(archiveSymbol).toHaveBeenCalledWith("GME"));
+    expect(getSymbols).toHaveBeenCalledWith({ allowDevelopmentFallback: false, requireCompleteResponse: true, signal: expect.any(AbortSignal) });
+    expect(toast.success).toHaveBeenCalledWith("Stopped monitoring GME", expect.stringContaining("coverage report"));
   });
 
   it("cancels exclude without archiving", async () => {
     const user = userEvent.setup();
     const archiveSymbol = vi.fn();
 
-    render(<Harness context={coverageContext} toast={stubToast()} api={{ archiveSymbol }} />);
+    const getSymbols = vi.fn().mockResolvedValue([]);
+    render(<Harness context={coverageContext} toast={stubToast()} api={{ archiveSymbol, getSymbols }} />);
 
     await user.click(screen.getByRole("button", { name: "Open actions" }));
-    await user.click(await screen.findByRole("menuitem", { name: /Exclude symbol/ }));
+    await user.click(await screen.findByRole("menuitem", { name: /Stop monitoring/ }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(archiveSymbol).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Open actions" })).toHaveFocus();
   });
 
   it("keeps the confirm dialog open and undismissable while the action is in flight", async () => {
@@ -238,16 +253,17 @@ describe("useCellActions", () => {
     let resolveArchive: (() => void) | undefined;
     const archiveSymbol = vi.fn(
       () =>
-        new Promise<{ success: boolean; symbol: string }>((resolve) => {
-          resolveArchive = () => resolve({ success: true, symbol: "GME" });
+        new Promise<typeof archiveReceipt>((resolve) => {
+          resolveArchive = () => resolve(archiveReceipt);
         })
     );
 
-    render(<Harness context={coverageContext} toast={stubToast()} api={{ archiveSymbol }} />);
+    const getSymbols = vi.fn().mockResolvedValue([]);
+    render(<Harness context={coverageContext} toast={stubToast()} api={{ archiveSymbol, getSymbols }} />);
 
     await user.click(screen.getByRole("button", { name: "Open actions" }));
-    await user.click(await screen.findByRole("menuitem", { name: /Exclude symbol/ }));
-    await user.click(screen.getByRole("button", { name: "Exclude symbol" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Stop monitoring/ }));
+    await user.click(screen.getByRole("button", { name: "Stop monitoring" }));
 
     // In flight: the confirm control is disabled and Escape must not dismiss the dialog.
     await waitFor(() => expect(screen.getByRole("button", { name: "Working…" })).toBeDisabled());
@@ -282,6 +298,132 @@ describe("useCellActions", () => {
     await user.click(await screen.findByRole("menuitem", { name: /Open provider capability matrix/ }));
 
     expect(onOpenCapabilityMatrix).toHaveBeenCalledWith("AMC");
+  });
+});
+
+function monitoringFlow(archiveSymbol: CellActionApi["archiveSymbol"], getSymbols: CellActionApi["getSymbols"]) {
+  const toast = stubToast();
+  const refresh = vi.fn();
+  const storage = { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() };
+  const { result, unmount } = renderHook(() => ({
+    actions: useCellActions({ toast, api: { archiveSymbol, getSymbols }, onAfterMutation: refresh }),
+    history: useActivityLog().entries
+  }), {
+    wrapper: ({ children }) => <ActivityLogProvider storage={storage}>{children}</ActivityLogProvider>
+  });
+  act(() => result.current.actions.run({ ...coverageContext, sourcesLabel: "configured-streaming, canonical-symbol-registry" }, "exclude"));
+  const submit = () => result.current.actions.resolveConfirm(true);
+  return { result, toast, refresh, submit, unmount };
+}
+
+describe("monitoring command receipts", () => {
+  it.each([200, 202, 204, 404])("requires a final HTTP receipt before checking configured symbols (%i)", async (status) => {
+    const body = { archived: "GME", message: archiveReceipt.message };
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(status === 204 ? new Response(null, { status }) : Response.json(status === 404 ? { error: "Symbol not found" } : body, { status }))
+      .mockResolvedValueOnce(Response.json([configured]));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { result, toast, submit } = monitoringFlow(archiveSymbol, getSymbols);
+      act(() => submit());
+      await waitFor(() => expect(result.current.actions.confirm).toBeNull());
+      expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/symbols/GME/archive", expect.objectContaining({ method: "POST" }));
+      if (status === 200) {
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/symbols", expect.any(Object));
+        expect(toast.success).toHaveBeenCalledWith("Stopped monitoring GME", expect.stringContaining("coverage report"));
+      } else {
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(toast.success).not.toHaveBeenCalled();
+        expect(result.current.history).toEqual([]);
+        expect(toast.danger).toHaveBeenCalled();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("submits once and waits for readback before reporting a monitoring change, even with a retained gap", async () => {
+    const archive = vi.fn().mockResolvedValue(archiveReceipt);
+    let finish!: () => void;
+    const read = vi.fn(() => new Promise<[]>((resolve) => { finish = () => resolve([]); }));
+    const { result, toast, refresh, submit } = monitoringFlow(archive, read);
+    await act(async () => { submit(); submit(); });
+    expect(archive).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(result.current.actions.running).toBe(true);
+    expect(result.current.actions.confirm).not.toBeNull();
+    expect(result.current.history).toEqual([]);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    await act(async () => finish());
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(result.current.history).toMatchObject([{ title: "Stopped monitoring GME", detail: expect.stringContaining("coverage report") }]);
+    expect(result.current.actions.confirm).toBeNull();
+  });
+
+  it.each([
+    null, {}, { success: true, symbol: "GME" }, { ...archiveReceipt, success: false }, { ...archiveReceipt, archived: "MSFT" },
+    { ...archiveReceipt, archived: null }, { ...archiveReceipt, message: "" }, { ...archiveReceipt, httpStatus: 202 }
+  ])("does not confirm an invalid archive receipt (%j)", async (receipt) => {
+    const read = vi.fn().mockResolvedValue([]);
+    const { result, toast, refresh, submit } = monitoringFlow(vi.fn().mockResolvedValue(receipt), read);
+    await act(async () => submit());
+    expect(read).not.toHaveBeenCalled();
+    expect(toast.danger).toHaveBeenCalledWith("Monitoring change unconfirmed for GME", expect.stringMatching(/watchlist/i));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(result.current.history).toEqual([]);
+  });
+
+  it.each([
+    { rows: null }, { rows: {} }, { rows: [null] }, { rows: [{}] }, { rows: [{ symbol: " " }] },
+    { rows: [{ symbol: "OTHER" }] }, { rows: [{ ...configured, symbol: " gme " }] }, { rows: [{ ...configured, symbol: "GME" }] }
+  ])("rejects incomplete or contradictory readback ($rows)", async ({ rows }) => {
+    const read = vi.fn().mockResolvedValue(rows);
+    const { result, toast, refresh, submit } = monitoringFlow(vi.fn().mockResolvedValue(archiveReceipt), read);
+    await act(async () => submit());
+    expect(read).toHaveBeenCalledWith({ allowDevelopmentFallback: false, requireCompleteResponse: true, signal: expect.any(AbortSignal) });
+    expect(toast.danger).toHaveBeenCalledWith("Monitoring change unconfirmed for GME", expect.stringMatching(/watchlist/i));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(result.current.history).toEqual([]);
+  });
+
+  it.each(["archive", "readback"])("does not publish a late %s after leaving the workspace", async (stage) => {
+    let finish!: () => void;
+    const delay = new Promise<void>((resolve) => { finish = resolve; });
+    const archive = vi.fn().mockResolvedValue(archiveReceipt);
+    const read = vi.fn().mockResolvedValue([]);
+    if (stage === "archive") archive.mockReturnValueOnce(delay.then(() => archiveReceipt));
+    else read.mockReturnValueOnce(delay.then(() => []));
+    const { result, toast, refresh, submit, unmount } = monitoringFlow(archive, read);
+    await act(async () => submit());
+    expect(archive).toHaveBeenCalledTimes(1);
+    unmount();
+    await act(async () => finish());
+    if (stage === "archive") expect(read).not.toHaveBeenCalled();
+    else expect(read.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.danger).not.toHaveBeenCalled();
+    expect(result.current.history).toEqual([]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it.each(["archive", "readback"])("keeps a failed %s unconfirmed without retrying the mutation", async (step) => {
+    const archive = vi.fn().mockResolvedValue(archiveReceipt);
+    const read = vi.fn().mockResolvedValue([]);
+    if (step === "archive") archive.mockRejectedValueOnce(new Error("Symbol not found"));
+    else read.mockRejectedValueOnce(new Error("Offline"));
+    const { result, toast, refresh, submit } = monitoringFlow(archive, read);
+    await act(async () => submit());
+    expect(archive).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(step === "archive" ? 0 : 1);
+    expect(toast.danger).toHaveBeenCalledWith("Monitoring change unconfirmed for GME", expect.stringMatching(/watchlist/i));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(result.current.history).toEqual([]);
+    expect(result.current.actions.running).toBe(false);
   });
 });
 

@@ -1028,6 +1028,8 @@ export interface LedgerJournalLine {
   description: string;
   totalDebits: number;
   totalCredits: number;
+  totalDebitsExact?: string;
+  totalCreditsExact?: string;
   lineCount: number;
   accountScopeId?: string | null;
   accountScopeDisplayName?: string | null;

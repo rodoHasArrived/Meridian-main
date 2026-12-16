@@ -1,4 +1,5 @@
-import { screen, within } from "@testing-library/react";
+import { Link } from "react-router-dom";
+import { fireEvent, screen, within } from "@testing-library/react";
 import * as api from "@/lib/api";
 import * as ledgerReportsApi from "@/lib/ledger-reports-api";
 import { getLedgerJournalEntryTaxResults } from "@/lib/ledger-tax-results-api";
@@ -103,6 +104,7 @@ async function renderScreen(initialEntry: string) {
 describe("JournalEntryDetailScreen", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(ledgerReportsApi.getLedgerBooks).mockResolvedValue([]);
     vi.mocked(getLedgerJournalEntryTaxResults).mockImplementation(async (scope) => ({
       ...scope, functionalCurrency: "EUR", evaluatedAt: "2026-06-30T00:00:00Z", evidenceState: "Available", message: "No retained disposal for this posting.", disposals: []
     }));
@@ -189,7 +191,8 @@ describe("JournalEntryDetailScreen", () => {
     expect(await screen.findByText("Summary-only entry")).toBeInTheDocument();
     expect(screen.getByText(/only the run-ledger summary is available/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Posting summary" })).toBeInTheDocument();
-    expect(screen.getAllByText("$500.00").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("≈ 500 (currency unavailable)")).toHaveLength(2);
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open in Run Ledger" })).toHaveAttribute(
       "href",
       "/strategy/run-ledger?runId=run-42"
@@ -207,8 +210,96 @@ describe("JournalEntryDetailScreen", () => {
     await renderScreen("/accounting/journal-entries/detail?journalEntryId=je-posted-1&runId=run-42");
 
     expect(await screen.findByText("Summary-only entry")).toBeInTheDocument();
-    expect(api.getRunLedgerJournal).toHaveBeenCalledWith("run-42");
+    expect(api.getRunLedgerJournal).toHaveBeenCalledWith("run-42", {}, { allowDevelopmentFallback: false });
+    expect(screen.getAllByText("≈ 500 (currency unavailable)")).toHaveLength(2);
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [0.001, "≈ 0.001"], [0, "0"], [1e-7, "≈ 0.0000001"], [1234.56789, "≈ 1,234.56789"]
+  ] as const)("preserves %s in a run summary without inventing currency or precision", async (value, expected) => {
+    vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce(workbench);
+    vi.mocked(api.getRunLedgerJournal).mockResolvedValueOnce([{ ...journalLine, totalDebits: value, totalCredits: value }]);
+
+    await renderScreen("/accounting/journal-entries/detail?journalEntryId=je-posted-1&runId=run-42");
+
+    expect(await screen.findAllByText(`${expected} (currency unavailable)`)).toHaveLength(2);
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
+  });
+
+  it.each([null, NaN, 1e-29, 100000000000000.02, Number.MAX_SAFE_INTEGER + 1])("withholds an unsupported run total %s without losing a real zero", async (value) => {
+    vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce(workbench);
+    vi.mocked(api.getRunLedgerJournal).mockResolvedValueOnce([{ ...journalLine, totalDebits: value, totalCredits: 0 }] as never);
+
+    await renderScreen("/accounting/journal-entries/detail?journalEntryId=je-posted-1&runId=run-42");
+
+    expect(screen.getByText("Total debits").parentElement).toHaveTextContent("Not available");
+    expect(screen.getByText("Total credits").parentElement).toHaveTextContent("0 (currency unavailable)");
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
+  });
+
+  it("uses exact decimal strings for large cents and finer units in the run ledger", async () => {
+    vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce(workbench);
+    vi.mocked(api.getRunLedgerJournal).mockResolvedValueOnce([{
+      ...journalLine,
+      totalDebits: Number("9007199254740993.0100"), totalDebitsExact: "9007199254740993.0100",
+      totalCredits: 0.001, totalCreditsExact: "0.001"
+    }]);
+
+    await renderScreen("/accounting/journal-entries/detail?journalEntryId=je-posted-1&runId=run-42");
+
+    expect(screen.getByText("Total debits").parentElement).toHaveTextContent("9,007,199,254,740,993.0100 (currency unavailable)");
+    expect(screen.getByText("Total credits").parentElement).toHaveTextContent("0.001 (currency unavailable)");
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
+    expect(api.getManualJournalEntryWorkbench).toHaveBeenCalledWith({}, { allowDevelopmentFallback: false });
+  });
+
+  it.each(["", "$500", "invalid", "501", "5e2", null])("does not fall back to a numeric amount when exact text is invalid (%s)", async exact => {
+    vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce(workbench);
+    vi.mocked(api.getRunLedgerJournal).mockResolvedValueOnce([{ ...journalLine, totalDebitsExact: exact }] as never);
+
+    await renderScreen("/accounting/journal-entries/detail?journalEntryId=je-posted-1&runId=run-42");
+
+    expect(screen.getByText("Total debits").parentElement).toHaveTextContent("Not available");
+    expect(screen.getByText("Total credits").parentElement).toHaveTextContent("≈ 500 (currency unavailable)");
+  });
+
+  it("never requests tax results for a new route with the previous book", async () => {
+    vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries)
+      .mockResolvedValueOnce([{
+        ...journalLine, ledgerBookId: "book-1", periodId: "period-7",
+        lines: [{ entryId: "line", journalEntryId: "je-posted-1", debit: 500, credit: 0, accountName: "Cash" }]
+      }] as never).mockResolvedValueOnce([]);
+    renderWithRouter(<><Link to="?journalEntryId=next&periodId=period-8&ledgerBookId=book-2">Next posting</Link>
+      <JournalEntryDetailScreen /></>, { initialEntries: ["/accounting/journal-entries/detail?journalEntryId=je-posted-1&periodId=period-7"] });
+    await screen.findByRole("table");
+    expect(getLedgerJournalEntryTaxResults).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Next posting"));
+    await screen.findByRole("heading", { name: "Journal entry not found" });
+    expect(getLedgerJournalEntryTaxResults).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Cash sweep")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { lines: Array(2).fill({ entryId: "line", journalEntryId: "je-posted-1", debit: 500, credit: 0 }) },
+    { lines: [{ entryId: "line", journalEntryId: "je-posted-1", debit: 500, credit: 500 }] },
+    { lines: [] }, { lines: null }, { ledgerBookId: null }, { ledgerBookId: "other" }, { periodId: "other" },
+    { lines: [{ entryId: "line", journalEntryId: "other", debit: 500, credit: 0 }] }
+  ])("withholds incomplete or foreign period detail and tax lookups (%j)", async overrides => {
+    vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockResolvedValueOnce([{
+      ...journalLine, ledgerBookId: "book-1", periodId: "period-7",
+      lines: [{ entryId: "line", journalEntryId: "je-posted-1", debit: 500, credit: 0 }], ...overrides
+    }] as never);
+
+    await renderScreen("/accounting/journal-entries/detail?journalEntryId=je-posted-1&periodId=period-7&ledgerBookId=book-1&runId=run-42");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("incomplete or does not match");
+    expect(screen.queryByText("Cash sweep")).not.toBeInTheDocument();
+    expect(screen.queryByText("Posting summary")).not.toBeInTheDocument();
+    expect(ledgerReportsApi.getLedgerBooks).not.toHaveBeenCalled();
+    expect(getLedgerJournalEntryTaxResults).not.toHaveBeenCalled();
+    expect(api.getRunLedgerJournal).not.toHaveBeenCalled();
   });
 
   it("renders a not-found state when the entry cannot be located anywhere", async () => {
@@ -235,7 +326,7 @@ describe("JournalEntryDetailScreen", () => {
     vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce(workbench);
     vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockResolvedValueOnce([
       {
-        journalEntryId: "je-posted-1",
+        journalEntryId: "je-posted-1", periodId: "period-7", ledgerBookId: "book-1",
         timestamp: "2026-06-30T00:00:00Z",
         description: "Posted close entry",
         totalDebits: 500,
@@ -256,7 +347,7 @@ describe("JournalEntryDetailScreen", () => {
     expect(await screen.findByRole("table")).toBeInTheDocument();
     expect(screen.getByText("Sweep in")).toBeInTheDocument();
     expect(screen.queryByText("Summary-only entry")).not.toBeInTheDocument();
-    expect(ledgerReportsApi.getLedgerPeriodJournalEntries).toHaveBeenCalledWith("period-7");
+    expect(ledgerReportsApi.getLedgerPeriodJournalEntries).toHaveBeenCalledWith("period-7", {}, { allowDevelopmentFallback: false });
     expect(screen.queryByRole("heading", { name: "Journal entry not found" })).not.toBeInTheDocument();
     // The posted journal and a strategy run are different books; a period scope must never
     // fall back to the run ledger.
@@ -266,7 +357,7 @@ describe("JournalEntryDetailScreen", () => {
     vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce(workbench);
     vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockResolvedValueOnce([
       {
-        journalEntryId: "je-fill-1", timestamp: "2026-06-30T00:00:00Z", description: "Trade fill", totalDebits: 500, totalCredits: 500, isBalanced: true,
+        journalEntryId: "je-fill-1", periodId: "period-7", ledgerBookId: "book-1", timestamp: "2026-06-30T00:00:00Z", description: "Trade fill", totalDebits: 500, totalCredits: 500, isBalanced: true,
         lines: [
           { entryId: "e-1", journalEntryId: "je-fill-1", timestamp: "2026-06-30T00:00:00Z", accountName: "Securities", accountType: "Asset", debit: 500, credit: 0, description: "Buy AAPL" },
           { entryId: "e-2", journalEntryId: "je-fill-1", timestamp: "2026-06-30T00:00:00Z", accountName: "Cash", accountType: "Asset", debit: 0, credit: 500, description: "Settle" }
@@ -288,7 +379,7 @@ describe("JournalEntryDetailScreen", () => {
   it("shows no lineage for a posted entry not recorded from an execution", async () => {
     vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce(workbench);
     vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockResolvedValueOnce([
-      { journalEntryId: "je-close-1", timestamp: "2026-06-30T00:00:00Z", description: "Close", totalDebits: 1, totalCredits: 1, isBalanced: true,
+      { journalEntryId: "je-close-1", periodId: "period-7", ledgerBookId: "book-1", timestamp: "2026-06-30T00:00:00Z", description: "Close", totalDebits: 1, totalCredits: 1, isBalanced: true,
         lines: [{ entryId: "e-1", journalEntryId: "je-close-1", timestamp: "2026-06-30T00:00:00Z", accountName: "Cash", accountType: "Asset", debit: 1, credit: 0, description: "x" },
           { entryId: "e-2", journalEntryId: "je-close-1", timestamp: "2026-06-30T00:00:00Z", accountName: "Equity", accountType: "Equity", debit: 0, credit: 1, description: "y" }] }
     ] as never);

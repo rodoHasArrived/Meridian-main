@@ -1,3 +1,4 @@
+import { ProviderRecovery } from "./data-screen.provider-recovery";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import {
@@ -427,10 +428,8 @@ function DataScreenContent({
       ) : null}
 
       <section className="data-management-main" aria-label="Data sections">
-        {activeWorkstream !== "overview" && !showBackfillWorkstream && !showOperationsWorkstream && !showAssuranceWorkstream ? (
-          <RouteFocusCard
-            state={vm.routeFocusCard}
-          />
+        {activeWorkstream !== "overview" && !showBackfillWorkstream && !showOperationsWorkstream && !showAssuranceWorkstream && !showProviderWorkstream ? (
+          <RouteFocusCard state={vm.routeFocusCard} />
         ) : null}
 
         {showImportWorkstream ? (
@@ -442,10 +441,6 @@ function DataScreenContent({
             onWorkbookSelect={vm.previewDataUploadWorkbook}
           />
         ) : null}
-
-        {showProviderWorkstream ? <ProviderAccountingRegion /> : null}
-
-        {showProviderWorkstream ? <CanonicalSymbolRegistryRegion /> : null}
 
         {showProviderWorkstream ? (
         <section aria-labelledby="data-provider-health-title" className="workspace-region data-provider-region">
@@ -504,6 +499,8 @@ function DataScreenContent({
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
+            <ProviderRecovery rows={vm.providerSection.rows} selectedId={vm.providerSection.selectedRowId}
+              select={vm.selectProvider} selectTab={vm.selectProviderTab} />
             {vm.providerSection.hasRows ? (
               <>
                 <div
@@ -552,7 +549,7 @@ function DataScreenContent({
                   maxVisibleRows={100}
                 />
                 </div>
-                <ProviderDetailPanel
+                <div id="provider-inspection" tabIndex={-1}><ProviderDetailPanel
                   detail={vm.providerSection.selectedDetail}
                   emptyState={vm.providerSection.detailEmptyState}
                   activeTab={vm.selectedProviderTab}
@@ -560,7 +557,7 @@ function DataScreenContent({
                   operatorUsername={operatorUsername}
                   onTabSelect={vm.selectProviderTab}
                   onVerify={vm.verifySelectedProvider}
-                />
+                /></div>
               </div>
               </>
             ) : (
@@ -572,14 +569,17 @@ function DataScreenContent({
 
         {showProviderWorkstream ? (
           <>
-            <ProviderActivationPanel />
+            <div id="provider-activation" tabIndex={-1}><ProviderActivationPanel /></div>
             <FailoverRegion />
             <AlpacaFeedRegion />
             <BackfillProviderEditorRegion />
             <BackfillBudgetEditor example={vm.form} />
-            <DataRoutingPreviewPanel />
+            <div id="provider-routing" tabIndex={-1}><DataRoutingPreviewPanel /></div>
             <DeclarativeSourceResolutionRegion canManageProviders={canManageProviders} />
             <RateLimitHistoryPanel />
+            <RouteFocusCard state={vm.routeFocusCard} />
+            <div id="provider-accounting" tabIndex={-1}><ProviderAccountingRegion /></div>
+            <div id="provider-symbols" tabIndex={-1}><CanonicalSymbolRegistryRegion /></div>
           </>
         ) : null}
 

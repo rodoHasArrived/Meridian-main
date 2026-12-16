@@ -5,14 +5,39 @@ title = "Meridian gitleaks configuration"
 useDefault = true
 
 # ---------------------------------------------------------------------------
-# Path-bound allowlists
+# Whole-file exclusions
 #
-# Every exception must be scoped to the exact fixture or documentation file
-# that owns the placeholder. Avoid stopword-only global suppressions because
-# they can hide real credentials in unrelated source files.
+# A top-level [[allowlists]] entry whose `paths` match a file makes Gitleaks
+# 8.25 skip that file entirely, before any rule runs, even when the entry also
+# sets `condition = "AND"` with `regexes` or `stopwords`. Use one only for a
+# generated file that can never hold a credential, and give it `paths` alone.
 # ---------------------------------------------------------------------------
 [[allowlists]]
-id          = "design-system-key-value-grid-source-hash"
+id          = "generated-database-catalog-fingerprints"
+description = "Deterministic generated database catalog contains schema fingerprints and key metadata, never credentials"
+paths       = [
+    '''^database/manifest/catalog\.json$''',
+]
+
+# ---------------------------------------------------------------------------
+# Path-bound placeholder exceptions
+#
+# Every exception must be scoped to the exact fixture or documentation file
+# that owns the placeholder. Avoid stopword-only suppressions because they can
+# hide real credentials in unrelated source files.
+#
+# These entries extend the default generic-api-key rule instead of being
+# top-level allowlists, so the rest of each file is still scanned: a path
+# matches, and only the listed placeholder or digest line is excused. Every
+# finding they excuse came from generic-api-key; a placeholder another rule
+# flags needs that rule's own [[rules]] block. The comment above each entry
+# keeps its former allowlist id for history searches.
+# ---------------------------------------------------------------------------
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+# design-system-key-value-grid-source-hash
 description = "Verified SHA-256 digests of components/data/KeyValueGrid.jsx recorded in design-system build provenance (one per revision of that file)"
 condition   = "AND"
 paths       = [
@@ -24,8 +49,8 @@ regexes     = [
     '''^94656a4ba732dfcae2adc551d11e548d0fae2c6a4d067e7578b5ec13dd0be9c7$''',
 ]
 
-[[allowlists]]
-id          = "design-system-api-content-hashes"
+[[rules.allowlists]]
+# design-system-api-content-hashes
 description = "Design-system API manifests map file paths and evidence keys to SHA-256 content digests, never credentials"
 condition   = "AND"
 paths       = [
@@ -37,15 +62,45 @@ regexes     = [
     '''^\s*"[^"]+":\s*"(sha256:)?[0-9a-f]{64}",?\s*$''',
 ]
 
-[[allowlists]]
-id          = "generated-database-catalog-fingerprints"
-description = "Deterministic generated database catalog contains schema fingerprints and key metadata, never credentials"
+[[rules.allowlists]]
+# nuget-lock-manifest-content-hashes
+description = "NuGet lock-profile manifests map project paths to SHA-256 content digests, never credentials"
+condition   = "AND"
 paths       = [
-    '''^database/manifest/catalog\.json$''',
+    '''^build/nuget-locks/[A-Za-z0-9-]+/manifest\.json$''',
+]
+# Match the whole JSON entry, so a non-hash value in these files still reports.
+regexTarget = "line"
+regexes     = [
+    '''^\s*"[^"]+":\s*"(sha256:)?[0-9a-f]{64}",?\s*$''',
 ]
 
-[[allowlists]]
-id          = "provider-projection-test-correlation-placeholder"
+[[rules.allowlists]]
+# external-engine-interop-evidence-hashes
+description = "Retained cross-engine evidence manifests record SHA-256 reproducibility and content digests, never credentials"
+condition   = "AND"
+paths       = [
+    '''^docs/testing/evidence/external-engine-interop-\d{4}-\d{2}-\d{2}/manifest\.[A-Za-z0-9.-]+\.json$''',
+]
+regexTarget = "line"
+regexes     = [
+    '''^\s*"[^"]+":\s*"(sha256:)?[0-9a-f]{64}",?\s*$''',
+]
+
+[[rules.allowlists]]
+# declarative-connector-synthetic-test-secrets
+description = "Declarative connector tests use labelled synthetic secrets to prove redaction and receipts; the CSV value survives only in history"
+condition   = "AND"
+paths       = [
+    '''^tests/Meridian\.Tests/Infrastructure/Providers/Declarative/Declarative(CsvConnector|InstanceHealth)Tests\.cs$''',
+]
+stopwords   = [
+    "tabula-synthetic-key-1",
+    "synthetic-health-secret-91c2",
+]
+
+[[rules.allowlists]]
+# provider-projection-test-correlation-placeholder
 description = "Provider projection history contains one deterministic test correlation label, not a credential"
 condition   = "AND"
 paths       = [
@@ -55,8 +110,8 @@ stopwords   = [
     "correlation-42",
 ]
 
-[[allowlists]]
-id          = "tax-lot-rekey-test-lot-label"
+[[rules.allowlists]]
+# tax-lot-rekey-test-lot-label
 description = "Account re-key tests label a fixture tax lot; the generic rule reads the preceding LegacyRekeyAccount argument as a key name"
 condition   = "AND"
 paths       = [
@@ -66,8 +121,8 @@ stopwords   = [
     "lot-legacy-20260512",
 ]
 
-[[allowlists]]
-id          = "docs-api-reference-placeholder"
+[[rules.allowlists]]
+# docs-api-reference-placeholder
 description = "Public documentation placeholder API key"
 condition   = "AND"
 paths       = [
@@ -78,8 +133,8 @@ stopwords   = [
     "your-key",
 ]
 
-[[allowlists]]
-id          = "config-validation-test-placeholders"
+[[rules.allowlists]]
+# config-validation-test-placeholders
 description = "Config validation tests use deliberately fake Alpaca credentials"
 condition   = "AND"
 paths       = [
@@ -90,8 +145,8 @@ stopwords   = [
     "VALIDKEYID",
 ]
 
-[[allowlists]]
-id          = "polygon-client-test-placeholder"
+[[rules.allowlists]]
+# polygon-client-test-placeholder
 description = "Polygon client tests use a deliberately fake API key"
 condition   = "AND"
 paths       = [
@@ -102,8 +157,8 @@ stopwords   = [
     "valid_environment_api_key",
 ]
 
-[[allowlists]]
-id          = "polygon-subscription-test-placeholder"
+[[rules.allowlists]]
+# polygon-subscription-test-placeholder
 description = "Polygon subscription tests use a deliberately fake API key"
 condition   = "AND"
 paths       = [
@@ -113,8 +168,8 @@ stopwords   = [
     "valid_polygon_api_key",
 ]
 
-[[allowlists]]
-id          = "finnhub-credential-schema-labels"
+[[rules.allowlists]]
+# finnhub-credential-schema-labels
 description = "Finnhub provider metadata documents environment-variable names, not credential values"
 condition   = "AND"
 paths       = [
@@ -126,8 +181,8 @@ stopwords   = [
     "FINNHUB__APIKEY",
 ]
 
-[[allowlists]]
-id          = "provider-validation-doc-placeholders"
+[[rules.allowlists]]
+# provider-validation-doc-placeholders
 description = "Provider validation docs describe generic API payload evidence, not secret material"
 condition   = "AND"
 paths       = [
@@ -137,8 +192,8 @@ stopwords   = [
     "API payload",
 ]
 
-[[allowlists]]
-id          = "provider-setup-handler-aliases"
+[[rules.allowlists]]
+# provider-setup-handler-aliases
 description = "Provider setup registry contains provider aliases rather than credential values"
 condition   = "AND"
 paths       = [
@@ -148,8 +203,8 @@ stopwords   = [
     "plaidapi",
 ]
 
-[[allowlists]]
-id          = "accounting-configure-wpf-fixture-key"
+[[rules.allowlists]]
+# accounting-configure-wpf-fixture-key
 description = "Accounting Configure tests assert deterministic fixture identifiers"
 condition   = "AND"
 paths       = [
@@ -159,8 +214,8 @@ stopwords   = [
     "7e0be005-49e1-46eb-9d4f-89d75e2328bd",
 ]
 
-[[allowlists]]
-id          = "ib-brokerage-comment-placeholder"
+[[rules.allowlists]]
+# ib-brokerage-comment-placeholder
 description = "IB brokerage tests mention a fixed-income field name in comments"
 condition   = "AND"
 paths       = [

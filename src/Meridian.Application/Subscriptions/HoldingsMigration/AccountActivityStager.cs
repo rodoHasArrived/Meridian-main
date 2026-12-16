@@ -100,99 +100,39 @@ public static class AccountActivityStager
                 ComputeControlTotals(effective));
         }
 
-        string text;
-        try
-        {
-            text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(content);
-        }
-        catch (DecoderFallbackException)
-        {
-            fileBlocked = true;
-            diagnostics.Add(new(null, null, "InvalidEncoding", HoldingsDiagnosticSeverity.Blocking, "Activity files must be UTF-8 text."));
-            return Finish();
-        }
-        if (text.Length > 0 && text[0] == '﻿')
-            text = text[1..];
-
-        var lines = text.Split('\n');
-        var lineIndex = 0;
-        while (lineIndex < lines.Length && string.IsNullOrWhiteSpace(lines[lineIndex]))
-            lineIndex++;
-        if (lineIndex >= lines.Length)
+        var table = ExchangeTableReader.Read(content, profile.Delimiter,
+            new ExchangeCellConventions(profile.DateFormat, profile.DecimalConvention)
+                .WithWholeNumberColumns(profile.Columns, AccountActivitySchema.SchemaVersionField, AccountActivitySchema.SourceRevision),
+            MaxRows, "Activity files");
+        ExchangeTableReader.AddNotes(table, diagnostics);
+        if (table.FileIssue is { } fileIssue)
         {
             fileBlocked = true;
-            diagnostics.Add(new(null, null, "EmptyFile", HoldingsDiagnosticSeverity.Blocking, "The file has no header row."));
+            diagnostics.Add(new(fileIssue.RowNumber, fileIssue.Column, fileIssue.Code, HoldingsDiagnosticSeverity.Blocking, fileIssue.Message));
             return Finish();
         }
-        try
-        {
-            headers.AddRange(CsvLineSplitter.Split(lines[lineIndex].TrimEnd('\r'), profile.Delimiter).Select(h => h.Trim()));
-        }
-        catch (FormatException ex)
-        {
-            fileBlocked = true;
-            diagnostics.Add(new(lineIndex + 1, null, "MalformedHeader", HoldingsDiagnosticSeverity.Blocking, ex.Message));
-            return Finish();
-        }
-        foreach (var duplicate in headers.GroupBy(h => h, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
-            diagnostics.Add(new(lineIndex + 1, duplicate.Key, "DuplicateColumn", HoldingsDiagnosticSeverity.Blocking,
-                $"Column '{duplicate.Key}' appears {duplicate.Count()} times; its meaning is ambiguous."));
-        var indexes = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var (field, header) in profile.Columns)
-        {
-            var index = headers.FindIndex(h => string.Equals(h, header.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (index < 0)
-                diagnostics.Add(new(lineIndex + 1, field, "MissingMappedColumn", HoldingsDiagnosticSeverity.Blocking,
-                    $"Profile {profile.ProfileId} revision {profileRecord.Revision} maps '{field}' to column '{header}', which the file does not contain. The source schema no longer matches this profile."));
-            else
-                indexes[field] = index;
-        }
-        var mappedHeaders = new HashSet<string>(profile.Columns.Values.Select(v => v.Trim()), StringComparer.OrdinalIgnoreCase);
-        foreach (var header in headers.Where(h => !mappedHeaders.Contains(h)))
-        {
-            unmapped.Add(header);
-            diagnostics.Add(new(lineIndex + 1, header, "UnmappedColumn", HoldingsDiagnosticSeverity.Warning,
-                $"Column '{header}' is not mapped and is not imported; it is retained only in the source evidence."));
-        }
+        headers.AddRange(table.Headers);
+        var indexes = ExchangeTableReader.BindColumns(table, profile.Columns, profile.ProfileId, profileRecord.Revision, diagnostics, unmapped);
         if (diagnostics.Any(d => d.Severity == HoldingsDiagnosticSeverity.Blocking))
         {
             fileBlocked = true;
             return Finish();
         }
 
-        var dataRows = 0;
-        for (var i = lineIndex + 1; i < lines.Length; i++)
+        foreach (var row in table.Rows)
         {
-            var line = lines[i].TrimEnd('\r');
-            if (string.IsNullOrWhiteSpace(line))
-                continue;
-            var rowNumber = i + 1;
-            if (++dataRows > MaxRows)
+            if (ExchangeTableReader.TryRejectUnreadableRow(row, headers.Count, diagnostics))
             {
-                fileBlocked = true;
-                diagnostics.Add(new(rowNumber, null, "RowLimitExceeded", HoldingsDiagnosticSeverity.Blocking,
-                    $"Activity files are limited to {MaxRows} data rows; split the file by period."));
-                break;
-            }
-            IReadOnlyList<string> values;
-            try
-            {
-                values = CsvLineSplitter.Split(line, profile.Delimiter);
-            }
-            catch (FormatException ex)
-            {
-                diagnostics.Add(new(rowNumber, null, "MalformedRow", HoldingsDiagnosticSeverity.Blocking, ex.Message));
-                rows.Add(RejectedRow(rowNumber, [line.Length > 1024 ? line[..1024] : line]));
+                rows.Add(RejectedRow(row.RowNumber, row.Values));
                 continue;
             }
-            if (values.Count != headers.Count)
-            {
-                diagnostics.Add(new(rowNumber, null, "FieldCountMismatch", HoldingsDiagnosticSeverity.Blocking,
-                    $"Row has {values.Count} fields; the header has {headers.Count}."));
-                rows.Add(RejectedRow(rowNumber, values));
-                continue;
-            }
-            rows.Add(InterpretRow(rowNumber, values, indexes, profile, cashSign, diagnostics));
+            rows.Add(InterpretRow(row.RowNumber, row.Values, indexes, profile, cashSign, diagnostics));
+        }
+        if (table.RowLimitExceededAtRow is { } limitRow)
+        {
+            fileBlocked = true;
+            diagnostics.Add(new(limitRow, null, "RowLimitExceeded", HoldingsDiagnosticSeverity.Blocking,
+                $"Activity files are limited to {MaxRows} data rows; split the file by period."));
         }
         return Finish();
     }
