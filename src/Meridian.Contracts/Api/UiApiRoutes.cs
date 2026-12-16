@@ -826,6 +826,7 @@ public static class UiApiRoutes
     public const string ExecutionSessionClose = "/api/execution/sessions/{sessionId}/close";
     public const string ExecutionSessionReplay = "/api/execution/sessions/{sessionId}/replay";
     public const string ExecutionSessionReconciliation = "/api/execution/sessions/{sessionId}/reconciliation";
+    public const string ExecutionSessionTca = "/api/execution/sessions/{sessionId}/tca";
 
     // Multi-account execution endpoints
     public const string ExecutionAccounts = "/api/execution/accounts";

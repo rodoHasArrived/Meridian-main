@@ -1309,6 +1309,10 @@ export function executionSessionReplayEndpoint(sessionId: string): string {
   return routeWithParam(UI_API_ROUTES.ExecutionSessionReplay, "sessionId", sessionId);
 }
 
+export function executionSessionTcaEndpoint(sessionId: string): string {
+  return routeWithParam(UI_API_ROUTES.ExecutionSessionTca, "sessionId", sessionId);
+}
+
 export function executionAuditEndpoint(take = 20): string {
   return `${EXECUTION_API_ENDPOINTS.audit}${queryString({ take })}`;
 }

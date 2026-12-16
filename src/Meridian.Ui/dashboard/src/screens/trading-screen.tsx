@@ -10,6 +10,7 @@ import { ExecutionJournalSection } from "./trading-screen.execution-quality";
 import { ConfirmActionDialog } from "./trading-screen.confirm-dialog";
 import { cancelAllDisabledReason } from "./trading-screen.cancel-preview";
 import { PaperReconciliationPanel } from "./trading-screen.paper-reconciliation";
+import { PaperSessionTcaPanel } from "./trading-screen.paper-session-tca";
 import { MarkFreshnessCell } from "@/components/meridian/mark-freshness-cell";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
 import { Link, useLocation } from "react-router-dom";
@@ -2040,6 +2041,7 @@ function PaperSessionDetailPanelView({ detail }: { detail: PaperSessionDetailPan
       )}
 
       {detail.replay && <PaperSessionReplayPanelView panel={detail.replay} />}
+      <PaperSessionTcaPanel key={`tca-${detail.sessionId}`} sessionId={detail.sessionId} />
       <PaperReconciliationPanel key={detail.sessionId} sessionId={detail.sessionId} />
     </div>
   );
