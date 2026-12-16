@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-11-23
+**Reviewed:** 2026-12-16
 
 This is the canonical developer and agent entrypoint for Meridian engineering and contribution work.
 

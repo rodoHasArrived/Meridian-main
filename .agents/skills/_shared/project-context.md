@@ -3,7 +3,7 @@
 > Mirror of the canonical `.claude/skills/_shared/project-context.md` for Agent Skills-compatible
 > hosts.
 >
-> **Last verified:** 2026-09-28
+> **Last verified:** 2026-12-16
 > **Primary grounding docs:** `README.md`, `docs/roadmap/data/*.yml`,
 > `docs/roadmap/generated/ROADMAP_SUMMARY.md`, `docs/product/meridian-design-document.md`,
 > `docs/architecture/meridian-development-intelligence-framework.md`

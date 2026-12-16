@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-10
+**Reviewed:** 2026-12-16
 
 This update reviewed entry paths and prerequisites.
 

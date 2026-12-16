@@ -27,6 +27,9 @@
   <a href="#project-status-and-roadmap">Roadmap</a>
 </p>
 
+**Documentation snapshot:** 2026-12-16. Current status is registry-owned; the generated roadmap
+snapshot below remains authoritative at its rendered date.
+
 <p align="center">
   <img src="docs/screenshots/web/web-daily-control-tower.png" alt="Meridian browser workstation Today queue on the seeded demo: nine ranked items including a blocked cash variance, an incomplete promotion checklist, a stale brokerage sync and open reconciliation breaks, with an evidence drawer showing source, freshness, reconciliation and approval state for the selected item" width="900">
 </p>
