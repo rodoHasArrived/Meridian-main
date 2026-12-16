@@ -87,7 +87,9 @@
             </DataGrid.Columns>
         </DataGrid>
 
-        <Grid Grid.Row="3">
+        <TabControl Grid.Row="3" AutomationProperties.AutomationId="MarginControlTabs">
+          <TabItem Header="Accounts" AutomationProperties.AutomationId="MarginControlAccountsTab">
+        <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="2*" />
                 <ColumnDefinition Width="3*" />
@@ -209,6 +211,28 @@
                                AutomationProperties.LiveSetting="Assertive"
                                AutomationProperties.AutomationId="MarginControlCertificationMessage" />
 
+
+                    <!-- Securities borrow, as the provider reported it. Nothing here is estimated or posted. -->
+                    <TextBlock Text="Securities borrow (provider reported)" FontWeight="SemiBold" Margin="0,4,0,4" />
+                    <WrapPanel Margin="0,0,0,4" AutomationProperties.AutomationId="MarginControlBorrowSummary">
+                        <TextBlock Margin="0,0,16,4"><Run Text="Borrow rows " Foreground="{StaticResource ConsoleTextSecondaryBrush}" /><Run Text="{Binding Borrow.BorrowRowsText, Mode=OneWay}" /></TextBlock>
+                        <TextBlock Margin="0,0,16,4"><Run Text="Daily borrow cost " Foreground="{StaticResource ConsoleTextSecondaryBrush}" /><Run Text="{Binding Borrow.DailyCostText, Mode=OneWay}" FontFamily="{DynamicResource MeridianDataFontFamily}" /></TextBlock>
+                        <TextBlock Margin="0,0,16,4"><Run Text="Borrow collateral " Foreground="{StaticResource ConsoleTextSecondaryBrush}" /><Run Text="{Binding Borrow.CollateralText, Mode=OneWay}" FontFamily="{DynamicResource MeridianDataFontFamily}" /></TextBlock>
+                        <TextBlock Margin="0,0,16,4"><Run Text="Shorts without borrow " Foreground="{StaticResource ConsoleTextSecondaryBrush}" /><Run Text="{Binding Borrow.ShortsWithoutBorrowText, Mode=OneWay}" /></TextBlock>
+                    </WrapPanel>
+                    <DataGrid DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Page}}"
+                              ItemsSource="{Binding SelectedBorrowRecalls}"
+                              AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" MaxHeight="140" Margin="0,0,0,8"
+                              AutomationProperties.Name="Recalled or unavailable borrows"
+                              AutomationProperties.AutomationId="MarginControlBorrowRecalls">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Urgency" Binding="{Binding Label}" />
+                            <DataGridTextColumn Header="Symbol" Binding="{Binding Symbol}" />
+                            <DataGridTextColumn Header="Quantity" Binding="{Binding QuantityText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" />
+                            <DataGridTextColumn Header="Recall date" Binding="{Binding RecallDateText}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
                     <TextBlock Text="Position contributions to the shadow estimate" FontWeight="SemiBold" Margin="0,4,0,4" />
                     <DataGrid DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Page}}"
                               ItemsSource="{Binding SelectedPositions}"
@@ -231,5 +255,146 @@
                 </StackPanel>
             </ScrollViewer>
         </Grid>
+          </TabItem>
+
+          <!-- Provider-reported financing charges. Every figure is the broker's own, by currency. -->
+          <TabItem Header="Financing costs" AutomationProperties.AutomationId="MarginControlFinancingTab">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel Margin="0,8,0,0">
+                <WrapPanel>
+                    <StackPanel Margin="0,0,12,0">
+                        <Label Content="_From (yyyy-MM-dd)" Target="{Binding ElementName=FinancingFromBox}" Padding="0,0,0,2" />
+                        <TextBox x:Name="FinancingFromBox" Text="{Binding FinancingFromText, UpdateSourceTrigger=PropertyChanged}" Width="120"
+                                 AutomationProperties.Name="Financing costs from date" AutomationProperties.AutomationId="MarginControlFinancingFrom" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,12,0">
+                        <Label Content="_To (yyyy-MM-dd)" Target="{Binding ElementName=FinancingToBox}" Padding="0,0,0,2" />
+                        <TextBox x:Name="FinancingToBox" Text="{Binding FinancingToText, UpdateSourceTrigger=PropertyChanged}" Width="120"
+                                 AutomationProperties.Name="Financing costs to date" AutomationProperties.AutomationId="MarginControlFinancingTo" />
+                    </StackPanel>
+                    <Button Content="Load financing costs" Command="{Binding LoadFinancingCommand}" VerticalAlignment="Bottom"
+                            AutomationProperties.AutomationId="MarginControlFinancingLoad" />
+                </WrapPanel>
+                <TextBlock Text="{Binding FinancingStatusText}" TextWrapping="Wrap" Margin="0,8,0,0"
+                           AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="MarginControlFinancingStatus" />
+                <TextBlock Text="{Binding FinancingAuthorityNote}" TextWrapping="Wrap" Margin="0,4,0,8" Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                <DataGrid ItemsSource="{Binding FinancingRows}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" MaxHeight="300"
+                          AutomationProperties.Name="Financing costs by account and currency" AutomationProperties.AutomationId="MarginControlFinancingRows">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Account" Binding="{Binding Account}" />
+                        <DataGridTextColumn Header="Currency" Binding="{Binding Currency}" />
+                        <DataGridTextColumn Header="Margin interest" Binding="{Binding MarginInterestText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Borrow fees" Binding="{Binding BorrowFeesText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Credit interest" Binding="{Binding CreditInterestText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Borrow rebates" Binding="{Binding BorrowRebatesText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Charged net" Binding="{Binding ChargedNetText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Accrued, not charged" Binding="{Binding AccruedNotChargedText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Events" Binding="{Binding EventCountText}" />
+                        <DataGridTextColumn Header="Period" Binding="{Binding PeriodText}" />
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock Text="Totals by currency (never combined across currencies)" FontWeight="SemiBold" Margin="0,12,0,4" />
+                <DataGrid ItemsSource="{Binding FinancingTotals}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" MaxHeight="160"
+                          AutomationProperties.Name="Financing cost totals by currency" AutomationProperties.AutomationId="MarginControlFinancingTotals">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Currency" Binding="{Binding Currency}" />
+                        <DataGridTextColumn Header="Accounts" Binding="{Binding Account}" />
+                        <DataGridTextColumn Header="Margin interest" Binding="{Binding MarginInterestText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Borrow fees" Binding="{Binding BorrowFeesText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Credit interest" Binding="{Binding CreditInterestText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Borrow rebates" Binding="{Binding BorrowRebatesText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Charged net" Binding="{Binding ChargedNetText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock Text="Borrow fee checks" FontWeight="SemiBold" Margin="0,12,0,4" />
+                <DataGrid ItemsSource="{Binding BorrowFeeChecks}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" MaxHeight="160"
+                          AutomationProperties.Name="Borrow fee checks" AutomationProperties.AutomationId="MarginControlBorrowFeeChecks">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Account" Binding="{Binding Account}" />
+                        <DataGridTextColumn Header="Symbol" Binding="{Binding Symbol}" />
+                        <DataGridTextColumn Header="Status" Binding="{Binding Status}" />
+                        <DataGridTextColumn Header="Reported daily cost" Binding="{Binding ReportedDailyCostText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Latest fee charged" Binding="{Binding LatestFeeText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Variance" Binding="{Binding VarianceText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock Text="{Binding FinancingNotesText}" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+
+          <!-- Hypothetical stress. Model output only; the desktop never retains a run. -->
+          <TabItem Header="Stress (hypothetical)" AutomationProperties.AutomationId="MarginControlStressTab">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel Margin="0,8,0,0">
+                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,0,0,8"
+                           Text="Applies a uniform price change and optional financing rates to the latest retained account snapshots. Results are modeled, never balances or broker requirements, and nothing here places an order or moves cash. Desktop runs are not retained." />
+                <WrapPanel>
+                    <StackPanel Margin="0,0,12,0">
+                        <Label Content="Scenario _name" Target="{Binding ElementName=StressNameBox}" Padding="0,0,0,2" />
+                        <TextBox x:Name="StressNameBox" Text="{Binding StressName, UpdateSourceTrigger=PropertyChanged}" Width="180"
+                                 AutomationProperties.Name="Scenario name" AutomationProperties.AutomationId="MarginControlStressName" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,12,0">
+                        <Label Content="_Price change %" Target="{Binding ElementName=StressPriceBox}" Padding="0,0,0,2" />
+                        <TextBox x:Name="StressPriceBox" Text="{Binding StressPriceChange, UpdateSourceTrigger=PropertyChanged}" Width="90"
+                                 AutomationProperties.Name="Uniform price change percent" AutomationProperties.AutomationId="MarginControlStressPrice" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,12,0">
+                        <Label Content="_Base rate % (optional)" Target="{Binding ElementName=StressBaseBox}" Padding="0,0,0,2" />
+                        <TextBox x:Name="StressBaseBox" Text="{Binding StressBaseRate, UpdateSourceTrigger=PropertyChanged}" Width="90"
+                                 AutomationProperties.Name="Base financing rate percent" AutomationProperties.AutomationId="MarginControlStressBaseRate" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,12,0">
+                        <Label Content="_Stressed rate % (optional)" Target="{Binding ElementName=StressRateBox}" Padding="0,0,0,2" />
+                        <TextBox x:Name="StressRateBox" Text="{Binding StressStressedRate, UpdateSourceTrigger=PropertyChanged}" Width="90"
+                                 AutomationProperties.Name="Stressed financing rate percent" AutomationProperties.AutomationId="MarginControlStressRate" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,12,0">
+                        <Label Content="_Horizon days" Target="{Binding ElementName=StressHorizonBox}" Padding="0,0,0,2" />
+                        <TextBox x:Name="StressHorizonBox" Text="{Binding StressHorizonDays, UpdateSourceTrigger=PropertyChanged}" Width="70"
+                                 AutomationProperties.Name="Horizon days" AutomationProperties.AutomationId="MarginControlStressHorizon" />
+                    </StackPanel>
+                    <Button Content="Run scenario" Command="{Binding RunStressCommand}" VerticalAlignment="Bottom"
+                            AutomationProperties.AutomationId="MarginControlStressRun" />
+                </WrapPanel>
+                <TextBlock Text="{Binding StressStatusText}" TextWrapping="Wrap" Margin="0,8,0,0"
+                           AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="MarginControlStressStatus" />
+                <DataGrid ItemsSource="{Binding StressResults}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" MaxHeight="300" Margin="0,8,0,0"
+                          AutomationProperties.Name="Modeled stress results by account" AutomationProperties.AutomationId="MarginControlStressResults">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Account" Binding="{Binding Account}" />
+                        <DataGridTextColumn Header="Coverage" Binding="{Binding Coverage}" />
+                        <DataGridTextColumn Header="Baseline equity" Binding="{Binding BaselineEquityText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Stressed equity" Binding="{Binding StressedEquityText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Change" Binding="{Binding EquityChangeText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Modeled headroom" Binding="{Binding StressedHeadroomText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Breach" Binding="{Binding BreachText}" />
+                        <DataGridTextColumn Header="Extra financing" Binding="{Binding IncrementalFinancingText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Headroom after financing" Binding="{Binding HeadroomAfterFinancingText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <DataGridTextColumn Header="Move to zero headroom" Binding="{Binding MoveToZeroHeadroomText}" />
+                        <DataGridTextColumn Header="Not modeled" Binding="{Binding NotModeledText}" />
+                        <DataGridTextColumn Header="Warnings" Binding="{Binding WarningsText}" Width="*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock Text="{Binding StressLimitationsText}" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                           AutomationProperties.AutomationId="MarginControlStressLimitations" />
+                <TextBlock Text="Retained runs (read-only)" FontWeight="SemiBold" Margin="0,12,0,4" />
+                <TextBlock Text="{Binding RetainedStressRunsText}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                <DataGrid ItemsSource="{Binding RetainedStressRuns}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" MaxHeight="200"
+                          AutomationProperties.Name="Retained stress runs" AutomationProperties.AutomationId="MarginControlRetainedStressRuns">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Executed" Binding="{Binding ExecutedText}" />
+                        <DataGridTextColumn Header="By" Binding="{Binding ExecutedBy}" />
+                        <DataGridTextColumn Header="Scenarios" Binding="{Binding ScenarioNames}" Width="*" />
+                        <DataGridTextColumn Header="Accounts" Binding="{Binding AccountCount}" />
+                        <DataGridTextColumn Header="Modeled breaches" Binding="{Binding ModeledBreachCount}" />
+                        <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+        </TabControl>
     </Grid>
 </Page>

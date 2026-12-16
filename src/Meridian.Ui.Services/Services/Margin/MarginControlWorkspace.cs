@@ -67,7 +67,23 @@ public sealed record MarginAccountRow(
     string ReadinessReason,
     string ReadinessNextStep,
     string CertificationSummary,
-    IReadOnlyList<MarginPositionRow> Positions);
+    IReadOnlyList<MarginPositionRow> Positions,
+    MarginBorrowSummary Borrow);
+
+/// <summary>
+/// Provider-reported securities borrow for one account. Every figure is the provider's own; an
+/// unreported cost is never shown as zero and mixed currencies are not totalled.
+/// </summary>
+public sealed record MarginBorrowSummary(
+    bool HasBorrowSection,
+    string BorrowRowsText,
+    string DailyCostText,
+    string CollateralText,
+    string ShortsWithoutBorrowText,
+    IReadOnlyList<MarginBorrowRecallRow> Recalls);
+
+/// <summary>A recalled, scheduled-recall or unavailable borrow.</summary>
+public sealed record MarginBorrowRecallRow(string Label, string Symbol, string QuantityText, string Status, string RecallDateText);
 
 /// <summary>One position contribution to the diagnostic shadow requirement.</summary>
 public sealed record MarginPositionRow(
@@ -334,7 +350,46 @@ public sealed class MarginControlWorkspace(IWorkstationMarginControlApiClient cl
                 : $"Certified by {account.CertifiedBy}"
                   + (account.CertifiedAtUtc is { } at ? $" at {FormatTimestamp(at)}" : string.Empty)
                   + (string.IsNullOrWhiteSpace(account.CertificationNote) ? string.Empty : $" · {account.CertificationNote}"),
-            Positions: (account.PositionContributions ?? []).Select(position => ToPositionRow(position, currency)).ToArray());
+            Positions: (account.PositionContributions ?? []).Select(position => ToPositionRow(position, currency)).ToArray(),
+            Borrow: ToBorrow(account.BorrowFinancing));
+    }
+
+    internal static MarginBorrowSummary ToBorrow(MarginBorrowFinancingDto? borrow)
+    {
+        if (borrow is null)
+            return new MarginBorrowSummary(false, "No short or borrow evidence", NotReported, NotReported, "None", []);
+
+        string Amount(decimal? value)
+        {
+            if (!borrow.ProviderReportsBorrows)
+                return "Not in evidence";
+            if (string.Equals(borrow.Currency, MarginPositionCurrencies.Mixed, StringComparison.OrdinalIgnoreCase))
+                return "Mixed currencies (not totalled)";
+            return value is null ? "Not fully reported" : FormatAmount(value, borrow.Currency);
+        }
+
+        return new MarginBorrowSummary(
+            HasBorrowSection: true,
+            BorrowRowsText: borrow.ProviderReportsBorrows
+                ? borrow.BorrowPositionCount.ToString(CultureInfo.InvariantCulture)
+                    + (borrow.UnpricedBorrowCount > 0 ? $" ({borrow.UnpricedBorrowCount} without a reported cost)" : string.Empty)
+                : "Not in evidence",
+            DailyCostText: Amount(borrow.ReportedDailyBorrowCost),
+            CollateralText: Amount(borrow.ReportedBorrowCollateral),
+            ShortsWithoutBorrowText: borrow.ShortSymbolsWithoutBorrow is { Count: > 0 } shorts ? string.Join(", ", shorts) : "None",
+            Recalls: (borrow.RecallsAndUnavailable ?? [])
+                .Select(static recall => new MarginBorrowRecallRow(
+                    recall.Urgency switch
+                    {
+                        "Due" => "Recall due",
+                        "Upcoming" => "Recall scheduled",
+                        _ => "Borrow unavailable"
+                    },
+                    recall.Symbol,
+                    FormatQuantity(recall.Quantity),
+                    recall.Status,
+                    recall.RecallDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? NotReported))
+                .ToArray());
     }
 
     private static MarginPositionRow ToPositionRow(MarginPositionContributionDto position, string accountCurrency)

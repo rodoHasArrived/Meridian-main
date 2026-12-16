@@ -17,6 +17,23 @@ namespace Meridian.Wpf.ViewModels;
 public sealed class MarginControlViewModel : BindableBase, IDisposable
 {
     private readonly MarginControlWorkspace? _workspace;
+    private readonly MarginFinancingCostWorkspace? _financing;
+    private readonly MarginStressWorkspace? _stress;
+    private bool _isFinancingBusy;
+    private bool _isStressBusy;
+    private string _financingFromText = string.Empty;
+    private string _financingToText = string.Empty;
+    private string _financingStatusText = "Financing costs have not been loaded.";
+    private string _financingAuthorityNote = string.Empty;
+    private string _financingNotesText = string.Empty;
+    private string _stressName = "Equity -20%";
+    private string _stressPriceChange = "-20";
+    private string _stressBaseRate = string.Empty;
+    private string _stressStressedRate = string.Empty;
+    private string _stressHorizonDays = "30";
+    private string _stressStatusText = "Enter a scenario and run it against the retained account snapshots.";
+    private string _stressLimitationsText = string.Empty;
+    private string _retainedStressRunsText = "Retained stress runs have not been loaded.";
     private CancellationTokenSource _cts = new();
     private bool _isDisposed;
     private bool _hasLoaded;
@@ -32,12 +49,61 @@ public sealed class MarginControlViewModel : BindableBase, IDisposable
     public MarginControlViewModel(IWorkstationMarginControlApiClient? client = null)
     {
         _workspace = client is null ? null : new MarginControlWorkspace(client);
+        _financing = client is null ? null : new MarginFinancingCostWorkspace(client);
+        _stress = client is null ? null : new MarginStressWorkspace(client);
         _statusText = _workspace is null
             ? "The margin workstation client is not registered in this session, so no margin evidence can be shown."
             : "Margin evidence has not been loaded.";
         RefreshCommand = new AsyncRelayCommand(() => LoadAsync(_cts.Token), () => !IsBusy && _workspace is not null);
         CertifyCommand = new AsyncRelayCommand(CertifyAsync, () => CanCertifySelected);
+        LoadFinancingCommand = new AsyncRelayCommand(() => LoadFinancingAsync(_cts.Token), () => !_isFinancingBusy && _financing is not null);
+        RunStressCommand = new AsyncRelayCommand(() => RunStressAsync(_cts.Token), () => !_isStressBusy && _stress is not null);
     }
+
+    public ObservableCollection<MarginBorrowRecallRow> SelectedBorrowRecalls { get; } = [];
+
+    public ObservableCollection<FinancingCostRow> FinancingRows { get; } = [];
+
+    public ObservableCollection<FinancingCostRow> FinancingTotals { get; } = [];
+
+    public ObservableCollection<FinancingBorrowFeeRow> BorrowFeeChecks { get; } = [];
+
+    public ObservableCollection<MarginStressResultRow> StressResults { get; } = [];
+
+    public ObservableCollection<MarginStressRunRow> RetainedStressRuns { get; } = [];
+
+    public IAsyncRelayCommand LoadFinancingCommand { get; }
+
+    public IAsyncRelayCommand RunStressCommand { get; }
+
+    /// <summary>Inclusive start date, yyyy-MM-dd; blank for the server's default range.</summary>
+    public string FinancingFromText { get => _financingFromText; set => SetProperty(ref _financingFromText, value ?? string.Empty); }
+
+    public string FinancingToText { get => _financingToText; set => SetProperty(ref _financingToText, value ?? string.Empty); }
+
+    public string FinancingStatusText { get => _financingStatusText; private set => SetProperty(ref _financingStatusText, value); }
+
+    public string FinancingAuthorityNote { get => _financingAuthorityNote; private set => SetProperty(ref _financingAuthorityNote, value); }
+
+    public string FinancingNotesText { get => _financingNotesText; private set => SetProperty(ref _financingNotesText, value); }
+
+    public string StressName { get => _stressName; set => SetProperty(ref _stressName, value ?? string.Empty); }
+
+    /// <summary>Uniform price change in percent, for example -20.</summary>
+    public string StressPriceChange { get => _stressPriceChange; set => SetProperty(ref _stressPriceChange, value ?? string.Empty); }
+
+    /// <summary>Annual base financing rate in percent; blank leaves it unset.</summary>
+    public string StressBaseRate { get => _stressBaseRate; set => SetProperty(ref _stressBaseRate, value ?? string.Empty); }
+
+    public string StressStressedRate { get => _stressStressedRate; set => SetProperty(ref _stressStressedRate, value ?? string.Empty); }
+
+    public string StressHorizonDays { get => _stressHorizonDays; set => SetProperty(ref _stressHorizonDays, value ?? string.Empty); }
+
+    public string StressStatusText { get => _stressStatusText; private set => SetProperty(ref _stressStatusText, value); }
+
+    public string StressLimitationsText { get => _stressLimitationsText; private set => SetProperty(ref _stressLimitationsText, value); }
+
+    public string RetainedStressRunsText { get => _retainedStressRunsText; private set => SetProperty(ref _retainedStressRunsText, value); }
 
     public ObservableCollection<MarginAccountRow> Accounts { get; } = [];
 
@@ -97,6 +163,9 @@ public sealed class MarginControlViewModel : BindableBase, IDisposable
             SelectedPositions.Clear();
             foreach (var position in value?.Positions ?? [])
                 SelectedPositions.Add(position);
+            SelectedBorrowRecalls.Clear();
+            foreach (var recall in value?.Borrow.Recalls ?? [])
+                SelectedBorrowRecalls.Add(recall);
             CertificationMessage = string.Empty;
             RaisePropertyChanged(nameof(HasSelection));
             NotifyCertificationChanged();
@@ -141,7 +210,10 @@ public sealed class MarginControlViewModel : BindableBase, IDisposable
             return;
 
         _hasLoaded = true;
-        _ = LoadAsync(_cts.Token);
+        var ct = _cts.Token;
+        _ = LoadAsync(ct);
+        _ = LoadFinancingAsync(ct);
+        _ = LoadRetainedStressRunsAsync(ct);
     }
 
     /// <summary>Cancels in-flight work and lets a later <see cref="Activate"/> reload (the frame may restore this instance).</summary>
@@ -189,6 +261,82 @@ public sealed class MarginControlViewModel : BindableBase, IDisposable
             if (revision == _loadRevision)
                 IsBusy = false;
         }
+    }
+
+    private async Task LoadFinancingAsync(CancellationToken ct)
+    {
+        if (_financing is null || _isDisposed)
+            return;
+
+        SetFinancingBusy(true);
+        try
+        {
+            await _financing.LoadAsync(FinancingFromText, FinancingToText, ct).ConfigureAwait(true);
+            Replace(FinancingRows, _financing.Rows);
+            Replace(FinancingTotals, _financing.CurrencyTotals);
+            Replace(BorrowFeeChecks, _financing.BorrowFeeChecks);
+            FinancingStatusText = _financing.StatusMessage;
+            FinancingAuthorityNote = _financing.AuthorityNote;
+            FinancingNotesText = string.Join(Environment.NewLine, _financing.Notes);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            SetFinancingBusy(false);
+        }
+    }
+
+    private async Task RunStressAsync(CancellationToken ct)
+    {
+        if (_stress is null || _isDisposed)
+            return;
+
+        SetStressBusy(true);
+        try
+        {
+            await _stress.RunAsync(StressName, StressPriceChange, StressBaseRate, StressStressedRate, StressHorizonDays, ct).ConfigureAwait(true);
+            Replace(StressResults, _stress.Results);
+            StressStatusText = _stress.StatusMessage;
+            StressLimitationsText = string.Join(Environment.NewLine,
+                new[] { _stress.AuthorityNote }.Concat(_stress.Limitations).Where(static line => !string.IsNullOrWhiteSpace(line)));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            SetStressBusy(false);
+        }
+    }
+
+    private async Task LoadRetainedStressRunsAsync(CancellationToken ct)
+    {
+        if (_stress is null || _isDisposed)
+            return;
+
+        try
+        {
+            await _stress.LoadRetainedRunsAsync(ct).ConfigureAwait(true);
+            Replace(RetainedStressRuns, _stress.RetainedRuns);
+            RetainedStressRunsText = _stress.RetainedRunsMessage;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    private void SetFinancingBusy(bool value)
+    {
+        _isFinancingBusy = value;
+        LoadFinancingCommand.NotifyCanExecuteChanged();
+    }
+
+    private void SetStressBusy(bool value)
+    {
+        _isStressBusy = value;
+        RunStressCommand.NotifyCanExecuteChanged();
     }
 
     private async Task CertifyAsync()
