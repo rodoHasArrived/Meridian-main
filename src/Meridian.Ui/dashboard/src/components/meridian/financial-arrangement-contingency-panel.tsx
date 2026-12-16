@@ -103,10 +103,13 @@ export function FinancialArrangementContingencyPanel({ definition, discountRateU
           <label className="grid gap-1 font-medium text-muted-foreground">Scenario discount rate ({discountRateUnit}, optional)
             <Input aria-label="Scenario discount rate" value={discountRate} onChange={(e) => {
               setDiscountRate(e.target.value);
-              // Cancel a pending run so an earlier rate's result never appears (or is retained) under the new input.
-              inFlight.current?.abort();
-              inFlight.current = null;
-              setBusy(null);
+              // Cancel a pending call run so an earlier rate's result never appears (or is retained) under the new input.
+              // A pending fixings request does not depend on the rate, so it is left to finish.
+              if (busy === "calls") {
+                inFlight.current?.abort();
+                inFlight.current = null;
+                setBusy(null);
+              }
               setCalculatedCalls(null);
             }} />
           </label>
