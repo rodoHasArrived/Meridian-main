@@ -648,6 +648,168 @@ public sealed class FundAccountEndpointAuthorizationTests
             "endpoint-auth-test");
     }
 
+    private const string TreasuryRoute = "/api/fund-accounts/treasury-evidence?fundProfileId=treasury-demo";
+    private static readonly Guid TreasuryFund = Guid.Parse("ba2b79db-e639-f407-8ef8-1a8517a635c6");
+
+    private static IFundProfileTenancyRegistry TreasuryRegistry(string company = "company-test")
+    {
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.ResolveAsync("treasury-demo", Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership("treasury-demo", "tenant-test", company));
+        return registry;
+    }
+
+    [Fact]
+    public async Task TreasuryEvidence_UsesLatestNativeBalancesAndIndependentSettlementCoverage()
+    {
+        var requests = new[] { "A", "B", "C", "D", "E" }
+            .Select(code => BuildAccount(Guid.NewGuid(), TreasuryFund, code)).ToArray();
+        var registry = TreasuryRegistry();
+        var grants = requests.Select(account => (AccessScopeKindDto.Account, account.AccountId))
+            .Append((AccessScopeKindDto.Fund, TreasuryFund)).ToArray();
+        await using var app = await CreateAppAsync(requests, grants, includeTenantScope: true,
+            configureServices: services => services.AddSingleton(registry));
+        var accounts = app.Services.GetRequiredService<InMemoryFundAccountService>();
+        var date = new DateOnly(2026, 10, 12);
+        await accounts.RecordBalanceSnapshotAsync(new(requests[0].AccountId, date.AddDays(-1), "USD", 88m, "prior", PendingSettlement: 14m));
+        var first = await accounts.RecordBalanceSnapshotAsync(new(requests[0].AccountId, date, "USD", 0m, "bank", PendingSettlement: 0m));
+        await accounts.RecordBalanceSnapshotAsync(new(requests[1].AccountId, date.AddDays(1), " usd ", -12.3456m, "brokerage-sync:demo:disjoint-components-v2", PendingSettlement: 0m));
+        await accounts.RecordBalanceSnapshotAsync(new(requests[3].AccountId, date, "EUR", 9007199254740993.01m, "custody",
+            PendingSettlement: -5.10m, ExternalReference: "private-identifier"));
+        await accounts.RecordBalanceSnapshotAsync(new(requests[4].AccountId, date, "", 15m, "unknown"));
+
+        using var client = app.GetTestClient();
+        using var result = await client.GetAsync(TreasuryRoute);
+        result.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Headers.CacheControl!.NoStore.Should().BeTrue();
+        (await result.Content.ReadAsStringAsync()).Should().NotContain("private-identifier");
+        var evidence = await result.Content.ReadFromJsonAsync<TreasuryEvidenceDto>();
+        evidence!.FundProfileId.Should().Be("treasury-demo");
+        var usd = evidence.Currencies.Single(c => c.Currency == "USD");
+        usd.Accounts.Should().HaveCount(3);
+        usd.CashCount.Should().Be(2);
+        usd.SettlementCount.Should().Be(1);
+        usd.Cash.Should().Be("-12.3456");
+        usd.PendingSettlement.Should().Be("0");
+        usd.OldestObservationDate.Should().Be(date);
+        usd.LatestObservationDate.Should().Be(date.AddDays(1));
+        usd.OldestSettlementDate.Should().Be(date);
+        usd.LatestSettlementDate.Should().Be(date);
+        usd.Accounts[0].SnapshotId.Should().Be(first.SnapshotId);
+        usd.Accounts[0].Source.Should().Be("bank");
+        usd.Accounts[1].PendingSettlement.Should().BeNull();
+        usd.Accounts[2].Cash.Should().BeNull();
+        var eur = evidence.Currencies.Single(c => c.Currency == "EUR");
+        eur.Cash.Should().Be("9007199254740993.01");
+        eur.PendingSettlement.Should().Be("-5.10");
+        evidence.Currencies.Single(c => c.Currency == "UNSPECIFIED").Cash.Should().BeNull();
+        await registry.DidNotReceiveWithAnyArgs().BindAsync(default!, default!, default, default);
+    }
+
+    [Theory]
+    [InlineData(false, true, true, "company-test")]
+    [InlineData(true, false, true, "company-test")]
+    [InlineData(true, true, false, "company-test")]
+    [InlineData(true, true, true, "other-company")]
+    public async Task TreasuryEvidence_RejectsIncompleteAccessWithoutRevealingPartialBalances(
+        bool tenant, bool fund, bool account, string company)
+    {
+        var id = Guid.NewGuid();
+        var grants = new List<(AccessScopeKindDto, Guid)>();
+        if (fund)
+        {
+            grants.Add((AccessScopeKindDto.Fund, TreasuryFund));
+        }
+
+        if (account)
+        {
+            grants.Add((AccessScopeKindDto.Account, id));
+        }
+
+        await using var app = await CreateAppAsync([BuildAccount(id, TreasuryFund, "RESTRICTED")], grants,
+            includeTenantScope: tenant, configureServices: services => services.AddSingleton(TreasuryRegistry(company)));
+        using var response = await app.GetTestClient().GetAsync(TreasuryRoute);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("RESTRICTED");
+    }
+
+    [Fact]
+    public async Task TreasuryEvidence_ConflictingAccountFundOwnershipBlocksEvenAdministrators()
+    {
+        var registry = TreasuryRegistry();
+        registry.ResolveAsync(TreasuryFund.ToString("D"), Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(TreasuryFund.ToString("D"), "foreign-tenant", "company-test"));
+        await using var app = await CreateAppAsync([], [], UserPermission.AdminMaintenance, true,
+            services => services.AddSingleton(registry));
+        using var response = await app.GetTestClient().GetAsync(TreasuryRoute);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task TreasuryEvidence_NeverSamplesOversizedFunds()
+    {
+        var accounts = Enumerable.Range(1, 501).Select(i => BuildAccount(Guid.NewGuid(), TreasuryFund, $"A{i}")).ToArray();
+        await using var app = await CreateAppAsync(accounts, [], UserPermission.AdminMaintenance, true,
+            services => services.AddSingleton(TreasuryRegistry()));
+        using var response = await app.GetTestClient().GetAsync(TreasuryRoute);
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
+    public async Task TreasuryEvidence_PartialAccountGrantBlocksEveryBalanceRead()
+    {
+        var first = Guid.NewGuid();
+        var accounts = new InMemoryFundAccountService();
+        await accounts.CreateAccountAsync(BuildAccount(first, TreasuryFund, "A"));
+        await accounts.CreateAccountAsync(BuildAccount(Guid.NewGuid(), TreasuryFund, "B"));
+        var population = await accounts.GetFundAccountsAsync(TreasuryFund);
+        var query = Substitute.For<IAccountQueryService>();
+        query.GetFundAccountsAsync(TreasuryFund, Arg.Any<CancellationToken>()).Returns(population);
+        await using var app = await CreateAppAsync([],
+            [(AccessScopeKindDto.Fund, TreasuryFund), (AccessScopeKindDto.Account, first)],
+            includeTenantScope: true, configureServices: services =>
+            {
+                services.AddSingleton(TreasuryRegistry());
+                services.AddSingleton(query);
+            });
+
+        using var response = await app.GetTestClient().GetAsync(TreasuryRoute);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await query.DidNotReceiveWithAnyArgs().GetLatestBalanceSnapshotAsync(default, default);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("?fundProfileId=%20")]
+    [InlineData("?fundProfileId=treasury-demo&fundProfileId=other")]
+    public async Task TreasuryEvidence_InvalidProfileStopsBeforeAccountLookup(string queryString)
+    {
+        var query = Substitute.For<IAccountQueryService>();
+        await using var app = await CreateAppAsync([], [], includeTenantScope: true, configureServices: services =>
+        {
+            services.AddSingleton(TreasuryRegistry());
+            services.AddSingleton(query);
+        });
+
+        using var response = await app.GetTestClient().GetAsync(UiApiRoutes.FundAccountTreasuryEvidence + queryString);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        query.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TreasuryEvidence_RequiresSingleBoundProfileAndAccountReadPermission()
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.AdminMaintenance, true,
+            services => services.AddSingleton(TreasuryRegistry()));
+        using var client = app.GetTestClient();
+        (await client.GetAsync(TreasuryRoute + "&fundProfileId=other")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetAsync(TreasuryRoute + "-unbound")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.GetFromJsonAsync<TreasuryEvidenceDto>(TreasuryRoute))!.Currencies.Should().BeEmpty();
+        await using var reporting = await CreateAppAsync([], [], UserPermission.ViewReporting, true,
+            services => services.AddSingleton(TreasuryRegistry()));
+        (await reporting.GetTestClient().GetAsync(TreasuryRoute)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     [Fact]
     public async Task Discovery_ReportsOnlyAuthorizedCatalogOutcomes_AndKeepsOtherProvidersUsable()
     {

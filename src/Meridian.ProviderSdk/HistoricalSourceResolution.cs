@@ -410,7 +410,8 @@ public static class HistoricalSourceResolver
 
     /// <summary>Parses a use name (case-insensitive); null when unknown.</summary>
     public static HistoricalDataUse? ParseUse(string? value)
-        => Enum.TryParse<HistoricalDataUse>(value?.Trim(), ignoreCase: true, out var use) && Enum.IsDefined(use) ? use : null;
+        => Enum.TryParse<HistoricalDataUse>(value?.Trim(), ignoreCase: true, out var use) && Enum.IsDefined(use)
+            && string.Equals(use.ToString(), value?.Trim(), StringComparison.OrdinalIgnoreCase) ? use : null;
 
     private static string Name(HistoricalDataUse use) => use.ToString().ToLowerInvariant();
 }

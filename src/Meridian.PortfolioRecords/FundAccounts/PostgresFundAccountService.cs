@@ -158,12 +158,9 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         Guid accountId, DateOnly? fromDate = null, DateOnly? toDate = null, CancellationToken ct = default)
         => _store.GetBalanceHistoryAsync(accountId, fromDate, toDate, ct);
 
-    public async Task<AccountBalanceSnapshotDto?> GetLatestBalanceSnapshotAsync(
+    public Task<AccountBalanceSnapshotDto?> GetLatestBalanceSnapshotAsync(
         Guid accountId, CancellationToken ct = default)
-    {
-        var history = await _store.GetBalanceHistoryAsync(accountId, null, null, ct).ConfigureAwait(false);
-        return history.OrderByDescending(s => s.AsOfDate).ThenByDescending(s => s.RecordedAt).FirstOrDefault();
-    }
+        => _store.GetLatestBalanceSnapshotAsync(accountId, ct);
 
     // ── Statement ingestion ───────────────────────────────────────────────────
 
