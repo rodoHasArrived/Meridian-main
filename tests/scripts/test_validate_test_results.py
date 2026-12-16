@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,8 @@ SPEC = importlib.util.spec_from_file_location("validate_test_results", SCRIPT_PA
 MODULE = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
 SPEC.loader.exec_module(MODULE)
+sys.path.insert(0, str(SCRIPT_PATH.parent))
+import test_evidence  # noqa: E402
 
 
 class ValidateTestResultsTests(unittest.TestCase):
@@ -142,6 +145,83 @@ class ValidateTestResultsTests(unittest.TestCase):
             self.assertTrue(evidence["certifiable"])
             self.assertEqual(evidence["totals"], {"passed": 1, "failed": 0, "skipped": 0, "other": 0})
 
+
+
+    def write_failed_trx(self, root: Path, name: str, failures: list[tuple[str, str]]) -> None:
+        ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"
+        results = '<UnitTestResult testName="Ok" outcome="Passed" />' + "".join(
+            f'<UnitTestResult testName="{test}" outcome="Failed"><Output><ErrorInfo>'
+            f"<Message>{message}</Message><StackTrace>at X()</StackTrace></ErrorInfo></Output></UnitTestResult>"
+            for test, message in failures)
+        (root / name).write_text(f'<TestRun xmlns="{ns}"><Results>{results}</Results></TestRun>', encoding="utf-8")
+
+    def test_evidence_names_failed_tests_with_their_first_message(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            root = Path(directory)
+            self.write_failed_trx(root, "meridian-integrations-remainder_net10.trx",
+                                  [("Ns.Store.Probe", "Expected null\n   but found UNREACHABLE")])
+
+            evidence = MODULE.collect_evidence(root, ["meridian-integrations"])
+
+            self.assertEqual(evidence["failedTests"], [{
+                "test": "Ns.Store.Probe", "trx": "meridian-integrations-remainder_net10.trx",
+                "message": "Expected null but found UNREACHABLE"}])
+
+    def test_cli_annotates_and_summarizes_failed_tests_on_github(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            root = Path(directory)
+            self.write_failed_trx(root, "demo-integrations.trx", [("Demo.Fails", "boom | 100%")])
+            summary = root / "summary.md"
+            env = dict(os.environ, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(summary))
+
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "--results-dir", str(root),
+                 "--output", str(root / "evidence.json")],
+                capture_output=True, text=True, check=False, env=env,
+            )
+
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("::error title=Failed test%3A Demo.Fails::boom | 100%25 (demo-integrations.trx)",
+                          result.stdout)
+            self.assertIn("- failed: Demo.Fails (demo-integrations.trx): boom | 100%", result.stderr)
+            self.assertIn("| Demo.Fails | demo-integrations.trx | boom \\| 100% |",
+                          summary.read_text(encoding="utf-8"))
+
+    def test_cli_does_not_emit_workflow_commands_outside_github(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            root = Path(directory)
+            self.write_failed_trx(root, "demo-integrations.trx", [("Demo.Fails", "boom")])
+            env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY")}
+
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "--results-dir", str(root),
+                 "--output", str(root / "evidence.json")],
+                capture_output=True, text=True, check=False, env=env,
+            )
+
+            self.assertEqual(result.returncode, 1)
+            self.assertNotIn("::error", result.stdout + result.stderr)
+
+    def test_annotations_escape_workflow_commands_and_cap_at_the_step_limit(self):
+        failures = [{"test": f"T{i}, a:b", "trx": "x.trx", "message": "line\n::set-output name=x::y"}
+                    for i in range(12)]
+
+        lines = test_evidence.failed_test_annotations(failures, total=15)
+
+        self.assertEqual(len(lines), test_evidence.ANNOTATION_LIMIT)
+        self.assertTrue(all("\n" not in line for line in lines))
+        self.assertEqual(lines[0], "::error title=Failed test%3A T0%2C a%3Ab::line%0A::set-output name=x::y (x.trx)")
+        self.assertIn("6 more failed test(s)", lines[-1])
+
+    def test_failed_test_reader_stops_at_its_limit(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            root = Path(directory)
+            self.write_failed_trx(root, "a.trx", [(f"T{i}", "m") for i in range(5)])
+
+            self.assertEqual(len(test_evidence.failed_tests([root / "a.trx"], limit=3)), 3)
+            markdown = test_evidence.failed_tests_markdown(
+                test_evidence.failed_tests([root / "a.trx"], limit=3), total=5)
+            self.assertIn("| … 2 more | | see TRX artifacts |", markdown)
 
 if __name__ == "__main__":
     unittest.main()

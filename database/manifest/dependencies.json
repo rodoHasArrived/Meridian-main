@@ -4192,12 +4192,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementBreakEvenTerm"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallProvision"
     },
     {
@@ -4217,12 +4211,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCapability"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCapitalizedInterestTerms"
     },
     {
       "kind": "contract-set-member",
@@ -4474,24 +4462,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEven"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEvenRequest"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEvenSolver"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBuilder"
     },
     {
@@ -4499,12 +4469,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCallScenarios"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCapitalizedInterest"
     },
     {
       "kind": "contract-set-member",
@@ -46125,54 +46089,6 @@
     {
       "kind": "contract-reference",
       "label": "",
-      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEven",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementBreakEvenTerm"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEven",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementDiagnostic"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEven",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementDefinition"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEvenRequest",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementBreakEvenTerm"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEvenRequest",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRateUnit"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEvenRequest",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementDefinition"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEvenRequest",
-      "target": "contract:Meridian.Contracts.CashFlows.CashFlowCurvePin"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEvenRequest",
-      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCallScenarios",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallScenario"
     },
@@ -46229,12 +46145,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementDefinition",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallProvision"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementDefinition",
-      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCapitalizedInterestTerms"
     },
     {
       "kind": "contract-reference",
@@ -84467,7 +84377,6 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "8c148e7d86842812fb6ab989d9fb5e37062c9cd6dff19a5e339893d696f48239",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -88709,12 +88618,6 @@
       "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementAmendment"
     },
     {
-      "classification": "enum",
-      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementBreakEvenTerm",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementBreakEvenTerm"
-    },
-    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCallProvision",
       "kind": "contract-type",
@@ -88737,12 +88640,6 @@
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCapability",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementCapability"
-    },
-    {
-      "classification": "record",
-      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCapitalizedInterestTerms",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementCapitalizedInterestTerms"
     },
     {
       "classification": "record",
@@ -88991,24 +88888,6 @@
       "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementAnalysis"
     },
     {
-      "classification": "record",
-      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEven",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEven"
-    },
-    {
-      "classification": "request",
-      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEvenRequest",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEvenRequest"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEvenSolver",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBreakEvenSolver"
-    },
-    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementBuilder",
       "kind": "contract-type",
@@ -89019,12 +88898,6 @@
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCallScenarios",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCallScenarios"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCapitalizedInterest",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCapitalizedInterest"
     },
     {
       "classification": "record",
@@ -124107,13 +123980,5 @@
       "kind": "database-schema",
       "label": "security_master"
     }
-  ],
-  "summary": {
-    "contract_references": 5238,
-    "contract_set_memberships": 6939,
-    "edges": 14037,
-    "foreign_keys": 228,
-    "logical_references": 6,
-    "nodes": 6871
-  }
+  ]
 }

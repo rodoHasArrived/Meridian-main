@@ -61,10 +61,15 @@ class DependencyManifestTests(unittest.TestCase):
         second = build_dependency_manifest(catalog, contracts, config)
 
         self.assertEqual(first, second)
-        self.assertEqual(1, first["summary"]["foreign_keys"])
-        self.assertEqual(1, first["summary"]["contract_references"])
-        self.assertEqual(2, first["summary"]["contract_set_memberships"])
-        self.assertEqual(1, first["summary"]["logical_references"])
+        kinds = [edge["kind"] for edge in first["edges"]]
+        self.assertEqual(1, kinds.count("foreign-key"))
+        self.assertEqual(1, kinds.count("contract-reference"))
+        self.assertEqual(2, kinds.count("contract-set-member"))
+        self.assertEqual(1, kinds.count("logical-reference"))
+        # Aggregates rewritten by every contract change conflicted between
+        # parallel pull requests; the committed manifest must not carry them.
+        self.assertNotIn("summary", first)
+        self.assertNotIn("fingerprint", first)
         mapping = next(
             edge for edge in first["edges"] if edge["kind"] == "module-contract-map"
         )
@@ -74,7 +79,6 @@ class DependencyManifestTests(unittest.TestCase):
         )
         self.assertEqual("database:ledger.journal_legs", logical["source"])
         self.assertEqual("database:ledger.journal_entries", logical["target"])
-        self.assertEqual(64, len(first["fingerprint"]))
 
 
 if __name__ == "__main__":
