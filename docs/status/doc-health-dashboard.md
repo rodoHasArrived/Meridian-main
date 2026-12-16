@@ -15,87 +15,41 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
   Rating: Good
 ```
 
-## Summary
+## Score Breakdown
 
-| Metric | Value |
-| -------- | ------- |
-| Total documentation files | 1212 |
-| Orphaned files | 350 |
-| Files without headings | 244 |
-| Stale files (>90 days) | 0 |
-| TODO/FIXME markers | 293 |
-| **Health score** | **84/100** |
+### Orphaned files
 
-Line counts (total, average and per file) change on every Markdown edit, so they are not
-tracked here; they still feed the score. Pass `--volatile-json-output` to the generator to
-write them to an untracked path. CI writes `artifacts/docs/doc-health-line-metrics.json`.
+- Value: **29%**
+- Weight: 30 pts. Fewer orphaned files is better.
 
-### Score Breakdown
+### Files without headings
 
-| Component | Weight | Description |
-| ----------- | -------- | ------------- |
-| Orphan ratio | 30 pts | Fewer orphaned files is better |
-| Heading coverage | 25 pts | All files should have at least one heading |
-| Freshness | 20 pts | Files updated within the last 90 days |
-| TODO density | 15 pts | Lower density of TODO/FIXME markers |
-| Average size | 10 pts | Files averaging at least 20 lines |
+- Value: **20%**
+- Weight: 25 pts. All files should have at least one heading.
 
-## Top Priorities for Improvement
+### Stale files (>90 days)
 
-### Files Without Headings
+- Value: **0%**
+- Weight: 20 pts. Files updated within the last 90 days.
 
-These files lack a Markdown heading, making them harder to navigate:
+### TODO/FIXME markers per 1,000 lines
 
-- `Meridian Design System/SKILL.md`
-- `Meridian Design System/components/accounting/AccountTree.prompt.md`
-- `Meridian Design System/components/accounting/AccountingPeriodSelector.prompt.md`
-- `Meridian Design System/components/accounting/AgingTable.prompt.md`
-- `Meridian Design System/components/accounting/AllocationEditor.prompt.md`
-- `Meridian Design System/components/accounting/AmountCell.prompt.md`
-- `Meridian Design System/components/accounting/Assurance.prompt.md`
-- `Meridian Design System/components/accounting/BasisBridge.prompt.md`
-- `Meridian Design System/components/accounting/BasisComparisonMatrix.prompt.md`
-- `Meridian Design System/components/accounting/CalculationTrace.prompt.md`
-- `Meridian Design System/components/accounting/CloseCalendar.prompt.md`
-- `Meridian Design System/components/accounting/CommitmentBar.prompt.md`
-- `Meridian Design System/components/accounting/FxRevaluationTable.prompt.md`
-- `Meridian Design System/components/accounting/IncomeSchedule.prompt.md`
-- `Meridian Design System/components/accounting/JournalEntryForm.prompt.md`
-- ... and 229 more
+- Value: **1**
+- Weight: 15 pts. Lower density of TODO/FIXME markers.
 
-### Orphaned Documentation
+### Average file size at least 20 lines
 
-These files are not linked from any other Markdown file in the repository:
+- Value: **yes**
+- Weight: 10 pts. Files averaging at least 20 lines.
 
-- `.agents/skills/meridian-accounting/SKILL.md`
-- `.agents/skills/meridian-accounting/references/event-accounting-patterns.md`
-- `.agents/skills/meridian-accounting/references/posting-control-checklist.md`
-- `.agents/skills/meridian-accounting/references/projection-replay-checklist.md`
-- `.agents/skills/meridian-blueprint/SKILL.md`
-- `.agents/skills/meridian-brainstorm/SKILL.md`
-- `.agents/skills/meridian-browser-workstation/SKILL.md`
-- `.agents/skills/meridian-ci-cd/SKILL.md`
-- `.agents/skills/meridian-ci-cd/references/workflow-inventory.md`
-- `.agents/skills/meridian-cleanup/SKILL.md`
-- `.agents/skills/meridian-code-review/SKILL.md`
-- `.agents/skills/meridian-docs/SKILL.md`
-- `.agents/skills/meridian-implementation-assurance/SKILL.md`
-- `.agents/skills/meridian-provider-builder/SKILL.md`
-- `.agents/skills/meridian-provider-builder/references/provider-patterns.md`
-- `.agents/skills/meridian-repo-navigation/SKILL.md`
-- `.agents/skills/meridian-roadmap-strategist/SKILL.md`
-- `.agents/skills/meridian-simulated-user-panel/SKILL.md`
-- `.agents/skills/meridian-simulated-user-panel/agents/grader.md`
-- `.agents/skills/meridian-simulated-user-panel/evals/golden/eval-01-welcome-onboarding-design-partner.md`
-- ... and 330 more
+## Absolute Counts and File Lists
 
-## Trend
-
-<!-- Trend data will be appended by CI when historical snapshots are available. -->
-
-| Date | Score | Files | Orphans | Stale |
-| ------ | ------- | ------- | --------- | ------- |
-| 1970-01-01 | 84 | 1212 | 350 | 0 |
+This committed baseline reports the score and whole-percent ratios only. Absolute counts
+(files, lines, orphans, files without headings, stale files, TODO markers) and the file
+lists change whenever a pull request adds or removes a Markdown file, so tracking them made
+parallel pull requests conflict here. They still feed the score. Run the generator with
+`--summary` to print the counts, or with `--details-json-output` to write the counts and
+file lists to an untracked path. CI writes `artifacts/docs/doc-health-details.json`.
 
 ---
 

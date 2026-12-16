@@ -85,6 +85,13 @@ public static class HoldingsMigrationEndpoints
             return stage is null ? Results.NotFound() : Csv(context, HoldingsSnapshotCsvWriter.FromStage(stage));
         }).WithName("ExportHoldingsMigrationStage");
 
+        group.MapGet("/stages/{stageId}/holdings.xlsx", async (string stageId, HttpContext context) =>
+        {
+            var stage = await GetStageAsync(context, stageId);
+            return stage is null ? Results.NotFound()
+                : Workbook(context, HoldingsSnapshotCsvWriter.FromStage(stage), "holdings.xlsx");
+        }).WithName("ExportHoldingsMigrationStageWorkbook");
+
         group.MapPost("/stages/{stageId}/accept", async (string stageId, HttpContext context) =>
         {
             OperationsOriginGuard.RequireHumanOperator(
@@ -119,6 +126,13 @@ public static class HoldingsMigrationEndpoints
             var export = await Service(context).ExportRunAsync(scope.TenantId!, scope.CompanyId!, runId, context.RequestAborted);
             return export is null ? Results.NotFound() : Csv(context, export);
         }).WithName("ExportPortfolioImportRunHoldings");
+        group.MapGet("/runs/{runId:guid}/holdings.xlsx", async (Guid runId, HttpContext context) =>
+        {
+            var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            await VerifyRunAccountAsync(context, runId);
+            var export = await Service(context).ExportRunAsync(scope.TenantId!, scope.CompanyId!, runId, context.RequestAborted);
+            return export is null ? Results.NotFound() : Workbook(context, export, "holdings.xlsx");
+        }).WithName("ExportPortfolioImportRunHoldingsWorkbook");
     }
 
     private static HoldingsMigrationService Service(HttpContext context)
@@ -139,6 +153,18 @@ public static class HoldingsMigrationEndpoints
         if (run is not null)
             await PortfolioImportEndpoints.VerifyAccountAsync(context, run.Request.Scope.FinancialAccountId, run.Request.Scope.LedgerBookId,
                 run.Request.Options.BrokerAccountId);
+    }
+
+    /// <summary>
+    /// The same canonical content as the CSV export, as an editable workbook. The content-hash header
+    /// identifies that canonical content, so a CSV and a workbook export can be compared.
+    /// </summary>
+    private static IResult Workbook(HttpContext context, HoldingsExportResult export, string fileName)
+    {
+        Csv(context, export);
+        context.Response.Headers["X-Meridian-Exchange-Format"] = "xlsx";
+        return Results.File(ExchangeWorkbookWriter.FromCanonicalCsv(export, HoldingsSnapshotSchema.WorkbookLayout),
+            ExchangeWorkbookWriter.ContentType, fileName);
     }
 
     private static IResult Csv(HttpContext context, HoldingsExportResult export)

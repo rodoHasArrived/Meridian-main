@@ -74,7 +74,8 @@
       "waitForTexts": [
         "Open orders",
         "Recent fills"
-      ]
+      ],
+      "variant": "default"
     },
     {
       "id": "W01B",
@@ -108,7 +109,8 @@
         "Refreshing risk controls",
         "Loading risk rules",
         "Loading rule violations"
-      ]
+      ],
+      "variant": "default"
     },
     {
       "id": "W01D",
@@ -147,7 +149,8 @@
       ],
       "waitForTexts": [
         "VTI"
-      ]
+      ],
+      "variant": "default"
     },
     {
       "id": "W02A",
@@ -346,7 +349,8 @@
         "Failed to parse URL",
         "Loading latest case…",
         "Reload case"
-      ]
+      ],
+      "variant": "default"
     },
     {
       "id": "W03B",
@@ -915,7 +919,8 @@
       ],
       "waitForAbsentTexts": [
         "No runs yet"
-      ]
+      ],
+      "variant": "default"
     },
     {
       "id": "W04A",
@@ -1146,7 +1151,8 @@
         "+4.20%",
         "Promotions",
         "Run leaderboard"
-      ]
+      ],
+      "variant": "default"
     },
     {
       "id": "W05A",
@@ -1215,7 +1221,8 @@
       "waitForTexts": [
         "Strategy Builder Workbench",
         "Equity momentum breakout"
-      ]
+      ],
+      "variant": "default"
     },
     {
       "id": "W05H",
@@ -1287,7 +1294,8 @@
         "Historical repair jobs",
         "BF-1042",
         "Data tools and connections"
-      ]
+      ],
+      "variant": "default"
     },
     {
       "id": "W06A",
@@ -1400,7 +1408,8 @@
       "waitForTexts": [
         "SQL query",
         "Run query"
-      ]
+      ],
+      "variant": "default"
     },
     {
       "id": "W06E",
@@ -1522,7 +1531,8 @@
         "Appearance",
         "Density",
         "Compact"
-      ]
+      ],
+      "variant": "default"
     },
     {
       "id": "W07B",
@@ -1605,7 +1615,8 @@
         "Runtime controls",
         "Capability coverage",
         "All surfaced"
-      ]
+      ],
+      "variant": "default"
     },
     {
       "id": "W07E",
@@ -2188,6 +2199,640 @@
         "Exceptions requiring attention"
       ],
       "expectedRedirectPath": "/settings/diagnostics"
+    },
+    {
+      "id": "W01A1",
+      "name": "web-trading-order-ticket",
+      "path": "/trading/orders",
+      "docLabel": "Trading — New order and impact preview",
+      "waitForText": "Orders blotter",
+      "requiredApiRoutes": [
+        "/api/workstation/trading"
+      ],
+      "waitForTexts": [
+        "Order impact preview"
+      ],
+      "waitForSelectors": [
+        "button[aria-controls=\"trading-order-ticket\"][aria-expanded=\"true\"]",
+        "#trading-order-ticket form input[placeholder=\"AAPL\"]"
+      ],
+      "variant": "trading-order-ticket",
+      "openPanel": "New order"
+    },
+    {
+      "id": "W01A2",
+      "name": "web-trading-execution-journey",
+      "path": "/trading/orders",
+      "docLabel": "Trading — Execution journey evidence",
+      "waitForText": "Orders blotter",
+      "requiredApiRoutes": [
+        "/api/workstation/trading"
+      ],
+      "waitForTexts": [
+        "Recorded times describe audit observations"
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"How this journey is built\")"
+      ],
+      "variant": "trading-execution-journey",
+      "openPanel": "How this journey is built"
+    },
+    {
+      "id": "W01C1",
+      "name": "web-trading-order-matching",
+      "path": "/trading/risk",
+      "docLabel": "Trading — Order evidence matching",
+      "waitForText": "Risk guardrails",
+      "requiredApiRoutes": [
+        "/api/workstation/trading",
+        "/api/risk/rules",
+        "/api/risk/rules/DrawdownCircuitBreaker/config"
+      ],
+      "waitForTexts": [
+        "Trace recorded evidence for one exact canonical client/order ID."
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"How orders are matched\")"
+      ],
+      "variant": "trading-order-matching",
+      "openPanel": "How orders are matched"
+    },
+    {
+      "id": "W02C1",
+      "name": "web-portfolio-ownership-table",
+      "path": "/portfolio/family-office?ownershipView=table",
+      "docLabel": "Portfolio — Family office ownership relationships",
+      "waitForText": "Inspect relationship",
+      "requiredApiRoutes": [
+        "/api/workstation/portfolio",
+        "/api/workstation/family-office/overview"
+      ],
+      "waitForTexts": [
+        "Ridgeline Family Trust"
+      ],
+      "waitForSelectors": [
+        "button[aria-pressed=\"true\"]:has-text(\"Graph view\")",
+        "table:has-text(\"Effective dates\")"
+      ]
+    },
+    {
+      "id": "W02D4",
+      "name": "web-asset-events",
+      "path": "/portfolio/asset-detail?symbol=AAPL&securityId=sec-dev-001&tab=events",
+      "docLabel": "Portfolio — Corporate actions",
+      "waitForText": "Corporate actions and evidence",
+      "requiredApiRoutes": [
+        "/api/workstation/security-master/securities",
+        "/api/workstation/security-master/securities/sec-dev-001",
+        "/api/workstation/security-master/securities/sec-dev-001/identity",
+        "/api/security-master/sec-dev-001/corporate-actions",
+        "/api/security-master/sec-dev-001/trading-parameters",
+        "/api/workstation/security-master/securities/sec-dev-001/passport",
+        "/api/workstation/assets/sec-dev-001/operations",
+        "/api/data/quotes-snapshot",
+        "/api/security-master/sec-dev-001/instrument-terms",
+        "/api/workstation/assets/sec-dev-001/market-valuation"
+      ],
+      "waitForTexts": [
+        "Dividend: 0.25 USD per share"
+      ],
+      "waitForSelectors": [
+        "[role=\"tab\"][data-tab-id=\"events\"][aria-selected=\"true\"]",
+        "[role=\"tabpanel\"][id$=\"-panel-events\"]:not([hidden])",
+        "ol[aria-label=\"Corporate actions\"] li"
+      ],
+      "waitForAbsentTexts": [
+        "Loading corporate actions…"
+      ]
+    },
+    {
+      "id": "W02D5",
+      "name": "web-asset-trading-parameters",
+      "path": "/portfolio/asset-detail?symbol=AAPL&securityId=sec-dev-001&tab=trading-parameters",
+      "docLabel": "Portfolio — Trading parameters",
+      "waitForText": "Circuit breaker threshold",
+      "requiredApiRoutes": [
+        "/api/workstation/security-master/securities",
+        "/api/workstation/security-master/securities/sec-dev-001",
+        "/api/workstation/security-master/securities/sec-dev-001/identity",
+        "/api/security-master/sec-dev-001/corporate-actions",
+        "/api/security-master/sec-dev-001/trading-parameters",
+        "/api/workstation/security-master/securities/sec-dev-001/passport",
+        "/api/workstation/assets/sec-dev-001/operations",
+        "/api/data/quotes-snapshot",
+        "/api/security-master/sec-dev-001/instrument-terms",
+        "/api/workstation/assets/sec-dev-001/market-valuation"
+      ],
+      "waitForTexts": [
+        "13:30-20:00"
+      ],
+      "waitForSelectors": [
+        "[role=\"tab\"][data-tab-id=\"trading-parameters\"][aria-selected=\"true\"]",
+        "[role=\"tabpanel\"][id$=\"-panel-trading-parameters\"]:not([hidden])"
+      ]
+    },
+    {
+      "id": "W02D6",
+      "name": "web-asset-cash-flow-scenarios",
+      "path": "/portfolio/asset-detail?symbol=AAPL&securityId=sec-dev-001&tab=cash-flow-scenarios",
+      "docLabel": "Portfolio — Cash-flow scenarios",
+      "waitForText": "Prepayment assumptions",
+      "requiredApiRoutes": [
+        "/api/workstation/security-master/securities",
+        "/api/workstation/security-master/securities/sec-dev-001",
+        "/api/workstation/security-master/securities/sec-dev-001/identity",
+        "/api/security-master/sec-dev-001/corporate-actions",
+        "/api/security-master/sec-dev-001/trading-parameters",
+        "/api/workstation/security-master/securities/sec-dev-001/passport",
+        "/api/workstation/assets/sec-dev-001/operations",
+        "/api/data/quotes-snapshot",
+        "/api/security-master/sec-dev-001/instrument-terms",
+        "/api/workstation/assets/sec-dev-001/market-valuation",
+        "/api/security-master/sec-dev-001/cashflow-projections/runs"
+      ],
+      "waitForTexts": [
+        "Knowledge cutoff",
+        "No runs retained for this record yet."
+      ],
+      "waitForSelectors": [
+        "[role=\"tab\"][data-tab-id=\"cash-flow-scenarios\"][aria-selected=\"true\"]",
+        "[role=\"tabpanel\"][id$=\"-panel-cash-flow-scenarios\"]:not([hidden])"
+      ]
+    },
+    {
+      "id": "W02S",
+      "name": "web-portfolio-source-comparison",
+      "path": "/portfolio",
+      "docLabel": "Portfolio — Compare live and retained positions",
+      "waitForText": "Holdings",
+      "requiredApiRoutes": [
+        "/api/workstation/portfolio"
+      ],
+      "waitForTexts": [
+        "Live holdings are the current portfolio view."
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"Compare position sources\")"
+      ],
+      "variant": "portfolio-source-comparison",
+      "openPanel": "Compare position sources"
+    },
+    {
+      "id": "W03A1",
+      "name": "web-reconciliation-account-oversight",
+      "path": "/accounting/reconciliation",
+      "docLabel": "Accounting — Account oversight",
+      "waitForText": "Reconciliation break queue",
+      "requiredApiRoutes": [
+        "/api/workstation/accounting",
+        "/api/workstation/reconciliation/break-queue",
+        "/api/accounting-system/providers",
+        "/api/accounting-system/import/latest",
+        "/api/accounting-system/reconciliation/latest",
+        "/api/workstation/reconciliation/break-queue/run-42%3Acash",
+        "/api/workstation/reconciliation/break-queue/run-42%3Acash/audit"
+      ],
+      "waitForTexts": [
+        "Account-owned ledger book"
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"Account oversight\")"
+      ],
+      "variant": "reconciliation-account-oversight",
+      "openPanel": "Account oversight"
+    },
+    {
+      "id": "W03A2",
+      "name": "web-reconciliation-calibration",
+      "path": "/accounting/reconciliation",
+      "docLabel": "Accounting — Tolerance calibration and history",
+      "waitForText": "Reconciliation break queue",
+      "requiredApiRoutes": [
+        "/api/workstation/accounting",
+        "/api/workstation/reconciliation/break-queue",
+        "/api/accounting-system/providers",
+        "/api/accounting-system/import/latest",
+        "/api/accounting-system/reconciliation/latest",
+        "/api/workstation/reconciliation/break-queue/run-42%3Acash",
+        "/api/workstation/reconciliation/break-queue/run-42%3Acash/audit"
+      ],
+      "waitForTexts": [
+        "2 open breaks remain across 2 tolerance profiles."
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"Calibration and history\")"
+      ],
+      "variant": "reconciliation-calibration",
+      "openPanel": "Calibration and history"
+    },
+    {
+      "id": "W03A3",
+      "name": "web-reconciliation-statement-runs",
+      "path": "/accounting/reconciliation",
+      "docLabel": "Accounting — Statement runs and import evidence",
+      "waitForText": "Reconciliation break queue",
+      "requiredApiRoutes": [
+        "/api/workstation/accounting",
+        "/api/workstation/reconciliation/break-queue",
+        "/api/accounting-system/providers",
+        "/api/accounting-system/import/latest",
+        "/api/accounting-system/reconciliation/latest",
+        "/api/workstation/reconciliation/break-queue/run-42%3Acash",
+        "/api/workstation/reconciliation/break-queue/run-42%3Acash/audit"
+      ],
+      "waitForTexts": [
+        "1 statement run available."
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"Statement runs and import evidence\")"
+      ],
+      "variant": "reconciliation-statement-runs",
+      "openPanel": "Statement runs and import evidence"
+    },
+    {
+      "id": "W03G4",
+      "name": "web-close-blockers",
+      "path": "/accounting/close?closeTab=blockers&workflowId=79f1f386-0bb1-4aef-9a85-fb9d6de8e1f6",
+      "docLabel": "Accounting — Close blockers",
+      "waitForText": "Reconciliation workstream coverage",
+      "requiredApiRoutes": [
+        "/api/workstation/accounting",
+        "/api/accounting-system/providers",
+        "/api/accounting-system/import/latest",
+        "/api/accounting-system/reconciliation/latest",
+        "/api/workstation/operations/continuity",
+        "/api/workstation/operations/continuity/79f1f386-0bb1-4aef-9a85-fb9d6de8e1f6",
+        "/api/workstation/operations/continuity/approval-policy-matrix",
+        "/api/workstation/operations/financial-operations-command-center"
+      ],
+      "waitForTexts": [
+        "Ledger posting requires a balanced and validated journal draft."
+      ],
+      "waitForSelectors": [
+        "[role=\"tab\"][data-tab-id=\"blockers\"][aria-selected=\"true\"]",
+        "[role=\"tabpanel\"][id$=\"-panel-blockers\"]:not([hidden])"
+      ],
+      "waitForAbsentTexts": [
+        "Selected workflow detail failed to load:",
+        "Private-capital close cockpit unavailable",
+        "Private-capital close evidence is unavailable."
+      ]
+    },
+    {
+      "id": "W03G5",
+      "name": "web-close-checklist",
+      "path": "/accounting/close?closeTab=checklist&workflowId=79f1f386-0bb1-4aef-9a85-fb9d6de8e1f6",
+      "docLabel": "Accounting — Close checklist",
+      "waitForText": "Close checklist",
+      "requiredApiRoutes": [
+        "/api/workstation/accounting",
+        "/api/accounting-system/providers",
+        "/api/accounting-system/import/latest",
+        "/api/accounting-system/reconciliation/latest",
+        "/api/workstation/operations/continuity",
+        "/api/workstation/operations/continuity/79f1f386-0bb1-4aef-9a85-fb9d6de8e1f6",
+        "/api/workstation/operations/continuity/approval-policy-matrix",
+        "/api/workstation/operations/financial-operations-command-center"
+      ],
+      "waitForTexts": [
+        "Broker intake close gate"
+      ],
+      "waitForSelectors": [
+        "[role=\"tab\"][data-tab-id=\"checklist\"][aria-selected=\"true\"]",
+        "[role=\"tabpanel\"][id$=\"-panel-checklist\"]:not([hidden])"
+      ],
+      "waitForAbsentTexts": [
+        "Selected workflow detail failed to load:",
+        "Private-capital close cockpit unavailable",
+        "Private-capital close evidence is unavailable."
+      ]
+    },
+    {
+      "id": "W03G6",
+      "name": "web-close-approvals",
+      "path": "/accounting/close?closeTab=approvals&workflowId=79f1f386-0bb1-4aef-9a85-fb9d6de8e1f6",
+      "docLabel": "Accounting — Close approvals",
+      "waitForText": "Source-owned approval submissions",
+      "requiredApiRoutes": [
+        "/api/workstation/accounting",
+        "/api/accounting-system/providers",
+        "/api/accounting-system/import/latest",
+        "/api/accounting-system/reconciliation/latest",
+        "/api/workstation/operations/continuity",
+        "/api/workstation/operations/continuity/79f1f386-0bb1-4aef-9a85-fb9d6de8e1f6",
+        "/api/workstation/operations/continuity/approval-policy-matrix",
+        "/api/workstation/operations/financial-operations-command-center"
+      ],
+      "waitForTexts": [
+        "retained approval evidence for the selected workflow."
+      ],
+      "waitForSelectors": [
+        "[role=\"tab\"][data-tab-id=\"approvals\"][aria-selected=\"true\"]",
+        "[role=\"tabpanel\"][id$=\"-panel-approvals\"]:not([hidden])"
+      ],
+      "waitForAbsentTexts": [
+        "Selected workflow detail failed to load:",
+        "Private-capital close cockpit unavailable",
+        "Private-capital close evidence is unavailable."
+      ]
+    },
+    {
+      "id": "W04I1B",
+      "name": "web-report-review-preview",
+      "path": "/reporting/preview?runId=report-run-investor-202605&tab=preview",
+      "docLabel": "Reporting — Retained run preview",
+      "waitForText": "What will be included",
+      "requiredApiRoutes": [
+        "/api/workstation/reporting",
+        "/api/fund-structure/reporting/runs/report-run-investor-202605/review"
+      ],
+      "waitForTexts": [
+        "4 of 4 sections carry retained lineage"
+      ],
+      "waitForSelectors": [
+        "[role=\"tab\"][data-tab-id=\"preview\"][aria-selected=\"true\"]",
+        "[role=\"tabpanel\"][id$=\"-panel-preview\"]:not([hidden])"
+      ],
+      "waitForAbsentTexts": [
+        "Loading retained review evidence",
+        "Review evidence unavailable"
+      ]
+    },
+    {
+      "id": "W04I1C",
+      "name": "web-report-review-validation",
+      "path": "/reporting/preview?runId=report-run-investor-202605&tab=validation",
+      "docLabel": "Reporting — Retained run validation",
+      "waitForText": "Rows blocked before output",
+      "requiredApiRoutes": [
+        "/api/workstation/reporting",
+        "/api/fund-structure/reporting/runs/report-run-investor-202605/review"
+      ],
+      "waitForTexts": [
+        "No open validation issues are blocking"
+      ],
+      "waitForSelectors": [
+        "[role=\"tab\"][data-tab-id=\"validation\"][aria-selected=\"true\"]",
+        "[role=\"tabpanel\"][id$=\"-panel-validation\"]:not([hidden])"
+      ],
+      "waitForAbsentTexts": [
+        "Loading retained review evidence",
+        "Review evidence unavailable"
+      ]
+    },
+    {
+      "id": "W04I1D",
+      "name": "web-report-review-evidence",
+      "path": "/reporting/preview?runId=report-run-investor-202605&tab=evidence",
+      "docLabel": "Reporting — Retained run evidence",
+      "waitForText": "Evidence checkpoint",
+      "requiredApiRoutes": [
+        "/api/workstation/reporting",
+        "/api/fund-structure/reporting/runs/report-run-investor-202605/review"
+      ],
+      "waitForTexts": [
+        "Publication manifest retained for release control."
+      ],
+      "waitForSelectors": [
+        "[role=\"tab\"][data-tab-id=\"evidence\"][aria-selected=\"true\"]",
+        "[role=\"tabpanel\"][id$=\"-panel-evidence\"]:not([hidden])"
+      ],
+      "waitForAbsentTexts": [
+        "Loading retained review evidence",
+        "Review evidence unavailable"
+      ]
+    },
+    {
+      "id": "W04I1E",
+      "name": "web-report-review-approval",
+      "path": "/reporting/preview?runId=report-run-investor-202605&tab=approval",
+      "docLabel": "Reporting — Retained run approval",
+      "waitForText": "Approval checkpoint",
+      "requiredApiRoutes": [
+        "/api/workstation/reporting",
+        "/api/fund-structure/reporting/runs/report-run-investor-202605/review"
+      ],
+      "waitForTexts": [
+        "Current state: Published."
+      ],
+      "waitForSelectors": [
+        "[role=\"tab\"][data-tab-id=\"approval\"][aria-selected=\"true\"]",
+        "[role=\"tabpanel\"][id$=\"-panel-approval\"]:not([hidden])"
+      ],
+      "waitForAbsentTexts": [
+        "Loading retained review evidence",
+        "Review evidence unavailable"
+      ]
+    },
+    {
+      "id": "W04I1F",
+      "name": "web-report-review-output",
+      "path": "/reporting/preview?runId=report-run-investor-202605&tab=output",
+      "docLabel": "Reporting — Retained run output",
+      "waitForText": "Downstream distribution",
+      "requiredApiRoutes": [
+        "/api/workstation/reporting",
+        "/api/fund-structure/reporting/runs/report-run-investor-202605/review"
+      ],
+      "waitForTexts": [
+        "Publication manifest retained for release control."
+      ],
+      "waitForSelectors": [
+        "[role=\"tab\"][data-tab-id=\"output\"][aria-selected=\"true\"]",
+        "[role=\"tabpanel\"][id$=\"-panel-output\"]:not([hidden])"
+      ],
+      "waitForAbsentTexts": [
+        "Loading retained review evidence",
+        "Review evidence unavailable"
+      ]
+    },
+    {
+      "id": "W04P",
+      "name": "web-reporting-period-production",
+      "path": "/reporting",
+      "docLabel": "Reporting — Period production tools",
+      "waitForText": "Daily Reporting Cockpit",
+      "requiredApiRoutes": [
+        "/api/workstation/reporting"
+      ],
+      "waitForTexts": [
+        "Current period"
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"Period production and report tools\")"
+      ],
+      "variant": "reporting-period-production",
+      "openPanel": "Period production and report tools"
+    },
+    {
+      "id": "W05D1",
+      "name": "web-strategy-transition-map",
+      "path": "/strategy/designer",
+      "docLabel": "Strategy — Transition map and payoff analysis",
+      "waitForText": "Strategy Builder Workbench",
+      "requiredApiRoutes": [
+        "/api/workstation/strategy",
+        "/api/workstation/strategy/designer/templates",
+        "/api/workstation/strategy/designer/field-catalog",
+        "/api/workstation/strategy/designer/drafts",
+        "/api/strategies/cost-and-fill-presets"
+      ],
+      "waitForTexts": [
+        "Momentum score → Risk guard"
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"Transition and payoff analysis\")"
+      ],
+      "variant": "strategy-transition-map",
+      "openPanel": "Transition and payoff analysis"
+    },
+    {
+      "id": "W05T",
+      "name": "web-strategy-task-library",
+      "path": "/strategy",
+      "docLabel": "Strategy — Authoring and analysis tools",
+      "waitForText": "Strategy overview",
+      "requiredApiRoutes": [
+        "/api/workstation/strategy"
+      ],
+      "waitForTexts": [
+        "Build a strategy definition"
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"Strategy authoring and analysis tools\")"
+      ],
+      "variant": "strategy-task-library",
+      "openPanel": "Strategy authoring and analysis tools",
+      "allowedContentIssues": [
+        {
+          "kind": "slug-identifier",
+          "reason": "The selected run shows its run key as a context field; move it under Technical details with the DetailPane work (V1)."
+        }
+      ]
+    },
+    {
+      "id": "W05T1",
+      "name": "web-strategy-run-coverage",
+      "path": "/strategy",
+      "docLabel": "Strategy — Engine and run coverage",
+      "waitForText": "Strategy overview",
+      "requiredApiRoutes": [
+        "/api/workstation/strategy"
+      ],
+      "waitForTexts": [
+        "2 normalized engines: Lean, Meridian Native"
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"Run coverage and analytics status\")"
+      ],
+      "variant": "strategy-run-coverage",
+      "openPanel": "Run coverage and analytics status",
+      "allowedContentIssues": [
+        {
+          "kind": "slug-identifier",
+          "reason": "The selected run shows its run key as a context field; move it under Technical details with the DetailPane work (V1)."
+        }
+      ]
+    },
+    {
+      "id": "W06H1",
+      "name": "web-data-query-library",
+      "path": "/data/query",
+      "docLabel": "Data — SQL query library",
+      "waitForText": "SQL query",
+      "requiredApiRoutes": [
+        "/api/workstation/data"
+      ],
+      "waitForTexts": [
+        "Browse decimal recipes"
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"Query library\")"
+      ],
+      "variant": "data-query-library",
+      "openPanel": "Query library"
+    },
+    {
+      "id": "W06T",
+      "name": "web-data-task-library",
+      "path": "/data",
+      "docLabel": "Data — Tools and connections",
+      "waitForText": "Data overview",
+      "requiredApiRoutes": [
+        "/api/workstation/data",
+        "/api/quality/dashboard",
+        "/api/providers/capability-matrix",
+        "/api/security-master/corporate-actions/inbox",
+        "/api/security-master/quality-report/latest"
+      ],
+      "waitForTexts": [
+        "Import retained files"
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"Data tools and connections\")"
+      ],
+      "variant": "data-task-library",
+      "openPanel": "Data tools and connections"
+    },
+    {
+      "id": "W07A1",
+      "name": "web-settings-saved-layouts",
+      "path": "/settings/preferences",
+      "docLabel": "Settings — Saved layouts",
+      "waitForText": "Preferences",
+      "requiredApiRoutes": [
+        "/api/workstation/session",
+        "/api/status",
+        "/api/workstation/workflows",
+        "/api/workstation/workflows/presets",
+        "/api/workstation/settings/feature-capabilities",
+        "/api/providers/connections",
+        "/api/provider-routing/connections",
+        "/api/provider-routing/bindings",
+        "/api/provider-routing/trust-snapshots",
+        "/api/brokerage-connections/alpaca/status"
+      ],
+      "waitForTexts": [
+        "Save current view"
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"Views\")"
+      ],
+      "variant": "settings-saved-layouts",
+      "openPanel": "Views"
+    },
+    {
+      "id": "W07D1",
+      "name": "web-settings-heartbeat",
+      "path": "/settings/diagnostics/advanced",
+      "docLabel": "Settings — Diagnostic heartbeat",
+      "waitForText": "Advanced diagnostics",
+      "requiredApiRoutes": [
+        "/api/workstation/session",
+        "/api/status",
+        "/api/workstation/workflows",
+        "/api/workstation/workflows/presets",
+        "/api/workstation/settings/feature-capabilities",
+        "/api/providers/connections",
+        "/api/provider-routing/connections",
+        "/api/provider-routing/bindings",
+        "/api/provider-routing/trust-snapshots",
+        "/api/brokerage-connections/alpaca/status"
+      ],
+      "waitForTexts": [
+        "The source timestamp is retained for diagnostic comparison."
+      ],
+      "waitForSelectors": [
+        "details[open] > summary:has-text(\"Heartbeat details\")"
+      ],
+      "variant": "settings-heartbeat",
+      "openPanel": "Heartbeat details",
+      "allowedContentIssues": [
+        {
+          "kind": "api-path",
+          "reason": "This Settings diagnostics page is the catalog of backend routes; the request path is the subject of each row."
+        }
+      ]
     }
   ]
 }

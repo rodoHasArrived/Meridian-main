@@ -538,6 +538,11 @@ describe("DataScreen", () => {
     expect(screen.getByRole("columnheader", { name: "Credential status" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Trust / last good" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Next Action" })).toBeInTheDocument();
+    const recovery = within(screen.getByRole("region", { name: "Provider recovery" }));
+    await user.click(recovery.getByRole("button", { name: /In use/ }));
+    await user.click(recovery.getByRole("button", { name: /Inspect and verify/ }));
+    expect(screen.getByRole("tab", { name: "Diagnostics" })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
     const plaidRow = screen.getByRole("row", { name: /Inspect provider Plaid/i });
     expect(plaidRow).toHaveClass("bg-danger/5");
     expect(within(plaidRow).getByText("Blocked")).toBeInTheDocument();

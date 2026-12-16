@@ -1,10 +1,11 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import {
-  buildReportingCutCashBasisRows,
-  describeReportingCutTotalCoverage,
-  ReportingCutCashBasis
-} from "@/screens/reporting-cut-cash-basis";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { axe } from "jest-axe";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { apiGetJson } from "@/lib/api";
+import { ApiError } from "@/lib/api-errors";
+import { ReportingCutCashBasis } from "@/screens/reporting-cut-cash-basis";
+import { ReportingPortfolioCuts } from "@/screens/reporting-portfolio-cuts";
 import type { PortfolioReportingCut, TreasuryCashPosition } from "@/types";
 
 function position(overrides: Partial<TreasuryCashPosition>): TreasuryCashPosition {
@@ -49,94 +50,131 @@ function cut(overrides: Partial<PortfolioReportingCut>): PortfolioReportingCut {
   };
 }
 
-describe("reporting cut cash basis", () => {
-  it("lists a second currency separately with its own reported pending settlement", () => {
-    const rows = buildReportingCutCashBasisRows(
-      cut({
-        cashPositions: [
-          position({}),
-          position({
-            currency: "EUR",
-            isReportingCurrency: false,
-            reportedCash: 50,
-            reportedPendingSettlement: 12,
-            accountsWithoutPendingSettlement: 0,
-            latestObservationDate: "2026-12-03"
-          })
-        ]
-      })
-    );
+vi.mock("@/lib/api", async () => ({ ...await vi.importActual("@/lib/api"), apiGetJson: vi.fn() }));
 
-    expect(rows).toEqual([
-      { currency: "EUR", cash: "€50.00", pendingSettlement: "€12.00", coverage: "1 of 1 account observed, latest 2026-12-03" }
-    ]);
+const get = vi.mocked(apiGetJson);
+const published = (id: string) => cut({
+  label: id, cutId: "reporting-portfolio-cut:" + id, tags: ["fund:" + id, "metric:PendingSettlement"]
+});
+const day = "2026-12-01";
+const next = "2026-12-02";
+const account = { structure: "Fund", source: "Custodian", recordedAt: day + "T19:00:00Z" };
+const amount = "9007199254740993.01";
+const usd = {
+  currency: "USD", cashCount: 2, settlementCount: 1, cash: amount, pendingSettlement: "0",
+  oldestObservationDate: day, latestObservationDate: next, oldestSettlementDate: day, latestSettlementDate: day,
+  accounts: [
+    { ...account, accountCode: "A1", snapshotId: "snapshot-one", asOfDate: day, cash: amount, pendingSettlement: "0" },
+    { ...account, accountCode: "A2", snapshotId: "snapshot-two", recordedAt: next + "T20:00:00Z", asOfDate: next, cash: "0" },
+    { accountCode: "A3", structure: "Vehicle" }
+  ]
+};
+const evidence = { fundProfileId: "Fund 8", currencies: [usd] };
+
+describe("reporting cut treasury investigation", () => {
+  beforeEach(() => { get.mockReset(); });
+
+  it("keeps the two coverage denominators independent and withholds unspecified totals", () => {
+    render(<ReportingCutCashBasis cut={cut({ cashPositions: [
+      position({ accountCount: 3, accountsWithoutObservation: 1, reportedPendingSettlement: 0, latestObservationDate: next }),
+      position({ currency: "EUR", isReportingCurrency: false, reportedCash: 50 }),
+      position({ currency: "GBP", isReportingCurrency: false, reportedCash: null, accountsWithoutObservation: 1, accountsWithoutPendingSettlement: 0 }),
+      position({ currency: "UNSPECIFIED", isReportingCurrency: false })
+    ], cashBasisNote: "300 UNSPECIFIED" })} />);
+    expect(screen.getByText(/Cash 100.00 USD · 2 of 3 accounts/)).toBeVisible();
+    expect(screen.getByText(/Pending 0.00 USD · 1 of 3 accounts/)).toBeVisible();
+    expect(screen.getByText(/2026-12-01 to 2026-12-02/)).toBeVisible();
+    expect(screen.getByText(/Cash 50.00 EUR/)).toBeVisible();
+    expect(screen.getByText(/Cash Not reported/)).toBeVisible();
+    expect(screen.getAllByText(/Total withheld/)).toHaveLength(2);
+    expect(screen.queryByText("300 UNSPECIFIED")).toBeNull();
   });
 
-  it("shows an unobserved currency as unavailable instead of a zero balance", () => {
-    const rows = buildReportingCutCashBasisRows(
-      cut({
-        cashPositions: [
-          position({}),
-          position({
-            currency: "GBP",
-            isReportingCurrency: false,
-            reportedCash: null,
-            reportedPendingSettlement: null,
-            accountsWithoutObservation: 1,
-            accountsWithoutPendingSettlement: 0,
-            oldestObservationDate: null,
-            latestObservationDate: null
-          })
-        ]
-      })
-    );
-
-    expect(rows).toHaveLength(1);
-    expect(rows[0].cash).not.toContain("0.00");
-    expect(rows[0].cash).toBe(rows[0].pendingSettlement);
-    expect(rows[0].coverage).toBe("0 of 1 account observed");
+  it("distinguishes retained zero, missing lines, legacy payloads and run cash without guessing a fund", () => {
+    const { rerender } = render(<ReportingCutCashBasis cut={cut({})} />);
+    expect(screen.getByText(/coverage unavailable/)).toBeVisible();
+    rerender(<ReportingCutCashBasis cut={cut({ kind: "Strategy" })} />);
+    expect(screen.getByText(/settlement is unavailable/)).toBeVisible();
+    rerender(<ReportingCutCashBasis cut={{ ...published("A"), tags: ["fund:A", "fund:B", "metric:PendingSettlement"] }} />);
+    expect(screen.getByText(/Cash · No retained line/)).toBeVisible();
+    expect(screen.getByText(/Pending settlement · 0.00 USD/)).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(get).not.toHaveBeenCalled();
   });
 
-  it("states coverage of the total without listing its observed cash as excluded", () => {
-    const partial = cut({ cashPositions: [position({ accountCount: 2, accountsWithoutObservation: 1 })] });
-
-    expect(buildReportingCutCashBasisRows(partial)).toEqual([]);
-    expect(describeReportingCutTotalCoverage(partial)).toBe(
-      "The USD total covers 1 of 2 accounts observed, latest 2026-12-01."
-    );
-
-    render(<ReportingCutCashBasis cut={partial} />);
-    const group = screen.getByRole("group", { name: "Consolidated fund cash basis" });
-    expect(group).toHaveTextContent("The USD total covers 1 of 2 accounts observed");
-    expect(group).not.toHaveTextContent("Cash not in the USD total");
-    expect(group).not.toHaveTextContent("$100.00");
+  it("reaches the eighth cut, inspects exact figures, filters gaps and returns by keyboard", async () => {
+    const user = userEvent.setup();
+    get.mockResolvedValue(evidence);
+    render(<ReportingPortfolioCuts cuts={Array.from({ length: 8 }, (_, i) => published("Fund " + (i + 1)))} />);
+    expect(screen.queryByText("Fund 8")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Next cuts" }));
+    expect(screen.getByRole("button", { name: "Next cuts" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const open = screen.getByRole("button", { name: "Inspect current accounts for Fund 8" });
+    open.focus();
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog");
+    const inspect = await within(dialog).findByRole("button", { name: "Inspect accounts for USD" });
+    expect(get).toHaveBeenCalledWith("/api/fund-accounts/treasury-evidence?fundProfileId=Fund+8",
+      expect.objectContaining({ allowDevelopmentFallback: false, signal: expect.any(AbortSignal) }));
+    expect(screen.getByText("9,007,199,254,740,993.01")).toBeVisible();
+    expect(screen.getByText("2 of 3 accounts · Incomplete")).toBeVisible();
+    expect(screen.getByText("1 of 3 accounts · Incomplete")).toBeVisible();
+    inspect.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByText("USD account evidence")).toHaveFocus();
+    expect(screen.getByText("Snapshot snapshot-one")).toBeVisible();
+    expect(screen.getByText(/Custodian · As of 2026-12-02 · Recorded/)).toBeVisible();
+    expect((await axe(dialog)).violations).toEqual([]);
+    await user.click(screen.getByRole("checkbox"));
+    expect(screen.queryByText("A1")).toBeNull();
+    expect(screen.getByText("No balance observation")).toBeVisible();
+    await user.type(within(dialog).getByRole("searchbox"), "custodian");
+    expect(screen.getByText("A2")).toBeVisible();
+    expect(screen.queryByText("A3")).toBeNull();
+    expect(screen.getByText("9,007,199,254,740,993.01")).toBeVisible();
+    await user.click(screen.getByText("Back to currencies"));
+    expect(inspect).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(open).toHaveFocus());
+    await user.type(screen.getByRole("searchbox"), "fund 1");
+    expect(screen.getByText("Fund 1")).toBeVisible();
+    expect(screen.queryByText("Fund 8")).toBeNull();
   });
 
-  it("renders nothing for a cut whose cash is complete in its own currency", () => {
-    const { container } = render(<ReportingCutCashBasis cut={cut({ cashPositions: [position({})], cashBasisNote: null })} />);
-
-    expect(container).toBeEmptyDOMElement();
+  it.each([403, 422])("fails closed on %i, retries and distinguishes an empty population", async status => {
+    const user = userEvent.setup();
+    get.mockRejectedValueOnce(new ApiError({ path: "/", status }))
+      .mockResolvedValueOnce({ ...evidence, currencies: [] });
+    render(<ReportingCutCashBasis cut={published("Fund 8")} />);
+    await user.click(screen.getByRole("button"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(status === 403 ? "Access" : "500");
+    await user.click(screen.getByText("Retry"));
+    expect(await screen.findByText(/No active accounts/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Refresh balances" })).toHaveFocus();
   });
 
-  it("renders nothing for a cut from an older payload without cash positions", () => {
-    const { container } = render(<ReportingCutCashBasis cut={cut({})} />);
+  it.each([{ ...evidence, fundProfileId: "other" }, { ...evidence, currencies: [{ ...usd, settlementCount: 2 }] }])(
+    "clears the last result when a refresh returns mismatched evidence", async invalid => {
+      const user = userEvent.setup();
+      get.mockResolvedValueOnce(evidence).mockResolvedValueOnce(invalid);
+      render(<ReportingCutCashBasis cut={published("Fund 8")} />);
+      await user.click(screen.getByRole("button"));
+      await user.click(await screen.findByText("Refresh balances"));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify");
+      expect(screen.getByRole("button", { name: "Retry" })).toHaveFocus();
+      expect(screen.queryByText("USD")).toBeNull();
+    });
 
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it("renders the excluded currency and the server note beside the cut", () => {
-    render(
-      <ReportingCutCashBasis
-        cut={cut({
-          cashPositions: [position({}), position({ currency: "EUR", isReportingCurrency: false, reportedCash: 50 })],
-          cashBasisNote: "Cash reported in other currencies (50.00 EUR) is shown separately and is not converted into USD."
-        })}
-      />
-    );
-
-    const group = screen.getByRole("group", { name: "Consolidated fund cash basis" });
-    expect(group).toHaveTextContent("Cash not in the USD total");
-    expect(group).toHaveTextContent("EUR €50.00");
-    expect(group).toHaveTextContent("is not converted into USD");
+  it("aborts an unfinished read when the cut is replaced", async () => {
+    const user = userEvent.setup();
+    get.mockReturnValue(new Promise(() => {}));
+    const { rerender } = render(<ReportingPortfolioCuts cuts={[published("Fund 8")]} />);
+    await user.click(screen.getByRole("button"));
+    expect(screen.getByText(/Loading account evidence/)).toBeVisible();
+    rerender(<ReportingPortfolioCuts cuts={[published("Fund 9")]} />);
+    expect(get.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(get).toHaveBeenCalledTimes(1);
   });
 });

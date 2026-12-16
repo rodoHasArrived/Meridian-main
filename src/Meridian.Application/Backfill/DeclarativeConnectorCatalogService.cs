@@ -249,7 +249,7 @@ public sealed class DeclarativeConnectorCatalogService
     /// Builds a requirement from query values, or returns the problem when a value is invalid.
     /// </summary>
     public static (HistoricalSourceRequirement? Requirement, string? Error) ParseRequirement(
-        string? symbol, string? from, string? to, string? priceBasis, string? currency, string? use, string? market, string? pin)
+        string? symbol, string? from, string? to, string? priceBasis, string? currency, string? use, string? market, string? pin, string? completeness = null)
     {
         if (string.IsNullOrWhiteSpace(symbol) || symbol.Trim().Length > 64)
             return (null, "symbol is required (at most 64 characters).");
@@ -280,12 +280,17 @@ public sealed class DeclarativeConnectorCatalogService
         var pins = string.IsNullOrWhiteSpace(pin)
             ? null
             : pin.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (pins is { Length: 0 })
+            return (null, "Specify at least one pinned source or omit pin.");
+        var policy = new HistoricalSourcePolicy { Use = use, Completeness = completeness };
+        if (policy.Validate().FirstOrDefault() is { } problem)
+            return (null, problem);
         if (pins is { Length: > 32 })
             return (null, "At most 32 sources may be pinned.");
 
         return (new HistoricalSourceRequirement(symbol.Trim(), start, end, basis,
             string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant(), intended,
-            string.IsNullOrWhiteSpace(market) ? null : market.Trim(), pins), null);
+            string.IsNullOrWhiteSpace(market) ? null : market.Trim(), pins, HistoricalAcquisitionAdmission.Parse(completeness)), null);
 
         static bool TryDate(string? value, out DateOnly? date)
         {

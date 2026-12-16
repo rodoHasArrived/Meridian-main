@@ -1497,3 +1497,10 @@ f65ab80d30d0bb7cff6279ad0a2f61fe17ec0871:docs/reference/source-api/meridian.data
 8ddd27cca71d53b6604bf8d37c6a80a4c3dfa689:tests/scripts/test_buildctl_gated_tests.py:generic-api-key:382
 b6ee934bff05ebb1fd2bc130265e3bb2160ffcf8:tests/Meridian.Tests/Infrastructure/Providers/Declarative/DeclarativeInstanceHealthTests.cs:generic-api-key:20
 4c0bc263ec0f3904bfdf2c7c689ca6fbfc507201:tests/scripts/test_buildctl_ci_failures.py:generic-api-key:39
+# Full-history scan, 2026-12-15: merge 865889263d5a19a1fb9433e2ac27ea439429ea8d (main into a branch) re-shows, under pass 3,
+# lines already cleared above at other merges: two Design System localStorage key names, the
+# fixture idempotency label in SettingsAdmin, and a test variable name. Not credentials.
+865889263d5a19a1fb9433e2ac27ea439429ea8d:Meridian Design System/templates/_scaffold/prefs.js:generic-api-key:20
+865889263d5a19a1fb9433e2ac27ea439429ea8d:Meridian Design System/templates/_scaffold/instructions.js:generic-api-key:25
+865889263d5a19a1fb9433e2ac27ea439429ea8d:Meridian Design System/templates/settings-admin/SettingsAdmin.dc.html:generic-api-key:159
+865889263d5a19a1fb9433e2ac27ea439429ea8d:tests/scripts/test_buildctl_gated_tests.py:generic-api-key:382

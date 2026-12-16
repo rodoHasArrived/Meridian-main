@@ -358,6 +358,28 @@ dotnet run --project src/Meridian/Meridian.csproj -- --dry-run --offline
 fetch plan or prove provider access. Use the workstation preview/cost-estimate operation for the
 exact symbols and dates, and `--help backfill` for supported CLI options.
 
+## Inspect an acquisition
+
+In **Data**, open **Review declarative connectors and source resolution**. Enter the
+symbol, dates, price basis, currency and intended use. Choose **Acquisition evidence**
+and resolve sources. Resolution checks eligibility without contacting a provider.
+**Backfill from** contacts only the selected source and saves admitted daily bars.
+
+Expand **Provider provenance** in the result or retained receipt. Each attempt shows
+its scope, permitted use, admission decision, response counts, issues and receipt
+retention. Private source names appear as stable aliases. A partial response can have
+full calendar coverage, for example when a duplicate row was refused. A complete
+response can lack an expected trading session. Missing dates alone do not explain why.
+
+- **Partial** means refused rows or an unresolved instrument window. Inspect the issue
+  dates, correct the mapping or narrow the dates and resolve again.
+- **Empty** means no rows were returned. **Unattested** means the adapter gives no
+  completeness guarantee. Select **Require complete and retained** for sealed evidence.
+- **Failed** means the request or response failed. Check provider access and retry.
+  If retention failed, restore receipt storage before retrying a retained-evidence request.
+- An eligible alternative requires a fresh acquisition. The workflow never patches
+  one source's observations with another's.
+
 ## Expected result
 
 - The chosen CLI backfill exits with code `0` and writes its last-run result to

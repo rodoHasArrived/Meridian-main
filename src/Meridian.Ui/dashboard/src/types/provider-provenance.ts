@@ -54,6 +54,30 @@ export interface ProviderProvenanceRequest {
   fillGapsOnly?: boolean | null;
 }
 
+export interface AcquisitionReceipt {
+  symbol: string;
+  from?: string | null;
+  to?: string | null;
+  sourceId: string;
+  priceBasis: string;
+  currency: string;
+  permittedUses?: string[] | null;
+  intendedUse?: string | null;
+  requirement?: string | null;
+  outcome: string;
+  completeness: string;
+  rowsReceived?: number | null;
+  rowsAdmitted: number;
+  rowsRejected: number;
+  duplicateRowsCollapsed: number;
+  gaps: { from?: string | null; to?: string | null; code: string; dated: boolean }[];
+  evidence: string;
+  receiptId?: string | null;
+  expectedSessions?: number | null;
+  observedSessions?: number | null;
+  missingSessions?: string[] | null;
+}
+
 export type ProviderCrossValidationStatus =
   | "Agreed"
   | "Discrepant"
@@ -85,6 +109,7 @@ export interface ProviderCrossValidationResult {
 }
 
 export interface ProviderProvenanceReceipt {
+  acquisitions?: AcquisitionReceipt[] | null;
   schemaVersion: number;
   receiptId: string;
   capability: string;

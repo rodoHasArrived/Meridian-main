@@ -164,15 +164,17 @@ Generates a documentation health score and metrics dashboard.
 python3 build/scripts/docs/generate-health-dashboard.py \
   --output docs/status/doc-health-dashboard.md \
   --json-output docs-health.json \
-  --volatile-json-output artifacts/docs/doc-health-line-metrics.json
+  --details-json-output artifacts/docs/doc-health-details.json
 ```
 
-The tracked JSON and Markdown omit line counts, which change on every Markdown edit. This keeps
-unrelated Markdown PRs from conflicting on the dashboard. The tracked JSON adds a
-`signal_digest`, so concurrent changes to the tracked signals still conflict. The untracked
-`--volatile-json-output` payload keeps `total_lines`, `average_lines` and per-file `line_count`.
-The core profile writes it under `artifacts/docs/`, which the Documentation Automation workflow
-uploads as evidence.
+The tracked JSON and Markdown keep the health score, its rating and whole-percent ratios per
+score component. They omit absolute counts (files, lines, orphans, files without headings, stale
+files, TODO markers), file lists and per-file entries, which change whenever a pull request adds
+or removes a Markdown file and made parallel docs pull requests conflict here after each merge.
+`--summary` prints the absolute counts. The untracked `--details-json-output` payload (older
+spelling `--volatile-json-output`) keeps the counts, file lists and per-file line counts. The core
+profile writes it under `artifacts/docs/`, which the Documentation Automation workflow uploads as
+evidence.
 
 #### `repair-links.py`
 
@@ -533,7 +535,7 @@ Documentation rules are defined in `build/rules/doc-rules.yaml`. See [Adding Cus
 | `docs/status/todo-scan-results.json` | scan-todos.py | Machine-readable TODO scan results used for auto issue creation |
 | `docs/status/todo-issue-creation-summary.json` | create-todo-issues.py | Machine-readable issue creation summary with status counts and issue numbers. Written only by `--auto-create-todos` runs; not committed |
 | `docs/status/doc-health-dashboard.md` | generate-health-dashboard.py | Health metrics rendered from canonical JSON |
-| `docs/status/doc-health-dashboard.json` | generate-health-dashboard.py | Canonical, merge-stable health dashboard payload (no line counts; see `--volatile-json-output`) |
+| `docs/status/doc-health-dashboard.json` | generate-health-dashboard.py | Canonical, merge-stable health dashboard payload (score and ratios, no absolute counts; see `--details-json-output`) |
 | `docs/status/wpf-screen-development-tracker.md` | npm run generate-wpf-screen-tracker | WPF screen Gantt chart and automated per-screen TODO checklist |
 | `docs/status/wpf-screen-development-tracker.json` | npm run generate-wpf-screen-tracker | Machine-readable WPF screen tracker payload |
 | `docs/status/link-repair-report.md` | repair-links.py | Broken link report |

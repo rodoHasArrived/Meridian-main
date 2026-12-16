@@ -40,6 +40,30 @@ public static class AccountActivitySchema
         Quantity, Price, GrossAmount, Fees, NetCashAmount, Currency, SourceTransactionId, SourceRevision
     ];
 
+    /// <summary>Typed cells and column meanings for the canonical <c>.xlsx</c> export.</summary>
+    public static readonly ExchangeWorkbookLayout WorkbookLayout = new(
+        "activity",
+        new HashSet<string>(StringComparer.Ordinal) { Quantity, Price, GrossAmount, Fees, NetCashAmount, SourceRevision },
+        new HashSet<string>(StringComparer.Ordinal) { TradeDate, SettlementDate },
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [SchemaVersionField] = "Contract version (1). Other versions are rejected, never reinterpreted.",
+            [ActivityType] = "buy, sell, dividend, interest, fee, deposit, withdrawal, transfer_in or transfer_out.",
+            [AccountId] = "External account identifier. One account per file.",
+            [TradeDate] = "Trade (or booking) date.",
+            [SettlementDate] = "Settlement date. Empty means unknown; never before the trade date.",
+            [InstrumentIdType] = "TICKER, ISIN, CUSIP, ... Empty for deposits and withdrawals.",
+            [InstrumentId] = "Instrument identifier.",
+            [Quantity] = "Units, as a magnitude; the activity type states direction.",
+            [Price] = "Observed price per unit.",
+            [GrossAmount] = "Gross consideration or income, as a magnitude.",
+            [Fees] = "Fees and commissions, as a magnitude. Empty means unknown, never zero.",
+            [NetCashAmount] = "Net cash effect, inflow-positive: a buy is negative.",
+            [Currency] = "ISO 4217 currency of the cash amounts. Never converted.",
+            [SourceTransactionId] = "The source system's stable transaction identity. Kept as text.",
+            [SourceRevision] = "Whole-number source revision. Raise it to submit a correction."
+        });
+
     /// <summary>Every field a mapping profile may bind to a source column.</summary>
     public static readonly IReadOnlySet<string> MappableFields = new HashSet<string>(CanonicalColumns, StringComparer.Ordinal);
 
