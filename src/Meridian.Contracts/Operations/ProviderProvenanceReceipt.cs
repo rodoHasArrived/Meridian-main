@@ -22,7 +22,21 @@ public sealed record ProviderProvenanceReceipt(
     ImmutableArray<ProviderCrossValidationResult>? CrossValidationResults = null)
 {
     public const int CurrentSchemaVersion = 1;
+
+    /// <summary>Daily acquisition attempts, absent on legacy receipts and non-daily requests.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HistoricalAcquisitionReceipt[]? Acquisitions { get; init; }
 }
+
+/// <summary>Acquisition evidence and admission decision, independent of calendar coverage.</summary>
+public sealed record HistoricalAcquisitionReceipt(
+    string Symbol, DateOnly? From, DateOnly? To, string SourceId, string PriceBasis, string Currency,
+    string[]? PermittedUses, string? IntendedUse, string? Requirement, string Outcome, string Completeness,
+    int? RowsReceived, int RowsAdmitted, int RowsRejected, int DuplicateRowsCollapsed,
+    AcquisitionGapReceipt[] Gaps, string Evidence, string? ReceiptId,
+    int? ExpectedSessions, int? ObservedSessions, DateOnly[]? MissingSessions);
+
+public sealed record AcquisitionGapReceipt(DateOnly? From, DateOnly? To, string Code, bool Dated);
 
 /// <summary>
 /// Outcome labels for a cross-provider comparison of one symbol's daily bars. Each label is distinct:
