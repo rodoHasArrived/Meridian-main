@@ -726,8 +726,18 @@ Invoke-RestMethod "$meridianBaseUrl/api/loans/obligations/agenda?asOf=2026-10-15
 
 Expected result: a horizon outside 0–3660 days or a due-soon window outside 0–90 days returns `400`.
 Reading requires `ViewDirectLending` or `ManageDirectLending`; it requests no projection, runs no
-reconciliation, opens no case and posts nothing. The desktop client does not show the agenda yet;
-use the per-facility `Direct Lending → Obligations` tab there.
+reconciliation, opens no case and posts nothing.
+
+**Desktop.** `Direct Lending → Debt service` reads the same route for the next 90 days with a
+7-day due-soon window and presents it through the shared `LoanObligationAgendaPresentation`
+(`src/Meridian.Ui.Services/Services/DirectLending/`), so the desktop adds no figure of its own. It
+offers the same three filters, shows each amount in the obligation's own ISO currency, lists totals
+per component and currency, and lists facilities that could not be read, receipts held back as
+possible duplicates, obligations retired by amended terms and open reconciliation exceptions as
+notices. A refused (`403`), unconfigured (`503`) or unreachable read says so and never reads as
+"nothing due". Selecting a row selects that loan (clearing list filters that hide it) and switches
+to its `Obligations` tab; it changes no record. The agenda reloads with each portfolio refresh or
+with **Refresh agenda**.
 
 ## Mandatory Checks
 
