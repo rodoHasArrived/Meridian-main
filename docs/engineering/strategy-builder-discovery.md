@@ -90,6 +90,10 @@ How a value is reached (`StrategyBuilderReportedFactSource`, then
 5. A period that ended more than `maxPeriodAgeDays` before the screen date (456 for annual, 200
    otherwise, when omitted) is stale and unavailable.
 
+A store that cannot be read for one candidate (an unreadable issuer link or EDGAR file, or a
+research dataset that fails its identity check) leaves that candidate's reported-fact terms
+unavailable with a `Could not read ...` reason; the rest of the screen is still returned.
+
 Each value carries `reported` evidence (CIK, dataset id, form, accession, filing date, period)
 and a `basis` sentence; each criterion result carries the same sentence as `evidence`. When a
 saved screen's rerun moves a candidate because of a new filing (for example a 10-K/A restating

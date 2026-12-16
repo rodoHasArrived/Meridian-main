@@ -303,6 +303,29 @@ public sealed class StrategyBuilderDiscoveryReportedFactEndpointsTests : IDispos
     }
 
     [Fact]
+    public async Task Screen_WhenOneIssuersResearchDatasetCannotBeRead_StillReturnsTheOtherRows_AndMarksThatRowUnreadable()
+    {
+        await WriteUniverseAsync();
+        // BETA's retained research dataset is damaged on disk: reading it throws, as a torn or tampered file would.
+        var betaDatasets = Directory.GetFiles(Path.Combine(_dataRoot, "reference-data", "edgar", "research", BetaCik), "*.json", SearchOption.AllDirectories);
+        betaDatasets.Should().ContainSingle();
+        await File.WriteAllTextAsync(betaDatasets[0], "{ not a research dataset");
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
+
+        var result = await ScreenAsync(app.GetTestClient(), ProfitableScreen());
+
+        result.Rows.Should().HaveCount(4);
+        result.Shortlist.Should().Equal(_ids["ALFA"].ToString("N"));
+        Row(result, "ALFA").Status.Should().Be(StrategyBuilderDiscoveryStatus.Qualifies);
+        var beta = Row(result, "BETA");
+        beta.Shortlisted.Should().BeFalse();
+        beta.Status.Should().Be(StrategyBuilderDiscoveryStatus.Incomplete);
+        beta.Metrics.Where(m => m.Metric == StrategyBuilderDiscoveryMetric.ReportedFact).Should().NotBeEmpty()
+            .And.OnlyContain(m => m.Value == null
+                && m.Unavailable!.StartsWith($"Could not read the reported facts retained for CIK {BetaCik}", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Screen_WhenCancelled_ReturnsNoPartialResult()
     {
         await WriteUniverseAsync();
