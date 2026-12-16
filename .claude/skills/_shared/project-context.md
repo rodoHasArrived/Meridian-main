@@ -3,7 +3,7 @@
 > **Canonical reference.** Update this file first when Meridian's product framing, workstation
 > routing, runtime semantics, or key architecture guidance changes.
 >
-> **Last verified:** 2026-09-28
+> **Last verified:** 2026-12-16
 > **Primary grounding docs:** `README.md`, `docs/roadmap/data/*.yml`,
 > `docs/roadmap/generated/ROADMAP_SUMMARY.md`, `docs/product/meridian-design-document.md`,
 > `docs/architecture/meridian-development-intelligence-framework.md`

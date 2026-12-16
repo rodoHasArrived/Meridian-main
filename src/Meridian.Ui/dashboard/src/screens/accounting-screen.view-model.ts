@@ -753,6 +753,11 @@ export interface AccountingConfigurationViewModel {
   dryRunBusy: boolean;
   canDryRun: boolean;
   dryRunSelectedRule: () => Promise<void>;
+  /** One input per economic component the selected rule posts; empty for rules without components. */
+  dryRunComponentInputs: Array<{ componentId: string; label: string; meaning: string; value: string }>;
+  dryRunEventAmountText: string;
+  updateDryRunComponent: (componentId: string, value: string) => void;
+  updateDryRunEventAmount: (value: string) => void;
   createLedgerBookButtonLabel: string;
   createLedgerBookDisabledReason: string | null;
   createLedgerBookStatusText: string | null;

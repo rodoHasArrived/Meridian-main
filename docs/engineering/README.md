@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-11-23
+**Reviewed:** 2026-12-16
 
 This is the canonical developer and agent entrypoint for Meridian engineering and contribution work.
 
@@ -452,6 +452,25 @@ For a fresh checkout, restore the solution filter before using `--no-restore`:
 ```powershell
 dotnet restore Meridian.WebWorkstation.slnf -p:EnableWindowsTargeting=true
 dotnet build Meridian.WebWorkstation.slnf -c Debug --no-restore -p:EnableWindowsTargeting=true -p:UseAppHost=false
+```
+
+To reproduce the [run investigation](../operators/strategy-run-evidence.md) checks from the
+repository root, use the dashboard lockfile and generate the route contracts before loading Vite.
+
+```bash
+cd src/Meridian.Ui/dashboard
+npm ci --include=optional
+npx vitest run src/screens/strategy-run-ledger-screen.test.tsx src/screens/portfolio-screen.run-evidence.test.tsx src/screens/portfolio-screen.test.tsx
+```
+
+The install runs `prepare`. In a reused checkout, run `npm run generate:contracts` in the
+dashboard directory if Vite cannot resolve `ui-api-routes.generated`. The `test:vitest` script
+already passes `src` and can select the whole suite even with file arguments. The focused
+command above tests client behavior with fixtures. For the server selection and calculation
+rules, run this separately from the repository root.
+
+```bash
+dotnet test tests/Meridian.Tests/Meridian.Tests.csproj -p:EnableWindowsTargeting=true --filter "FullyQualifiedName~StrategyRunDrillInTests|FullyQualifiedName~PostedStrategyRunLedgerSourceTests"
 ```
 
 ### Desktop slices

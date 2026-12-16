@@ -38,9 +38,9 @@ activate ExecCtx
 
 ExecCtx -> Risk: ValidateAsync(request, portfolio, ct)
 activate Risk
-Risk -> Risk: PositionLimitRule.Validate()\n[check max position size]
-Risk -> Risk: DrawdownCircuitBreaker.Validate()\n[check cumulative loss vs threshold]
-Risk -> Risk: OrderRateThrottle.Validate()\n[check orders/minute rate]
+Risk -> Risk: PositionLimitRule.EvaluateAsync()\n[check max position size]
+Risk -> Risk: DrawdownGuardrailRule.EvaluateAsync()\n[check drawdown from persisted high-water mark]
+Risk -> Risk: OrderRateThrottle.EvaluateAsync()\n[check orders/minute rate]
 
 alt Risk rule violation
     Risk --> ExecCtx: ValidationResult(false,\n"Position limit exceeded")

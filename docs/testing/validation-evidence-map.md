@@ -73,16 +73,19 @@ are defined in the same document.
 
 ## Reading a green pull request
 
-Read the jobs and their summaries for the candidate commit. Meridian CI routes work by change
-scope, so a green aggregate can include deliberate docs-only skips of .NET, browser or
-service-backed suites. Credit development and integration verification only to checks that ran
-and passed. Those checks do not establish:
+Read the job summaries for the candidate commit. In
+[Meridian CI](../../.github/workflows/meridian-ci.yml), the browser lane runs even for
+documentation-only PRs. The .NET and service-backed jobs can report deliberate skips for
+recognized documentation changes. Check the steps before claiming either suite ran.
 
-- a provider is `live-verified`;
-- an accounting, valuation or reconciliation rule is economically correct beyond the cases its
-  tests assert (Level 2 review still applies);
-- an operator has accepted the workflow;
-- the build is production-certified.
+[CodeQL](../../.github/workflows/codeql.yml) and [Secret Scan](../../.github/workflows/ci.yml)
+skip draft PRs. On a ready PR, CodeQL can still skip analysis for an unaffected language.
+Record which analysis actually ran. The following decisions still need separate evidence.
+
+- Live verification for a particular provider, account, environment and operation.
+- Economic correctness beyond the asserted financial cases, including Level 2 review.
+- Operator acceptance of the workflow.
+- Production certification for the build.
 
 A merged PR is not a closed roadmap item. Status changes only when the roadmap row and its
 evidence agree ([claim rules](../product/README.md#stakeholder-claim-rules)).

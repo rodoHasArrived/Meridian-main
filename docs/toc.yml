@@ -52,6 +52,8 @@
       href: operators/deployment-packaging.md
     - name: Provider Credentials
       href: operators/provider-credentials.md
+    - name: Investigate a Strategy Run
+      href: operators/strategy-run-evidence.md
     - name: Reconciliation Operations
       href: operators/reconciliation-operations.md
     - name: Failover and Recovery

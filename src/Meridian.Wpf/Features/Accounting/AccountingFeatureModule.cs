@@ -24,6 +24,7 @@ using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.ProviderSdk.AccountingSystem;
 using Meridian.Reporting;
 using Meridian.Ui.Services.Services.Accounting;
+using Meridian.Ui.Services.Services.Margin;
 using Meridian.Ui.Shared.Evidence;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
@@ -391,6 +392,12 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
         services.AddTransient(static sp => new PostedLedgerViewModel(
             sp.GetService<ILedgerReportsApiClient>()));
         services.AddTransient<PostedLedgerPage>();
+        // Margin control reads and certifies over the shared workstation routes; the view model
+        // tolerates a missing client by saying so instead of rendering an empty book of accounts.
+        services.AddSingleton<IWorkstationMarginControlApiClient, WorkstationMarginControlApiClient>();
+        services.AddTransient(static sp => new MarginControlViewModel(
+            sp.GetService<IWorkstationMarginControlApiClient>()));
+        services.AddTransient<MarginControlPage>();
     }
 
     public IReadOnlyList<ShellPageDescriptor> DescribePages() => Capability.Pages;

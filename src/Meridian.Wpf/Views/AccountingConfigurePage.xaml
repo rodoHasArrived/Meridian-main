@@ -943,6 +943,31 @@
                                     <TextBlock Text="Posting Candidate Preview" Style="{StaticResource CardHeaderStyle}" />
                                     <TextBlock Text="{Binding PostingCandidateStatusText}" Style="{StaticResource CardDescriptionStyle}" Margin="0,6,0,0" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding PostingCandidateDetailText}" Style="{StaticResource CardDescriptionStyle}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                    <StackPanel Margin="0,12,0,0"
+                                                Visibility="{Binding HasPostingCandidateComponentInputs, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                AutomationProperties.AutomationId="AccountingPostingCandidateComponentInputs">
+                                        <TextBlock Text="Economic components" Style="{StaticResource CardHeaderStyle}" />
+                                        <TextBlock Text="This rule posts measured parts of the event. Leave a part blank to treat it as not supplied; it is never assumed to be zero."
+                                                   Style="{StaticResource CardDescriptionStyle}" Margin="0,4,0,8" TextWrapping="Wrap" />
+                                        <ItemsControl ItemsSource="{Binding PostingCandidateComponentInputs}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,0,0,6">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="170" />
+                                                            <ColumnDefinition Width="160" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{Binding Label}" ToolTip="{Binding Meaning}" VerticalAlignment="Center" />
+                                                        <TextBox Grid.Column="1"
+                                                                 Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
+                                                                 ToolTip="{Binding Meaning}"
+                                                                 AutomationProperties.Name="{Binding Label}"
+                                                                 AutomationProperties.AutomationId="{Binding ComponentId}" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
                                     <DataGrid ItemsSource="{Binding PostingCandidateRows}" Style="{StaticResource ConfigureGridStyle}" Margin="0,12,0,0" AutomationProperties.AutomationId="AccountingPostingCandidateGrid">
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="Item" Binding="{Binding Name}" Width="170" />

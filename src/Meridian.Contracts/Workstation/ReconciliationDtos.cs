@@ -372,7 +372,32 @@ public sealed record ReconciliationRunDetail(
     IReadOnlyList<SecurityMasterAccountingIssueDto>? SecurityMasterAccountingIssues = null)
 {
     public IReadOnlyList<SecurityAccountingTermsCoverage> TermsCoverage { get; init; } = [];
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AccrualComparisonDto>? AccrualComparisons { get; init; }
 }
+
+[JsonConverter(typeof(JsonStringEnumConverter<AccrualChangeKind>))]
+public enum AccrualChangeKind
+{
+    Unchanged,
+    ProspectiveAmendment,
+    RetroactiveCorrection,
+    IncompleteCoverage
+}
+
+/// <summary>Read-only evidence. Only the existing accrual event can supply a journal amount.</summary>
+public sealed record AccrualComparisonDto(
+    Guid SecurityId, string AccountId, string? EventId, AccrualChangeKind Change,
+    decimal? ExistingAmount, decimal? ComparisonAmount, string? ReviewReason,
+    IReadOnlyList<AccrualComparisonIntervalDto> Intervals)
+{
+    public decimal? Difference => ComparisonAmount - ExistingAmount;
+}
+
+public sealed record AccrualComparisonIntervalDto(
+    DateTimeOffset Start, DateTimeOffset EndExclusive, IReadOnlyList<long> StreamVersions,
+    int? AccrualDays, decimal? AnnualRate, decimal? UnroundedAmount);
 
 /// <summary>
 /// Operator queue state for a reconciliation break.
