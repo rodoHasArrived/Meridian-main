@@ -123,10 +123,11 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
 
         // Without a source the request carries no actual activity, exactly as before. With one,
         // an empty result is still passed: it states that no income or principal cash was reported.
+        // The source takes an inclusive last day. Accounting uses [periodStart, periodEnd).
         var actualActivity = _actualCashActivitySource is null
             ? null
             : await _actualCashActivitySource
-                .GetActualActivityAsync(resolvedPositions, periodStart, periodEnd, ct)
+                .GetActualActivityAsync(resolvedPositions, periodStart, periodEnd.AddDays(-1), ct)
                 .ConfigureAwait(false);
 
         return new SecurityMasterAccountingEventRequest(

@@ -624,7 +624,7 @@ identity; FRED intake derives series units from an independently accepted provid
 keeps missing observations and live verification status explicit.
 Focused coverage is in the `bond-workflow`, `account-bond-planning` and `bond-income` tests.
 
-The Strategy Run Ledger Explorer supports an inclusive UTC as-of date, retained in its URL and applied to both trial balance and journal. Clearing the date restores the complete run. Historical mode omits the final-run generic proof explorer so final balances and links cannot appear under a historical scope. Accounting package downloads preserve run, date and selected CSV/Excel/Parquet/Arrow format; packages declare missing lot snapshot evidence explicitly.
+The Strategy Run Ledger Explorer supports an inclusive UTC as-of date, retained in its URL and applied to both trial balance and journal. An invalid, empty or repeated date blocks the ledger and downloads until the operator chooses a valid date or Run end. Only successful reads show counts, including a genuine zero. Retry ledger preserves the selection. Downloads require both reads and final-run proof must match the run scope and every row. Historical mode omits the final-run generic proof explorer so final balances and links cannot appear under a historical scope. Accounting package downloads preserve run, date and selected CSV/Excel/Parquet/Arrow format; packages declare missing lot snapshot evidence explicitly.
 
 Accounting's entity and intercompany view uses shared host contracts for authorized entity history,
 accounting profiles, source-linked proposals, breaks and versioned consolidation. Each accounting
@@ -4698,3 +4698,19 @@ No ledger match, rate, certification or payment is produced.
 The dashboard requests `includeEvents=true` on the existing financing costs read. An older host
 may return only totals. A denied request clears the panel. Other refresh errors leave the previous
 window labelled and allow retry. See the [workflow review](../../../docs/product/reviews/financing-events-2026-12-13.md).
+
+### Report lifecycle and provider recovery
+
+In Reporting → Run status, search the loaded history by report, family, run ID or period.
+The status counts follow that search and the displayed live or retained status, including
+period confirmation warnings. The keyboard queue uses the same results. Opening a run
+loads its retained revision. The lifecycle navigator moves focus among review, decisions,
+certification, artifacts, distribution, audit and restatements without submitting a command.
+The server controls availability, version checks and release authorization.
+
+In Data → Providers, Needs review includes in-use providers with a warning, a blocking
+status or stale evidence. The recovery queue shares its selection with the full health
+table. Changing the filter keeps the selection and labels it if outside the results.
+Inspect and verify opens Diagnostics. Check the verification target before running the
+explicit test. Activation, failover, routing and accounting tools have independent targets.
+Refresh after a repair to confirm the latest provider evidence.
