@@ -6,6 +6,7 @@ import { WatchlistScreen } from "@/screens/watchlist-screen";
 import { renderWithRouter, waitForAsyncEffects } from "@/test/render";
 import { useState, type ReactNode } from "react";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
+import * as stream from "@/hooks/use-quotes-stream";
 import * as api from "@/lib/api";
 import type { QuotesSnapshotResponse, SymbolRecord, SymbolStatistics } from "@/types";
 
@@ -175,15 +176,50 @@ describe("WatchlistScreen", () => {
     await waitFor(() => {
       expect(api.getLiveQuotesSnapshot).toHaveBeenCalled();
     });
-    expect(vi.mocked(api.getLiveQuotesSnapshot).mock.calls[0]?.[0]).toEqual(["MSFT", "AAPL"]);
+    const strict = expect.objectContaining({ allowDevelopmentFallback: false, signal: expect.any(AbortSignal) });
+    expect(api.getSymbols).toHaveBeenCalledWith(strict);
+    expect(api.getSymbolsStatistics).toHaveBeenCalledWith(strict);
+    expect(api.getLiveQuotesSnapshot).toHaveBeenCalledWith(["MSFT", "AAPL"], strict);
   });
 
-  it("shows a freshness chip once live quotes have loaded", async () => {
-    renderWithRouter(<WatchlistScreen />, { initialEntries: ["/data/watchlist"] });
+  it("separates the oldest subscribed quote observation from successful snapshot receipt", async () => {
+    const timestamp = new Date().toISOString();
+    const oldest = new Date(Date.now() - 60_000).toISOString();
+    vi.mocked(api.getLiveQuotesSnapshot).mockResolvedValue({
+      timestamp, count: 3, quotes: [
+        { ...snapshot.quotes[0], timestamp },
+        { ...snapshot.quotes[1], timestamp: oldest },
+        { ...snapshot.quotes[0], symbol: "OTHER", timestamp: "2020-01-01T00:00:00Z" }
+      ]
+    });
+    renderWithRouter(<WatchlistScreen />, { initialEntries: ["/data/quotes?view=watchlist"] });
 
-    await screen.findByText(/Live prices for 2 symbols/i, undefined, fullSuiteTimeout);
+    await screen.findByText("Quotes for 2 symbols · 1 stale", undefined, fullSuiteTimeout);
+    expect(screen.getByText("Oldest timed quote").querySelector("time")).toHaveAttribute("datetime", oldest);
+    expect(screen.getByText("Oldest timed quote")).toHaveTextContent("1m ago");
+    expect(screen.getByLabelText(/Snapshot updated/)).toHaveTextContent("Snapshot");
+    expect(screen.getByRole("row", { name: /MSFT.*Stale quote, 1m ago/ })).toHaveTextContent("Stale · 1m ago");
+    expect(screen.getByRole("button", { name: /^Hide stale \(1\)/ })).toBeEnabled();
+    expect(screen.queryByLabelText(/Watchlist quotes updated/)).not.toBeInTheDocument();
+  });
 
-    expect(screen.getByLabelText(/Watchlist quotes updated/)).toBeInTheDocument();
+  it("keeps unknown age and missing quotes visible on a connected stream", async () => {
+    const frame = { ...snapshot, count: 1, quotes: [{ ...snapshot.quotes[0], timestamp: "" }] };
+    const channel = vi.spyOn(stream, "useQuotesStream").mockImplementation((subscribed) => subscribed.length
+      ? { healthy: true, snapshot: frame }
+      : { healthy: false, snapshot: null });
+    try {
+      renderWithRouter(<WatchlistScreen />, { initialEntries: ["/data/quotes?view=watchlist"] });
+      await screen.findByText("Quotes for 1 of 2 symbols · 1 age unknown", undefined, fullSuiteTimeout);
+      expect(screen.getByText("Stream connected")).toBeInTheDocument();
+      expect(screen.queryByText(/Oldest timed quote/)).not.toBeInTheDocument();
+      expect(screen.queryByText("Live")).not.toBeInTheDocument();
+      expect(screen.getByRole("row", { name: /AAPL. Status Active.*Quote age unknown/i })).toHaveTextContent("Age unknown");
+      expect(screen.getByRole("row", { name: /MSFT. Status Monitored.*No quote/i })).toHaveTextContent("No quote");
+      expect(api.getLiveQuotesSnapshot).not.toHaveBeenCalled();
+    } finally {
+      channel.mockRestore();
+    }
   });
 
   it("reloads the symbol list with the header refresh instead of a watchlist refresh button", async () => {
@@ -193,7 +229,7 @@ describe("WatchlistScreen", () => {
     }
     const user = userEvent.setup();
     renderWithRouter(<HeaderRefresh><WatchlistScreen /></HeaderRefresh>, { initialEntries: ["/data/watchlist"] });
-    await screen.findByText(/Live prices for 2 symbols/i, undefined, fullSuiteTimeout);
+    await screen.findByText(/Quotes for 2 symbols/i, undefined, fullSuiteTimeout);
     expect(screen.queryByRole("button", { name: /Refresh/ })).not.toBeInTheDocument();
     vi.mocked(api.getSymbols).mockClear();
 
@@ -206,11 +242,11 @@ describe("WatchlistScreen", () => {
     const user = userEvent.setup();
     renderWithRouter(<WatchlistScreen />, { initialEntries: ["/data/watchlist"] });
 
-    await screen.findByText(/Live prices for 2 symbols/i, undefined, fullSuiteTimeout);
+    await screen.findByText(/Quotes for 2 symbols/i, undefined, fullSuiteTimeout);
     vi.mocked(api.getLiveQuotesSnapshot).mockClear();
 
     expect(screen.queryByRole("button", { name: /^Refresh/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Fetch latest live prices" }));
+    await user.click(screen.getByRole("button", { name: "Fetch latest prices" }));
 
     await waitFor(() => {
       expect(api.getLiveQuotesSnapshot).toHaveBeenCalledWith(["MSFT", "AAPL"], expect.objectContaining({
@@ -266,10 +302,10 @@ describe("WatchlistScreen", () => {
 
     renderWithRouter(<WatchlistScreen />, { initialEntries: ["/data/watchlist"] });
 
-    expect(await screen.findByText(/Live prices for 1 of 2 symbols/i, undefined, fullSuiteTimeout)).toBeInTheDocument();
+    expect(await screen.findByText(/Quotes for 1 of 2 symbols/i, undefined, fullSuiteTimeout)).toBeInTheDocument();
     const table = screen.getByRole("treegrid", { name: /subscribed symbol watchlist/i });
     expect(within(table).getByText("188.05 x 200")).toBeInTheDocument();
-    expect(screen.getByRole("row", { name: /MSFT. Status Monitored/i })).toHaveTextContent("No quote");
+    expect(screen.getByRole("row", { name: /MSFT. Status Monitored.*No quote/i })).toHaveTextContent("No quote");
   });
 
   it("normalizes symbols before add and refreshes after success", async () => {

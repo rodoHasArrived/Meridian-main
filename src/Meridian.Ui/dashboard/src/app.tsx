@@ -422,6 +422,7 @@ function AppShell({
   const [commandOpen, setCommandOpen] = useState(false);
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [compactRail, setCompactRail] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [scopePickerOpen, setScopePickerOpen] = useState(false);
   const [globalRefreshSequence, setGlobalRefreshSequence] = useState(0);
@@ -1117,6 +1118,8 @@ function AppShell({
         homeRoute={appendOperatingScopeToRoute("/", shell.workflowContinuity.operatingScope)}
         workspaceLabel={headerWorkspace.label}
         navOpen={navOpen}
+        compactRail={compactRail}
+        onToggleRail={() => setCompactRail(current => !current)}
         onOpenNavigation={() => setNavOpen(true)}
         commandTrigger={shell.commandPaletteTrigger}
         onOpenCommandPalette={() => setCommandOpen(true)}
@@ -1145,9 +1148,10 @@ function AppShell({
 
       <DegradedModeBanner degradedMode={overview?.degradedMode} />
 
-      <div className="workstation-shell">
+      <div className="workstation-shell" data-compact-rail={compactRail}>
         <WorkspaceNav
           className="workstation-rail-desktop"
+          rootsOnly={compactRail}
           density="compact"
           operatingContextScope={operatingScopeInput}
           attention={workspaceAttention}

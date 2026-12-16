@@ -28,6 +28,7 @@ import type { AppShellOperatorFocusItem } from "@/app-shell.workflow-continuity-
  * taxonomy, with matching `.operator-nav-status-*` visual modifiers.
  */
 interface WorkspaceNavProps {
+  rootsOnly?: boolean;
   className?: string;
   density?: "compact" | "detailed";
   onNavigate?: () => void;
@@ -37,6 +38,7 @@ interface WorkspaceNavProps {
 }
 
 export function WorkspaceNav({
+  rootsOnly = false,
   className,
   density = "detailed",
   onNavigate,
@@ -92,7 +94,7 @@ export function WorkspaceNav({
           <AttentionCount count={viewModel.today.attentionCount} />
         </div>
       </div>
-      <div className={designSystemNavRailClasses.section}>{viewModel.navEyebrow}</div>
+      {!rootsOnly && <div className={designSystemNavRailClasses.section}>{viewModel.navEyebrow}</div>}
       {!compact && viewModel.operatingScopeLabel ? (
         <div className={designSystemNavRailClasses.scope} aria-label={viewModel.operatingScopeAriaLabel ?? undefined}>
           <span>Context</span>
@@ -101,7 +103,7 @@ export function WorkspaceNav({
       ) : null}
       {viewModel.items.map((item) => {
         const iconSrc = meridianWorkspaceIconAssets[item.key];
-        const expanded = expandedWorkspaces.has(item.key);
+        const expanded = !rootsOnly && expandedWorkspaces.has(item.key);
         const subMenuId = `workspace-nav-${density}-${item.key}-sections`;
         const renderSubItem = (sub: (typeof item.subItems)[number]) => (
           <Link
@@ -126,8 +128,11 @@ export function WorkspaceNav({
             <div className={designSystemNavRailClasses.group}>
               <div className={designSystemNavRailClasses.row}>
                 <Link
+                  ref={rootsOnly && item.active ? revealActive : undefined}
                   to={item.route}
-                  aria-current={expanded && item.railSubItems.some(sub => sub.active) ? undefined : item.ariaCurrent}
+                  aria-current={expanded && item.railSubItems.some(sub => sub.active)
+                    ? undefined
+                    : item.ariaCurrent ?? (rootsOnly && item.active ? "location" : undefined)}
                   aria-label={item.ariaLabel}
                   // Product maturity moved from a rail pill into the tooltip; the link's name
                   // already states it. The tooltip also names the badge's unit.
@@ -150,7 +155,7 @@ export function WorkspaceNav({
                   <span className="operator-nav-label truncate font-medium">{item.label}</span>
                 </Link>
                 <AttentionCount count={item.attentionCount} />
-                {item.subItems.length > 0 ? (
+                {!rootsOnly && item.subItems.length > 0 ? (
                   <button
                     type="button"
                     className={cn(
@@ -168,7 +173,7 @@ export function WorkspaceNav({
                 ) : null}
               </div>
             </div>
-            {item.subItems.length > 0 && (
+            {!rootsOnly && item.subItems.length > 0 && (
               <div
                 id={subMenuId}
                 className={cn(designSystemNavRailClasses.subItems, !expanded && designSystemNavRailClasses.subItemsCollapsed)}

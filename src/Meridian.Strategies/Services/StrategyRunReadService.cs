@@ -1645,6 +1645,12 @@ public sealed partial class StrategyRunReadService
             return null;
 
         var snapshots = result.Snapshots;
+        // The ledger archive can restore only the final snapshot of a trimmed run.
+        // Its retained headline is still valid, but the missing peaks cannot be reconstructed.
+        if (run.OutputMetadata.GetValueOrDefault("retainedDetail") == "summary"
+            && run.OutputMetadata.GetValueOrDefault("snapshotCount") != snapshots.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            return null;
+
         IEnumerable<(DateOnly Date, decimal Equity, decimal Cash, decimal? DailyReturn)> observations;
         if (result.CoveredCallPerformance is { } performance)
         {
@@ -1668,7 +1674,13 @@ public sealed partial class StrategyRunReadService
         var points = new List<EquityCurvePoint>(series.Length);
         var initial = result.CoveredCallPerformance is null ? series[0].Equity : metrics.InitialCapital;
         var previous = initial;
-        var peak = previous;
+        // Native engines measure drawdown from opening capital. The first recorded
+        // equity remains the first observation, which may already include a loss.
+        var nativeBacktest = run.RunType == RunType.Backtest
+            && MapEngine(run) == StrategyRunEngine.MeridianNative
+            && (result.EngineMetadata is null
+                || string.Equals(result.EngineMetadata.EngineId, "MeridianNative", StringComparison.OrdinalIgnoreCase));
+        var peak = nativeBacktest || IsLiveFeed(run, result) ? metrics.InitialCapital : initial;
         foreach (var (date, equity, cash, dailyReturn) in series)
         {
             peak = Math.Max(peak, equity);

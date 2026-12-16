@@ -221,10 +221,10 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   posts. A "not found or not visible" answer is not evidence that a record does not exist. The
   question-to-tool table is under "Operations tool routing" in `src/Meridian.Mcp/README.md`.
 - Capability reads over MCP: before proposing an order or a data, pricing or accounting action, use
-  `get_execution_order_terms`, `get_execution_gateway_health`, `get_provider_capability_matrix` or
-  `get_multi_asset_coverage` to check what the routed gateway accepts, whether it is connected, which
-  provider implements a capability for an instrument type, and which workflows an asset class is
-  ready for. Declared support is not configuration, entitlement, connection or authority; use
+  `get_execution_order_terms`, `get_execution_gateway_health`, `get_provider_capability_matrix`,
+  `get_instrument_capability_availability` or `get_multi_asset_coverage` to check what the routed
+  gateway accepts, whether it is connected, which provider implements a capability for an instrument
+  type, whether that capability is usable here now, and which workflows an asset class is ready for. Declared support is not configuration, entitlement, connection or authority; use
   `get_setup_readiness` for prerequisites. The table is under "Capability tool routing" in
   `src/Meridian.Mcp/README.md`.
 - Portfolio reads over MCP: to answer what the operator's accounts hold, how exposed they are, whether
