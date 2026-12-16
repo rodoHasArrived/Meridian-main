@@ -259,8 +259,8 @@ Token and handoff efficiency:
 
 Suggested commands:
 - bash scripts/ai/setup.sh
-- bash scripts/ai/maintenance.sh --light
-- bash scripts/ai/maintenance.sh --full
+- bash scripts/ai/maintenance-light.sh
+- bash scripts/ai/maintenance-full.sh
 - make build
 - make test
 - make ai-verify
@@ -315,8 +315,8 @@ Repo root: $ROOT_DIR
 - dotnet_channel: $DOTNET_CHANNEL
 
 ## Suggested next commands
-- bash scripts/ai/maintenance.sh --light
-- bash scripts/ai/maintenance.sh --full
+- bash scripts/ai/maintenance-light.sh
+- bash scripts/ai/maintenance-full.sh
 - bash scripts/ai/route-maintenance.sh
 EOF
 }

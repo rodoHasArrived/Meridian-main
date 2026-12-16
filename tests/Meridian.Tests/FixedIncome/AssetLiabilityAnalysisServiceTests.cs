@@ -85,6 +85,11 @@ public sealed class AssetLiabilityAnalysisServiceTests : IDisposable
         history.Select(h => h.Id).Should().BeEquivalentTo(["alm-run-1", "alm-run-2"]);
         var reopened = await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(f.Scope, "asset-liability", "alm-run-1");
         reopened!.Result.EconomicPositions.Single().LiabilityValue.Should().Be(848m);
+        var maturity = new DateOnly(2028, 1, 1);
+        reopened.Result.Ladders.Single().ReserveBreachEpisodes.Should().Equal(
+            new AlmReserveBreachEpisodeDto(maturity, 60m, maturity, null, AlmReserveBreachStatus.Open));
+        revised.Ladders.Single().ReserveBreachEpisodes.Should().Equal(
+            new AlmReserveBreachEpisodeDto(maturity, 160m, maturity, null, AlmReserveBreachStatus.Open));
         var comparison = AssetLiabilityRunHistory.Compare(reopened.Result, revised);
         comparison.LiabilityProfileChanged.Should().BeTrue();
         comparison.HoldingsChanged.Should().BeFalse();
@@ -112,9 +117,35 @@ public sealed class AssetLiabilityAnalysisServiceTests : IDisposable
         var retained = await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(f.Scope, "asset-liability", result.RunId);
         var ladder = retained!.Result.Ladders.Single();
         ladder.FirstShortfallDate.Should().Be(due);
+        ladder.ReserveBreachEpisodes.Should().Equal(
+            new AlmReserveBreachEpisodeDto(due, 40m, due, new DateOnly(2027, 1, 1), AlmReserveBreachStatus.Recovered));
         ladder.LargestShortfall.Should().Be(40m);
         ladder.ClosingLiquidity.Should().Be(0m);
         ladder.Buckets.Single().BelowMinimum.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LegacyRunWithoutEpisodeField_ReopensWithoutInferredRecovery()
+    {
+        var f = Fixture.Create();
+        var service = new AssetLiabilityAnalysisService(new BondPortfolioRiskService(f.Holdings, f.Bonds, f.Reference), f.Bonds, f.Curves);
+        var profile = new AlmLiabilityProfileDto("legacy", "Synthetic", "v1", "fixture", [],
+            [new("payment", new(2026, 12, 30), "USD", 40m, AlmLiabilityBasis.Contractual, "Payment")]);
+        var request = new AssetLiabilityAnalysisRequest(f.Context, profile, [new("USD", 0m, "statement")],
+            new AlmLiabilityDiscountDto(f.CurveId, f.VersionId), new(2027, 1, 31), AlmBucketFrequency.Annual);
+        var result = await service.AnalyzeAsync(f.Scope, request);
+        var legacy = result with
+        {
+            MethodologyVersion = "alm-analysis-v3",
+            Ladders = [result.Ladders.Single() with { ReserveBreachEpisodes = null }]
+        };
+        JsonSerializer.Serialize(legacy).Should().NotContain("ReserveBreachEpisodes");
+        var store = new BondWorkspaceSnapshotStore(_root);
+        await store.RetainAsync(f.Scope, "asset-liability", legacy.RunId, new AssetLiabilityAnalysisSnapshotDto(request, legacy));
+        var reopened = await store.ReadAsync<AssetLiabilityAnalysisSnapshotDto>(f.Scope, "asset-liability", legacy.RunId);
+        var ladder = reopened!.Result.Ladders.Single();
+        ladder.FirstShortfallDate.Should().Be(new DateOnly(2026, 12, 30));
+        ladder.ReserveBreachEpisodes.Should().BeNull();
     }
 
     [Theory]
@@ -187,7 +218,7 @@ public sealed class AssetLiabilityAnalysisServiceTests : IDisposable
 
         var result = await service.AnalyzeAsync(f.Scope, request);
 
-        result.MethodologyVersion.Should().Be("alm-analysis-v3");
+        result.MethodologyVersion.Should().Be("alm-analysis-v4");
         var usd = result.EconomicPositions.Single();
         var keyRates = usd.KeyRates!;
         keyRates.Select(k => (k.Tenor, k.Date)).Should().Equal(("1Y", new DateOnly(2027, 1, 1)), ("2Y", new DateOnly(2028, 1, 1)));

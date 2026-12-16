@@ -156,6 +156,30 @@ public sealed partial class PostgresFundAccountStoreTests : IClassFixture<FundAc
     }
 
     [FundAccountDatabaseFact]
+    public async Task LatestBalance_UsesObservationThenRecordingTimeAndPreservesHistory()
+    {
+        var store = CreateStore();
+        var account = MakeAccount();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await store.UpsertAccountAsync(account, cts.Token);
+        (await store.GetLatestBalanceSnapshotAsync(account.AccountId, cts.Token)).Should().BeNull();
+        var at = DateTimeOffset.Parse("2026-12-08T15:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
+        var latest = new AccountBalanceSnapshotDto(Guid.NewGuid(), account.AccountId, account.FundId,
+            new(2026, 12, 7), "EUR", -12.34m, null, null, 0m, "manual", at, null);
+        await store.InsertBalanceSnapshotAsync(latest, cts.Token);
+        await store.InsertBalanceSnapshotAsync(latest with { SnapshotId = Guid.NewGuid(), RecordedAt = at.AddMinutes(-1) }, cts.Token);
+        await store.InsertBalanceSnapshotAsync(latest with
+        {
+            SnapshotId = Guid.NewGuid(),
+            AsOfDate = latest.AsOfDate.AddDays(-1),
+            RecordedAt = at.AddDays(1)
+        }, cts.Token);
+
+        (await store.GetLatestBalanceSnapshotAsync(account.AccountId, cts.Token)).Should().BeEquivalentTo(latest);
+        (await store.GetBalanceHistoryAsync(account.AccountId, null, null, cts.Token)).Should().HaveCount(3);
+    }
+
+    [FundAccountDatabaseFact]
     public async Task InsertBalanceSnapshotAsync_DuplicateSnapshotId_InsertsOnlyOnce()
     {
         var store = CreateStore();
@@ -549,6 +573,7 @@ public sealed partial class PostgresFundAccountStoreTests : IClassFixture<FundAc
 
         Func<PostgresFundAccountStore, Task>[] reads =
         [
+            store => store.GetLatestBalanceSnapshotAsync(account.AccountId, cts.Token),
             store => store.GetBalanceHistoryAsync(account.AccountId, null, null, cts.Token),
             store => store.GetCustodianPositionsAsync(account.AccountId, date, cts.Token),
             store => store.GetCustodianStatementBatchesAsync(account.AccountId, date, cts.Token),
