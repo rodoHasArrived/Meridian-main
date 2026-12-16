@@ -23398,6 +23398,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginCertificationReadinessCodes"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginCertificationReadinessDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.MarginCertificationRequestDto"
     },
     {
@@ -65363,6 +65375,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.MarginControlAccountDto",
       "target": "contract:Meridian.Contracts.Workstation.MarginBorrowFinancingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MarginControlAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.MarginCertificationReadinessDto"
     },
     {
       "kind": "contract-reference",
@@ -107924,6 +107942,18 @@
       "id": "contract:Meridian.Contracts.Workstation.MarginBorrowRecallDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.MarginBorrowRecallDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.MarginCertificationReadinessCodes",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginCertificationReadinessCodes"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.MarginCertificationReadinessDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginCertificationReadinessDto"
     },
     {
       "classification": "dto",
