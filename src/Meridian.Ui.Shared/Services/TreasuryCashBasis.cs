@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Ui.Shared.Services;
@@ -32,7 +33,8 @@ public static class TreasuryCashBasis
         var reporting = NormalizeCurrency(reportingCurrency);
         var positions = accounts
             .GroupBy(static account => ObservationCurrency(account), StringComparer.Ordinal)
-            .Select(group => BuildPosition(group.Key, group.ToArray(), reporting))
+            .Select(group => BuildPosition(group.Key, group.Select(static account =>
+                new Observation(account.LastSnapshotDate, account.CashBalance, account.ReportedPendingSettlement)).ToArray(), reporting))
             .OrderByDescending(static position => position.IsReportingCurrency)
             .ThenBy(static position => position.Currency, StringComparer.Ordinal)
             .ToArray();
@@ -57,25 +59,34 @@ public static class TreasuryCashBasis
     // placed by the currency the account is expected to report in.
     private static string ObservationCurrency(FundAccountSummary account)
         => NormalizeCurrency(
-            HasObservation(account) && !string.IsNullOrWhiteSpace(account.BalanceCurrency)
+            HasObservation(account) && account.BalanceCurrency is not null
                 ? account.BalanceCurrency
                 : account.BaseCurrency);
 
     private static bool HasObservation(FundAccountSummary account) => account.LastSnapshotDate is not null;
 
-    private static TreasuryCashPositionDto BuildPosition(
+    // BrokeragePortfolioSyncService.EnrichSharedReadServicesAsync records a zero
+    // placeholder, without observing a settlement value. Preserve the stored record.
+    internal static decimal? ReportedSettlement(AccountBalanceSnapshotDto? snapshot) =>
+        snapshot?.PendingSettlement == 0m && snapshot.Source?.StartsWith("brokerage-sync:", StringComparison.OrdinalIgnoreCase) == true
+            ? null
+            : snapshot?.PendingSettlement;
+
+    internal readonly record struct Observation(DateOnly? LastSnapshotDate, decimal CashBalance, decimal? ReportedPendingSettlement);
+
+    internal static TreasuryCashPositionDto BuildPosition(
         string currency,
-        IReadOnlyList<FundAccountSummary> accounts,
+        IReadOnlyList<Observation> accounts,
         string reportingCurrency)
     {
-        var observed = accounts.Where(HasObservation).ToArray();
+        var observed = accounts.Where(static account => account.LastSnapshotDate.HasValue).ToArray();
         var withPending = observed.Where(static account => account.ReportedPendingSettlement is not null).ToArray();
 
         return new TreasuryCashPositionDto(
             Currency: currency,
             IsReportingCurrency: string.Equals(currency, reportingCurrency, StringComparison.Ordinal),
-            ReportedCash: observed.Length == 0 ? null : observed.Sum(static account => account.CashBalance),
-            ReportedPendingSettlement: withPending.Length == 0
+            ReportedCash: currency == UnspecifiedCurrency || observed.Length == 0 ? null : observed.Sum(static account => account.CashBalance),
+            ReportedPendingSettlement: currency == UnspecifiedCurrency || withPending.Length == 0
                 ? null
                 : withPending.Sum(static account => account.ReportedPendingSettlement!.Value),
             AccountCount: accounts.Count,
@@ -103,6 +114,12 @@ public static class TreasuryCashBasis
             // conclude that nothing is pending when it is pending in another currency.
             highlights.Add(
                 $"Cash reported in other currencies ({string.Join(", ", otherCurrencies)}) is shown separately and is not converted into {reportingCurrency}.");
+        }
+
+        if (positions.Any(static position => position.Currency == UnspecifiedCurrency &&
+            position.AccountCount > position.AccountsWithoutObservation))
+        {
+            highlights.Add("Observations without a currency are excluded from cash and settlement totals.");
         }
 
         var unobserved = positions.Sum(static position => position.AccountsWithoutObservation);

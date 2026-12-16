@@ -402,7 +402,7 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
                     schedule.Granularity,
                     ct);
 
-                if (_autoGapRemediationService is not null && !_workerService.UsesActiveRouting)
+                if (schedule.SourcePolicy is null && _autoGapRemediationService is not null && !_workerService.UsesActiveRouting)
                 {
                     await _autoGapRemediationService
                         .HandleGapAnalysisResultAsync(gapAnalysis, schedule.PreferredProviders.FirstOrDefault(), ct)

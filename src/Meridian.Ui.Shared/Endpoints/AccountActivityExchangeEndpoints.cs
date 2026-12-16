@@ -84,6 +84,13 @@ public static class AccountActivityExchangeEndpoints
             return stage is null ? Results.NotFound() : Csv(context, AccountActivityCsvWriter.FromStage(stage));
         }).WithName("ExportAccountActivityStage");
 
+        group.MapGet("/stages/{stageId}/activity.xlsx", async (string stageId, HttpContext context) =>
+        {
+            var stage = await GetStageAsync(context, stageId);
+            return stage is null ? Results.NotFound()
+                : Workbook(context, AccountActivityCsvWriter.FromStage(stage), AccountActivitySchema.WorkbookLayout, "activity.xlsx");
+        }).WithName("ExportAccountActivityStageWorkbook");
+
         group.MapPost("/stages/{stageId}/retain", async (string stageId, HttpContext context) =>
         {
             OperationsOriginGuard.RequireHumanOperator(
@@ -107,6 +114,16 @@ public static class AccountActivityExchangeEndpoints
             return Csv(context, AccountActivityCsvWriter.FromRegister(register));
         }).WithName("ExportAccountActivityRegister");
 
+        group.MapGet("/registers/activity.xlsx", async (string sourceSystem, string accountId, HttpContext context) =>
+        {
+            var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            var register = await Service(context).GetRegisterAsync(scope.TenantId!, scope.CompanyId!, sourceSystem, accountId, context.RequestAborted);
+            if (register.Entries.Count == 0)
+                return Results.NotFound();
+            context.Response.Headers["X-Meridian-Exchange-Register-Head"] = register.HeadHash;
+            return Workbook(context, AccountActivityCsvWriter.FromRegister(register), AccountActivitySchema.WorkbookLayout, "activity-register.xlsx");
+        }).WithName("ExportAccountActivityRegisterWorkbook");
+
         group.MapGet("/roll-forwards", async (string openingStageId, string closingStageId, ActivityCashDateBasis cashDateBasis,
             string? activityStageId, string? activitySourceSystem, HttpContext context) =>
         {
@@ -124,6 +141,17 @@ public static class AccountActivityExchangeEndpoints
     {
         var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         return Service(context).GetStageAsync(scope.TenantId!, scope.CompanyId!, stageId, context.RequestAborted);
+    }
+
+    /// <summary>
+    /// The same canonical content as the CSV export, as an editable workbook. The content-hash header
+    /// identifies that canonical content, so a CSV and a workbook export can be compared.
+    /// </summary>
+    private static IResult Workbook(HttpContext context, HoldingsExportResult export, ExchangeWorkbookLayout layout, string fileName)
+    {
+        Csv(context, export);
+        context.Response.Headers["X-Meridian-Exchange-Format"] = "xlsx";
+        return Results.File(ExchangeWorkbookWriter.FromCanonicalCsv(export, layout), ExchangeWorkbookWriter.ContentType, fileName);
     }
 
     private static IResult Csv(HttpContext context, HoldingsExportResult export)

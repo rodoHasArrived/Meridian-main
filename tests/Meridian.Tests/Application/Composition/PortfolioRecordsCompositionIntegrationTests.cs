@@ -42,6 +42,8 @@ public sealed class PortfolioRecordsCompositionIntegrationTests : IDisposable
         store.GetAccountAsync(_accountId, Arg.Any<CancellationToken>()).Returns(retained);
         store.GetBalanceHistoryAsync(_accountId, Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .Returns(new[] { balance });
+        // NSubstitute does not run default interface members, so the latest-snapshot read is stubbed too.
+        store.GetLatestBalanceSnapshotAsync(_accountId, Arg.Any<CancellationToken>()).Returns(balance);
         var services = new ServiceCollection();
         services.AddSingleton(store);
         var configuration = Configuration(new Dictionary<string, string?>

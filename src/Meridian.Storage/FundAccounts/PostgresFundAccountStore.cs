@@ -429,8 +429,15 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<AccountBalanceSnapshotDto>> GetBalanceHistoryAsync(
+    public async Task<AccountBalanceSnapshotDto?> GetLatestBalanceSnapshotAsync(Guid accountId, CancellationToken ct = default)
+        => (await ReadBalancesAsync(accountId, null, null, true, ct).ConfigureAwait(false)).FirstOrDefault();
+
+    public Task<IReadOnlyList<AccountBalanceSnapshotDto>> GetBalanceHistoryAsync(
         Guid accountId, DateOnly? fromDate, DateOnly? toDate, CancellationToken ct = default)
+        => ReadBalancesAsync(accountId, fromDate, toDate, false, ct);
+
+    private async Task<IReadOnlyList<AccountBalanceSnapshotDto>> ReadBalancesAsync(
+        Guid accountId, DateOnly? fromDate, DateOnly? toDate, bool latestOnly, CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await RequireAccountOwnerAsync(connection, transaction: null, accountId, ct).ConfigureAwait(false);
@@ -456,6 +463,11 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
             cmd.Parameters.AddWithValue("to_date", toDate.Value);
         }
         sb.AppendLine("  ORDER BY as_of_date DESC, recorded_at DESC");
+        if (latestOnly)
+        {
+            sb.AppendLine("  LIMIT 1");
+        }
+
         cmd.CommandText = sb.ToString();
 
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);

@@ -148,6 +148,19 @@ public sealed class TreasuryCashBasisTests
     }
 
     [Fact]
+    public void Build_BlankObservedCurrency_WithholdsBothTotalsWithoutLosingCoverage()
+    {
+        var result = TreasuryCashBasis.Build(
+            [Account("USD", cash: 40m, observed: December1, pending: -15m, balanceCurrency: " ")], "USD");
+        var position = result.Positions.Should().ContainSingle().Which;
+        position.Currency.Should().Be(TreasuryCashBasis.UnspecifiedCurrency);
+        position.ReportedCash.Should().BeNull();
+        position.ReportedPendingSettlement.Should().BeNull();
+        position.AccountsWithoutObservation.Should().Be(0);
+        result.Note.Should().Contain("excluded").And.NotContain("40");
+    }
+
+    [Fact]
     public void Build_NoAccounts_ReturnsNoPositionsAndZeroTotals()
     {
         var result = TreasuryCashBasis.Build([], null);

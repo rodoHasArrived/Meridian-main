@@ -782,7 +782,30 @@ public sealed record LedgerJournalLine(
     [property: JsonPropertyName("sleeveScopeDisplayName")] string? SleeveScopeDisplayName = null,
     [property: JsonPropertyName("vehicleScopeId")] string? VehicleScopeId = null,
     [property: JsonPropertyName("vehicleScopeDisplayName")] string? VehicleScopeDisplayName = null,
-    LedgerDimensionSetDto? Dimensions = null);
+    LedgerDimensionSetDto? Dimensions = null,
+    string? TotalDebitsExact = null,
+    string? TotalCreditsExact = null)
+{
+    // Older snapshots carry only the decimals. Validate any supplied exact text on read,
+    // then derive it on every write so a record copy cannot retain stale amounts.
+    public decimal TotalDebits { get; init; } = ValidateTotal(TotalDebits, TotalDebitsExact);
+    public decimal TotalCredits { get; init; } = ValidateTotal(TotalCredits, TotalCreditsExact);
+
+    public string TotalDebitsExact => FormatTotal(TotalDebits);
+    public string TotalCreditsExact => FormatTotal(TotalCredits);
+
+    private static string FormatTotal(decimal value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static decimal ValidateTotal(decimal value, string? exact)
+    {
+        if (exact is not null && !string.Equals(exact, FormatTotal(value), StringComparison.Ordinal))
+        {
+            throw new System.Text.Json.JsonException("The exact journal total does not match the decimal total.");
+        }
+
+        return value;
+    }
+}
 
 /// <summary>
 /// Comparison row used when reviewing multiple runs side by side.
