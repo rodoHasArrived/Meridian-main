@@ -25,10 +25,11 @@ an order, and a ranking is an analytical ordering, not an investment recommendat
 
 ## Metrics
 
-Every metric except the dividend yield is **calculated** by Meridian from stored daily bars. None
-is a reported fundamental: Meridian holds no earnings, valuation multiples or similar data to
-screen equities on, so the screen does not offer them. Bonds are screened on their contractual
-terms in the bond workflow (`BondScreeningService`), not here.
+Every metric except the dividend yield and `ReportedFact` is **calculated** by Meridian from
+stored daily bars. `ReportedFact` reads a value the issuer **reported** to EDGAR (see
+[Reported facts](#reported-facts)). No valuation multiple (price to earnings, earnings yield and
+the like) is calculated. Bonds are screened on their contractual terms in the bond workflow
+(`BondScreeningService`), not here.
 
 | Metric | Meaning | Unit | Bars needed | Price basis |
 | --- | --- | --- | --- | --- |
@@ -40,6 +41,7 @@ terms in the bond workflow (`BondScreeningService`), not here.
 | `TradedDayShare` | Share of the window's bars with volume | fraction | window | any declared |
 | `LastClose` | Latest close | instrument currency | 1 | as traded only |
 | `TrailingDividendYield` | Confirmed Security Master distributions with an ex-date in the year to the screen date, over the latest as-traded close | fraction | 1 | as traded only |
+| `ReportedFact` | The issuer's reported XBRL value named by the term's `fact` (concept, unit, period shape), from the latest such period filed before the screen date | the reported unit | 0 | not price-based |
 
 Rules that keep unlike things from being compared:
 
@@ -63,6 +65,41 @@ Rules that keep unlike things from being compared:
   ranked value is listed as unranked, with which value is missing, rather than scored as zero.
   A distribution history with no entry in the year is unknown, not a zero yield.
 
+## Reported facts
+
+A `ReportedFact` criterion or ranking term carries a `fact`: `{ concept, unit, period, taxonomy,
+maxPeriodAgeDays }`, for example `{ "concept": "NetIncomeLoss", "unit": "USD", "period": "Annual" }`.
+`period` is `Annual` (a 350–380 day duration, which covers 52/53-week years), `Quarterly` (80–100
+days) or `Instant` (a balance at one date). `taxonomy` is `us-gaap` (default), `ifrs-full` or
+`dei`. The threshold is in the reported unit; nothing is converted.
+
+How a value is reached (`StrategyBuilderReportedFactSource`, then
+`EdgarFundamentalSelection.SelectLatest`):
+
+1. The candidate's Security Master id (never its ticker) → its issuer in the entity master **as
+   of the screen date** (ADR-033) → the issuer's CIK.
+2. The CIK's retained facts → their content-addressed research dataset. Facts never frozen as a
+   research dataset (historical filing coverage not verified) are not read.
+3. Among facts of exactly that taxonomy, concept and unit with the requested period shape and a
+   filing date **before** the screen date, the latest period end is chosen. The filing day itself
+   is excluded, because exact public release time is not asserted.
+4. That exact period is selected under `EdgarFundamentalSelection.Select`'s rules: incomplete
+   filing evidence, conflicting values on the latest filing date, or a non-numeric value make the
+   value unavailable. An earlier period is **never** substituted for a later one whose evidence
+   is incomplete.
+5. A period that ended more than `maxPeriodAgeDays` before the screen date (456 for annual, 200
+   otherwise, when omitted) is stale and unavailable.
+
+Each value carries `reported` evidence (CIK, dataset id, form, accession, filing date, period)
+and a `basis` sentence; each criterion result carries the same sentence as `evidence`. When a
+saved screen's rerun moves a candidate because of a new filing (for example a 10-K/A restating
+income), the membership change names the filing now read and the one read before. A frozen
+population keeps the value and filing that selected it.
+
+Limits stated with every result that uses a reported fact: facts belong to the issuer (by CIK),
+not a share class, so two classes of one issuer show the same facts and per-share facts may
+describe another class; and values are as reported, in the reported unit.
+
 ## Point in time
 
 - No bar dated after the screen date is read.
@@ -70,6 +107,8 @@ Rules that keep unlike things from being compared:
   date, so a reassigned ticker resolves to the security that carried it then. A candidate's
   identity key is its Security Master id, or `ticker:SYMBOL` when none resolves.
 - Distributions count from their ex-date.
+- Reported facts count from the day after their filing date; the issuer link is read as of the
+  screen date.
 - Limitation stated with every result: stored bars carry no record of when they became known, so
   a screen as of a past date reads them as stored now, including later revisions.
 
@@ -255,6 +294,11 @@ Saved screens and populations are stored as JSON under
 `AtomicFileWriter`, and are scoped to the caller's tenant and company.
 
 ## Not yet covered
+
+- Valuation multiples that join a reported fact to a price (earnings yield, book to price): they
+  need share-class-level facts and split treatment between the period end and the screen date.
+- Reported facts from IFRS filers' foreign-currency units compared with USD thresholds: no
+  conversion is made.
 
 - WPF parity for the discovery panel (`W8-WPF-PARITY-001`). The WPF inbox lists discovery items
   and routes them to the Strategy workspace, but has no discovery panel yet.

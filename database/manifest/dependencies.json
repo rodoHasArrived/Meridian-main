@@ -17608,6 +17608,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.EdgarReportingPeriod"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.EdgarResearchDataset"
     },
     {
@@ -38675,6 +38681,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.EdgarReferenceDataManifest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.EdgarReportingPeriod"
     },
     {
       "kind": "contract-set-member",
@@ -84299,7 +84311,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "2754be353fe7b02de5b5689b47ca83af90f73055df7e4562dff32ca17520688e",
+  "fingerprint": "571b3445b63d8aa3975698c28a55ced6437f7c8e0a84d0d6a8f00e9847fa9fa2",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -101955,6 +101967,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.EdgarReferenceDataManifest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.EdgarReferenceDataManifest"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.SecurityMaster.EdgarReportingPeriod",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.EdgarReportingPeriod"
     },
     {
       "classification": "record",
@@ -123864,10 +123882,10 @@
   ],
   "summary": {
     "contract_references": 5223,
-    "contract_set_memberships": 6926,
-    "edges": 14009,
+    "contract_set_memberships": 6928,
+    "edges": 14011,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6858
+    "nodes": 6859
   }
 }
