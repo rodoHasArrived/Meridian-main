@@ -126,9 +126,7 @@ public static class FinancialArrangementRateShifts
                     "The unshifted projection could not be calculated, so no shift is shown. Supply the missing fixings or pin a forward curve.")]);
 
         var sign = d.Perspective == ArrangementPerspective.Borrower ? -1m : 1m;
-        static (DateOnly, DateOnly?) Key(ArrangementCashFlowLine line) => (line.Date, line.AccrualStart);
-        var baseInterest = basePreview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Interest)
-            .ToDictionary(Key, l => sign * l.Amount);
+        var baseInterest = InterestLines(basePreview).ToDictionary(x => x.Key, x => sign * x.Value.Amount);
         var projected = basePreview.CashFlows.Count(l => l.Component == ArrangementCashFlowComponent.Interest && l.RateBasis.StartsWith("ForwardCurve:", StringComparison.Ordinal));
         var observed = basePreview.CashFlows.Count(l => l.Component == ArrangementCashFlowComponent.Interest && l.RateBasis.StartsWith("Fixing:", StringComparison.Ordinal));
         var diagnostics = new List<ArrangementDiagnostic>(basePreview.Diagnostics);
@@ -150,23 +148,33 @@ public static class FinancialArrangementRateShifts
                 scenarios.Add(new(scenario, bps, false, null, null, null, null, 0, 0, [], null, issues));
                 continue;
             }
-            var unboundedInterest = unbounded.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Interest)
-                .ToDictionary(Key, l => sign * l.Amount);
+            // The builder emits an interest line only for non-zero cash interest, so a rate pinned at exactly
+            // 0% has no line on that side. Alignment is therefore judged on the engine's accrual periods, and a
+            // period with a line on only one side counts the other side as zero interest.
+            var boundedPeriods = AccrualPeriods(shifted);
+            var unboundedPeriods = AccrualPeriods(unbounded);
             var periods = new List<ArrangementRateShiftPeriod>();
-            foreach (var l in shifted.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Interest))
+            if (!boundedPeriods.SetEquals(unboundedPeriods))
             {
-                var interest = sign * l.Amount;
-                // A period absent from the unbounded run means the schedules diverged; it is refused, never zero-filled.
-                if (!unboundedInterest.TryGetValue(Key(l), out var free))
+                // Diverging schedules are refused, never zero-filled.
+                var first = boundedPeriods.Except(unboundedPeriods).Concat(unboundedPeriods.Except(boundedPeriods)).Min();
+                issues.Add(new("RateShiftPeriodsMisaligned", ArrangementDiagnosticSeverity.Error, "floating",
+                    $"The {first.Item1:yyyy-MM-dd} accrual period has no counterpart without floor and cap; the bound effect is not reported."));
+            }
+            else
+            {
+                var boundedLines = InterestLines(shifted);
+                var unboundedLines = InterestLines(unbounded);
+                foreach (var key in boundedLines.Keys.Union(unboundedLines.Keys).Order())
                 {
-                    issues.Add(new("RateShiftPeriodsMisaligned", ArrangementDiagnosticSeverity.Error, "floating",
-                        $"The {l.Date:yyyy-MM-dd} interest period has no counterpart without floor and cap; the bound effect is not reported."));
-                    break;
+                    var line = boundedLines.GetValueOrDefault(key) ?? unboundedLines[key];
+                    var interest = boundedLines.TryGetValue(key, out var b) ? sign * b.Amount : 0m;
+                    var free = unboundedLines.TryGetValue(key, out var u) ? sign * u.Amount : 0m;
+                    var effect = interest - free;
+                    periods.Add(new(line.Date, line.AccrualStart, line.AccrualEnd, line.OpeningBalance ?? 0m, line.RateBasis, interest, free,
+                        interest - baseInterest.GetValueOrDefault(key),
+                        effect > 0 ? ArrangementRateBound.Floor : effect < 0 ? ArrangementRateBound.Cap : ArrangementRateBound.None));
                 }
-                var effect = interest - free;
-                periods.Add(new(l.Date, l.AccrualStart, l.AccrualEnd, l.OpeningBalance ?? 0m, l.RateBasis, interest, free,
-                    interest - baseInterest.GetValueOrDefault(Key(l)),
-                    effect > 0 ? ArrangementRateBound.Floor : effect < 0 ? ArrangementRateBound.Cap : ArrangementRateBound.None));
             }
             if (issues.Count > 0)
             {
@@ -183,4 +191,13 @@ public static class FinancialArrangementRateShifts
         }
         return new(hash, asOf, floating.IndexName.Trim(), Methodology, projected, observed, scenarios, diagnostics);
     }
+
+    private static Dictionary<(DateOnly, DateOnly?), ArrangementCashFlowLine> InterestLines(FinancialArrangementPreview preview)
+        => preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Interest)
+            .ToDictionary(l => (l.Date, l.AccrualStart));
+
+    /// <summary>The engine's accrual periods (payment date, accrual start), with or without cash interest.</summary>
+    private static HashSet<(DateOnly, DateOnly?)> AccrualPeriods(FinancialArrangementPreview preview)
+        => (preview.EngineResult?.Events ?? []).Where(e => e.AccrualStart is not null)
+            .Select(e => (e.Date, e.AccrualStart)).ToHashSet();
 }

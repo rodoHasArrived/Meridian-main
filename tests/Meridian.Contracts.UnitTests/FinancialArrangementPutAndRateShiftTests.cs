@@ -263,9 +263,48 @@ public sealed class FinancialArrangementPutAndRateShiftTests
         fixedRate.Diagnostics.Should().ContainSingle(d => d.Code == "RateShiftsNotApplicable");
     }
 
-    private static CashFlowCurveSnapshot Curve()
+    [Fact]
+    public void A_zero_percent_floor_that_pins_the_rate_at_zero_is_counted_in_the_bound_effect()
     {
-        SecurityCurvePointDto[] points = [new(new DateOnly(2026, 12, 31), .04m)];
+        // Curve 1%: under Down300 P2 is 1% − 3% + 1% = −1% all-in. The 0% floor pins it at exactly 0%, so the bounded
+        // run has no P2 interest line while the unbounded run pays −1%: 1,000 × 91 × −1 = −910. The floor adds 910.
+        var grid = FinancialArrangementRateShifts.Grid(new(Floater(0m), CurvePins: [new("SYNTH-SOFR", CurveId, CurveVersionId)]), curves: [Curve(.01m)]);
+
+        var down300 = grid.Scenarios.Single(s => s.Scenario == StructuredCashFlowScenario.Down300);
+        down300.Calculated.Should().BeTrue();
+        down300.Diagnostics.Should().NotContain(d => d.Code == "RateShiftPeriodsMisaligned");
+        var p2 = down300.Periods.Single(p => p.PaymentDate == Q3);
+        p2.Interest.Should().Be(0m);
+        p2.UnboundedInterest.Should().Be(-910m);
+        p2.BoundEffect.Should().Be(910m);
+        p2.Bound.Should().Be(ArrangementRateBound.Floor);
+        down300.BoundEffect.Should().Be(910m);
+        down300.FloorBindingPeriods.Should().Be(1);
+        down300.CapBindingPeriods.Should().Be(0);
+    }
+
+    [Fact]
+    public void An_unbounded_rate_of_exactly_zero_under_a_floor_is_calculated_not_misaligned()
+    {
+        // Curve 2%: under Down300 P2 is 2% − 3% + 1% = 0% all-in, so the unbounded run has no P2 interest line.
+        // The 1% floor pays 1,000 × 91 × 1 = 910, all of it the floor's effect.
+        var grid = FinancialArrangementRateShifts.Grid(new(Floater(1m), CurvePins: [new("SYNTH-SOFR", CurveId, CurveVersionId)]), curves: [Curve(.02m)]);
+
+        var down300 = grid.Scenarios.Single(s => s.Scenario == StructuredCashFlowScenario.Down300);
+        down300.Calculated.Should().BeTrue();
+        down300.Diagnostics.Should().NotContain(d => d.Code == "RateShiftPeriodsMisaligned");
+        var p2 = down300.Periods.Single(p => p.PaymentDate == Q3);
+        p2.Interest.Should().Be(910m);
+        p2.UnboundedInterest.Should().Be(0m);
+        p2.BoundEffect.Should().Be(910m);
+        p2.Bound.Should().Be(ArrangementRateBound.Floor);
+        down300.BoundEffect.Should().Be(910m);
+        down300.FloorBindingPeriods.Should().Be(1);
+    }
+
+    private static CashFlowCurveSnapshot Curve(decimal rate = .04m)
+    {
+        SecurityCurvePointDto[] points = [new(new DateOnly(2026, 12, 31), rate)];
         var recorded = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var definition = new SecurityCurveDefinitionDto(CurveId, "SYNTH-SOFR", SecurityCurveKind.Forward, "USD", "SYNTH-SOFR",
             null, "Actual360", SecurityCurveInterpolation.Linear, "synthetic", null, "test", recorded);
