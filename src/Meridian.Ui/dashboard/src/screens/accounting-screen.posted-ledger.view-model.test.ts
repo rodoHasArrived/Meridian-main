@@ -885,6 +885,30 @@ describe("useAccountingPostedLedgerViewModel", () => {
     expect(result.current.journalLoading).toBe(false);
   });
 
+  it("ignores late entries from a previous period after the next period settles", async () => {
+    const july = makePeriod();
+    const june = makePeriod({ periodId: "june", periodNo: 6, label: "June 2026" });
+    const entry = (periodId: string): LedgerPostedJournalEntry => ({
+      journalEntryId: `journal-${periodId}`, ledgerBookId: makeBook().ledgerBookId, periodId,
+      timestamp: "2026-06-30T00:00:00Z", description: "Cash transfer",
+      totalDebits: 500, totalCredits: 500, isBalanced: true, lines: []
+    });
+    let resolveJuly!: (entries: LedgerPostedJournalEntry[]) => void;
+    const julyRequest = new Promise<LedgerPostedJournalEntry[]>(resolve => { resolveJuly = resolve; });
+    const services = makeServices({
+      getPeriods: vi.fn().mockResolvedValue([july, june]),
+      getJournalEntries: vi.fn().mockReturnValueOnce(julyRequest).mockResolvedValueOnce([entry(june.periodId)])
+    });
+    const { result } = renderHook(() => useAccountingPostedLedgerViewModel("ledger", services, { includeJournal: true }));
+    await waitFor(() => expect(services.getJournalEntries).toHaveBeenCalledWith(july.periodId));
+    act(() => result.current.selectPeriod(june.periodId));
+    await waitFor(() => expect(result.current.journalLines[0]?.periodId).toBe(june.periodId));
+    await act(async () => { resolveJuly([entry(july.periodId)]); await julyRequest; });
+    expect(result.current.journalLines.map(line => line.periodId)).toEqual([june.periodId]);
+    expect(result.current.journalErrorText).toBeNull();
+    expect(result.current.journalLoading).toBe(false);
+  });
+
   it("requests the posted journal for a consumer that opts in", async () => {
     const entry: LedgerPostedJournalEntry = {
       journalEntryId: "je-1",

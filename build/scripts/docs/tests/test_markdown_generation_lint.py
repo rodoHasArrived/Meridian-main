@@ -71,56 +71,39 @@ class MarkdownGenerationLintTests(unittest.TestCase):
 
         self.assertTrue(rendered.startswith("# Demo Dashboard\n\n_Auto-generated"))
 
-    def test_health_dashboard_output_uses_lint_friendly_tables_and_footer(self) -> None:
+    def test_health_dashboard_output_uses_lint_friendly_sections_and_footer(self) -> None:
+        metrics = generate_health_dashboard.HealthMetrics(
+            total_files=1, total_lines=25, average_lines=25.0, health_score=100,
+            scan_time="2026-04-29T00:00:00Z", root_dir="repo",
+        )
         rendered = generate_health_dashboard.generate_markdown_from_json_payload(
-            {
-                "generated_at": "2026-04-29T00:00:00Z",
-                "total_files": 1,
-                "total_lines": 25,
-                "orphaned_count": 0,
-                "no_heading_count": 0,
-                "stale_count": 0,
-                "todo_count": 0,
-                "average_lines": 25.0,
-                "health_score": 100,
-                "orphaned_files": [],
-                "no_heading_files": [],
-                "stale_files": [],
-                "scan_time": "2026-04-29T00:00:00Z",
-                "root_dir": "repo",
-                "all_files": [],
-            }
+            {"generated_at": "2026-04-29T00:00:00Z", **metrics.to_tracked_dict()}
         )
 
         self.assertTrue(rendered.startswith("# Documentation Health Dashboard"))
-        self.assertIn("| -------- | ------- |", rendered)
+        self.assertIn("## Score Breakdown", rendered)
+        self.assertIn("- Value: **0%**", rendered)
+        self.assertIn("- Value: **yes**", rendered)
         self.assertIn("_This file is auto-generated. Do not edit manually._", rendered)
 
-    def test_health_dashboard_output_normalizes_windows_paths(self) -> None:
+    def test_health_dashboard_output_omits_absolute_counts_and_file_lists(self) -> None:
+        metrics = generate_health_dashboard.HealthMetrics(
+            total_files=4, total_lines=100, orphaned_count=1, no_heading_count=1,
+            stale_count=1, average_lines=25.0, health_score=60,
+            orphaned_files=[r".claude\skills\demo.md"],
+            no_heading_files=[r"docs\generated\empty.md"],
+            stale_files=[r"docs\old\stale.md"],
+            scan_time="2026-04-29T00:00:00Z", root_dir="repo",
+        )
         rendered = generate_health_dashboard.generate_markdown_from_json_payload(
-            {
-                "generated_at": "2026-04-29T00:00:00Z",
-                "total_files": 1,
-                "total_lines": 25,
-                "orphaned_count": 1,
-                "no_heading_count": 1,
-                "stale_count": 1,
-                "todo_count": 0,
-                "average_lines": 25.0,
-                "health_score": 60,
-                "orphaned_files": [r".claude\skills\demo.md"],
-                "no_heading_files": [r"docs\generated\empty.md"],
-                "stale_files": [r"docs\old\stale.md"],
-                "scan_time": "2026-04-29T00:00:00Z",
-                "root_dir": "repo",
-                "all_files": [],
-            }
+            metrics.to_tracked_dict()
         )
 
-        self.assertIn("`.claude/skills/demo.md`", rendered)
-        self.assertIn("`docs/generated/empty.md`", rendered)
-        self.assertIn("`docs/old/stale.md`", rendered)
-        self.assertNotIn(r".claude\skills\demo.md", rendered)
+        self.assertIn("- Value: **25%**", rendered)
+        self.assertNotIn("demo.md", rendered)
+        self.assertNotIn("empty.md", rendered)
+        self.assertNotIn("stale.md", rendered)
+        self.assertNotIn("| Total documentation files |", rendered)
 
     def test_health_dashboard_ignores_repository_scratch_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

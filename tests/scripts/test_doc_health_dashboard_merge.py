@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Merge behavior of the tracked documentation health dashboard.
 
-The tracked dashboard used to record every Markdown file's line count and the
-repository total, so any two PRs that edited Markdown conflicted on it. These
-tests merge real Git branches in a scratch repository to show that:
+The tracked dashboard used to record absolute file, orphan and line counts, file
+lists and a digest of them, so any two PRs that added a Markdown file conflicted
+on it after the first one merged. These tests merge real Git branches in a
+scratch repository to show that:
 
+* the tracked outputs carry the score and ratios but no absolute counts;
 * independent Markdown edits merge cleanly, and the merged dashboard is current;
-* concurrent changes to tracked signals still conflict, on ``signal_digest``
-  only, instead of merging cleanly into a wrong ``total_files``.
+* two PRs that each add a Markdown file merge cleanly, and the merged dashboard
+  is current;
+* two PRs that move different ratios still merge cleanly.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ SCRIPTS = ROOT / "build" / "scripts" / "docs"
 GENERATOR = SCRIPTS / "generate-health-dashboard.py"
 DASHBOARD_JSON = "docs/status/doc-health-dashboard.json"
 DASHBOARD_MD = "docs/status/doc-health-dashboard.md"
-VOLATILE_JSON = "artifacts/doc-health-line-metrics.json"
+DETAILS_JSON = "artifacts/doc-health-details.json"
 
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
@@ -85,7 +88,7 @@ class DocHealthDashboardMergeTests(unittest.TestCase):
                 sys.executable, str(GENERATOR), "--root", str(self.repo),
                 "--output", str(self.repo / DASHBOARD_MD),
                 "--json-output", str(self.repo / DASHBOARD_JSON),
-                "--volatile-json-output", str(self.repo / VOLATILE_JSON),
+                "--details-json-output", str(self.repo / DETAILS_JSON),
             ],
             check=True, capture_output=True, text=True, env=environment,
         )
@@ -100,96 +103,125 @@ class DocHealthDashboardMergeTests(unittest.TestCase):
         change()
         self.generate()
         self.commit(name)
-        volatile = json.loads((self.repo / VOLATILE_JSON).read_text(encoding="utf-8"))
+        details = json.loads((self.repo / DETAILS_JSON).read_text(encoding="utf-8"))
         self.git("switch", "main")
-        return volatile
+        return details
 
     def tracked(self) -> dict:
         return json.loads((self.repo / DASHBOARD_JSON).read_text(encoding="utf-8"))
 
-    def test_tracked_outputs_omit_line_counts_and_volatile_output_keeps_them(self) -> None:
-        tracked = self.tracked()
-        self.assertNotIn("total_lines", tracked)
-        self.assertNotIn("average_lines", tracked)
-        self.assertTrue(tracked["all_files"])
-        self.assertTrue(all("line_count" not in item for item in tracked["all_files"]))
-        self.assertRegex(tracked["signal_digest"], r"^sha256:[0-9a-f]{64}$")
-        self.assertEqual(4, tracked["total_files"])
+    def merge_both(self, first: str, second: str) -> subprocess.CompletedProcess:
+        self.git("merge", "--no-ff", "--no-edit", first)
+        return self.git("merge", "--no-ff", "--no-edit", second, check=False)
 
-        markdown = (self.repo / DASHBOARD_MD).read_text(encoding="utf-8")
-        self.assertNotIn("| Total lines |", markdown)
-        self.assertNotIn("| Average file size (lines) |", markdown)
-        self.assertIn("| Total documentation files | 4 |", markdown)
-
-        volatile = json.loads((self.repo / VOLATILE_JSON).read_text(encoding="utf-8"))
-        self.assertGreater(volatile["total_lines"], 0)
-        self.assertTrue(all("line_count" in item for item in volatile["all_files"]))
-
-    def test_digest_tracks_signals_only(self) -> None:
-        metrics = dashboard.analyse(self.repo)
-        baseline = metrics.to_tracked_dict()
-        self.assertEqual(baseline, metrics.to_tracked_dict())
-
-        metrics.total_lines += 1000
-        metrics.all_files[0].line_count += 1000
-        self.assertEqual(baseline, metrics.to_tracked_dict())
-
-        metrics.all_files[0].has_heading = not metrics.all_files[0].has_heading
-        self.assertNotEqual(baseline["signal_digest"], metrics.to_tracked_dict()["signal_digest"])
-
-    def test_independent_markdown_edits_merge_cleanly_and_stay_current(self) -> None:
-        base_volatile = json.loads((self.repo / VOLATILE_JSON).read_text(encoding="utf-8"))
-        first = self.branch("edit-a", lambda: self.append("docs/a.md", "\nMore about a.\n" * 20))
-        second = self.branch("edit-z", lambda: self.append("docs/z.md", "\nMore about z.\n" * 7))
-
-        # Both branches changed line counts, which the old tracked format recorded.
-        self.assertNotEqual(base_volatile["total_lines"], first["total_lines"])
-        self.assertNotEqual(base_volatile["total_lines"], second["total_lines"])
-        for branch in ("edit-a", "edit-z"):
-            self.assertEqual("", self.git("diff", "main", branch, "--", "docs/status").stdout)
-
-        self.git("merge", "--no-ff", "--no-edit", "edit-a")
-        merged = self.git("merge", "--no-ff", "--no-edit", "edit-z", check=False)
-        self.assertEqual(0, merged.returncode, merged.stdout + merged.stderr)
-
+    def assert_merged_dashboard_is_current(self) -> None:
         self.generate()
         self.assertEqual("", self.git("status", "--porcelain").stdout)
 
-    def test_concurrent_file_additions_conflict_on_digest_instead_of_miscounting(self) -> None:
+    def test_tracked_outputs_keep_score_and_ratios_but_no_absolute_counts(self) -> None:
+        tracked = self.tracked()
+        self.assertEqual(
+            ["health_score", "rating", "components", "scan_time", "root_dir"], list(tracked)
+        )
+        self.assertIsInstance(tracked["health_score"], int)
+        self.assertEqual(0, tracked["components"]["orphans"]["orphaned_percent"])
+        self.assertEqual(30, tracked["components"]["orphans"]["weight_points"])
+        self.assertTrue(tracked["components"]["average_size"]["meets_size_target"])
+        serialised = json.dumps(tracked)
+        for absent in ("total_files", "total_lines", "orphaned_count", "no_heading_count",
+                       "todo_count", "all_files", "orphaned_files", "signal_digest", "docs/a.md"):
+            self.assertNotIn(absent, serialised)
+
+        markdown = (self.repo / DASHBOARD_MD).read_text(encoding="utf-8")
+        self.assertNotIn("Total documentation files", markdown)
+        self.assertNotIn("more", markdown.split("## Absolute Counts")[0])
+        self.assertNotIn("docs/a.md", markdown)
+        self.assertIn(f"{tracked['health_score']}/100", markdown)
+
+        details = json.loads((self.repo / DETAILS_JSON).read_text(encoding="utf-8"))
+        self.assertEqual(4, details["total_files"])
+        self.assertGreater(details["total_lines"], 0)
+        self.assertTrue(all("line_count" in item for item in details["all_files"]))
+
+    def test_summary_reports_absolute_counts(self) -> None:
+        summary = dashboard.generate_summary(dashboard.analyse(self.repo))
+        self.assertIn("4 files", summary)
+        self.assertIn("0 orphaned", summary)
+
+    def test_older_volatile_option_spelling_still_writes_details(self) -> None:
+        target = self.repo / "artifacts" / "old-spelling.json"
+        self.assertEqual(0, dashboard.main(["--root", str(self.repo), "--volatile-json-output", str(target)]))
+        self.assertEqual(4, json.loads(target.read_text(encoding="utf-8"))["total_files"])
+
+    def test_independent_markdown_edits_merge_cleanly_and_stay_current(self) -> None:
+        base_details = json.loads((self.repo / DETAILS_JSON).read_text(encoding="utf-8"))
+        first = self.branch("edit-a", lambda: self.append("docs/a.md", "\nMore about a.\n" * 20))
+        second = self.branch("edit-z", lambda: self.append("docs/z.md", "\nMore about z.\n" * 7))
+
+        self.assertNotEqual(base_details["total_lines"], first["total_lines"])
+        self.assertNotEqual(base_details["total_lines"], second["total_lines"])
+        for branch in ("edit-a", "edit-z"):
+            self.assertEqual("", self.git("diff", "main", branch, "--", "docs/status").stdout)
+
+        merged = self.merge_both("edit-a", "edit-z")
+        self.assertEqual(0, merged.returncode, merged.stdout + merged.stderr)
+        self.assert_merged_dashboard_is_current()
+
+    def test_two_prs_that_each_add_a_markdown_file_merge_cleanly(self) -> None:
+        filler = "".join(f"Line {number}.\n" for number in range(30))
+
         def add_b() -> None:
-            self.write("docs/b-new.md", "# B new\n")
+            self.write("docs/b-new.md", "# B new\n" + filler)
             self.append("docs/a.md", "\nSee [B new](b-new.md).\n")
 
         def add_y() -> None:
-            self.write("docs/y-new.md", "# Y new\n")
+            self.write("docs/y-new.md", "# Y new\n" + filler)
             self.append("docs/z.md", "\nSee [Y new](y-new.md).\n")
 
-        self.branch("add-b", add_b)
-        self.branch("add-y", add_y)
-        self.git("merge", "--no-ff", "--no-edit", "add-b")
-        merged = self.git("merge", "--no-ff", "--no-edit", "add-y", check=False)
+        first = self.branch("add-b", add_b)
+        second = self.branch("add-y", add_y)
+        # The old tracked format recorded these totals, so both branches changed it.
+        self.assertEqual(5, first["total_files"])
+        self.assertEqual(5, second["total_files"])
+        for branch in ("add-b", "add-y"):
+            self.assertEqual("", self.git("diff", "main", branch, "--", "docs/status").stdout)
 
-        self.assertNotEqual(0, merged.returncode)
-        conflicted = self.git("diff", "--name-only", "--diff-filter=U").stdout.split()
-        self.assertEqual([DASHBOARD_JSON], conflicted)
+        merged = self.merge_both("add-b", "add-y")
+        self.assertEqual(0, merged.returncode, merged.stdout + merged.stderr)
+        self.assert_merged_dashboard_is_current()
 
-        # Both sides wrote the same total_files (4 -> 5), which Git would merge
-        # silently. The digest is the only conflicting line.
-        conflict_lines: list[str] = []
-        inside = False
-        for line in (self.repo / DASHBOARD_JSON).read_text(encoding="utf-8").splitlines():
-            if line.startswith("<<<<<<< "):
-                inside = True
-            elif line.startswith(">>>>>>> "):
-                inside = False
-            elif inside and line != "=======":
-                conflict_lines.append(line.strip())
-        self.assertEqual(2, len(conflict_lines))
-        self.assertTrue(all(line.startswith('"signal_digest": ') for line in conflict_lines))
+    def test_changes_to_different_ratios_merge_cleanly_when_the_score_holds(self) -> None:
+        # At repository scale (about 1,200 files) one added file moves a ratio by a
+        # fraction of a point, so the score holds while a ratio occasionally
+        # crosses a whole percent. Each ratio sits in its own block, so two such
+        # changes to different ratios must merge without conflict.
+        def payload(orphaned: int, no_heading: int) -> dict:
+            metrics = dashboard.HealthMetrics(
+                total_files=1200, total_lines=240000, orphaned_count=orphaned,
+                no_heading_count=no_heading, todo_count=290, average_lines=200.0,
+                health_score=84, scan_time="1970-01-01T00:00:00+00:00", root_dir=".",
+            )
+            return metrics.to_tracked_dict()
 
-        # Regeneration resolves the conflict to the correct combined total.
-        self.generate()
-        self.assertEqual(6, self.tracked()["total_files"])
+        base, ours, theirs = payload(347, 239), payload(356, 239), payload(347, 250)
+        self.assertNotEqual(base["components"]["orphans"], ours["components"]["orphans"])
+        self.assertNotEqual(base["components"]["headings"], theirs["components"]["headings"])
+
+        renderers = {
+            "json": lambda value: json.dumps(value, indent=2) + "\n",
+            "md": dashboard.generate_markdown_from_json_payload,
+        }
+        for name, render in renderers.items():
+            with self.subTest(output=name):
+                paths = []
+                for label, value in (("ours", ours), ("base", base), ("theirs", theirs)):
+                    path = self.repo / f"merge-{label}.{name}"
+                    path.write_text(render(value), encoding="utf-8")
+                    paths.append(str(path))
+                merged = self.git("merge-file", "-p", *paths, check=False)
+                self.assertEqual(0, merged.returncode, merged.stdout)
+                expected = payload(356, 250)
+                self.assertEqual(render(expected), merged.stdout)
 
 
 if __name__ == "__main__":
