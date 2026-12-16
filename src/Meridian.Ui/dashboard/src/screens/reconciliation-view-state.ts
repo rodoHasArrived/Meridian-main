@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useHref, useLocation, useNavigate } from "react-router-dom";
 
-export const reconciliationStatusFilters = ["all", "Active", "Mine", "Open", "InReview", "Resolved", "Dismissed", "SignedOff"] as const;
+export const reconciliationStatusFilters = ["all", "Active", "Mine", "Unassigned", "HighPriority", "Breached", "Open", "InReview", "Resolved", "Dismissed", "SignedOff"] as const;
 export type ReconciliationQueueStatus = (typeof reconciliationStatusFilters)[number];
 export type ReconciliationQueueSort = "default" | "oldest" | "newest" | "severity";
 
