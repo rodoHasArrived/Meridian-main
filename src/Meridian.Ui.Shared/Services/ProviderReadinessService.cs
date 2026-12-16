@@ -7,6 +7,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Plaid;
 using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Ui.Shared.Endpoints;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Services;
@@ -41,6 +42,9 @@ public sealed class ProviderReadinessService
         var plaidAccounts = await GetPlaidAccountsAsync(ct).ConfigureAwait(false);
         var cfg = config ?? _configStore.Load();
         var metrics = _configStore.TryLoadProviderMetrics();
+        var diagnosticsByProviderId = instrumentAvailability
+            ? ProviderConnectionDiagnosticsProjection.BuildByProviderId(_services.GetService<ProviderRegistry>(), includeAliases: false)
+            : null;
         var configuredProviders = cfg.DataSources?.Sources ?? [];
         var scorer = _services.GetService<ProviderDegradationScorer>();
 
@@ -78,21 +82,33 @@ public sealed class ProviderReadinessService
             var connection = FindConnection(connections, providerId);
             var source = FindSource(configuredProviders, providerId);
             var providerMetrics = ProviderMetricsLookup.Find(metrics, configuredProviders, providerId);
+            var diagnostics = diagnosticsByProviderId?.GetValueOrDefault(providerId);
             var degradationScore = scorer?.GetScore(providerId).CompositeScore;
             var familyId = ProviderCredentialCatalog.NormalizeProviderId(source?.Provider.ToString() ?? providerId);
             var moduleDisabled = cfg.ProviderModules?.Modules?.Any(module =>
                 !module.Value.Enabled &&
                 string.Equals(ProviderCredentialCatalog.NormalizeProviderId(module.Key), familyId, StringComparison.Ordinal)) == true;
-            // A family-wide module disable wins over source settings and retained healthy
-            // connection evidence, matching the application's factory registration gate.
-            var isEnabled = !moduleDisabled && (source?.Enabled ?? (connection is not null || descriptor is not null || hasPublicSearch));
-            var isConnected = providerMetrics is not null
-                ? providerMetrics.IsConnected
-                : connection?.Health is ProviderContinuityHealthDto.Healthy;
-            var fallbackActive = connection is not null
-                ? connection.FallbackActive
-                : providerMetrics is { IsConnected: false, ConnectionFailures: > 0 };
+            // The instrument report applies collection settings only to streaming. Its other
+            // workflows have independent factory gates, all subject to the family module switch.
+            var hasProvider = source is not null || connection is not null || descriptor is not null || hasPublicSearch;
+            var isEnabled = !moduleDisabled && (instrumentAvailability ? hasProvider : source?.Enabled ?? hasProvider);
+            var reportedConnection = diagnostics?.IsConnected ?? providerMetrics?.IsConnected;
+            var isConnected = reportedConnection ?? (connection?.Health is ProviderContinuityHealthDto.Healthy);
+            var fallbackActive = diagnostics is null && (connection?.FallbackActive
+                ?? providerMetrics is { IsConnected: false, ConnectionFailures: > 0 });
+            if (diagnostics is not null && connection is not null)
+            {
+                connection = connection with
+                {
+                    Health = ResolveConnectionHealth(isEnabled, diagnostics.IsConnected, diagnostics.IsReconnecting),
+                    FallbackActive = false
+                };
+            }
+
             var status = ResolveReadinessStatus(connection, isEnabled, isConnected, fallbackActive, degradationScore);
+            var connectionHealth = instrumentAvailability && degradationScore >= DegradedScoreThreshold
+                ? ProviderContinuityHealthDto.Degraded
+                : connection?.Health ?? ResolveConnectionHealth(isEnabled, isConnected, fallbackActive || diagnostics?.IsReconnecting == true);
 
             var transactionReview = status == ProviderReadinessStatusDto.Ready &&
                 providerId.Equals("plaid", StringComparison.OrdinalIgnoreCase) &&
@@ -108,10 +124,10 @@ public sealed class ProviderReadinessService
                 CredentialState: connection?.CredentialState ?? (descriptor?.RequiresCredentials == true ? ProviderCredentialStateDto.Missing : ProviderCredentialStateDto.NotRequired),
                 CredentialSource: connection?.CredentialSource ?? (descriptor?.RequiresCredentials == true ? ProviderCredentialSourceDto.None : ProviderCredentialSourceDto.NotRequired),
                 VerificationState: connection?.VerificationState ?? (descriptor?.RequiresCredentials == true ? ProviderVerificationStateDto.NotVerified : ProviderVerificationStateDto.NotRequired),
-                ConnectionHealth: connection?.Health ?? ResolveConnectionHealth(isEnabled, isConnected, fallbackActive),
+                ConnectionHealth: connectionHealth,
                 IsEnabled: isEnabled,
                 // Family credential health can be healthy before a streaming session ever starts.
-                IsConnected: instrumentAvailability ? providerMetrics?.IsConnected == true : isConnected,
+                IsConnected: instrumentAvailability ? reportedConnection == true : isConnected,
                 FallbackActive: fallbackActive,
                 DegradationScore: degradationScore,
                 LastVerifiedAt: connection?.LastVerifiedAt,

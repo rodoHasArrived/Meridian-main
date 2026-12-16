@@ -18,6 +18,47 @@ public sealed class InstrumentCapabilityAvailabilityTests
     private static readonly DateTimeOffset AsOf = new(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
 
     [Theory]
+    [InlineData(ProviderCredentialStateDto.Configured, ProviderVerificationStateDto.Failed, false, true, InstrumentWorkflowProviderStates.Ready)]
+    [InlineData(ProviderCredentialStateDto.Partial, ProviderVerificationStateDto.NotVerified, false, true, InstrumentWorkflowProviderStates.Ready)]
+    [InlineData(ProviderCredentialStateDto.Missing, ProviderVerificationStateDto.NotVerified, false, true, InstrumentWorkflowProviderStates.Ready)]
+    [InlineData(ProviderCredentialStateDto.Configured, ProviderVerificationStateDto.Failed, true, true, InstrumentWorkflowProviderStates.Degraded)]
+    [InlineData(ProviderCredentialStateDto.Configured, ProviderVerificationStateDto.Failed, false, false, InstrumentWorkflowProviderStates.Disabled)]
+    public void RobinhoodPublicSearchDoesNotDependOnBrokerageCredentials(
+        ProviderCredentialStateDto credentials, ProviderVerificationStateDto verification, bool fallback, bool optedIn, string expected)
+    {
+        var matrix = Matrix(Row("robinhood", Cell("Equity", backfill: true) with { SymbolSearch = true }));
+        var row = Ready("robinhood", "Robinhood", ProviderReadinessStatusDto.Blocked, credentials, fallback: fallback,
+            action: "Repair credentials.") with
+        {
+            VerificationState = verification
+        };
+        var config = new AppConfig(Backfill: new BackfillConfig(Providers: new BackfillProvidersConfig(
+            Robinhood: new RobinhoodConfig(Enabled: optedIn))));
+        var instrument = Single(InstrumentCapabilityAvailability.Compose(matrix, Readiness(row), "Equity", AsOf, config));
+
+        var search = Workflow(instrument, InstrumentWorkflowNames.SymbolSearch).Providers.Should().ContainSingle().Which;
+        search.State.Should().Be(expected);
+        search.RecommendedAction.Should().NotBe("Repair credentials.");
+        if (optedIn)
+            Workflow(instrument, InstrumentWorkflowNames.Backfill).Providers.Should().ContainSingle().Which.State
+                .Should().Be(InstrumentWorkflowProviderStates.Blocked);
+    }
+
+    [Fact]
+    public void NasdaqBackfillUsesItsConfiguredKeyEvenThoughAnonymousAccessExists()
+    {
+        var matrix = Matrix(Row("nasdaq", Cell("Equity", backfill: true)));
+        var row = Ready("nasdaq", "Nasdaq", ProviderReadinessStatusDto.Blocked) with
+        {
+            VerificationState = ProviderVerificationStateDto.Failed
+        };
+        var instrument = Single(InstrumentCapabilityAvailability.Compose(matrix, Readiness(row), "Equity", AsOf, new AppConfig()));
+
+        Workflow(instrument, InstrumentWorkflowNames.Backfill).Providers.Should().ContainSingle().Which.State
+            .Should().Be(InstrumentWorkflowProviderStates.Blocked);
+    }
+
+    [Theory]
     [InlineData(false, InstrumentWorkflowAvailabilityStates.Impaired, InstrumentWorkflowProviderStates.NotConnected)]
     [InlineData(true, InstrumentWorkflowAvailabilityStates.Available, InstrumentWorkflowProviderStates.Ready)]
     public void BondBackfill_RequiresAnIbkrConnection_ButNoProviderStreamsBonds(

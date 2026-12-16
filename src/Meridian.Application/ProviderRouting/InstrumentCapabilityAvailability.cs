@@ -158,6 +158,8 @@ public static class InstrumentCapabilityAvailability
             InstrumentWorkflowProviderStates.Disabled when row.IsEnabled => $"Enable {Label(workflow)} for this provider.",
             InstrumentWorkflowProviderStates.Blocked when IsIbHistoricalSimulation(providerId, workflow) =>
                 "Use an Interactive Brokers vendor API build for backfill.",
+            InstrumentWorkflowProviderStates.Degraded when IsPublicRobinhoodSearch(providerId, workflow) =>
+                "Review Robinhood search health and fallback routing.",
             _ => NonEmpty(row.RecommendedAction)
         };
         var href = state == InstrumentWorkflowProviderStates.Ready ? null : NonEmpty(row.ActionHref) ?? ProvidersHref;
@@ -177,6 +179,9 @@ public static class InstrumentCapabilityAvailability
             return (InstrumentWorkflowProviderStates.Disabled, "Disabled in configuration.");
 
         var providerId = ProviderCredentialCatalog.NormalizeProviderId(row.ProviderId);
+        if (workflow == InstrumentWorkflowNames.Streaming && config is not null && !StreamingEnabled(providerId, config))
+            return (InstrumentWorkflowProviderStates.Disabled, "Streaming collection is disabled for this provider.");
+
         if (workflow == InstrumentWorkflowNames.Backfill && config is not null && !BackfillEnabled(providerId, config))
             return (InstrumentWorkflowProviderStates.Disabled, "Backfill is disabled for this provider.");
 
@@ -190,14 +195,21 @@ public static class InstrumentCapabilityAvailability
         if (IsIbHistoricalSimulation(providerId, workflow))
             return (InstrumentWorkflowProviderStates.Blocked, "Interactive Brokers backfill requires a build with the vendor API.");
 
+        if (IsPublicRobinhoodSearch(providerId, workflow))
+        {
+            return row.Status == ProviderReadinessStatusDto.Degraded || row.FallbackActive
+                || row.ConnectionHealth == ProviderContinuityHealthDto.Degraded
+                ? (InstrumentWorkflowProviderStates.Degraded, "Degraded by recent connection or quality evidence.")
+                : (InstrumentWorkflowProviderStates.Ready, "Enabled; anonymous access is supported.");
+        }
+
         if (row.Status == ProviderReadinessStatusDto.Blocked
             || row.CredentialState is ProviderCredentialStateDto.Partial or ProviderCredentialStateDto.Invalid
             || row.VerificationState == ProviderVerificationStateDto.Failed)
             return (InstrumentWorkflowProviderStates.Blocked,
                 $"Blocked: credentials are {row.CredentialState}, verification {row.VerificationState}.");
 
-        var supportsAnonymousAccess = (workflow, providerId) is
-            (InstrumentWorkflowNames.Backfill, "nasdaq") or (InstrumentWorkflowNames.SymbolSearch, "robinhood");
+        var supportsAnonymousAccess = workflow == InstrumentWorkflowNames.Backfill && providerId == "nasdaq";
         if (row.CredentialState == ProviderCredentialStateDto.Missing && !supportsAnonymousAccess)
             return (InstrumentWorkflowProviderStates.CredentialsMissing, "Credentials are missing.");
 
@@ -221,6 +233,13 @@ public static class InstrumentCapabilityAvailability
             : row.CredentialState == ProviderCredentialStateDto.NotRequired
                 ? "Enabled; no credentials required."
                 : $"Enabled; credentials {row.CredentialState}.");
+    }
+
+    private static bool StreamingEnabled(string providerId, AppConfig config)
+    {
+        var sources = (config.DataSources?.Sources ?? [])
+            .Where(source => ProviderCredentialCatalog.NormalizeProviderId(source.Provider.ToString()) == providerId);
+        return !sources.Any() || sources.Any(source => source.Enabled);
     }
 
     private static bool BackfillEnabled(string providerId, AppConfig config)
@@ -322,6 +341,9 @@ public static class InstrumentCapabilityAvailability
 
     private static bool IsIbHistoricalSimulation(string providerId, string workflow)
         => providerId == "ibkr" && workflow == InstrumentWorkflowNames.Backfill && IBMarketDataClient.IsSimulationBuild;
+
+    private static bool IsPublicRobinhoodSearch(string providerId, string workflow)
+        => providerId == "robinhood" && workflow == InstrumentWorkflowNames.SymbolSearch;
 
     private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }
