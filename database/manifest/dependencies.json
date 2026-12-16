@@ -1654,6 +1654,48 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowAvailabilityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowAvailabilityStates"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowNames"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowProviderDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowProviderStates"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.KernelPromotionRecommendationResponse"
     },
     {
@@ -43353,6 +43395,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityDto",
+      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowAvailabilityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityReportDto",
+      "target": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.InstrumentWorkflowAvailabilityDto",
+      "target": "contract:Meridian.Contracts.Api.InstrumentWorkflowProviderDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.LeanBacktestResultsResponseDto",
       "target": "contract:Meridian.Contracts.Api.LeanBacktestResultsSummaryDto"
     },
@@ -84257,7 +84317,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "6ee93b63c89b2cfda290c05dcac96ea206e1c69238b1871b80765ca18a843e60",
+  "fingerprint": "a6d1175ff05b03e6874bfcbd59b437b58ef41126ab3386bd1c6fb2e36f078777",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -85959,6 +86019,48 @@
       "id": "contract:Meridian.Contracts.Api.IProviderInstrumentCapabilityMatrixService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.IProviderInstrumentCapabilityMatrixService"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.InstrumentCapabilityAvailabilityDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.InstrumentCapabilityAvailabilityReportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.InstrumentCapabilityAvailabilityReportDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.InstrumentWorkflowAvailabilityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.InstrumentWorkflowAvailabilityDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Api.InstrumentWorkflowAvailabilityStates",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.InstrumentWorkflowAvailabilityStates"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Api.InstrumentWorkflowNames",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.InstrumentWorkflowNames"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Api.InstrumentWorkflowProviderDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.InstrumentWorkflowProviderDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Api.InstrumentWorkflowProviderStates",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.InstrumentWorkflowProviderStates"
     },
     {
       "classification": "response",
@@ -123785,11 +123887,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5221,
-    "contract_set_memberships": 6921,
-    "edges": 14002,
+    "contract_references": 5224,
+    "contract_set_memberships": 6928,
+    "edges": 14012,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6852
+    "nodes": 6859
   }
 }

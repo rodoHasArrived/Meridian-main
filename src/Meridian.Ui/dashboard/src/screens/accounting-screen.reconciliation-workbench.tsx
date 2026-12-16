@@ -1,3 +1,4 @@
+import { ReviewFilters } from "@/components/meridian/review-filters";
 import { CaseFinancialImpact } from "./reconciliation-case-adjustment";
 import { cloneElement, isValidElement, useMemo, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode, type UIEvent } from "react";
 import { SinceLastVisitBadge } from "@/components/meridian/since-last-visit-badge";
@@ -187,7 +188,10 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
   const selectedSource = selectedRow ? sources.get(selectedRow.breakId) ?? null : null;
   const activeResolveBreak = resolveDialog.active
     ? reconciliation.rows.find((row) => row.breakId === resolveDialog.active?.breakId) ?? null : null;
-  const visibleRows = filterReconciliationRows(reconciliation.rows, controls, operatorId);
+  const searched = filterReconciliationRows(reconciliation.rows, {
+    queueSearch: controls.queueSearch, queueStatus: "all", queueSort: "default"
+  });
+  const visibleRows = filterReconciliationRows(searched, { ...controls, queueSearch: "" }, operatorId);
   const openRows = visibleRows.filter(isOpenCase);
   const [handoffError, setHandoffError] = useState(false);
   const complete = Boolean(reconciliation.sourceRows) && !reconciliation.loadingText && !reconciliation.errorText
@@ -204,7 +208,7 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
   }
   const handoff = [
     `${openRows.length} open or in review`,
-    `${openRows.filter((row) => !row.assignedTo && !row.assigneeId && !row.team).length} unassigned`,
+    `${openRows.filter(isUnassigned).length} unassigned`,
     `${openRows.filter((row) => row.slaState === "Breached").length} SLA breached`,
     `${openRows.filter((row) => !row.slaState).length} SLA unknown`
   ].join(" · ");
@@ -493,6 +497,43 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
       onKeyDownCapture={handleWorkbenchKeyDown}
     >
       {runSelector}
+      <div className={cn("reconciliation-filters", detailOpen && "reconciliation-filters--inspecting")}>
+        <ReviewFilters<ReconciliationQueueStatus> value={controls.queueStatus as ReconciliationQueueStatus}
+          label="Case counts within search" incomplete={!complete} onChange={controls.setQueueStatus}
+          options={quickCases.map(id => ({
+            id, label: caseLabels[id], urgent: id === "Breached",
+            count: id === "all" ? searched.length : searched.filter(row => matchesCaseStatus(row, id, operatorId)).length
+          }))} />
+        <div className="reconciliation-queue-toolbar" role="group" aria-label="Break queue controls">
+          <label>
+            Search breaks
+            <Input ref={queueSearchRef} value={controls.queueSearch} onChange={(e) => controls.setQueueSearch(e.target.value)} placeholder="Break, account, owner…" />
+          </label>
+          <label>
+            Case status
+            <Select value={controls.queueStatus} onChange={(e) => controls.setQueueStatus(e.target.value as ReconciliationQueueStatus)}>
+              {reconciliationStatusFilters.map((status) => (
+                <option key={status} value={status} disabled={status === "Mine" && !operatorId}>
+                  {caseLabels[status]}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label>
+            Sort breaks
+            <Select value={controls.queueSort} onChange={(e) => controls.setQueueSort(e.target.value as ReconciliationQueueSort)}>
+              <option value="default">Service order</option>
+              <option value="oldest">Oldest detected</option>
+              <option value="newest">Newest detected</option>
+              <option value="severity">Highest urgency</option>
+            </Select>
+          </label>
+          <Button type="button" variant="ghost" onClick={controls.clearQueueFilters}>Clear filters</Button>
+          <Button type="button" size="icon" variant="ghost" aria-label="Keyboard shortcuts" title="Keyboard shortcuts" aria-keyshortcuts="?" onClick={() => setShortcutsOpen(true)}>
+            <Kbd keys="?" />
+          </Button>
+        </div>
+      </div>
       <WorkspaceWorkbenchShell
         label="Reconciliation workbench"
         inspectorRole="region"
@@ -680,35 +721,6 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
             )}
 
             {selectionNotice ? <p role="status" className="text-sm text-muted-foreground">{selectionNotice}</p> : null}
-            <div className="reconciliation-queue-toolbar" role="group" aria-label="Break queue controls">
-              <label>
-                Search breaks
-                <Input ref={queueSearchRef} value={controls.queueSearch} onChange={(e) => controls.setQueueSearch(e.target.value)} placeholder="Break, account, owner…" />
-              </label>
-              <label>
-                Case status
-                <Select value={controls.queueStatus} onChange={(e) => controls.setQueueStatus(e.target.value as ReconciliationQueueStatus)}>
-                  {reconciliationStatusFilters.map((status) => (
-                    <option key={status} value={status} disabled={status === "Mine" && !operatorId}>
-                      {status === "all" ? "All statuses" : status === "Mine" ? "My open cases" : status === "Active" ? "Open and in review" : status === "InReview" ? "In review" : status === "SignedOff" ? "Signed off" : status}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-              <label>
-                Sort breaks
-                <Select value={controls.queueSort} onChange={(e) => controls.setQueueSort(e.target.value as ReconciliationQueueSort)}>
-                  <option value="default">Service order</option>
-                  <option value="oldest">Oldest detected</option>
-                  <option value="newest">Newest detected</option>
-                  <option value="severity">Highest urgency</option>
-                </Select>
-              </label>
-              <Button type="button" variant="ghost" onClick={controls.clearQueueFilters}>Clear filters</Button>
-              <Button type="button" size="icon" variant="ghost" aria-label="Keyboard shortcuts" title="Keyboard shortcuts" aria-keyshortcuts="?" onClick={() => setShortcutsOpen(true)}>
-                <Kbd keys="?" />
-              </Button>
-            </div>
             {triage.selectedIds.length > 0 || triage.draft || triage.message || triage.receipt ? <ReconciliationBulkTriageBar triage={triage} visibleCount={visibleRows.length} /> : null}
               <Button
                 ref={toggleRef}
@@ -834,12 +846,33 @@ function AccountingValue({ label, value }: { label: string; value: string }) {
   );
 }
 
+const caseLabels: Record<ReconciliationQueueStatus, string> = {
+  all: "All statuses", Active: "Open and in review", Mine: "My open cases", Unassigned: "Unassigned",
+  HighPriority: "High or critical", Breached: "SLA breached", Open: "Open", InReview: "In review",
+  Resolved: "Resolved", Dismissed: "Dismissed", SignedOff: "Signed off"
+};
+const quickCases: ReconciliationQueueStatus[] = ["all", "Active", "HighPriority", "Unassigned", "Breached"];
+
+function isUnassigned(row: ReconciliationBreakRowViewModel) {
+  return !row.assignedTo && !row.assigneeId && !row.team;
+}
+
+function matchesCaseStatus(row: ReconciliationBreakRowViewModel, status: string, operatorId?: string | null) {
+  switch (status) {
+    case "all": return true;
+    case "Active": return isOpenCase(row);
+    case "Mine": return Boolean(operatorId && (row.assigneeId ?? row.assignedTo) === operatorId && isOpenCase(row));
+    case "HighPriority": return isOpenCase(row) && (row.priority === "High" || row.priority === "Critical");
+    case "Unassigned": return isOpenCase(row) && isUnassigned(row);
+    case "Breached": return isOpenCase(row) && row.slaState === "Breached";
+    default: return row.status === status;
+  }
+}
+
 export function filterReconciliationRows(rows: ReconciliationBreakRowViewModel[], controls: Pick<ReconciliationQueueControls, "queueSearch" | "queueStatus" | "queueSort">, operatorId?: string | null) {
   const query = controls.queueSearch.trim().toLocaleLowerCase();
   const filtered = rows.filter((row) => (
-    (controls.queueStatus === "all" || row.status === controls.queueStatus
-      || (controls.queueStatus === "Active" && isOpenCase(row))
-      || (controls.queueStatus === "Mine" && operatorId && (row.assigneeId ?? row.assignedTo) === operatorId && isOpenCase(row)))
+    matchesCaseStatus(row, controls.queueStatus, operatorId)
     && (!query || [row.breakId, row.strategyName, row.financeLabel, row.ownerLabel, row.assigneeId, row.team, row.reason, row.fundAccountId, row.sourceReference, row.lineage?.lineageId]
       .some((value) => value?.toLocaleLowerCase().includes(query)))
   ));

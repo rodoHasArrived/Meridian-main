@@ -1,3 +1,4 @@
+import { buildChecklistSummary } from "./operations-continuity-screen.checklist-summary";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatAmountWithCode, formatCurrency as formatCurrencyAmount, formatNumber, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { formatDate, formatDateOnly } from "@/screens/operations-continuity-screen.date-format";
@@ -138,6 +139,8 @@ export interface OperationsContinuityTimelineRow {
 }
 
 export interface OperationsContinuityChecklistRow {
+  ready: boolean;
+  blocked: boolean;
   id: string;
   label: string;
   gateLabel: string;
@@ -648,6 +651,7 @@ export interface OperationsContinuityScreenViewModel {
   statusAnnouncement: string;
   errorText: string | null;
   detailErrorText: string | null;
+  hasWorkflowDetail: boolean;
   reloadLabel: string;
   reloadAriaLabel: string;
   reloadBusy: boolean;
@@ -1220,6 +1224,7 @@ export function buildOperationsContinuityScreenViewModel({
     statusAnnouncement: buildStatusAnnouncement({ loading, rows, selectedSummary, detailLoading, detailError }),
     errorText: error,
     detailErrorText: detailError,
+    hasWorkflowDetail: Boolean(effectiveDetail && !detailError && !loading && !detailLoading && !error),
     reloadLabel: loading ? "Retrying" : "Retry workflows",
     reloadAriaLabel: loading ? "Loading operations continuity workflows" : "Retry loading operations continuity workflows",
     reloadBusy: loading,
@@ -1266,7 +1271,7 @@ export function buildOperationsContinuityScreenViewModel({
     reconciliationLanes,
     evidencePackages,
     checklistLabel: "Close checklist",
-    checklistSummary: buildChecklistSummary(checklistSource),
+    checklistSummary: buildChecklistSummary(checklistSource, gateLabel),
     checklistEmptyText: detailLoading ? "Loading selected workflow checklist..." : "No close checklist tasks are available for the selected workflow.",
     checklist,
     closeGovernance: buildCloseGovernanceViewModel(effectiveDetail, detailLoading),
@@ -3002,6 +3007,8 @@ function buildChecklistRows(
 
     return {
       id: task.taskId,
+      ready: isChecklistTaskReady(task),
+      blocked: isChecklistTaskBlocked(task),
       label: task.label || gateLabel(task.gate),
       gateLabel: gateLabel(task.gate),
       ownerLabel: task.owner?.trim() || "Owner pending",
@@ -3844,37 +3851,6 @@ function mapAccountingRecordEvidenceRow(
     routeHref: href,
     routeLabel: href ? "Open source" : "No source route",
     ariaLabel: `${category.label || category.key}, ${statusLabelText}, ${category.evidenceLinks.length} evidence links`
-  };
-}
-
-function buildChecklistSummary(tasks: OperationsCloseChecklistTask[]): OperationsContinuityChecklistSummary {
-  const readyCount = tasks.filter(isChecklistTaskReady).length;
-  const blockedCount = tasks.filter(isChecklistTaskBlocked).length;
-  const acknowledgementCount = tasks.filter((task) => Boolean(task.acknowledgedAtUtc)).length;
-  const approvalCount = tasks.reduce((total, task) => total + Math.max(0, task.requiredApprovalCount ?? 0), 0);
-  const evidenceCount = tasks.filter((task) => Boolean(task.evidencePointer?.trim())).length;
-  const dueSoon = tasks
-    .filter((task) => task.dueDate && !isChecklistTaskReady(task))
-    .sort((left, right) => String(left.dueDate).localeCompare(String(right.dueDate)))[0] ?? null;
-  const tone: OperationsContinuityTone = blockedCount > 0
-    ? "blocked"
-    : tasks.length > 0 && readyCount === tasks.length
-      ? "ready"
-      : tasks.length > 0
-        ? "review"
-        : "neutral";
-
-  return {
-    taskCountLabel: `${tasks.length} close task${tasks.length === 1 ? "" : "s"}`,
-    readyCountLabel: `${readyCount} ready`,
-    blockedCountLabel: `${blockedCount} blocked`,
-    acknowledgementCountLabel: `${acknowledgementCount} acknowledged`,
-    approvalCountLabel: approvalCount === 0
-      ? "No control approvals required"
-      : `${approvalCount} control approval${approvalCount === 1 ? "" : "s"} required`,
-    evidenceCountLabel: `${evidenceCount}/${tasks.length} evidence pointer${tasks.length === 1 ? "" : "s"}`,
-    dueSoonLabel: dueSoon?.dueDate ? `Next due ${formatDate(dueSoon.dueDate)}: ${dueSoon.label || gateLabel(dueSoon.gate)}` : "No open due dates",
-    statusTone: tone
   };
 }
 

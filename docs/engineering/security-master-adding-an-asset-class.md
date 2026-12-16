@@ -96,6 +96,42 @@ schema-control guide describes.
 | `replay-corpus/` | A replay case when the class has a legacy or economic-terms history. |
 | `src/Meridian.Ui/dashboard/src/test/fixtures/security-asset-term-form-parity.json` | The browser term-form parity row. |
 
+### Run one economic example per family
+
+Contracts and developer tooling maintain [the economic examples](../../tests/fixtures/security-master/economic-examples.json)
+and [their executable checks](../../tests/Meridian.Tests/SecurityMaster/SecurityEconomicExampleTests.cs).
+Start with the closest row below. Each case creates a USD security effective 1 January 2026,
+checks the generated flat writer and PostgreSQL maturity column, then submits and approves a
+one-year extension to 1 January 2028. The publication handler merges the edit. Read both versions
+at their event timestamps after publication to catch accidental use of the current projection.
+Pin the stamp required by the populated fields. For example, this floating bond writes version 1
+even though the class supports version 5.
+
+| Example | First interest after extension | Principal returned | Expected refusal |
+| --- | ---: | ---: | --- |
+| Fixed-rate CD at 5%, ACT/365, payable at maturity | 1,000 | 10,000 | Missing rate unit |
+| Quarterly floating bond at SOFR + 100 bp | 100 | 10,000 | No curve or retained fixing |
+| Direct loan at 6%, annual, per 100 units | 6 | 100 | Missing rate unit |
+| Quarterly swap receiving 5% and paying SOFR + 100 bp | 25 net | 0 | Mixed currencies without FX conversion |
+
+The calculation uses the recorded amendment and a flat 3% SOFR curve as of 31 December 2025.
+The loan has no retained face amount. Its normalized schedule supports analysis and remains
+blocked for posting. Refusal cases change one input in memory and require an empty schedule.
+
+With Docker available, run the examples and the generation checks together without the
+regeneration variable from section 0.
+
+```bash
+dotnet test tests/Meridian.Tests -c Release /p:EnableWindowsTargeting=true --filter "FullyQualifiedName~SecurityEconomicExampleTests|FullyQualifiedName~SecurityClassPlumbingGenerationTests|FullyQualifiedName~SecurityFlatCodecGenerationTests" --logger "console;verbosity=detailed"
+```
+
+Track the elapsed milliseconds at the first failing stage and the number of hand-authored terms
+documents. The timer starts inside each case, excluding build and database setup. The baseline
+is four documents for four examples. Keep one input and a few expected amounts per case.
+Use the generated class constants and codecs, the registry reader and the production calculator.
+If a new row needs a schedule language, rate formula or a second copy of the terms, put that
+coverage in the engine tests instead.
+
 ## 6. A promotion target for a CustomAsset profile
 
 When the class is where a governed profile's records should live:
