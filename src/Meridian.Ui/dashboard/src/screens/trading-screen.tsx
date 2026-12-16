@@ -32,6 +32,7 @@ import { LiveAuthorizationRevokeForm } from "@/screens/trading-screen.live-autho
 import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { OrderStatusBanner } from "@/components/ui/order-status-banner";
 import { TradingOrderTicketForm } from "@/screens/trading-screen.order-ticket-form";
+import { HeldExposurePanel } from "@/screens/trading-screen.held-exposure";
 import { Select } from "@/components/ui/select";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { TradingRiskControls } from "@/components/ui/trading-risk-controls";
@@ -823,6 +824,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               orderTicket={orderTicket}
               preview={<>
                 <OrderPreviewPanel preview={orderTicket.preview} />
+                <HeldExposurePanel symbol={orderTicket.controls.symbol.value} side={orderTicket.controls.side.value} quantity={orderTicket.controls.quantity.value} />
                 <BrokerOrderTermsPanel declaration={orderTicket.declaration} orderType={orderTicket.controls.type.value} sessionIntent={orderTicket.sessionIntent} />
                 <ServerOrderPreviewPanel
                   preview={orderTicket.serverPreview} error={orderTicket.serverPreviewError}

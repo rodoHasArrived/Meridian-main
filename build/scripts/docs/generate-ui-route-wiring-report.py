@@ -45,6 +45,11 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 SRC_ROOT = REPO_ROOT / "src"
 DASHBOARD_ROOT = REPO_ROOT / "src/Meridian.Ui/dashboard/src"
 WPF_ROOT = REPO_ROOT / "src/Meridian.Wpf"
+# Clients other than the browser workstation. A route one of them calls is served to
+# operators or assistants even when no dashboard module references it, so it is not
+# the same kind of gap as a route nothing calls.
+DESKTOP_SERVICES_ROOT = REPO_ROOT / "src/Meridian.Ui.Services"
+MCP_ROOT = REPO_ROOT / "src/Meridian.Mcp"
 
 # Registry modules declare paths for other modules to call. A reference inside one
 # is not a call site, so they are scored separately from ordinary dashboard code.
@@ -786,19 +791,60 @@ def collect_called_paths(files: Iterable[tuple[Path, str]], generated: dict[str,
     return called
 
 
-def collect_wpf_paths(generated: dict[str, str]) -> set[str]:
+CSHARP_ROUTE_LITERAL_RE = re.compile(r'(\$?)"(/?(?:api|health|hooks|workstation)/[^"\s]*)"')
+
+
+def _csharp_literal_path(interpolated: bool, raw: str) -> str:
+    """One C# string literal as a call-site path.
+
+    MCP clients write routes relative to the API base (``"api/portfolio/aggregate"``),
+    so a missing leading slash is restored. In an interpolated string (``$"..."``) a
+    ``{expression}`` hole may stand for a literal segment such as a ledger view, so it
+    becomes the unresolved-segment marker rather than a declared parameter.
+    """
+    path = raw if raw.startswith("/") else "/" + raw
+    if interpolated:
+        path = re.sub(r"\{[^{}]*\}", UNKNOWN_SEGMENT, path)
+    return path
+
+
+def collect_csharp_client_paths(root: Path, generated: dict[str, str],
+                                suffixes: Optional[set[str]] = None) -> set[str]:
+    """Paths a C# client project references through ``UiApiRoutes`` or a string literal."""
     called: set[str] = set()
-    if not WPF_ROOT.exists():
+    if not root.exists():
         return called
-    for file in source_files(WPF_ROOT, {".cs", ".xaml"}):
-        source = read_text(file)
+    for file in source_files(root, suffixes or {".cs"}):
+        source = strip_comments(read_text(file)) if file.suffix == ".cs" else read_text(file)
         for match in re.finditer(r"UiApiRoutes\.(\w+)", source):
             route = generated.get(match.group(1))
             if route:
                 called.add(normalize(route))
-        for match in re.finditer(r'"(/(?:api|health|hooks|workstation)[^"\s]*)"', source):
-            called.add(normalize(match.group(1)))
+        for match in CSHARP_ROUTE_LITERAL_RE.finditer(source):
+            called.add(normalize(_csharp_literal_path(bool(match.group(1)), match.group(2))))
     return called
+
+
+def collect_wpf_paths(generated: dict[str, str]) -> set[str]:
+    return collect_csharp_client_paths(WPF_ROOT, generated, {".cs", ".xaml"})
+
+
+def collect_desktop_service_paths(generated: dict[str, str]) -> set[str]:
+    """Shared desktop API clients (``Meridian.Ui.Services``) used by the WPF workstation."""
+    return collect_csharp_client_paths(DESKTOP_SERVICES_ROOT, generated)
+
+
+def collect_mcp_paths(generated: dict[str, str]) -> set[str]:
+    """Routes the MCP server's read tools call through the operator's workstation session."""
+    return collect_csharp_client_paths(MCP_ROOT, generated)
+
+
+def other_clients(route: dict) -> list[str]:
+    """Non-browser clients that call a route, in a stable order for notes and JSON."""
+    return [label for key, label in (("called_by_wpf", "WPF"),
+                                     ("called_by_desktop_services", "desktop services"),
+                                     ("called_by_mcp", "MCP"))
+            if route.get(key)]
 
 
 # ---------------------------------------------------------------------------
@@ -806,11 +852,17 @@ def collect_wpf_paths(generated: dict[str, str]) -> set[str]:
 # ---------------------------------------------------------------------------
 
 def classify(inventory: Sequence[dict], called_by_app: set[str], called_by_registry: set[str],
-             called_by_tests: set[str], called_by_wpf: set[str]) -> list[dict]:
+             called_by_tests: set[str], called_by_wpf: set[str],
+             called_by_desktop_services: Optional[set[str]] = None,
+             called_by_mcp: Optional[set[str]] = None) -> list[dict]:
+    called_by_desktop_services = called_by_desktop_services or set()
+    called_by_mcp = called_by_mcp or set()
     app_index = index_called(called_by_app)
     registry_index = index_called(called_by_registry)
     test_index = index_called(called_by_tests)
     wpf_index = index_called(called_by_wpf)
+    desktop_index = index_called(called_by_desktop_services)
+    mcp_index = index_called(called_by_mcp)
 
     classified = []
     for route in inventory:
@@ -827,8 +879,18 @@ def classify(inventory: Sequence[dict], called_by_app: set[str], called_by_regis
             "excluded_reason": excluded_reason(route["path"]) or route.get("obsolete_reason"),
             "test_only_reference": state != "wired" and route_is_called(key, called_by_tests, test_index),
             "called_by_wpf": route_is_called(key, called_by_wpf, wpf_index),
+            "called_by_desktop_services": route_is_called(key, called_by_desktop_services, desktop_index),
+            "called_by_mcp": route_is_called(key, called_by_mcp, mcp_index),
         })
+    for route in classified:
+        route["served_by_other_client"] = route["state"] != "wired" and bool(other_clients(route))
     return classified
+
+
+def actionable_routes(classified: Sequence[dict]) -> list[dict]:
+    """Browser gaps no client serves: not wired, not excluded, and no WPF, desktop-service or MCP caller."""
+    return [r for r in classified
+            if r["state"] != "wired" and not r["excluded_reason"] and not r["served_by_other_client"]]
 
 
 def render_markdown(classified: Sequence[dict], unresolved: Sequence[dict],
@@ -838,7 +900,9 @@ def render_markdown(classified: Sequence[dict], unresolved: Sequence[dict],
     for route in classified:
         counts[route["state"]] += 1
 
-    actionable = [r for r in classified if r["state"] != "wired" and not r["excluded_reason"]]
+    actionable = actionable_routes(classified)
+    served_elsewhere = [r for r in classified
+                        if r["state"] != "wired" and not r["excluded_reason"] and r["served_by_other_client"]]
     excluded = [r for r in classified if r["state"] != "wired" and r["excluded_reason"]]
 
     lines = [
@@ -863,6 +927,12 @@ def render_markdown(classified: Sequence[dict], unresolved: Sequence[dict],
         "canonical replacement is mapped over the same service. Each exclusion is listed with",
         "its reason rather than dropped.",
         "",
+        "A route the browser does not call is *served by another client* when the WPF",
+        "workstation, the shared desktop API clients (`Meridian.Ui.Services`) or the MCP",
+        "server's read tools reference it. Those are listed separately: they may still deserve",
+        "a browser entry point, but operators or assistants can already reach them. Only the",
+        "remaining routes are counted as actionable gaps.",
+        "",
         "## Summary",
         "",
         "| Metric | Count |",
@@ -871,7 +941,8 @@ def render_markdown(classified: Sequence[dict], unresolved: Sequence[dict],
         f"| Wired — called by a dashboard module | {counts['wired']} |",
         f"| Registry-only — declared in the endpoint registry, no caller | {counts['registry-only']} |",
         f"| Unwired — no dashboard reference at all | {counts['unwired']} |",
-        f"| Actionable (unwired or registry-only, not excluded by design) | {len(actionable)} |",
+        f"| Served by another client only (WPF, desktop services or MCP) | {len(served_elsewhere)} |",
+        f"| Actionable (unwired or registry-only, no other client, not excluded by design) | {len(actionable)} |",
         f"| Excluded by design (probes, webhooks, tombstones, desktop-only) | {len(excluded)} |",
         "",
     ]
@@ -888,13 +959,18 @@ def render_markdown(classified: Sequence[dict], unresolved: Sequence[dict],
                       "| Method | Route | State | Notes |", "| --- | --- | --- | --- |"]
             for route in sorted(by_file[file], key=lambda r: (r["path"], r["method"])):
                 notes = []
-                if route["called_by_wpf"]:
-                    notes.append("called by WPF")
                 if route["test_only_reference"]:
                     notes.append("dashboard tests only")
                 lines.append(
                     f"| {route['method']} | `{route['path']}` | {route['state']} | {', '.join(notes) or '—'} |")
             lines.append("")
+
+    lines += ["## Served by another client only", "",
+              "Not called by the browser workstation, but reachable through another supported client.",
+              "", "| Method | Route | State | Clients |", "| --- | --- | --- | --- |"]
+    for route in sorted(served_elsewhere, key=lambda r: (r["path"], r["method"])):
+        lines.append(f"| {route['method']} | `{route['path']}` | {route['state']} | {', '.join(other_clients(route))} |")
+    lines.append("")
 
     lines += ["## Excluded by design", "",
               "| Method | Route | Reason |", "| --- | --- | --- |"]
@@ -956,18 +1032,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     called_by_registry = collect_called_paths(registry_files, generated, symbols)
     called_by_tests = collect_called_paths(test_files, generated, symbols)
     called_by_wpf = collect_wpf_paths(generated)
+    called_by_desktop_services = collect_desktop_service_paths(generated)
+    called_by_mcp = collect_mcp_paths(generated)
 
-    classified = classify(inventory, called_by_app, called_by_registry, called_by_tests, called_by_wpf)
+    classified = classify(inventory, called_by_app, called_by_registry, called_by_tests, called_by_wpf,
+                          called_by_desktop_services, called_by_mcp)
 
     counts = defaultdict(int)
     for route in classified:
         counts[route["state"]] += 1
-    actionable = sum(1 for r in classified if r["state"] != "wired" and not r["excluded_reason"])
+    actionable = len(actionable_routes(classified))
+    served_elsewhere = sum(1 for r in classified
+                           if r["state"] != "wired" and not r["excluded_reason"] and r["served_by_other_client"])
 
     if args.summary:
         print(f"routes={len(classified)} wired={counts['wired']} "
               f"registry-only={counts['registry-only']} unwired={counts['unwired']} "
-              f"actionable={actionable} unresolved={len(unresolved)} "
+              f"served-elsewhere={served_elsewhere} actionable={actionable} unresolved={len(unresolved)} "
               f"unresolved-helpers={len(unresolved_helpers)}")
     else:
         args.output.parent.mkdir(parents=True, exist_ok=True)
