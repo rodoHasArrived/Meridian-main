@@ -624,7 +624,7 @@ identity; FRED intake derives series units from an independently accepted provid
 keeps missing observations and live verification status explicit.
 Focused coverage is in the `bond-workflow`, `account-bond-planning` and `bond-income` tests.
 
-The Strategy Run Ledger Explorer supports an inclusive UTC as-of date, retained in its URL and applied to both trial balance and journal. Clearing the date restores the complete run. Historical mode omits the final-run generic proof explorer so final balances and links cannot appear under a historical scope. Accounting package downloads preserve run, date and selected CSV/Excel/Parquet/Arrow format; packages declare missing lot snapshot evidence explicitly.
+The Strategy Run Ledger Explorer supports an inclusive UTC as-of date, retained in its URL and applied to both trial balance and journal. An invalid, empty or repeated date blocks the ledger and downloads until the operator chooses a valid date or Run end. Only successful reads show counts, including a genuine zero. Retry ledger preserves the selection. Downloads require both reads and final-run proof must match the run scope and every row. Historical mode omits the final-run generic proof explorer so final balances and links cannot appear under a historical scope. Accounting package downloads preserve run, date and selected CSV/Excel/Parquet/Arrow format; packages declare missing lot snapshot evidence explicitly.
 
 Accounting's entity and intercompany view uses shared host contracts for authorized entity history,
 accounting profiles, source-linked proposals, breaks and versioned consolidation. Each accounting
