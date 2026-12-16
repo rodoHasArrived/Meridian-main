@@ -503,6 +503,21 @@ public sealed class ExchangeWorkbookTests : IDisposable
         stage.Rows.Single(r => r.Disposition == ActivityRowDisposition.Accepted).SourceTransactionId.Should().Be("D-3");
     }
 
+    [Fact]
+    public void ArrayFormulaRangesThatDoNotStartAtTheirCell_RefuseTheWorkbook()
+    {
+        // A range must begin at the cell storing the formula; one reaching back to earlier rows
+        // would cover cells already accepted, so the workbook is refused as malformed.
+        var stage = StageActivity(Xlsx(Header(ActivityColumns),
+            Row(2, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), N("20"), S("USD"), S("D-1"), N("1")),
+            Row(3, S("1"), S("deposit"), S("ACCT-001"), D(TradeSerial), Empty(), Empty(), Empty(),
+                Empty(), Empty(), Empty(), Empty(), new CellSpec("><f t=\"array\" ref=\"L2:L3\">ROUND(J2:J3,2)</f><v>10</v>"), S("USD"), S("D-2"), N("1"))));
+
+        stage.Status.Should().Be(ActivityStageStatus.Blocked);
+        stage.Diagnostics.Should().Contain(d => d.Code == "UnreadableWorkbook");
+    }
+
     // ---- workbook fixtures, assembled from raw sheet XML ----
 
     private static readonly string[] ActivityColumns = ActivityHeader.Split(',');

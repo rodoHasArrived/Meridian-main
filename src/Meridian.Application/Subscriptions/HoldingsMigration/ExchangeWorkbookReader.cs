@@ -254,10 +254,17 @@ public static partial class ExchangeWorkbookReader
                                 if (reader.GetAttribute("t") is "array" or "dataTable" && reader.GetAttribute("ref") is { } formulaRange
                                     && TryParseRange(formulaRange, out var range))
                                 {
-                                    if (context.FormulaRanges.Count >= MaxFormulaRanges)
+                                    // The formula is stored in its range's top-left cell, so the range
+                                    // starts here: rows above and cells to the left are already read.
+                                    if (range.FirstRow != rowNumber || range.FirstColumn != column)
+                                        throw new WorkbookRejectedException("UnreadableWorkbook",
+                                            $"Cell {cellRef} holds an array formula whose range {formulaRange} does not start at that cell.");
+                                    if (++context.FormulaRangeCount > MaxFormulaRanges)
                                         throw new WorkbookRejectedException("WorkbookLimitExceeded",
                                             $"The worksheet holds more than {MaxFormulaRanges} array formulas. Paste the values and restage.");
-                                    context.FormulaRanges.Add(range);
+                                    // Per-column high-water mark: O(columns) per formula, O(1) per cell.
+                                    for (var c = range.FirstColumn; c <= Math.Min(range.LastColumn, MaxColumns - 1); c++)
+                                        context.FormulaCoveredUntilRow[c] = Math.Max(context.FormulaCoveredUntilRow[c], range.LastRow);
                                 }
                                 formula = ReadBoundedContent(reader, cellRef, textBuffer);
                                 continue;
@@ -276,7 +283,7 @@ public static partial class ExchangeWorkbookReader
                 converted = new(converted.Text.Replace('\0', '\uFFFD'), Issue(cellRef, "UnreadableCell",
                     $"Cell {cellRef} holds a NUL character, which is not accepted in exchange fields."));
             if (converted.Issue is null && formula is null
-                && context.FormulaRanges.Any(r => column >= r.FirstColumn && column <= r.LastColumn && rowNumber >= r.FirstRow && rowNumber <= r.LastRow))
+                && rowNumber <= context.FormulaCoveredUntilRow[column])
                 converted = converted with
                 {
                     Issue = Issue(cellRef, "FormulaCell",
@@ -704,7 +711,10 @@ public static partial class ExchangeWorkbookReader
 
     private sealed record CellContext(IReadOnlyList<string> SharedStrings, IReadOnlySet<int> DateStyles, bool Date1904, ExchangeCellConventions Conventions)
     {
-        public List<CellRange> FormulaRanges { get; } = [];
+        /// <summary>For each column, the last row covered by an array formula that started at or above the current row.</summary>
+        public int[] FormulaCoveredUntilRow { get; } = new int[MaxColumns];
+
+        public int FormulaRangeCount { get; set; }
     }
 
     private readonly record struct CellRange(int FirstColumn, int FirstRow, int LastColumn, int LastRow);
