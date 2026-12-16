@@ -276,8 +276,11 @@ mapping profile, or uploaded file.
    certification. The summary shows **EOD certification candidates** (snapshots awaiting
    certification) beside **Ready to certify** (those the server would accept now).
 6. The Windows desktop workstation has the same review and certification under
-   `Accounting` -> `Fund Ops` -> `Margin control`, over the same routes and readiness. Stress,
-   financing-cost and borrow-financing panels are browser-only for now.
+   `Accounting` -> `Fund Ops` -> `Margin control`, over the same routes and readiness. Its account
+   detail shows the provider-reported securities borrow; the **Financing costs** tab reads the same
+   provider charges by account and currency; the **Stress (hypothetical)** tab runs one scenario
+   against the retained snapshots and never retains it. Multi-scenario stress, stress proposals and
+   retaining or verifying runs are browser-only.
 
 ### Securities borrow on each account
 
