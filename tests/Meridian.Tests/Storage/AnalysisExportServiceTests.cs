@@ -505,6 +505,41 @@ public class AnalysisExportServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Parquet_ValidatesCanonicalizedRowsAndPreservesTheirProviderSymbol(bool splitBySymbol)
+    {
+        await File.WriteAllTextAsync(Path.Combine(_testDataRoot, "SPY.Trade.jsonl"), """
+            {"Symbol":"SPY-RAW","CanonicalSymbol":"SPY","EffectiveSymbol":"SPY","Price":1}
+            {"Symbol":"SPY","CanonicalSymbol":null,"Price":2}
+            """);
+        var profile = ExportProfile.PythonPandas;
+        profile.SplitBySymbol = splitBySymbol;
+        var request = new ExportRequest
+        {
+            CustomProfile = profile,
+            OutputDirectory = _testOutputDir,
+            ValidateBeforeExport = false
+        };
+
+        var preview = await _service.PreviewAsync(request);
+        preview.TotalRecords.Should().Be(2);
+        var result = await _service.ExportAsync(request);
+
+        result.Success.Should().BeTrue(result.Error);
+        var trade = result.Files.Should().ContainSingle().Which;
+        trade.MemberSymbols.Should().Equal("SPY");
+        await using var stream = File.OpenRead(trade.Path);
+        await using var parquet = await ParquetReader.CreateAsync(stream);
+        using var group = parquet.OpenRowGroupReader(0);
+        var fields = parquet.Schema.GetDataFields();
+        var symbols = await group.ReadColumnAsync(fields.Single(field => field.Name == "Symbol"));
+        var effectiveSymbols = await group.ReadColumnAsync(fields.Single(field => field.Name == "EffectiveSymbol"));
+        symbols.Data.Cast<string>().Should().Equal("SPY-RAW", "SPY");
+        effectiveSymbols.Data.Cast<string?>().Should().Equal("SPY", splitBySymbol ? null : "SPY");
+    }
+
+    [Theory]
     [InlineData("{\"Price\":1}\n{\"Price\":\"2\"}", "Price")]
     [InlineData("{\"Price\":null}", "Price")]
     [InlineData("{\"Price\":1e38}", "Price")]
@@ -514,6 +549,8 @@ public class AnalysisExportServiceTests : IDisposable
     [InlineData("{\"Type\":\"BboQuote\",\"Price\":1}", "event")]
     [InlineData("{\"Payload\":{\"kind\":\"bbo\"}}", "event")]
     [InlineData("{\"Symbol\":\"AAA\",\"Price\":1}", "symbol")]
+    [InlineData("{\"Symbol\":\"SPY\",\"CanonicalSymbol\":\"AAA\",\"Price\":1}", "symbol")]
+    [InlineData("{\"Symbol\":\"SPY\",\"EffectiveSymbol\":\"AAA\",\"Price\":1}", "symbol")]
     public async Task Parquet_RejectsAmbiguousOrLossyData(string json, string diagnostic)
     {
         await File.WriteAllTextAsync(Path.Combine(_testDataRoot, "SPY.Trade.jsonl"), json);

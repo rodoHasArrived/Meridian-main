@@ -627,6 +627,7 @@ Checkpoint endpoints expose the persisted job state that enables backfill operat
 | GET | `/api/providers/metrics/{providerId}` | Single provider metrics |
 | GET | `/api/providers/comparison` | Feature comparison |
 | GET | `/api/providers/capability-matrix` | Provider by instrument-type capability matrix, including discovery failures |
+| GET | `/api/providers/instrument-availability` | Per instrument type and data workflow: implementing providers joined with provider readiness into Available, Impaired, NotConfigured or Unsupported, with the next step (`instrumentType` optional; unknown types return 400 with the known list) |
 | GET | `/api/providers/catalog` | Provider catalog with metadata |
 | GET | `/api/providers/catalog/{providerId}` | Single provider catalog entry |
 | GET | `/api/providers/latency` | Latency statistics |
@@ -2098,8 +2099,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ProviderEndpoints.cs](../../src/Meridi
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/config/data-sources` | GET | `(ConfigStore store) => …` | `Produces(200)`; `Results.Json` | `WithName("GetDataSourcesAlias")`; `WithDescription("Alias for /api/config/datasources for backward compatibility.")` | [L694](../../src/Meridian.Ui.Shared/Endpoints/ProviderEndpoints.cs#L694) |
-| `/api/config/data-sources` | POST | `async (HttpContext context, ConfigStore store, DataSourceConfigRequest req) => …` | `Produces(200)`; `Produces(400)`; `Produces(StatusCodes.Status401Unauthorized)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.BadRequest`; `Results.Ok` | `WithName("UpsertDataSourceAlias")`; `WithDescription("Alias for /api/config/datasources POST for backward compatibility.")` | [L712](../../src/Meridian.Ui.Shared/Endpoints/ProviderEndpoints.cs#L712) |
+| `/api/config/data-sources` | GET | `(ConfigStore store) => …` | `Produces(200)`; `Results.Json` | `WithName("GetDataSourcesAlias")`; `WithDescription("Alias for /api/config/datasources for backward compatibility.")` | [L724](../../src/Meridian.Ui.Shared/Endpoints/ProviderEndpoints.cs#L724) |
+| `/api/config/data-sources` | POST | `async (HttpContext context, ConfigStore store, DataSourceConfigRequest req) => …` | `Produces(200)`; `Produces(400)`; `Produces(StatusCodes.Status401Unauthorized)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.BadRequest`; `Results.Ok` | `WithName("UpsertDataSourceAlias")`; `WithDescription("Alias for /api/config/datasources POST for backward compatibility.")` | [L742](../../src/Meridian.Ui.Shared/Endpoints/ProviderEndpoints.cs#L742) |
 
 ### ProviderModuleEndpoints
 

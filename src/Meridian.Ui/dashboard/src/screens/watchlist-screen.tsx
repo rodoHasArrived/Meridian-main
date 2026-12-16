@@ -22,9 +22,10 @@ import {
 } from "@/lib/api";
 import { useActivityLog } from "@/lib/activity-log/store";
 import { FreshnessChip } from "@/components/ui/freshness-chip";
+import { TimeText } from "@/components/ui/time-text";
 import {
   useWatchlistScreenViewModel,
-  WATCHLIST_QUOTE_FRESHNESS_BUDGET_MS,
+  WATCHLIST_SNAPSHOT_FRESHNESS_BUDGET_MS,
   type WatchlistDetailFieldTone,
   type WatchlistRowViewModel,
   type WatchlistSelectedDetail,
@@ -315,19 +316,28 @@ export function WatchlistScreen() {
                 </div>
               ) : null}
               <div
-                role={vm.quoteStatusTone === "danger" ? "alert" : "status"}
+                role={vm.quoteStatusTone === "danger" ? "alert" : undefined}
                 className={`flex flex-col gap-3 rounded-md border px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between ${quoteStatusClass[vm.quoteStatusTone]}`}
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span>{vm.quoteStatusLabel}</span>
-                    <FreshnessChip
-                      errorMessage={vm.quoteFreshnessError}
-                      label="Watchlist quotes"
-                      live={vm.quoteStreamHealthy}
-                      staleBudgetMs={WATCHLIST_QUOTE_FRESHNESS_BUDGET_MS}
-                      timestamp={vm.quoteFreshnessTimestamp}
-                    />
+                    <span role={vm.quoteStatusTone === "danger" ? undefined : "status"}>{vm.quoteStatusLabel}</span>
+                    {vm.oldestQuoteTimestamp && (
+                      <span aria-live="off">
+                        Oldest timed quote <TimeText value={vm.oldestQuoteTimestamp} display="relative" precision="second" now={vm.quoteClock} />
+                      </span>
+                    )}
+                    {vm.quoteStreamHealthy && !vm.quoteFreshnessError ? (
+                      <Badge variant="outline">Stream connected</Badge>
+                    ) : (
+                      <FreshnessChip
+                        errorMessage={vm.quoteFreshnessError}
+                        label="Snapshot"
+                        showLabel
+                        staleBudgetMs={WATCHLIST_SNAPSHOT_FRESHNESS_BUDGET_MS}
+                        timestamp={vm.snapshotReceivedAt}
+                      />
+                    )}
                   </div>
                   {vm.quoteStatusDetails.length > 0 ? (
                     <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5">
@@ -396,14 +406,14 @@ const feedbackTextClass = {
 
 const quoteStatusClass = {
   default: "border-border/70 bg-secondary/25 text-muted-foreground",
-  warning: "border-warning/30 bg-warning/10 text-warning",
-  danger: "border-danger/30 bg-danger/10 text-danger"
+  warning: "border-warning/30 bg-warning/10 text-foreground",
+  danger: "border-danger/30 bg-danger/10 text-foreground"
 } as const;
 
 const detailFieldToneClass: Record<WatchlistDetailFieldTone, string> = {
   default: "text-foreground",
   success: "text-success",
-  warning: "text-warning",
+  warning: "font-semibold text-foreground",
   danger: "text-danger",
   muted: "text-muted-foreground"
 };
@@ -489,7 +499,11 @@ function buildColumns(
       label: "Quote age",
       className: "text-muted-foreground",
       sortable: true,
-      render: (row) => <span className={row.quoteStale ? "text-warning" : undefined}>{row.quoteAgeLabel}</span>
+      render: (row) => (
+        <span className={row.quoteStale || (row.hasQuote && row.quoteAgeMs === null) ? "font-medium text-foreground" : undefined}>
+          {row.quoteStale && "Stale · "}{row.quoteAgeLabel}
+        </span>
+      )
     },
     {
       id: "provider",
@@ -583,7 +597,6 @@ function WatchlistDetailPanel({
       id={id}
       role="complementary"
       aria-label={ariaLabel}
-      aria-live="polite"
       className="row-detail-panel h-fit min-w-0"
     >
       <div className="head">{title}</div>
@@ -599,7 +612,7 @@ function WatchlistDetailPanel({
                 {detail.statusLabel}
               </Badge>
             </div>
-            <p className="text-sm leading-6 text-muted-foreground">{detail.description}</p>
+            <p role="status" className="text-sm leading-6 text-muted-foreground">{detail.description}</p>
             <dl className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
               {detail.fields.map((field) => (
                 <div key={field.label} className="rounded-sm border border-border/60 bg-background/35 px-2.5 py-2">
