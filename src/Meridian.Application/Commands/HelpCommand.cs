@@ -544,6 +544,7 @@ HELP TOPICS:
 
 MODES:
     --mode <workstation|desktop|headless> Deployment mode (installed builds use workstation)
+    --decision-study <file>  Evaluate advisory scenarios from JSON offline
     --seed-demo             Seed a durable ""Seeded"" demo workspace and open the workstation
     --reset-demo            Delete the isolated demo workspace only (guarded)
     --backfill              Run historical data backfill

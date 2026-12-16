@@ -81,7 +81,7 @@ currently enabled.
 | `Alpaca` (`alpaca`) | Yes | Yes | Yes | Yes | Yes | Yes | Feed, asset class, credentials, and paper/live environment are separately selected; all 16 Market Data corporate-action families are mapped to review-only observations with bounded coverage and retained raw evidence. |
 | `AlphaVantage` (`alphavantage`) | — | Yes | Yes | — | Yes | — | Credential/enable-gated history and keyword search; adjusted-daily dividend/split projection is review-only. Intraday acquisition by New York calendar month returns bars and window evidence in memory only; no production caller routes it into backfill storage, strategies or fills. |
 | `Core` | — | — | — | — | — | — | Shared factories, contracts, pacing, and orchestration; not an independent provider family. |
-| `Declarative` | — | — | — | — | — | — | Excluded from the catalog. Each instance configured under `Backfill.DeclarativeConnectors` becomes its own historical provider (daily bars from JSON or CSV responses) and, when its definition declares `corporateActions`, an always review-only corporate-action provider. Each daily-bar acquisition is attested `Complete`, `Partial` or `Empty` with its refusals, unrequested windows and retained receipt ID (`IHistoricalAcquisitionEvidenceProvider`); compiled adapters are `Unattested`. See [Declarative Connectors](../development/declarative-connectors.md#acquisition-completeness). |
+| `Declarative` | — | — | — | — | — | — | Excluded from the catalog. Each instance configured under `Backfill.DeclarativeConnectors` becomes its own historical provider (daily bars from JSON or CSV responses) and, when its definition declares `corporateActions`, an always review-only corporate-action provider. Each daily-bar acquisition is attested `Complete`, `Partial` or `Empty` with its refusals, unrequested windows and retained receipt ID (`IHistoricalAcquisitionEvidenceProvider`); adapters without this capability are `Unattested`. See [Declarative Connectors](../development/declarative-connectors.md#acquisition-completeness). |
 | `Ecb` (`ecb`) | — | — | — | — | — | — | Euro reference FX publisher for dated fixings, not a market-data provider family; see [Reference Rate Sources](../operators/reference-rate-sources.md). |
 | `Edgar` (`edgar`) | — | — | Yes | — | — | — | SEC company/ticker discovery; filing and Security Master ingestion use separate contracts. |
 | `Failover` | — | — | — | — | — | — | Composite streaming orchestration over catalogued providers; no independent family descriptor. |
@@ -94,7 +94,7 @@ currently enabled.
 | `NewYorkFed` (`nyfed`) | — | — | — | — | — | — | Published reference rates (for example SOFR) used for loan index fixings, not a market-data provider family; see [Reference Rate Sources](../operators/reference-rate-sources.md). |
 | `OpenFigi` (`openfigi`) | — | — | — | — | — | — | Catalogued identifier resolver; mapping/search uses `ISymbolResolver`, not `ISymbolSearchProvider`. |
 | `Plaid` | — | — | — | — | — | — | Financial-connectivity client and connection persistence under Plaid-specific contracts. |
-| `Polygon` (`polygon`) | Yes | Yes | Yes | Yes | — | — | Corporate actions use hosted Security Master ingestion; streaming coverage is narrower than overall family coverage. |
+| `Polygon` (`polygon`) | Yes | Yes | Yes | Yes | — | — | Daily stock aggregates implement acquisition evidence. Intraday uses a direct API. Corporate actions use hosted Security Master ingestion. |
 | `Robinhood` (`robinhood`) | Yes | Yes | Yes | Yes | — | Yes | Unofficial session-based integration; streaming is REST-polled BBO quotes; search is enable-gated, and options additionally require an access token. |
 | `Stooq` (`stooq`) | — | Yes | — | — | — | — | End-of-day CSV history. |
 | `Synthetic` (`synthetic`) | Yes | Yes | Yes | Yes | — | — | Deterministic simulation; streaming/search are equity-only, with separate synthetic option chains and historical corporate-action evidence. |
@@ -207,6 +207,15 @@ IB API assembly or establish real broker connectivity. Real runtime builds requi
 Use [IB API Compatibility](interactive-brokers-api-compatibility.md) for the supported build and
 release-evidence contract, and the [IB onboarding runbook](../operators/provider-onboarding-interactive-brokers.md)
 for session and entitlement validation.
+
+### Polygon historical stock aggregates
+
+Daily acquisitions bind each page to the requested native ticker and return Batch Z evidence.
+The hosted factory uses dated Security Master identifiers when available. The direct
+intraday API supports 1, 5, 15 and 30 minutes and 1 and 4 hours. It returns split-adjusted
+prices with window metadata. No raw accounting close, dividend adjustment, tick history
+or shared intraday simulation capability follows from this endpoint.
+See [acquisition and replay guidance](provider-validation-matrix.md#polygon-stock-aggregates).
 
 ### Polygon options observation admission
 

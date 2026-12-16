@@ -78,9 +78,22 @@ Receipts show unavailable counts when an adapter cannot expose its individual re
 
 ### Provider administrator budgets
 
-Provider administrators can set `Backfill.OperationalBudgets` in the host's `appsettings.json`.
-Policies apply across workstation jobs. The dialog displays the policy and researchers submit
-jobs within it. Keys are runtime historical provider IDs.
+Open **Data → Providers → Operational backfill budget** and select a historical provider.
+Saving requires both **Manage Providers** and **Modify Config**. This policy limits shared
+host backfill work. It leaves your vendor account entitlement unchanged.
+
+1. Set the reserved percentage, optional concurrency cap and daily enforcement. **Reset to
+   defaults** stages 0% headroom, no additional cap and enforcement off.
+2. Check the example symbols and dates. **Preview allowance** compares the active and draft
+   allowances against the same queue commitments without submitting a job.
+3. Select **Save budget**. Check **Active for new jobs** before submitting another backfill.
+   If the host cannot apply the saved change, the previous policy stays active. Review the
+   configuration change status and reload budgets after resolving the issue.
+4. Preview or queue a new job in **Data → Backfill** to verify the provider allowance.
+   Running jobs retain their original policy. Queued estimates record the policy at admission.
+
+The host stores these values under `Backfill.OperationalBudgets` in `appsettings.json`, keyed
+by runtime historical provider ID. Editing the budget preserves any existing equivalent-provider approvals.
 
 ```json
 {
@@ -137,6 +150,17 @@ queued job has committed 700. A 500-request plan is refused because only 300 rem
 300-request plan is admitted.
 
 ### Modeled acquisition cost
+
+In Data → Backfills, preview a request. With **Manage providers** permission, open
+**Manage pricing terms** and choose **Add period** or **Edit period**. Terms apply
+to the provider across the host. Effective dates are inclusive in UTC. End the earlier
+period before the next starts. Enter the usage reading and its UTC timestamp.
+Choose **Preview estimate** to compare both schedules using the same request count.
+Today uses the current instant and other dates use the end of the selected UTC day.
+
+Choose **Save revision** and preview the backfill again. After a conflicting edit,
+**Reload periods** keeps the draft for comparison. Review the updated terms and
+preview again. All amounts are estimates and no invoice is generated.
 
 Operators can declare each provider account's commercial terms in `Backfill.PricingPlans`, keyed by
 runtime historical provider ID. The backfill preview, the estimate retained at submission, and the

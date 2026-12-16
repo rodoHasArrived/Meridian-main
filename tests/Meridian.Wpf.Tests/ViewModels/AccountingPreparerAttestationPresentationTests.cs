@@ -109,7 +109,8 @@ public sealed class AccountingPreparerAttestationPresentationTests
     {
         var source = ReportScope with { PeriodId = Guid.Parse("55555555-5555-4555-8555-555555555555") };
         var decision = new AccountingPreparerAttestationDisclosureDto(1, LedgerAmountApprovalClassification.PreparerAttestation,
-            SinglePrincipalAttestationPolicy.Disclosure, source, [Journal], []) { Actor = "principal-a" };
+            SinglePrincipalAttestationPolicy.Disclosure, source, [Journal], [])
+        { Actor = "principal-a" };
         var evidence = new LedgerAmountProofEvidenceDto("source-a", "retained-manifest", "Original-period source", null,
             "ledger", DateTimeOffset.Parse("2026-11-12T12:00:00Z"), EvidenceStatusDto.Ready)
         { SourceScope = source, SourceSubjectId = $"{Journal:D}:{Line:D}:debit" };

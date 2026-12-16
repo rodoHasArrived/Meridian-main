@@ -1679,6 +1679,19 @@ public sealed partial class BrokeragePortfolioSyncService
         };
     }
 
+    // Read-only observations do not import accounting rows or establish execution readiness.
+    internal async Task<BrokeragePortfolioSnapshotDto> ObserveForStudyAsync(
+        Guid account, string provider, string external, CancellationToken ct)
+    {
+        var link = await ResolveLinkAsync(account, null, ct).ConfigureAwait(false);
+        if (link is null || !string.Equals(link.ProviderId, provider, StringComparison.OrdinalIgnoreCase)
+            || link.ExternalAccountId != external || !_portfolioAdapters.TryGetValue(provider, out var adapter))
+            throw new InvalidOperationException("A matching linked portfolio adapter is required.");
+        var snapshot = await adapter.GetPortfolioSnapshotAsync(external, ct).ConfigureAwait(false);
+        ValidatePortfolioSnapshot(link, snapshot, _timeProvider.GetUtcNow());
+        return snapshot;
+    }
+
     private static void ValidatePortfolioSnapshot(
         WorkstationBrokerageAccountLinkDto link,
         BrokeragePortfolioSnapshotDto snapshot,

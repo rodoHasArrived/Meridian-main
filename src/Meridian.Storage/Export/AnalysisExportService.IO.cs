@@ -28,6 +28,13 @@ public sealed partial class AnalysisExportService
         sb.AppendLine($"Format: {profile.Format}");
         sb.AppendLine();
 
+        if (profile.Format == ExportFormat.Parquet)
+        {
+            sb.AppendLine("Each artifact holds one event type. Use load_data.py with lineage_manifest.json and pandas with PyArrow.");
+            sb.AppendLine("All JSON numbers use DECIMAL(38, scale) based on the entire column. Types below are illustrative. Strings remain text.");
+            sb.AppendLine();
+        }
+
         if (profile.Format == ExportFormat.Arrow)
         {
             sb.AppendLine("Arrow numeric columns retain exact values: Int64 for integers within the Int64 range; Decimal128/Decimal256 for other exactly representable values.");
@@ -88,6 +95,11 @@ public sealed partial class AnalysisExportService
 
         switch (profile.TargetTool.ToLowerInvariant())
         {
+            case "python" or "pyarrow" when profile.Format == ExportFormat.Parquet:
+                scriptPath = Path.Combine(outputDir, "load_data.py");
+                script = ParquetLoader.Replace("__EVENT_TYPES__", JsonSerializer.Serialize(
+                    Enum.GetNames<Meridian.Contracts.Domain.Enums.MarketEventType>().Except(["Unknown"])));
+                break;
             case "python":
                 scriptPath = Path.Combine(outputDir, "load_data.py");
                 script = GeneratePythonLoader(files, profile);
@@ -131,29 +143,7 @@ public sealed partial class AnalysisExportService
         sb.AppendLine("DATA_DIR = Path(__file__).parent");
         sb.AppendLine();
 
-        if (profile.Format == ExportFormat.Parquet)
-        {
-            sb.AppendLine("""
-def load_trades(symbol: str = None) -> pd.DataFrame:
-    \"\"\"Load trade data into a pandas DataFrame.\"\"\"
-    pattern = f"{symbol}_*.parquet" if symbol else "*.parquet"
-    files = list(DATA_DIR.glob(pattern))
-    if not files:
-        raise FileNotFoundError(f"No parquet files found matching {pattern}")
-    return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
-
-
-def load_quotes(symbol: str = None) -> pd.DataFrame:
-    \"\"\"Load quote data into a pandas DataFrame.\"\"\"
-    pattern = f"{symbol}_*.parquet" if symbol else "*quote*.parquet"
-    files = list(DATA_DIR.glob(pattern))
-    if not files:
-        raise FileNotFoundError(f"No quote files found matching {pattern}")
-    return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
-
-""");
-        }
-        else if (profile.Format == ExportFormat.Csv)
+        if (profile.Format == ExportFormat.Csv)
         {
             sb.AppendLine("""
 def load_trades(symbol: str = None) -> pd.DataFrame:
@@ -327,6 +317,8 @@ load_trades <- function(symbol = NULL) {
         var manifest = new
         {
             version = "1.0.0",
+            parquetProfile = profile.Format == ExportFormat.Parquet ? "exact-v1" : null,
+            splitBySymbol = profile.SplitBySymbol,
             generatedAtUtc = DateTime.UtcNow.ToString("o"),
             generator = "Meridian",
             exportProfile = new
@@ -366,6 +358,7 @@ load_trades <- function(symbol = NULL) {
             outputs = exportedFiles.Select(f => new
             {
                 relativePath = f.RelativePath,
+                symbols = f.MemberSymbols,
                 symbol = f.Symbol,
                 eventType = f.EventType,
                 format = f.Format,
@@ -386,8 +379,7 @@ load_trades <- function(symbol = NULL) {
                     return fi.Exists ? fi.Length : 0L;
                 }),
                 totalOutputBytes = exportedFiles.Sum(f => f.SizeBytes),
-                distinctSymbols = exportedFiles.Where(f => f.Symbol != null)
-                    .Select(f => f.Symbol!).Distinct().Count()
+                distinctSymbols = exportedFiles.SelectMany(f => f.GetSymbols()).Distinct().Count()
             }
         };
 
@@ -406,7 +398,7 @@ load_trades <- function(symbol = NULL) {
     private async IAsyncEnumerable<Dictionary<string, object?>> ReadJsonlRecordsAsync(
         string path,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct,
-        bool preserveExactNumbers = false)
+        ExportFormat? numericFormat = null)
     {
         await using var source = File.OpenRead(path);
         using var reader = new StreamReader(CompressedJsonlStream.Decompress(source, path));
@@ -422,12 +414,15 @@ load_trades <- function(symbol = NULL) {
 
             foreach (var prop in doc.RootElement.EnumerateObject())
             {
-                if (preserveExactNumbers && dict.ContainsKey(prop.Name))
-                    throw new InvalidDataException($"Arrow export contains duplicate column '{prop.Name}'.");
+                if (numericFormat is ExportFormat.Arrow or ExportFormat.Parquet && dict.ContainsKey(prop.Name))
+                    throw new InvalidDataException($"{numericFormat} export contains duplicate column '{prop.Name}'.");
                 dict[prop.Name] = prop.Value.ValueKind switch
                 {
                     JsonValueKind.String => prop.Value.GetString(),
-                    JsonValueKind.Number when preserveExactNumbers => ReadExactArrowNumber(prop.Value, prop.Name),
+                    JsonValueKind.Number when numericFormat is ExportFormat.Parquet or ExportFormat.Arrow =>
+                        ReadExactNumber(prop.Value, prop.Name, numericFormat.Value),
+                    JsonValueKind.Object or JsonValueKind.Array when numericFormat == ExportFormat.Parquet &&
+                        prop.Name.Equals("Payload", StringComparison.OrdinalIgnoreCase) => prop.Value.Clone(),
                     JsonValueKind.Number => prop.Value.GetDouble(),
                     JsonValueKind.True => true,
                     JsonValueKind.False => false,
@@ -441,10 +436,12 @@ load_trades <- function(symbol = NULL) {
         }
     }
 
-    private static object ReadExactArrowNumber(JsonElement value, string column)
+    private static object ReadExactNumber(JsonElement value, string column, ExportFormat format)
     {
         if (value.TryGetInt64(out var integer))
-            return integer;
+            return format == ExportFormat.Parquet ? new ExactNumber(integer, 0) : integer;
+        if (format == ExportFormat.Parquet)
+            return ExactNumber.Parse(value.GetRawText(), column);
         // Reuse Meridian's established no-rounding admission, including scientific notation and
         // underflow checks. TryGetDecimal alone may silently round or turn a tiny amount into zero.
         if (SecurityScheduleDecimal.TryRead(value, out var amount))

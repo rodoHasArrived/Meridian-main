@@ -429,6 +429,10 @@ consumer that requires fully adjusted bars), Polygon, Finnhub and Twelve Data `S
 Others declare nothing (`Unknown`) and are excluded whenever a basis is required. A declaration
 is an expectation, never trusted alone: every returned bar's basis is checked.
 
+Polygon also implements daily acquisition evidence. Its compiled stock adapter uses the
+same dated instrument map, attestation and sealed receipt store. A rejected acquisition
+withholds all bars even under exploratory policy. See [Polygon stock aggregates](../reference/provider-validation-matrix.md#polygon-stock-aggregates).
+
 Licences differ by organization, so permitted uses and currency for compiled providers are
 operator configuration, not code:
 

@@ -32,6 +32,10 @@ public sealed record AdjustedHistoricalBar(
     HistoricalPriceBasis AdjustedPriceBasis = HistoricalPriceBasis.Unknown
 ) : MarketEventPayload
 {
+    /// <summary>Native window start and session at that instant, when supplied by an aggregate feed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HistoricalAggregateWindow? AggregateWindow { get; init; }
+
     /// <summary>
     /// Projects a complete available price set without synthesizing prices. The default prefers
     /// the optional adjusted set, otherwise preserves the primary set and its declared basis.
@@ -68,9 +72,10 @@ public sealed record AdjustedHistoricalBar(
     private bool HasAdjustedPrices => AdjustedOpen.HasValue || AdjustedHigh.HasValue
         || AdjustedLow.HasValue || AdjustedClose.HasValue;
 
-    private HistoricalBar CreatePrimaryBar() => new(
+    private HistoricalBar CreatePrimaryBar() => new HistoricalBar(
         Symbol, SessionDate, Open, High, Low, Close, Volume, Source, SequenceNumber,
-        PriceBasis: PriceBasis);
+        PriceBasis: PriceBasis)
+    { AggregateWindow = AggregateWindow };
 
     private HistoricalBar CreateAdjustedBar()
     {
@@ -90,6 +95,11 @@ public sealed record AdjustedHistoricalBar(
 
         return new HistoricalBar(
             Symbol, SessionDate, open, high, low, close, AdjustedVolume ?? Volume, Source, SequenceNumber,
-            PriceBasis: AdjustedPriceBasis);
+            PriceBasis: AdjustedPriceBasis)
+        { AggregateWindow = AggregateWindow };
     }
 }
+
+/// <summary>Window inferred from the requested endpoint. The feed does not echo a measured duration.</summary>
+public sealed record HistoricalAggregateWindow(
+    DateTimeOffset StartUtc, string RequestedInterval, TimeSpan Duration, string Session, bool Delayed);

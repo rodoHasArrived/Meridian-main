@@ -6,6 +6,7 @@ using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Banking;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Operations;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Contracts.Workstation;
 
@@ -84,6 +85,7 @@ public sealed record ReconciliationRunRequest(
 {
     /// <summary>Absolute native units; the original AmountTolerance retains relative-fraction semantics.</summary>
     public decimal QuantityTolerance { get; init; }
+    public bool StrictHistoricalPreview { get; init; }
     public decimal BasisAmountTolerance { get; init; } = 0.01m;
 }
 
@@ -116,6 +118,8 @@ public sealed record ReconciliationRunSummary(
     /// Kept outside the positional constructor so persisted legacy payloads remain readable.
     /// </summary>
     public Guid? BankEntityId { get; init; }
+    public bool StrictHistoricalPreview { get; init; }
+    public int UnsupportedHistoricalPreviewCount { get; init; }
 }
 
 /// <summary>
@@ -365,7 +369,10 @@ public sealed record ReconciliationRunDetail(
     IReadOnlyList<ExpectedAccountingEventDto>? ExpectedAccountingEvents = null,
     IReadOnlyList<AccrualCalculationResultDto>? AccrualCalculations = null,
     IReadOnlyList<ExpectedJournalPreviewDto>? ExpectedJournalPreviews = null,
-    IReadOnlyList<SecurityMasterAccountingIssueDto>? SecurityMasterAccountingIssues = null);
+    IReadOnlyList<SecurityMasterAccountingIssueDto>? SecurityMasterAccountingIssues = null)
+{
+    public IReadOnlyList<SecurityAccountingTermsCoverage> TermsCoverage { get; init; } = [];
+}
 
 /// <summary>
 /// Operator queue state for a reconciliation break.

@@ -71,8 +71,8 @@ public sealed class PolygonHistoricalResponseParsingTests
           "resultsCount": 2,
           "adjusted": true,
           "results": [
-            { "o": 170.10, "h": 172.50, "l": 169.80, "c": 171.90, "v": 55000000, "vw": 171.30, "t": 1680307200000, "n": 350000 },
-            { "o": 171.95, "h": 174.00, "l": 171.20, "c": 173.40, "v": 48000000, "vw": 172.60, "t": 1680393600000, "n": 310000 }
+            { "o": 170.10, "h": 172.50, "l": 169.80, "c": 171.90, "v": 55000000, "vw": 171.30, "t": 1680321600000, "n": 350000 },
+            { "o": 171.95, "h": 174.00, "l": 171.20, "c": 173.40, "v": 48000000, "vw": 172.60, "t": 1680408000000, "n": 310000 }
           ],
           "status": "OK",
           "request_id": "test-req-1"
@@ -110,7 +110,7 @@ public sealed class PolygonHistoricalResponseParsingTests
         var http = CreateHttpClientWithResponse(ValidAaplResponse);
         using var provider = new PolygonHistoricalDataProvider(apiKey: "test-key-xxxxxxxxxxxxxxxx12", httpClient: http);
 
-        var bars = await provider.GetAdjustedDailyBarsAsync("AAPL", null, null);
+        var bars = await provider.GetAdjustedDailyBarsAsync("AAPL", new(2023, 4, 1), new(2023, 4, 2));
 
         bars.Should().HaveCount(2, "the stub response contains exactly two aggregates");
     }
@@ -121,7 +121,7 @@ public sealed class PolygonHistoricalResponseParsingTests
         var http = CreateHttpClientWithResponse(ValidAaplResponse);
         using var provider = new PolygonHistoricalDataProvider(apiKey: "test-key-xxxxxxxxxxxxxxxx12", httpClient: http);
 
-        var bars = await provider.GetAdjustedDailyBarsAsync("AAPL", null, null);
+        var bars = await provider.GetAdjustedDailyBarsAsync("AAPL", new(2023, 4, 1), new(2023, 4, 2));
 
         bars.Should().AllSatisfy(bar =>
         {
@@ -151,7 +151,7 @@ public sealed class PolygonHistoricalResponseParsingTests
         var http = CreateHttpClientWithResponse(NullResultsResponse);
         using var provider = new PolygonHistoricalDataProvider(apiKey: "test-key-xxxxxxxxxxxxxxxx12", httpClient: http);
 
-        var bars = await provider.GetAdjustedDailyBarsAsync("AAPL", null, null);
+        var bars = await provider.GetAdjustedDailyBarsAsync("AAPL", new(2023, 4, 1), new(2023, 4, 2));
 
         bars.Should().BeEmpty("absent results array should be treated as empty");
     }
@@ -165,7 +165,7 @@ public sealed class PolygonHistoricalResponseParsingTests
         // Either a meaningful exception or an empty list is acceptable — it must not silently succeed.
         try
         {
-            var bars = await provider.GetAdjustedDailyBarsAsync("AAPL", null, null);
+            var bars = await provider.GetAdjustedDailyBarsAsync("AAPL", new(2023, 4, 1), new(2023, 4, 2));
             bars.Should().BeEmpty("a non-success HTTP response must not produce bars");
         }
         catch (OperationCanceledException)
@@ -184,7 +184,7 @@ public sealed class PolygonHistoricalResponseParsingTests
         var http = CreateHttpClientWithResponse(ValidAaplResponse);
         using var provider = new PolygonHistoricalDataProvider(apiKey: null, httpClient: http);
 
-        var act = async () => await provider.GetAdjustedDailyBarsAsync("AAPL", null, null);
+        var act = async () => await provider.GetAdjustedDailyBarsAsync("AAPL", new(2023, 4, 1), new(2023, 4, 2));
 
         await act.Should().ThrowAsync<InvalidOperationException>(
             "a missing API key must surface as an InvalidOperationException, not silently fail");
@@ -199,7 +199,7 @@ public sealed class PolygonHistoricalResponseParsingTests
         using var provider = new PolygonHistoricalDataProvider(apiKey: "test-key-xxxxxxxxxxxxxxxx12", httpClient: http);
 
         // GetDailyBarsAsync delegates to GetAdjustedDailyBarsAsync under the hood
-        var bars = await provider.GetDailyBarsAsync("AAPL", null, null);
+        var bars = await provider.GetDailyBarsAsync("AAPL", new(2023, 4, 1), new(2023, 4, 2));
 
         bars.Should().HaveCount(2, "GetDailyBarsAsync must surface the same data as the adjusted endpoint");
         bars.Should().OnlyContain(b => b.PriceBasis == provider.DeclaredDailyPriceBasis,
