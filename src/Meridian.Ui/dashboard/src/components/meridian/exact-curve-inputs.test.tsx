@@ -1,18 +1,18 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { listSecurityCurves, listSecurityCurveVersions } from "@/lib/api/security-curves.api";
+import { listSecurityCurves, listCurveVersionHeaders } from "@/lib/api/security-curves.api";
 import type { ExactCurvePin } from "@/types/security-curves.types";
 import { ExactCurveInputs } from "./exact-curve-inputs";
 
-vi.mock("@/lib/api/security-curves.api", () => ({ listSecurityCurves: vi.fn(), listSecurityCurveVersions: vi.fn() }));
+vi.mock("@/lib/api/security-curves.api", () => ({ listSecurityCurves: vi.fn(), listCurveVersionHeaders: vi.fn() }));
 const definition = { curveId: "curve-1", curveKey: "SOFR", kind: "Forward", currency: "USD" };
 const version = { curveId: "curve-1", curveVersionId: "version-1", version: 1, asOf: "2026-11-01", recordedAt: "2026-11-01T00:00:00Z", contentSha256: "exact-hash" };
 function Harness() {
   const [pins, setPins] = useState<ExactCurvePin[]>([]);
   return <><ExactCurveInputs pins={pins} onChange={setPins} /><output data-testid="request">{JSON.stringify(pins)}</output></>;
 }
-beforeEach(() => { vi.clearAllMocks(); vi.mocked(listSecurityCurves).mockResolvedValue([definition] as never); vi.mocked(listSecurityCurveVersions).mockResolvedValue([version] as never); });
+beforeEach(() => { vi.clearAllMocks(); vi.mocked(listSecurityCurves).mockResolvedValue([definition] as never); vi.mocked(listCurveVersionHeaders).mockResolvedValue([version] as never); });
 describe("exact curve input selection", () => {
   it("requires explicit retained selection, exposes its hash and clears the version when the curve changes", async () => {
     render(<Harness />);
@@ -33,7 +33,7 @@ describe("exact curve input selection", () => {
   });
   it("rejects late versions from a deselected curve", async () => {
     let finish: (rows: never) => void;
-    vi.mocked(listSecurityCurveVersions).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    vi.mocked(listCurveVersionHeaders).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "Add curve pin" }));
     await waitFor(() => expect(screen.getByLabelText("Curve 1")).toHaveTextContent("SOFR"));
