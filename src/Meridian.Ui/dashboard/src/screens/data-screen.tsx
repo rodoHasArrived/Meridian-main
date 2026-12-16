@@ -127,6 +127,7 @@ interface DataScreenProps {
   data: DataWorkspaceResponse | null;
   session?: SessionInfo | null;
   canManageCredentials?: boolean;
+  canManageProviders?: boolean;
   providerConnections?: ProviderConnectionRow[] | null;
   providerReadiness?: ProviderReadinessSummary | null;
   providerRoutingConnections?: ProviderRoutingConnection[] | null;
@@ -218,6 +219,7 @@ function DataScreenContent({
   data: currentData,
   session = null,
   canManageCredentials = false,
+  canManageProviders = false,
   providerConnections = null,
   providerReadiness = null,
   providerRoutingConnections = null,
@@ -415,9 +417,7 @@ function DataScreenContent({
               ) : null}
 
               {!analyticsUnavailable.has("capability-matrix") ? <CapabilityMatrixRegion panel={capabilityMatrixPanel} freshness={capabilityFreshness} /> : null}
-
               <InstrumentAvailabilityRegion panel={instrumentAvailabilityPanel} instrumentTypes={capabilityMatrixPanel.model?.columns ?? []} />
-
               {!analyticsUnavailable.has("corporate-actions") ? <CorporateActionInboxRegion panel={corporateActionInboxPanel} /> : null}
 
               {!analyticsUnavailable.has("coverage-gaps") ? <CoverageGapsRegion panel={coverageGapsPanel} onBackfillSymbol={vm.openSymbolBackfill} /> : null}
@@ -578,7 +578,7 @@ function DataScreenContent({
             <BackfillProviderEditorRegion />
             <BackfillBudgetEditor example={vm.form} />
             <DataRoutingPreviewPanel />
-            <DeclarativeSourceResolutionRegion />
+            <DeclarativeSourceResolutionRegion canManageProviders={canManageProviders} />
             <RateLimitHistoryPanel />
           </>
         ) : null}
