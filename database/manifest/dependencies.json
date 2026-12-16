@@ -15166,6 +15166,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.AcquisitionGapReceipt"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.DataProvenance"
     },
     {
@@ -15179,6 +15185,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.DataProvenanceExtensions"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.HistoricalAcquisitionReceipt"
     },
     {
       "kind": "contract-set-member",
@@ -28510,7 +28522,25 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryAccountEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryCurrencyEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryEvidenceDto"
     },
     {
       "kind": "contract-set-member",
@@ -57933,6 +57963,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Operations.HistoricalAcquisitionReceipt",
+      "target": "contract:Meridian.Contracts.Operations.AcquisitionGapReceipt"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Operations.MarketDataQualityWarningDto",
       "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidence"
     },
@@ -58061,6 +58097,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Operations.ProviderCrossValidationResult",
       "target": "contract:Meridian.Contracts.Operations.ProviderCrossValidationDiscrepancy"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Operations.ProviderProvenanceReceipt",
+      "target": "contract:Meridian.Contracts.Operations.HistoricalAcquisitionReceipt"
     },
     {
       "kind": "contract-reference",
@@ -71739,6 +71781,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.TreasuryCurrencyEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryAccountEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.TreasuryEvidenceDto",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryCurrencyEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.UnresolvedPositionComparison",
       "target": "contract:Meridian.Contracts.Workstation.PositionDiffObservation"
     },
@@ -84323,7 +84377,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "04e1f6c644bd41a38a34ae079a4d5e6a57762eaf40de717e4dc06e3e32ea0675",
+  "fingerprint": "9f784a1efbf4e75e3922dbfd17228a811132716be04b996f69dd5600a5e164ef",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -99539,6 +99593,12 @@
       "label": "Meridian.Contracts.Monitoring.MetricsSnapshot"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Operations.AcquisitionGapReceipt",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.AcquisitionGapReceipt"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Operations.DataProvenance",
       "kind": "contract-type",
@@ -99555,6 +99615,12 @@
       "id": "contract:Meridian.Contracts.Operations.DataProvenanceExtensions",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Operations.DataProvenanceExtensions"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Operations.HistoricalAcquisitionReceipt",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.HistoricalAcquisitionReceipt"
     },
     {
       "classification": "class",
@@ -112884,9 +112950,27 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TreasuryAccountEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TreasuryAccountEvidenceDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.TreasuryCashPositionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TreasuryCurrencyEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TreasuryCurrencyEvidenceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TreasuryEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TreasuryEvidenceDto"
     },
     {
       "classification": "dto",
@@ -123899,11 +123983,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5225,
-    "contract_set_memberships": 6928,
-    "edges": 14013,
+    "contract_references": 5229,
+    "contract_set_memberships": 6933,
+    "edges": 14022,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6860
+    "nodes": 6865
   }
 }
