@@ -1026,6 +1026,12 @@ Media queries use the breakpoint tiers documented at the end of `styles/index.cs
 `styles/breakpoints.test.ts`.
 
 Navigation and overviews (UX Phase D):
+
+The masthead's **Compact workspace navigation** button switches the desktop rail between
+the full page tree and labelled workspace shortcuts. The shortcuts keep the same scoped
+destinations and attention counts. Expand the rail to restore the open page groups.
+The choice lasts until reload. At 980 CSS pixels or less, use **Open workspace navigation**
+to reach the full tree in a drawer. Zooming back restores the desktop choice.
 - Expanding Accounting in the sidebar adds one row per group (`railSubItems`). The group's pages
   appear as a secondary menu under the page header (`components/meridian/workspace-section-nav.tsx`,
   built by `buildAccountingSectionNav`), carrying the same fund, book, period and status query.
