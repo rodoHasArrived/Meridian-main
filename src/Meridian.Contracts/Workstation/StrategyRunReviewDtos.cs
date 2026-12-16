@@ -205,7 +205,10 @@ public sealed record StrategyRunReviewFollowUpDto(
 /// <param name="State">One of the <see cref="StrategyRunReviewQueueTokens"/> states.</param>
 /// <param name="Urgency">One of the <see cref="StrategyRunReviewQueueTokens"/> urgencies. It orders attention; it is not a risk measure.</param>
 /// <param name="ResultRetained">False when the run ended without a retained result, so it cannot be compared with research.</param>
-/// <param name="HoldsLivePromotion">True when the retained reviews hold a live promotion of this paper run back.</param>
+/// <param name="HoldsLivePromotion">
+/// True when a live promotion of this paper run is held: by a review against it, or because the
+/// review store cannot be relied on.
+/// </param>
 /// <param name="DescendantLiveRunIds">Live runs whose parent is this paper run.</param>
 /// <param name="EarlierUnreviewedRunCount">
 /// Earlier ended runs of the same strategy, mode and account with no review, which this item stands for.
@@ -237,7 +240,7 @@ public sealed record StrategyRunReviewQueueItemDto(
     StrategyRunReviewFollowUpDto? FollowUp);
 
 /// <summary>How every paper and live run visible to the caller was read. The counts add up to <paramref name="DeployedRuns"/>.</summary>
-/// <param name="NotEnded">Runs with no recorded end. A running run retains no result to review.</param>
+/// <param name="NotEnded">Unreviewed runs with no recorded end. A running run retains no result to review.</param>
 /// <param name="ReviewedCurrent">Runs whose latest review supports them and still describes them.</param>
 /// <param name="EarlierUnreviewed">Unreviewed runs that a later run of the same strategy, mode and account stands for.</param>
 public sealed record StrategyRunReviewQueueCountsDto(

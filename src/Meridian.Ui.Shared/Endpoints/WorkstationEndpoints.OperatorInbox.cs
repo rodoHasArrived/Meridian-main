@@ -10,6 +10,7 @@ using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -262,9 +263,12 @@ public static partial class WorkstationEndpoints
         {
             throw;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or TimeoutException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // An unread queue is reported; it is never shown as an empty one.
+            // An unread queue is reported; it is never shown as an empty one, and one unreadable
+            // run does not take the rest of the inbox down with it.
+            context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Meridian.OperatorInbox")
+                .LogWarning(ex, "Unable to read the run review queue for the operator inbox");
             workItems.Add(StrategyRunReviewWorkItems.BuildUnavailable(asOf));
         }
     }

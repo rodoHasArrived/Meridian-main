@@ -405,17 +405,17 @@ A retained review could be read only by opening the run it belonged to. Nothing 
 | `review-stale` | The latest review is older than `maxAgeDays` | None. Without `maxAgeDays` no review is stale |
 | `observing` | The latest review asked for more observation and still describes the run | None |
 
-A run with a supporting review that still describes it is counted as `reviewedCurrent` and not listed. A run with no recorded end is counted as `notEnded` and not listed, because a running run retains no result to compare. The counts add up to the deployed runs read.
+A run with a supporting review that still describes it is counted as `reviewedCurrent` and not listed. An unreviewed run with no recorded end is counted as `notEnded` and not listed, because a running run retains no result to compare. A running run that already has a review is read like any other. The counts add up to the deployed runs read.
 
 Three rules keep the list short enough to act on:
 
 - **One item per deployment.** An unreviewed ended run is listed when it is the latest ended run of its strategy, mode and fund account. Earlier unreviewed runs of the same deployment are counted on that item (`earlierUnreviewedRunCount`) and in `counts.earlierUnreviewed`.
 - **A promoted run is never folded.** An unreviewed paper run that a live run descends from is listed whatever came after it, ahead of other unreviewed runs, with the live run named.
-- **What happened after an adverse review.** The item reports the latest backtest and the latest paper or live run of the strategy started after the review, and whether that backtest retained a different strategy version (`followUp`: `none`, `research-since`, `deployed-since`). With nothing started the urgency is `act`; otherwise `information`. A later run does not answer the review: the reviewed run stays held until a later review of it supports it, and the later run is reviewed on its own figures.
+- **What happened after an adverse review.** The item reports the latest backtest and the latest paper or live run of the strategy started after the review, and whether that backtest retained a different strategy version (`followUp`: `none`, `research-since`, `deployed-since`). With nothing started the urgency is `act`; otherwise `information`, unless a live run descends from the reviewed run, which keeps the item at `act` and names the live run. A later run does not answer the review: the reviewed run stays held until a later review of it supports it, and the later run is reviewed on its own figures.
 
 Order: an adverse review with nothing started since, a superseded review, an unreviewed run with a live descendant, an unreviewed run, a stale review, an adverse review with something started since, a request for more observation; then the most recently ended first. Urgency orders a reviewer's attention. It is not a measure of risk or loss, and a run that is not listed has not been found sound.
 
-When the review store holds a record that no longer matches its identifier, or a line that cannot be read, `storeUnreadableReason` says so. The promotion gate holds every live promotion in that state. The queue still lists what the readable records show.
+When the review store holds a record that no longer matches its identifier, or a line that cannot be read, `storeUnreadableReason` says so. The promotion gate holds every live promotion in that state, so every paper item reads `holdsLivePromotion: true`, and a run's review packet carries the same critical item even when the run has no item of its own. The queue still lists what the readable records show.
 
 ### Where the queue is read
 
@@ -433,6 +433,9 @@ Worked fixture (`StrategyRunReviewQueueTests.FromAnAdverseReviewToARevisedRun_Th
 ### Limits
 
 - The queue reads the whole run library and the whole review store on each request, and recomputes the comparison with research for every reviewed run. The inbox reads it on every refresh. Both stores are in-process files today; a large library will want a cached projection.
+- A legacy run that names no tenant is listed for every tenant, and each tenant's queue reads only its own reviews of it, while the promotion gate reads such a run without a scope and so reads every tenant's reviews. For those runs the queue's `holdsLivePromotion` can differ from the gate. The per-run review history already had this property.
+- The latest-review fields name the latest review; the reason names the deciding one, which can be earlier when a later review only asked for more observation.
+- The inbox count of further runs is taken from the first 200 queue items.
 - "Latest" among unreviewed runs is by recorded end, then start, then run identifier. A deployment is a strategy, a mode and a fund account; a run with no account is its own deployment.
 - Follow-up is matched on strategy identifier and start time. It does not check that a later backtest descends from the reviewed version or addresses the reviewer's reason.
 - The run packet reads only the runs of the run's own strategy, so a live descendant recorded under a different strategy identifier is not seen there. The queue route reads all runs.

@@ -175,6 +175,30 @@ public sealed class StrategyRunReviewQueueTests : IDisposable
     }
 
     [Fact]
+    public async Task AdverseReviewOfAPaperRunALiveRunDescendsFrom_StaysPressing_WhateverWasStartedSince()
+    {
+        await SeedAsync(Backtest(), Paper("paper-1"));
+        var adverse = await RecordAsync("paper-1", Tokens.ConclusionDoNotProceed, "No.");
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        var observing = await RecordAsync("paper-1", Tokens.ConclusionContinueObserving, "Let it run.");
+        // A live run is started from the reviewed paper run a day later, by whatever path.
+        _clock.Advance(TimeSpan.FromDays(1));
+        await SeedAsync(Running("live-1", RunType.Live, parent: "paper-1") with { StartedAt = _clock.GetUtcNow() });
+
+        var queue = await _queue.GetAsync(Scope);
+
+        var item = queue.Items.Single();
+        item.State.Should().Be(Queue.StateAdverseReview);
+        item.Urgency.Should().Be(Queue.UrgencyAct, "a live descendant of a run reviewed against is not only information");
+        item.FollowUp!.Status.Should().Be(Queue.FollowUpDeployedSince);
+        item.DescendantLiveRunIds.Should().Equal("live-1");
+        item.Reason.Should().Contain(adverse.ReviewId).And.EndWith("Live run(s) descend from it: live-1.");
+        item.LatestReviewId.Should().Be(observing.ReviewId, "the latest review is the later request to keep observing");
+        item.LatestConclusion.Should().Be(Tokens.ConclusionContinueObserving);
+        StrategyRunReviewWorkItems.BuildForInbox(queue).Should().ContainSingle().Which.RunId.Should().Be("paper-1");
+    }
+
+    [Fact]
     public async Task AdverseReviewOfALiveRun_SaysItStopsNothing()
     {
         var live = Paper("live-1") with { RunType = RunType.Live };
@@ -270,6 +294,17 @@ public sealed class StrategyRunReviewQueueTests : IDisposable
         queue.StoreUnreadableReason.Should().StartWith("The review store cannot be relied on: 1 record(s) cannot be read.");
         queue.StoreUnreadableReason.Should().Contain("every live promotion is held");
         queue.Items.Single().State.Should().Be(Queue.StateAdverseReview);
+
+        // An unreviewed paper run is held too, as the promotion gate holds it, and one run's
+        // reading carries the store's state even when the run has no item of its own.
+        await SeedAsync(Paper("paper-other", parent: null) with { StrategyId = "other", StrategyName = "Other" });
+        var other = (await _queue.GetAsync(Scope)).Items.Single(item => item.RunId == "paper-other");
+        other.State.Should().Be(Queue.StateAwaitingReview);
+        other.HoldsLivePromotion.Should().BeTrue();
+        (await _reviews.GetLivePromotionHoldAsync((await _runs.GetRunByIdAsync("paper-other"))!, Scope)).Should().NotBeNull();
+        (await _queue.ReadRunAsync("paper-other", Scope)).StoreUnreadableReason.Should().Be(queue.StoreUnreadableReason);
+        (await _queue.ReadRunAsync("bt-1", Scope)).Should().Be((null, null));
+
         var inbox = StrategyRunReviewWorkItems.BuildForInbox(queue);
         inbox[0].WorkItemId.Should().Be(StrategyRunReviewWorkItems.StoreUnreadableWorkItemId);
         inbox[0].Tone.Should().Be(OperatorWorkItemToneDto.Critical);

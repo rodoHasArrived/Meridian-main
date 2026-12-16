@@ -64,18 +64,7 @@ public static class StrategyRunReviewWorkItems
         ArgumentNullException.ThrowIfNull(queue);
         var items = new List<OperatorWorkItemDto>();
         if (queue.StoreUnreadableReason is { } unreadable)
-        {
-            items.Add(new OperatorWorkItemDto(
-                StoreUnreadableWorkItemId,
-                OperatorWorkItemKindDto.StrategyRunReview,
-                "Run review store cannot be relied on",
-                unreadable,
-                OperatorWorkItemToneDto.Critical,
-                queue.AsOf,
-                Workspace: "Strategy",
-                TargetRoute: UiApiRoutes.RunReviewQueue,
-                TargetPageTag: "StrategyShell"));
-        }
+            items.Add(BuildStoreUnreadable(unreadable, queue.AsOf));
 
         var actionable = queue.Items
             .Where(item => !fundAccountId.HasValue || !item.FundAccountId.HasValue || item.FundAccountId == fundAccountId)
@@ -100,6 +89,19 @@ public static class StrategyRunReviewWorkItems
 
         return items;
     }
+
+    /// <summary>Shown while the review store cannot be relied on; every live promotion is held then.</summary>
+    public static OperatorWorkItemDto BuildStoreUnreadable(string reason, DateTimeOffset asOf) =>
+        new(
+            StoreUnreadableWorkItemId,
+            OperatorWorkItemKindDto.StrategyRunReview,
+            "Run review store cannot be relied on",
+            reason,
+            OperatorWorkItemToneDto.Critical,
+            asOf,
+            Workspace: "Strategy",
+            TargetRoute: UiApiRoutes.RunReviewQueue,
+            TargetPageTag: "StrategyShell");
 
     /// <summary>Shown when the queue could not be read. An unread queue is not an empty one.</summary>
     public static OperatorWorkItemDto BuildUnavailable(DateTimeOffset asOf) =>

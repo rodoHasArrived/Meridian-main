@@ -30,8 +30,8 @@ public sealed class StrategyRunReviewQueueService(
         "run-review-queue/1. Every paper and live run visible to the caller is read once. A run with a retained " +
         "review is read beside its research again, so a review whose figures changed is found. An ended run with " +
         "no review is listed when it is the latest ended run of its strategy, mode and account, or when a live run " +
-        "descends from it; earlier unreviewed runs are counted on that item and not listed. A run with no recorded " +
-        "end is counted and not listed. Order: a review against the run with nothing started since, a superseded " +
+        "descends from it; earlier unreviewed runs are counted on that item and not listed. An unreviewed run with no " +
+        "recorded end is counted and not listed. Order: a review against the run with nothing started since, a superseded " +
         "review, an unreviewed run with a live descendant, an unreviewed run, a stale review, a review against the " +
         "run with something started since, a request for more observation; then the most recently ended first.";
 
@@ -75,13 +75,26 @@ public sealed class StrategyRunReviewQueueService(
         string runId,
         StrategyRunReadScope? scope,
         int? maxAgeDays = null,
+        CancellationToken ct = default) =>
+        (await ReadRunAsync(runId, scope, maxAgeDays, ct).ConfigureAwait(false)).Item;
+
+    /// <summary>
+    /// The queue item for one run together with why the review store cannot be relied on, when it
+    /// cannot. A caller that shows one run must show the second: with an unreliable store a run
+    /// with no item is still held from live promotion. Both are null for a backtest or a run the
+    /// caller cannot see.
+    /// </summary>
+    public async Task<(StrategyRunReviewQueueItemDto? Item, string? StoreUnreadableReason)> ReadRunAsync(
+        string runId,
+        StrategyRunReadScope? scope,
+        int? maxAgeDays = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
 
         var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
         if (run is null || run.RunType == RunType.Backtest || !IsVisible(run, scope))
-            return null;
+            return (null, null);
 
         var runs = new List<StrategyRunEntry>();
         await foreach (var candidate in repository.GetRunsAsync(run.StrategyId, ct).WithCancellation(ct).ConfigureAwait(false))
@@ -91,7 +104,8 @@ public sealed class StrategyRunReviewQueueService(
         }
 
         var queue = await BuildAsync(runs, scope, maxAgeDays, int.MaxValue, ct).ConfigureAwait(false);
-        return queue.Items.FirstOrDefault(item => string.Equals(item.RunId, run.RunId, StringComparison.Ordinal));
+        return (queue.Items.FirstOrDefault(item => string.Equals(item.RunId, run.RunId, StringComparison.Ordinal)),
+            queue.StoreUnreadableReason);
     }
 
     private async Task<StrategyRunReviewQueueDto> BuildAsync(
@@ -117,6 +131,8 @@ public sealed class StrategyRunReviewQueueService(
                 static group => (IReadOnlyList<string>)[.. group.Select(static run => run.RunId).Order(StringComparer.Ordinal)],
                 StringComparer.Ordinal);
 
+        // The promotion gate holds every paper run while the store cannot be relied on.
+        var storeUnreadable = load.Reviews.Count != intact.Length || load.UnreadableLines > 0;
         var ranked = new List<(int Rank, StrategyRunReviewQueueItemDto Item)>();
         var unreviewedEnded = new List<StrategyRunEntry>();
         int notEnded = 0, adverse = 0, superseded = 0, stale = 0, observing = 0, reviewedCurrent = 0;
@@ -142,7 +158,9 @@ public sealed class StrategyRunReviewQueueService(
             {
                 adverse++;
                 var followUp = ReadFollowUp(run, deciding, runs);
-                ranked.Add((followUp.Status == Queue.FollowUpNone ? 0 : 5, AdverseItem(run, history, deciding, followUp, descendants)));
+                // A live run that descends from a run reviewed against is never only information.
+                var pressing = followUp.Status == Queue.FollowUpNone || descendants.Count > 0;
+                ranked.Add((pressing ? 0 : 5, AdverseItem(run, history, latest, deciding, followUp, descendants, pressing)));
             }
             else if (history.Standing == Tokens.StandingSuperseded)
             {
@@ -155,7 +173,7 @@ public sealed class StrategyRunReviewQueueService(
                 ranked.Add((4, Item(run, Queue.StateReviewStale, Queue.UrgencyReview,
                     history.StandingDetail,
                     "Read the run beside its research again and record a new review if the earlier reading should still stand.",
-                    latest, history.ChangedSinceReview, holdsLivePromotion: false, descendants, 0, null)));
+                    latest, history.ChangedSinceReview, history.HoldsLivePromotion, descendants, 0, null)));
             }
             else if (latest.Conclusion == Tokens.ConclusionContinueObserving)
             {
@@ -166,7 +184,7 @@ public sealed class StrategyRunReviewQueueService(
                     run.EndedAt is null
                         ? "Review the run again when it has ended and retained its result."
                         : "The run has ended and will retain nothing further. Conclude on it, or observe a later run of the strategy.",
-                    latest, [], holdsLivePromotion: false, descendants, 0, null)));
+                    latest, [], history.HoldsLivePromotion, descendants, 0, null)));
             }
             else
             {
@@ -194,7 +212,8 @@ public sealed class StrategyRunReviewQueueService(
             var descendants = liveChildren.GetValueOrDefault(run.RunId) ?? [];
             var isLatest = string.Equals(latestEndedByGroup[GroupKey(run)], run.RunId, StringComparison.Ordinal);
             var earlier = isLatest ? folded.Count(other => GroupKey(other) == GroupKey(run)) : 0;
-            ranked.Add((descendants.Count > 0 ? 2 : 3, AwaitingItem(run, descendants, earlier)));
+            ranked.Add((descendants.Count > 0 ? 2 : 3,
+                AwaitingItem(run, descendants, earlier, holdsLivePromotion: storeUnreadable && run.RunType == RunType.Paper)));
         }
 
         var ordered = ranked
@@ -219,9 +238,11 @@ public sealed class StrategyRunReviewQueueService(
     private static StrategyRunReviewQueueItemDto AdverseItem(
         StrategyRunEntry run,
         StrategyRunReviewHistoryDto history,
+        StrategyRunReviewDto latest,
         StrategyRunReviewDto deciding,
         StrategyRunReviewFollowUpDto followUp,
-        IReadOnlyList<string> descendants)
+        IReadOnlyList<string> descendants,
+        bool pressing)
     {
         var isPaper = run.RunType == RunType.Paper;
         var consequence = isPaper
@@ -229,8 +250,12 @@ public sealed class StrategyRunReviewQueueService(
             : "A review stops nothing: the live run, its authorization and its orders are as they were.";
         var reason = string.Create(CultureInfo.InvariantCulture,
             $"Review {deciding.ReviewId} ({deciding.ReviewedAt:yyyy-MM-dd}, by {deciding.ReviewedBy}) concludes {deciding.Conclusion}. {consequence}");
+        if (descendants.Count > 0)
+            reason += $" Live run(s) descend from it: {string.Join(", ", descendants)}.";
         var nextStep = followUp.Status switch
         {
+            _ when descendants.Count > 0 =>
+                $"{followUp.Detail} A live run descends from a run that was reviewed against. Decide whether it should keep running; read the pause or stop preview before either command.",
             Queue.FollowUpDeployedSince =>
                 $"{followUp.Detail} This run stays as reviewed; review the later run on its own figures.",
             Queue.FollowUpResearchSince =>
@@ -242,9 +267,10 @@ public sealed class StrategyRunReviewQueueService(
             _ => $"{followUp.Detail} Record a later review only if the conclusion no longer holds."
         };
 
+        // The latest review may be a later request to keep observing; the reason names the deciding one.
         return Item(run, Queue.StateAdverseReview,
-            followUp.Status == Queue.FollowUpNone ? Queue.UrgencyAct : Queue.UrgencyInformation,
-            reason, nextStep, deciding, history.ChangedSinceReview, isPaper, descendants, 0, followUp);
+            pressing ? Queue.UrgencyAct : Queue.UrgencyInformation,
+            reason, nextStep, latest, history.ChangedSinceReview, isPaper, descendants, 0, followUp);
     }
 
     private static StrategyRunReviewQueueItemDto SupersededItem(
@@ -262,11 +288,11 @@ public sealed class StrategyRunReviewQueueService(
             ? "Read the run beside its research again and record a new review. The earlier review can no longer be cited in a live promotion."
             : "Read the run beside its research again and record a new review.";
         return Item(run, Queue.StateReviewSuperseded, Queue.UrgencyReview, reason, nextStep,
-            latest, changes, holdsLivePromotion: false, descendants, 0, null);
+            latest, changes, history.HoldsLivePromotion, descendants, 0, null);
     }
 
     private static StrategyRunReviewQueueItemDto AwaitingItem(
-        StrategyRunEntry run, IReadOnlyList<string> descendants, int earlierUnreviewed)
+        StrategyRunEntry run, IReadOnlyList<string> descendants, int earlierUnreviewed, bool holdsLivePromotion)
     {
         var reason = string.Create(CultureInfo.InvariantCulture,
             $"The run ended on {run.EndedAt:yyyy-MM-dd} and no review of it is retained.");
@@ -289,7 +315,7 @@ public sealed class StrategyRunReviewQueueService(
             ? "Record what is known about the run. Without a retained result a review cannot conclude that it is consistent with research."
             : "Read the run beside its research and record a review.";
         return Item(run, Queue.StateAwaitingReview, Queue.UrgencyReview, reason, nextStep,
-            null, [], holdsLivePromotion: false, descendants, earlierUnreviewed, null);
+            null, [], holdsLivePromotion, descendants, earlierUnreviewed, null);
     }
 
     /// <summary>
