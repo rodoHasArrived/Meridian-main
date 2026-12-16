@@ -87,6 +87,18 @@ describe("ReportRunGovernanceScreen", () => {
     vi.mocked(governanceApi.validateGovernedReportingRun).mockResolvedValue(draftRun);
   });
 
+  it("navigates the retained lifecycle without running commands", async () => {
+    renderGovernance();
+    const nav = await screen.findByRole("navigation", { name: "Run lifecycle sections" });
+    for (const button of within(nav).getAllByRole("button")) {
+      fireEvent.click(button);
+      expect(document.activeElement?.id).toBe(button.getAttribute("aria-controls"));
+    }
+    expect(governanceApi.validateGovernedReportingRun).not.toHaveBeenCalled();
+    expect(governanceApi.releaseGovernedReportingRun).not.toHaveBeenCalled();
+    expect(governanceApi.queueSecureReportingDelivery).not.toHaveBeenCalled();
+  });
+
   it("retains independent review and income panel identities across parent updates", async () => {
     vi.mocked(getReportRunReview).mockResolvedValue({
       reviewId: "a".repeat(64), runId: draftRun.runId, version: draftRun.version,

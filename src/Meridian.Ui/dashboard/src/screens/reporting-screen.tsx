@@ -1,3 +1,5 @@
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { TimeText } from "@/components/ui/time-text";
 import { EntityLink } from "@/components/meridian/entity-inspector";
 import { GeneralLedgerExportPanel } from "./reporting-screen.general-ledger-export";
@@ -5,7 +7,7 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import { useScreenPaletteActions } from "@/components/meridian/command-palette.actions";
 import { FileText, Landmark, Network, PencilLine, XCircle } from "lucide-react";
 import { NewCustomReportBar } from "@/screens/reporting-screen.new-custom-report";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { formatCount, formatCurrency as formatCurrencyAmount, formatPercent as formatPercentAmount, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { utcToday } from "@/lib/local-date";
 import { Badge } from "@/components/ui/badge";
@@ -243,13 +245,6 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
   const reportingData = normalizeReportingWorkspace(data);
   const accountingData = accounting ?? null;
   const vm = useReportingScreenViewModel(reportingData, undefined, pathname);
-  const [selectedReviewRunId, setSelectedReviewRunId] = useState<string | null>(null);
-  const selectedReviewRun = vm.runStatusRows.find((run) => run.id === selectedReviewRunId) ?? vm.runStatusRows[0] ?? null;
-  const runReviewKeyboard = useQueueKeyboard({
-    rows: vm.runStatusRows, selectedId: selectedReviewRun?.id ?? null,
-    getId: (run: ReportingRunStatusRow) => run.id,
-    onSelect: (run: ReportingRunStatusRow) => setSelectedReviewRunId(run.id)
-  });
   const hubModel = useMemo(
     () => buildReportingHubModel(vm.runStatusRows, vm.templateRows, reportingData?.dailyWork ?? []),
     [reportingData?.dailyWork, vm.runStatusRows, vm.templateRows]
@@ -281,6 +276,24 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
     presentReportingRunStatusLabel(resolveRowStatus(run), run.asOfDateLabel);
   const resolveRowSeverityStatus = (run: ReportingRunStatusRow): string =>
     resolveReportingRunSeverityStatus(resolveRowStatus(run), run.asOfDateLabel);
+  const [reviewSearch, setReviewSearch] = useState("");
+  const [reviewFilter, setReviewFilter] = useState<string | null>(null);
+  const term = reviewSearch.trim().toLowerCase();
+  const matches = vm.runStatusRows.filter(run => !term || [run.id, run.templateLabel, run.family, run.asOfDateLabel]
+    .some(field => field.toLowerCase().includes(term)));
+  const statusCounts = new Map<string, number>();
+  for (const run of matches) {
+    const label = resolveRowStatusLabel(run);
+    statusCounts.set(label, (statusCounts.get(label) ?? 0) + 1);
+  }
+  const reviewRows = reviewFilter === null ? matches : matches.filter(run => resolveRowStatusLabel(run) === reviewFilter);
+  const [selectedReviewRunId, setSelectedReviewRunId] = useState<string | null>(null);
+  const selectedReviewRun = reviewRows.find((run) => run.id === selectedReviewRunId) ?? reviewRows[0] ?? null;
+  const runReviewKeyboard = useQueueKeyboard({
+    rows: reviewRows, selectedId: selectedReviewRun?.id ?? null,
+    getId: (run: ReportingRunStatusRow) => run.id,
+    onSelect: (run: ReportingRunStatusRow) => setSelectedReviewRunId(run.id)
+  });
   const reportPackProfileButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const shouldFocusReportPackProfile = useRef(false);
   const [templateLifecycleStatus, setTemplateLifecycleStatus] = useState<ReportingCommandStatus | null>(null);
@@ -1692,7 +1705,22 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
             <p id="report-run-keyboard-help" className="text-xs text-muted-foreground">j/k select a run. Tab to its review and evidence controls. Approval and release stay in the controlled workflow.</p>
           </CardHeader>
           <CardContent className="space-y-2">
-            {vm.hasRunStatusRows ? <div role="list" aria-label="Report run review queue" aria-describedby="report-run-keyboard-help" onKeyDownCapture={runReviewKeyboard} className="space-y-2">{vm.runStatusRows.map((run) => (
+            {vm.hasRunStatusRows && <div className="flex flex-wrap items-center gap-2">
+              <Input type="search" className="max-w-sm" aria-label="Search report history"
+                placeholder="Report, run ID, family or period" value={reviewSearch} onChange={event => setReviewSearch(event.target.value)} />
+              <Select aria-label="Filter report status" className="max-w-xs" value={reviewFilter ?? ""}
+                onChange={event => setReviewFilter(event.target.value || null)}>
+                <option value="">All statuses ({matches.length})</option>
+                {reviewFilter && !statusCounts.has(reviewFilter) && <option value={reviewFilter}>{reviewFilter} (0)</option>}
+                {Array.from(statusCounts, ([label, count]) => <option key={label} value={label}>{label} ({count})</option>)}
+              </Select>
+              {(reviewSearch || reviewFilter) && <Button variant="ghost" size="sm" onClick={() => {
+                setReviewFilter(null);
+                setReviewSearch("");
+              }}>Clear run filters</Button>}
+            </div>}
+            {vm.hasRunStatusRows && !reviewRows.length && <p role="status">No runs match these filters.</p>}
+            {vm.hasRunStatusRows ? <div role="list" aria-label="Report run review queue" aria-describedby="report-run-keyboard-help" onKeyDownCapture={runReviewKeyboard} className="space-y-2">{reviewRows.map((run) => (
               <div key={run.id} role="listitem" aria-label={`Review run ${run.id}`} aria-current={run.id === selectedReviewRun?.id ? "true" : undefined}
                 data-dense-row-id={run.id} data-reporting-review-run={run.id} tabIndex={run.id === selectedReviewRun?.id ? 0 : -1}
                 onFocus={() => setSelectedReviewRunId(run.id)} onClick={() => setSelectedReviewRunId(run.id)}
@@ -1736,6 +1764,11 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                 ) : null}
                 <ReportingRunAuditDisclosure run={run} />
                 {run.failureReason ? <p className="mt-1 text-xs text-warning">{run.failureReason}</p> : null}
+                {!run.hasNextActions && normalizeReportingStatus(resolveRowStatus(run)) !== "awaitingapproval" && (
+                  <Button asChild size="sm" variant="outline" className="mt-2">
+                    <Link to={workstationRouteWithQuery("reportingRunDetail", { runId: run.id })}>Review run lifecycle</Link>
+                  </Button>
+                )}
                 {normalizeReportingStatus(resolveRowStatus(run)) === "awaitingapproval" ? (
                   <Button asChild size="sm" variant="outline" className="mt-2">
                     <a href={workstationRouteWithQuery("reportingRunDetail", { runId: run.id })}>

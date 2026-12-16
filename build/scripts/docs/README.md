@@ -512,15 +512,17 @@ Generates documentation health metrics with scoring.
 python3 generate-health-dashboard.py \
   --output docs/status/doc-health-dashboard.md \
   --json-output health.json \
-  --volatile-json-output artifacts/docs/doc-health-line-metrics.json
+  --details-json-output artifacts/docs/doc-health-details.json
 ```
 
-`--json-output` writes the tracked, merge-stable payload: file, orphan, heading, staleness and
-marker counts plus a `signal_digest` of them. Line counts (`total_lines`, `average_lines`, per-file
-`line_count`) change on every Markdown edit, so they are written only to the optional untracked
-`--volatile-json-output` path. Independent Markdown edits therefore do not conflict on the
-dashboard. Concurrent signal changes, such as two branches that each add a file, conflict on the
-digest line instead of merging into a wrong count.
+`--json-output` writes the tracked, merge-stable payload: the health score, its rating and a
+whole-percent ratio per score component. It carries no absolute counts, file lists or per-file
+entries, because every pull request that added or removed a Markdown file changed them and made
+every other open docs pull request conflict on the dashboard after each merge. One added file
+moves a ratio by well under a percentage point, and each ratio has its own block, so parallel pull
+requests normally leave the dashboard unchanged or merge cleanly. `--summary` prints the absolute
+counts, and the optional untracked `--details-json-output` path (older spelling
+`--volatile-json-output`) receives counts, file lists and per-file line counts.
 
 ### repair-links.py
 
