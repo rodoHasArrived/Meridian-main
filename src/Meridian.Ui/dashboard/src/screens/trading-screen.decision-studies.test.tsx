@@ -74,3 +74,45 @@ describe("Decision studies", () => {
     expect(screen.queryByText(/ABC/)).toBeNull();
   });
 });
+
+describe("Connected economic comparisons", () => {
+  beforeEach(() => post.mockReset());
+  const receiptId = "22222222-2222-2222-2222-222222222222";
+  const comparison = {
+    portfolio: { ...preview.portfolio, result: null, economics: {
+      model: "linked-usd-v1", assumptions: {}, providerExcessLiquidity: 100,
+      allocations: [{ world: "Base", size: 1, net: 19, incremental: -9, interest: 0, displaced: ["Incumbent"], rejected: ["Incumbent:margin"] }]
+    } },
+    receiptId, historical: false
+  };
+  it("sends only assumptions, reports displacement and clears the receipt on edits", async () => {
+    const user = userEvent.setup();
+    post.mockResolvedValueOnce(comparison);
+    render(<DecisionStudies account={account} onAction={vi.fn()} />);
+    await user.selectOptions(screen.getByRole("combobox"), "capital");
+    for (const field of screen.getAllByRole("spinbutton")) fireEvent.change(field, { target: { value: "5" } });
+    await user.click(screen.getByText("Refresh and evaluate"));
+    expect(post).toHaveBeenCalledWith(UI_API_ROUTES.WorkstationDecisionStudy, {
+      fundAccountId: account, refresh: true, assumptions: { economics: {
+        assumedSettledCash: 5, capital: { incumbentCash: 5, incumbentMargin: 5, incumbentProfit: 5, incumbentCost: 5,
+          candidateCash: 5, candidateMargin: 5, candidateProfit: 5, candidateCost: 5, borrowLimit: 5, annualRate: 0.05, marginBudget: 5, days: 5 }
+      } }
+    }, { allowDevelopmentFallback: false });
+    expect(await screen.findByText(/Displaced Incumbent/)).toBeVisible();
+    expect(screen.getByText(new RegExp(receiptId))).toBeVisible();
+    edit("Holding days", "10");
+    expect(screen.queryByText(/Displaced Incumbent/)).toBeNull();
+  });
+  it("opens historical evidence without a broker refresh or actionable review", async () => {
+    const user = userEvent.setup();
+    post.mockResolvedValueOnce({ ...comparison, historical: true, review: preview.review });
+    render(<DecisionStudies account={account} onAction={vi.fn()} />);
+    await user.selectOptions(screen.getByRole("combobox"), "receipt");
+    expect(screen.queryByText("Refresh and evaluate")).toBeNull();
+    edit("Receipt ID", receiptId);
+    await user.click(screen.getByText("Open receipt"));
+    expect(await screen.findByText(/Historical comparison/)).toBeVisible();
+    expect(post.mock.calls[0][1]).toEqual({ fundAccountId: account, refresh: false, assumptions: { receiptId } });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+});

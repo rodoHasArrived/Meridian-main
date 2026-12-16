@@ -1679,6 +1679,19 @@ public sealed partial class BrokeragePortfolioSyncService
         };
     }
 
+    internal async Task<bool> MatchesStudyLinkAsync(WorkstationBrokerageSyncStatusDto expected,
+        BrokeragePortfolioSnapshotDto? observation, CancellationToken ct)
+    {
+        var link = await LoadLinkAsync(expected.FundAccountId, ct).ConfigureAwait(false);
+        if (link is null || link.LinkId is null || link.LinkId == Guid.Empty || link.LinkId != expected.LinkId ||
+            link.FundAccountId != expected.FundAccountId || link.ProviderId != expected.ProviderId ||
+            link.ExternalAccountId != expected.ExternalAccountId || link.Environment != expected.Environment)
+            return false;
+        if (observation != null)
+            ValidatePortfolioSnapshot(link, observation, _timeProvider.GetUtcNow());
+        return true;
+    }
+
     // Read-only observations do not import accounting rows or establish execution readiness.
     internal async Task<BrokeragePortfolioSnapshotDto> ObserveForStudyAsync(
         Guid account, string provider, string external, CancellationToken ct)
