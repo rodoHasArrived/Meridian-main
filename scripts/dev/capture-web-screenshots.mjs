@@ -482,10 +482,27 @@ function screenshotCoveragePath(routePath) {
   }
 }
 
-function assertCaptureRouteStateIdentity(captures) {
+export function assertCaptureNames(captures) {
+  const names = new Set();
+  for (const { name } of captures) {
+    if (typeof name !== "string" || !name.trim() || /[\\/]/.test(name) || names.has(name.toLowerCase())) {
+      throw new Error(`Invalid or duplicate screenshot filename: ${name}`);
+    }
+    names.add(name.toLowerCase());
+  }
+}
+
+export function assertCaptureRouteStateIdentity(captures) {
   const capturesByPath = new Map();
 
   for (const capture of captures) {
+    if (capture.openPanel !== undefined && (
+      typeof capture.openPanel !== "string" || !capture.openPanel.trim()
+      || !Array.isArray(capture.waitForSelectors)
+      || typeof capture.waitForSelectors[0] !== "string" || !capture.waitForSelectors[0].trim()
+    )) {
+      throw new Error(`Capture ${capture.name} requires a panel label and a visible expanded-state selector.`);
+    }
     const routePath = typeof capture.path === "string" ? capture.path.trim() : "";
     if (routePath.length === 0) {
       continue;
@@ -1378,7 +1395,13 @@ async function captureRoute(page, pageErrors, capture, outputDir, baseUrl, defau
   const started = Date.now();
 
   await waitForCaptureStep(
-    page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs }),
+    page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs }).then(response => {
+      // Playwright resolves navigation even for HTTP errors. Retry immediately
+      // instead of waiting for the app shell on a server error page.
+      if (response && response.status() >= 400) {
+        throw new Error(`Capture ${capture.name} navigation returned HTTP ${response.status()} for ${url}.`);
+      }
+    }),
     pageErrors,
     capture.name,
     "loading the route"
@@ -1401,6 +1424,18 @@ async function captureRoute(page, pageErrors, capture, outputDir, baseUrl, defau
     capture.name,
     "waiting for the workstation frame"
   );
+  if (capture.openPanel) {
+    // Only open disclosures. Never submit forms or activate arbitrary buttons
+    // from the route catalog. Playwright rejects ambiguous matches.
+    const panel = page.locator('details:not([open]) > summary, button[type="button"][aria-expanded="false"]')
+      .filter({ hasText: capture.openPanel, visible: true });
+    await waitForCaptureStep(
+      panel.click({ timeout: readinessTimeoutMs }),
+      pageErrors,
+      capture.name,
+      `opening panel '${capture.openPanel}'`
+    );
+  }
   for (const waitForText of collectCaptureWaitForTexts(capture)) {
     await waitForCaptureStep(
       page.getByText(waitForText, { exact: false }).filter({ visible: true }).first().waitFor({ timeout: readinessTimeoutMs }),
@@ -1420,6 +1455,14 @@ async function captureRoute(page, pageErrors, capture, outputDir, baseUrl, defau
         );
       }
     }
+  }
+  if (capture.openPanel) {
+    // The workstation scrolls inside its shell. Bring the expanded area into
+    // the frame even when the disclosure was already clickable at the bottom.
+    await page.locator(capture.waitForSelectors[0]).evaluate(
+      element => element.scrollIntoView({ block: "start", behavior: "instant" }),
+      undefined, { timeout: readinessTimeoutMs }
+    );
   }
   for (const waitForAbsentText of collectCaptureWaitForAbsentTexts(capture)) {
     await waitForCaptureStep(
@@ -1668,7 +1711,10 @@ async function captureRoute(page, pageErrors, capture, outputDir, baseUrl, defau
   const holdingsTables = await collectHoldingsTables(page);
 
   await fs.mkdir(outputDir, { recursive: true });
-  const buffer = await page.screenshot({ path: outputPath, fullPage: true });
+  const buffer = await page.screenshot({
+    path: outputPath, fullPage: true, animations: "disabled", timeout: timeoutMs
+  });
+  assertNoCaptureBrowserError(pageErrors, capture.name);
   if (buffer.length < minBytes) {
     throw new Error(`Screenshot ${fileName} is ${buffer.length} bytes, below minimum ${minBytes}`);
   }
@@ -1677,6 +1723,8 @@ async function captureRoute(page, pageErrors, capture, outputDir, baseUrl, defau
     id: capture.id,
     name: capture.name,
     docLabel: capture.docLabel,
+    variant: capture.variant,
+    openPanel: capture.openPanel,
     scenario: capture.scenario,
     previewUrl: capture.previewUrl,
     route: capture.path,
@@ -1865,8 +1913,15 @@ async function main() {
     selectedScenario = scenarioId ? scenarioSource.module.getScenario(scenarioId) : null;
     const selected = captureSelectors.length > 0 || !selectedScenario
       ? selectCaptures(allCaptures, captureSelectors)
-      : selectCaptures(allCaptures, [new URL(selectedScenario.previewPath, "http://meridian.local").pathname]);
+      // Scenario previews target the default page. Opt into disclosure states
+      // by capture ID so empty/error scenarios do not wait on absent controls.
+      : selectCaptures(allCaptures.filter(capture => !capture.openPanel),
+        [new URL(selectedScenario.previewPath, "http://meridian.local").pathname]);
     captures = selected.map((capture) => selectedScenario ? scenarioCapture(capture, selectedScenario, scenarioSource.module) : capture);
+    if (captures.some(capture => capture.openPanel && !capture.waitForSelectors?.length)) {
+      throw new Error("This scenario replaces the expanded panel state. Select the default capture instead.");
+    }
+    assertCaptureNames(captures);
   } catch (error) {
     await scenarioSource?.close();
     throw error;
@@ -2054,6 +2109,8 @@ async function main() {
           id: capture.id,
           name: capture.name,
           docLabel: capture.docLabel,
+          variant: capture.variant,
+          openPanel: capture.openPanel,
           scenario: capture.scenario,
           previewUrl: capture.previewUrl,
           route: capture.path,

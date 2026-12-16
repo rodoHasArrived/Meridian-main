@@ -153,7 +153,7 @@ W1-DATA-OBS-001: in_progress; health green; evidence in_progress. Provider admis
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#3974](https://github.com/rodoHasArrived/Meridian-main/pull/3974), [#3975](https://github.com/rodoHasArrived/Meridian-main/pull/3975), [#4045](https://github.com/rodoHasArrived/Meridian-main/pull/4045), [#4092](https://github.com/rodoHasArrived/Meridian-main/pull/4092), [#4103](https://github.com/rodoHasArrived/Meridian-main/pull/4103)
+- PR references (not inferred acceptance): [#3974](https://github.com/rodoHasArrived/Meridian-main/pull/3974), [#3975](https://github.com/rodoHasArrived/Meridian-main/pull/3975), [#4045](https://github.com/rodoHasArrived/Meridian-main/pull/4045), [#4092](https://github.com/rodoHasArrived/Meridian-main/pull/4092), [#4103](https://github.com/rodoHasArrived/Meridian-main/pull/4103), [#4361](https://github.com/rodoHasArrived/Meridian-main/pull/4361)
 - Evidence: [docs/reference/provider-validation-matrix.md](../../reference/provider-validation-matrix.md)
 - Evidence: [tests/Meridian.Tests/Infrastructure/Providers/AlpacaHistoricalAdmissionTests.cs](../../../tests/Meridian.Tests/Infrastructure/Providers/AlpacaHistoricalAdmissionTests.cs)
 - Evidence: [tests/Meridian.Tests/Infrastructure/Providers/ProviderCorporateActionObservationTests.cs](../../../tests/Meridian.Tests/Infrastructure/Providers/ProviderCorporateActionObservationTests.cs)
@@ -193,7 +193,7 @@ W1-DATA-PROVCFG-001: in_progress; health green; evidence in_progress. Connection
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#3572](https://github.com/rodoHasArrived/Meridian-main/pull/3572), [#3664](https://github.com/rodoHasArrived/Meridian-main/pull/3664), [#3693](https://github.com/rodoHasArrived/Meridian-main/pull/3693), [#3694](https://github.com/rodoHasArrived/Meridian-main/pull/3694), [#3695](https://github.com/rodoHasArrived/Meridian-main/pull/3695), [#3696](https://github.com/rodoHasArrived/Meridian-main/pull/3696), [#3698](https://github.com/rodoHasArrived/Meridian-main/pull/3698), [#3701](https://github.com/rodoHasArrived/Meridian-main/pull/3701), [#3706](https://github.com/rodoHasArrived/Meridian-main/pull/3706), [#3923](https://github.com/rodoHasArrived/Meridian-main/pull/3923), [#3962](https://github.com/rodoHasArrived/Meridian-main/pull/3962), [#4003](https://github.com/rodoHasArrived/Meridian-main/pull/4003), [#4018](https://github.com/rodoHasArrived/Meridian-main/pull/4018), [#4043](https://github.com/rodoHasArrived/Meridian-main/pull/4043), [#4047](https://github.com/rodoHasArrived/Meridian-main/pull/4047), [#4050](https://github.com/rodoHasArrived/Meridian-main/pull/4050), [#4056](https://github.com/rodoHasArrived/Meridian-main/pull/4056), [#4057](https://github.com/rodoHasArrived/Meridian-main/pull/4057)
+- PR references (not inferred acceptance): [#3572](https://github.com/rodoHasArrived/Meridian-main/pull/3572), [#3664](https://github.com/rodoHasArrived/Meridian-main/pull/3664), [#3693](https://github.com/rodoHasArrived/Meridian-main/pull/3693), [#3694](https://github.com/rodoHasArrived/Meridian-main/pull/3694), [#3695](https://github.com/rodoHasArrived/Meridian-main/pull/3695), [#3696](https://github.com/rodoHasArrived/Meridian-main/pull/3696), [#3698](https://github.com/rodoHasArrived/Meridian-main/pull/3698), [#3701](https://github.com/rodoHasArrived/Meridian-main/pull/3701), [#3706](https://github.com/rodoHasArrived/Meridian-main/pull/3706), [#3923](https://github.com/rodoHasArrived/Meridian-main/pull/3923), [#3962](https://github.com/rodoHasArrived/Meridian-main/pull/3962), [#4003](https://github.com/rodoHasArrived/Meridian-main/pull/4003), [#4018](https://github.com/rodoHasArrived/Meridian-main/pull/4018), [#4043](https://github.com/rodoHasArrived/Meridian-main/pull/4043), [#4047](https://github.com/rodoHasArrived/Meridian-main/pull/4047), [#4050](https://github.com/rodoHasArrived/Meridian-main/pull/4050), [#4056](https://github.com/rodoHasArrived/Meridian-main/pull/4056), [#4057](https://github.com/rodoHasArrived/Meridian-main/pull/4057), [#4344](https://github.com/rodoHasArrived/Meridian-main/pull/4344)
 - Evidence: [src/Meridian.Application/ProviderRouting/ProviderConnectionTemplateService.cs](../../../src/Meridian.Application/ProviderRouting/ProviderConnectionTemplateService.cs)
 - Evidence: [src/Meridian.Application/Http/EffectiveConfigurationProjection.cs](../../../src/Meridian.Application/Http/EffectiveConfigurationProjection.cs)
 - Evidence: [tests/Meridian.Tests/Application/Ui/EffectiveConfigurationProjectionTests.cs](../../../tests/Meridian.Tests/Application/Ui/EffectiveConfigurationProjectionTests.cs)
@@ -1725,7 +1725,7 @@ W10-ALM-001: in_progress; health yellow; evidence in_progress. Registered 2026-1
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-12-14 |
+| Last reviewed | 2026-12-16 |
 
 ### Current Summary
 
@@ -1734,11 +1734,12 @@ W10-ARRANGE-001: in_progress; health yellow; evidence in_progress. Registered 20
 ### Status References
 
 - Decisions: DEC-FOUNDATION-BOUND-001
-- PR references (not inferred acceptance): [#4028](https://github.com/rodoHasArrived/Meridian-main/pull/4028), [#4275](https://github.com/rodoHasArrived/Meridian-main/pull/4275)
+- PR references (not inferred acceptance): [#4028](https://github.com/rodoHasArrived/Meridian-main/pull/4028), [#4275](https://github.com/rodoHasArrived/Meridian-main/pull/4275), [#4295](https://github.com/rodoHasArrived/Meridian-main/pull/4295)
 - Evidence: [src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs](../../../src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementBuilder.cs)
 - Evidence: [src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs](../../../src/Meridian.Application/SecurityMaster/CashFlow/FinancialArrangementWorkbenchService.cs)
 - Evidence: [tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs](../../../tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs)
 - Evidence: [tests/Meridian.Contracts.UnitTests/FinancialArrangementScenarioTests.cs](../../../tests/Meridian.Contracts.UnitTests/FinancialArrangementScenarioTests.cs)
+- Evidence: [tests/Meridian.Contracts.UnitTests/FinancialArrangementObligationTests.cs](../../../tests/Meridian.Contracts.UnitTests/FinancialArrangementObligationTests.cs)
 - Evidence: [docs/domain/financial-arrangement-builder.md](../../domain/financial-arrangement-builder.md)
 
 
@@ -2260,7 +2261,7 @@ W10-JRNL-001: in_progress; health green; evidence in_progress. Recurring journal
 | Priority | high |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-10-28 |
+| Last reviewed | 2026-12-16 |
 
 ### Current Summary
 
@@ -2269,7 +2270,7 @@ W10-TAX-001: planned; health green; evidence planned_evidence. Retained-disposal
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): [#3104](https://github.com/rodoHasArrived/Meridian-main/pull/3104)
+- PR references (not inferred acceptance): [#3104](https://github.com/rodoHasArrived/Meridian-main/pull/3104), [#4304](https://github.com/rodoHasArrived/Meridian-main/pull/4304)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W10-TAX-001.md)
 - Evidence: [src/Meridian.Contracts/Ledger/LedgerDisposalTaxDtos.cs](../../../src/Meridian.Contracts/Ledger/LedgerDisposalTaxDtos.cs)
 - Evidence: [src/Meridian.Reporting.ReadModels/LedgerDisposalTaxReadService.cs](../../../src/Meridian.Reporting.ReadModels/LedgerDisposalTaxReadService.cs)
@@ -2281,6 +2282,7 @@ W10-TAX-001: planned; health green; evidence planned_evidence. Retained-disposal
 - Evidence: [tests/Meridian.Tests/Storage/AtomicTaxLotJournalStoreTests.TaxResultHistory.cs](../../../tests/Meridian.Tests/Storage/AtomicTaxLotJournalStoreTests.TaxResultHistory.cs)
 - Evidence: [tests/Meridian.Tests/Storage/AtomicTaxLotJournalStoreTests.TaxEconomics.cs](../../../tests/Meridian.Tests/Storage/AtomicTaxLotJournalStoreTests.TaxEconomics.cs)
 - Evidence: [src/Meridian.Ui/dashboard/src/screens/journal-entry-tax-results.test.tsx](../../../src/Meridian.Ui/dashboard/src/screens/journal-entry-tax-results.test.tsx)
+- Evidence: [tests/Meridian.Optimization.Tests/LotReliefOptimizerTests.cs](../../../tests/Meridian.Optimization.Tests/LotReliefOptimizerTests.cs)
 
 
 ### Exit Criteria

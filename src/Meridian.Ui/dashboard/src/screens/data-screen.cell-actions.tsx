@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import {
   useCallback,
+  useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -29,11 +31,11 @@ import {
   DialogTitle
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { acknowledgeAnomaly, archiveSymbol, remediateQualityGap } from "@/lib/api";
+import { acknowledgeAnomaly, archiveSymbol, getSymbols, remediateQualityGap } from "@/lib/api";
 import { marketDataDeskPath } from "@/lib/workspace";
 import { useActivityLog } from "@/lib/activity-log/store";
 import type { ActivityEntryInput } from "@/lib/activity-log/types";
-import { describeApiError } from "@/lib/api-errors";
+import { describeApiError, isApiError } from "@/lib/api-errors";
 import type { ToastApi } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import type { DataQualityPanelViewModel } from "./data-screen.data-quality.view-model";
@@ -128,7 +130,9 @@ export function buildCellActions(
       { id: "coverage-divider", type: "divider" },
       item("open-capability-matrix", "Open provider capability matrix", <Table2 className="h-4 w-4" aria-hidden="true" />),
       { id: "coverage-danger-divider", type: "divider" },
-      item("exclude", "Exclude symbol", <Trash2 className="h-4 w-4" aria-hidden="true" />, { danger: true, disabled: busy })
+      item("exclude", "Stop monitoring…", <Trash2 className="h-4 w-4" aria-hidden="true" />, {
+        danger: true, disabled: busy || !hasMonitoringTarget(context.symbol)
+      })
     ];
   }
 
@@ -164,14 +168,47 @@ interface CellActionConfirmState {
 export interface CellActionApi {
   remediateQualityGap: typeof remediateQualityGap;
   archiveSymbol: typeof archiveSymbol;
+  getSymbols: typeof getSymbols;
   acknowledgeAnomaly: typeof acknowledgeAnomaly;
 }
 
 const defaultCellActionApi: CellActionApi = {
   remediateQualityGap,
   archiveSymbol,
+  getSymbols,
   acknowledgeAnomaly
 };
+
+function hasMonitoringTarget(symbol: string) {
+  return typeof symbol === "string" && symbol.trim().length > 0 && symbol.trim() !== "?";
+}
+
+// RC001 is a retained quality report with multiple sources. Its rows cannot verify monitoring changes.
+async function stopMonitoring(api: CellActionApi, symbol: string, signal: AbortSignal) {
+  const target = symbol.trim().toUpperCase();
+  const recovery = "Check the watchlist before retrying.";
+  const receipt = await api.archiveSymbol(symbol).catch((error) => {
+    if (isApiError(error) && error.status >= 400 && error.status < 500) throw error;
+    throw new Error(`No final archive receipt was received for ${target}. ${recovery}`, { cause: error });
+  });
+  if (signal.aborted) return;
+  if (receipt?.httpStatus !== 200 || typeof receipt.archived !== "string" || receipt.archived.trim().toUpperCase() !== target
+    || typeof receipt.message !== "string" || !receipt.message.trim() || ("success" in receipt && receipt.success !== true)) {
+    throw new Error(`The archive receipt did not confirm ${target}. ${recovery}`);
+  }
+
+  const configured = await api.getSymbols({ signal, allowDevelopmentFallback: false, requireCompleteResponse: true }).catch((error) => {
+    throw new Error(`The configured symbol list could not be verified. ${recovery}`, { cause: error });
+  });
+  if (signal.aborted) return;
+  if (!Array.isArray(configured) || configured.some((row) => typeof row?.symbol !== "string" || !row.symbol.trim()
+    || (row.status !== "Active" && row.status !== "Monitored"))) {
+    throw new Error(`The configured symbol list was invalid. ${recovery}`);
+  }
+  if (configured.some((row) => row.symbol.trim().toUpperCase() === target)) {
+    throw new Error(`${target} is still in the configured symbol list. ${recovery}`);
+  }
+}
 
 export interface UseCellActionsOptions {
   toast: ToastApi;
@@ -229,6 +266,15 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
     useGapRemediation(toast, api.remediateQualityGap, qualityPanel, onAfterMutation);
   const running = actionRunning || remediating;
   const [confirm, setConfirm] = useState<CellActionConfirmState | null>(null);
+  const confirming = useRef(false);
+  const scope = useRef<AbortController | null>(null);
+
+  // Leaving this panel cancels readback and local feedback, never an already submitted mutation.
+  useEffect(() => {
+    const controller = new AbortController();
+    scope.current = controller;
+    return () => controller.abort();
+  }, []);
 
   const openFor = useCallback(
     (
@@ -254,13 +300,16 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
     async (
       successTitle: string,
       fallback: string,
-      effect: () => Promise<unknown>,
+      effect: (signal: AbortSignal) => Promise<unknown>,
       activity?: { kind: string; tone?: ActivityEntryInput["tone"]; route?: string; routeLabel?: string; detail?: string }
     ) => {
+      const signal = scope.current?.signal;
+      if (!signal || signal.aborted) return;
       setRunning(true);
       try {
-        await effect();
-        toast.success(successTitle);
+        await effect(signal);
+        if (signal.aborted) return;
+        toast.success(successTitle, activity?.detail);
         if (activity) {
           activityLog.record({
             kind: activity.kind,
@@ -273,9 +322,9 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
         }
         onAfterMutation?.();
       } catch (error) {
-        toast.danger(fallback, describeApiError(error, fallback).summary);
+        if (!signal.aborted) toast.danger(fallback, describeApiError(error, fallback).summary);
       } finally {
-        setRunning(false);
+        if (!signal.aborted) setRunning(false);
       }
     },
     [toast, onAfterMutation, activityLog]
@@ -317,21 +366,23 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
           onOpenCapabilityMatrix?.(symbol);
           return;
         case "exclude":
+          if (target.kind !== "coverage-gap" || running || confirm || !hasMonitoringTarget(symbol)) return;
+          opener.current?.focus();
           setConfirm({
-            title: `Exclude ${symbol}?`,
-            description: `${symbol} will be archived and dropped from coverage tracking. You can re-add it from the symbol registry.`,
-            confirmLabel: "Exclude symbol",
+            title: `Stop monitoring ${symbol}?`,
+            description: `This removes ${symbol} from the configured symbol list. Historical data is preserved. The coverage report may still list ${symbol} if another source tracks it or the report predates this change.`,
+            confirmLabel: "Stop monitoring",
             run: () =>
               runAction(
-                `${symbol} excluded from coverage`,
-                `Could not exclude ${symbol}.`,
-                () => api.archiveSymbol(symbol),
+                `Stopped monitoring ${symbol}`,
+                `Monitoring change unconfirmed for ${symbol}`,
+                (signal) => stopMonitoring(api, symbol, signal),
                 {
                   kind: "symbol.exclude",
                   tone: "warning",
                   route: marketDataDeskPath("watchlist"),
                   routeLabel: "Re-add in watchlist",
-                  detail: "Symbol archived and dropped from coverage tracking."
+                  detail: `The coverage report may still list ${symbol}.`
                 }
               )
           });
@@ -340,7 +391,7 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
           return;
       }
     },
-    [api, runAction, running, remediate, onBackfillSymbol, onMasterSymbol, onCompare, onOpenCapabilityMatrix]
+    [api, confirm, runAction, running, remediate, onBackfillSymbol, onMasterSymbol, onCompare, onOpenCapabilityMatrix]
   );
 
   const dispatch = useCallback(
@@ -352,15 +403,19 @@ export function useCellActions(options: UseCellActionsOptions): UseCellActionsRe
 
   const resolveConfirm = useCallback(
     (accept: boolean) => {
-      if (!confirm) {
+      if (!confirm || confirming.current) {
         return;
       }
       if (!accept) {
         setConfirm(null);
         return;
       }
-      // Keep the dialog mounted (showing its in-flight state) until the action settles.
-      void confirm.run().finally(() => setConfirm(null));
+      // React may batch repeated activation before the buttons become disabled.
+      confirming.current = true;
+      void confirm.run().finally(() => {
+        confirming.current = false;
+        if (!scope.current?.signal.aborted) setConfirm(null);
+      });
     },
     [confirm]
   );
@@ -430,6 +485,8 @@ export function CellActionConfirmDialog({
   running: boolean;
   onResolve: (accept: boolean) => void;
 }) {
+  const titleId = useId();
+  const descriptionId = useId();
   return (
     <Dialog
       open={confirm !== null}
@@ -441,10 +498,10 @@ export function CellActionConfirmDialog({
       }}
     >
       {confirm ? (
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md" aria-labelledby={titleId} aria-describedby={descriptionId}>
           <DialogHeader>
-            <DialogTitle>{confirm.title}</DialogTitle>
-            <DialogDescription>{confirm.description}</DialogDescription>
+            <DialogTitle id={titleId}>{confirm.title}</DialogTitle>
+            <DialogDescription id={descriptionId}>{confirm.description}</DialogDescription>
           </DialogHeader>
           <div className="mt-4 flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => onResolve(false)} disabled={running}>

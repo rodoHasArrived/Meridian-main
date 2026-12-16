@@ -109,6 +109,7 @@ public sealed record DeclarativeBarAcquisition(
         var completeness = Outcome switch
         {
             "complete" => HistoricalAcquisitionCompleteness.Complete,
+            "failed" or "rejected" => HistoricalAcquisitionCompleteness.Failed,
             "empty" => HistoricalAcquisitionCompleteness.Empty,
             _ => HistoricalAcquisitionCompleteness.Partial
         };
@@ -132,7 +133,12 @@ public class DeclarativeResponseRejectedException(string message, DeclarativeBar
     : Exception(message)
 {
     /// <summary>Evidence gathered before the response was rejected, when any.</summary>
-    public DeclarativeBarAcquisition? Acquisition { get; } = acquisition;
+    public DeclarativeBarAcquisition? Acquisition { get; internal set; } = acquisition;
+
+    // Preserve transport and throttling exception types so existing retry policies still apply.
+    internal static DeclarativeBarAcquisition? EvidenceFor(Exception error) =>
+        (error as DeclarativeResponseRejectedException)?.Acquisition
+        ?? error.Data[typeof(DeclarativeBarAcquisition)] as DeclarativeBarAcquisition;
 }
 
 /// <summary>
@@ -430,7 +436,6 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
             var acquisition = Admit(symbol, providerSymbol, from, to, pages, rows, resolution.Unresolved);
             if (acquisition.Bars.Count == 0 && acquisition.HasRefusedRows)
             {
-                Publish(acquisition);
                 throw new DeclarativeResponseRejectedException(
                     $"{Name} returned {acquisition.RowsReceived} rows for {symbol} and none could be admitted: " +
                     string.Join(", ", acquisition.Rejections.GroupBy(static r => r.Code).Select(static g => $"{g.Key} x{g.Count()}")),
@@ -446,10 +451,11 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
             Publish(acquisition);
             return acquisition;
         }
-        catch (DeclarativeResponseRejectedException ex) when (ex.Acquisition is not null && _evidence is not null)
+        catch (DeclarativeResponseRejectedException ex) when (ex.Acquisition is not null)
         {
             // A refused response is evidence too: it explains why this source supplied nothing.
-            await RetainEvidenceAsync(ex.Acquisition, pageDigests).ConfigureAwait(false);
+            ex.Acquisition = await RetainEvidenceAsync(ex.Acquisition, pageDigests).ConfigureAwait(false);
+            Publish(ex.Acquisition);
             throw;
         }
         catch (Exception ex) when (ClassifyFailure(ex, ct) is { } failure)
@@ -458,8 +464,9 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
             // detail is fixed text, never the exception message, which may echo a request URL.
             var acquisition = new DeclarativeBarAcquisition(_provenance, symbol, providerSymbol, from, to, pages, rows.Count, 0,
                 _clock.GetUtcNow(), Array.Empty<HistoricalBar>(), [new DeclarativeRowRejection(-1, null, failure.Code, failure.Detail)]);
+            acquisition = await RetainEvidenceAsync(acquisition, pageDigests).ConfigureAwait(false);
+            ex.Data[typeof(DeclarativeBarAcquisition)] = acquisition;
             Publish(acquisition);
-            await RetainEvidenceAsync(acquisition, pageDigests).ConfigureAwait(false);
             throw;
         }
         finally
@@ -708,9 +715,8 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
         var acquisition = new DeclarativeBarAcquisition(_provenance, symbol, "(ambiguous)", from, to, 0, 0, 0,
             _clock.GetUtcNow(), Array.Empty<HistoricalBar>(),
             [new DeclarativeRowRejection(-1, from, diagnostics[0].Code, message)]);
+        acquisition = await RetainEvidenceAsync(acquisition, []).ConfigureAwait(false);
         Publish(acquisition);
-        if (_evidence is not null)
-            await RetainEvidenceAsync(acquisition, []).ConfigureAwait(false);
         throw new DeclarativeResponseRejectedException(message, acquisition);
     }
 
@@ -755,8 +761,8 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
         var acquisition = new DeclarativeBarAcquisition(_provenance, symbol, providerSymbol, from, to, 0, 0, 0,
             _clock.GetUtcNow(), Array.Empty<HistoricalBar>(),
             resolution.Unresolved.Select(range => new DeclarativeRowRejection(-1, range.From, DeclarativeBarAcquisition.UnresolvedInstrumentCode,
-                $"No provider identifier for {symbol} from {Describe(range.From)} to {Describe(range.To)}.")).ToArray());
-        Publish(acquisition);
+                $"No provider identifier for {symbol} from {Describe(range.From)} to {Describe(range.To)}.")).ToArray())
+        { UnresolvedRanges = resolution.Unresolved };
         return new DeclarativeInstrumentUnresolvedException(message, acquisition);
     }
 
@@ -827,7 +833,6 @@ public sealed partial class DeclarativeHistoricalDataProvider : BaseHistoricalDa
     {
         var acquisition = new DeclarativeBarAcquisition(_provenance, symbol, providerSymbol, from, to, pages, rows, 0,
             _clock.GetUtcNow(), Array.Empty<HistoricalBar>(), [new DeclarativeRowRejection(-1, null, code, message)]);
-        Publish(acquisition);
         return new DeclarativeResponseRejectedException(message, acquisition);
     }
 

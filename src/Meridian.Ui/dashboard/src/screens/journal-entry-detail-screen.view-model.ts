@@ -1,3 +1,5 @@
+import { formatExactDecimal, parseExactDecimal } from "@/lib/exact-financial-value";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import type {
   JournalEntryLifecycleTransition,
   LedgerJournalLine,
@@ -72,6 +74,24 @@ export interface JournalEntryDetailViewState {
   evidence: JournalEntryDetailEvidenceRow[];
   summaryOnlyNotice: string | null;
   notFoundText: string | null;
+}
+
+/** The run ledger carries no currency. Legacy numeric reads cannot prove the original decimal. */
+export function journalSummaryAmount(value: number, exact?: string): string {
+  if (!Number.isFinite(value)) return VALUE_STATE_LABELS.unavailable;
+  const legacy = exact === undefined;
+  if (legacy) {
+    // A safe integer in major units may already have lost cents in JSON.
+    if (Math.abs(value) > Number.MAX_SAFE_INTEGER / 100) return VALUE_STATE_LABELS.unavailable;
+  } else if (typeof exact !== "string" || !/^-?\d+(?:\.\d+)?$/.test(exact) || Number(exact) !== value) {
+    return VALUE_STATE_LABELS.unavailable;
+  }
+  const source = exact ?? value;
+  const parsed = parseExactDecimal(source);
+  if (!parsed || parsed.scale > 28) return VALUE_STATE_LABELS.unavailable;
+  const amount = formatExactDecimal(source, { decimals: parsed.scale });
+  if (amount === null) return VALUE_STATE_LABELS.unavailable;
+  return `${legacy && value !== 0 ? "≈ " : ""}${amount} (currency unavailable)`;
 }
 
 function journalEntryStatusTone(status: ManualJournalEntryStatus): JournalEntryDetailStatusTone {
@@ -177,9 +197,8 @@ export function buildJournalEntryDetailViewState({
     };
   }
 
-  // A posted entry from the governed period carries its own lines; render them rather than
-  // reporting "summary only" over detail the response already returned.
   if (postedEntry && postedEntry.lines.length > 0) {
+    const currency = postedCurrency?.trim().toUpperCase() ?? "";
     return {
       dataCompleteness: "full",
       sourceKind: "posted-journal",
@@ -191,14 +210,14 @@ export function buildJournalEntryDetailViewState({
         { label: "Journal entry", value: postedEntry.journalEntryId },
         { label: "Posted at", value: postedEntry.timestamp },
         { label: "Ledger book", value: postedEntry.ledgerBookId ?? "Unassigned" },
-        { label: "Basis", value: postedEntry.accountingBasis ?? "Primary" },
+        { label: "Basis", value: postedEntry.accountingBasis || "Unknown" },
         { label: "Line count", value: String(postedEntry.lines.length) },
-        { label: "Currency", value: postedCurrency ?? "Unknown" }
+        { label: "Currency", value: currency || "Unknown" }
       ],
       // Posted amounts are in the book's own base currency. Falling back to the empty string
       // rather than USD when the book could not be resolved: an unlabelled number is honest,
       // a number labelled as dollars it is not is a misstatement.
-      currency: postedCurrency ?? "",
+      currency,
       lines: postedEntry.lines.map((line, index) => ({
         lineId: line.entryId || `posted-line-${index + 1}`,
         account: line.accountName,
@@ -230,7 +249,7 @@ export function buildJournalEntryDetailViewState({
         { label: "Posted at", value: journalLine.timestamp },
         { label: "Line count", value: String(journalLine.lineCount) }
       ],
-      currency: "USD",
+      currency: "",
       lines: [],
       totalDebits: journalLine.totalDebits,
       totalCredits: journalLine.totalCredits,
@@ -249,7 +268,7 @@ export function buildJournalEntryDetailViewState({
     statusLabel: "Not found",
     statusTone: "warning",
     summaryFields: [],
-    currency: "USD",
+    currency: "",
     lines: [],
     totalDebits: 0,
     totalCredits: 0,
