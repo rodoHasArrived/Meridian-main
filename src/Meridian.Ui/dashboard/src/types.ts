@@ -86,6 +86,7 @@ export * from "./types/contractual-cash-flow.types";
 export * from "./types/financial-arrangement.types";
 export * from "./types/financial-arrangement-evidence.types";
 export * from "./types/financial-arrangement-obligations.types";
+export * from "./types/financial-arrangement-break-even.types";
 export * from "./types/provider-ownership.types";
 export * from "./types/private-capital";
 export * from "./types/private-capital.types";
