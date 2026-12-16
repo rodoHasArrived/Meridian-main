@@ -248,6 +248,27 @@ public sealed class DirectLendingServiceTests
     }
 
     [Fact]
+    public async Task FacilityPreview_IgnoresAssessedFee_ButStillRejectsUnknownEvents()
+    {
+        var service = new InMemoryDirectLendingService();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+        var id = loan.LoanId;
+        var day = loan.EffectiveDate;
+        await service.ActivateLoanAsync(id, new(day));
+        await service.BookDrawdownAsync(id, new(250_000m, day, day, "draw"));
+        await service.AssessFeeAsync(id, new AssessFeeRequest("Origination", 1_500m, day, "Upfront"));
+        var history = await service.GetHistoryAsync(id);
+        var fee = history.Should().ContainSingle(e => e.EventType == "loan.fee-assessed").Subject;
+        FacilityPreview Preview(IReadOnlyList<LoanEventLineageDto> events) =>
+            FacilityPreviewCalculator.Calculate(loan, events, new(day), DateTimeOffset.UtcNow);
+
+        var result = Preview(history);
+        (result.FundedPrincipal, result.UnusedCommitment).Should().Be((250_000m, 750_000m));
+        result.SourceEventIds.Should().NotContain(fee.EventId);
+        Assert.Throws<ArgumentException>(() => Preview(history.Select(e => e == fee ? e with { EventType = "loan.unknown-movement" } : e).ToArray()));
+    }
+
+    [Fact]
     public async Task FacilityPreview_ResolvesRecordedVersionAndSecurityWithNoBalanceCopy()
     {
         var service = new InMemoryDirectLendingService();

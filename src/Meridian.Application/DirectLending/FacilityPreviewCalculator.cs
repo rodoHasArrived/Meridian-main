@@ -51,7 +51,8 @@ public static class FacilityPreviewCalculator
         {
             if (!seen.Add(e.EventId) || e.AggregateVersion != expectedSequence++)
                 throw new ArgumentException("Duplicate servicing event or incomplete aggregate history.");
-            if (e.EventType is "loan.rate-reset-applied"
+            // Fee assessment changes only FeesAccruedUnpaid, never funded principal or commitment.
+            if (e.EventType is "loan.rate-reset-applied" or "loan.fee-assessed"
                 or "loan.prepayment-penalty-charged" or "CollateralAdded" or "CollateralRemoved" or "CollateralValueUpdated")
                 continue;
             if (e.EffectiveDate is not DateOnly date || e.EventSchemaVersion != 1 || e.EventId == Guid.Empty)
