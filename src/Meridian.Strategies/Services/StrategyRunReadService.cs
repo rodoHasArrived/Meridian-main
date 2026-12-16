@@ -339,7 +339,11 @@ public sealed partial class StrategyRunReadService
             realism.RiskFreeRate,
             realism.AnnualMarginRate,
             realism.AnnualShortRebateRate,
-            ReadCostPreset(run.ParameterSet));
+            ReadCostPreset(run.ParameterSet))
+        {
+            CommissionScheduleId = realism.CommissionScheduleId,
+            CommissionScheduleVersion = realism.CommissionScheduleVersion
+        };
     }
 
     private static CostAndFillPresetReferenceDto? ReadCostPreset(IReadOnlyDictionary<string, string>? parameters)
