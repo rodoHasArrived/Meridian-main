@@ -142,6 +142,7 @@ public static class UiApiRoutes
     public const string ProviderFailoverThresholds = "/api/providers/failover-thresholds";
     public const string ProviderHealth = "/api/providers/health";
     public const string ProviderReadiness = "/api/providers/readiness";
+    public const string ProviderInstrumentAvailability = "/api/providers/instrument-availability";
     public const string ProviderRoutingConnections = "/api/provider-routing/connections";
     public const string ProviderRoutingConnectionRuntimeCredentialStatus = "/api/provider-routing/connections/{connectionId}/runtime-credentials/status";
     public const string ProviderRoutingConnectionRuntimeCredentialApply = "/api/provider-routing/connections/{connectionId}/runtime-credentials/apply";
@@ -1475,6 +1476,8 @@ public static class UiApiRoutes
 
     // Backfill cost estimation
     public const string BackfillCostEstimate = "/api/backfill/cost-estimate";
+    public const string BackfillPricing = "/api/backfill/pricing";
+    public const string BackfillPricingPreview = "/api/backfill/pricing/preview";
 
     // Retention compliance
     public const string RetentionComplianceReport = "/api/admin/retention/compliance-report";

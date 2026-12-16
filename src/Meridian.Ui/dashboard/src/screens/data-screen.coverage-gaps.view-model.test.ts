@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { buildCoverageGapsModel } from "./data-screen.coverage-gaps.view-model";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { buildCoverageGapsModel, useCoverageGapsPanel } from "./data-screen.coverage-gaps.view-model";
 import type { SecurityMasterQualityReport, SecurityMasterQualityViolation } from "@/types";
 
 function violation(overrides: Partial<SecurityMasterQualityViolation> = {}): SecurityMasterQualityViolation {
@@ -47,7 +48,7 @@ describe("buildCoverageGapsModel", () => {
     expect(model.runAtLabel).toBe("Jul 5, 2026, 12:00 UTC");
   });
 
-  it("sorts gaps alphabetically and reports full coverage when none remain", () => {
+  it("sorts gaps alphabetically and scopes the zero count to the retained report", () => {
     const populated = buildCoverageGapsModel(
       report([
         violation({ fieldPath: "symbol.ZZZQ", message: "Symbol 'ZZZQ' is active in ledger-positions but has no resolvable security-master record." }),
@@ -58,6 +59,51 @@ describe("buildCoverageGapsModel", () => {
 
     expect(populated.rows.map((row) => row.symbol)).toEqual(["AMC", "ZZZQ"]);
     expect(empty.rows).toHaveLength(0);
-    expect(empty.summary).toContain("Every active symbol");
+    expect(empty.summary).toBe("No active symbol gaps were listed in this report.");
+  });
+});
+
+describe("retained coverage report after a monitoring change", () => {
+  it.each([
+    { runAt: "2026-02-30T00:00:00Z" }, { runAt: "2026-01-01" }, { runAt: null },
+    { runAt: "2026-01-01T00:00:00+14:01" }, report([violation({ ruleId: "rc001" })]),
+    { violationCount: 1 }, { securitiesScanned: -1 }, { violations: null },
+    report([violation({ ruleId: "" })]), report([violation({ fieldPath: null })]),
+    report([violation({ fieldPath: "symbol." })]), report([violation({ fieldPath: "account.GME" })]),
+    report([violation(), violation({ fieldPath: "symbol.gme" })])
+  ])("never reports all clear or exposes actions from an invalid snapshot (%j)", (override) => {
+    expect(() => buildCoverageGapsModel({ ...report([]), ...override } as SecurityMasterQualityReport)).toThrow();
+  });
+
+  it("accepts the maximum DateTimeOffset offset and preserves the UTC date of the report", () => {
+    const snapshot = { ...report([]), runAt: "2026-07-06T02:00:00.1234567+14:00" };
+    expect(buildCoverageGapsModel(snapshot).runAtLabel).toBe("Jul 5, 2026, 12:00 UTC");
+  });
+
+  it.each(["success", "failure"])("ignores a late %s after a newer report refresh", async (outcome) => {
+    let finish!: () => void;
+    const pending = new Promise<SecurityMasterQualityReport>((resolve, reject) => {
+      finish = () => outcome === "success" ? resolve(report([])) : reject(new Error("Old error"));
+    });
+    const fetchReport = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(report([violation()]));
+    const { result } = renderHook(() => useCoverageGapsPanel(fetchReport));
+    await act(async () => result.current.refresh());
+    await act(async () => finish());
+    expect(result.current.model?.rows.map(row => row.symbol)).toEqual(["GME"]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("discards the previous coverage claim on refresh failure and supports a fresh retry", async () => {
+    const fetchReport = vi.fn().mockResolvedValueOnce(report([])).mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValueOnce(report([violation()]));
+    const { result } = renderHook(() => useCoverageGapsPanel(fetchReport));
+    await waitFor(() => expect(result.current.model?.rows).toEqual([]));
+    await act(async () => result.current.refresh());
+    expect(result.current.model).toBeNull();
+    expect(result.current.error).toBeTruthy();
+    await act(async () => result.current.refresh());
+    expect(result.current.model?.rows[0]?.symbol).toBe("GME");
+    expect(result.current.error).toBeNull();
   });
 });

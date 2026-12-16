@@ -1699,6 +1699,29 @@ describe("App", () => {
     expect(screen.queryByRole("dialog", { name: "Open workstation command" })).not.toBeInTheDocument();
   });
 
+  it("keeps scoped links and restores the current page after compact navigation", async () => {
+    const user = userEvent.setup();
+    renderWithRouter(<App />, { initialEntries: ["/trading/orders?symbol=ZZTEST"] });
+    const nav = await screen.findByRole("navigation", { name: "Workspaces" });
+    const current = () => nav.querySelector("[aria-current]");
+    const pageHref = current()?.getAttribute("href");
+    expect(pageHref).toContain("/trading/orders");
+    const portfolio = within(nav).getByRole("link", { name: /Open Portfolio workspace/ });
+    const href = portfolio.getAttribute("href");
+    expect(href).toContain("ZZTEST");
+    const toggle = screen.getByLabelText("Compact workspace navigation");
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(within(nav).queryByRole("button")).toBeNull();
+    expect(current()).toHaveAccessibleName(/Trading workspace/);
+    expect(portfolio).toHaveAttribute("href", href);
+    await user.keyboard(" ");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(current()).toHaveAttribute("href", pageHref);
+  });
+
   it("opens and closes the responsive workspace navigation drawer", async () => {
     const user = userEvent.setup();
     renderWithRouter(<App />, { initialEntries: ["/trading"] });

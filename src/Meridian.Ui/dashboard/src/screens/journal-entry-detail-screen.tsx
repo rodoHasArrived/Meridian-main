@@ -2,7 +2,7 @@ import { JournalExecutionLineage } from "@/components/meridian/journal-execution
 import { DetailFieldItem } from "@/components/meridian/detail-pane";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { formatCurrency, formatUtcDate } from "@/lib/format";
+import { formatUtcDate } from "@/lib/format";
 import { LedgerTable, type LedgerRow } from "@/components/accounting/LedgerTable";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,13 +12,13 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { getManualJournalEntryWorkbench, getRunLedgerJournal } from "@/lib/api";
 import { getLedgerBooks, getLedgerPeriodJournalEntries } from "@/lib/ledger-reports-api";
-import { toLedgerJournalLine } from "@/screens/accounting-screen.posted-ledger.view-model";
 import { JournalEntryTaxResults } from "@/screens/journal-entry-tax-results";
 import { evidenceWorkbenchPath, WORKSTATION_ROUTE_CATALOG, workstationRouteWithQuery } from "@/lib/workspace";
 import { readPostedExplanationReturn, POSTED_EXPLANATION_RETURN_PARAM } from "@/lib/posted-explanation-navigation";
 import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
 import {
   buildJournalEntryDetailViewState,
+  journalSummaryAmount,
   type JournalEntryDetailSourceKind
 } from "@/screens/journal-entry-detail-screen.view-model";
 import type { LedgerJournalLine, LedgerPostedJournalEntry, ManualJournalEntryDraft } from "@/types";
@@ -34,6 +34,28 @@ const JOURNAL_ENTRY_SOURCE_LABELS: Record<JournalEntryDetailSourceKind, string> 
 
 export function JournalEntryDetailScreen() {
   const [searchParams] = useSearchParams();
+  // Reset evidence before children can read a previous book under the new URL.
+  const scope = ["journalEntryId", "periodId", "ledgerBookId", "fundProfileId", "runId"].map(key => searchParams.get(key));
+  return <ScopedJournalEntryDetail key={JSON.stringify(scope)} searchParams={searchParams} />;
+}
+
+function journalIdKey(value: string): string {
+  return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value) ? value.toLowerCase() : value;
+}
+
+function validPostingLines(entry: LedgerPostedJournalEntry) {
+  if (!Array.isArray(entry.lines) || !entry.lines.length) return false;
+  const ids = new Set<string>();
+  for (const line of entry.lines) {
+    if (!line?.entryId || ids.has(journalIdKey(line.entryId)) || journalIdKey(line.journalEntryId) !== journalIdKey(entry.journalEntryId)
+      || !Number.isFinite(line.debit) || !Number.isFinite(line.credit)
+      || line.debit < 0 || line.credit < 0 || (line.debit > 0 && line.credit > 0)) return false;
+    ids.add(journalIdKey(line.entryId));
+  }
+  return true;
+}
+
+function ScopedJournalEntryDetail({ searchParams }: { searchParams: URLSearchParams }) {
   const journalEntryId = searchParams.get("journalEntryId") ?? "";
   const runId = searchParams.get("runId");
   // Trial Balance links posted entries with ?periodId=. Those live in the governed journal, not
@@ -83,23 +105,33 @@ export function JournalEntryDetailScreen() {
     // manual-workbench continuation meant an unavailable or forbidden workbench reported the
     // posted entry as unavailable without ever asking the period route.
     if (periodId) {
-      getLedgerPeriodJournalEntries(periodId)
+      getLedgerPeriodJournalEntries(periodId, {}, { allowDevelopmentFallback: false })
         .then((entries) => {
           if (cancelled) return;
-          const matched = entries.find((entry) => entry.journalEntryId === journalEntryId) ?? null;
-          setPostedEntry(matched);
-          setJournalLine(matched ? toLedgerJournalLine(matched) : null);
+          const matches = entries.filter(entry => entry && journalIdKey(entry.journalEntryId) === journalIdKey(journalEntryId));
+          const matched = matches[0];
+          // Period totals are derived from the returned lines. An empty or foreign posting
+          // cannot stand in for a strategy summary or authorize a tax evidence lookup.
+          if (matched && (matches.length !== 1 || journalIdKey(matched.periodId) !== journalIdKey(periodId)
+            || !matched.ledgerBookId?.trim() || (ledgerBookId && journalIdKey(matched.ledgerBookId) !== journalIdKey(ledgerBookId))
+            || !validPostingLines(matched))) {
+            setErrorText("The posted entry is incomplete or does not match the requested book and period. No posting detail is shown.");
+            return;
+          }
+          setPostedEntry(matched ?? null);
 
           // Fire-and-forget, deliberately not returned into this chain. The currency only decides
           // how the amounts are labelled, so awaiting it here would hold `loading` — and therefore
           // every piece of posting detail already in hand — behind a books request that may be
           // slow or never settle.
-          if (matched?.ledgerBookId) {
-            void getLedgerBooks()
+          const bookId = matched?.ledgerBookId;
+          if (bookId) {
+            void getLedgerBooks({ allowDevelopmentFallback: false })
               .then((books) => {
                 if (cancelled) return;
-                const book = books.find((candidate) => candidate.ledgerBookId === matched.ledgerBookId);
-                setPostedCurrency(book?.baseCurrency ?? null);
+                const matchingBooks = books.filter(book => journalIdKey(book.ledgerBookId) === journalIdKey(bookId));
+                const code = matchingBooks.length === 1 ? matchingBooks[0].baseCurrency : null;
+                setPostedCurrency(typeof code === "string" && /^[a-z]{3}$/i.test(code.trim()) ? code : null);
               })
               .catch(() => undefined);
           }
@@ -130,7 +162,7 @@ export function JournalEntryDetailScreen() {
     // for a run journal they could in fact read.
     let workbenchUnavailable = false;
 
-    getManualJournalEntryWorkbench(fundProfileId && ledgerBookId ? { fundProfileId, ledgerBookId, journalEntryId } : {})
+    getManualJournalEntryWorkbench(fundProfileId && ledgerBookId ? { fundProfileId, ledgerBookId, journalEntryId } : {}, { allowDevelopmentFallback: false })
       .then((workbench) => workbench.drafts.find((candidate) => candidate.journalEntryId === journalEntryId) ?? null)
       .catch(() => {
         workbenchUnavailable = true;
@@ -149,10 +181,10 @@ export function JournalEntryDetailScreen() {
         }
 
         if (runId) {
-          return getRunLedgerJournal(runId)
+          return getRunLedgerJournal(runId, {}, { allowDevelopmentFallback: false })
             .then((lines) => {
               if (!cancelled) {
-                setJournalLine(lines.find((line) => line.journalEntryId === journalEntryId) ?? null);
+                setJournalLine(lines.find((line) => journalIdKey(line.journalEntryId) === journalIdKey(journalEntryId)) ?? null);
               }
             })
             .catch(() => {
@@ -314,12 +346,12 @@ export function JournalEntryDetailScreen() {
         <Card className="panel-surface">
           <CardHeader>
             <CardTitle>Posting summary</CardTitle>
-            <CardDescription>System-posted totals from the run ledger. Line-level detail lives in the run&apos;s Ledger Explorer.</CardDescription>
+            <CardDescription>Run ledger totals. The ≈ symbol marks older values supplied without exact decimals.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <dl className="grid gap-3 sm:grid-cols-2">
-              <JournalEntryFact label="Total debits" value={formatCurrency(view.totalDebits)} />
-              <JournalEntryFact label="Total credits" value={formatCurrency(view.totalCredits)} />
+              <JournalEntryFact label="Total debits" value={journalSummaryAmount(view.totalDebits, journalLine?.totalDebitsExact)} />
+              <JournalEntryFact label="Total credits" value={journalSummaryAmount(view.totalCredits, journalLine?.totalCreditsExact)} />
             </dl>
             {runId ? (
               <Button asChild size="sm" variant="outline">

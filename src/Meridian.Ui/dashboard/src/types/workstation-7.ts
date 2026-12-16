@@ -1321,6 +1321,7 @@ export interface BackfillPreviewSymbol {
 }
 
 export interface BackfillPreviewResult {
+  canManagePricing?: boolean;
   provider: string;
   providerDisplayName: string;
   from: string;
@@ -1671,6 +1672,46 @@ export interface ProviderCapabilityMatrixResponse {
   instrumentTypes: string[];
   providers: ProviderInstrumentCapabilityRow[];
   discoveryFailures: ProviderDiscoveryFailure[];
+}
+
+/** GET /api/providers/instrument-availability: capability matrix joined with provider readiness. */
+export type InstrumentWorkflowAvailabilityState = "Available" | "Impaired" | "NotConfigured" | "Unsupported";
+
+export type InstrumentWorkflowProviderState =
+  "Ready" | "Degraded" | "NotConnected" | "CredentialsMissing" | "Blocked" | "Disabled" | "NotReported";
+
+export interface InstrumentWorkflowProvider {
+  providerId: string;
+  displayName: string;
+  state: InstrumentWorkflowProviderState;
+  readinessStatus: string | null;
+  detail: string;
+  recommendedAction: string | null;
+  actionHref: string | null;
+}
+
+export interface InstrumentWorkflowAvailability {
+  workflow: string;
+  state: InstrumentWorkflowAvailabilityState;
+  syntheticOnly: boolean;
+  detail: string;
+  recommendedAction: string | null;
+  actionHref: string | null;
+  providers: InstrumentWorkflowProvider[];
+}
+
+export interface InstrumentCapabilityAvailability {
+  instrumentType: string;
+  summary: string;
+  workflows: InstrumentWorkflowAvailability[];
+}
+
+export interface InstrumentCapabilityAvailabilityReport {
+  asOf: string;
+  readinessAsOf: string | null;
+  instrumentTypes: InstrumentCapabilityAvailability[];
+  knownInstrumentTypes: string[];
+  limitations: string[];
 }
 
 // Keep existing direct imports compatible; declarations belong to the corporate-action inbox.
