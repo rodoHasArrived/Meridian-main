@@ -1750,10 +1750,10 @@ describe("PortfolioScreen", () => {
     expect(drillIn).toHaveTextContent("Realized +120; unrealized +80");
     expect(drillIn).toHaveTextContent("1.25%");
     expect(drillIn).toHaveTextContent("+1,200");
-    expect(api.getRunAttribution).toHaveBeenCalledWith("run-1");
-    expect(api.getRunEquityCurve).toHaveBeenCalledWith("run-1");
-    expect(api.getRunCashFlows).toHaveBeenCalledWith("run-1");
-    expect(api.getRunFills).toHaveBeenCalledWith("run-1");
+    expect(api.getRunAttribution).toHaveBeenCalledWith("run-1", expect.any(AbortSignal));
+    expect(api.getRunEquityCurve).toHaveBeenCalledWith("run-1", expect.any(AbortSignal));
+    expect(api.getRunCashFlows).toHaveBeenCalledWith("run-1", expect.any(AbortSignal));
+    expect(api.getRunFills).toHaveBeenCalledWith("run-1", undefined, expect.any(AbortSignal));
   });
 
   it("tells the operator a research run's fill rows were not retained", async () => {

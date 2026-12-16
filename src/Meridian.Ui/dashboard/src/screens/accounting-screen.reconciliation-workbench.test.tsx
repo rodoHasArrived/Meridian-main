@@ -531,3 +531,23 @@ describe("ReconciliationWorkbench lifecycle (Phase 1)", () => {
     expect(within(rail).queryByRole("region", { name: "Break lifecycle" })).not.toBeInTheDocument();
   });
 });
+
+it("counts only active exceptions in each shortcut and respects search, teams and service order", async () => {
+  const user = userEvent.setup();
+  const sourceRows: ReconciliationBreakQueueItem[] = [
+    { ...breaks[0]!, status: "InReview", priority: "Critical", team: "Controllers", slaState: "Breached" },
+    { ...breaks[1]!, assignedTo: null },
+    { ...breaks[0]!, breakId: "closed", status: "Resolved", priority: "High", slaState: "Breached" }
+  ];
+  renderWorkbench(undefined, undefined, undefined, { sourceRows });
+  const counts = within(screen.getByRole("group", { name: "Case counts within search" }));
+  await user.click(counts.getByRole("button", { name: "Unassigned 1" }));
+  expect(queueRows()).toHaveLength(1);
+  expect(queueRows()[0]).toHaveTextContent("Fee review");
+  await user.click(counts.getByRole("button", { name: "High or critical 1" }));
+  expect(queueRows()[0]).toHaveTextContent("Cash review");
+  expect(counts.getByRole("button", { name: "SLA breached 1" })).toBeVisible();
+  await user.type(screen.getByRole("textbox", { name: "Search breaks" }), "Fee review");
+  expect(counts.getByRole("button", { name: "SLA breached 0" })).toBeVisible();
+  expect(screen.getByText(/No breaks match these filters/)).toBeVisible();
+});

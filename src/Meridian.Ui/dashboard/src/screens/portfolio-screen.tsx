@@ -9,7 +9,7 @@ import { PageHeading } from "@/components/ui/page-heading";
 import { DetailFields, DetailPane } from "@/components/meridian/detail-pane";
 import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workbench-shell";
 import type { KeyboardEvent, ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BriefcaseBusiness, FileCheck2, LineChart, Network, Settings, ShieldCheck, Wallet } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -42,6 +42,7 @@ import { StatStrip } from "@/components/meridian/stat-strip";
 import { KpiProvider } from "@/lib/kpi-context";
 import type { KpiId } from "@/lib/kpi-registry";
 import { formatDateTime } from "@/screens/portfolio-screen.presentation";
+import { readPortfolioRunEvidence } from "./portfolio-screen.run-evidence";
 import { EmptyState } from "@/components/data/concrete";
 import { SeverityBadge, TrustStrip, type TrustStripItem } from "@/components/operations";
 import { ChartCard, EquityCurve, Histogram } from "@/components/charts";
@@ -51,10 +52,6 @@ import { workstationRunEquityCurveEndpoint } from "@/lib/workstation-endpoints";
 import {
   getBrokerageHouseholdPortfolio,
   getFinancialRecordExplorer,
-  getRunAttribution,
-  getRunCashFlows,
-  getRunEquityCurve,
-  getRunFills,
   saveFinancialRecordExplorerView
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -475,7 +472,7 @@ function PortfolioScreenContent({
   const positionProvider = linkedAccount ? searchParams.get("positionProvider") : null;
   const brokerageAccountButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const shouldFocusBrokerageAccount = useRef(false);
-  const drillInRequestId = useRef(0);
+  const drillInRequest = useRef<AbortController | null>(null);
   const [selectedRunDrillIn, setSelectedRunDrillIn] = useState<PortfolioRunDrillInData | null>(null);
   const [portfolioExplorer, setPortfolioExplorer] = useState<FinancialRecordExplorerDto | null>(null);
   const [positionSource, setPositionSource] = useState<"live" | "retained">("live");
@@ -633,11 +630,16 @@ function PortfolioScreenContent({
     brokerageAccountButtonRefs.current[vm.selectedBrokerageAccountKey]?.focus();
   }, [vm.selectedBrokerageAccountKey]);
 
-  useEffect(() => {
-    if (selectedRunDrillIn && selectedRunDrillIn.runId !== vm.selectedRun?.id) {
-      setSelectedRunDrillIn(null);
-    }
-  }, [selectedRunDrillIn, vm.selectedRun?.id]);
+  // Invalidate even when the operator returns to the same run before the first read settles.
+  useLayoutEffect(() => {
+    setSelectedRunDrillIn(null);
+    return () => {
+      drillInRequest.current?.abort();
+      drillInRequest.current = null;
+    };
+  }, [vm.selectedRun?.id, routeView, portfolio?.fundAccountId, fundScope?.entityId, fundScope?.fundId, figureContext?.sourceScope?.portfolio]);
+
+  const selectedCurve = selectedRunDrillIn?.runId === vm.selectedRun?.id ? selectedRunDrillIn?.drawdownProfile : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -668,7 +670,9 @@ function PortfolioScreenContent({
       return;
     }
 
-    const requestId = ++drillInRequestId.current;
+    drillInRequest.current?.abort();
+    const controller = new AbortController();
+    drillInRequest.current = controller;
     setSelectedRunDrillIn({
       runId,
       attribution: null,
@@ -679,28 +683,10 @@ function PortfolioScreenContent({
       error: null
     });
 
-    const [attribution, drawdownProfile, cashFlow, trades] = await Promise.allSettled([
-      getRunAttribution(runId),
-      getRunEquityCurve(runId),
-      getRunCashFlows(runId),
-      getRunFills(runId)
-    ]);
-
-    if (drillInRequestId.current !== requestId) {
-      return;
+    const evidence = await readPortfolioRunEvidence(runId, controller.signal);
+    if (!controller.signal.aborted) {
+      setSelectedRunDrillIn(evidence);
     }
-
-    const failures = [attribution, drawdownProfile, cashFlow, trades]
-      .filter((result): result is PromiseRejectedResult => result.status === "rejected");
-    setSelectedRunDrillIn({
-      runId,
-      attribution: attribution.status === "fulfilled" ? attribution.value : null,
-      drawdownProfile: drawdownProfile.status === "fulfilled" ? drawdownProfile.value : null,
-      cashFlow: cashFlow.status === "fulfilled" ? cashFlow.value : null,
-      trades: trades.status === "fulfilled" ? trades.value : null,
-      isLoading: false,
-      error: failures.length > 0 ? `${failures.length} drill-in request${failures.length === 1 ? "" : "s"} failed.` : null
-    });
   }
 
   function handleBrokerageAccountFilterKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -1551,15 +1537,15 @@ function PortfolioScreenContent({
                       </div>
                     ))}
                   </div>
-                  {selectedRunDrillIn?.drawdownProfile && vm.selectedRun && observedExposure?.availability === "Complete"
+                  {selectedCurve && vm.selectedRun && observedExposure?.availability === "Complete"
                     && observedExposure.exactValue && observedExposure.currency && observedExposure.observedAtUtc ? (
                     <FigureDifferenceNote
                       left={{ label: "Portfolio headline value", value: observedExposure.exactValue,
                         measure: "Total exposure", basis: observedExposure.basis ?? "", scope: headlineProvenance.scope,
                         currency: observedExposure.currency, asOf: observedExposure.observedAtUtc }}
-                      right={{ label: `${vm.selectedRun.title} final equity`, value: String(selectedRunDrillIn.drawdownProfile.finalEquity),
+                      right={{ label: `${vm.selectedRun.title} final equity`, value: String(selectedCurve.finalEquity),
                         measure: "Final equity", basis: "Retained strategy run equity", scope: vm.selectedRun.title, currency: "",
-                        asOf: selectedRunDrillIn.drawdownProfile.points.at(-1)?.date ?? "" }} />
+                        asOf: selectedCurve.points.at(-1)?.date ?? "" }} />
                   ) : null}
                 </section>
                 <section
@@ -1569,7 +1555,7 @@ function PortfolioScreenContent({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className={eyebrowClassName(vm.runDrillInSummary.title)}>{vm.runDrillInSummary.title}</div>
-                      <p className="mt-2 text-sm leading-6 text-muted-foreground">{vm.runDrillInSummary.description}</p>
+                      <p role="status" className="mt-2 text-sm leading-6 text-muted-foreground">{vm.runDrillInSummary.description}</p>
                     </div>
                     <Button
                       size="sm"
@@ -1593,11 +1579,10 @@ function PortfolioScreenContent({
                       </div>
                     ))}
                   </div>
-                  {selectedRunDrillIn?.runId === vm.selectedRun?.id &&
-                  (selectedRunDrillIn?.drawdownProfile?.points?.length ?? 0) >= 2 ? (
+                  {selectedCurve && selectedCurve.points.length >= 2 ? (
                     <div className="mt-3">
                       <PortfolioDrillInChart
-                        profile={selectedRunDrillIn!.drawdownProfile!}
+                        profile={selectedCurve}
                         runTitle={vm.selectedRun?.title ?? "selected run"}
                       />
                     </div>
