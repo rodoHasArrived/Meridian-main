@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-16 (run source selection, registration and extension guidance)
+**Reviewed:** 2026-12-16 (run source selection, bond settlement, registration and extension guidance)
 
 Meridian uses double-entry journals in simulations and in governed accounting. Start with the
 question you need to answer. A balanced entry establishes an arithmetic invariant. It cannot
@@ -587,6 +587,37 @@ resolved economic definitions are available. When the adapter supplies Security 
 inputs, the run detail carries expected accounting events, accrual calculations, balanced journal
 previews, and structured Security Master accounting issues alongside the existing matches, breaks,
 coverage issues, and classification map.
+
+### Why acquisition cost can differ from cash paid
+
+A bond purchase can reconcile exactly even when the cash movement exceeds clean lot cost.
+This synthetic USD example follows the
+[settlement tests](../../tests/Meridian.Tests/FinancialOperations/Ledger/BondSettlementConsiderationTests.cs).
+The quoted price and purchased accrued interest are both per 100 of current face.
+
+| Component | Calculation | Result |
+| --- | --- | ---: |
+| Current face | 100,000 original face × 0.80 booked factor | 80,000 |
+| Clean acquisition cost | 80,000 ÷ 100 × 101.25 | 81,000.00 |
+| Purchased accrued interest | 80,000 ÷ 100 × 1.50 | 1,200.00 |
+| Fees | Separate amount in USD | 25.00 |
+| Expected cash paid | 81,000.00 + 1,200.00 + 25.00 | 82,225.00 |
+
+The [acquisition receipt](../../src/Meridian.Contracts/FixedIncome/BondSettlementConsideration.cs)
+includes fees in `DirtyConsideration`. Keep this distinct from a quoted dirty price per 100.
+Apply the factor once. Round the clean and accrued components separately to the currency's
+minor-unit precision, with midpoints away from zero. Fees must already fit that precision.
+Purchased interest stays separate from lot cost. Without adopted `BondIncome` terms the
+acquisition must use the clean amount as lot cost. With adopted terms, eligible direct costs
+can enter basis once. In the test, capitalizing 20 of the 25 raises basis to 81,020 and leaves
+5 as expense. The cash payment remains 82,225. Expensing all 25 as well would count 20 twice.
+
+An observed amount of 82,224.99 fails the exact cash check. Preserve the break and inspect
+the source, settlement date, booked factor and retained terms version. Even an exact match
+needs [server verification](../../src/Meridian.FinancialOperations/Ledger/BondSettlementConsiderationService.cs)
+against the retained calculation inputs. This receipt alone cannot authorize a journal or lot
+change. See [account and book scopes](../domain/account-and-book-scopes.md) before comparing
+amounts across books.
 
 ## Structured cash flow → ledger bridge
 
