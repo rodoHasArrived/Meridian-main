@@ -159,9 +159,6 @@ internal static partial class SecurityEconomicDefinitionAdapter
     public static string GetAssetClass(SecurityProjectionRecord projection)
         => ClassificationLabels.AssetClass(ToEconomicDefinition(projection).Classification);
 
-    public static string GetSubType(SecurityProjectionRecord projection)
-        => ClassificationLabels.SubType(ToEconomicDefinition(projection).Classification);
-
     public static SecurityProjectionRecord ToProjection(
         SecurityEconomicDefinitionRecord economic,
         IReadOnlyList<SecurityAliasDto>? aliases = null)

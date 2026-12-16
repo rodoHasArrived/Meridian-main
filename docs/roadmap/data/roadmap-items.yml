@@ -2050,6 +2050,7 @@ items:
     decision_ids: []
     pr_references:
     - 3104
+    - 4304
     status_detail: docs/roadmap/snapshots/status-prose-2026-11-14/W10-TAX-001.md
     exit_criteria:
       - Tax character, holding period, and wash-sale impact are visible on the positions and disposals they belong to rather than only inside an export artifact.
@@ -2086,7 +2087,9 @@ items:
         path: tests/Meridian.Tests/Storage/AtomicTaxLotJournalStoreTests.TaxEconomics.cs
       - type: test
         path: src/Meridian.Ui/dashboard/src/screens/journal-entry-tax-results.test.tsx
-    last_reviewed: 2026-10-28
+      - type: test
+        path: tests/Meridian.Optimization.Tests/LotReliefOptimizerTests.cs
+    last_reviewed: 2026-12-16
 
   - id: W10-SEAM-001
     title: Unified close-readiness projection behind one shared contract
@@ -4175,6 +4178,7 @@ items:
     - 4050
     - 4056
     - 4057
+    - 4344
     exit_criteria:
       - Provider connection templates create configuration through one shared service and endpoint consumed by both workstations.
       - Effective configuration never exposes provider secrets, and the redaction rules are covered by tests.
@@ -4413,6 +4417,7 @@ items:
     pr_references:
       - 4028
       - 4275
+      - 4295
     exit_criteria:
       - Arrangements are built only from declared templates; terms outside a template's supported set
         are refused with a capability assessment that names them.
@@ -4437,9 +4442,11 @@ items:
         path: tests/Meridian.Contracts.UnitTests/FinancialArrangementBuilderTests.cs
       - type: test
         path: tests/Meridian.Contracts.UnitTests/FinancialArrangementScenarioTests.cs
+      - type: test
+        path: tests/Meridian.Contracts.UnitTests/FinancialArrangementObligationTests.cs
       - type: reference
         path: docs/domain/financial-arrangement-builder.md
-    last_reviewed: 2026-12-14
+    last_reviewed: 2026-12-16
 
   - id: W1-DATA-OBS-001
     title: Provider historical observation integrity and source agreement
@@ -4461,6 +4468,7 @@ items:
     - 4045
     - 4092
     - 4103
+    - 4361
     exit_criteria:
       - Each covered provider refuses defective bars, trades, quotes and corporate-action observations at admission instead of storing them, and names the defect.
       - Disagreement between providers about an instrument is visible against the tolerance in force, with the observations that disagreed retained.
