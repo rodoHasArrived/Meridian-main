@@ -420,7 +420,16 @@ public sealed partial class AccountingPostingCandidateServiceTests
             ("cash-received", 1200m),
             (AccountingEconomicComponents.Principal, 1000m),
             (AccountingEconomicComponents.Interest, 200m));
+        // The immutable journal records, per line, which measured component it posts (versioned lineage).
+        journal.Entry.Metadata.EconomicComponentLineage.Should().NotBeNull();
+        journal.Entry.Metadata.EconomicComponentLineage!.SchemaVersion.Should().Be(AccountingEconomicComponents.LineageSchemaVersion);
+        journal.Entry.Metadata.EconomicComponentLineage.Lines.Should().Equal(
+            new JournalLineEconomicComponent(1, AccountingEconomicComponents.Principal, false, 1000m,
+                "event-supplied via rule:posting.loan-payment/v1"),
+            new JournalLineEconomicComponent(2, AccountingEconomicComponents.Interest, false, 200m,
+                "event-supplied via rule:posting.loan-payment/v1"));
         var postedLines = journal.Entry.Lines.Select(line => (line.Account.Name, line.Debit, line.Credit)).ToArray();
+        var postedLineage = journal.Entry.Metadata.EconomicComponentLineage;
 
         // Fixture G: the identical event again is a replay, not a second financial effect.
         var replay = await posting.PostCandidateAsync(reviewed);
@@ -463,6 +472,9 @@ public sealed partial class AccountingPostingCandidateServiceTests
         store.Appended.Should().HaveCount(2);
         store.Appended[1].Entry.Lines.Should().Contain(line => line.Account.Name == "Loan Interest Income" && line.Credit == 200m);
         store.Appended[0].Entry.Lines.Select(line => (line.Account.Name, line.Debit, line.Credit)).Should().Equal(postedLines);
+        store.Appended[0].Entry.Metadata.EconomicComponentLineage.Should().Be(postedLineage);
+        store.Appended[1].Entry.Metadata.EconomicComponentLineage!.Lines.Should().Contain(line =>
+            line.ComponentId == AccountingEconomicComponents.Interest && line.MeasuredBy.EndsWith("/v2"));
     }
 
     // Fixture J: component posting does not bypass the closed-period bar.
@@ -517,7 +529,8 @@ public sealed partial class AccountingPostingCandidateServiceTests
     public void EconomicComponents_Vocabulary_IsClosedAndCanonical()
     {
         AccountingEconomicComponents.Definitions.Select(static d => d.ComponentId).Should().Equal(
-            "component.principal", "component.interest", "component.accruedInterest", "component.commission", "component.fee");
+            "component.principal", "component.interest", "component.accruedInterest", "component.commission", "component.fee",
+            "component.withholdingTax");
         AccountingEconomicComponents.Canonicalize(" Component.AccruedInterest ").Should().Be("component.accruedInterest");
         AccountingEconomicComponents.Canonicalize("component.dividend").Should().BeNull();
         AccountingEconomicComponents.Canonicalize(null).Should().BeNull();

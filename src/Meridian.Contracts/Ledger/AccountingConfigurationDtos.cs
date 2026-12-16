@@ -83,7 +83,15 @@ public enum AccountingRuleFormulaKindDto
     /// <see cref="AccountingRuleFormulaDto.Value"/> is not used. A missing component is never treated as
     /// zero: the dry run reports it and generates no journal. A component supplied as zero generates no line.
     /// </summary>
-    EconomicComponent = 5
+    EconomicComponent = 5,
+    /// <summary>
+    /// Resolves to the sum of every economic component the event supplied (zero-valued ones included),
+    /// for the single settlement line that moves the event's whole consideration, such as the cash paid for
+    /// a bond bought with accrued interest and fees. It is valid only when every component moves cash the
+    /// same way; a mixed event (a sale net of commission) leaves the journal unbalanced and is refused.
+    /// An event without components cannot use it.
+    /// </summary>
+    EconomicComponentTotal = 6
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AllocationRuleBasisDto>))]
@@ -416,7 +424,16 @@ public sealed record GeneratedPostingLineDto(
     decimal Amount,
     string Currency = "USD",
     LedgerDimensionSetDto? Dimensions = null,
-    string? Description = null);
+    string? Description = null)
+{
+    /// <summary>
+    /// The economic component (an <see cref="AccountingEconomicComponents"/> id) whose measured amount
+    /// this line posts, set by the dry run for EconomicComponent formulas. Absent for every other line, so
+    /// lines from rules without components keep their retained shape.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EconomicComponentId { get; init; }
+}
 
 public sealed record RulePromotionApprovalDto(
     string ApprovalId,
@@ -980,7 +997,18 @@ public sealed record RuleDryRunRequestDto(
     // fee), keyed by AccountingEconomicComponents id, that EconomicComponent formulas resolve against.
     // Every supplied non-zero component must be consumed by the selected rule.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyDictionary<string, decimal>? EconomicComponents = null);
+    IReadOnlyDictionary<string, decimal>? EconomicComponents = null)
+{
+    /// <summary>
+    /// Server-only: the calculation that produced <see cref="EconomicComponents"/> (for example a bond
+    /// settlement receipt's model version). A rule that references no components may then ignore them,
+    /// because that calculation's own posting guard governs the journal; a rule that references any
+    /// component must still post every non-zero one. Never read from or written to the wire, so a client
+    /// cannot use it to bypass the unmapped-component check.
+    /// </summary>
+    [JsonIgnore]
+    public string? EconomicComponentSource { get; init; }
+}
 
 public sealed record AccountingRuleDryRunMatchDto(
     string RuleId,

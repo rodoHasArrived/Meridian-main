@@ -2349,4 +2349,111 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
     expect(rows).not.toContain("component.interest: EconomicComponent 0");
   });
 
+  it("sends operator-entered economic components with the dry run and carries them into the journal candidate", async () => {
+    const workspace: AccountingConfigurationWorkspace = {
+      fundProfileId: "fund-alpha",
+      ledgerBookId: "book-primary",
+      status: "Draft",
+      configurationVersion: "v1",
+      updatedAtUtc: "2026-06-30T12:00:00Z",
+      ledgerBooks: [],
+      chartOfAccounts: [],
+      journalTemplates: [],
+      postingRules: [{
+        ruleId: "posting.loan-payment",
+        displayName: "Loan payment received",
+        sourceEventType: "LoanPaymentReceived",
+        templateId: "generated",
+        ruleVersion: "v1",
+        isArchived: false,
+        priority: 100,
+        formulas: [
+          { formulaId: "cash-received", kind: "SourceAmount", value: 0, currency: "USD" },
+          { formulaId: "component.principal", kind: "EconomicComponent", value: 0, currency: "USD" },
+          { formulaId: "component.interest", kind: "EconomicComponent", value: 0, currency: "USD" }
+        ],
+        generatedPostings: [
+          { lineId: "cash", accountPath: "assets/cash", side: "Debit", amountFormulaId: "cash-received", amount: 0, currency: "USD" },
+          { lineId: "principal", accountPath: "assets/loans", side: "Credit", amountFormulaId: "component.principal", amount: 0, currency: "USD" },
+          { lineId: "interest", accountPath: "income/interest", side: "Credit", amountFormulaId: "component.interest", amount: 0, currency: "USD" }
+        ]
+      }],
+      validationIssues: [],
+      auditTrail: [],
+      ruleTestCases: []
+    };
+    const dryRunResult: RuleDryRunResult = {
+      fundProfileId: "fund-alpha",
+      ledgerBookId: "book-primary",
+      sourceEventType: "LoanPaymentReceived",
+      effectiveDate: "2026-01-01",
+      eventAmount: 1200,
+      currency: "USD",
+      isPostingBalanced: true,
+      selectedRuleId: "posting.loan-payment",
+      ruleMatches: [],
+      generatedLines: [],
+      generatedPostingLines: [],
+      validationIssues: []
+    };
+    const services = {
+      getConfiguration: vi.fn().mockResolvedValue(workspace),
+      assessProductionReadiness: vi.fn().mockResolvedValue(null),
+      listMigrationRunArtifacts: vi.fn().mockResolvedValue({ fundProfileId: "fund-alpha", ledgerBookId: "book-primary", artifacts: [] }),
+      listMigrationWorkerPlans: vi.fn().mockResolvedValue({ fundProfileId: "fund-alpha", ledgerBookId: "book-primary", kind: null, plans: [] }),
+      listExternalGlMappingProfiles: vi.fn().mockResolvedValue([]),
+      upsertExternalGlMappingProfile: vi.fn(),
+      getProductionCertificationProfile: vi.fn(),
+      upsertProductionCertificationProfile: vi.fn(),
+      getTenantAdministrationProfile: vi.fn(),
+      upsertTenantAdministrationProfile: vi.fn(),
+      createLedgerBook: vi.fn(),
+      previewTemplate: vi.fn(),
+      upsertChartNode: vi.fn(),
+      upsertRule: vi.fn(),
+      dryRunRule: vi.fn().mockResolvedValue(dryRunResult),
+      buildJournalCandidate: vi.fn().mockResolvedValue({ issues: [], generatedPostingLines: [], evidenceLinks: [] }),
+      runRuleTests: vi.fn(),
+      saveRuleTestCase: vi.fn(),
+      approveRulePromotion: vi.fn(),
+      activate: vi.fn()
+    } as unknown as AccountingConfigurationServices;
+
+    const { result } = renderHook(() => useAccountingConfigurationViewModel(services));
+    await waitFor(() => expect(result.current.rules).toHaveLength(1));
+    expect(result.current.dryRunComponentInputs.map((input) => input.componentId))
+      .toEqual(["component.principal", "component.interest"]);
+
+    act(() => {
+      result.current.updateDryRunEventAmount("1200");
+      result.current.updateDryRunComponent("component.principal", "1000");
+      result.current.updateDryRunComponent("component.interest", "200");
+    });
+    await act(async () => {
+      await result.current.dryRunSelectedRule();
+    });
+
+    expect(services.dryRunRule).toHaveBeenCalledWith(expect.objectContaining({
+      eventAmount: 1200,
+      economicComponents: { "component.principal": 1000, "component.interest": 200 }
+    }));
+
+    await act(async () => {
+      await result.current.buildJournalCandidate();
+    });
+    expect(services.buildJournalCandidate).toHaveBeenCalledWith(expect.objectContaining({
+      eventAmount: 1200,
+      economicComponents: { "component.principal": 1000, "component.interest": 200 }
+    }));
+
+    act(() => {
+      result.current.updateDryRunComponent("component.interest", "-1");
+    });
+    await act(async () => {
+      await result.current.dryRunSelectedRule();
+    });
+    expect(services.dryRunRule).toHaveBeenCalledTimes(1);
+    expect(result.current.dryRunStatusText).toContain("non-negative amount for Interest");
+  });
+
 });

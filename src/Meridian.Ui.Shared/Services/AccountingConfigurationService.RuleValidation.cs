@@ -813,7 +813,8 @@ public sealed partial class AccountingConfigurationService
                             request.LotMutationComponents, lineCurrency, request.EconomicComponents),
                         Currency = lineCurrency,
                         Dimensions = MergeDimensions(rule.Scope, eventDimensions, line.Dimensions),
-                        Description = StampEconomicComponent(line.Description, line.AmountFormulaId, rule.Formulas)
+                        Description = StampEconomicComponent(line.Description, line.AmountFormulaId, rule.Formulas),
+                        EconomicComponentId = EconomicComponentIdFor(line.AmountFormulaId, rule.Formulas)
                     };
                 })
                 .ToArray();
@@ -871,6 +872,7 @@ public sealed partial class AccountingConfigurationService
             // The measured component or nothing; never the event amount or the line's static amount.
             // A component the event did not supply is reported by the dry run, which then generates no lines.
             AccountingRuleFormulaKindDto.EconomicComponent => ResolveEconomicComponent(formula.FormulaId, economicComponents),
+            AccountingRuleFormulaKindDto.EconomicComponentTotal => ResolveEconomicComponentTotal(economicComponents),
             _ => fallbackAmount
         };
     }

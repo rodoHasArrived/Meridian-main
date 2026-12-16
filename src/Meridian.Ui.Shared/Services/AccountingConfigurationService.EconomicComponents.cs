@@ -24,6 +24,16 @@ public sealed partial class AccountingConfigurationService
         RuleDryRunRequestDto request)
     {
         var issues = new List<AccountingConfigurationValidationIssueDto>();
+        // Components measured by a server calculation (for example a bond settlement receipt) reach every
+        // rule for that event. A rule that maps none of them is a pre-component rule: the calculation's own
+        // posting guard governs its journal, so the components are ignored entirely (not validated, not
+        // reported as unmapped). A rule that maps any of them must map all of them, validly.
+        if (request.EconomicComponentSource is not null
+            && (selectedRule is null || (ReferencedEconomicComponents(selectedRule).Count == 0 && !UsesEconomicComponentTotal(selectedRule))))
+        {
+            return issues;
+        }
+
         var supplied = request.EconomicComponents ?? new Dictionary<string, decimal>();
         var currency = NormalizeCurrency(request.Currency);
         var canonicalSupplied = new Dictionary<string, decimal>(StringComparer.Ordinal);
@@ -79,6 +89,17 @@ public sealed partial class AccountingConfigurationService
         }
 
         var referenced = ReferencedEconomicComponents(selectedRule);
+        var usesTotal = UsesEconomicComponentTotal(selectedRule);
+        if (usesTotal && canonicalSupplied.Count == 0)
+        {
+            issues.Add(Issue(
+                "rule-dry-run.economic-component-total-unavailable",
+                AccountingConfigurationValidationSeverityDto.Critical,
+                $"Posting rule '{selectedRule.RuleId}' posts the total of the event's economic components, but the event supplied none.",
+                selectedRule.RuleId,
+                "Supply the event's measured components, or use a source-amount formula for an event without components."));
+        }
+
         foreach (var component in referenced.Where(component => !canonicalSupplied.ContainsKey(component)))
         {
             issues.Add(Issue(
@@ -118,6 +139,22 @@ public sealed partial class AccountingConfigurationService
         return referenced;
     }
 
+    private static bool UsesEconomicComponentTotal(PostingRuleDto rule)
+        => rule.GeneratedPostings.Any(line => rule.Formulas.Any(formula =>
+            formula.Kind == AccountingRuleFormulaKindDto.EconomicComponentTotal &&
+            string.Equals(formula.FormulaId?.Trim(), line.AmountFormulaId?.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    private static decimal ResolveEconomicComponentTotal(IReadOnlyDictionary<string, decimal>? economicComponents)
+        => economicComponents is null
+            ? 0m
+            : economicComponents.Where(static pair => AccountingEconomicComponents.IsSupported(pair.Key)).Sum(static pair => pair.Value);
+
+    /// <summary>The component a generated line posts, when its formula is an EconomicComponent formula.</summary>
+    private static string? EconomicComponentIdFor(string? formulaId, IReadOnlyList<AccountingRuleFormulaDto> formulas)
+        => FindEconomicComponentFormula(formulaId, formulas) is { } formula
+            ? AccountingEconomicComponents.Canonicalize(formula.FormulaId)
+            : null;
+
     private static AccountingRuleFormulaDto? FindEconomicComponentFormula(
         string? formulaId,
         IReadOnlyList<AccountingRuleFormulaDto> formulas)
@@ -150,8 +187,17 @@ public sealed partial class AccountingConfigurationService
         GeneratedPostingLineDto line,
         IReadOnlyList<AccountingRuleFormulaDto> formulas,
         IReadOnlyDictionary<string, decimal>? economicComponents)
-        => FindEconomicComponentFormula(line.AmountFormulaId, formulas) is { } formula
-           && ResolveEconomicComponent(formula.FormulaId, economicComponents) == 0m;
+    {
+        if (FindEconomicComponentFormula(line.AmountFormulaId, formulas) is { } formula)
+        {
+            return ResolveEconomicComponent(formula.FormulaId, economicComponents) == 0m;
+        }
+
+        return formulas.Any(item => item.Kind == AccountingRuleFormulaKindDto.EconomicComponentTotal &&
+                                    string.Equals(item.FormulaId?.Trim(), line.AmountFormulaId?.Trim(), StringComparison.OrdinalIgnoreCase))
+               && economicComponents is { Count: > 0 }
+               && ResolveEconomicComponentTotal(economicComponents) == 0m;
+    }
 
     /// <summary>
     /// Records which component produced a line in the generated line's description, so a reviewer can tell
@@ -199,7 +245,9 @@ public sealed partial class AccountingConfigurationService
 
         foreach (var allocation in rule.Allocations)
         {
-            if (FindEconomicComponentFormula(allocation.FormulaId, rule.Formulas) is not null)
+            var weightFormula = rule.Formulas.FirstOrDefault(item =>
+                string.Equals(item.FormulaId?.Trim(), allocation.FormulaId?.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (weightFormula?.Kind is AccountingRuleFormulaKindDto.EconomicComponent or AccountingRuleFormulaKindDto.EconomicComponentTotal)
             {
                 yield return Issue(
                     "posting-rule.allocation-economic-component",

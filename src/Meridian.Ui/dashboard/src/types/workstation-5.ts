@@ -659,7 +659,8 @@ export type AccountingRuleFormulaKind =
   | "PercentageOfSourceAmount"
   | "AllocationResidual"
   | "LotMutationComponent"
-  | "EconomicComponent";
+  | "EconomicComponent"
+  | "EconomicComponentTotal";
 
 /**
  * Supported economic component ids (`AccountingEconomicComponents` on the server). An
@@ -670,7 +671,8 @@ export type AccountingEconomicComponentId =
   | "component.interest"
   | "component.accruedInterest"
   | "component.commission"
-  | "component.fee";
+  | "component.fee"
+  | "component.withholdingTax";
 export type AllocationRuleBasis = "FixedPercent" | "InvestorCommitment" | "CapitalAccountBalance" | "StrategyWeight" | "CustomFormula";
 export type JournalEntryLifecycleAction = "Validate" | "Submit" | "Approve" | "Reject" | "Post" | "Reverse" | "Rebook" | "LockAfterClose";
 export type PrivateCapitalFundEventLedgerReadiness =
@@ -1374,6 +1376,8 @@ export interface GeneratedPostingLine {
   currency: string;
   dimensions?: LedgerDimensionSet | null;
   description?: string | null;
+  /** Set by the dry run when the line posts a measured economic component. */
+  economicComponentId?: AccountingEconomicComponentId | null;
 }
 
 export interface RulePromotionApproval {
@@ -1697,6 +1701,8 @@ export interface PostingRuleJournalCandidateRequest {
   evidenceLinks?: string[] | null;
   tenantId?: string | null;
   companyId?: string | null;
+  /** Measured parts of the event keyed by component id; passed to the rule dry run unchanged. */
+  economicComponents?: Partial<Record<AccountingEconomicComponentId, number>> | null;
   bookContext?: AccountingBookContext | null;
   bookPositionId?: string | null;
   economicEvent?: EconomicEventReference | null;

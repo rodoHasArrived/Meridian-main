@@ -144,6 +144,24 @@ public sealed partial class AccountingPostingCandidateService :
             typedProjectionIssues,
             ct).ConfigureAwait(false);
 
+        // A bond settlement receipt already measures the acquisition's parts; feed them to the rule rather
+        // than asking the caller to restate them. A caller-stated split must agree with the calculation.
+        var componentIssues = new List<PostingRuleJournalCandidateIssueDto>();
+        var economicComponents = request.EconomicComponents;
+        string? economicComponentSource = null;
+        if (AccountingEconomicComponentSources.FromBondSettlement(request.AssetLotMutation) is { } calculated)
+        {
+            if (request.EconomicComponents is { } stated && !SameComponents(stated, calculated.Components))
+                componentIssues.Add(Issue(
+                    "posting-candidate.economic-components-calculation-mismatch",
+                    AccountingConfigurationValidationSeverityDto.Critical,
+                    "The stated economic components differ from the bond settlement receipt that measured this acquisition.",
+                    "economicComponents",
+                    "Omit the components and let the settlement receipt supply them, or correct the receipt."));
+            economicComponents = calculated.Components;
+            economicComponentSource = calculated.Source;
+        }
+
         var dryRun = await _configurationService.DryRunPostingRuleAsync(
                 new RuleDryRunRequestDto(
                     request.FundProfileId,
@@ -168,7 +186,10 @@ public sealed partial class AccountingPostingCandidateService :
                         : null,
                     // Measured parts of the event (principal, interest, accrued interest, commission,
                     // fee) from its calculation owner. The rule maps them to accounts; it never derives them.
-                    EconomicComponents: request.EconomicComponents),
+                    EconomicComponents: economicComponents)
+                {
+                    EconomicComponentSource = economicComponentSource
+                },
                 ct)
             .ConfigureAwait(false);
 
@@ -197,6 +218,7 @@ public sealed partial class AccountingPostingCandidateService :
             .Select(ToCandidateIssue)
             .ToList();
         issues.AddRange(typedProjectionIssues);
+        issues.AddRange(componentIssues);
         var selectedRuleVersion = dryRun.RuleMatches
             .Where(match => match.IsMatched)
             .Where(match => string.Equals(match.RuleId, dryRun.SelectedRuleId, StringComparison.OrdinalIgnoreCase))
@@ -504,6 +526,9 @@ public sealed partial class AccountingPostingCandidateService :
             }
         }
 
+        if (write is not null)
+            write = WithEconomicComponentLineage(write, dryRun, selectedRuleVersion, economicComponentSource, request.BondCouponRecognition);
+
         return new AccountingPostingCandidateWriteResult(
             new PostingRuleJournalCandidateResultDto(
                 dryRun,
@@ -540,6 +565,50 @@ public sealed partial class AccountingPostingCandidateService :
                 RulePackReference = request.RulePackReference
             },
             write);
+    }
+
+    /// <summary>
+    /// Records on the journal which measured component each line posts: component-formula lines from the
+    /// selected rule, and coupon-calculation lines by the account role the calculation bound. Lives in
+    /// journal metadata, not in the candidate result, so drafts retained before lineage existed still post.
+    /// </summary>
+    private static LedgerJournalEntryWrite WithEconomicComponentLineage(
+        LedgerJournalEntryWrite write,
+        RuleDryRunResultDto dryRun,
+        string? selectedRuleVersion,
+        string? componentSource,
+        BondCouponRecognitionInstructionDto? coupon)
+    {
+        var lineage = AccountingEconomicComponentSources.BuildLineage(dryRun.GeneratedPostingLines, write.Entry.Lines, line =>
+        {
+            if (line.EconomicComponentId is { } ruleComponent)
+                return (ruleComponent,
+                    $"{componentSource ?? AccountingEconomicComponentSources.EventSuppliedSource} via rule:{dryRun.SelectedRuleId}/{selectedRuleVersion}");
+            if (coupon is not null && AccountingEconomicComponentSources.ForCouponLine(coupon, line.AccountPath) is { } couponComponent)
+                return (couponComponent, coupon.ModelVersion);
+            return null;
+        });
+        if (lineage is null)
+            return write;
+        var entry = write.Entry;
+        return write with
+        {
+            Entry = new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description, entry.Lines,
+                entry.Metadata with { EconomicComponentLineage = lineage })
+        };
+    }
+
+    private static bool SameComponents(IReadOnlyDictionary<string, decimal> stated, IReadOnlyDictionary<string, decimal> calculated)
+    {
+        var canonical = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var (key, amount) in stated)
+        {
+            if (AccountingEconomicComponents.Canonicalize(key) is not { } id || !canonical.TryAdd(id, amount))
+                return false;
+        }
+
+        return canonical.Count == calculated.Count
+               && calculated.All(pair => canonical.TryGetValue(pair.Key, out var amount) && amount == pair.Value);
     }
 
     private async Task<decimal?> ResolveTypedInstrumentProjectionAsync(

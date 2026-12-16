@@ -52,6 +52,16 @@ public static class AccountingEconomicComponents
     /// <summary>Other transaction fee on the event (exchange, clearing, regulatory or servicing fee).</summary>
     public const string Fee = "component.fee";
 
+    /// <summary>Tax withheld at source from income paid or received with the event.</summary>
+    public const string WithholdingTax = "component.withholdingTax";
+
+    /// <summary>
+    /// Version of the per-line component lineage written to posted journals
+    /// (<c>JournalEntryMetadata.EconomicComponentLineage</c>). Bump it when the meaning of a recorded
+    /// lineage entry changes; readers keep the version a journal was posted with.
+    /// </summary>
+    public const int LineageSchemaVersion = 1;
+
     /// <summary>Every supported component, in a stable display order.</summary>
     public static IReadOnlyList<AccountingEconomicComponentDefinitionDto> Definitions { get; } =
     [
@@ -60,6 +70,7 @@ public static class AccountingEconomicComponents
         new(AccruedInterest, "Accrued interest", "Interest already carried in an interest receivable (a collection relieves it) or bought with a purchase (the purchase adds to it). Never recognized as income again."),
         new(Commission, "Commission", "Brokerage commission charged on the event."),
         new(Fee, "Fee", "Another transaction fee charged on the event, such as exchange, clearing, regulatory or servicing fees."),
+        new(WithholdingTax, "Withholding tax", "Tax withheld at source from income paid or received with the event. A rule normally posts it to a tax receivable or expense; it is never income."),
     ];
 
     private static readonly Dictionary<string, string> CanonicalIds = Definitions

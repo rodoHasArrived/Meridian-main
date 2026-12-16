@@ -363,11 +363,11 @@ classDiagram
         +string Currency
         +LedgerDimensionSetDto? Dimensions
         +IReadOnlyDictionary~string__decimal~? EconomicComponents
+        +string? EconomicComponentSource
         +DateOnly EffectiveDate
         +decimal EventAmount
         +string FundProfileId
         +string? InstrumentSymbol
-        +Guid? LedgerBookId
     }
     class Meridian_Contracts_Ledger_RuleDryRunResultDto["RuleDryRunResultDto"] {
         +string Currency

@@ -534,6 +534,37 @@ export function AccountingConfigurationPanel({ view }: { view: AccountingConfigu
             <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">{view.emptyText}</p>
           )}
 
+          {view.dryRunComponentInputs.length > 0 ? (
+            <fieldset className="rounded-md border border-border p-3" aria-describedby="rules-studio-component-help">
+              <legend className="px-1 text-sm font-semibold text-foreground">Dry-run economic components</legend>
+              <p id="rules-studio-component-help" className="mb-2 text-xs text-muted-foreground">
+                This rule posts measured parts of the event. Enter each part as measured; leave a part blank to treat it as not supplied (the dry run reports it, it is never assumed to be zero).
+              </p>
+              <div className="grid gap-3 md:grid-cols-3">
+                <FormRow label="Event amount" labelFor="rules-studio-dry-run-event-amount">
+                  <Input
+                    id="rules-studio-dry-run-event-amount"
+                    inputMode="decimal"
+                    placeholder="Rule sample amount"
+                    value={view.dryRunEventAmountText}
+                    onChange={(event) => view.updateDryRunEventAmount(event.currentTarget.value)}
+                  />
+                </FormRow>
+                {view.dryRunComponentInputs.map((input) => (
+                  <FormRow key={input.componentId} label={input.label} labelFor={`rules-studio-component-${input.componentId}`}>
+                    <Input
+                      id={`rules-studio-component-${input.componentId}`}
+                      inputMode="decimal"
+                      title={input.meaning}
+                      placeholder="Not supplied"
+                      value={input.value}
+                      onChange={(event) => view.updateDryRunComponent(input.componentId, event.currentTarget.value)}
+                    />
+                  </FormRow>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
           {view.dryRunPreview ? (
             <div className="rounded-lg border border-primary/25 bg-primary/5 p-3" role="region" aria-label="Accounting rule dry-run preview">
               <div className="flex flex-wrap items-center justify-between gap-2">

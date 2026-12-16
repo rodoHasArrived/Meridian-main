@@ -772,6 +772,7 @@ public sealed partial class AccountingConfigurationService
             AccountingRuleFormulaKindDto.LotMutationComponent => false,
             // Rejected as an allocation weight by ValidateEconomicComponentFormulas.
             AccountingRuleFormulaKindDto.EconomicComponent => false,
+            AccountingRuleFormulaKindDto.EconomicComponentTotal => false,
             _ => false
         };
 
