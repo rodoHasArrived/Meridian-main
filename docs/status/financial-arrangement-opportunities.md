@@ -165,3 +165,66 @@ Scores use 1–5 for financial defensibility, user value, extensibility, downstr
 
 **Next batch:** retain call and prepayment scenarios in evidence packets, then explicit-installment authoring.
 
+
+## Run at baseline `0c2a2b73` (2026-12-16): holder puts and the floating-rate shift grid
+
+**Decision.** Add holder put rights to the fixed-rate bullet template, with hypothetical put scenarios. Also add a floating-rate shift grid that separates the floor and cap effect period by period. Neither adds a calculation path. The engine already prices `Put` exercises the same way as calls and already shifts projected resets by ±100/200/300 bp. Call and put scenarios now share one side-generic implementation in `FinancialArrangementScenarios.RunExerciseScenarios`. The floor and cap effect is the engine's own interest with and without the stated bounds, so no rate arithmetic is duplicated.
+
+**Active work considered.** Open PR #4410 (this routine's previous run) retains call and prepayment scenarios in evidence and adds explicit-installment authoring. It touches the evidence files, the endpoints file, the workbench service, the builder component, the shared browser types and this document. This change adds new files for its contracts, API client, types and panel. It makes additive edits to the shared files, so the two can merge in either order. Separately, #4377 owns revolving facility preview in Lending, #4374 owns CD accrual comparison and #4408 owns brokerage decision studies. None of them touches the builder contracts.
+
+**Scenario findings.**
+
+| Scenario | Finding at baseline | Consequence |
+| --- | --- | --- |
+| A bond carries a holder put | The engine has a `Put` side; the builder had no term for it, so a put could not be represented | Add `puts` (omitted when absent) mapped to engine `Put` entries |
+| A put exists but has not been exercised | Must not change the contractual projection | Base case unchanged; capability `PutOptionality: Partial`; ladder lists it as a contingency |
+| A put below par | The engine's premium is clean price less principal, which is negative below par | Report it as a negative `RedemptionPremium` line, not netted into principal |
+| A bond is callable and puttable | Exercise entries are per side | Scenarios filter by side; a call scenario never shows a put and vice versa |
+| A floater has an all-in floor that binds only under downward shifts | The single preview and `RateScenario` show interest but not which bound changed it | Grid reports `unboundedInterest` and `boundEffect` per period from a bounds-removed engine run |
+| A rate exactly at the floor | A difference-based label would otherwise be ambiguous | Zero effect is reported as `None`; documented with the −100 bp fixture |
+| A floater has no pinned curve | Engine blocks `ForwardCurveMissing` | Grid refused with `BaseCaseNotCalculated`; zero never substituted |
+| Every period in view is observed | Shifts cannot change interest | `NoProjectedResets` info; all deltas zero |
+
+### Opportunities considered this run
+
+| # | Opportunity (beneficiary) | Smallest useful increment | Decision |
+| --- | --- | --- | --- |
+| 1 | Represent holder puts (fixed-income analysts) | Optional `puts` term mapped to the engine's Put side | Selected |
+| 2 | Project hypothetical puts (investment analysts) | Side-generic scenario path shared with calls | Selected with 1 |
+| 3 | Floating-rate shift grid (lenders, treasury) | All engine parallel shifts in one response | Selected |
+| 4 | Floor and cap attribution (credit reviewers) | Bounded less unbounded engine interest per period | Selected with 3 |
+| 5 | Browser authoring of puts, put scenarios and the grid with a curve pin | One new panel reusing `ExactCurveInputs` | Selected |
+| 6 | Retain put scenarios and shift grids in evidence packets | Extend #4410's v2 packet | Next, after #4410 lands |
+| 7 | Opening-balance fees in portable evidence | Fee-complete engine contract or fee-line replay | Deferred (named next by #4410) |
+| 8 | Accrued-interest election for mid-period prepayment | New contractual term | Deferred: contractual term owner |
+| 9 | Puts on loan templates (lender acceleration rights) | Put entries on amortizing streams | Deferred: partial-balance semantics on amortizing schedules |
+| 10 | Notice periods for calls and puts | Engine notice bounds through builder terms | Deferred: needs a business-day notice election in the definition |
+| 11 | Make-whole calls | Engine make-whole terms with a pinned benchmark | Deferred: benchmark governance and valuation owner |
+| 12 | Explicit-path rate stress (`Stress`) | User rate path per reset | Deferred: assumption governance |
+| 13 | Reference-rate-only floors | Engine bound on the reference before spread | Deferred: needs an engine change and its own methodology |
+| 14 | Rate-shift grid on the obligation ladder | Shifted interest by bucket | Deferred: needs a ladder per scenario and aggregation rules |
+| 15 | Break-even spread solver | Solve the spread equalizing two analytical PVs | Experimental |
+| 16 | Put-adjusted yield ("yield to worst" for holders) | Min/max over scenario effective rates | Rejected: implies exercise behaviour the builder does not model |
+| 17 | Amendment preview of floating spread | Effective-dated spread revision | Deferred: engine has no spread steps |
+| 18 | WPF parity for builder panels | Desktop views over the same routes | Deferred: Windows-only validation |
+| 19 | Treasury overlay of hypothetical obligations | Tagged lines in a treasury scenario | Deferred to treasury ownership |
+| 20 | Governed-curve valuation adapter | Discount eligible cash on a pinned discount curve | Deferred: valuation ownership and credit basis |
+| 21 | Accounting readiness for fees | Missing policy report, zero journals | Deferred: accounting policy owner |
+| 22 | Server-side drafts | Scoped hypothetical drafts with concurrency | Deferred: retention and permission ownership |
+
+### Ranking
+
+Scores use 1–5 for financial defensibility, user value, extensibility, downstream use, reuse, delivery ease, maintenance ease and confidence, in that order.
+
+| Rank | Opportunity | Scores |
+| --- | --- | --- |
+| 1 | Holder puts and put scenarios (1–2) | 5 / 4 / 5 / 4 / 5 / 5 / 5 / 5 |
+| 2 | Shift grid with floor/cap attribution (3–4) | 5 / 5 / 4 / 4 / 5 / 4 / 4 / 5 |
+| 3 | Browser panel with curve pin (5) | 5 / 4 / 3 / 4 / 5 / 4 / 4 / 4 |
+| 4 | Retain put and shift results in evidence (6) | 5 / 4 / 4 / 4 / 5 / 3 / 4 / 4 |
+| 5 | Opening-balance fees in evidence (7) | 4 / 4 / 4 / 4 / 4 / 3 / 3 / 3 |
+| 6 | Notice periods for calls and puts (10) | 4 / 3 / 4 / 3 / 5 / 3 / 4 / 4 |
+
+**Engineering economics.** Puts needed no new engine behaviour. The work was one optional term, one mapping, validation and a side parameter on existing scenario code. The marginal cost of the next exercise-style right (for example notice periods) is now a builder term, not a second scenario implementation.
+
+**Next batch:** once #4410 lands, retain put scenarios and shift grids in evidence packets. Then decide the opening-balance fee export question #4410 deferred.
