@@ -2,7 +2,7 @@
 title: Operator Documentation
 status: active
 owner: core-team
-reviewed: 2026-11-13
+reviewed: 2026-12-16
 audience: operators
 ---
 
@@ -101,12 +101,12 @@ supported. Historical links pinned to a Git commit remain evidence for that comm
 | Legacy path | Canonical replacement | Status | Notes |
 | --- | --- | --- | --- |
 | `docs/operations/README.md` | [README.md](./README.md) | Canonical | legacy routing hub; folder retired 2026-12-14 |
-| `docs/operations/broker-order-routing-phased-runbook.md` | [README.md](./README.md) | Canonical | migration retained as historical archive + routing index |
-| `docs/operations/canonical-buyer-workflow.md` | [README.md](./README.md) | Canonical | migration retained as historical archive + routing index |
+| `docs/operations/broker-order-routing-phased-runbook.md` | [README.md](./README.md) | Canonical | legacy route mapped here; no in-repository archive is retained |
+| `docs/operations/canonical-buyer-workflow.md` | [README.md](./README.md) | Canonical | legacy route mapped here; no in-repository archive is retained |
 | `docs/operations/operator-runbook.md` | [operator-runbook.md](./operator-runbook.md) | Canonical | active per-alert runbook; every `runbook_url` resolves here; redirect stub removed 2026-12-14 |
-| `docs/operations/provider-credential-management.md` | [provider-credentials.md](./provider-credentials.md) | Canonical | archived copy maintained |
-| `docs/operations/preflight-checklist.md` | [preflight-checklist.md](./preflight-checklist.md) | Canonical | legacy as source-material during migration |
-| `docs/operations/reconciliation-operations.md` | [reconciliation-operations.md](./reconciliation-operations.md) | Canonical | archived source retained |
+| `docs/operations/provider-credential-management.md` | [provider-credentials.md](./provider-credentials.md) | Canonical | legacy route mapped to current procedure; historical content is in git history |
+| `docs/operations/preflight-checklist.md` | [preflight-checklist.md](./preflight-checklist.md) | Canonical | legacy route mapped to the current procedure |
+| `docs/operations/reconciliation-operations.md` | [reconciliation-operations.md](./reconciliation-operations.md) | Canonical | legacy route mapped to current procedure; historical content is in git history |
 | `docs/operations/reconciliation-runbook.md` | [reconciliation-operations.md](./reconciliation-operations.md) | Canonical | legacy reconciliation runbook merged into canonical lane |
 | `docs/operations/reconciliation-policy-operations.md` | [reconciliation-operations.md](./reconciliation-operations.md) | Canonical | legacy policy content merged |
 | `docs/operations/reconciliation-resilience-runbook.md` | [reconciliation-operations.md](./reconciliation-operations.md) | Canonical | resilience posture indexed from canonical lane |
@@ -181,7 +181,8 @@ handoff. Keep option definitions in Reference and link them instead of duplicati
 ## Operator Rules
 
 - Use provider lookup/capability claims only via [Reference](../reference/README.md#canonical-lookup-areas).
-- Keep setup/procedure docs in this folder and `docs/start/`; archive superseded one-off paths after replacement links exist.
+- Keep setup/procedure docs in this folder and `docs/start/`; remove superseded one-off paths after
+  replacement links exist, or retain them with a status note and replacement link.
 - Do not claim operational readiness until evidence artifacts from support packets, status proofs, and runbook-linked checks are attached.
 - Preserve evidence-first rollback and handoff language for all incident and deployment updates.
 - Do not hand-edit generated operator-facing docs. If generation is required, update source inputs and regenerate outputs.
@@ -202,10 +203,11 @@ handoff. Keep option definitions in Reference and link them instead of duplicati
 - Source-of-truth for implementation remains in the owning `src/**` module READMEs and `docs/source/data/source-modules.yml`.
 - Runbook posture that changes delivery state must align to roadmap rows in `docs/roadmap/data/*.yml` and generated roadmap outputs.
 
-## Legacy-to-Archive Rules
+## Legacy Route and History Rules
 
-- Keep useful superseded content in place with a status note and replacement link, or delete it
-  with explicit approval and point to a commit-pinned permalink. Do not recreate an `archive/` folder
+- Keep useful superseded content in place with a status note and replacement link, or remove it
+  when the migration is complete; git history retains removed material. Use a commit-pinned permalink
+  when historical context is needed. Do not recreate an `archive/` folder
   ([retired material policy](../README.md#retired-material-policy)).
 - Keep compatibility stubs while active consumers or inbound links require them; remove a stub
   only after those consumers and links move to the canonical replacement.
