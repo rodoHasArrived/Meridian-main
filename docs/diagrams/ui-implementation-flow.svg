@@ -187,9 +187,9 @@
 <polygon fill="#1d4ed8" stroke="#60a5fa" points="835.65,-762.8 634.35,-762.8 634.35,-704.4 841.65,-704.4 841.65,-756.8 835.65,-762.8"/>
 <polyline fill="none" stroke="#60a5fa" points="835.65,-762.8 835.65,-756.8"/>
 <polyline fill="none" stroke="#60a5fa" points="841.65,-756.8 835.65,-756.8"/>
-<text xml:space="preserve" text-anchor="middle" x="738" y="-746.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Source fingerprint: f6afb052b77b</text>
+<text xml:space="preserve" text-anchor="middle" x="738" y="-746.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Source fingerprint: c61c423b1a9d</text>
 <text xml:space="preserve" text-anchor="middle" x="738" y="-729.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Transient pages in App.xaml.cs: 5</text>
-<text xml:space="preserve" text-anchor="middle" x="738" y="-712.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Registry tags: 98</text>
+<text xml:space="preserve" text-anchor="middle" x="738" y="-712.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Registry tags: 99</text>
 </g>
 <!-- app -->
 <g id="node2" class="node">
@@ -451,7 +451,7 @@
 <title>section_11</title>
 <polygon fill="#0f172a" stroke="#64748b" points="2986.71,-181.8 2983.71,-185.8 2962.71,-185.8 2959.71,-181.8 2839.29,-181.8 2839.29,-123.4 2986.71,-123.4 2986.71,-181.8"/>
 <text xml:space="preserve" text-anchor="middle" x="2913" y="-165.2" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">Accounting / Fund Ops</text>
-<text xml:space="preserve" text-anchor="middle" x="2913" y="-148.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">13 page classes</text>
+<text xml:space="preserve" text-anchor="middle" x="2913" y="-148.4" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">14 page classes</text>
 <text xml:space="preserve" text-anchor="middle" x="2913" y="-131.6" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">0 transient registrations</text>
 </g>
 <!-- views&#45;&gt;section_11 -->
@@ -1100,7 +1100,7 @@
 <polygon fill="#0f172a" stroke="#64748b" points="3639.48,-63.2 3506.52,-63.2 3506.52,-27.2 3645.48,-27.2 3645.48,-57.2 3639.48,-63.2"/>
 <polyline fill="none" stroke="#64748b" points="3639.48,-63.2 3639.48,-57.2"/>
 <polyline fill="none" stroke="#64748b" points="3645.48,-57.2 3639.48,-57.2"/>
-<text xml:space="preserve" text-anchor="middle" x="3576" y="-41" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">+ 5 more page classes</text>
+<text xml:space="preserve" text-anchor="middle" x="3576" y="-41" font-family="Segoe UI" font-size="14.00" fill="#e2e8f0">+ 6 more page classes</text>
 </g>
 <!-- section_11&#45;&gt;section_11_more -->
 <g id="edge43" class="edge">

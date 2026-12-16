@@ -23362,6 +23362,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginCertificationReadinessCodes"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginCertificationReadinessDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.MarginCertificationRequestDto"
     },
     {
@@ -65266,6 +65278,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.MarginControlAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.MarginCertificationReadinessDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MarginControlAccountDto",
       "target": "contract:Meridian.Contracts.Workstation.MarginPositionContributionDto"
     },
     {
@@ -84377,7 +84395,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "9f784a1efbf4e75e3922dbfd17228a811132716be04b996f69dd5600a5e164ef",
+  "fingerprint": "38bf0e9db1d63b3e843c64724f763b6df18ec119ffd536f40c43eb1221c6f09f",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -107789,6 +107807,18 @@
       "label": "Meridian.Contracts.Workstation.MarginBorrowRecallDto"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.MarginCertificationReadinessCodes",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginCertificationReadinessCodes"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.MarginCertificationReadinessDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginCertificationReadinessDto"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.MarginCertificationRequestDto",
       "kind": "contract-type",
@@ -123983,11 +124013,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5229,
-    "contract_set_memberships": 6933,
-    "edges": 14022,
+    "contract_references": 5230,
+    "contract_set_memberships": 6935,
+    "edges": 14025,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6865
+    "nodes": 6867
   }
 }

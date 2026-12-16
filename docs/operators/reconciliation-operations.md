@@ -263,11 +263,21 @@ mapping profile, or uploaded file.
    the shadow is an operator diagnostic and must not drive liquidation or accounting entries.
 4. Inspect activity-cursor alerts, short/borrow evidence, option lifecycle counts, tax-lot counts,
    and position-level shadow contributions before clearing a variance.
-5. Treat intraday snapshots as provisional. At end of day, certify only when the surface reports an
-   EOD candidate and has no stale, incomplete, or critical evidence. Certification is durable,
-   permission checked, actor attributed, and scoped to the exact provider/account/as-of snapshot.
-   Margin Control treats evidence older than 72 hours, or materially future-dated evidence, as stale
-   and requires a fresh fetch before certification.
+5. Treat intraday snapshots as provisional. Each account states whether the server would accept an
+   end-of-day certification now. When it would not, the account shows **Not ready to certify** with
+   the blocking prerequisite and the next step; the certify form appears only for a ready snapshot.
+   The server checks, in order: already certified, intraday snapshot, stale evidence, incomplete
+   provider activity, then a critical provider condition (a margin deficit or an account or trading
+   block). The certification command applies the same rule, so it refuses (409) for the reason the
+   account already showed. Certification is durable, permission checked, actor attributed, and
+   scoped to the exact provider/account/as-of snapshot. A certified snapshot is not re-certified:
+   the original certifier, time and note are kept. Margin Control treats evidence older than 72
+   hours, or materially future-dated evidence, as stale and requires a fresh fetch before
+   certification. The summary shows **EOD certification candidates** (snapshots awaiting
+   certification) beside **Ready to certify** (those the server would accept now).
+6. The Windows desktop workstation has the same review and certification under
+   `Accounting` -> `Fund Ops` -> `Margin control`, over the same routes and readiness. Stress,
+   financing-cost and borrow-financing panels are browser-only for now.
 
 ### Securities borrow on each account
 
