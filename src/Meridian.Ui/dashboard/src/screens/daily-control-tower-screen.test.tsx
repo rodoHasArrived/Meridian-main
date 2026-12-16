@@ -603,3 +603,22 @@ describe("Today source URL state", () => {
     expect(screen.getByTestId("today-location")).toHaveTextContent("?symbol=MSFT#evidence");
   });
 });
+
+it("keeps severity counts separate from source totals and navigates within the filtered queue", async () => {
+  const user = userEvent.setup();
+  await renderLoaded();
+  const total = screen.getByTestId("today-attention-count").textContent;
+  const filters = within(screen.getByRole("group", { name: "Filter matching items by severity" }));
+  await user.click(filters.getByRole("button", { name: /^Blocked / }));
+  expect(gridRowKeys().length).toBeGreaterThan(0);
+  expect(gridRowKeys().length).toBeLessThan(4);
+  expect(screen.getByTestId("today-attention-count").textContent).toBe(total);
+  await user.click(filters.getByRole("button", { name: "All severities 4" }));
+  const first = document.querySelector("#daily-control-tower-queue [aria-selected=true]");
+  expect(first).not.toBeNull();
+  await user.click(screen.getByRole("button", { name: "Next item" }));
+  expect(first).not.toHaveAttribute("aria-selected", "true");
+  expect(document.querySelector("#daily-control-tower-queue [aria-selected=true]")).not.toBeNull();
+  await user.click(screen.getByRole("button", { name: "Previous item" }));
+  expect(first).toHaveAttribute("aria-selected", "true");
+});

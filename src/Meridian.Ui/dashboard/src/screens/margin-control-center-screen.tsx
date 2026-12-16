@@ -92,7 +92,12 @@ export function MarginControlCenterScreen() {
 
       <FinancingCostPanel />
 
-      <MarginStressPanel />
+      <MarginStressPanel accounts={(data?.accounts ?? []).map((account) => ({
+        providerId: account.providerId,
+        accountId: account.accountId,
+        currency: account.currency,
+        symbols: [...new Set((account.positionContributions ?? []).map((position) => position.symbol))]
+      }))} />
     </section>
   );
 }
