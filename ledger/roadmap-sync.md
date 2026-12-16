@@ -14,6 +14,10 @@ Task: weekly roadmap-sync. Reads `ledger/roadmap-truth.md` as the work list (mis
 | self-check | docs/roadmap/data/roadmap-items.yml | W12-BOOK-001 | pr_references | [4005, 4016, 4087] | [4005, 4016, 4087, 4203, 4224, 4241] | https://github.com/rodoHasArrived/Meridian-main/pull/4294 | merged 2026-12-14 |
 | self-check | docs/roadmap/data/roadmap-items.yml | W10-STRESS-001, W10-ALM-001, W12-BOOK-001 | last_reviewed | 2026-12-10 / 12-08 / 12-11 | 2026-12-14 | https://github.com/rodoHasArrived/Meridian-main/pull/4294 | merged 2026-12-14 |
 | self-check | docs/roadmap/data/roadmap-items.yml | W10-ARRANGE-001 | pr_references; evidence; last_reviewed | [4028]; 3 entries+doc; 2026-12-08 | [4028, 4275]; +FinancialArrangementScenarioTests.cs; 2026-12-14 | https://github.com/rodoHasArrived/Meridian-main/pull/4306 | merged 2026-12-14 |
+| self-check | docs/roadmap/data/roadmap-items.yml | W10-TAX-001 | pr_references; evidence; last_reviewed | [3104]; 11 entries; 2026-10-28 | [3104, 4304]; +LotReliefOptimizerTests.cs; 2026-12-16 | https://github.com/rodoHasArrived/Meridian-main/pull/4411 | draft (open) |
+| self-check | docs/roadmap/data/roadmap-items.yml | W10-ARRANGE-001 | pr_references; evidence; last_reviewed | [4028, 4275]; 6 entries; 2026-12-14 | [4028, 4275, 4295]; +FinancialArrangementObligationTests.cs; 2026-12-16 | https://github.com/rodoHasArrived/Meridian-main/pull/4411 | draft (open) |
+| self-check | docs/roadmap/data/roadmap-items.yml | W1-DATA-PROVCFG-001 | pr_references | [..., 4057] | [..., 4057, 4344] | https://github.com/rodoHasArrived/Meridian-main/pull/4411 | draft (open) |
+| self-check | docs/roadmap/data/roadmap-items.yml | W1-DATA-OBS-001 | pr_references | [..., 4103] | [..., 4103, 4361] | https://github.com/rodoHasArrived/Meridian-main/pull/4411 | draft (open) |
 
 ## Owner questions
 
@@ -25,6 +29,8 @@ Task: weekly roadmap-sync. Reads `ledger/roadmap-truth.md` as the work list (mis
 | RS-Q4 | Track WPF parity gaps named in #4174 (export rights) and #4190 (ALM) explicitly under W8-WPF-PARITY-001? | 2026-12-14 | open (PR 4294 merged; questions unanswered) |
 | RS-Q5 | Anchor #4261 (Alpha Vantage intraday, Batch U) under W1-DATA-OBS-001? | 2026-12-14 | open (PR 4306 merged; questions unanswered) |
 | RS-Q6 | Anchor unanchored 2026-12-14 merges (#4252, #4256, #4300, #4225, #4296, #4298, #4297, #4254, #4270, #4288) to existing items? | 2026-12-14 | open (PR 4306 merged; questions unanswered) |
+| RS-Q7 | #4251 names a missing WPF cross-basis bridge panel as a W8-WPF-PARITY-001 gap; track it there (extends RS-Q4)? | 2026-12-16 | open (PR 4411) |
+| RS-Q8 | Anchor unnamed merges: #4347 -> W10-ALM-001; #4351 -> W10-ARRANGE-001; #4352 -> W10-CFSCEN-001 or W10-STRESS-001? | 2026-12-16 | open (PR 4411) |
 
 ## Run log
 
@@ -32,3 +38,4 @@ Task: weekly roadmap-sync. Reads `ledger/roadmap-truth.md` as the work list (mis
 - 2026-12-14 12:56Z: PR #4294 merged after all required checks (quality-gate) passed; Codex review no findings.
 - 2026-12-14 16:32Z run: roadmap-truth.md still missing; focused check of merges after #4294 (12 non-dependabot PRs). Only #4275 named an item (W10-ARRANGE-001); recorded in draft PR #4306. Validator exit 0; regen converged (optional PlantUML docker step unavailable).
 - 2026-12-14 19:50Z: PR #4306 merged; Codex review no findings.
+- 2026-12-16 04:38Z run: roadmap-truth.md still missing; focused check of 95 non-dependabot merges after #4306 against 87 item IDs. 4 items got PR refs (#4304, #4295, #4344, #4361) in draft PR #4411. Validator 0/0; regen converged (only the optional PlantUML docker step failed). RS-Q1 to RS-Q6 still unanswered.
