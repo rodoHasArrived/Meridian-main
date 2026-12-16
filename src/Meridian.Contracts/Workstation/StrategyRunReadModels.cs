@@ -782,7 +782,11 @@ public sealed record LedgerJournalLine(
     [property: JsonPropertyName("sleeveScopeDisplayName")] string? SleeveScopeDisplayName = null,
     [property: JsonPropertyName("vehicleScopeId")] string? VehicleScopeId = null,
     [property: JsonPropertyName("vehicleScopeDisplayName")] string? VehicleScopeDisplayName = null,
-    LedgerDimensionSetDto? Dimensions = null);
+    LedgerDimensionSetDto? Dimensions = null)
+{
+    public string TotalDebitsExact => TotalDebits.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public string TotalCreditsExact => TotalCredits.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
 
 /// <summary>
 /// Comparison row used when reviewing multiple runs side by side.

@@ -58,6 +58,36 @@ public sealed class FinancialValueReadContractTests
     }
 
     [Fact]
+    public void RunJournal_PreservesInvariantExactTotalsAndLegacyNumbers()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+            var row = new LedgerJournalLine(Guid.Empty, DateTimeOffset.UnixEpoch, "Journal totals",
+                9007199254740993.0100m, 9007199254740993.0101m, 2);
+            var zero = row with { TotalDebits = 0m, TotalCredits = 0.00m };
+            using var document = JsonDocument.Parse(JsonSerializer.Serialize(new[] { row, zero }, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+            var totals = document.RootElement[0];
+            totals.GetProperty("totalDebitsExact").GetString().Should().Be("9007199254740993.0100");
+            totals.GetProperty("totalCreditsExact").GetString().Should().Be("9007199254740993.0101");
+            totals.GetProperty("totalDebits").GetDecimal().Should().Be(row.TotalDebits);
+            totals.GetProperty("totalCredits").GetDecimal().Should().Be(row.TotalCredits);
+
+            var zeros = document.RootElement[1];
+            zeros.GetProperty("totalDebitsExact").GetString().Should().Be("0");
+            zeros.GetProperty("totalCreditsExact").GetString().Should().Be("0.00");
+            zeros.GetProperty("totalDebits").GetDecimal().Should().Be(0m);
+            zeros.GetProperty("totalCredits").GetDecimal().Should().Be(0m);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+    }
+
+    [Fact]
     public void TradingPosition_RetainsSourcePrecisionWithoutChangingLegacyDisplay()
     {
         var row = new WorkstationTradingPositionRow("AAPL", "AAPL", "Long", "1", "10.12", "11.12", "—", "$1.00", "$11.12",
