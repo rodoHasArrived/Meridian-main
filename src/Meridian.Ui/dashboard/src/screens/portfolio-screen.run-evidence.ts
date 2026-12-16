@@ -13,7 +13,10 @@ export async function readPortfolioRunEvidence(runId: string, signal: AbortSigna
 
   const failures: string[] = [];
   const mismatches: string[] = [];
-  function matching<T extends { runId: string }>(label: string, result: PromiseSettledResult<T>): T | null {
+  function matching<T extends { runId: string }>(
+    label: string,
+    result: PromiseSettledResult<T>
+  ): T | null {
     if (result.status === "rejected") {
       failures.push(label);
       return null;
