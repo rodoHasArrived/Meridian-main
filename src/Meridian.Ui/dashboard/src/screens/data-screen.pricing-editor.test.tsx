@@ -20,9 +20,6 @@ it("keeps blank prices unknown and preserves the draft across a conflicting save
   fireEvent.click(screen.getByText("Manage pricing terms"));
   fireEvent.click(await screen.findByText("Add period"));
   const enter = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  expect(screen.getByLabelText("Currency")).toHaveValue("");
-  expect(screen.getByLabelText("Currency")).toBeInvalid();
-  enter("Currency", "USD");
   enter("Plan name", "Sample");
   enter("Effective from", "2026-12-01");
   enter("Effective through", "2026-12-31");
@@ -31,6 +28,10 @@ it("keeps blank prices unknown and preserves the draft across a conflicting save
   enter("Units used this period", "9");
   enter("Fixed fee per period", "10");
   enter("Usage timestamp (UTC)", "2026-12-07T10:00");
+  expect(screen.getByLabelText("Currency")).toHaveValue("");
+  fireEvent.click(screen.getByText("Preview estimate"));
+  expect(postJson).not.toHaveBeenCalled();
+  enter("Currency", "USD");
   fireEvent.click(screen.getByText("Preview estimate"));
   await screen.findByText("Enter overage price");
   expect(postJson).toHaveBeenLastCalledWith("/api/backfill/pricing/preview?provider=sample",
@@ -49,4 +50,28 @@ it("keeps blank prices unknown and preserves the draft across a conflicting save
   await screen.findByText(/Revision saved/);
   expect(postJson).toHaveBeenLastCalledWith("/api/backfill/pricing?provider=sample",
     expect.objectContaining({ revision: "second", sampleRequests: 3 }));
+});
+
+it("preserves the recorded currency and pricing options when editing a period", async () => {
+  const plan = {
+    planName: "Recorded plan", currency: "EUR", billingPeriod: "daily", usageUnit: "credits",
+    verification: "vendor-documented", overageAllowed: false, unitsPerHistoricalRequest: 2,
+    effectiveFrom: "2026-12-01", effectiveTo: "2026-12-31", usageAsOf: "2026-12-07T10:00:00Z",
+    fixedFeePerPeriod: 10, includedUnitsPerPeriod: 100, unitsUsedThisPeriod: 42,
+    overageUnitPrice: null, sourceUrl: null
+  };
+  vi.mocked(getJson).mockResolvedValueOnce({ revision: "recorded", periods: [plan] });
+  vi.mocked(postJson).mockResolvedValueOnce({ current: null, proposed: { isComplete: false } });
+  render(<PricingEditor provider="sample" requests={3} />);
+  fireEvent.click(screen.getByText("Manage pricing terms"));
+  fireEvent.click(await screen.findByText("Edit period"));
+
+  expect(screen.getByLabelText("Currency")).toHaveValue("EUR");
+  fireEvent.click(screen.getByText("Preview estimate"));
+
+  expect(postJson).toHaveBeenLastCalledWith("/api/backfill/pricing/preview?provider=sample",
+    expect.objectContaining({ editIndex: 0, terms: expect.objectContaining({
+      currency: "EUR", billingPeriod: "daily", usageUnit: "credits", verification: "vendor-documented", overageAllowed: false
+    }) }));
+  await screen.findByText("Proposed estimate · Incomplete");
 });

@@ -40,7 +40,6 @@ function summary(cost: AcquisitionCostEstimate | null) {
   return `${cost.currency} ${money(cost.incrementalCharge)} additional · ${money(cost.modeledPeriodTotal)} period total`;
 }
 
-
 export function PricingEditor({ provider, requests }: { provider: string; requests: number }) {
   const [schedule, setSchedule] = useState<Schedule>();
   const [editing, setEditing] = useState<Plan | null>();
@@ -131,7 +130,7 @@ export function PricingEditor({ provider, requests }: { provider: string; reques
             <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
               <legend className="mb-2 font-semibold">Pricing terms · UTC dates inclusive</legend>
               <label>Plan name<Input required name="planName" defaultValue={editing?.planName} /></label>
-              <label>Currency<Input required pattern="[A-Z]{3}" name="currency" defaultValue={editing?.currency ?? ""} /></label>
+              <label>Currency<Input required pattern="[A-Z]{3}" name="currency" defaultValue={editing?.currency} /></label>
               <label>Effective from<Input required type="date" name="effectiveFrom" defaultValue={editing?.effectiveFrom ?? today} /></label>
               <label>Effective through<Input required type="date" name="effectiveTo" defaultValue={editing?.effectiveTo ?? ""} /></label>
               <label>Billing period<Select name="billingPeriod" defaultValue={editing?.billingPeriod}>
