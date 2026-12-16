@@ -2,7 +2,9 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-16 (run source selection, bond settlement, registration and extension guidance)
+**Reviewed:** 2026-12-16
+
+Review scope covers run source selection, bond settlement, registration and extension guidance.
 
 Meridian uses double-entry journals in simulations and in governed accounting. Start with the
 question you need to answer. A balanced entry establishes an arithmetic invariant. It cannot
