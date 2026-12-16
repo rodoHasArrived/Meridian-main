@@ -1202,7 +1202,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**537 declarations** from **74 source files**.
+**541 declarations** from **74 source files**.
 
 
 ### AccountActivityExchangeEndpoints
@@ -1217,9 +1217,11 @@ Source: [src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs](.
 | `/api/portfolio/activity-exchange/stages/{stageId}` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetAccountActivityStage")` | [L69](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L69) |
 | `/api/portfolio/activity-exchange/stages/{stageId}/rejections.csv` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound`; `Results.Text` | `WithName("ExportAccountActivityRejections")` | [L75](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L75) |
 | `/api/portfolio/activity-exchange/stages/{stageId}/activity.csv` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportAccountActivityStage")` | [L81](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L81) |
-| `/api/portfolio/activity-exchange/stages/{stageId}/retain` | POST | `async (string stageId, HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | `WithName("RetainAccountActivityStage")` | [L87](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L87) |
-| `/api/portfolio/activity-exchange/registers/activity.csv` | GET | `async (string sourceSystem, string accountId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportAccountActivityRegister")` | [L100](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L100) |
-| `/api/portfolio/activity-exchange/roll-forwards` | GET | `async (string openingStageId, string closingStageId, ActivityCashDateBasis cashDateBasis, string? activityStageId, string? activitySourceSystem, HttpContext context) => …` | `Results.Json` | `WithName("RollForwardAccountActivity")` | [L110](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L110) |
+| `/api/portfolio/activity-exchange/stages/{stageId}/activity.xlsx` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportAccountActivityStageWorkbook")` | [L87](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L87) |
+| `/api/portfolio/activity-exchange/stages/{stageId}/retain` | POST | `async (string stageId, HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | `WithName("RetainAccountActivityStage")` | [L94](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L94) |
+| `/api/portfolio/activity-exchange/registers/activity.csv` | GET | `async (string sourceSystem, string accountId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportAccountActivityRegister")` | [L107](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L107) |
+| `/api/portfolio/activity-exchange/registers/activity.xlsx` | GET | `async (string sourceSystem, string accountId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportAccountActivityRegisterWorkbook")` | [L117](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L117) |
+| `/api/portfolio/activity-exchange/roll-forwards` | GET | `async (string openingStageId, string closingStageId, ActivityCashDateBasis cashDateBasis, string? activityStageId, string? activitySourceSystem, HttpContext context) => …` | `Results.Json` | `WithName("RollForwardAccountActivity")` | [L127](../../src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs#L127) |
 
 ### ArchiveMaintenanceEndpoints
 
@@ -1747,9 +1749,11 @@ Source: [src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs](../../s
 | `/api/portfolio/holdings-migrations/stages/{stageId}` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetHoldingsMigrationStage")` | [L70](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L70) |
 | `/api/portfolio/holdings-migrations/stages/{stageId}/rejections.csv` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound`; `Results.Text` | `WithName("ExportHoldingsMigrationRejections")` | [L76](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L76) |
 | `/api/portfolio/holdings-migrations/stages/{stageId}/holdings.csv` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportHoldingsMigrationStage")` | [L82](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L82) |
-| `/api/portfolio/holdings-migrations/stages/{stageId}/accept` | POST | `async (string stageId, HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | `WithName("AcceptHoldingsMigrationStage")` | [L88](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L88) |
-| `/api/portfolio/holdings-migrations/reconciliations` | GET | `async (string sourceStageId, string? destinationStageId, Guid? destinationRunId, HttpContext context) => …` | `Results.Json` | `WithName("ReconcileHoldingsMigration")` | [L105](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L105) |
-| `/api/portfolio/holdings-migrations/runs/{runId}/holdings.csv` | GET | `async (Guid runId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportPortfolioImportRunHoldings")` | [L115](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L115) |
+| `/api/portfolio/holdings-migrations/stages/{stageId}/holdings.xlsx` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportHoldingsMigrationStageWorkbook")` | [L88](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L88) |
+| `/api/portfolio/holdings-migrations/stages/{stageId}/accept` | POST | `async (string stageId, HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | `WithName("AcceptHoldingsMigrationStage")` | [L95](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L95) |
+| `/api/portfolio/holdings-migrations/reconciliations` | GET | `async (string sourceStageId, string? destinationStageId, Guid? destinationRunId, HttpContext context) => …` | `Results.Json` | `WithName("ReconcileHoldingsMigration")` | [L112](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L112) |
+| `/api/portfolio/holdings-migrations/runs/{runId}/holdings.csv` | GET | `async (Guid runId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportPortfolioImportRunHoldings")` | [L122](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L122) |
+| `/api/portfolio/holdings-migrations/runs/{runId}/holdings.xlsx` | GET | `async (Guid runId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportPortfolioImportRunHoldingsWorkbook")` | [L129](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L129) |
 
 ### IngestionJobEndpoints
 
