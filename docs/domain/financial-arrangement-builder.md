@@ -314,6 +314,7 @@ All routes require View Security Master or View Direct Lending and change nothin
 - `POST /api/financial-arrangements/call-scenarios` — `{ "definition": {...}, "asOfDate", "exerciseDates", "discountRate", "discountRateUnit" }`
 - `POST /api/financial-arrangements/fixing-requirements` — the same request as preview.
 - `POST /api/financial-arrangements/prepayment-scenario` — `{ "definition": {...}, "prepayments": [{ "date", "amount" }], "application": "PreserveInstallments" | "RecastInstallments", "asOfDate", "knowledgeCutoff", "discountRate", "discountRateUnit", "rateScenario", "curvePins" }`
+- `POST /api/financial-arrangements/break-even` — `{ "baseline": {...}, "alternative": {...}, "term": "FixedRate" | "FloatingSpread" | "UpfrontFee", "discountRate", "discountRateUnit", "knowledgeCutoff", "rateScenario", "curvePins" }`; returns the solved value in the alternative's unit, the three discounted totals, the residual and a solved hypothetical definition.
 - `POST /api/financial-arrangements/evidence/replay` — `{ "packageJson": "<original file text>" }`; returns `verified`, `packet`, `replay` and diagnostics. Monetary operands in this response are exact strings.
 
 The base engine contract carries principal and coupon economics. Arrangement-level fees are
@@ -401,11 +402,61 @@ For a USD 100,000 two-year bullet at 6% with annual 30/360 accrual and a 1% upfr
 projected payments are USD 1,000 at inception, USD 6,000 in year one and USD 106,000 at maturity.
 An explicitly selected zero-rate discount yields a USD 113,000 economic liability value.
 
+## Payment-in-kind interest
+
+`ArrangementCapitalizedInterestTerms` states the percent of every accrual period's interest that is
+added to principal at the accrual end instead of being paid (`capitalizedSharePercent`, above 0 and
+at most 100; the unit is in the name so the share is never read as a fraction). The builder maps it
+onto the engine's existing `PikFraction`, so later interest accrues on the accreted balance and the
+final bullet repays original principal plus everything capitalized. Each capitalization is its own
+`CapitalizedInterest` line with basis `CapitalizedNotCash`; totals, present value, effective annual
+cost and the obligation ladder already exclude it from cash, so it is counted once, inside repaid
+principal. The term is omitted from JSON when absent, so earlier definitions keep their hashes and
+evidence packets.
+
+Supported on `fixed-rate-bullet` and on `floating-rate-loan` with bullet repayment. Refused rather
+than approximated: amortizing repayment (how capitalized amounts amortize is a separate term), call
+provisions (a call price in percent of par does not say whether par is original or accreted), a
+prepayment right (coverage of capitalized interest is unstated), a negative fixed rate or revision,
+and a floating PIK without an all-in floor of at least zero. A borrower PIK toggle is not
+represented. The `CapitalizedInterest` capability is stated only for PIK definitions and leaves PIK
+income recognition, accretion accounting and impairment undetermined.
+
+Worked example: USD 100,000 at 10% for three annual 30/360 periods with 50% PIK pays 5,000, 5,250
+and 5,512.50 in cash, capitalizes the same amounts, and repays 115,762.50 at maturity: 131,525 of
+cash in total. At 100% PIK nothing is paid until 133,100 (100,000 × 1.1³) at maturity.
+
+## Break-even terms
+
+`FinancialArrangementBreakEvenSolver.Solve` answers “what would this alternative have to charge to
+cost the same as the baseline?”. It varies one alternative term, the fixed rate, the floating
+spread or an additional fixed-amount upfront fee (`break-even-upfront-fee`), until the alternative's
+discounted payments equal the baseline's at one stated analytical discount rate. Discounting is the
+comparison's own present value (annual compounding over Act/365F years from the common start date;
+capitalized interest excluded), and every evaluation is a full builder preview, so fees, fixings,
+curves and PIK are exactly what a preview of the solved definition shows.
+
+Both arrangements must advance the same principal on the same start date in the same currency and
+from the same perspective; the discount rate and its unit are required. A rate or spread is
+searched between 0% and 100% by bisection and reported to ten decimal places of a fraction, in the
+alternative's own rate unit; an upfront fee is the start-date gap rounded to the cent. The solved
+definition is recalculated and its residual is reported against a bound of a cent per cash date.
+A dearer alternative has no nonnegative fee, an alternative dearer even at 0% or unable to reach
+the baseline at 100% (for example under a binding cap) has no break-even in range, and a fixed
+alternative with dated rate revisions is refused because the rate to solve is ambiguous.
+
+Worked examples, discounting at 6% over whole years: a 6% two-year bullet with a 1% upfront fee
+discounts to 101,000, so a fee-free alternative breaks even at
+6% + 1,000 / (100,000 × (1/1.06 + 1/1.06²)) = 6.5454369%; a 5.5% alternative needs an upfront fee of
+100,000 × 0.5% × (1/1.06 + 1/1.06²) = 916.70 against a fee-free 6%. The result is analytical: it is
+not a price, an offer, a recommendation or fair value, and the browser only adds the solved terms
+to the comparison when the analyst chooses to.
+
 ## Not supported
 
 Fair value, option value, exercise probability or optimization, call scenarios with periodic or exit fees, partial calls, puts, notice-period modeling, prepayment between payment dates, prepayment scenarios with periodic or exit fees, behavioural prepayment speeds on arrangements, risk and exposure, inclusion of the
 arrangement obligation ladder in governed treasury or account cash forecasts, reporting-currency
-conversion of the ladder, accounting accrual or fee amortization, drawdowns and revolving balances, commitment
+conversion of the ladder, accounting accrual or fee amortization, PIK toggles or PIK with amortization, calls or prepayment, break-even solves of more than one term, drawdowns and revolving balances, commitment
 fees, multi-currency or multi-leg arrangements, server persistence or lossless editing of imported
 drafts, document ingestion, and any
 transaction authority.
@@ -447,5 +498,12 @@ required fields, duplicate/unknown terms, exact decimal admission, explicit zero
 `FinancialArrangementEvidenceEndpointTests` exercises export, file persistence, a fresh HTTP host,
 replay and the existing comparison consumer, plus cutoff/currency/permission/cancellation failures.
 The browser evidence panel and API tests verify raw-byte preservation and stale-result rejection.
+`FinancialArrangementCapitalizedInterestTests` adds hand-worked half and full PIK, borrower signs,
+floating PIK with a zero floor, JSON and capability stability without PIK, nine refused combinations
+and an evidence round trip. `FinancialArrangementBreakEvenTests` adds hand-worked rate, fee, spread,
+basis-point and PIK break-evens, a binding cap, out-of-range and dearer-alternative refusals and
+nine comparability refusals. `FinancialArrangementBreakEvenEndpointTests` (`Meridian.Tests`) covers
+the route, PIK terms over HTTP and permissions, and `financial-arrangement-break-even-panel.test.tsx`
+covers the browser solver and PIK authoring.
 The [implementation assessment](../engineering/financial-arrangement-replay-assessment.md) records
 the reviewed baseline, ownership, opportunity portfolio, selected scope and executed validation.

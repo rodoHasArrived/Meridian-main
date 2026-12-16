@@ -165,3 +165,59 @@ Scores use 1–5 for financial defensibility, user value, extensibility, downstr
 
 **Next batch:** retain call and prepayment scenarios in evidence packets, then explicit-installment authoring.
 
+
+## Run at baseline `d85b713d` (2026-12-16): payment-in-kind interest and break-even terms
+
+**Decision.** Add a payment-in-kind (PIK) interest component to the existing bullet templates and a break-even term solver over the existing comparison. The shared engine already capitalizes a fixed share of each period's interest (`PikFraction`), but no arrangement could state it, so PIK notes and PIK bullet loans needed either a new instrument path or could not be described at all. The comparison already reports what two offers cost; it could not say what one offer would have to charge to match the other. Both reuse existing calculation owners: the engine owns accretion, and every break-even evaluation is a full builder preview discounted with the comparison's own present value.
+
+**Active work considered.** Open PRs from this routine touch the arrangement layer: #4410 (scenarios in evidence, explicit installments), #4415 (holder puts, put scenarios, rate-shift grid) and #4421 (recorded revision history). #4377 previews revolving facilities in direct lending; #4378 traces cash forecast impacts. This run avoids their files apart from additive lines in the builder, models, templates, endpoints, routes, workbench and builder form, and puts its logic in new files (`FinancialArrangementCapitalizedInterest.cs`, `FinancialArrangementBreakEven.cs`, a new panel and new tests). It deliberately avoids puts, revisions, scenario evidence, rate shifts and installment authoring.
+
+### Component capability matrix (changes this run)
+
+| Component | Representation | Validation | Cash flows | Comparison / PV | Evidence replay | Accounting | Browser authoring |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| PIK interest (bullet, fixed or floored floating) | Demonstrated | Demonstrated | Demonstrated | Demonstrated (cash only) | Demonstrated | Unsupported (stated) | Demonstrated |
+| PIK with amortization, calls, prepayment or toggles | Refused | Demonstrated (refusal) | Unsupported | Unsupported | n/a | Unsupported | Hidden |
+| Break-even fixed rate, spread or upfront fee | n/a (analysis) | Demonstrated | Uses preview | Demonstrated | Solved definition is replayable | Unsupported | Demonstrated |
+
+### Opportunities considered this run
+
+| # | Opportunity (beneficiary) | Smallest useful increment | Decision |
+| --- | --- | --- | --- |
+| 1 | State payment-in-kind interest (credit analysts, private-credit lenders) | Optional share term mapped to the engine's PIK fraction; bullet only | Selected |
+| 2 | Refuse ambiguous PIK combinations (reviewers) | Typed refusals for amortization, calls, prepayment, negative coupons, unfloored floaters | Selected with 1 |
+| 3 | Solve a break-even coupon (borrowers comparing offers) | Bisection over full previews with the comparison PV | Selected |
+| 4 | Solve a break-even spread (floating offers) | Same solver on the floating spread | Selected with 3 |
+| 5 | Solve a compensating upfront fee (lenders pricing a lower coupon) | Start-date PV gap at the cent | Selected with 3 |
+| 6 | Browser authoring of PIK and the break-even panel | Builder field plus a panel beside the obligation ladder | Selected with 1–5 |
+| 7 | PIK toggle (borrower elects cash or PIK per period) | Dated elections as hypothetical scenarios | Deferred: needs an election model and evidence of elections |
+| 8 | PIK with amortization | Stated treatment of capitalized amounts in installments | Deferred: contract term absent |
+| 9 | Accreted-par call prices for PIK notes | Call price basis on accreted principal | Deferred: engine supports accreted value; builder has no basis term |
+| 10 | Short or long first stubs in authoring | Expose `FirstRegularDate` with kernel diagnostics | Next: conventions already pass through to the engine |
+| 11 | Delayed-draw term loans with commitment fees | Dated draws and an undrawn base | Deferred: overlaps #4377 facility preview; needs a drawdown owner |
+| 12 | Break-even on two terms (rate and fee frontier) | A one-dimensional frontier of rate versus fee | Deferred: experimental |
+| 13 | Break-even on a governed curve instead of one rate | Discount on a pinned curve | Deferred: valuation ownership |
+| 14 | Treasury overlay of hypothetical obligations | Tagged hypothetical lines in a treasury scenario | Still deferred to treasury ownership |
+| 15 | Accounting-readiness screen for PIK and fees | Report missing policy, classification and event evidence | Deferred: needs accounting owner sign-off on fields |
+| 16 | Multi-currency linked legs | Native-currency grouping with dated FX pins | Deferred: FX methodology owner |
+| 17 | Step-up coupon template | Dated rate steps as contractual terms rather than amendments | Deferred: overlaps revision semantics in #4421 |
+| 18 | Mid-period prepayment with accrued-interest election | Election term on the prepayment right | Deferred: definition carries no such term |
+| 19 | Make-whole prepayment fee | Engine make-whole terms through the builder | Deferred: needs benchmark curve governance |
+| 20 | Maturity concentration over governed holdings | Principal buckets from portfolio projections | Deferred: portfolio lineage |
+| 21 | Shared literal fixtures across clients | One JSON fixture read by C# and browser tests | Deferred until WPF consumes the routes |
+| 22 | WPF parity for the builder | Desktop view over the same routes | Windows-only validation; follow-up |
+
+### Ranking
+
+Scores use 1–5 for financial defensibility, user value, extensibility, downstream use, reuse, delivery ease, maintenance ease and confidence, in that order.
+
+| Rank | Opportunity | Scores |
+| --- | --- | --- |
+| 1 | PIK interest with explicit refusals (1–2) | 5 / 5 / 5 / 4 / 5 / 5 / 5 / 5 |
+| 2 | Break-even rate, spread and fee (3–5) | 5 / 5 / 4 / 4 / 5 / 4 / 4 / 5 |
+| 3 | First-stub authoring | 5 / 4 / 4 / 3 / 5 / 4 / 4 / 4 |
+| 4 | Accreted-par calls for PIK notes | 4 / 4 / 4 / 3 / 4 / 3 / 3 / 3 |
+| 5 | Delayed-draw term loan | 4 / 5 / 4 / 4 / 3 / 2 / 3 / 3 |
+| 6 | Accounting-readiness screen | 4 / 4 / 3 / 4 / 4 / 3 / 4 / 3 |
+
+**Next batch:** first-stub authoring with kernel diagnostics, then accreted-par call pricing for PIK notes once a call price basis term is agreed.

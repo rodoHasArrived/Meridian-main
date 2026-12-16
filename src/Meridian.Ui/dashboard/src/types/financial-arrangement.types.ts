@@ -22,6 +22,8 @@ export interface FinancialArrangementTemplate {
   allowsCalls: boolean;
   /** Whether a voluntary prepayment right and its early-repayment fee are accepted. */
   allowsPrepayment: boolean;
+  /** Whether payment-in-kind (capitalized) interest is accepted, with bullet repayment only. */
+  allowsCapitalizedInterest?: boolean;
   limitations: string[];
 }
 
@@ -30,6 +32,7 @@ export interface ArrangementCallProvision { firstCallDate: string; cleanPricePer
 export interface ArrangementFee { feeId: string; kind: ArrangementFeeKind; basis: ArrangementFeeBasis; amount: string | number }
 /** Voluntary prepayment right on scheduled payment dates; feeRate is on prepaid principal in the definition's rate unit. Never assumed exercised. */
 export interface ArrangementPrepaymentTerms { feeRate?: string | number | null; feeId?: string | null }
+export interface ArrangementCapitalizedInterestTerms { capitalizedSharePercent: string | number }
 export interface ArrangementRateFixing { resetDate: string; rate: string | number; source: string }
 export interface ArrangementFloatingRateTerms {
   indexName: string;
@@ -57,6 +60,8 @@ export interface FinancialArrangementDefinition {
   calls?: ArrangementCallProvision[] | null;
   /** Omitted when no prepayment right is stated, so earlier definitions keep their hashes. */
   prepayment?: ArrangementPrepaymentTerms | null;
+  /** Payment-in-kind: percent (above 0, at most 100) of each period's interest added to principal. Omitted when absent. */
+  capitalizedInterest?: ArrangementCapitalizedInterestTerms | null;
   perspective?: ArrangementPerspective;
   schemaVersion?: number;
 }

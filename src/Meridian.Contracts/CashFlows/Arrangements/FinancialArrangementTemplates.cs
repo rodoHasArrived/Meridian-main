@@ -21,6 +21,10 @@ public static class FinancialArrangementTemplates
         "A voluntary prepayment right is retained and never assumed: the projection runs on the contractual schedule. Prepayment scenarios apply stated amounts on scheduled payment dates only; behavioural prepayment speeds are not modeled."
     ];
 
+    private const string CapitalizedInterestLimitation =
+        "Payment-in-kind interest capitalizes a fixed share of every period's interest and is repaid with principal at maturity (bullet only). "
+        + "It cannot be combined with calls or a prepayment right, a floating PIK needs an all-in floor of at least zero, and a borrower PIK toggle is not modeled.";
+
     public static IReadOnlyList<FinancialArrangementTemplateDescriptor> All { get; } =
     [
         new(FixedRateBullet, "Fixed-rate bullet (bond or loan)",
@@ -29,7 +33,8 @@ public static class FinancialArrangementTemplates
             [ArrangementRepaymentKind.Bullet],
             [ArrangementFeeKind.Upfront, ArrangementFeeKind.PeriodicFixed, ArrangementFeeKind.Exit],
             AllowsCalls: true,
-            [.. CommonLimitations, "A call provision is retained and its eligible dates reported; the projection runs to maturity and never assumes exercise. Call scenarios project each eligible date separately as a hypothetical redemption. Option value is not calculated."]) { AllowsPrepayment = true },
+            [.. CommonLimitations, "A call provision is retained and its eligible dates reported; the projection runs to maturity and never assumes exercise. Call scenarios project each eligible date separately as a hypothetical redemption. Option value is not calculated.",
+                CapitalizedInterestLimitation]) { AllowsPrepayment = true, AllowsCapitalizedInterest = true },
         new(FixedRateAmortizingLoan, "Fixed-rate amortizing loan",
             "Fixed interest on the opening balance of each period with equal-principal, level-payment or explicit principal repayments (any explicit residual is a balloon at maturity).",
             FloatingRate: false,
@@ -52,7 +57,8 @@ public static class FinancialArrangementTemplates
             AllowsCalls: false,
             [.. CommonLimitations,
                 "Floors and caps bound the all-in rate (reference plus spread); a reference-rate-only floor is refused.",
-                "A missing fixing or missing forward curve blocks the calculation; zero is never substituted."]) { AllowsPrepayment = true }
+                "A missing fixing or missing forward curve blocks the calculation; zero is never substituted.",
+                CapitalizedInterestLimitation]) { AllowsPrepayment = true, AllowsCapitalizedInterest = true }
     ];
 
     public static FinancialArrangementTemplateDescriptor? Find(string? templateId)
