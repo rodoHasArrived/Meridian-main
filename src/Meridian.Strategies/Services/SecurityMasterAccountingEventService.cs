@@ -804,15 +804,20 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
                 continue;
             }
 
-            var sameKindCandidates = candidates
-                .Where(actual => MatchesExpectedKind(expected, actual))
-                .ToArray();
-            var oppositeKindCandidates = candidates
-                .Where(actual => !MatchesExpectedKind(expected, actual))
-                .ToArray();
+            var hasSameKind = false;
+            decimal actualAmount = 0m;
+            foreach (var actual in candidates)
+            {
+                if (MatchesExpectedKind(expected, actual))
+                {
+                    hasSameKind = true;
+                    actualAmount += ResolveComparableAmount(actual, expected);
+                }
+            }
+
             var expectedAmount = expected.PrincipalAmount > 0m ? expected.PrincipalAmount : expected.IncomeAmount;
 
-            if (sameKindCandidates.Length == 0 && oppositeKindCandidates.Length > 0)
+            if (!hasSameKind)
             {
                 issues.Add(CreateIssue(
                     expected.PrincipalAmount > 0m ? "FACTOR_PAYDOWN_CLASSIFICATION_MISMATCH" : "ACCRUAL_CLASSIFICATION_MISMATCH",
@@ -828,7 +833,6 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
                 continue;
             }
 
-            var actualAmount = sameKindCandidates.Sum(actual => ResolveComparableAmount(actual, expected));
             if (Math.Abs(actualAmount - expectedAmount) > request.AmountTolerance)
             {
                 issues.Add(CreateIssue(
@@ -941,6 +945,18 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
             var ids = bucket.ById.GetValueOrDefault(expected.SecurityId);
             var symbols = expected.Symbol is null ? null : bucket.BySymbol.GetValueOrDefault(expected.Symbol);
             var matches = new List<SecurityActualCashActivity>();
+            // Scan dense buckets in source order instead of merging two long position lists.
+            if ((ids?.Count ?? 0) + (symbols?.Count ?? 0) >= _rows.Count)
+            {
+                for (var position = 0; position < _rows.Count; position++)
+                {
+                    AddIfMatched(position);
+                }
+
+                _previous = expected;
+                return _candidates = matches.ToArray();
+            }
+
             // Both lists are in source order. Advance both on ties so only the
             // same occurrence is deduplicated, never two equal financial records.
             int i = 0, j = 0;
@@ -959,15 +975,20 @@ public sealed class SecurityMasterAccountingEventService : ISecurityMasterAccoun
                     j++;
                 }
 
+                AddIfMatched(position);
+            }
+
+            _previous = expected;
+            return _candidates = matches.ToArray();
+
+            void AddIfMatched(int position)
+            {
                 if (IsSameCashEvent(expected, _rows[position]))
                 {
                     Matched[position] = true;
                     matches.Add(_rows[position]);
                 }
             }
-
-            _previous = expected;
-            return _candidates = matches.ToArray();
         }
     }
 
