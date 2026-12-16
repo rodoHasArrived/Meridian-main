@@ -318,6 +318,10 @@ public sealed partial class StatementImportService(
         // for another fund account must not overwrite that owner and move the evidence's visibility.
         var rawHash = ComputeSha256Hex(capturedSourceBytes);
         var canonicalHash = ComputeSha256Hex(artifactBytes);
+        using var lease = AcquireAccountLease(request.FundAccountId);
+        if (request.ImportedBy == BackfillActor)
+            await ValidateBackfillAsync(request, parse, rawHash, canonicalHash, ct).ConfigureAwait(false);
+
         var ownerKey = ComputeSha256Hex(Encoding.UTF8.GetBytes(request.FundAccountId.Trim().ToUpperInvariant()))[..16];
         var uploadId = $"sc-{rawHash}-{canonicalHash}-{ownerKey}";
         const string reconciliationDirectory = "reconciliation";
@@ -366,7 +370,7 @@ public sealed partial class StatementImportService(
             TaxLots: parse.TaxLots ?? [],
             BorrowPositions: parse.BorrowPositions ?? [],
             FundAccountId: request.FundAccountId.Trim())
-        { SelectedStatement = parse.SelectedStatement };
+        { SelectedStatement = parse.SelectedStatement, ReportedStart = parse.ReportedStart, ReportedEnd = parse.ReportedEnd };
         var canonicalEvidenceBytes = JsonSerializer.SerializeToUtf8Bytes(
             canonicalEvidence,
             StatementCanonicalEvidenceJsonContext.Default.StatementCanonicalEvidenceArtifact);

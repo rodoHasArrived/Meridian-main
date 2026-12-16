@@ -1908,6 +1908,25 @@ public sealed class StatementImportServiceTests : IDisposable
         (await runner.RunDueSchedulesAsync(failedAt.AddHours(24))).Should().Be(1);
     }
 
+    [Fact]
+    public async Task SourceCoverageBackfill_ReplayUsesDuplicateControlAndChangedEnvelopeCannotDuplicateEvent()
+    {
+        var store = new FileStatementFetchScheduleStore(_root);
+        var schedule = await store.UpsertAsync(CreateScopedSchedule("backfill", new(2026, 6, 1), new(2026, 6, 30))
+            with
+        { FundAccountId = Guid.NewGuid().ToString("D") });
+        var runner = new StatementFetchScheduleRunner(store, _service, new RecordingStatementFetchIngestionAuthority(_service));
+        _fetchingConnector.EventId = "provider-123";
+        var first = await runner.BackfillAsync(schedule, default);
+        first.Should().NotBeNull();
+        var replay = await runner.BackfillAsync(schedule, default);
+        replay!.Duplicate.Should().BeTrue();
+        replay.RunId.Should().Be(first!.RunId);
+        _fetchingConnector.Revised = true;
+        (await runner.BackfillAsync(schedule, default)).Should().BeNull();
+        (await _workflow.ListImportsAsync()).Should().ContainSingle();
+    }
+
     private static StatementFetchSchedule CreateScopedSchedule(
         string scheduleId,
         DateOnly periodStart,
@@ -2025,6 +2044,8 @@ public sealed class StatementImportServiceTests : IDisposable
     private sealed class FakeFetchingConnector : IFetchingStatementConnector
     {
         public const string FakeConnectorId = "fake-fetch";
+        public string? EventId { get; set; }
+        public bool Revised { get; set; }
 
         public StatementFetchRequest? LastRequest { get; private set; }
         public string? ReturnedAccountId { get; set; }
@@ -2047,14 +2068,20 @@ public sealed class StatementImportServiceTests : IDisposable
             const string content =
                 "account,symbol,quantity,price,cashAmount,activityType,tradeDate,settlementDate,currency\n" +
                 "EXT-001,AAPL,5,100,-500,trade,2026-06-20,,USD\n";
-            return Task.FromResult(new StatementSourceDocument("fetched.fake", Encoding.UTF8.GetBytes(content), ExternalAccountId: ReturnedAccountId));
+            return Task.FromResult(new StatementSourceDocument("fetched.fake", Encoding.UTF8.GetBytes(Revised ? content.Replace("100", "101") : content), ExternalAccountId: ReturnedAccountId));
         }
 
         public async Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)
         {
             // Delegate to the CSV pipeline shape by parsing canonical CSV inline.
             var catalog = new StatementMappingProfileCatalog(new NullProfileStore());
-            return await new CsvStatementConnector(catalog).ParseAsync(document, ct).ConfigureAwait(false);
+            var parsed = await new CsvStatementConnector(catalog).ParseAsync(document, ct).ConfigureAwait(false);
+            return EventId == null ? parsed : parsed with
+            {
+                ConnectorId = FakeConnectorId,
+                Records = parsed.Records.Select(r => r with { ExternalTransactionId = EventId }).ToArray(),
+                ActivityCursors = [new(EventId, null, 1, 1, true)]
+            };
         }
 
         private sealed class NullProfileStore : IStatementMappingProfileStore

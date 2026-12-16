@@ -300,7 +300,8 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                 sp.GetService<IPrivateCapitalCloseCockpitService>(),
                 sp.GetService<ILedgerBookService>(),
                 sp.GetService<IAccountingCloseManagementService>(),
-                sp.GetService<ICloseReadinessSubjectSource>()));
+                sp.GetService<ICloseReadinessSubjectSource>(),
+                coverage: sp.GetService<Meridian.FinancialOperations.Reconciliation.ISourceCoverageReader>()));
         services.TryAddSingleton<IAccountingPolicyService, AccountingPolicyService>();
         services.TryAddSingleton<IAccountingBasisProjectionService, AccountingBasisProjectionService>();
         services.TryAddSingleton<IAccountingJournalDraftService, AccountingJournalDraftService>();
