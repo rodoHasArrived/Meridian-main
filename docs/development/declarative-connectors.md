@@ -17,7 +17,7 @@ failover, coverage resume and every downstream consumer use it unchanged.
 | --- | --- | --- |
 | Provider type | definition file, `connectorId` | `acme-prices` |
 | Provider instance | `Backfill.DeclarativeConnectors[]`, `InstanceId` | `acme-us`, `acme-sandbox` |
-| Credential | secret store, by `secretReference` name | `MERIDIAN_CONNECTOR_SECRET__ACME_API_KEY` |
+| Credential | Host process environment, using the normalized `secretReference` | `MERIDIAN_CONNECTOR_SECRET__ACME_API_KEY` |
 | Definition revision | computed `sha256:` of the definition | recorded on every acquisition |
 | Instance revision | computed `sha256:` of definition + instance settings | recorded on every acquisition |
 
@@ -290,7 +290,22 @@ The same information is available over the read-only operator API (workstation t
 
 ## 4b. Preview a definition against sample responses
 
-Before registering an instance, run the definition against responses copied from the vendor's
+In the browser, open **Data → Providers → Review declarative connectors and source resolution**.
+With `ManageProviders`, choose **Build daily-bar connector** under **Connector catalog**. The
+schema v1 editor covers daily REST/JSON responses, symbol casing, date or Unix session mapping,
+and optional cursor paging. It uses GET with `start`, `end` and optional `cursor` parameters.
+Choose the documented price basis and paste sanitized response bodies in request order.
+Use **Validate and preview offline** to inspect admitted bars and refusal reasons. Edit the
+mapping and run again, or cancel to discard the draft.
+
+After a preview admits bars, download the validated revision as JSON. The export excludes
+samples. Bearer authentication uses the connector ID as a secret reference. Set the environment
+variable shown in the installation instructions on the Meridian host process before restarting.
+For `example-daily`, that variable is `MERIDIAN_CONNECTOR_SECRET__EXAMPLE_DAILY`. Verify entitlement
+independently, install the file, configure the instance under `Backfill.DeclarativeConnectors` as
+described above, restart Meridian and reload the catalog to verify the registered revision.
+
+For API clients, run the definition against responses copied from the vendor's
 documentation or a sandbox account:
 
 ```http
@@ -714,8 +729,8 @@ Existing definitions, stored bars and receipt digests require no migration.
   to its receipt is by instance (`Source`), symbol and session range. Receipt files are not rotated
   or compacted yet.
 - Instances are configured in `appsettings`, not through the provider-connection UI. The operator
-  API registers nothing (validate and preview included). The browser panel covers the catalog and
-  resolution; preview and health have no browser or WPF screen yet.
+  API registers nothing (validate and preview included). The browser supports catalog review, source
+  resolution, offline daily-bar preview and definition export.
 - The resolve preview API covers configured declarative instances only; compiled providers are
   evaluated when a backfill runs under a policy.
 - Backfills without a source policy still use composite priority failover; there is no default

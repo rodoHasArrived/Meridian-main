@@ -990,6 +990,7 @@ function AppShell({
   }, [hash, pathname, search, shell.routePresentation]);
   const dataRouteElement = (
     <DataScreen
+      canManageProviders={operator.canManageProviders}
       canManageCredentials={operator.canManageCredentials && providerAuthorityCurrent}
       data={data}
       session={session}
