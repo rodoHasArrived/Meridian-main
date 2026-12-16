@@ -559,6 +559,21 @@ describe("TrialBalanceScreen", () => {
     );
   });
 
+  it.each(["book", "parent entry"])("withholds the journal link for a mismatched %s", async (mismatch) => {
+    primeHappyPath();
+    const entry = postedEntries[0];
+    vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockResolvedValue([
+      mismatch === "book"
+        ? { ...entry, ledgerBookId: "00000000-0000-0000-0000-0000000000ff" }
+        : { ...entry, lines: entry.lines.map((line, index) => index === 0 ? { ...line, journalEntryId: "je-other" } : line) }
+    ]);
+
+    await renderTrialBalanceScreen(`/accounting/ledger?view=trial-balance&periodId=${PERIOD_ID}`);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Journal lineage unavailable");
+    expect(screen.queryByRole("link", { name: "Cash sweep" })).not.toBeInTheDocument();
+  });
+
   it("distinguishes unavailable journal lineage from an empty journal", async () => {
     vi.mocked(ledgerReportsApi.getLedgerPeriods).mockResolvedValue([makePeriod()]);
     vi.mocked(ledgerReportsApi.getLedgerPeriodTrialBalance).mockResolvedValue(postedLines);

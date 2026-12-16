@@ -620,16 +620,6 @@
 .dense-data-table tr.ledger-row--posting td.ledger-cell--account {
   padding-left: 1.75rem;
 }
-/* The proof control sits beside a plain amount and shows on row hover or keyboard focus. */
-.ledger-proof-button {
-  opacity: 0;
-}
-.dense-data-table tr:hover .ledger-proof-button,
-.dense-data-table tr:focus-within .ledger-proof-button,
-.ledger-proof-button:focus-visible {
-  opacity: 1;
-}
-
 /* More columns to the side: an inset edge shadow on the side that scrolls (UX Phase C). */
 .dense-data-table-wrap[data-overflow-right="true"] {
   box-shadow: inset -14px 0 12px -12px hsl(var(--foreground) / 0.28);

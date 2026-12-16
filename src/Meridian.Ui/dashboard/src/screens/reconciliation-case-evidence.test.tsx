@@ -82,6 +82,7 @@ describe("retained reconciliation case evidence", () => {
     await user.click(comparison.getByRole("button", { name: /Inspect Net amount residual/ }));
     const passport = await screen.findByRole("dialog", { name: "Amount passport" });
     expect(within(passport).getByText("−0.000006")).toBeInTheDocument();
+    expect(within(passport).getByRole("textbox", { name: "Signed source number" })).toHaveValue("-0.000006");
     expect(within(passport).getByText("Statement minus ledger")).toBeInTheDocument();
     await user.click(within(passport).getByRole("button", { name: "Close drawer" }));
     expect(within(screen.getByRole("region", { name: "Ledger records" })).getByText("15.32 USD")).toBeInTheDocument();

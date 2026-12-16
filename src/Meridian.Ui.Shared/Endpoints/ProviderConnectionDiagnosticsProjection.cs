@@ -43,7 +43,7 @@ internal static class ProviderConnectionDiagnosticsProjection
     }
 
     public static IReadOnlyDictionary<string, ProviderConnectionDiagnosticsSummary> BuildByProviderId(
-        ProviderRegistry? registry)
+        ProviderRegistry? registry, bool includeAliases = true)
     {
         if (registry is null)
         {
@@ -60,8 +60,11 @@ internal static class ProviderConnectionDiagnosticsProjection
 
             var summary = FromSnapshot(source.GetConnectionDiagnosticsSnapshot());
             AddIfPresent(diagnostics, provider.ProviderId, summary);
-            AddIfPresent(diagnostics, provider.ProviderDisplayName, summary);
-            AddIfPresent(diagnostics, summary.ProviderName, summary);
+            if (includeAliases)
+            {
+                AddIfPresent(diagnostics, provider.ProviderDisplayName, summary);
+                AddIfPresent(diagnostics, summary.ProviderName, summary);
+            }
         }
 
         return diagnostics;

@@ -450,7 +450,7 @@ rechecked. Conflicting sources, revoked evidence and changed batches require cor
 ## Compare assets with liabilities
 
 **Asset-liability analysis** (in the Portfolio cash ladder, below the risk tools) compares the account's
-accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v3`.
+accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v4`.
 
 - **Liability profile.** A JSON population with `profileId`, `name`, `version`, `source`, stated
   `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
@@ -466,7 +466,11 @@ accepted bond holdings with a liability profile you supply. The current methodol
   resolve intraday settlement order. Earlier unpaid liabilities are included on the start date.
   A 40 payment on December 30 followed by a 40 coupon on January 1 leaves zero closing cash
   from a zero opening, yet requires 40 of funding on December 30, even in one annual bucket.
-  The first shortfall date and peak known reserve gap survive subsequent recovery. A missing
+  Expand **Investigate** for each base-ladder breach to see the first day below reserve,
+  the worst known gap and its earliest date, and the first subsequent day at or above reserve.
+  An open episode stays below reserve through the horizon. If liquidity becomes unknown
+  during a breach, recovery is indeterminate. Neither outcome supplies a recovery date.
+  Earlier runs lack daily episodes. A reported bucket close cannot date recovery. A missing
   asset schedule makes the currency ladder incomplete. Retained version 1 runs report only
   bucket-close breaches and keep their original results. Floating coupons projected from curves are shown as forecast receipts. Calls,
   puts and prepayments are not assumed and the contractual ladder does not reinvest receipts. Currencies are never netted or
@@ -481,6 +485,23 @@ accepted bond holdings with a liability profile you supply. The current methodol
   check always uses the contractual ladder. The declared rate is an assumption, not an available yield.
   For example, USD 100,000 at a declared 10% for 365 days meets a USD 105,000 payment only through
   USD 10,000 of hypothetical income. Contractually the payment is USD 5,000 short.
+- **Funding stresses (optional).** `fundingStresses` takes up to 10 uniquely named rows. Each row
+  re-runs only the contractual funding ladder with explicit levers and reports every currency beside
+  the unstressed base. The levers are `projectedLiabilityIncreasePercent` (0–1000%, applied only to
+  `Projected` flows, such as unexpected withdrawals) and `projectedLiabilityAccelerationDays`, which
+  brings projected payments forward but never before the analysis start. `assetReceiptDelayDays` pays
+  every asset receipt late; receipts pushed past the horizon leave the ladder and are counted.
+  `defaultedSecurityIds` removes every receipt of those holdings with no recovery, and
+  `excludeForecastReceipts` removes curve-projected receipts. Removal applies only to positive receipts,
+  so payments owed on short holdings stay. The day levers range from 0 to 3660 days.
+  A stress that sets no lever, has a duplicate name or is out of range is refused before retention.
+  Contractual liability amounts are never scaled. Each row reports closing liquidity and its change
+  from the base, the first shortfall date, the largest shortfall and whether the shortfall is *new*:
+  the base meets the reserve throughout and the stress does not. That flag is unavailable when either
+  ladder is incomplete. Stresses do not reprice either side, apply reinvestment, assume recoveries
+  or convert currencies. The base ladder, economic measures and immunization checks are unchanged.
+  Results carry `alm-funding-stress-v1`. For example, Fixture A with receipts 10 days late keeps
+  the USD 20,000 closing balance. Its worst gap deepens from USD 20,000 to USD 60,000.
 - **Economic valuation.** Liabilities are discounted only on an explicitly selected basis: a retained
   Discount curve version (rejected when recorded after the knowledge cutoff or dated after the
   analysis start) or a stated flat annual-effective rate with currency and label. Asset yields are never

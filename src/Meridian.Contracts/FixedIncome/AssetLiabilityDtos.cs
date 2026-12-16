@@ -77,7 +77,44 @@ public sealed record AssetLiabilityAnalysisRequest(BondCalculationContext Contex
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [JsonConverter(typeof(AlmArrangementDefinitionConverter))]
     public FinancialArrangementDefinition? ArrangementDefinition { get; init; }
+
+    /// <summary>
+    /// Optional named funding stresses, each re-run on the contractual funding ladder. They never alter
+    /// the base ladder, economic measures or immunization checks.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmFundingStressDto>? FundingStresses { get; init; }
 }
+
+/// <summary>
+/// A hypothetical funding-liquidity stress applied to the contractual ladder. Every lever is explicit:
+/// <list type="bullet">
+/// <item><paramref name="ProjectedLiabilityIncreasePercent"/> raises projected liability amounts (for example
+/// unexpected withdrawals). Contractual amounts are fixed by their contracts and are never scaled.</item>
+/// <item><paramref name="ProjectedLiabilityAccelerationDays"/> brings projected payments forward, never before the analysis start.</item>
+/// <item><paramref name="AssetReceiptDelayDays"/> pays every asset receipt later; receipts pushed past the horizon leave the ladder.</item>
+/// <item><paramref name="DefaultedSecurityIds"/> remove every remaining receipt of those holdings (zero recovery).</item>
+/// <item><paramref name="ExcludeForecastReceipts"/> removes receipts projected from forward or index curves.</item>
+/// <item>Removal applies only to positive receipts; payments owed on short holdings are kept.</item>
+/// </list>
+/// A stress is an analysis input, not a forecast, mandate change or confirmed obligation.
+/// </summary>
+public sealed record AlmFundingStressDto(string Name, decimal ProjectedLiabilityIncreasePercent = 0m,
+    int ProjectedLiabilityAccelerationDays = 0, int AssetReceiptDelayDays = 0, IReadOnlyList<Guid>? DefaultedSecurityIds = null,
+    bool ExcludeForecastReceipts = false);
+
+/// <summary>
+/// One currency's contractual ladder under a funding stress, beside the unstressed base.
+/// <paramref name="NewShortfall"/> is true when the base meets the reserve throughout and the stress does not;
+/// it is null when either ladder is incomplete.
+/// </summary>
+public sealed record AlmFundingStressCurrencyDto(string Currency, bool IsComplete, decimal? ClosingLiquidity,
+    DateOnly? FirstShortfallDate, decimal? LargestShortfall, decimal? ClosingLiquidityChange, bool? NewShortfall,
+    int ReceiptsRemoved, int ReceiptsPushedBeyondHorizon, int LiabilityFlowsStressed, IReadOnlyList<string> Issues);
+
+/// <summary>The outcome of one funding stress, with the exact definition it applied.</summary>
+public sealed record AlmFundingStressResultDto(string MethodologyVersion, AlmFundingStressDto Definition,
+    IReadOnlyList<AlmFundingStressCurrencyDto> Currencies, IReadOnlyList<string> Notes);
 
 /// <summary>Default key-rate tenors used when a request names none.</summary>
 public static class AlmKeyRateDefaults
@@ -166,6 +203,13 @@ public sealed record AlmLadderBucketDto(DateOnly Start, DateOnly End, decimal As
     public decimal? ReinvestedClosingLiquidity { get; init; }
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<AlmReserveBreachStatus>))]
+public enum AlmReserveBreachStatus { Recovered, Open, Indeterminate }
+
+/// <summary>One observed base-ladder breach. Recovery requires a known day end at or above reserve.</summary>
+public sealed record AlmReserveBreachEpisodeDto(DateOnly BreachDate, decimal WorstShortfall, DateOnly WorstShortfallDate,
+    DateOnly? RecoveryDate, AlmReserveBreachStatus Status);
+
 /// <summary>
 /// Cumulative liquidity in one currency. A shortfall is measured against the minimum liquidity and
 /// is reported for the first bucket in which it occurs even when later receipts restore liquidity.
@@ -176,6 +220,10 @@ public sealed record AlmCurrencyLadderDto(string Currency, decimal? OpeningLiqui
 {
     /// <summary>First known end-of-day reserve breach. Earlier methodologies retained only the bucket end.</summary>
     public DateOnly? FirstShortfallDate { get; init; }
+
+    /// <summary>Absent on legacy runs. Empty means no observed breach, subject to IsComplete.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmReserveBreachEpisodeDto>? ReserveBreachEpisodes { get; init; }
 
     /// <summary>Present only when a reinvestment rate was declared for this currency.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -223,6 +271,10 @@ public sealed record AssetLiabilityAnalysisResult(string RunId, string Methodolo
     /// <summary>The server-derived, projected liability profile and its calculation evidence.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AlmArrangementLiabilityEvidenceDto? ArrangementLiability { get; init; }
+
+    /// <summary>Funding stress outcomes; absent when none were requested.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlmFundingStressResultDto>? FundingStresses { get; init; }
 }
 
 public sealed record AlmArrangementLiabilityEvidenceDto(string DefinitionHash, ContractualCashFlowEvidence ProjectionEvidence,

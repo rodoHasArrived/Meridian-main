@@ -19,14 +19,44 @@ export interface AssetLiabilityAnalysisRequest {
   keyRateTenorsYears?: number[];
   /** Declared hypothetical reinvestment rates, at most one per currency. */
   reinvestment?: AlmReinvestmentAssumption[];
+  /** Named hypothetical funding stresses re-run on the contractual ladder only. */
+  fundingStresses?: AlmFundingStress[];
 }
+
+export interface AlmFundingStress {
+  name: string; projectedLiabilityIncreasePercent?: BondDecimal; projectedLiabilityAccelerationDays?: number;
+  assetReceiptDelayDays?: number; defaultedSecurityIds?: string[] | null; excludeForecastReceipts?: boolean;
+}
+export interface AlmFundingStressCurrency {
+  currency: string; isComplete: boolean; closingLiquidity: BondDecimal | null; firstShortfallDate: string | null; largestShortfall: BondDecimal | null;
+  closingLiquidityChange: BondDecimal | null; newShortfall: boolean | null; receiptsRemoved: number; receiptsPushedBeyondHorizon: number;
+  liabilityFlowsStressed: number; issues: string[];
+}
+export interface AlmFundingStressResult { methodologyVersion: string; definition: AlmFundingStress; currencies: AlmFundingStressCurrency[]; notes: string[] }
 
 export interface AlmReinvestmentAssumption { currency: string; annualEffectiveRate: BondDecimal; label: string }
 export interface AlmKeyRateExposure { tenor: string; date: string; assetDv01: BondDecimal | null; liabilityDv01: BondDecimal | null; netDv01: BondDecimal | null }
 export interface AlmReinvestmentOutcome { label: string; annualEffectiveRate: BondDecimal; reinvestmentIncome: BondDecimal | null; closingLiquidity: BondDecimal | null; firstShortfallDate: string | null; largestShortfall: BondDecimal | null; fundingDependsOnReinvestment: boolean | null }
 
+export interface AlmAssetCashFlow {
+  securityId: string;
+  paymentDate: string;
+  currency: string;
+  interest: BondDecimal;
+  principal: BondDecimal;
+  isForecast: boolean;
+}
+
 export interface AlmLadderBucket { start: string; end: string; assetContractualReceipts: BondDecimal; assetForecastReceipts: BondDecimal; knownLiabilityPayments: BondDecimal; unavailableLiabilityFlows: number; netFlow: BondDecimal | null; closingLiquidity: BondDecimal | null; belowMinimum: boolean; reinvestmentIncome?: BondDecimal | null; reinvestedClosingLiquidity?: BondDecimal | null }
-export interface AlmCurrencyLadder { currency: string; openingLiquidity: BondDecimal | null; buckets: AlmLadderBucket[]; firstShortfallDate?: string | null; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null; closingLiquidity: BondDecimal | null; liabilityFlowsBeyondHorizon: number; isComplete: boolean; issues: string[]; reinvestment?: AlmReinvestmentOutcome | null }
+export interface AlmReserveBreachEpisode {
+  breachDate: string;
+  worstShortfall: BondDecimal;
+  worstShortfallDate: string;
+  recoveryDate: string | null;
+  status: "Recovered" | "Open" | "Indeterminate";
+}
+
+export interface AlmCurrencyLadder { reserveBreachEpisodes?: AlmReserveBreachEpisode[] | null; currency: string; openingLiquidity: BondDecimal | null; buckets: AlmLadderBucket[]; firstShortfallDate?: string | null; firstShortfallBucketEnd: string | null; largestShortfall: BondDecimal | null; closingLiquidity: BondDecimal | null; liabilityFlowsBeyondHorizon: number; isComplete: boolean; issues: string[]; reinvestment?: AlmReinvestmentOutcome | null }
 export interface AlmScenario { scenario: string; assetValue: BondDecimal | null; liabilityValue: BondDecimal | null; surplus: BondDecimal | null; surplusChange: BondDecimal | null }
 export interface AlmEconomicPosition {
   currency: string; assetValue: BondDecimal | null; liabilityValue: BondDecimal | null; surplus: BondDecimal | null; fundingRatio: BondDecimal | null;
@@ -42,9 +72,10 @@ export interface AssetLiabilityAnalysisResult {
   runId: string; methodologyVersion: string; scope: { tenantId: string; companyId: string; accountId: string; bookId: string; baseCurrency: string };
   context: BondCalculationContext; analysisStart: string; horizonEnd: string; holdingsBatchId: string | null; holdingsContentHash: string | null;
   liabilityProfileId: string; liabilityProfileVersion: string; liabilityProfileContentSha256: string; liabilityDiscount: AlmDiscountBasis | null;
-  assets: Array<{ securityId: string; currency: string; presentValue: BondDecimal | null; dv01: BondDecimal | null; hasEmbeddedOptionality: boolean; cashFlowsUnavailable?: boolean; isCurveDiscounted: boolean; issues: string[] }>;
+  assets: Array<{ securityId: string; currency: string; presentValue: BondDecimal | null; dv01: BondDecimal | null; hasEmbeddedOptionality: boolean; cashFlowsUnavailable?: boolean; cashFlows?: AlmAssetCashFlow[]; isCurveDiscounted: boolean; issues: string[] }>;
   liabilities: AlmLiabilityValuationFlow[]; ladders: AlmCurrencyLadder[]; economicPositions: AlmEconomicPosition[]; immunization: AlmImmunizationCheck[];
   arrangementLiability?: { definitionHash: string; profile: AlmLiabilityProfile };
+  fundingStresses?: AlmFundingStressResult[] | null;
   limitations: string[]; issues: string[]; isComplete: boolean; generatedAt: string;
 }
 

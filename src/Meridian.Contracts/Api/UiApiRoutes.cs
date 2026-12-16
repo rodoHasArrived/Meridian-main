@@ -142,6 +142,7 @@ public static class UiApiRoutes
     public const string ProviderFailoverThresholds = "/api/providers/failover-thresholds";
     public const string ProviderHealth = "/api/providers/health";
     public const string ProviderReadiness = "/api/providers/readiness";
+    public const string ProviderInstrumentAvailability = "/api/providers/instrument-availability";
     public const string ProviderRoutingConnections = "/api/provider-routing/connections";
     public const string ProviderRoutingConnectionRuntimeCredentialStatus = "/api/provider-routing/connections/{connectionId}/runtime-credentials/status";
     public const string ProviderRoutingConnectionRuntimeCredentialApply = "/api/provider-routing/connections/{connectionId}/runtime-credentials/apply";
@@ -1450,7 +1451,8 @@ public static class UiApiRoutes
     public const string FundStructureNavComparison = "/api/fund-structure/nav-comparison";
     public const string FundStructureNavTrend = "/api/fund-structure/nav-trend";
 
-    // Fund account brokerage read-side sync endpoints
+    // Fund account treasury and brokerage read-side sync endpoints
+    public const string FundAccountTreasuryEvidence = "/api/fund-accounts/treasury-evidence";
     public const string FundAccountBrokerageSyncDiscovery = "/api/fund-accounts/brokerage-sync/discovery";
     public const string FundAccountBrokerageSyncAccounts = "/api/fund-accounts/brokerage-sync/accounts";
     public const string FundAccountBrokerageSyncStatus = "/api/fund-accounts/{accountId}/brokerage-sync/status";

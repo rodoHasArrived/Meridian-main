@@ -535,7 +535,8 @@ export const PROVIDER_API_ENDPOINTS = {
   health: UI_API_ROUTES.ProviderHealth,
   connections: UI_API_ROUTES.ProviderConnections,
   readiness: UI_API_ROUTES.ProviderReadiness,
-  capabilityMatrix: UI_API_ROUTES.ProviderCapabilityMatrix
+  capabilityMatrix: UI_API_ROUTES.ProviderCapabilityMatrix,
+  instrumentAvailability: UI_API_ROUTES.ProviderInstrumentAvailability
 } as const;
 
 export const ACCOUNTING_SYSTEM_API_ENDPOINTS = {

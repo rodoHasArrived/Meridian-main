@@ -118,6 +118,8 @@ export function resolvePostedEntryEntityId(entry: LedgerPostedJournalEntry): str
 }
 
 export interface PostedLedgerJournalLine extends LedgerJournalLine {
+  accountingBasis?: LedgerPostedJournalEntry["accountingBasis"];
+  isBalanced?: boolean;
   postedLines: LedgerPostedJournalEntry["lines"];
   ledgerBookId: string | null;
   periodId: string;
@@ -129,6 +131,8 @@ export function toLedgerJournalLine(entry: LedgerPostedJournalEntry): PostedLedg
   return {
     journalEntryId: entry.journalEntryId,
     postedLines: entry.lines,
+    accountingBasis: entry.accountingBasis,
+    isBalanced: entry.isBalanced,
     ledgerBookId: entry.ledgerBookId,
     periodId: entry.periodId,
     timestamp: entry.timestamp,
@@ -265,6 +269,8 @@ export interface AccountingPostedLedgerViewModel {
   journalLines: PostedLedgerJournalLine[];
   journalLoading: boolean;
   journalErrorText: string | null;
+  routePeriodUnresolved: boolean;
+  retryJournal: () => void;
   selectedPeriodId: string | null;
   selectedPeriodVersion: number | null;
   selectedPeriodLabel: string | null;
@@ -793,6 +799,7 @@ export function useAccountingPostedLedgerViewModel(
   const [accountFilter, setAccountFilter] = useState("");
   const [journalLines, setJournalLines] = useState<PostedLedgerJournalLine[]>([]);
   const [journalLoading, setJournalLoading] = useState(false);
+  const [journalAttempt, setJournalAttempt] = useState(0);
   const [journalErrorText, setJournalErrorText] = useState<string | null>(null);
 
   /**
@@ -1093,7 +1100,7 @@ export function useAccountingPostedLedgerViewModel(
   }, [enabled, routePeriodUnresolved, selectedBookId, selectedPeriodId, services, workstream]);
 
   useLayoutEffect(() => {
-    if (!includeJournal || !selectedPeriodId || workstream !== "ledger" || !enabled || routePeriodUnresolved) {
+    if (!includeJournal || !selectedBookId || !selectedPeriodId || workstream !== "ledger" || !enabled || routePeriodUnresolved) {
       setJournalLines([]);
       setJournalErrorText(null);
       setJournalLoading(false);
@@ -1108,9 +1115,18 @@ export function useAccountingPostedLedgerViewModel(
 
     services.getJournalEntries(selectedPeriodId)
       .then((entries) => {
-        if (!cancelled) {
-          setJournalLines(entries.map(toLedgerJournalLine));
+        if (cancelled) return;
+        // A partially matching journal would still mislabel links, counts and
+        // exports. Reject the entire response before projecting any entry.
+        if (!Array.isArray(entries) || entries.some(entry =>
+          !entry?.journalEntryId || !entry.ledgerBookId || !periodIdsMatch(entry.ledgerBookId, selectedBookId)
+          || !entry.periodId || !periodIdsMatch(entry.periodId, selectedPeriodId)
+          || !Array.isArray(entry.lines) || entry.lines.some(line =>
+            !line?.journalEntryId || !periodIdsMatch(line.journalEntryId, entry.journalEntryId)))) {
+          setJournalErrorText("The returned journal does not match the selected book and period. Entries and downloads are hidden.");
+          return;
         }
+        setJournalLines(entries.map(toLedgerJournalLine));
       })
       .catch((err) => {
         if (cancelled) {
@@ -1118,10 +1134,10 @@ export function useAccountingPostedLedgerViewModel(
         }
 
         setJournalLines([]);
-        // A period with no closed summary has no posted entries to show yet; that is a
-        // state, not a failure, and the period notice already explains it.
+        // An existing period without postings returns HTTP 200 and an empty
+        // array. This endpoint returns 404 when the period itself is missing.
         setJournalErrorText(isApiError(err) && err.status === 404
-          ? null
+          ? "The selected ledger period could not be found. Choose another period or retry."
           : describeApiError(err, "Posted journal entries failed to load.").summary);
       })
       .finally(() => {
@@ -1133,7 +1149,7 @@ export function useAccountingPostedLedgerViewModel(
     return () => {
       cancelled = true;
     };
-  }, [enabled, routePeriodUnresolved, selectedPeriodId, services, workstream, includeJournal]);
+  }, [enabled, routePeriodUnresolved, selectedBookId, selectedPeriodId, services, workstream, includeJournal, journalAttempt]);
 
   /** The operator picking a period. Records the choice, which is what lets it supersede a route
    * request this surface cannot resolve. */
@@ -1265,6 +1281,8 @@ export function useAccountingPostedLedgerViewModel(
     journalLines,
     journalLoading,
     journalErrorText,
+    routePeriodUnresolved,
+    retryJournal: () => setJournalAttempt(attempt => attempt + 1),
     selectedPeriodId,
     selectedPeriodLabel,
     selectedPeriodVersion: selectedPeriod?.version ?? null,

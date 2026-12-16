@@ -219,20 +219,20 @@ export function diffRuns(baseRunId: string, targetRunId: string) {
 
 // --- Run detail drill-ins ---
 
-export function getRunAttribution(runId: string) {
-  return getJson<RunAttributionSummary>(workstationRunAttributionEndpoint(runId));
+export function getRunAttribution(runId: string, signal?: AbortSignal) {
+  return getJson<RunAttributionSummary>(workstationRunAttributionEndpoint(runId), { signal, allowDevelopmentFallback: false });
 }
 
-export function getRunFills(runId: string, symbol?: string) {
-  return getJson<RunFillSummary>(workstationRunFillsEndpoint(runId, symbol));
+export function getRunFills(runId: string, symbol?: string, signal?: AbortSignal) {
+  return getJson<RunFillSummary>(workstationRunFillsEndpoint(runId, symbol), { signal, allowDevelopmentFallback: false });
 }
 
 export function getRunEquityCurve(runId: string, signal?: AbortSignal) {
-  return getJson<EquityCurveSummary>(workstationRunEquityCurveEndpoint(runId), { signal });
+  return getJson<EquityCurveSummary>(workstationRunEquityCurveEndpoint(runId), { signal, allowDevelopmentFallback: false });
 }
 
-export function getRunCashFlows(runId: string) {
-  return getJson<RunCashFlowSummary>(portfolioRunCashFlowsEndpoint(runId));
+export function getRunCashFlows(runId: string, signal?: AbortSignal) {
+  return getJson<RunCashFlowSummary>(portfolioRunCashFlowsEndpoint(runId), { signal, allowDevelopmentFallback: false });
 }
 
 export function getRunLedger(runId: string) {
