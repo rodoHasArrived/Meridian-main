@@ -10,7 +10,8 @@ namespace Meridian.Risk.Scenarios;
 /// </summary>
 /// <remarks>
 /// Read-only with respect to financial state: it reads retained statement evidence through the
-/// baseline source, evaluates <see cref="LinearAccountStressModel"/>
+/// baseline source, evaluates <see cref="LinearAccountStressModel"/> (and hypothetical
+/// <see cref="MarginStressProposalModel"/> proposals on copies of the baseline)
 /// in memory and writes only its own run files. It never creates orders, transfers, borrowing,
 /// journal entries or certifications, whatever a scenario shows.
 /// </remarks>
@@ -36,6 +37,7 @@ public sealed class MarginStressScenarioService(
     {
         ArgumentNullException.ThrowIfNull(request);
         var scenarios = NormalizeScenarios(request.Scenarios);
+        var proposals = NormalizeProposals(request.Proposals);
         if (request.Note is { Length: > 500 })
             throw new InvalidDataException("The run note must be 500 characters or fewer.");
 
@@ -46,6 +48,20 @@ public sealed class MarginStressScenarioService(
 
         var baselines = selected.Select(BuildBaseline).ToArray();
         ct.ThrowIfCancellationRequested();
+        var scenarioResults = EvaluateScenarios(baselines, scenarios, ct);
+        IReadOnlyList<MarginStressProposalResultDto>? proposalResults = null;
+        if (proposals.Count > 0)
+        {
+            try
+            {
+                proposalResults = EvaluateProposals(baselines, proposals, scenarioResults, ct);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new InvalidDataException(ex.Message, ex);
+            }
+        }
+
         var run = new MarginStressRunDto(
             RunId: Guid.NewGuid().ToString("N"),
             ExecutedAtUtc: DateTimeOffset.UtcNow,
@@ -55,10 +71,11 @@ public sealed class MarginStressScenarioService(
             Retained: request.Retain,
             Note: string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
             Baselines: baselines,
-            Scenarios: EvaluateScenarios(baselines, scenarios, ct),
+            Scenarios: scenarioResults,
             Methodology: LinearAccountStressModel.Methodology,
             Limitations: LinearAccountStressModel.Limitations,
-            AuthorityNote: AuthorityNote);
+            AuthorityNote: AuthorityNote,
+            Proposals: proposalResults);
 
         if (request.Retain)
         {
@@ -90,7 +107,8 @@ public sealed class MarginStressScenarioService(
                 Note: record.Run.Note,
                 ScenarioNames: record.Run.Scenarios.Select(static s => s.Scenario.Name).ToArray(),
                 AccountCount: record.Run.Baselines.Count,
-                ModeledBreachCount: record.Run.Scenarios.Sum(static s => s.Accounts.Count(static a => a.ModeledBreach == true))))
+                ModeledBreachCount: record.Run.Scenarios.Sum(static s => s.Accounts.Count(static a => a.ModeledBreach == true)),
+                ProposalCount: record.Run.Proposals?.Count ?? 0))
             .ToArray();
     }
 
@@ -138,10 +156,17 @@ public sealed class MarginStressScenarioService(
             recomputed = [];
         }
 
-        for (var i = 0; i < recomputed.Count; i++)
+        // Runs retained before model v3 have no cure figures; compare only what they produced.
+        var comparable = HasCure(run.ModelVersion)
+            ? recomputed
+            : recomputed.Select(static result => result with
+            {
+                Accounts = result.Accounts.Select(static account => account with { Cure = null }).ToArray()
+            }).ToArray();
+        for (var i = 0; i < comparable.Count; i++)
         {
             var retained = run.Scenarios[i];
-            var current = recomputed[i];
+            var current = comparable[i];
             var unmatched = current.Accounts.ToDictionary(
                 account => Key(account.ProviderId, account.AccountId), StringComparer.OrdinalIgnoreCase);
             foreach (var account in retained.Accounts ?? [])
@@ -155,6 +180,8 @@ public sealed class MarginStressScenarioService(
             if (!SameJson(current.CurrencyTotals, retained.CurrencyTotals))
                 differences.Add($"Scenario '{retained.Scenario.Name}': retained currency totals differ from the recomputed totals.");
         }
+
+        VerifyProposals(run, recomputed, differences, ct);
 
         var status = baselineAltered
             ? "RetainedBaselineAltered"
@@ -252,6 +279,87 @@ public sealed class MarginStressScenarioService(
         }
 
         return results;
+    }
+
+    private static IReadOnlyList<MarginStressProposalResultDto> EvaluateProposals(
+        IReadOnlyList<MarginStressBaselineDto> baselines,
+        IReadOnlyList<MarginStressProposalDto> proposals,
+        IReadOnlyList<MarginStressScenarioResultDto> scenarioResults,
+        CancellationToken ct)
+    {
+        var results = new List<MarginStressProposalResultDto>(proposals.Count);
+        foreach (var proposal in proposals)
+        {
+            ct.ThrowIfCancellationRequested();
+            var baseline = baselines.FirstOrDefault(item =>
+                string.Equals(item.ProviderId, proposal.ProviderId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(item.AccountId, proposal.AccountId, StringComparison.OrdinalIgnoreCase))
+                ?? throw new ArgumentException($"Proposal '{proposal.Name}' adjusts {proposal.ProviderId}/{proposal.AccountId}, which is not among the stressed accounts.");
+            try
+            {
+                results.Add(MarginStressProposalModel.Evaluate(baseline, proposal, scenarioResults));
+            }
+            catch (ArgumentException ex)
+            {
+                throw new ArgumentException($"Proposal '{proposal.Name}': {ex.Message}", ex);
+            }
+        }
+
+        return results;
+    }
+
+    private static void VerifyProposals(
+        MarginStressRunDto run,
+        IReadOnlyList<MarginStressScenarioResultDto> recomputed,
+        List<string> differences,
+        CancellationToken ct)
+    {
+        if (run.Proposals is not { Count: > 0 } retained || recomputed.Count == 0)
+            return;
+
+        IReadOnlyList<MarginStressProposalResultDto> current;
+        try
+        {
+            current = EvaluateProposals(run.Baselines, retained.Select(static p => p.Proposal).ToArray(), recomputed, ct);
+        }
+        catch (ArgumentException ex)
+        {
+            differences.Add($"The current model cannot evaluate the retained proposals: {ex.Message}");
+            return;
+        }
+
+        for (var i = 0; i < retained.Count; i++)
+        {
+            if (!SameJson(current[i], retained[i]))
+                differences.Add($"Proposal '{retained[i].Proposal.Name}': the current model gives a different hypothetical result.");
+        }
+    }
+
+    private static bool HasCure(string? modelVersion)
+        => int.TryParse(modelVersion, out var version) && version >= 3;
+
+    private static IReadOnlyList<MarginStressProposalDto> NormalizeProposals(IReadOnlyList<MarginStressProposalDto>? proposals)
+    {
+        if (proposals is null || proposals.Count == 0)
+            return [];
+        if (proposals.Count > MarginStressProposalModel.MaxProposals)
+            throw new InvalidDataException($"At most {MarginStressProposalModel.MaxProposals} proposals can be compared in one run.");
+
+        var errors = proposals.SelectMany(MarginStressProposalModel.Validate).ToList();
+        errors.AddRange(proposals.Where(static p => p is not null && !string.IsNullOrWhiteSpace(p.Name))
+            .GroupBy(static p => p.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(static g => g.Count() > 1)
+            .Select(static g => $"Proposal name '{g.Key}' is used twice."));
+        if (errors.Count > 0)
+            throw new InvalidDataException(string.Join(" ", errors));
+
+        return proposals.Select(static proposal => proposal with
+        {
+            Name = proposal.Name.Trim(),
+            ProviderId = proposal.ProviderId.Trim(),
+            AccountId = proposal.AccountId.Trim(),
+            Adjustments = proposal.Adjustments.Select(static a => a with { Symbol = a.Symbol?.Trim().ToUpperInvariant() }).ToArray()
+        }).ToArray();
     }
 
     private static IReadOnlyList<MarginStressScenarioDto> NormalizeScenarios(IReadOnlyList<MarginStressScenarioDto>? scenarios)

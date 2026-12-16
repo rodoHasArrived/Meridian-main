@@ -376,7 +376,16 @@ cash or collateral, changes borrowing, posts to the ledger or certifies a snapsh
    maintenance), whether it falls below modeled maintenance, extra financing over the horizon, the
    uniform price move at which modeled headroom reaches zero, and the break-even financing rate.
    Select an account for position-level effects and warnings.
-4. **Verify** a retained run to recompute it from its own retained baselines with the current
+4. Read **Modeled cure to zero headroom** where a scenario leaves the account short: the
+   hypothetical cash deposit, or the pro-rata sale of every revalued long, at which that
+   scenario's headroom is exactly zero (after horizon financing when the loan and stressed rate
+   are known, otherwise before it).
+5. Optionally add up to four **Proposals (hypothetical)** before running: a named set of cash
+   deposits, withdrawals, percentage reductions or signed additions for one account. Each runs
+   under every scenario on a copy of the same baseline and is shown beside the current outcome:
+   headroom after financing, change, modeled breach before → after, financing cost change and the
+   change in the uniform move to zero headroom.
+6. **Verify** a retained run to recompute it from its own retained baselines with the current
    model, and to see whether each account's evidence has changed since.
 
 How to read it:
@@ -392,6 +401,19 @@ How to read it:
 - **The reverse-stress move is exact only within the linear model.** It assumes every revalued
   position moves by the same percentage and ignores symbol overrides.
 - **Totals stay within one currency.** Accounts reporting in different currencies are never added.
+- **Cures and proposals are hypothetical (model v3).** Trades are assumed at reported value with
+  no costs, taxes or slippage. Deposits and long-sale proceeds repay the margin loan first;
+  withdrawals and purchases use positive reported cash first and assume the rest is borrowed,
+  which Meridian does not confirm (a cash account or an account with no reported loan refuses
+  it). Short-sale proceeds stay as cash. The proposal's baseline clears the provider's
+  maintenance and excess liquidity because they describe the reported account. A cure status of
+  `ExceedsLongHoldings` means selling every long is not enough; `ReductionDoesNotHelp` means the
+  scenario makes longs add headroom; `PrecisionUnrepresentable` means a sale cures only at exactly
+  the point the loan is repaid, which no six-decimal percentage reaches (a deposit still works).
+  Neither figure is a broker cure requirement or a
+  recommendation, and no proposal becomes an order, transfer or borrowing.
+- **Older runs keep their figures.** Runs retained by model v1 or v2 have no cure figures and are
+  not enriched; verification compares only the figures they produced.
 - **A retained run is never rewritten.** A later run against changed evidence is a new run;
   verification reports `Reproduced`, `NotReproduced`, `ModelVersionChanged` or
   `RetainedBaselineAltered`, and each account's evidence as `Unchanged`, `Changed` or
@@ -402,8 +424,14 @@ $body = @{ retain = $true; scenarios = @(@{ name = "Equity -20%"; equityPriceCha
 Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/margin-control/stress-runs" -Method Post -ContentType "application/json" -Body $body -WebSession $operatorSession
 ```
 
+A proposal is added to the same body, for example
+`proposals = @(@{ name = "Deposit 10k"; providerId = "ib-flex"; accountId = "U1"; adjustments = @(@{ kind = "CashDeposit"; amount = 10000 }) })`.
+Adjustment kinds are `CashDeposit` and `CashWithdrawal` (positive `amount`), `ReducePosition`
+(`symbol`, `reducePercent` above 0 and at most 100) and `AddPosition` (`symbol`, signed `amount`).
+
 Expected result: one result per scenario and visible account. Invalid assumptions (a fall of 100%
-or more, an unknown day-count basis, duplicate scenario names) return `400`; an account the caller
+or more, an unknown day-count basis, duplicate scenario or proposal names, a proposal for an
+account outside the run, or an adjustment to a symbol the model does not revalue) return `400`; an account the caller
 cannot see returns `404`. Retained runs are listed at `GET .../stress-runs`, read at
 `GET .../stress-runs/{runId}` and re-verified at `POST .../stress-runs/{runId}/verify`, and a run
 is shown only to callers who may see every account it was built from.
