@@ -8122,6 +8122,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmReserveBreachEpisodeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmReserveBreachStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmScenarioDto"
     },
     {
@@ -49281,6 +49293,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmCurrencyLadderDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmReserveBreachEpisodeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmEconomicPositionDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmKeyRateExposureDto"
     },
@@ -49325,6 +49343,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityValuationFlowDto",
       "target": "contract:Meridian.Contracts.FixedIncome.AlmLiabilityBasis"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FixedIncome.AlmReserveBreachEpisodeDto",
+      "target": "contract:Meridian.Contracts.FixedIncome.AlmReserveBreachStatus"
     },
     {
       "kind": "contract-reference",
@@ -84299,7 +84323,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "2754be353fe7b02de5b5689b47ca83af90f73055df7e4562dff32ca17520688e",
+  "fingerprint": "04e1f6c644bd41a38a34ae079a4d5e6a57762eaf40de717e4dc06e3e32ea0675",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -92469,6 +92493,18 @@
       "id": "contract:Meridian.Contracts.FixedIncome.AlmReinvestmentOutcomeDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.AlmReinvestmentOutcomeDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmReserveBreachEpisodeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmReserveBreachEpisodeDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.FixedIncome.AlmReserveBreachStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.AlmReserveBreachStatus"
     },
     {
       "classification": "dto",
@@ -123863,11 +123899,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5223,
-    "contract_set_memberships": 6926,
-    "edges": 14009,
+    "contract_references": 5225,
+    "contract_set_memberships": 6928,
+    "edges": 14013,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6858
+    "nodes": 6860
   }
 }
