@@ -103,4 +103,57 @@ public sealed class CostAndFillPresetEndpointsTests : IAsyncDisposable
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await response.Content.ReadAsStringAsync()).Should().Contain("Slippage cannot be negative.");
     }
+
+    [Fact]
+    public async Task BrokerFeeSchedules_ListVersionProvenanceAndNativeBacktestReadiness()
+    {
+        var client = await StartAsync();
+
+        var schedules = await client.GetFromJsonAsync<BrokerFeeScheduleSummaryDto[]>(UiApiRoutes.StrategyBrokerFeeSchedules, Json);
+
+        var axos = schedules!.Single(schedule => schedule.Id == "lean.axos");
+        axos.Version.Should().Be("lean-8d37eb82315f");
+        axos.NativeBacktestReady.Should().BeTrue();
+        axos.UpstreamPath.Should().Be("Common/Orders/Fees/AxosFeeModel.cs");
+        axos.License.Should().Be("Apache-2.0");
+        var crypto = schedules!.Single(schedule => schedule.Id == "lean.public.crypto");
+        crypto.NativeBacktestReady.Should().BeFalse();
+        crypto.NativeBacktestRefusal.Should().Contain("US equities");
+    }
+
+    [Theory]
+    [InlineData("lean.not-a-broker", "lean-8d37eb82315f", "unknown_fee_schedule")]
+    [InlineData("lean.axos", "lean-000000000000", "fee_schedule_version")]
+    [InlineData("lean.public.crypto", null, "fee_schedule_not_backtestable")]
+    public async Task BrokerSchedulePresets_NamingAScheduleThisHostCannotApply_AreRefused(string id, string? version, string code)
+    {
+        var client = await StartAsync();
+        client.DefaultRequestHeaders.Add("Can-Modify-Config", "1");
+        version ??= EndpointsSchedules().Single(schedule => schedule.Id == id).Version;
+        var settings = new CostAndFillSettingsDto("BrokerSchedule", 0m, 0m, null, 5m, 0.1m, 0m, "NextBar", "Conservative", id, version);
+
+        var response = await client.PostAsJsonAsync(UiApiRoutes.StrategyCostAndFillPresets,
+            new CreateCostAndFillPresetRequest("Schedule " + code, settings, "Test"), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain(code);
+    }
+
+    [Fact]
+    public async Task BrokerSchedulePresets_PinnedToTheHostVersion_AreCreated()
+    {
+        var client = await StartAsync();
+        client.DefaultRequestHeaders.Add("Can-Modify-Config", "1");
+        var ibkr = EndpointsSchedules().Single(schedule => schedule.Id == "lean.interactive-brokers.fixed");
+        var settings = new CostAndFillSettingsDto("BrokerSchedule", 0m, 0m, null, 5m, 0.1m, 0m, "NextBar", "Conservative", ibkr.Id, ibkr.Version);
+
+        var response = await client.PostAsJsonAsync(UiApiRoutes.StrategyCostAndFillPresets,
+            new CreateCostAndFillPresetRequest("IBKR fixed", settings, "Broker-accurate research costs"), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var preset = (await response.Content.ReadFromJsonAsync<CostAndFillPresetDto>(Json))!;
+        preset.Current.Settings.CommissionScheduleVersion.Should().Be(ibkr.Version);
+    }
+
+    private static IReadOnlyList<BrokerFeeScheduleSummaryDto> EndpointsSchedules() => CostAndFillPresetEndpoints.ListBrokerFeeSchedules();
 }
