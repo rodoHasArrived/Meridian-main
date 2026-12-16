@@ -302,6 +302,15 @@ contracts aligned with shared UI models and compatibility gates.
 
 ## Important workflows
 
+`RetentionScopeClient` sends the local root, relative JSONL paths, sizes and SHA-256 digests to
+the [host retention workflow](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
+The dedicated loopback transport shares session cookies and CSRF protection, pins the endpoint
+configuration and disables proxies, redirects and automatic retries. A mixed preview can trigger
+one narrower preview containing only eligible files. Confirmation requires an exact reviewed
+selection and consumes its in-memory token once. Changed bytes or policy, missing results and
+incomplete host evidence cannot produce a clean success. `RetentionScopeClientTests` exercise
+transport, stale selections, scope and receipt handling with synthetic files.
+
 UI logging accepts named message placeholders with the existing string tuple properties, for
 example `LogError("Failed to load {Symbol}", exception, ("Symbol", symbol))`. The shared formatter
 retains property fields and renders the message for desktop Activity Log consumers. Unknown
@@ -361,6 +370,7 @@ See `DIA-BROWSER-WORKSTATION` and `DIA-PAPER-SESSION-REPLAY` in
 <!-- source-roadmap-traceability:begin module=SRC-UI-SERVICES -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W2-TRD-001` | Paper trading cockpit reliability |
 | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |
 | `W3-CONT-001` | Research to paper continuity |

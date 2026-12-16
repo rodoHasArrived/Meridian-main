@@ -1,3 +1,4 @@
+using Meridian.Contracts.Api;
 using Meridian.Contracts.Integrity;
 using Meridian.Core.IO;
 using Meridian.Storage.Archival;
@@ -7,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace Meridian.Storage.Maintenance;
 
 /// <summary>One disposal path for scheduled maintenance and the host's JSONL writer.</summary>
-internal sealed class MarketDataRetentionSweep
+internal sealed partial class MarketDataRetentionSweep
 {
     private const int MaxPreservedLogLines = 200;
     private readonly StorageOptions _storageOptions;
@@ -71,7 +72,8 @@ internal sealed class MarketDataRetentionSweep
             if (item.FileFingerprint != stamp || !file.Exists || RetainedBytes(file) != bytes)
                 return; // The footprint or the oldest-first order may have changed.
 
-            if (item.Decision != MarketDataDispositionDecision.Eligible || !CanLock(file.FullName))
+            if (item.Decision != MarketDataDispositionDecision.Eligible
+                || file.FullName.Contains("critical", StringComparison.OrdinalIgnoreCase) || !CanLock(file.FullName))
             {
                 preserved++;
                 continue;
@@ -144,6 +146,11 @@ internal sealed class MarketDataRetentionSweep
         if (candidates.Count == 0)
             return new MaintenanceResult { Success = true, Summary = "No expired market-data files." };
 
+        // An obstructed lifecycle directory also makes dependency coverage incomplete.
+        // Report the failed intent path before that conservative assessment hides the fault.
+        if (!options.DryRun && File.Exists(Path.GetDirectoryName(_receipts.LogPath)))
+            return IntentFailure(new IOException("The lifecycle directory is a file."), candidates.Count, execution);
+
         var basis = await _assessor.CaptureBasisAsync(ct).ConfigureAwait(false);
         var assessed = candidates.Select(file => (File: file, Item: _assessor.Assess(file, basis)))
             .Where(entry => entry.Item.LastWriteUtc < cutoff).ToList();
@@ -207,13 +214,28 @@ internal sealed class MarketDataRetentionSweep
         return await ExecuteAsync(eligible, preservedCount, basis, policy, execution, ct).ConfigureAwait(false);
     }
 
+    private MaintenanceResult IntentFailure(Exception ex, int candidateCount, MaintenanceExecution execution)
+    {
+        _logger.LogError(ex, "Retention enforcement deleted nothing: the disposition intent receipt could not be retained");
+        execution.LogMessages.Add($"No files deleted: the disposition intent receipt could not be retained ({ex.Message}).");
+        return new MaintenanceResult
+        {
+            Success = false,
+            Summary = "Retention enforcement deleted nothing: the disposition intent receipt could not be retained",
+            TotalFiles = candidateCount,
+            FilesSkipped = candidateCount
+        };
+    }
+
     private async Task<MaintenanceResult> ExecuteAsync(
         IReadOnlyList<(FileInfo File, MarketDataDispositionItem Item)> eligible,
         int preservedCount,
         MarketDataDispositionBasis basis,
         MarketDataRetentionPolicyBasis policy,
         MaintenanceExecution execution,
-        CancellationToken ct)
+        CancellationToken ct,
+        MarketDataScopedRetention.Selection? scope = null,
+        TimeProvider? clock = null)
     {
         var candidateCount = eligible.Count + preservedCount;
         // Hash every file before anything is deleted, and retain that intent first: a disposal
@@ -256,11 +278,21 @@ internal sealed class MarketDataRetentionSweep
                 };
         }
 
+        // An authorized desktop selection cannot widen, change bytes or silently shrink
+        // between preview and intent. No valid intent means no disposal.
+        if (scope is not null && (planned.Count != scope.Candidates.Count
+            || scope.Expires <= clock!.GetUtcNow()
+            || !planned.Select(entry => entry.Sha256).SequenceEqual(
+                scope.Candidates.Select(candidate => candidate.File.Sha256), StringComparer.OrdinalIgnoreCase)))
+            return new MaintenanceResult { Success = false, Summary = "The scoped preview is stale." };
+
         var receiptId = Guid.NewGuid().ToString("N");
         try
         {
             _paths.EnsurePath(_receipts.LogPath);
-            await _receipts.ValidateAsync(ct).ConfigureAwait(false);
+            await _assessor.EnsureContinuityAsync(ct).ConfigureAwait(false);
+            await using (var evidence = await MarketDataEvidenceLock.EnterAsync(_paths.RootPath, ct).ConfigureAwait(false))
+                await MarketDataEvidenceContinuity.EnsureAsync(_storageOptions, ct).ConfigureAwait(false);
             await _receipts.AppendAsync(new MarketDataDispositionReceipt(
                 MarketDataDispositionReceiptLog.SchemaVersion,
                 receiptId,
@@ -274,20 +306,10 @@ internal sealed class MarketDataRetentionSweep
                 preservedCount,
                 planned.Select(static entry => new MarketDataDisposedFile(entry.Item.RelativePath, entry.Item.SizeBytes, entry.Sha256, "Planned", null)).ToArray(),
                 "Files listed here are about to be deleted; each is revalidated immediately before deletion."), ct).ConfigureAwait(false);
-            await AtomicFileWriter.SyncDirectoryOrThrowAsync(Path.GetDirectoryName(_receipts.LogPath)!, ct).ConfigureAwait(false);
-            await AtomicFileWriter.SyncDirectoryOrThrowAsync(_paths.RootPath, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or System.Text.Json.JsonException)
         {
-            _logger.LogError(ex, "Retention enforcement deleted nothing: the disposition intent receipt could not be retained");
-            execution.LogMessages.Add($"No files deleted: the disposition intent receipt could not be retained ({ex.Message}).");
-            return new MaintenanceResult
-            {
-                Success = false,
-                Summary = "Retention enforcement deleted nothing: the disposition intent receipt could not be retained",
-                TotalFiles = candidateCount,
-                FilesSkipped = candidateCount
-            };
+            return IntentFailure(ex, candidateCount, execution);
         }
 
         var outcomes = new List<MarketDataDisposedFile>(unhashable);
@@ -296,6 +318,7 @@ internal sealed class MarketDataRetentionSweep
         var failed = 0;
         long bytesRecovered = 0;
         var interrupted = false;
+        string? warning = null;
         try
         {
             foreach (var (file, item, sha) in planned)
@@ -314,10 +337,16 @@ internal sealed class MarketDataRetentionSweep
                     }
                     deleted++;
                     bytesRecovered += item.SizeBytes;
-                    outcomes.Add(new MarketDataDisposedFile(item.RelativePath, item.SizeBytes, sha, "Deleted", null));
+                    string? detail = null;
+                    if (File.Exists(file.FullName + ".sha256"))
+                    {
+                        detail = "A checksum remains after removal. Inspect the partition before reusing this path.";
+                        warning = detail;
+                    }
+                    outcomes.Add(new MarketDataDisposedFile(item.RelativePath, item.SizeBytes, sha, "Deleted", detail));
                     execution.LogMessages.Add($"Deleted market data: {file.FullName}");
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or TimeoutException or InvalidDataException)
                 {
                     failed++;
                     outcomes.Add(new MarketDataDisposedFile(item.RelativePath, item.SizeBytes, sha, "Failed", ex.Message));
@@ -355,11 +384,20 @@ internal sealed class MarketDataRetentionSweep
                         ? "The run was cancelled; files marked NotAttempted were left in place."
                         : "Deleted files cannot be recovered from Meridian; only an independent backup can restore them."), CancellationToken.None).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or System.Text.Json.JsonException)
             {
+                failed++;
+                warning = "The disposition outcome could not be retained. Reconcile the intent receipt with storage before proceeding.";
                 _logger.LogError(ex, "The disposition outcome receipt {ReceiptId} could not be retained; the intent receipt remains", receiptId);
                 execution.LogMessages.Add($"The disposition outcome receipt could not be retained ({ex.Message}); the intent receipt remains.");
             }
+        }
+
+        if (scope is not null)
+        {
+            scope.Result = new RetentionScopeResponse(null, receiptId, outcomes.Select(entry =>
+                new RetentionScopeOutcome(entry.RelativePath, entry.Outcome,
+                    entry.Outcome == "Failed" ? "Host cleanup failed. Inspect the retained receipt." : entry.Detail)).ToArray(), warning);
         }
 
         return new MaintenanceResult
@@ -401,8 +439,16 @@ internal sealed class MarketDataRetentionSweep
                     return "Content differs from the retained intent.";
             }
 
-            // A long digest must not hide a dependency or hold added while the file was read.
+            // Never wait for a reference owner's private gate under the shared lease. A publisher
+            // that enters during the scan changes the revision and forces a fresh decision later.
+            Guid revision;
+            await using (var before = await MarketDataEvidenceLock.EnterAsync(_paths.RootPath, ct).ConfigureAwait(false))
+                revision = MarketDataEvidenceLock.Revision(before);
+
             current = await _assessor.RevalidateAsync(file, ct).ConfigureAwait(false);
+            await using var publication = await MarketDataEvidenceLock.EnterAsync(_paths.RootPath, ct).ConfigureAwait(false);
+            if (MarketDataEvidenceLock.Revision(publication) != revision)
+                return "A dependency or hold publisher entered during verification.";
             if (current.Decision != MarketDataDispositionDecision.Eligible)
                 return $"No longer eligible: {current.Decision}. {current.Explanation}";
             _paths.EnsurePath(path);
@@ -411,8 +457,16 @@ internal sealed class MarketDataRetentionSweep
                 return "The file changed during verification.";
 
             ct.ThrowIfCancellationRequested();
-            File.Delete(path + ".sha256");
+            // A failed unlink must leave a retained partition with its original checksum.
             file.Delete();
+            try
+            {
+                File.Delete(path + ".sha256");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Removed {Path} but could not remove its checksum", path);
+            }
             await AtomicFileWriter.SyncDirectoryAsync(file.DirectoryName!, CancellationToken.None).ConfigureAwait(false);
             return null;
         }

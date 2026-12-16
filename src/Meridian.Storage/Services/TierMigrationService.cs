@@ -104,6 +104,10 @@ public sealed class TierMigrationService : ITierMigrationService
             if (IsLifecycleState(resolvedSourcePath) || IsLifecycleState(tierConfig.Path))
                 return RefusedSource("Refusing migration through system directories. Lifecycle receipts must remain in the lifecycle directory.");
 
+            if (!MarketDataRetentionScope.IsEligibleDirectory(_options, resolvedSourcePath)
+                || !IsAllowedTarget(tierConfig.Path))
+                return RefusedSource("Refusing migration through a protected record store or system directory.");
+
             files = GetFilesToMigrate(resolvedSourcePath);
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException
@@ -141,6 +145,10 @@ public sealed class TierMigrationService : ITierMigrationService
             files = movable;
         }
 
+        // Match the retention sweep's order: root, partition writer, then evidence. The sweep
+        // must not retire a verified target just before the original is removed.
+        await using var sweep = files.Count == 0 ? null : await ExclusiveFileLock.AcquireAsync(
+            _sourceGuard.ResolvePath(".market-data-retention.lock"), TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
         var semaphore = new SemaphoreSlim(options.ParallelFiles);
 
         var tasks = files.Select(async file =>
@@ -245,11 +253,11 @@ public sealed class TierMigrationService : ITierMigrationService
             var maxAge = TimeSpan.FromDays(sourceTier.MaxAgeDays.Value);
             var planCutoff = now - maxAge + horizon;
 
-            if (!Directory.Exists(sourceTier.Path))
+            if (!Directory.Exists(sourceTier.Path) || !IsAllowedTarget(targetTier.Config.Path))
                 continue;
 
-            var eligibleFiles = Directory.EnumerateFiles(sourceTier.Path, "*", SearchOption.AllDirectories)
-                .Where(path => IsDataFile(path) && !IsLifecycleState(path))
+            var eligibleFiles = MarketDataMaintenanceFiles.Enumerate(_options, sourceTier.Path)
+                .Where(IsDataFile)
                 .Select(f => new FileInfo(f))
                 .Where(f => f.LastWriteTimeUtc < planCutoff)
                 .ToList();
@@ -351,6 +359,16 @@ public sealed class TierMigrationService : ITierMigrationService
         return string.Equals(full, root, PathComparison) || full.StartsWith(root + Path.DirectorySeparatorChar, PathComparison);
     }
 
+    // A configured external volume is a supported destination. An internal tier is still
+    // subject to the record directories reserved by the host.
+    private bool IsAllowedTarget(string directory)
+    {
+        var relative = Path.GetRelativePath(_sourceGuard.RootPath, directory);
+        return Path.IsPathRooted(relative) || relative == ".."
+            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || MarketDataRetentionScope.IsEligibleDirectory(_options, directory);
+    }
+
     private TierConfig? GetTierConfig(StorageTier tier)
     {
         return _options.Tiering?.Tiers.FirstOrDefault(t =>
@@ -389,32 +407,7 @@ public sealed class TierMigrationService : ITierMigrationService
         if (!File.GetAttributes(discovered).HasFlag(FileAttributes.Directory))
             return [discovered];
 
-        var files = new List<string>();
-        var pending = new Stack<string>();
-        pending.Push(discovered);
-        while (pending.TryPop(out var directory))
-        {
-            _sourceGuard.EnsurePath(directory);
-            foreach (var entry in Directory.EnumerateFileSystemEntries(directory, "*", SearchOption.TopDirectoryOnly))
-            {
-                if (IsLifecycleState(entry))
-                    continue;
-                var attributes = File.GetAttributes(entry);
-                if (attributes.HasFlag(FileAttributes.ReparsePoint))
-                    files.Add(entry); // Refuse this entry per-file; retain safe sibling results.
-                else if (attributes.HasFlag(FileAttributes.Directory))
-                {
-                    // System directories (a leading underscore or dot, such as _lifecycle or _wal)
-                    // hold lifecycle evidence and write-ahead state, not market data. Moving and
-                    // deleting them would destroy the receipts that record this migration.
-                    if (!MarketDataDispositionAssessor.IsUnderSystemDirectory(_sourceGuard.RootPath, Path.Combine(entry, "_")))
-                        pending.Push(entry);
-                }
-                else if (IsDataFile(entry))
-                    files.Add(entry);
-            }
-        }
-        return files;
+        return MarketDataMaintenanceFiles.Enumerate(_options, discovered, IsDataFile).ToList();
     }
 
     private static bool IsDataFile(string path)
@@ -463,32 +456,25 @@ public sealed class TierMigrationService : ITierMigrationService
                 $"Refusing to migrate '{sourcePath}': the file escapes the storage root.");
         }
         _sourceGuard.EnsurePath(sourcePath);
-        if (MarketDataDispositionAssessor.IsUnderSystemDirectory(storageRoot, sourcePath))
+        if (!IsDataFile(sourcePath) || !MarketDataRetentionScope.IsEligible(_options, sourcePath))
         {
             throw new InvalidOperationException(
-                $"Refusing to migrate '{sourcePath}': files in system directories (such as {MarketDataLifecyclePaths.DirectoryName}) are lifecycle metadata, not market data.");
+                $"Refusing to migrate '{sourcePath}': only market data outside protected record stores and system directories can be migrated.");
         }
 
         // With DeleteSource, events a sink appends after the copy would be deleted with the
         // source. Hold both writer fences from before the copy until the delete, in the same
-        // order Defrag and compression take them, and refuse files that are open for writing.
-        // A source no writer has ever locked has no lock file; none is created for it, so no
-        // stray lock file outlives the deleted source.
-        IDisposable? fenceLease = null;
-        FileStream? writerLease = null;
-        if (options.DeleteSource)
-        {
-            if (!JsonlWriteFence.TryEnterExclusive(sourcePath, out var fence))
-                throw new IOException($"Refusing to migrate and delete a file that is open for writing: {sourcePath}");
-            fenceLease = fence;
-            if (!JsonlWriterLock.TryAcquireExclusive(sourcePath, out writerLease, createIfMissing: false))
-            {
-                fenceLease.Dispose();
-                throw new IOException($"Refusing to migrate and delete a file another process has open for writing: {sourcePath}");
-            }
-        }
-
-        using var heldFence = fenceLease;
+        // order Defrag and compression take them. A missing lock file must be created so a
+        // first writer cannot begin during the copy. Archives use the append lock instead.
+        if (!JsonlWriteFence.TryEnterExclusive(sourcePath, out var fence))
+            throw new IOException($"Refusing to migrate a file that is open for writing: {sourcePath}");
+        using var heldFence = fence;
+        var archive = CompressedJsonlStream.IsCompressed(sourcePath);
+        _sourceGuard.EnsurePath(archive ? ArchiveAppendLock.PathFor(sourcePath) : JsonlWriterLock.PathFor(sourcePath));
+        var locked = archive ? ArchiveAppendLock.TryAcquire(sourcePath, out var writerLease)
+            : JsonlWriterLock.TryAcquireExclusive(sourcePath, out writerLease);
+        if (!locked || writerLease is null)
+            throw new IOException($"Refusing to migrate a file another process has open for writing: {sourcePath}");
         using var heldWriterLock = writerLease;
 
         var sourceInfo = new FileInfo(sourcePath);
@@ -503,8 +489,8 @@ public sealed class TierMigrationService : ITierMigrationService
         var relativePath = MarketDataStorageLocation.Resolve(_options, sourcePath).TierRelativePath;
         var tierRoot = Path.GetFullPath(targetTier.Path);
         var targetPath = Path.GetFullPath(Path.Combine(tierRoot, relativePath));
-        if (IsLifecycleState(targetPath))
-            throw new InvalidOperationException("Refusing to write market data into the lifecycle receipt directory.");
+        if (!IsAllowedTarget(DirectoryOfOrCurrent(targetPath)))
+            throw new InvalidOperationException("Refusing to write market data into a protected record store or system directory.");
         var tierPrefix = Path.EndsInDirectorySeparator(tierRoot) ? tierRoot : tierRoot + Path.DirectorySeparatorChar;
         if (!targetPath.StartsWith(tierPrefix, PathComparison)
             && !string.Equals(targetPath, tierRoot, PathComparison))
@@ -549,20 +535,45 @@ public sealed class TierMigrationService : ITierMigrationService
         Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
         targetGuard.EnsurePath(targetPath);
 
-        // Copy and optionally compress
-        string? payloadSha256 = null;
-        if (options.VerifyChecksum || options.DeleteSource)
+        // Copy off the publication path. This allows a concurrent seal during a long copy and
+        // avoids overwriting an existing archive with a new or unverified representation.
+        var suffix = CompressedJsonlStream.IsCompressed(targetPath) ? Path.GetExtension(targetPath) : string.Empty;
+        var staged = Path.Combine(DirectoryOfOrCurrent(targetPath), $".{Guid.NewGuid():N}.tier-tmp{suffix}");
+        try
         {
-            payloadSha256 = await CopyWithVerificationAsync(sourcePath, targetPath, targetTier, targetGuard, ct);
-        }
-        else
-        {
-            await CopyFileAsync(sourcePath, targetPath, targetTier, targetGuard, ct);
-        }
+            string? payloadSha256 = null;
+            if (options.VerifyChecksum || options.DeleteSource)
+                payloadSha256 = await CopyWithVerificationAsync(sourcePath, staged, targetTier, targetGuard, ct);
+            else
+                await CopyFileAsync(sourcePath, staged, targetTier, targetGuard, ct);
 
+            await using var publication = await MarketDataEvidenceLock.EnterAsync(storageRoot, ct).ConfigureAwait(false);
+            var seals = await _sealedPartitions.ReadFreshAsync(ct).ConfigureAwait(false);
+            if (SealedReason(seals, targetPath) is { } blocked)
+                throw new IOException($"Cannot publish tier destination: {blocked.Explanation}");
+            targetGuard.EnsurePath(staged);
+            targetGuard.EnsurePath(targetPath);
+            ct.ThrowIfCancellationRequested();
+            File.Move(staged, targetPath, overwrite: false);
+            return await FinishPublicationAsync(sourcePath, targetPath, targetTier, options, targetGuard,
+                originalSize, payloadSha256, seals, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            targetGuard.EnsurePath(staged);
+            File.Delete(staged);
+        }
+    }
+
+    private async Task<FileMigrationResult> FinishPublicationAsync(string sourcePath, string targetPath,
+        TierConfig targetTier, MigrationOptions options, RootedPathGuard targetGuard, long originalSize,
+        string? payloadSha256, ResearchWorkingSetSealedPartitionSnapshot seals, CancellationToken ct)
+    {
         targetGuard.EnsurePath(targetPath);
         var targetInfo = new FileInfo(targetPath);
 
+        // Confirm publication of the final name before recording a verified archive.
+        await AtomicFileWriter.SyncDirectoryOrThrowAsync(DirectoryOfOrCurrent(targetPath), ct);
         if (!options.DeleteSource)
         {
             await RecordTransitionAsync(sourcePath, originalSize, targetTier, targetPath, targetInfo.Length, payloadSha256,
@@ -573,12 +584,6 @@ public sealed class TierMigrationService : ITierMigrationService
         // Delete source if requested
         if (options.DeleteSource)
         {
-            // The migrated file's data blocks were already fsynced by CopyFileAsync. Persist the
-            // target directory metadata (the newly created file entry) so it survives a crash.
-            targetGuard.EnsurePath(targetPath);
-            // Strict: the source is deleted next, so the copy's entry must be confirmed durable.
-            await AtomicFileWriter.SyncDirectoryOrThrowAsync(DirectoryOfOrCurrent(targetPath), ct);
-
             // Validate the migrated file actually landed on disk before removing the source of
             // truth. A missing or empty target (for a non-empty source) means the copy did not
             // complete, so deleting the source would lose data irrecoverably.
@@ -589,10 +594,9 @@ public sealed class TierMigrationService : ITierMigrationService
                     $"Refusing to delete source '{sourcePath}': migrated file '{targetPath}' is missing or empty.");
             }
 
-            // A working set may have sealed the source since this migration listed it. Re-check (the
-            // index re-reads only when a manifest changed) and keep the source, recording the verified
-            // copy, rather than delete a partition a working set now depends on.
-            var sealedNow = SealedReason(await _sealedPartitions.ReadAsync(ct).ConfigureAwait(false), sourcePath);
+            // A working set may have sealed the source during staging. The final snapshot was
+            // refreshed under the publication lease, which is held through source retirement.
+            var sealedNow = SealedReason(seals, sourcePath);
             if (sealedNow is not null)
             {
                 await RecordTransitionAsync(sourcePath, originalSize, targetTier, targetPath, targetInfo.Length, payloadSha256,
@@ -611,7 +615,7 @@ public sealed class TierMigrationService : ITierMigrationService
             // of a newly created log. Confirm the log's directory and its parent (the entry for a
             // newly created _lifecycle) are durable before removing the only other copy.
             await AtomicFileWriter.SyncDirectoryOrThrowAsync(DirectoryOfOrCurrent(_transitions.LogPath), ct).ConfigureAwait(false);
-            await AtomicFileWriter.SyncDirectoryOrThrowAsync(storageRoot, ct).ConfigureAwait(false);
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(_sourceGuard.RootPath, ct).ConfigureAwait(false);
 
             _sourceGuard.EnsurePath(sourcePath);
             targetGuard.EnsurePath(targetPath);

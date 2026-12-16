@@ -11,6 +11,10 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Contracts
 
+The scoped retention API binds symbols, desktop policy categories, relative file names,
+byte lengths and SHA-256 digests to a single local storage root. Clients must handle an absent preview token, a stale selection
+and a warning following partial execution. A preview alone grants no storage permission.
+
 The broker cash review in `Reconciliation/BrokerStatementCashDtos.cs` keeps signed decimal
 amounts as strings on the wire. Each row retains nullable statement and broker legs, independent
 dates and a nullable broker-minus-statement difference. Claiming a row preserves its classification.
@@ -2568,6 +2572,7 @@ optionality and undated index rates remain refused. See
 <!-- source-roadmap-traceability:begin module=SRC-CONTRACTS -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |

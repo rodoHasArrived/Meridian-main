@@ -2626,6 +2626,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeFile"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeOutcome"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.RoutePreviewCandidateDto"
     },
     {
@@ -44061,6 +44085,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.RetentionScopeRequest",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeFile"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.RetentionScopeResponse",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeOutcome"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.RoutePreviewRequest",
       "target": "contract:Meridian.Contracts.Api.ProviderRoutingProposedConfig"
     },
@@ -84299,7 +84335,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "2754be353fe7b02de5b5689b47ca83af90f73055df7e4562dff32ca17520688e",
+  "fingerprint": "3e157ecdcb0801e1cf9a1c82b1524eabf13bb8c61387e3d8bd0dd41ce5c0e5e0",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -86973,6 +87009,30 @@
       "id": "contract:Meridian.Contracts.Api.RateLimitInfo",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.RateLimitInfo"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.RetentionScopeFile",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.RetentionScopeFile"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.RetentionScopeOutcome",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.RetentionScopeOutcome"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Api.RetentionScopeRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.RetentionScopeRequest"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.Api.RetentionScopeResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.RetentionScopeResponse"
     },
     {
       "classification": "dto",
@@ -123863,11 +123923,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5223,
-    "contract_set_memberships": 6926,
-    "edges": 14009,
+    "contract_references": 5225,
+    "contract_set_memberships": 6930,
+    "edges": 14015,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6858
+    "nodes": 6862
   }
 }

@@ -6,6 +6,8 @@ using Meridian.Contracts.Operations;
 using Meridian.Identity.Auth;
 using Meridian.QuantScript.Compilation;
 using Meridian.QuantScript.Plotting;
+using Meridian.Storage;
+using Meridian.Storage.Lifecycle;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -65,6 +67,10 @@ public static class QuantLabEndpoints
             var parameters = request.Parameters ?? new Dictionary<string, object?>();
             try
             {
+                // Worker inputs are untrusted paths. Only pin the configured host storage root.
+                var storage = services.GetService<StorageOptions>();
+                using var readLease = storage is null ? null
+                    : await MarketDataEvidenceLock.AcquireReadLeaseAsync(storage.RootPath, ct).ConfigureAwait(false);
                 var result = await runner.RunAsync(request.Source, parameters, ct).ConfigureAwait(false);
                 var completedUtc = DateTimeOffset.UtcNow;
                 result = result with

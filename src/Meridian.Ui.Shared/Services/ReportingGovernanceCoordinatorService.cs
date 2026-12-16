@@ -331,6 +331,13 @@ public interface IReportingGovernanceEndpointCoordinator
         Task.FromException<IReadOnlyList<ReportingGovernedArtifactDescriptor>>(
             new NotSupportedException("Governed reporting artifact discovery is unavailable."));
 
+    Task<ReportingPackageVerification> VerifyReleasedPackageAsync(
+        string runId,
+        ReportingGovernanceCallerContext caller,
+        CancellationToken cancellationToken = default) =>
+        Task.FromException<ReportingPackageVerification>(
+            new NotSupportedException("Released reporting package verification is unavailable."));
+
     Task<ReportingGovernedArtifactDownload> DownloadRetainedArtifactAsync(
         string runId,
         string artifactId,

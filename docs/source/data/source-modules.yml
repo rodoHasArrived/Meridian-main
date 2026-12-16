@@ -107,6 +107,7 @@ modules:
     purpose: Versioned contractual cash-flow calculation contracts and pure exercise/make-whole/prepayment kernels, canonical Security Master resolver, query slices and live-position adjustment contracts, shared DTOs, pipeline statistics DTOs, monitoring webhook sink contracts, backfill run-result and per-symbol completeness payloads, coordination lease/leadership/ownership contracts, acceptance evidence payloads, provider integration template catalog/manifest/raw-payload/quarantine/staging contracts, fund-structure service contracts, accounting configuration and private-capital ledger payloads, canonical reporting run parameters, readiness, governance/action-availability, restatement, schedule-handoff, artifact, grant, delivery, and provider-receipt contracts, report-writer contracts, ETL job-definition store and SFTP publisher contracts, operational scheduler contracts, event-pipeline metrics contracts, and cross-layer contracts used by host, services, dashboard, and WPF. Population-bound posted-balance explanation DTOs retain canonical account identity, exact financial contributions and explicit independent-verification status. Arrangement projections preserve signed interest in comparisons and expose scoped account funding evidence.
     readme: src/Meridian.Contracts/README.md
     roadmap_items:
+      - W1-DATA-RETAIN-001
       - W10-STRESS-001
       - W14-ATTEST-001
       - W9-GOV-008
@@ -432,6 +433,7 @@ modules:
     purpose: Strategy lifecycle, run storage, promotion records, strategy read services, offline decision studies, and reconciliation governance exception classification. Duplicate position scopes remain explicit unavailable comparisons.
     readme: src/Meridian.Strategies/README.md
     roadmap_items:
+      - W1-DATA-RETAIN-001
       - W14-ATTEST-001
       - W2-PROMO-001
       - W3-CONT-001
@@ -461,6 +463,7 @@ modules:
     purpose: Backtesting runtime and replay support for historical strategy simulation composed through Contracts-owned Security Master ports without an Application dependency. Trade journals share the canonical opening and closing posting kernel with paper and durable execution while preserving exact lot basis. Canonical dividend receipts preserve versioned native-position evidence through settlement and disposal.
     readme: src/Meridian.Backtesting/README.md
     roadmap_items:
+      - W1-DATA-RETAIN-001
       - W3-CONT-001
       - W5-MASSET-001
       - W6-BTSTUDIO-001
@@ -1090,6 +1093,7 @@ modules:
     purpose: Workstation endpoints, UI projections, and operator workflow service support.
     readme: src/Meridian.Ui.Services/README.md
     roadmap_items:
+      - W1-DATA-RETAIN-001
       - W2-TRD-001
       - W2-PROMO-001
       - W3-CONT-001
@@ -1228,6 +1232,7 @@ modules:
     purpose: Active Windows desktop operator workstation and co-equal UI lane alongside the browser workstation. Projects the seven canonical workspaces over shared contracts and read models, including governed reporting parameters/readiness, maker-checker actions, immutable evidence, restatements, transport capability, delivery history, and scoped access-grant management; current lane focus is closing web-UI parity gaps (W8-WPF-PARITY-001) without forking product state.
     readme: src/Meridian.Wpf/README.md
     roadmap_items:
+      - W1-DATA-RETAIN-001
       - W14-ATTEST-001
       - W9-GOV-008
       - W4-RECON-001

@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Meridian.Backtesting.StrategyBuilder;
 
 /// <summary>
@@ -18,7 +20,11 @@ public sealed record StrategyBuilderRetainedEvidenceScope(
 /// <summary>Every retained research record's data scope, and how many records could not be vouched for.</summary>
 public sealed record StrategyBuilderRetainedEvidenceScan(
     IReadOnlyList<StrategyBuilderRetainedEvidenceScope> Records,
-    int Unreadable);
+    int Unreadable)
+{
+    /// <summary>Why these records alone cannot establish the full set of dependencies.</summary>
+    public string? CoverageProblem { get; init; }
+}
 
 public sealed partial class StrategyBuilderEvidenceStore
 {
@@ -33,43 +39,49 @@ public sealed partial class StrategyBuilderEvidenceStore
     /// </remarks>
     public async Task<StrategyBuilderRetainedEvidenceScan> ScanRetainedScopesAsync(CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var records = new List<StrategyBuilderRetainedEvidenceScope>();
+        var members = new HashSet<string>(StringComparer.Ordinal);
         var unreadable = 0;
-        if (!Directory.Exists(_root))
-            return new StrategyBuilderRetainedEvidenceScan(records, unreadable);
-
-        var options = new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (var scopeDirectory in Directory.EnumerateDirectories(_root, "*", options).Order(StringComparer.Ordinal))
+        var reading = EntryExists(Path.GetDirectoryName(MembershipDirectory)!, directory: true) &&
+            EntryExists(MembershipDirectory, directory: true) && HasReaders();
+        foreach (var file in EvidencePaths(ct))
         {
-            foreach (var definitionDirectory in Directory.EnumerateDirectories(scopeDirectory, "*", options).Order(StringComparer.Ordinal))
+            var definitionId = Path.GetFileName(Path.GetDirectoryName(file)!)!;
+            var json = await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false);
+            members.Add(Membership(file, json));
+            try
             {
-                var definitionId = Path.GetFileName(definitionDirectory);
-                foreach (var file in Directory.EnumerateFiles(definitionDirectory, $"{EvidencePrefix}*.json", options).Order(StringComparer.Ordinal))
+                var preamble = System.Text.Encoding.UTF8.Preamble;
+                var offset = json.AsSpan().StartsWith(preamble) ? preamble.Length : 0;
+                var record = StrategyDefinitionStore.IsValidId(definitionId)
+                    ? JsonSerializer.Deserialize(json.AsSpan(offset), StrategyBuilderJsonContext.Default.StrategyBuilderEvidenceRecord)
+                    : null;
+                if (record is null || !IsIntact(record, definitionId) ||
+                    record.Assumptions.From > record.Assumptions.To ||
+                    !string.Equals(Path.GetFileName(file), $"{EvidencePrefix}{record.EvidenceId}.json", StringComparison.Ordinal))
                 {
-                    ct.ThrowIfCancellationRequested();
-                    var record = StrategyDefinitionStore.IsValidId(definitionId)
-                        ? await ReadFileAsync(file, StrategyBuilderJsonContext.Default.StrategyBuilderEvidenceRecord, ct).ConfigureAwait(false)
-                        : null;
-                    if (record is null || !IsIntact(record, definitionId) ||
-                        !string.Equals(Path.GetFileName(file), $"{EvidencePrefix}{record.EvidenceId}.json", StringComparison.Ordinal))
-                    {
-                        unreadable++;
-                        continue;
-                    }
-
-                    records.Add(new StrategyBuilderRetainedEvidenceScope(
-                        record.EvidenceId,
-                        definitionId,
-                        record.Kind,
-                        record.RecordedAt,
-                        SymbolsOf(record),
-                        record.Assumptions.From,
-                        record.Assumptions.To));
+                    unreadable++;
+                    continue;
                 }
+
+                records.Add(new StrategyBuilderRetainedEvidenceScope(
+                    record.EvidenceId, definitionId, record.Kind, record.RecordedAt, SymbolsOf(record),
+                    record.Assumptions.From, record.Assumptions.To));
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or NotSupportedException)
+            {
+                unreadable++;
             }
         }
 
-        return new StrategyBuilderRetainedEvidenceScan(records, unreadable);
+        var matches = await MembershipMatchesAsync(members, ct).ConfigureAwait(false);
+        return new StrategyBuilderRetainedEvidenceScan(records, unreadable)
+        {
+            CoverageProblem = !matches
+                ? "Retained Strategy Builder evidence differs from its membership index. Verify the original records and index together."
+                : reading ? "Strategy Builder is reading market data for research that has not yet been recorded." : null
+        };
     }
 
     private static IReadOnlyList<string>? SymbolsOf(StrategyBuilderEvidenceRecord record)

@@ -260,6 +260,8 @@ public static class UiApiRoutes
     public const string StorageCapacityForecast = "/api/storage/capacity-forecast";
     public const string StorageLifecycleHolds = "/api/storage/lifecycle/holds";
     public const string StorageLifecycleHoldRelease = "/api/storage/lifecycle/holds/{holdId}/release";
+    public const string StorageLifecycleScopePreview = "/api/storage/lifecycle/scope/preview";
+    public const string StorageLifecycleScopeExecute = "/api/storage/lifecycle/scope/execute";
     public const string StorageLifecycleDispositionPreview = "/api/storage/lifecycle/disposition-preview";
     public const string StorageLifecycleDispositionReceipts = "/api/storage/lifecycle/disposition-receipts";
     public const string StorageLifecycleArchiveIntegrity = "/api/storage/lifecycle/archive-integrity";
