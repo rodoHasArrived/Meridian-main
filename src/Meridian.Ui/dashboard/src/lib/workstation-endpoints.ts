@@ -1987,3 +1987,57 @@ function reportingTemplateLifecycleEndpoint(
     "templateName"
   )}/versions/${version}/${action}`;
 }
+
+// File-based holdings migration (Portfolio → Holdings migration). Staging and reconciliation are
+// read-only evidence; only the accept endpoint runs the governed account import.
+export function holdingsMigrationProfileEndpoint(profileId: string, revision?: number | null): string {
+  return `${routeWithParam(UI_API_ROUTES.PortfolioHoldingsMigrationProfile, "profileId", profileId)}${queryString({ revision: revision ?? undefined })}`;
+}
+
+export function holdingsMigrationStageUploadEndpoint(profileId: string, fileName: string): string {
+  pathSegment(profileId, "profileId");
+  return `${UI_API_ROUTES.PortfolioHoldingsMigrationStages}${queryString({ profileId, fileName })}`;
+}
+
+export function holdingsMigrationStageEndpoint(stageId: string): string {
+  return routeWithParam(UI_API_ROUTES.PortfolioHoldingsMigrationStage, "stageId", stageId);
+}
+
+export function holdingsMigrationStageRejectionsCsvEndpoint(stageId: string): string {
+  return routeWithParam(UI_API_ROUTES.PortfolioHoldingsMigrationStageRejectionsCsv, "stageId", stageId);
+}
+
+export function holdingsMigrationStageHoldingsExportEndpoint(stageId: string, format: "csv" | "xlsx"): string {
+  const route = format === "xlsx"
+    ? UI_API_ROUTES.PortfolioHoldingsMigrationStageHoldingsXlsx
+    : UI_API_ROUTES.PortfolioHoldingsMigrationStageHoldingsCsv;
+  return routeWithParam(route, "stageId", stageId);
+}
+
+export function holdingsMigrationStageAcceptEndpoint(stageId: string): string {
+  return routeWithParam(UI_API_ROUTES.PortfolioHoldingsMigrationStageAccept, "stageId", stageId);
+}
+
+export function holdingsMigrationReconciliationEndpoint(query: {
+  sourceStageId: string;
+  destinationStageId?: string | null;
+  destinationRunId?: string | null;
+}): string {
+  pathSegment(query.sourceStageId, "sourceStageId");
+  return `${UI_API_ROUTES.PortfolioHoldingsMigrationReconciliations}${queryString({
+    sourceStageId: query.sourceStageId,
+    destinationStageId: query.destinationStageId,
+    destinationRunId: query.destinationRunId
+  })}`;
+}
+
+export function holdingsMigrationRunHoldingsExportEndpoint(runId: string, format: "csv" | "xlsx"): string {
+  const route = format === "xlsx"
+    ? UI_API_ROUTES.PortfolioHoldingsMigrationRunHoldingsXlsx
+    : UI_API_ROUTES.PortfolioHoldingsMigrationRunHoldingsCsv;
+  return routeWithParam(route, "runId", runId);
+}
+
+export function portfolioImportRunEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.PortfolioImportRunById, "runId", runId);
+}

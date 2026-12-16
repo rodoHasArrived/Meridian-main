@@ -853,6 +853,19 @@ public static class UiApiRoutes
     public const string PortfolioClassificationPreview = "/api/portfolio/classifications/{schemeId}/preview";
     public const string PortfolioClassifiedExposure = "/api/portfolio/classifications/{schemeId}/exposure";
 
+    // File-based holdings migration: profiles and stages are retained evidence, acceptance runs the governed account import
+    public const string PortfolioHoldingsMigrationProfile = "/api/portfolio/holdings-migrations/profiles/{profileId}";
+    public const string PortfolioHoldingsMigrationStages = "/api/portfolio/holdings-migrations/stages";
+    public const string PortfolioHoldingsMigrationStage = "/api/portfolio/holdings-migrations/stages/{stageId}";
+    public const string PortfolioHoldingsMigrationStageRejectionsCsv = "/api/portfolio/holdings-migrations/stages/{stageId}/rejections.csv";
+    public const string PortfolioHoldingsMigrationStageHoldingsCsv = "/api/portfolio/holdings-migrations/stages/{stageId}/holdings.csv";
+    public const string PortfolioHoldingsMigrationStageHoldingsXlsx = "/api/portfolio/holdings-migrations/stages/{stageId}/holdings.xlsx";
+    public const string PortfolioHoldingsMigrationStageAccept = "/api/portfolio/holdings-migrations/stages/{stageId}/accept";
+    public const string PortfolioHoldingsMigrationReconciliations = "/api/portfolio/holdings-migrations/reconciliations";
+    public const string PortfolioHoldingsMigrationRunHoldingsCsv = "/api/portfolio/holdings-migrations/runs/{runId}/holdings.csv";
+    public const string PortfolioHoldingsMigrationRunHoldingsXlsx = "/api/portfolio/holdings-migrations/runs/{runId}/holdings.xlsx";
+    public const string PortfolioImportRunById = "/api/portfolio/import-runs/{runId}";
+
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
     public const string PromotionApprove = "/api/promotion/approve";
