@@ -1,5 +1,6 @@
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,21 @@ class ValidateScreenshotCapturesTests(unittest.TestCase):
                         ),
                     )
         image.save(path)
+
+    def test_png_sub_and_up_filters_preserve_channel_deltas(self) -> None:
+        unfilter = runpy.run_path(str(SCRIPT))["unfilter_scanline"]
+        row = bytes([255, 10, 20, 1, 9, 21])
+        self.assertEqual(unfilter(1, bytearray([255, 10, 20, 2, 255, 1]), b"", 3), row)
+        self.assertEqual(unfilter(2, bytearray(row), b"", 3), row)
+        self.assertEqual(unfilter(2, bytearray(6), row, 3), row)
+        self.assertEqual(unfilter(2, bytearray([2, 255, 1, 0, 0, 0]), row, 3), bytes([1, 9, 21] * 2))
+
+    def test_rejects_other_image_formats_with_png_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "capture.png"
+            Image.new("RGB", (640, 420)).save(path, format="JPEG")
+            with self.assertRaisesRegex(ValueError, "not a PNG"):
+                runpy.run_path(str(SCRIPT))["read_png_metrics"](path)
 
     def test_web_validation_passes_for_fresh_route_matched_capture(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
