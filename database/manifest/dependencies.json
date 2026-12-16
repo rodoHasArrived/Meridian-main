@@ -15154,6 +15154,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.AcquisitionGapReceipt"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.DataProvenance"
     },
     {
@@ -15167,6 +15173,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.DataProvenanceExtensions"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.HistoricalAcquisitionReceipt"
     },
     {
       "kind": "contract-set-member",
@@ -57909,6 +57921,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Operations.HistoricalAcquisitionReceipt",
+      "target": "contract:Meridian.Contracts.Operations.AcquisitionGapReceipt"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Operations.MarketDataQualityWarningDto",
       "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidence"
     },
@@ -58037,6 +58055,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Operations.ProviderCrossValidationResult",
       "target": "contract:Meridian.Contracts.Operations.ProviderCrossValidationDiscrepancy"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Operations.ProviderProvenanceReceipt",
+      "target": "contract:Meridian.Contracts.Operations.HistoricalAcquisitionReceipt"
     },
     {
       "kind": "contract-reference",
@@ -84299,7 +84323,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "2754be353fe7b02de5b5689b47ca83af90f73055df7e4562dff32ca17520688e",
+  "fingerprint": "48656e3a86e902c3a5af5ac513db8fdbf44d6093e99760e9d5aee6a4a5c1fcc6",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -99503,6 +99527,12 @@
       "label": "Meridian.Contracts.Monitoring.MetricsSnapshot"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Operations.AcquisitionGapReceipt",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.AcquisitionGapReceipt"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Operations.DataProvenance",
       "kind": "contract-type",
@@ -99519,6 +99549,12 @@
       "id": "contract:Meridian.Contracts.Operations.DataProvenanceExtensions",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Operations.DataProvenanceExtensions"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Operations.HistoricalAcquisitionReceipt",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.HistoricalAcquisitionReceipt"
     },
     {
       "classification": "class",
@@ -123863,11 +123899,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5223,
-    "contract_set_memberships": 6926,
-    "edges": 14009,
+    "contract_references": 5225,
+    "contract_set_memberships": 6928,
+    "edges": 14013,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6858
+    "nodes": 6860
   }
 }
