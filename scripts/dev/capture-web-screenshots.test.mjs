@@ -10,6 +10,7 @@ import {
   findMissingCaptureRoutePaths,
   CAPTURE_CONTENT_ISSUE_KINDS,
   assertCaptureNames,
+  assertCaptureRouteStateIdentity,
   captureRouteWithRetries,
   checkHoldingsTotals,
   checkKpiConsistency,
@@ -44,6 +45,16 @@ test("output names must be unique across workers and stay in the capture directo
   for (const name of ["A", "a", "../a", "..\\a", " ", undefined]) {
     assert.throws(() => assertCaptureNames([{ name: "a" }, { name }]), /Invalid or duplicate/);
   }
+});
+
+test("expanded captures need a named control and an expanded-state selector", () => {
+  const capture = { name: "query-library", path: "/data/query", openPanel: "Query library" };
+  const selectors = ['details[open] > summary:has-text("Query library")'];
+  assert.doesNotThrow(() => assertCaptureRouteStateIdentity([{ ...capture, waitForSelectors: selectors }]));
+  for (const waitForSelectors of [undefined, [], [" "], [42]]) {
+    assert.throws(() => assertCaptureRouteStateIdentity([{ ...capture, waitForSelectors }]), /expanded-state selector/);
+  }
+  assert.throws(() => assertCaptureRouteStateIdentity([{ ...capture, openPanel: " ", waitForSelectors: selectors }]), /panel label/);
 });
 
 async function temporaryDirectory(t) {

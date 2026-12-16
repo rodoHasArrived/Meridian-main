@@ -7,7 +7,7 @@
 This folder stores maintained screenshot references used by documentation and
 workflow evidence.
 
-The maintained capture plan covers **211 PNGs**: 86 browser captures, 98 native WPF catalog
+The historical capture manifest covers **211 PNGs**: 86 browser captures, 98 native WPF catalog
 screens, and 27 native desktop manual frames. [Capture provenance](capture-manifest.json) records
 the retained file hashes, source commits, browser paths, native page observations, actual capture
 intervals, and Windows Actions artifact identities. The images use synthetic fixtures. The browser set includes three 1024px variants of existing routes.
@@ -83,6 +83,26 @@ per-route attempts, and failures. Artifact names include the run attempt so reru
 Captures go into ignored `artifacts/web-screenshots/captures`; setup failures cannot upload the
 committed catalog as newly rendered evidence. Only a fully validated run copies images into the
 requested catalog directory under `docs/screenshots/web` for the refresh PR.
+
+The current browser plan has **125 captures**. It includes 27 additional views across all seven
+workspaces. Use `node scripts/dev/capture-web-screenshots.mjs --list` for the full catalog or
+`--captures W01A1,W03G5,W05D1` for the order ticket, close checklist and strategy transition map.
+
+| Workspace | Additional views |
+| --- | --- |
+| Trading | Order ticket, execution journey and evidence matching |
+| Portfolio | Position source comparison, ownership table, corporate actions, trading parameters and cash-flow scenarios |
+| Accounting | Account oversight, tolerance calibration, statement imports, close blockers, checklist and approvals |
+| Reporting | Period production and the retained run’s preview, validation, evidence, approval and output tabs |
+| Strategy | Transition map and payoff analysis, authoring tools and engine coverage |
+| Data | SQL query library and task directory |
+| Settings | Saved layouts and heartbeat details |
+
+Prefer a direct link when the UI stores the selected state in the URL. For a collapsed panel, give
+the default and expanded captures distinct `variant` values. Set `openPanel` to the visible label
+of a unique closed summary or collapsed button. The first `waitForSelectors` entry must identify
+the expanded state and anchors the screenshot inside the scrolling workspace. Include text visible
+only in the expanded content. Scenario previews use the default state unless explicitly selected.
 
 Both jobs capture with two workers sharing one Chromium process and dev server. Each attempt still
 uses a fresh browser context and fixture resolver. Manifest checkpoints are serialized and retain
