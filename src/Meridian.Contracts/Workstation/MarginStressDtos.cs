@@ -43,11 +43,56 @@ public sealed record MarginStressScenarioDto(
 /// <param name="Accounts">Optional provider/account filter; empty means every visible account.</param>
 /// <param name="Retain">Retain the run (inputs, assumptions, model identity and results) for later inspection.</param>
 /// <param name="Note">Optional operator note retained with the run.</param>
+/// <param name="Proposals">
+/// Optional hypothetical account adjustments (up to four) evaluated against the same scenarios
+/// and baselines, so a proposed change can be compared with the current position before any
+/// separately governed action. A proposal never becomes an order, transfer or borrowing.
+/// </param>
 public sealed record MarginStressRunRequestDto(
     IReadOnlyList<MarginStressScenarioDto> Scenarios = default!,
     IReadOnlyList<MarginStressAccountSelectorDto>? Accounts = null,
     bool Retain = false,
-    string? Note = null);
+    string? Note = null,
+    IReadOnlyList<MarginStressProposalDto>? Proposals = null);
+
+/// <summary>Kinds of hypothetical account adjustment a stress proposal can contain.</summary>
+public static class MarginStressAdjustmentKinds
+{
+    /// <summary>Hypothetical cash added in the account currency. It repays any margin loan first.</summary>
+    public const string CashDeposit = "CashDeposit";
+    /// <summary>Hypothetical cash removed. Beyond positive reported cash it is assumed to be borrowed.</summary>
+    public const string CashWithdrawal = "CashWithdrawal";
+    /// <summary>Sell (long) or cover (short) a percentage of a revalued position at its reported value.</summary>
+    public const string ReducePosition = "ReducePosition";
+    /// <summary>Buy (positive amount) or short (negative amount) a linear position at a stated market value.</summary>
+    public const string AddPosition = "AddPosition";
+
+    public static IReadOnlyList<string> All { get; } = [CashDeposit, CashWithdrawal, ReducePosition, AddPosition];
+}
+
+/// <summary>One hypothetical adjustment to an account baseline.</summary>
+/// <param name="Kind">One of <see cref="MarginStressAdjustmentKinds"/>.</param>
+/// <param name="Amount">
+/// Cash kinds: a positive amount in the account currency. AddPosition: the signed market value
+/// added in the account currency (negative opens or adds to a short).
+/// </param>
+/// <param name="Symbol">Position kinds: the symbol adjusted.</param>
+/// <param name="ReducePercent">ReducePosition: percent of the reported position removed, above 0 and at most 100.</param>
+public sealed record MarginStressAdjustmentDto(
+    string Kind = default!,
+    decimal? Amount = null,
+    string? Symbol = null,
+    decimal? ReducePercent = null);
+
+/// <summary>
+/// A named set of hypothetical adjustments to one account, evaluated against every scenario in
+/// the run. It is analysis input only and grants no authority to trade, borrow or move cash.
+/// </summary>
+public sealed record MarginStressProposalDto(
+    string Name = default!,
+    string ProviderId = default!,
+    string AccountId = default!,
+    IReadOnlyList<MarginStressAdjustmentDto> Adjustments = default!);
 
 public sealed record MarginStressAccountSelectorDto(
     string ProviderId = default!,
@@ -134,6 +179,65 @@ public sealed record MarginStressAccountResultDto(
     decimal NotModeledMarketValue = default,
     int NotModeledPositionCount = default,
     IReadOnlyList<MarginStressPositionResultDto> Positions = default!,
+    IReadOnlyList<string> Warnings = default!,
+    MarginStressCureDto? Cure = null);
+
+/// <summary>
+/// The smallest modeled change that brings scenario headroom back to zero, solved exactly within
+/// the linear model (model version 3 and later; absent on older retained runs).
+/// </summary>
+/// <param name="Basis">
+/// <c>AfterFinancing</c> when the scenario's horizon financing cost is known and included,
+/// otherwise <c>BeforeFinancing</c>; <c>Unavailable</c> when modeled headroom is unavailable.
+/// </param>
+/// <param name="HeadroomDeficit">How far the basis headroom is below zero; zero when it is not.</param>
+/// <param name="CashDepositToRestoreHeadroom">
+/// Hypothetical cash deposit, repaying the loan first, that restores zero basis headroom.
+/// </param>
+/// <param name="LongReductionStatus">
+/// <c>NoDeficit</c>, <c>Solved</c>, <c>ExceedsLongHoldings</c>, <c>ReductionDoesNotHelp</c>,
+/// <c>NoLinearLongs</c>, <c>PrecisionUnrepresentable</c> (a cure exists but no percentage at six
+/// decimals reaches it, because selling past full loan repayment lowers headroom) or <c>Unavailable</c>.
+/// </param>
+/// <param name="ProRataLongReductionPercent">
+/// Percent of every revalued long sold beforehand, at reported value with proceeds repaying the
+/// loan, at which this scenario's basis headroom is zero.
+/// </param>
+/// <param name="LongValueToSell">Reported market value that reduction sells, in the account currency.</param>
+public sealed record MarginStressCureDto(
+    string Basis = default!,
+    decimal? HeadroomDeficit = null,
+    decimal? CashDepositToRestoreHeadroom = null,
+    string LongReductionStatus = default!,
+    decimal? ProRataLongReductionPercent = null,
+    decimal? LongValueToSell = null);
+
+/// <summary>
+/// A proposal evaluated under one scenario beside the current account. Changes are proposed
+/// minus current; positive headroom change means more modeled headroom.
+/// </summary>
+public sealed record MarginStressProposalComparisonDto(
+    string ScenarioName = default!,
+    MarginStressAccountResultDto Proposed = default!,
+    bool? CurrentModeledBreach = null,
+    bool? ProposedModeledBreach = null,
+    decimal StressedEquityChange = default,
+    decimal? StressedHeadroomChange = null,
+    decimal? HeadroomAfterFinancingChange = null,
+    decimal? StressedFinancingCostChange = null,
+    decimal? UniformMoveToZeroHeadroomChangePoints = null);
+
+/// <summary>
+/// The hypothetical baseline a proposal produces and its outcome under every scenario. The
+/// adjusted baseline is never account evidence: its provider margin figures are cleared because
+/// they describe the reported account, not the proposal.
+/// </summary>
+public sealed record MarginStressProposalResultDto(
+    MarginStressProposalDto Proposal = default!,
+    string SourceFingerprint = default!,
+    MarginStressBaselineDto AdjustedBaseline = default!,
+    IReadOnlyList<string> AppliedAdjustments = default!,
+    IReadOnlyList<MarginStressProposalComparisonDto> Comparisons = default!,
     IReadOnlyList<string> Warnings = default!);
 
 /// <summary>Accounts reporting in one currency, totalled only within that currency.</summary>
@@ -168,7 +272,8 @@ public sealed record MarginStressRunDto(
     IReadOnlyList<MarginStressScenarioResultDto> Scenarios = default!,
     IReadOnlyList<string> Methodology = default!,
     IReadOnlyList<string> Limitations = default!,
-    string AuthorityNote = default!);
+    string AuthorityNote = default!,
+    IReadOnlyList<MarginStressProposalResultDto>? Proposals = null);
 
 /// <summary>Index row for a retained run.</summary>
 public sealed record MarginStressRunSummaryDto(
@@ -179,7 +284,8 @@ public sealed record MarginStressRunSummaryDto(
     string? Note = null,
     IReadOnlyList<string> ScenarioNames = default!,
     int AccountCount = default,
-    int ModeledBreachCount = default);
+    int ModeledBreachCount = default,
+    int ProposalCount = default);
 
 /// <summary>
 /// Result of re-evaluating a retained run: from its own retained baselines with the current
