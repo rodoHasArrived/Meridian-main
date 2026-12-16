@@ -5,6 +5,23 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
 
 ## Timing baseline
 
+### 2026-12-15 · main dcd0e9d098a67b382ec172cf57ad2509b831b6cd · week 3
+
+- UTC [Dec 2 03:20, Dec 16 03:20), 14 daily REST partitions, 1,463 distinct Meridian CI PR runs
+  (706 success, 238 failure, 514 cancelled, 5 unfinished). Exclude unfinished and retries
+  (24 runs with attempt >1) from durations. 6,155 assigned jobs, 60,892.5 raw Ubuntu min,
+  11,790 on cancelled runs, 10,432.6 on 454 cancellations with later SHA same branch
+  by updated_at (supersession proxy). First failed step median 2,150s (230 failures).
+- Five green jobs and .NET lane executed n=683. Creation to first job start median 465s,
+  first finish 1,296s, quality 2,570s, both 2,645s (nearest-rank p95 13,776s, max 18,605).
+  .NET last producer 408, browser 138, docs/workflows 137. Job medians respectively
+  988/702/692s, integration 881s. Handoff 199s median, 5,331s p95, quality job 3s.
+  Both gates median 4,619s with >=10 concurrent sampled PR jobs at creation (171)
+  vs 2,255s below 10 (512). Association only. Example 49702675040. Classic checks 403.
+- Metrics schedules 8 green, 5 failed, 1 cancelled. Median successful collection 639s.
+  49215068942 API limits, 47751392348 server errors, 49465923585 cancelled after 3,615s.
+  All 1,595 unique Dec 13 UTC listings eligible at inspection (six 4h partitions).
+
 ### 2026-12-12 · main 8bd80e521734f56b0c79232e10f1cebbbe7aae2b · week 2
 
 - UTC [Nov 28 07:42, Dec 12 07:42), Phoenix Dec 12. 14,884 distinct Actions runs,
@@ -85,6 +102,31 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
 
 ## Recommendations
 
+#### 2026-12-15 status updates
+
+- **ci-health-016** Changed. Draft #4405 reuses complete terminal listings while retaining
+  all attempt details, jobs and final bounded recheck. Reject null or mismatched metadata.
+  Seven subsequent complete UTC windows after merge should compare requests per run,
+  errors, retries and durations. Revert if matched exports lose attempts or change attribution.
+- **cicd-optimization-008** New. Baseline meridian-ci.yml lines 445–446 use combined success
+  when docs or workflow output is empty. Extracted shell returned 0 with either/both absent
+  and otherwise green env, 1 for explicit failure, skip or combined cancellation.
+  No hosted false green established. Owner review before requiring explicit success for
+  both outputs, preserving combined checks and testing failure, skip and cancellation.
+- **cicd-optimization-006** Verified improvement in checkout after #4167. PR checkout
+  median 73s (401 prior) to 11.5s (34 recent first-attempt successes, max 15s).
+  Latest 55 completed before sampling, from Dec 15 21:43Z, example 49702842834.
+  Seven failures in artifact verification, none at revision resolution, six cancelled,
+  eight skipped. No causal queue or billing claim.
+- **cicd-optimization-007** Implemented, awaiting measurement. #4315 removed target
+  triggers (called 006 in some comments). Latest 100 each Dec 15 00:00–Dec 16 03:20 UTC
+  repair 21 successes/79 skipped, publisher 31 successes/67 skipped/2 cancelled.
+  Verify coverage against eligible stale PRs. **003, 004, ci-health-031** still open.
+  Latest 55 completed main pushes 25 success/2 failure/28 cancelled, no assigned
+  cancellation time. Nightly CI 9 failures/4 cancelled/1 green, #4387 open.
+  Two readiness certificate failures, two installer rehearsals skipped and two
+  certification successes. Keep separate signing and release review.
+
 #### 2026-12-12 status updates (take precedence over earlier entries)
 
 - **cicd-optimization-006** New. schema-control.yml PR depth 2, manual depth 0. Keep exact
@@ -164,6 +206,15 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
   key (exact hits), docs/workflows shared job.
 
 ## Run log
+
+### 2026-12-15 · week 3 · reliability, security and validation correctness
+
+Draft [#4405](https://github.com/rodoHasArrived/Meridian-main/pull/4405) eaacd378ef75e323bc4d37dd1be93aa1b6a97822.
+ci-health-016 follow-up. Synthetic 100-run replay 308 → 208 GETs, identical except
+collection times and request count. 103 Python tests, py_compile, hygiene, regen,
+pre-push and isolated verify-docs passed (local promtool absent, conditional skips).
+No local full gate, hosted validation pending at write. Human governance review required.
+No workflow changes. CI health read, dev-pace.md absent in branch directory.
 
 ### 2026-12-12 · draft #4167 follow-up · final head 621e64bf1894879d270ec1e80022fb850ebfea7b
 
