@@ -220,19 +220,31 @@ try {
     # --- Step 2: install into external/IBApi --------------------------------------------------
     Write-Step 2 'Install it into external/IBApi (git-ignored, never committed)'
 
-    $alreadyInPlace = [System.IO.Path]::GetFullPath($sourceRoot).TrimEnd('\', '/') -eq [System.IO.Path]::GetFullPath($InstallSdkRoot).TrimEnd('\', '/')
-    $installedProject = Join-Path $InstallSdkRoot $ProjectRelativePath
+    $pathComparison = if ($IsWindows -or $IsMacOS) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
+    $sourceFull = [System.IO.Path]::GetFullPath($sourceRoot).TrimEnd('\', '/').Replace('\', '/')
+    $installFull = [System.IO.Path]::GetFullPath($InstallSdkRoot).TrimEnd('\', '/').Replace('\', '/')
+    # A source at or inside external/IBApi/TWS API (for example an IBJts folder extracted there) is
+    # already installed: replacing the install folder would delete the SDK before it is copied.
+    $alreadyInPlace = $sourceFull.Equals($installFull, $pathComparison) -or
+        $sourceFull.StartsWith("$installFull/", $pathComparison)
+    if (-not $alreadyInPlace -and $installFull.StartsWith("$sourceFull/", $pathComparison)) {
+        Stop-Setup "The SDK at '$sourceRoot' contains the install folder $InstallSdkRoot. Pass the SDK folder itself with -SdkPath."
+    }
+    $installedProject = Join-Path $sourceRoot $ProjectRelativePath
+    if (-not $alreadyInPlace) {
+        $installedProject = Join-Path $InstallSdkRoot $ProjectRelativePath
+    }
 
     if ($Check) {
         if ($alreadyInPlace) {
-            Write-Ok "Installed at $InstallSdkRoot"
+            Write-Ok "Installed at $sourceRoot"
         }
         else {
             Write-Note "Not installed yet. Run: pwsh scripts/dev/setup-ibapi.ps1 -SdkPath '$sourceRoot'"
         }
     }
     elseif ($alreadyInPlace) {
-        Write-Ok "Already installed at $InstallSdkRoot"
+        Write-Ok "Already installed at $sourceRoot"
     }
     else {
         Assert-InstallFolderIgnored

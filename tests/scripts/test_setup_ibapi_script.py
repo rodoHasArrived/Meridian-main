@@ -104,6 +104,40 @@ class SetupIbApiScriptTests(unittest.TestCase):
         forced = self.run_script("-SdkPath", str(sdk), "-SkipBuild", "-Force")
         self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
 
+    def test_keeps_sdk_found_nested_inside_install_folder(self):
+        # An IBJts folder extracted inside external/IBApi/TWS API is found by the recursive search
+        # when -SdkPath is omitted; replacing the install folder would delete the SDK before copying it.
+        nested = self.installed / "IBJts"
+        project = nested / PROJECT
+        project.parent.mkdir(parents=True)
+        project.write_text("<Project />", encoding="utf-8")
+        (nested / "API_VersionNum.txt").write_text("API_Version=10.30.01\n", encoding="utf-8")
+
+        for args in (("-SkipBuild",), ("-SkipBuild", "-Force")):
+            result = self.run_script(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("Already installed at", result.stdout)
+            self.assertTrue(project.is_file(), "the SDK inside the install folder must not be deleted")
+
+        check = self.run_script("-Check")
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        self.assertIn("Installed at", check.stdout)
+        self.assertTrue(project.is_file())
+
+    def test_refuses_source_that_contains_install_folder(self):
+        sdk = self.make_sdk()
+        self.repo = sdk
+        (self.repo / "scripts/dev").mkdir(parents=True)
+        shutil.copy2(SCRIPT, self.repo / "scripts/dev/setup-ibapi.ps1")
+        (self.repo / ".gitignore").write_text("external/IBApi/\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+
+        result = self.run_script("-SdkPath", str(sdk), "-SkipBuild", "-Force")
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("contains the install folder", result.stdout)
+        self.assertTrue((sdk / PROJECT).is_file())
+
     def test_refuses_to_install_when_folder_is_not_git_ignored(self):
         (self.repo / ".gitignore").write_text("", encoding="utf-8")
         sdk = self.make_sdk()
