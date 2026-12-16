@@ -54,3 +54,10 @@ it("uses explicit credential permission, independent of the displayed role", asy
   expect((await getSignedInOperator())?.canManageCredentials).toBe(false);
   expect((await getSignedInOperator())?.canManageCredentials).toBe(true);
 });
+
+it("distinguishes provider management from credential access", async () => {
+  get.mockResolvedValueOnce({ username: "reader", role: "Admin", permissionNames: ["ViewConfig", "ManageCredentials"] })
+    .mockResolvedValueOnce({ username: "manager", permissionNames: ["ManageProviders"] });
+  expect((await getSignedInOperator())?.canManageProviders).toBe(false);
+  expect((await getSignedInOperator())?.canManageProviders).toBe(true);
+});
