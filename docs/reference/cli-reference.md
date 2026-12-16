@@ -129,7 +129,7 @@ Topic help: `--help backfill`, `--help symbols`.
 | --- | --- |
 | `--package` | Create a portable data package: `--package-name`, `--package-description`, `--package-output`, `--package-symbols`, `--package-events`, `--package-from`, `--package-to`, `--package-format` (`zip`, `tar.gz`, `7z`), `--package-compression`, `--no-quality-report`, `--no-data-dictionary`, `--no-loader-scripts`, `--skip-checksums`. |
 | `--import-package <path>` | Import a package: `--import-destination`, `--merge`, `--skip-validation`. |
-| `--list-package <path>`, `--validate-package <path>` | Inspect or verify a package. |
+| `--list-package <path>`, `--validate-package <path>` | Inspect or verify a package. Validation hashes each declared file against its manifest digest and reports how many files were verified and how many had no digest. It fails on corrupt, missing or undeclared content, and on a package format this build does not read. |
 | `--generate-loader <tool> [--output <dir>] [--symbols <list>]` | Standalone loader scripts (`python`, `r`, `pyarrow`, `postgresql`, `runmat`). |
 | `--etl-*` | File-based ETL: `--etl-import`/`--etl-export`/`--etl-roundtrip` with `--etl-source-kind`, `--etl-source-path`, destination, schema, preview, resume and SFTP host-key options. Read `EtlCommands.cs` for the full option set. |
 
