@@ -26,6 +26,12 @@ The active user-facing surfaces are:
 
 For the current product framing and capability thesis, use the [Meridian Design Document](../product/meridian-design-document.md) before planning changes.
 
+For a first check without a provider or browser bundle, build the host and
+[preview two synthetic daily bars](common-workflows.md#preview-a-synthetic-file-without-a-provider).
+For an interactive evaluation, use the seeded workspace below. A seeded run is suitable for
+[learning how to inspect evidence](../operators/strategy-run-evidence.md). It cannot certify
+broker execution or a posted financial account.
+
 ## Choose an environment
 
 | Goal | Path | What to prepare |
