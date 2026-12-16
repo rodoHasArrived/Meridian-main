@@ -99,6 +99,15 @@ public sealed class StrategyRunReviewPacketService
         }
 
         var workItems = BuildWorkItems(run, continuity, brokerageStatus, fundAccountId, sources);
+        // Whether anyone has reviewed the run is a separate question from whether its evidence
+        // was read, so the reminder sits beside the evidence items and replaces none of them.
+        if (await ReadRunReviewWorkItemAsync(runId, scope, ct).ConfigureAwait(false) is { } reviewItem)
+        {
+            workItems = [.. workItems.Append(reviewItem)
+                .OrderByDescending(static item => item.Tone)
+                .ThenBy(static item => item.CreatedAt)];
+        }
+
         var warnings = workItems
             .Where(static item => item.Tone is OperatorWorkItemToneDto.Warning or OperatorWorkItemToneDto.Critical)
             .Select(static item => item.Detail)
@@ -140,6 +149,25 @@ public sealed class StrategyRunReviewPacketService
             ct.ThrowIfCancellationRequested();
             _logger.LogWarning(ex, "Unable to read optional run evidence source {Source}", source);
             return null;
+        }
+    }
+
+    private async Task<OperatorWorkItemDto?> ReadRunReviewWorkItemAsync(
+        string runId, StrategyRunReadScope? scope, CancellationToken ct)
+    {
+        if (_services.GetService(typeof(StrategyRunReviewQueueService)) is not StrategyRunReviewQueueService queue)
+            return null;
+
+        try
+        {
+            var item = await queue.GetItemForRunAsync(runId, scope, ct: ct).ConfigureAwait(false);
+            return item is null ? null : StrategyRunReviewWorkItems.Build(item, includeInformation: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or TimeoutException)
+        {
+            ct.ThrowIfCancellationRequested();
+            _logger.LogWarning(ex, "Unable to read the retained reviews of run {RunId}", runId);
+            return StrategyRunReviewWorkItems.BuildUnavailable(DateTimeOffset.UtcNow) with { RunId = runId };
         }
     }
 

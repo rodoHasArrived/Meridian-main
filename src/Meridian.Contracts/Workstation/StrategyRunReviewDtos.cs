@@ -148,3 +148,125 @@ public sealed record StrategyRunReviewResultDto(
     string Message,
     StrategyRunReviewDto? Review = null,
     string? CurrentFingerprint = null);
+
+/// <summary>Tokens of the review queue: which paper and live runs need a reviewer's attention, and why.</summary>
+public static class StrategyRunReviewQueueTokens
+{
+    /// <summary>The latest deciding review concludes against the run. For a paper run it holds a live promotion.</summary>
+    public const string StateAdverseReview = "adverse-review";
+
+    /// <summary>The run, its research or a measured figure differs from what the latest review read.</summary>
+    public const string StateReviewSuperseded = "review-superseded";
+
+    /// <summary>The run has ended and no review is retained for it.</summary>
+    public const string StateAwaitingReview = "awaiting-review";
+
+    /// <summary>The latest review is older than the age limit the caller asked for.</summary>
+    public const string StateReviewStale = "review-stale";
+
+    /// <summary>The latest review asked for more observation and still describes the run.</summary>
+    public const string StateObserving = "observing";
+
+    /// <summary>Nothing of the strategy was started after the adverse review.</summary>
+    public const string FollowUpNone = "none";
+
+    /// <summary>A backtest of the strategy was started after the adverse review.</summary>
+    public const string FollowUpResearchSince = "research-since";
+
+    /// <summary>A paper or live run of the strategy was started after the adverse review.</summary>
+    public const string FollowUpDeployedSince = "deployed-since";
+
+    public const string UrgencyAct = "act";
+    public const string UrgencyReview = "review";
+    public const string UrgencyInformation = "information";
+}
+
+/// <summary>
+/// What was started for the strategy after a review concluded against one of its runs. It reports
+/// that runs exist; it does not say they answer the review.
+/// </summary>
+/// <param name="Status">One of the <see cref="StrategyRunReviewQueueTokens"/> follow-up values.</param>
+/// <param name="ResearchRunId">The latest backtest of the strategy started after the review; null when there is none.</param>
+/// <param name="ResearchUsesDifferentVersion">
+/// Whether that backtest retained a strategy version other than the reviewed run's. Null when
+/// there is no such backtest or either run retained no version.
+/// </param>
+/// <param name="DeployedRunId">The latest paper or live run of the strategy started after the review; null when there is none.</param>
+public sealed record StrategyRunReviewFollowUpDto(
+    string Status,
+    string Detail,
+    string? ResearchRunId,
+    string? ResearchStrategyArtifactId,
+    bool? ResearchUsesDifferentVersion,
+    string? DeployedRunId);
+
+/// <summary>One paper or live run that needs a reviewer's attention.</summary>
+/// <param name="ItemId">Stable while the run stays in this state with this latest review; changes when either does.</param>
+/// <param name="State">One of the <see cref="StrategyRunReviewQueueTokens"/> states.</param>
+/// <param name="Urgency">One of the <see cref="StrategyRunReviewQueueTokens"/> urgencies. It orders attention; it is not a risk measure.</param>
+/// <param name="ResultRetained">False when the run ended without a retained result, so it cannot be compared with research.</param>
+/// <param name="HoldsLivePromotion">True when the retained reviews hold a live promotion of this paper run back.</param>
+/// <param name="DescendantLiveRunIds">Live runs whose parent is this paper run.</param>
+/// <param name="EarlierUnreviewedRunCount">
+/// Earlier ended runs of the same strategy, mode and account with no review, which this item stands for.
+/// </param>
+/// <param name="FollowUp">For an adverse review, what was started for the strategy afterwards; otherwise null.</param>
+public sealed record StrategyRunReviewQueueItemDto(
+    string ItemId,
+    string RunId,
+    string RunMode,
+    string StrategyId,
+    string StrategyName,
+    string? StrategyArtifactId,
+    Guid? FundAccountId,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? EndedAt,
+    bool ResultRetained,
+    string State,
+    string Urgency,
+    string Reason,
+    string NextStep,
+    string? LatestReviewId,
+    string? LatestConclusion,
+    string? LatestReviewedBy,
+    DateTimeOffset? LatestReviewedAt,
+    IReadOnlyList<string> ChangedSinceReview,
+    bool HoldsLivePromotion,
+    IReadOnlyList<string> DescendantLiveRunIds,
+    int EarlierUnreviewedRunCount,
+    StrategyRunReviewFollowUpDto? FollowUp);
+
+/// <summary>How every paper and live run visible to the caller was read. The counts add up to <paramref name="DeployedRuns"/>.</summary>
+/// <param name="NotEnded">Runs with no recorded end. A running run retains no result to review.</param>
+/// <param name="ReviewedCurrent">Runs whose latest review supports them and still describes them.</param>
+/// <param name="EarlierUnreviewed">Unreviewed runs that a later run of the same strategy, mode and account stands for.</param>
+public sealed record StrategyRunReviewQueueCountsDto(
+    int DeployedRuns,
+    int NotEnded,
+    int AdverseReview,
+    int ReviewSuperseded,
+    int AwaitingReview,
+    int ReviewStale,
+    int Observing,
+    int ReviewedCurrent,
+    int EarlierUnreviewed);
+
+/// <summary>
+/// The paper and live runs that need a reviewer's attention, most pressing first. Reading it
+/// changes nothing: it records no review, lifts no hold, and starts, stops and promotes nothing.
+/// </summary>
+/// <param name="MaxAgeDays">The age limit the caller asked for; null when none, in which case no review reads as stale.</param>
+/// <param name="TotalItemCount">Items before <paramref name="Items"/> was cut to the caller's limit.</param>
+/// <param name="StoreUnreadableReason">
+/// Why the retained reviews cannot be relied on, or null. While it is set every live promotion is
+/// held, and the queue lists only what the readable records show.
+/// </param>
+public sealed record StrategyRunReviewQueueDto(
+    DateTimeOffset AsOf,
+    int? MaxAgeDays,
+    IReadOnlyList<StrategyRunReviewQueueItemDto> Items,
+    int TotalItemCount,
+    StrategyRunReviewQueueCountsDto Counts,
+    string? StoreUnreadableReason,
+    string Method,
+    string AuthorityStatement);

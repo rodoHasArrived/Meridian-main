@@ -56,6 +56,7 @@ public static partial class WorkstationEndpoints
         if (HasRunReviewInboxPermission(context))
         {
             await AddDiscoveryMonitorWorkItemsAsync(context, workItems).ConfigureAwait(false);
+            await AddRunReviewQueueWorkItemsAsync(context, fundAccountId, workItems, asOf).ConfigureAwait(false);
         }
 
         var operatorInbox = context.RequestServices.GetService<IOperatorInboxService>();
@@ -232,6 +233,39 @@ public static partial class WorkstationEndpoints
         {
             if (BuildDiscoveryMonitorWorkItem(saved) is { } item)
                 workItems.Add(item);
+        }
+    }
+
+    /// <summary>
+    /// Paper and live runs of the caller's tenant and company that need a reviewer: a review that
+    /// concludes against the run with nothing started since, a review the run no longer matches,
+    /// and an ended run nobody reviewed. The same permissions that admit the run-review routes
+    /// admit these. An item points at the run's reviews; it promotes, starts and stops nothing.
+    /// </summary>
+    private static async Task AddRunReviewQueueWorkItemsAsync(
+        HttpContext context, Guid? fundAccountId, List<OperatorWorkItemDto> workItems, DateTimeOffset asOf)
+    {
+        if (context.RequestServices.GetService<StrategyRunReviewQueueService>() is not { } queue)
+            return;
+        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+        if (!tenant.HasTenantScope || !TenantReadPredicate.IsResolvedTenant(tenant.CompanyId))
+            return;
+
+        try
+        {
+            var read = await queue
+                .GetAsync(ResolveStrategyRunReadScope(context), maxAgeDays: null, StrategyRunReviewQueueService.MaxLimit, context.RequestAborted)
+                .ConfigureAwait(false);
+            workItems.AddRange(StrategyRunReviewWorkItems.BuildForInbox(read, fundAccountId));
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or TimeoutException)
+        {
+            // An unread queue is reported; it is never shown as an empty one.
+            workItems.Add(StrategyRunReviewWorkItems.BuildUnavailable(asOf));
         }
     }
 
