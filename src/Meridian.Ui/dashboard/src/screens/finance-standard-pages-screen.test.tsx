@@ -1394,7 +1394,7 @@ describe("finance standard pages", () => {
     expect(await screen.findByRole("table", { name: "Ledger Explorer results" })).toHaveTextContent("June sweep");
   });
 
-  it("publishes an operator's period even when the route is still carrying another", async () => {
+  it.each([1, 2])("allows an explicit period choice when the linked period is unconfirmed (cached count %i)", async (cachedCount) => {
     // The pending gate exists so a deep link is applied before the URL is written back. But a
     // period the operator picked by hand supersedes that request, and without saying so the gate
     // never opened: the screen showed the period they chose while the URL went on naming the one
@@ -1416,7 +1416,7 @@ describe("finance standard pages", () => {
     };
     // Earlier than July, so it is never anyone's default -- only a deliberate pick puts it in play.
     const june = { ...july, periodId: JUNE_PERIOD_ID, periodNo: 6, label: "June 2026" };
-    vi.mocked(ledgerReportsApi.getLedgerPeriods).mockResolvedValue([july, june] as never);
+    vi.mocked(ledgerReportsApi.getLedgerPeriods).mockResolvedValue([july, june].slice(0, cachedCount) as never);
 
     // The route already names June while this tab last applied July: the shared scope moved on
     // while the tab was elsewhere, which is what leaves the request pending.
@@ -1426,6 +1426,8 @@ describe("finance standard pages", () => {
     await waitForAsyncEffects();
     await waitForAsyncEffects();
 
+    // The sibling can see June even if Ledger only cached July.
+    vi.mocked(ledgerReportsApi.getLedgerPeriods).mockResolvedValue([july, june] as never);
     fireEvent.click(screen.getByRole("tab", { name: "Trial balance" }));
     await waitForAsyncEffects();
     await userEvent.click(screen.getByRole("combobox", { name: "Period" }));
@@ -1443,16 +1445,23 @@ describe("finance standard pages", () => {
     expect(screen.queryByText(/0 posted entries/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Download journal CSV" })).not.toBeInTheDocument();
 
-    // The operator picks the other cached period.
-    const periodSelect = document.getElementById("ledger-period-select") as HTMLSelectElement;
-    fireEvent.change(periodSelect, { target: { value: LEDGER_PERIOD_ID } });
+    // A native select does not emit change when the operator picks the already selected value.
+    const periodSelect = screen.getByLabelText("Ledger period");
+    expect(periodSelect).toHaveValue("");
+    expect(within(periodSelect).getAllByRole("option")).toHaveLength(cachedCount + 1);
+    expect(within(periodSelect).getByRole("option", { name: "Choose a ledger period" })).toBeDisabled();
+    vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockClear();
+    await userEvent.selectOptions(periodSelect, LEDGER_PERIOD_ID);
     await waitForAsyncEffects();
     await waitForAsyncEffects();
 
-    expect(periodSelect.value).toBe(LEDGER_PERIOD_ID);
+    expect(periodSelect).toHaveValue(LEDGER_PERIOD_ID);
     expect(search()).toContain(LEDGER_PERIOD_ID);
     expect(search()).not.toContain(JUNE_PERIOD_ID);
     expect(screen.queryByText("Ledger period unconfirmed")).not.toBeInTheDocument();
+    expect(within(periodSelect).queryByRole("option", { name: "Choose a ledger period" })).not.toBeInTheDocument();
+    expect(ledgerReportsApi.getLedgerPeriodJournalEntries).toHaveBeenLastCalledWith(LEDGER_PERIOD_ID);
+    expect(screen.getByRole("button", { name: "Download journal CSV" })).toBeDisabled();
   });
 
   it("offers no ledger filter it does not apply", async () => {

@@ -701,7 +701,8 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
           >
             <Select
               id="ledger-period-select"
-              value={postedLedger.selectedPeriodId ?? ""}
+              placeholder={postedLedger.routePeriodUnresolved ? "Choose a ledger period" : undefined}
+              value={postedLedger.routePeriodUnresolved ? "" : postedLedger.selectedPeriodId ?? ""}
               onChange={(event) => postedLedger.selectPeriod(event.target.value)}
             >
               {postedLedger.view.periodSelector.options.length > 0
@@ -715,7 +716,7 @@ function PostedLedgerJournalTab({ active }: { active: boolean }) {
         {postedLedger.routePeriodUnresolved ? (
           <CardContent className="px-3 pb-3 pt-0">
             <StatusBanner role="status" tone="warning" title="Ledger period unconfirmed"
-              detail="Choose a ledger period to view entries and downloads while the linked period is unavailable." />
+              detail="Choose an available period to load its entries. The full journal CSV requires an up-to-date period list." />
           </CardContent>
         ) : postedLedger.journalErrorText ? (
           <CardContent className="space-y-2 px-3 pb-3 pt-0">
