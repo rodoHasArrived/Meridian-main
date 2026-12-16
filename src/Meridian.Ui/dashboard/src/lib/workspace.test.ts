@@ -307,6 +307,7 @@ describe("workspace metadata", () => {
       "FundStructureSetup",
       "FundTrialBalance",
       "GovernanceShell",
+      "ObligationAgenda",
       "OperationsClose",
       "OperationsContinuity",
       "PortfolioFamilyOffice",

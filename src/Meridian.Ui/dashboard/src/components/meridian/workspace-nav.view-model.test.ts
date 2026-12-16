@@ -109,6 +109,7 @@ describe("workspace nav view model", () => {
       "/portfolio/cash-ladder",
       "/portfolio/family-office",
       "/portfolio/loan-book",
+      "/portfolio/obligations",
       "/portfolio/nav"
     ]);
     // Family Office left UNWIRED_WORKSTATION_ROUTES once the screen started loading

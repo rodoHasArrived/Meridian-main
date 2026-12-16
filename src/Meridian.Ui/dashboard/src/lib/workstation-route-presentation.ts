@@ -60,6 +60,7 @@ export const WORKSTATION_MOUNTED_ROUTE_PATTERNS: readonly string[] = [
   ...TRADING_WORKSTATION_SCREEN_ROUTES,
   "/portfolio/family-office",
   "/portfolio/loan-book",
+  "/portfolio/obligations",
   "/portfolio/nav",
   "/portfolio/cash-ladder",
   "/portfolio/asset-detail",

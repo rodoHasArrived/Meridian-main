@@ -15190,6 +15190,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaItemDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaSourceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.HistoricalAcquisitionReceipt"
     },
     {
@@ -57963,6 +57987,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaDto",
+      "target": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaDto",
+      "target": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaSourceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaDto",
+      "target": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaTotalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Operations.HistoricalAcquisitionReceipt",
       "target": "contract:Meridian.Contracts.Operations.AcquisitionGapReceipt"
     },
@@ -84377,7 +84419,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "9f784a1efbf4e75e3922dbfd17228a811132716be04b996f69dd5600a5e164ef",
+  "fingerprint": "2242edfba2b6f4e6d27067cdc9236efd7dcf31c97a2b53e8cdabb682b6804814",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -99615,6 +99657,30 @@
       "id": "contract:Meridian.Contracts.Operations.DataProvenanceExtensions",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Operations.DataProvenanceExtensions"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.FinancialObligationAgendaDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaItemDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.FinancialObligationAgendaItemDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaSourceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.FinancialObligationAgendaSourceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Operations.FinancialObligationAgendaTotalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.FinancialObligationAgendaTotalDto"
     },
     {
       "classification": "record",
@@ -123983,11 +124049,11 @@
     }
   ],
   "summary": {
-    "contract_references": 5229,
-    "contract_set_memberships": 6933,
-    "edges": 14022,
+    "contract_references": 5232,
+    "contract_set_memberships": 6937,
+    "edges": 14029,
     "foreign_keys": 228,
     "logical_references": 6,
-    "nodes": 6865
+    "nodes": 6869
   }
 }
