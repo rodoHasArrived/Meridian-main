@@ -406,8 +406,10 @@ public sealed class AccountCashForecastTests : IDisposable
             Start.AddDays(2), Start.AddDays(4), firstProvenance);
         var first = await new AccountCashForecastService(store).CaptureAsync(Request([original], 100m) with { ClosingCash = null });
         var revisedProvenance = Provenance("factor-v2", AccountCashEvidenceRole.Projection, Start.AddDays(1));
+        var correctedSecurity = Guid.NewGuid();
         var revised = AccountCashForecastProjectionAdapter.FromFactorPaydown(Scope, "factor-payment", factor with
         {
+            SecurityId = correctedSecurity,
             CurrentFactor = .6m,
             SourceEntityId = revisedProvenance.SourceEntityId,
             SourceContentHash = revisedProvenance.SourceContentHash,
@@ -419,7 +421,7 @@ public sealed class AccountCashForecastTests : IDisposable
             ClosingCash = null,
             RunId = "factor-restatement",
             PreviousSnapshotId = first.SnapshotId,
-            CorrectionRationale = "Servicer restated the factor observation."
+            CorrectionRationale = "Servicer corrected the security and restated the factor observation."
         });
         var history = await restarted.GetHistoryAsync(Scope);
         history[0].Inputs.Flows.Single().Amount.Should().Be(100m);
@@ -475,6 +477,7 @@ public sealed class AccountCashForecastTests : IDisposable
         var latestSource = Provenance("factor-v3", AccountCashEvidenceRole.Projection, factor.EffectiveDate);
         var latest = AccountCashForecastProjectionAdapter.FromFactorPaydown(Scope, original.FlowId, factor with
         {
+            SecurityId = correctedSecurity,
             CurrentFactor = .5m,
             SourceEntityId = latestSource.SourceEntityId,
             SourceContentHash = latestSource.SourceContentHash,

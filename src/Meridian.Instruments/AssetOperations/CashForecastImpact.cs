@@ -44,16 +44,16 @@ public sealed record CashForecastImpact(
         var confirmed = new List<ForecastDependency>();
         var possible = new List<ForecastDependency>();
         var replacements = new List<ProposedForecastReplacement>();
-        var candidates = rows.Where(r => r.Flow.SecurityId == anchor.SecurityId);
         // In append order each correction can itself be superseded within the same window and flow.
         var linked = new HashSet<(DateOnly Start, DateOnly End, string FlowId, string VersionId)>();
-        foreach (var (snapshot, flow) in candidates)
+        foreach (var (snapshot, flow) in rows)
         {
+            var sameSecurity = flow.SecurityId == anchor.SecurityId;
             var version = (snapshot.Inputs.PeriodStart, snapshot.Inputs.PeriodEnd, flow.FlowId, flow.VersionId);
             ForecastDependency Link(string reason) => new(snapshot.SnapshotId, snapshot.Inputs.RunId, flow,
                 calendar.Where(p => p.StartDate <= flow.EconomicDate && flow.EconomicDate <= p.EndDate).ToArray(), reason);
 
-            if (SameInput(anchor, flow))
+            if (sameSecurity && SameInput(anchor, flow))
             {
                 linked.Add(version);
                 confirmed.Add(Link(anchor.FlowType == "FactorPaydown" ? "Same factor source, date and digest" : "Same instrument revision"));
@@ -64,7 +64,7 @@ public sealed record CashForecastImpact(
                 if (linked.Add(version))
                     replacements.Add(new(prior, Link("Explicitly supersedes the retained expectation")));
             }
-            else if (flow.EconomicDate >= anchor.EconomicDate &&
+            else if (sameSecurity && flow.EconomicDate >= anchor.EconomicDate &&
                 (anchor.FlowType == "FactorPaydown"
                     ? flow.FlowType != "FactorPaydown" || flow.EconomicDate > anchor.EconomicDate || !HasFactorIdentity(flow)
                     : flow.TermsVersionId.GetValueOrDefault() == Guid.Empty || flow.TermsVersionId == anchor.TermsVersionId))
