@@ -142,6 +142,7 @@ public static class UiApiRoutes
     public const string ProviderFailoverThresholds = "/api/providers/failover-thresholds";
     public const string ProviderHealth = "/api/providers/health";
     public const string ProviderReadiness = "/api/providers/readiness";
+    public const string ProviderInstrumentAvailability = "/api/providers/instrument-availability";
     public const string ProviderRoutingConnections = "/api/provider-routing/connections";
     public const string ProviderRoutingConnectionRuntimeCredentialStatus = "/api/provider-routing/connections/{connectionId}/runtime-credentials/status";
     public const string ProviderRoutingConnectionRuntimeCredentialApply = "/api/provider-routing/connections/{connectionId}/runtime-credentials/apply";

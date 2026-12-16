@@ -18,12 +18,73 @@ namespace Meridian.Tests.SecurityMaster;
 [Trait("Category", "Integration")]
 public sealed class SecurityCurvesPostgresTests : IClassFixture<SecurityMasterDatabaseFixture>
 {
+    private readonly Xunit.Abstractions.ITestOutputHelper _output;
+
     private static readonly DateOnly June30 = new(2026, 6, 30);
     private readonly SecurityMasterDatabaseFixture _fixture;
 
-    public SecurityCurvesPostgresTests(SecurityMasterDatabaseFixture fixture)
+    public SecurityCurvesPostgresTests(SecurityMasterDatabaseFixture fixture, Xunit.Abstractions.ITestOutputHelper output)
     {
         _fixture = fixture;
+        _output = output;
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task VersionHeaders_PreserveHistoryOrderAndExactSelectedEvidence()
+    {
+        var store = new PostgresSecurityCurveStore(_fixture.Options);
+        var curve = await store.DefineAsync(new(UniqueKey("HISTORY"), SecurityCurveKind.Forward,
+            "USD", "SOFR", null, "ACT/360", SecurityCurveInterpolation.Linear, "synthetic", null, "operator"));
+        var benchmark = Environment.GetEnvironmentVariable("MERIDIAN_RUNTIME_BENCH") == "1";
+        var count = benchmark ? 200 : 3;
+        for (int i = 0; i < count; i++)
+        {
+            var points = Enumerable.Range(1, benchmark ? 3650 : 2)
+                .Select(d => new SecurityCurvePointDto(June30.AddDays(d), 0.012345678901234567m + i / 100000m)).ToArray();
+            await store.PublishVersionAsync(new(curve.CurveId, June30, points, "synthetic", PublishedBy: "operator"));
+        }
+        (await store.ListVersionHeadersAsync(Guid.NewGuid())).Should().BeEmpty();
+
+        for (int round = 0; round < (benchmark ? 24 : 1); round++)
+        {
+            IReadOnlyList<SecurityCurveVersionDto> all = [];
+            IReadOnlyList<SecurityCurveVersionHeaderDto> headers = [];
+            SecurityCurveVersionDto? first = null, last = null;
+            for (int step = 0; step < 2; step++)
+            {
+                var full = (round + step) % 2 == 0;
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                if (full)
+                {
+                    all = await store.ListVersionsAsync(curve.CurveId);
+                }
+                else
+                {
+                    headers = await store.ListVersionHeadersAsync(curve.CurveId);
+                    first = await store.GetVersionAsync(curve.CurveId, headers[0].Version);
+                    last = await store.GetVersionAsync(curve.CurveId, headers[^1].Version);
+                }
+                timer.Stop();
+                if (benchmark && round >= 3)
+                    _output.WriteLine($"history-{full} {timer.Elapsed.TotalMilliseconds:F4}");
+            }
+
+            if (benchmark && round == 0)
+            {
+                var json = Meridian.Ui.Shared.Endpoints.FixedIncomeHttpJson.Options(new(JsonSerializerDefaults.Web));
+                var fullBytes = JsonSerializer.SerializeToUtf8Bytes(all, json).Length;
+                var selectedBytes = JsonSerializer.SerializeToUtf8Bytes(headers, json).Length
+                    + JsonSerializer.SerializeToUtf8Bytes(first, json).Length
+                    + JsonSerializer.SerializeToUtf8Bytes(last, json).Length;
+                _output.WriteLine($"History bytes: {fullBytes} full, {selectedBytes} selected");
+                selectedBytes.Should().BeLessThan(fullBytes);
+            }
+            all.Should().HaveCount(count);
+            headers.Should().Equal(all.Select(row => new SecurityCurveVersionHeaderDto(
+                row.CurveVersionId, row.CurveId, row.Version, row.AsOf, row.RecordedAt, row.ContentSha256)));
+            first!.Points.Should().Equal(all[0].Points);
+            last!.Points.Should().Equal(all[^1].Points);
+        }
     }
 
     [SecurityMasterDatabaseFact]

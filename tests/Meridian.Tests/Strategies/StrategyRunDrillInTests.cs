@@ -87,6 +87,115 @@ public sealed class StrategyRunDrillInTests
         curve.FinalEquity.Should().Be(curve.Points[^1].TotalEquity);
     }
 
+    [Theory]
+    [InlineData(RunType.Backtest, null)]
+    [InlineData(RunType.Backtest, "MeridianNative")]
+    [InlineData(RunType.Paper, "BrokerPaper")]
+    [InlineData(RunType.Live, "BrokerLive")]
+    public async Task GetEquityCurveAsync_IncludesLossBeforeFirstObservation(RunType mode, string? engine)
+    {
+        var run = BuildOpeningLossRun(mode, engine);
+        var curve = await ReadCurveAsync(run);
+
+        curve.Should().NotBeNull();
+        curve!.InitialEquity.Should().Be(50m);
+        curve.FinalEquity.Should().Be(100m);
+        curve.Points.Select(p => p.TotalEquity).Should().Equal(50m, 100m);
+        curve.Points.Select(p => p.DailyReturn).Should().Equal(-0.5m, 1m);
+        curve.Points.Select(p => p.DrawdownFromPeak).Should().Equal(50m, 0m);
+        curve.Points.Select(p => p.DrawdownFromPeakPercent).Should().Equal(0.5m, 0m);
+        curve.Points.Max(p => p.DrawdownFromPeakPercent).Should().Be(curve.MaxDrawdownPercent);
+        curve.MaxDrawdownRecoveryDays.Should().Be(mode == RunType.Backtest ? 2 : 0);
+    }
+
+    [Theory]
+    [InlineData("External", null)]
+    [InlineData(null, "External")]
+    public async Task GetEquityCurveAsync_DoesNotAssumeExternalEnginesStartAtRequestCapital(
+        string? engine, string? resultEngine)
+    {
+        var run = BuildOpeningLossRun(RunType.Backtest, engine);
+        var result = run.Metrics! with
+        {
+            EngineMetadata = resultEngine is null ? null : new BacktestEngineMetadata(resultEngine),
+            Metrics = run.Metrics!.Metrics with { MaxDrawdown = 0m, MaxDrawdownPercent = 0m, MaxDrawdownRecoveryDays = 0 }
+        };
+
+        var curve = await ReadCurveAsync(run with { Metrics = result });
+
+        curve!.Points[0].DrawdownFromPeakPercent.Should().Be(0m);
+    }
+
+    [Theory]
+    [InlineData("2")]
+    [InlineData("invalid")]
+    [InlineData(null)]
+    public async Task GetEquityCurveAsync_WithholdsIncompleteArchivedSeries(string? count)
+    {
+        var run = BuildOpeningLossRun(RunType.Backtest, "MeridianNative");
+        var metadata = new Dictionary<string, string> { ["retainedDetail"] = "summary" };
+        if (count is not null)
+            metadata["snapshotCount"] = count;
+        // The archive can supply the final equity without the earlier trough.
+        var result = run.Metrics! with { Snapshots = [run.Metrics!.Snapshots[^1]] };
+
+        var curve = await ReadCurveAsync(run with { Metrics = result, OutputMetadata = metadata });
+
+        curve.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetEquityCurveAsync_KeepsCompleteSingleObservationFromArchive()
+    {
+        var run = BuildOpeningLossRun(RunType.Backtest, "MeridianNative");
+        var result = run.Metrics! with
+        {
+            Snapshots = [run.Metrics!.Snapshots[0]],
+            Metrics = run.Metrics.Metrics with { FinalEquity = 50m, MaxDrawdownRecoveryDays = 0 }
+        };
+        var metadata = new Dictionary<string, string> { ["retainedDetail"] = "summary", ["snapshotCount"] = "1" };
+
+        var curve = await ReadCurveAsync(run with { Metrics = result, OutputMetadata = metadata });
+
+        curve!.Points.Should().ContainSingle().Which.DrawdownFromPeakPercent.Should().Be(0.5m);
+    }
+
+    private static async Task<EquityCurveSummary?> ReadCurveAsync(StrategyRunEntry run)
+    {
+        var store = new StrategyRunStore();
+        await store.RecordRunAsync(run);
+        var service = new StrategyRunReadService(store, new PortfolioReadService(), new LedgerReadService());
+        return await service.GetEquityCurveAsync(run.RunId);
+    }
+
+    private static StrategyRunEntry BuildOpeningLossRun(RunType mode, string? engine)
+    {
+        var run = BuildRunWithMultipleSnapshots("opening-loss", initialEquity: 100m);
+        var original = run.Metrics!;
+        var liveFeed = mode is RunType.Paper or RunType.Live;
+        var result = original with
+        {
+            Request = liveFeed ? original.Request with { DataRoot = "live-feed" } : original.Request,
+            EngineMetadata = engine is null ? null : new BacktestEngineMetadata(engine,
+                ResultKind: liveFeed ? BacktestResultKinds.SummaryOnly : BacktestResultKinds.Full),
+            Snapshots =
+            [
+                BuildSnapshot(run.StartedAt, 50m) with { DailyReturn = -0.5m },
+                BuildSnapshot(run.StartedAt.AddDays(2), 100m) with { DailyReturn = 1m }
+            ],
+            Metrics = original.Metrics with
+            {
+                FinalEquity = 100m,
+                NetPnl = 0m,
+                TotalReturn = 0m,
+                MaxDrawdown = 50m,
+                MaxDrawdownPercent = 0.5m,
+                MaxDrawdownRecoveryDays = liveFeed ? 0 : 2
+            }
+        };
+        return run with { RunType = mode, Engine = engine, Metrics = result };
+    }
+
     // -----------------------------------------------------------------------
     // Fills
     // -----------------------------------------------------------------------

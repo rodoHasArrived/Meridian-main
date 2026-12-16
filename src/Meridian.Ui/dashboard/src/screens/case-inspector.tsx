@@ -352,11 +352,11 @@ export function CaseInspector({ caseId, initialCase, onChanged, services = defau
         <h4 className="text-sm font-semibold">Disagreement</h4>
         {!hasComparison ? <p className="my-2 text-sm">Comparison unavailable: {missingComparison}</p> : null}
         <p id={comparisonConditionId} className="mt-2 text-xs text-muted-foreground">Data condition unavailable. {dataReason}</p>
-        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-          <ValueFact label="Expected" value={expected} unit={measure?.unit} kind={measure?.kind} reason={dataReason} conditionContextId={comparisonConditionId} />
-          <ValueFact label="Actual" value={actual} unit={measure?.unit} kind={measure?.kind} reason={dataReason} conditionContextId={comparisonConditionId} />
-          <div><dt className="text-xs text-muted-foreground">Residual</dt><dd><CaseVariance item={item} conditionContextId={comparisonConditionId} /></dd></div>
-          <ValueFact label="Tolerance" value={caseTolerance(item)} unit={measure?.unit} kind={measure?.kind} reason={dataReason} conditionContextId={comparisonConditionId} />
+        <dl key={JSON.stringify([contextKey, item.version])} className="mt-3 grid gap-3 sm:grid-cols-2">
+          <ValueFact label="Expected" value={expected} unit={measure?.unit} kind={measure?.kind} basis={measure?.comparisonBasis ?? undefined} reason={dataReason} conditionContextId={comparisonConditionId} />
+          <ValueFact label="Actual" value={actual} unit={measure?.unit} kind={measure?.kind} basis={measure?.comparisonBasis ?? undefined} reason={dataReason} conditionContextId={comparisonConditionId} />
+          <div><dt className="text-xs text-muted-foreground">Residual</dt><dd><CaseVariance item={item} conditionContextId={comparisonConditionId} inspectionLabel="Residual" /></dd></div>
+          <ValueFact label="Tolerance" value={caseTolerance(item)} unit={measure?.unit} kind={measure?.kind} basis={measure?.comparisonBasis ?? undefined} reason={dataReason} conditionContextId={comparisonConditionId} />
         </dl><p className="mt-2 text-xs text-muted-foreground">Basis: {measure?.comparisonBasis ?? "Not recorded. The source has not identified the comparison sides or subtraction convention."}</p>
         {item.breakExplanation?.summary ? <p className="mt-2 text-sm">{item.breakExplanation.summary}</p> : null}
         <TechnicalDetails label="Retained comparison and lineage"><ReconciliationCaseEvidence item={item} relatedRows={relatedCases}
@@ -432,19 +432,19 @@ export function CaseInspector({ caseId, initialCase, onChanged, services = defau
 }
 
 function Fact({ label, value }: { label: string; value: string }) { return <div><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm">{value}</dd></div>; }
-function ValueFact({ label, value, unit, kind, reason, signed, conditionContextId }: { label: string; value?: string | number | null; unit?: string; kind?: ReconciliationBreakMeasure["kind"]; reason: string; signed?: boolean; conditionContextId?: string }) {
+function ValueFact({ label, value, unit, kind, basis, reason, signed, conditionContextId }: { label: string; value?: string | number | null; unit?: string; kind?: ReconciliationBreakMeasure["kind"]; basis?: string; reason: string; signed?: boolean; conditionContextId?: string }) {
   const declared = unit?.trim();
   const unavailableReason = reconciliationValueUnavailableReason(value);
   return <div><dt className="text-xs text-muted-foreground">{label}</dt><dd>{unavailableReason
     ? <span className="inline-flex flex-col" aria-describedby={conditionContextId}>{VALUE_STATE_LABELS.unavailable}<span className="text-xs text-muted-foreground">{unavailableReason}</span></span>
-    : <FinancialValue value={value} currency={declared && /^[A-Z]{3}$/.test(declared) ? declared : undefined} unit={reconciliationUnitLabel(declared, kind)} decimals={reconciliationValueDecimals(value, declared)} reason={reason} signed={signed} conditionContextId={conditionContextId} />}</dd></div>;
+    : <FinancialValue inspectionLabel={label} basis={basis} value={value} currency={declared && /^[A-Z]{3}$/.test(declared) ? declared : undefined} unit={reconciliationUnitLabel(declared, kind)} decimals={reconciliationValueDecimals(value, declared)} reason={reason} signed={signed} conditionContextId={conditionContextId} />}</dd></div>;
 }
 
-export function CaseVariance({ item, conditionContextId }: { item: ReconciliationBreakQueueItem; conditionContextId?: string }) {
+export function CaseVariance({ item, conditionContextId, inspectionLabel }: { item: ReconciliationBreakQueueItem; conditionContextId?: string; inspectionLabel?: string }) {
   const residual = caseQueueResidual(item);
   const unit = caseResidualUnit(item);
   if (residual.amount === "Multiple" || residual.amount === "Not recorded" || isUnavailableLabel(residual.amount)) return <span>{residual.amount}</span>;
-  return <FinancialValue value={caseResidual(item)} signed
+  return <FinancialValue inspectionLabel={inspectionLabel} basis={inspectionLabel ? caseMeasure(item)?.comparisonBasis ?? undefined : undefined} value={caseResidual(item)} signed
     currency={unit && /^[A-Z]{3}$/.test(unit) ? unit : undefined} unit={residual.unit ?? "Unit unavailable"}
     decimals={reconciliationValueDecimals(caseResidual(item), unit)}
     conditionContextId={conditionContextId} className="whitespace-nowrap"

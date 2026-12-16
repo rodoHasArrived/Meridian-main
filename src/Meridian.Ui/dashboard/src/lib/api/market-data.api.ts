@@ -29,7 +29,7 @@ export function removeSymbol(symbol: string) {
 }
 
 export function archiveSymbol(symbol: string) {
-  return postJson<{ success: boolean; symbol: string }>(symbolArchiveEndpoint(symbol));
+  return postReceipt<{ archived: string; message: string }>(symbolArchiveEndpoint(symbol), undefined);
 }
 
 export function bulkAddSymbols(symbols: string[]) {

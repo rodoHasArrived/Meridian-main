@@ -5888,6 +5888,22 @@ describe("ReportingScreen", () => {
     expect(useReportRunStream).toHaveBeenCalledWith("investor-monthly-statement-20260501");
     expect(useReportRunStream).not.toHaveBeenCalledWith("report-pack:11111111-1111-1111-1111-111111111111");
   });
+  it("keeps history selection in the filtered queue and clears empty results", async () => {
+    const user = userEvent.setup();
+    const data = { ...accounting, reporting: { ...accounting.reporting, recentRuns: [
+      recentRun({ runId: "filter-one" }), recentRun({ runId: "filter-two" })
+    ] } };
+    renderWithRouter(<ReportingScreen data={data} />, { initialEntries: ["/reporting/run-status"] });
+    const input = screen.getByRole("searchbox", { name: "Search report history" });
+    await user.type(input, "TWO");
+    expect(screen.getByRole("listitem", { name: "Review run filter-two" })).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByRole("listitem", { name: "Review run filter-one" })).toBeNull();
+    await user.type(input, "x");
+    expect(screen.getByText("No runs match these filters.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear run filters" }));
+    expect(screen.getAllByRole("listitem", { name: /Review run filter-/ })).toHaveLength(2);
+  });
+
   it("moves run-status keyboard selection with j/k while leaving governed actions explicit", async () => {
     const user = userEvent.setup();
     const data = { ...accounting, reporting: { ...accounting.reporting, recentRuns: [

@@ -355,6 +355,111 @@ describe("CoveredCallScreen", () => {
     }));
   });
 
+  async function openMetrics(result: CoveredCallRunResult) {
+    vi.mocked(coveredCallApi.listCoveredCallRuns).mockResolvedValue([historicalRun]);
+    vi.mocked(coveredCallApi.getCoveredCallRunResult).mockResolvedValue({ ...result, runId: historicalRun.runId });
+    renderCoveredCallScreen();
+    const row = await screen.findByRole("row", { name: "Reload covered-call run run-history-1 for SPY" });
+    row.focus();
+    fireEvent.keyDown(row, { key: "Enter" });
+    const panel = await screen.findByLabelText("Covered call run metrics");
+    return (name: string) => within(panel).getByText(name, { selector: "dt" }).nextElementSibling?.textContent;
+  }
+
+  it.each([0, 1])("distinguishes zero trades and %i observation(s) from measured rates", async (points) => {
+    const read = await openMetrics({
+      ...completedRunResult,
+      equityCurve: completedRunWithTrades.equityCurve.slice(0, points),
+      metrics: {
+        ...completedRunResult.metrics, annualizedRiskAvailable: null, totalOptionTrades: 0,
+        totalPremiumCollected: 0, totalOptionPnl: 0, winRate: 0, assignmentRate: 0, cagr: 0, sharpeRatio: 0,
+        sortinoRatio: 0, upCapture: 1, downCapture: 1, maxDrawdownPct: 0
+      }
+    });
+    expect(read("Total trades")).toBe("0");
+    for (const label of ["Win rate", "Assignment rate", "CAGR", "Sharpe", "Sortino", "Up capture", "Down capture"]) {
+      expect(read(label)).toBe("Not available");
+    }
+    expect(read("Max DD")).toBe(points ? "0.00%" : "Not available");
+    expect(screen.getByText(/Trade rates require a completed option trade/)).toBeVisible();
+    expect(screen.getByText(/Return ratios require two daily equity observations/)).toBeVisible();
+  });
+
+  it.each([null, false])("retains measured zeros and full capture with evidence (annualized risk %s)", async (available) => {
+    const read = await openMetrics({
+      ...completedRunWithTrades,
+      trades: [{ ...completedRunWithTrades.trades[1], exitReason: "StopLoss", wasAssigned: false }],
+      metrics: {
+        ...completedRunWithTrades.metrics, annualizedRiskAvailable: available, totalOptionTrades: 1,
+        totalOptionPnl: -140, totalPremiumCollected: 190,
+        winRate: 0, assignmentRate: 0, sortinoRatio: 0, upCapture: 1, downCapture: 0
+      }
+    });
+    expect(read("Total trades")).toBe("1");
+    expect(read("Win rate")).toBe("0.00%");
+    expect(read("Assignment rate")).toBe("0.00%");
+    expect(read("Up capture")).toBe("100.00%");
+    expect(read("Down capture")).toBe("0.00%");
+    expect(read("Sortino")).toBe("0.00");
+    expect(screen.getByText(/A reported Sortino of zero/)).toBeVisible();
+    expect(read("CAGR")).toBe(available === false ? "Not available" : "10.00%");
+    expect(read("Sharpe")).toBe(available === false ? "Not available" : "0.70");
+    expect(screen.queryByText(/Trade rates require/)).not.toBeInTheDocument();
+    const chart = screen.getByRole("table", { name: "Covered-call equity chart data" });
+    expect(within(chart).getByRole("row", { name: /Underlying-only benchmark/ }))
+      .toHaveTextContent("Day-end portfolio equity before the option overlay.");
+    expect(chart).not.toHaveTextContent(/initial underlying price/i);
+  });
+
+  it.each([
+    { benchmark: [100, 100], up: false, down: false },
+    { benchmark: [100, 105], up: true, down: false },
+    { benchmark: [100, 95], up: false, down: true },
+    { benchmark: [100, 95, 100], up: true, down: true },
+    { benchmark: [0, 95], up: false, down: false }
+  ])("requires evidence for unit capture in either direction ($benchmark)", async ({ benchmark, up, down }) => {
+    const read = await openMetrics({
+      ...completedRunResult,
+      equityCurve: benchmark.map((value, index) => ({
+        date: `2024-01-0${index + 1}`, strategyEquity: value, underlyingEquity: value
+      })),
+      metrics: { ...completedRunResult.metrics, upCapture: 1, downCapture: 1 }
+    });
+    expect(read("Up capture")).toBe(up ? "100.00%" : "Not available");
+    expect(read("Down capture")).toBe(down ? "100.00%" : "Not available");
+  });
+
+  it("keeps a one-day opening loss when annualized risk is unavailable", async () => {
+    const read = await openMetrics({
+      ...completedRunResult,
+      equityCurve: [{ date: "2024-01-02", strategyEquity: -5, underlyingEquity: 100 }],
+      metrics: { ...completedRunResult.metrics, annualizedRiskAvailable: false, maxDrawdownPct: 1.05 }
+    });
+    expect(read("Max DD")).toBe("105.00%");
+    expect(read("Sharpe")).toBe("Not available");
+  });
+
+  it("does not label zero volatility or invalid trade fractions as measured outcomes", async () => {
+    const read = await openMetrics({
+      ...completedRunWithTrades,
+      metrics: { ...completedRunWithTrades.metrics, winRate: -0.01, assignmentRate: 1.01,
+        annualizedRiskAvailable: true, annualizedVolatility: 0, sharpeRatio: 0 }
+    });
+    expect(read("Sharpe")).toBe("Not available");
+    expect(read("CAGR")).toBe("10.00%");
+    expect(read("Win rate")).toBe("Not available");
+    expect(read("Assignment rate")).toBe("Not available");
+  });
+
+  it.each([-1, 0.25, Number.NaN])("withholds invalid trade counts and dependent rates (%s)", async (totalOptionTrades) => {
+    const read = await openMetrics({
+      ...completedRunResult, metrics: { ...completedRunResult.metrics, totalOptionTrades }
+    });
+    expect(read("Total trades")).toBe("Not available");
+    expect(read("Win rate")).toBe("Not available");
+    expect(read("Assignment rate")).toBe("Not available");
+  });
+
   it("renders previous runs through dense-table rows and reloads a run from keyboard selection", async () => {
     vi.mocked(coveredCallApi.listCoveredCallRuns).mockResolvedValue([historicalRun]);
     vi.mocked(coveredCallApi.getCoveredCallRunResult).mockResolvedValue({
