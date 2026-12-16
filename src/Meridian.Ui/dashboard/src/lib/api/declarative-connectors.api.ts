@@ -1,7 +1,4 @@
-// Read-only client for the declarative connector catalog and historical source resolution.
-// Neither endpoint contacts a provider, and neither returns a secret value: instances carry only
-// the secret *name* and where an operator supplies it.
-import { getJson, type ApiRequestOptions } from "@/lib/api/http-client";
+import { getJson, postJson, postJsonDocument, type ApiRequestOptions } from "@/lib/api/http-client";
 import { queryString } from "@/lib/endpoint-query-string";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 
@@ -189,4 +186,59 @@ export async function getDeclarativeHealthReceipt(instanceId: string, receiptId:
   const route = UI_API_ROUTES.DeclarativeConnectorReceipts.replace("{instanceId}", encodeURIComponent(instanceId));
   const result = await getJson<{ receipts: DeclarativeHealthReceipt[] }>(route, authoritative(options));
   return result.receipts.find(receipt => receipt.receiptId === receiptId && receipt.instanceId.toLowerCase() === instanceId.toLowerCase()) ?? null;
+}
+
+interface DefinitionCheck {
+  valid: boolean;
+  diagnostics: DeclarativeConnectorDiagnostic[];
+}
+
+interface DefinitionValidation extends DefinitionCheck {
+  revision?: string;
+  canonicalDefinition?: string;
+}
+
+export interface DailyBarPreview extends DefinitionCheck {
+  definitionRevision?: string;
+  priceBasis: string;
+  currency: string;
+  outcome: string;
+  error?: string;
+  rowsReceived: number;
+  duplicateRowsCollapsed: number;
+  bars?: Array<{ symbol: string; sessionDate: string; open: number; high: number; low: number; close: number; volume: number }>;
+  barsOmitted: number;
+  rejectionsByCode?: Record<string, number>;
+  rejections?: Array<{ rowIndex: number; sessionDate?: string; code: string; detail: string }>;
+  unusedSamplePages: number;
+}
+
+export interface DailyBarRequest {
+  definition: string;
+  symbol: string;
+  from: string;
+  to: string;
+  samplePages: string[];
+}
+
+export async function previewDailyBars(request: DailyBarRequest, signal: AbortSignal) {
+  const bytes = (value: string) => new TextEncoder().encode(value).length;
+  if (bytes(request.definition) > 256 * 1024 || bytes(JSON.stringify(request)) > 2 * 1024 * 1024) {
+    throw new Error("Limit the definition to 256 KiB and the entire preview request to 2 MiB.");
+  }
+  // Validate takes a JSON document, while preview takes the same document as a string.
+  const options = authoritative({ signal });
+  const validation = await postJsonDocument<DefinitionValidation>(UI_API_ROUTES.DeclarativeConnectorValidate, request.definition, options);
+  signal.throwIfAborted();
+  if (!validation.valid) throw diagnostics(validation);
+  const result = await postJson<DailyBarPreview>(UI_API_ROUTES.DeclarativeConnectorPreview, request, options);
+  if (!result.valid) throw diagnostics(result);
+  if (!validation.revision || validation.revision !== result.definitionRevision || !validation.canonicalDefinition) {
+    throw new Error("The preview could not be matched to the validated definition. Run it again.");
+  }
+  return { result, canonical: validation.canonicalDefinition };
+}
+
+function diagnostics(response: DefinitionCheck) {
+  return new Error(response.diagnostics.map(d => `${d.path} (${d.code}) — ${d.message}`).join("\n") || "Definition or sample request refused.");
 }

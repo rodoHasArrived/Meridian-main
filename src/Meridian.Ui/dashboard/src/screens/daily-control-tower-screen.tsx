@@ -1,3 +1,4 @@
+import { ReviewFilters } from "@/components/meridian/review-filters";
 import { QUEUE_KEY_BINDINGS } from "@/lib/keymap";
 import { DueChip } from "@/components/meridian/due-chip";
 import { StatStrip } from "@/components/meridian/stat-strip";
@@ -94,7 +95,13 @@ function DailyControlTowerQueue({
   const navigate = useNavigate();
   const sourceQuery = new URLSearchParams(location.search).get("source");
   const queueSource: TodayQueueSource = sourceQuery === "workspace" || sourceQuery === "inbox" ? sourceQuery : "all";
-  const setQueueSource = (value: TodayQueueSource) => navigate({ search: updateWorkstationSearch(location.search, "source", value === "all" ? null : value), hash: location.hash });
+  const priorityQuery = new URLSearchParams(location.search).get("todayPriority");
+  const priority = priorityQuery === "blocked" || priorityQuery === "action" ? priorityQuery : "all";
+  function setQueueSource(value: TodayQueueSource, severity: string = priority) {
+    const search = updateWorkstationSearch(location.search, "source", value === "all" ? null : value);
+    navigate({ search: updateWorkstationSearch(search, "todayPriority",
+      severity === "blocked" || severity === "action" ? severity : null), hash: location.hash });
+  }
   // Triage-in-place: the operator inspects any row without leaving Today. A workspace signal
   // shows its evidence; an inbox item shows its triage actions. Falls back to the leading
   // decision's row (or the first visible row) until one is chosen or when it leaves the grid.
@@ -127,12 +134,15 @@ function DailyControlTowerQueue({
   // Merge before searching so a case can be found by either source's wording. Use the
   // inbox identity for owner, visibility and triage actions even if the case title matched.
   const allRows = buildTodayQueueRows(model.queueRows, triage.inbox?.items ?? []);
-  const queueRows = allRows
+  const matchingRows = allRows
     .filter((row) => row.source === "workspace" ? !triage.mineOnly
       : triage.owner === "mine" ? row.owner === triage.inbox?.actorId : triage.owner !== "unassigned" || !row.owner)
     .filter((row) => !search || `${row.label} ${row.detail} ${row.workspaceLabel} ${row.source === "inbox" ? triageSearchText(row.item) : ""}`.toLowerCase().includes(search))
     .filter((row) => triage.visibility === "all" || (triage.visibility === "snoozed" ? row.snoozed : needsAttention(row)))
     .filter((row) => queueSource === "all" || row.source === queueSource);
+  const queueRows = matchingRows.filter(row => priority === "all" || priority === row.severity);
+  const visibleInbox = new Set(queueRows.filter(row => row.source === "inbox").map(row => row.id));
+  const hiddenSelections = triage.checkedIds.filter(id => !visibleInbox.has(id)).length;
   const selectedKey = selection?.source === "workspace"
     ? todayQueueRowKey("workspace", selection.id)
     : selection?.source === "inbox" && triage.selectedId ? todayQueueRowKey("inbox", triage.selectedId) : null;
@@ -141,6 +151,7 @@ function DailyControlTowerQueue({
     ?? queueRows[0]
     ?? null;
   const selectedInboxItem = selectedRow?.source === "inbox" ? selectedRow.item : null;
+  const position = selectedRow ? queueRows.indexOf(selectedRow) : -1;
   const rankReason = selectedRow ? describeTodayQueueRank(queueRows, selectedRow.key) : null;
   // New since you last looked (UX Phase E): rows that appeared or changed after this viewer's
   // previous visit to Today, kept per operator by the server.
@@ -157,6 +168,15 @@ function DailyControlTowerQueue({
       setSelection({ source: "workspace", id: row.id });
     }
   };
+
+  function stepQueue(offset: -1 | 1) {
+    const row = queueRows[position + offset];
+    if (!row) return;
+    selectRow(row);
+    requestAnimationFrame(() => {
+      document.querySelector('#daily-control-tower-queue [aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
+    });
+  }
 
   // The attention list before any filter, counted by the one rule: the same list and the same
   // rule as the sidebar badges and the masthead pill.
@@ -273,7 +293,7 @@ function DailyControlTowerQueue({
     : "";
   const emptyText = showsInbox && !triage.inbox
     ? triage.error ? "The shared inbox is unavailable." : "The shared inbox is loading."
-    : search || triage.owner !== "all" || triage.visibility !== "active"
+    : priority !== "all" || search || triage.owner !== "all" || triage.visibility !== "active"
       ? queueSource === "workspace" ? "No workspace signals match these filters."
         : queueSource === "inbox"
           ? triage.owner === "mine" ? "No shared inbox items are assigned to you in these filters."
@@ -306,26 +326,6 @@ function DailyControlTowerQueue({
         />
       </section>
 
-      <section aria-label="Daily control tower confidence" className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
-          {showsInbox && triage.inbox ? (
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Inbox filters" aria-busy={triage.loading || triage.busy}>
-              <span className={fundAccountId ? "text-muted-foreground" : "sr-only"}>{inboxScopeLabel(fundAccountId)}</span>
-              {/* A seeded preview inbox is read-only by design, not a fault: its triage buttons are
-                  simply disabled. Only a real loss of durable triage interrupts the operator. */}
-              {!triage.inbox.persistenceAvailable && !SEEDED_INBOX_REASON.test(triage.inbox.unavailableReason ?? "") ? (
-                <span role="alert" className="text-xs text-warning">
-                  {triage.inbox.unavailableReason ?? "Durable triage is unavailable. Actions are disabled."}
-                </span>
-              ) : null}
-              <OperatorTriageInboxActions />
-            </div>
-          ) : null}
-        </div>
-        {showsInbox && triage.loading ? <p role="status" className="text-xs text-muted-foreground">Refreshing authorized inbox…</p> : null}
-        {showsInbox && triage.error ? <OperatorTriageInboxError triage={triage} unaffectedText="Workspace signals in this queue are unaffected" /> : null}
-      </section>
-
       {/* One queue grid over the one attention list (UX consolidation P1). The count beside the
           heading, the Source filter counts, the rows in the default view, the sidebar badges and
           the masthead pill are all this list counted by the one rule, which is stated here once. */}
@@ -340,6 +340,27 @@ function DailyControlTowerQueue({
               {triage.inbox ? "" : triage.error ? " · shared inbox unavailable" : " · shared inbox loading"}
             </p>
           </div>
+          <section aria-label="Daily control tower confidence" className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+              {showsInbox && triage.inbox ? (
+                <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Inbox filters" aria-busy={triage.loading || triage.busy}>
+                  <span className={fundAccountId ? "text-muted-foreground" : "sr-only"}>{inboxScopeLabel(fundAccountId)}</span>
+                  {/* A seeded preview inbox is read-only by design, not a fault: its triage buttons are
+                      simply disabled. Only a real loss of durable triage interrupts the operator. */}
+                  {!triage.inbox.persistenceAvailable && !SEEDED_INBOX_REASON.test(triage.inbox.unavailableReason ?? "") ? (
+                    <span role="alert" className="text-xs text-warning">
+                      {triage.inbox.unavailableReason ?? "Durable triage is unavailable. Actions are disabled."}
+                    </span>
+                  ) : null}
+                  <OperatorTriageInboxActions />
+                </div>
+              ) : null}
+            </div>
+            {showsInbox && triage.loading ? <p role="status" className="text-xs text-muted-foreground">Refreshing authorized inbox…</p> : null}
+            {showsInbox && triage.error ? <OperatorTriageInboxError triage={triage} unaffectedText="Workspace signals in this queue are unaffected" /> : null}
+          </section>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <SegmentedControl
             aria-label="Queue source"
             size="sm"
@@ -351,12 +372,23 @@ function DailyControlTowerQueue({
               { value: "inbox", label: "Shared inbox", count: triage.inbox ? attentionCounts.bySource.inbox : undefined }
             ]}
           />
+          <ReviewFilters label="Filter matching items by severity" value={priority}
+            incomplete={showsInbox && (!triage.inbox || triage.loading || Boolean(triage.error))}
+            onChange={value => setQueueSource(queueSource, value)}
+            options={[
+              { id: "all", label: "All severities", count: matchingRows.length },
+              { id: "blocked", label: "Blocked", count: matchingRows.filter(row => row.severity === "blocked").length, urgent: true },
+              { id: "action", label: "Action needed", count: matchingRows.filter(row => row.severity === "action").length }
+            ]} />
         </div>
-
         {sinceLastVisitLine ? <p className="text-xs text-muted-foreground" data-testid="today-since-last-visit">{sinceLastVisitLine}</p> : null}
         {/* Command outcome and unconfirmed-command recovery stay visible under every Source filter. */}
         <OperatorTriageNotices triage={triage} showPersistence={false} />
 
+        {hiddenSelections > 0 && <p role="status" className="text-xs text-warning">
+          {hiddenSelections} selected outside these filters. Bulk actions include all checked inbox items.
+          <Button type="button" size="sm" variant="ghost" onClick={triage.clearChecked}>Clear checked items</Button>
+        </p>}
         {triage.mineOnly && queueSource !== "inbox" && model.queueRows.length > 0 ? (
           <p role="status" className="text-xs text-muted-foreground">Workspace signals have no owner, so Assigned to me hides them.</p>
         ) : null}
@@ -369,10 +401,10 @@ function DailyControlTowerQueue({
             sourceDescription={`Today queue: workspace signals from the workstation data and ${triage.inbox ? `the shared inbox as of ${triage.inbox.asOf}` : "no loaded shared inbox"}. Counts are ${ATTENTION_COUNT_RULE}.`}
             searchText={triage.search}
             onSearchTextChange={triage.setSearch}
-            filterState={{ source: queueSource, visibility: triage.visibility, owner: triage.owner }}
+            filterState={{ source: queueSource, priority, visibility: triage.visibility, owner: triage.owner }}
             onRestoreFilters={(filters) => {
               restoreTriageFilters(triage, filters);
-              setQueueSource(filters.source === "workspace" || filters.source === "inbox" ? filters.source : "all");
+              setQueueSource(filters.source === "workspace" || filters.source === "inbox" ? filters.source : "all", filters.priority ?? "all");
             }}
             filters={<OperatorTriageInboxFilters triage={triage} visibilityLabel="Show" activeLabel="Needs attention"
               mineLabel="Assigned to me" showMine={Boolean(triage.inbox)} />}
@@ -392,7 +424,14 @@ function DailyControlTowerQueue({
             maxVisibleRows={null}
           />
           {selectedRow ? (
-            <div className="min-w-0 space-y-2">
+            <div className="today-selection">
+              <div className="today-navigation" role="group" aria-label="Queue navigation">
+                <Button size="sm" variant="outline" disabled={position <= 0}
+                  onClick={() => stepQueue(-1)}>Previous item</Button>
+                <span aria-live="polite">{position + 1} of {queueRows.length}</span>
+                <Button size="sm" variant="outline" disabled={position >= queueRows.length - 1}
+                  onClick={() => stepQueue(1)}>Next item</Button>
+              </div>
               {rankReason ? <p className="text-xs leading-5 text-muted-foreground" data-testid="today-rank-reason"><span className="font-medium text-foreground">Why ranked here: </span>{rankReason}</p> : null}
               {selectedRow.source === "inbox"
                 ? <OperatorTriageDetailRail id={TRIAGE_PANEL_ID} triage={triage} item={selectedRow.item}

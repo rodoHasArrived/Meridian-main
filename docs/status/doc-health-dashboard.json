@@ -1,11 +1,11 @@
 {
-  "total_files": 1212,
+  "total_files": 1213,
   "orphaned_count": 350,
   "no_heading_count": 244,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 84,
-  "signal_digest": "sha256:4f59f15579dbad2af694db06469b7ae45aa911feace93e17997e0d4c9f5ab00a",
+  "signal_digest": "sha256:17309acb9aef42dc1ac4d961f3c21f0b1cc60bda218abddddaa3f3a6f53ac000",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3275,6 +3275,13 @@
     },
     {
       "path": "docs/engineering/plans/intercompany-gaps-and-proposals-2026-11.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/margin-stress-cure-and-proposals.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

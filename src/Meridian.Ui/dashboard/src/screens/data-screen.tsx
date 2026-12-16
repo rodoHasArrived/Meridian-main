@@ -55,6 +55,8 @@ import {
   useCapabilityMatrixPanel
 } from "@/screens/data-screen.capability-matrix.view-model";
 import { CapabilityMatrixRegion } from "@/screens/data-screen.capability-matrix";
+import { useInstrumentAvailabilityPanel } from "@/screens/data-screen.instrument-availability.view-model";
+import { InstrumentAvailabilityRegion } from "@/screens/data-screen.instrument-availability";
 import {
   useCorporateActionInboxPanel
 } from "@/screens/data-screen.corporate-action-inbox.view-model";
@@ -125,6 +127,7 @@ interface DataScreenProps {
   data: DataWorkspaceResponse | null;
   session?: SessionInfo | null;
   canManageCredentials?: boolean;
+  canManageProviders?: boolean;
   providerConnections?: ProviderConnectionRow[] | null;
   providerReadiness?: ProviderReadinessSummary | null;
   providerRoutingConnections?: ProviderRoutingConnection[] | null;
@@ -216,6 +219,7 @@ function DataScreenContent({
   data: currentData,
   session = null,
   canManageCredentials = false,
+  canManageProviders = false,
   providerConnections = null,
   providerReadiness = null,
   providerRoutingConnections = null,
@@ -305,6 +309,7 @@ function DataScreenContent({
   const queryPanel = useDataQueryPanel();
   const qualityPanel = useDataQualityPanel(dataQualityFetcher);
   const capabilityMatrixPanel = useCapabilityMatrixPanel(vm.workstream === "overview" && data !== null);
+  const instrumentAvailabilityPanel = useInstrumentAvailabilityPanel(vm.workstream === "overview" && data !== null);
   const capabilityFreshness = useMemo(() => buildCapabilityFreshnessIndex(vm.providerSection.rows), [vm.providerSection.rows]);
   const corporateActionInboxPanel = useCorporateActionInboxPanel();
   const coverageGapsPanel = useCoverageGapsPanel();
@@ -412,7 +417,7 @@ function DataScreenContent({
               ) : null}
 
               {!analyticsUnavailable.has("capability-matrix") ? <CapabilityMatrixRegion panel={capabilityMatrixPanel} freshness={capabilityFreshness} /> : null}
-
+              <InstrumentAvailabilityRegion panel={instrumentAvailabilityPanel} instrumentTypes={capabilityMatrixPanel.model?.columns ?? []} />
               {!analyticsUnavailable.has("corporate-actions") ? <CorporateActionInboxRegion panel={corporateActionInboxPanel} /> : null}
 
               {!analyticsUnavailable.has("coverage-gaps") ? <CoverageGapsRegion panel={coverageGapsPanel} onBackfillSymbol={vm.openSymbolBackfill} /> : null}
@@ -573,7 +578,7 @@ function DataScreenContent({
             <BackfillProviderEditorRegion />
             <BackfillBudgetEditor example={vm.form} />
             <DataRoutingPreviewPanel />
-            <DeclarativeSourceResolutionRegion />
+            <DeclarativeSourceResolutionRegion canManageProviders={canManageProviders} />
             <RateLimitHistoryPanel />
           </>
         ) : null}

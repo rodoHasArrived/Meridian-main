@@ -1,3 +1,6 @@
+import { createPortal } from "react-dom";
+import { Drawer, DrawerBody } from "@/components/ui/drawer";
+import { ValueInspector } from "./value-inspector";
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { LedgerAmountProofDrawer } from "@/components/meridian/proof-drawer";
@@ -32,6 +35,8 @@ export function FinancialValueConditionGroup({ children, description, active = t
 
 export interface FinancialValueProps {
   value: string | number | null | undefined;
+  /** Opt in at a standalone, non-interactive cell that has no proof address. */
+  inspectionLabel?: string;
   currency?: string;
   unit?: string;
   condition?: FinancialDataCondition;
@@ -72,7 +77,11 @@ export interface FinancialValueProps {
  */
 export function FinancialValue(props: FinancialValueProps) {
   if (props.restricted) return <RestrictedFinancialValue reason={props.restrictedReason} describedBy={props["aria-describedby"]} className={props.className} />;
-  return <AccessibleFinancialValue {...props} />;
+  // A source-only inspection belongs to the exact cell the operator opened.
+  const sourceKey = props.inspectionLabel
+    ? JSON.stringify([props.inspectionLabel, props.value, props.currency, props.unit, props.basis, props.condition])
+    : undefined;
+  return <AccessibleFinancialValue key={sourceKey} {...props} />;
 }
 
 function RestrictedFinancialValue({ reason, describedBy, className }: { reason?: string; describedBy?: string; className?: string }) {
@@ -86,7 +95,7 @@ function RestrictedFinancialValue({ reason, describedBy, className }: { reason?:
   </span>;
 }
 
-function AccessibleFinancialValue({ value, currency, unit, condition = "unavailable", reason, basis, freshness, passport, amountPassport, decimals, signed, absolute = false, conditionContextId, "aria-describedby": describedBy, className }: FinancialValueProps) {
+function AccessibleFinancialValue({ value, inspectionLabel, currency, unit, condition = "unavailable", reason, basis, freshness, passport, amountPassport, decimals, signed, absolute = false, conditionContextId, "aria-describedby": describedBy, className }: FinancialValueProps) {
   const [open, setOpen] = useState(false);
   const conditionDescription = useContext(UnavailableConditionDescription);
   const detailId = useId();
@@ -133,7 +142,25 @@ function AccessibleFinancialValue({ value, currency, unit, condition = "unavaila
       currency: amountPassport.currency, unit: amountPassport.unit, basis }}
       ariaLabel={`Open Amount passport for ${passport?.label ?? "financial value"}: ${accessibleValue}`} ariaDescribedBy={descriptionIds}>{content}</AmountPassportTrigger>{detailDescription}</>;
   }
-  if (!passport) return <>{content}{detailDescription}</>;
+  if (!passport) {
+    if (!inspectionLabel || notApplicable) return <>{content}{detailDescription}</>;
+    return <>
+      <button type="button" aria-haspopup="dialog" aria-label={`Inspect ${inspectionLabel} · ${accessibleValue}`}
+        aria-describedby={descriptionIds}
+        className="max-w-full rounded-sm underline decoration-dotted underline-offset-4 focus-visible:outline-2"
+        onKeyDown={event => event.stopPropagation()}
+        onClick={event => { event.stopPropagation(); setOpen(true); }}>{content}</button>
+      {detailDescription}
+      {open && createPortal(<Drawer open onClose={() => setOpen(false)} title={inspectionLabel}>
+        <DrawerBody>
+          <p className="text-lg font-semibold tabular-nums [overflow-wrap:anywhere]">{text}</p>
+          <ValueInspector amount={value ?? null} currency={currency} unit={unit} condition={CONDITION_LABELS[effectiveCondition]}
+            basis={basis} freshness={freshness} reason={explanation} />
+          <p className="text-sm text-muted-foreground">Source observation only. No retained proof is linked to this figure.</p>
+        </DrawerBody>
+      </Drawer>, document.body)}
+    </>;
+  }
   return <>
     <button type="button" className="max-w-full rounded-sm hover:underline hover:decoration-dotted hover:underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
       aria-label={`Open Amount passport for ${passport.label}: ${accessibleValue}`}

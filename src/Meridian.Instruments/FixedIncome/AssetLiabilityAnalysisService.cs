@@ -56,6 +56,10 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
             || reinvestment.GroupBy(r => r.Currency, StringComparer.Ordinal).Any(g => g.Count() > 1))
             throw new ArgumentException("Each reinvestment assumption needs an ISO currency, a rate above -100% and at most 100%, a stated label and at most one row per currency.", nameof(request));
 
+        var stressErrors = AssetLiabilityEngine.ValidateFundingStresses(request.FundingStresses);
+        if (stressErrors.Count > 0)
+            throw new ArgumentException(string.Join(" ", stressErrors), nameof(request));
+
         var issues = new List<string>();
         var discount = await ResolveDiscountAsync(request.LiabilityDiscount, start, knownAt, issues, ct).ConfigureAwait(false);
 
@@ -114,7 +118,8 @@ public sealed class AssetLiabilityAnalysisService(IBondPortfolioRiskService risk
             // pricing and scenario warnings alone do not invalidate an otherwise known schedule.
             HoldingsPopulationIncomplete = portfolio.HoldingsBatchId is null || portfolio.Issues.Count > 0,
             KeyRates = keyRates,
-            Reinvestment = reinvestment
+            Reinvestment = reinvestment,
+            FundingStresses = request.FundingStresses ?? []
         });
         return result with { ArrangementLiability = arrangement };
     }

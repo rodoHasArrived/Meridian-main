@@ -1,3 +1,4 @@
+import { ReviewFilters } from "@/components/meridian/review-filters";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, CalendarDays, Gauge, GitBranch, ListChecks, Lock, RefreshCcw, Workflow } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -1476,6 +1477,26 @@ export function OperationsContinuityScreen({ closeHub = false }: { closeHub?: bo
     currentPublicationRow?.closeWorkflowReportPackId, currentPublicationRow?.closeWorkflowEvidenceLinks, currentPublicationRow?.closeWorkflowChecklistControlApprovals
   ]);
   const confirmationStale = confirmation !== null && (confirmation.version !== confirmationCurrentVersion || confirmation.scope !== scopeIdentity || confirmation.workflowId !== vm.selectedWorkflowId || publicationEvidenceChanged);
+  const requestedTasks = searchParams.get("closeTasks");
+  const taskFilter = closeHub && (requestedTasks === "blocked" || requestedTasks === "remaining" || requestedTasks === "acknowledge")
+    ? requestedTasks : "all";
+  const tasks = {
+    all: vm.checklist,
+    blocked: vm.checklist.filter(task => task.blocked),
+    remaining: vm.checklist.filter(task => !task.ready),
+    acknowledge: vm.checklist.filter(task => task.canAcknowledge)
+  };
+  const taskRows = tasks[taskFilter];
+  const taskFilters = closeHub && vm.hasWorkflowDetail && tasks.all.length > 0 ? (
+    <ReviewFilters label="Filter close tasks" value={taskFilter}
+      onChange={value => navigate({ search: updateWorkstationSearch(location.search, "closeTasks", value === "all" ? null : value), hash: location.hash })}
+      options={[
+        { id: "all", label: "All tasks", count: tasks.all.length },
+        { id: "remaining", label: "Outstanding", count: tasks.remaining.length },
+        { id: "blocked", label: "Blocked", count: tasks.blocked.length, urgent: true },
+        { id: "acknowledge", label: "Can acknowledge", count: tasks.acknowledge.length }
+      ]} />
+  ) : null;
   const closeSections = {
 board: <>{vm.selectedDetail ? (
         <section className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
@@ -1846,11 +1867,11 @@ checklist: <><section className="grid gap-4"><Card className="panel-surface">
                 </CardTitle>
                 <CardDescription>Shared close-control tasks required before approval and close transitions.</CardDescription>
               </div>
-              <Badge variant={statusBadgeVariant(vm.checklistSummary.statusTone)}>
+              {closeHub && !vm.hasWorkflowDetail ? null : <Badge variant={statusBadgeVariant(vm.checklistSummary.statusTone)}>
                 {vm.checklistSummary.taskCountLabel}
-              </Badge>
+              </Badge>}
             </div>
-            <div
+            {closeHub && (!vm.hasWorkflowDetail || !tasks.all.length) ? null : <div
               role="list"
               aria-label="Close checklist control summary"
               className="grid gap-2 pt-3 text-xs text-muted-foreground sm:grid-cols-2"
@@ -1861,7 +1882,7 @@ checklist: <><section className="grid gap-4"><Card className="panel-surface">
               <span role="listitem">{vm.checklistSummary.approvalCountLabel}</span>
               <span role="listitem">{vm.checklistSummary.evidenceCountLabel}</span>
               <span role="listitem">{vm.checklistSummary.dueSoonLabel}</span>
-            </div>
+            </div>}
           </CardHeader>
           <CardContent className="space-y-3">
             {acknowledgementCommand.error ? (
@@ -1874,12 +1895,13 @@ checklist: <><section className="grid gap-4"><Card className="panel-surface">
                 {acknowledgementCommand.message}
               </p>
             ) : null}
+            {taskFilters}
             <DenseDataTable
               columns={checklistColumns}
-              rows={vm.checklist}
+              rows={taskRows}
               getRowId={(row) => row.id}
               getRowAriaLabel={(row) => row.ariaLabel}
-              emptyText={vm.checklistEmptyText}
+              emptyText={taskFilters && taskFilter !== "all" ? "No tasks match this filter. Choose All tasks to review the full checklist." : vm.checklistEmptyText}
               ariaLabel="Operations continuity close checklist"
             />
           </CardContent>
@@ -2266,7 +2288,7 @@ evidence: <><section className="grid gap-4">
       </section></>
 };
 
-  return <div className="space-y-6">
+  return <div className={closeHub ? "close-management space-y-2" : "space-y-6"}>
 <span className="sr-only" aria-live="polite">{vm.statusAnnouncement}</span>
 <section
         role="region"
@@ -2274,11 +2296,17 @@ evidence: <><section className="grid gap-4">
         className="panel-surface-strong flex flex-wrap items-start justify-between gap-4 px-4 py-4"
       >
         <div className="min-w-0">
-          <div className="eyebrow-label">Accounting operations</div>
+          {!closeHub && <div className="eyebrow-label">Accounting operations</div>}
           <h2 className="mt-2 font-display text-[1.375rem] font-semibold leading-tight text-foreground">
             {closeHub ? "Close" : vm.title}
           </h2>
-          <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">{vm.subtitle}</p>
+          {closeHub ? <>
+            {vm.selectedDetail && <span className="text-sm font-medium">{vm.selectedDetail.title}</span>}
+            {vm.hasWorkflowDetail && <span className="text-xs text-muted-foreground">
+              {vm.closeGovernance.lockLabel} · {vm.blockers.length} workflow {vm.blockers.length === 1 ? "blocker" : "blockers"}
+            </span>}
+            {vm.detailErrorText && activeCloseTab !== "board" ? <p role="alert" className="text-sm text-danger">{vm.detailErrorText}</p> : null}
+          </> : <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">{vm.subtitle}</p>}
           {vm.errorText ? (
             <p role="alert" className="mt-3 inline-flex items-center gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
               <AlertTriangle className="h-4 w-4" aria-hidden="true" />
@@ -2310,14 +2338,14 @@ evidence: <><section className="grid gap-4">
           </Button> : null}
         </div>
       </section>
-<section className="grid gap-4 xl:grid-cols-[1fr_0.75fr]">
+<section className={closeHub ? "close-overview" : "grid gap-4 xl:grid-cols-[1fr_0.75fr]"}>
         <Card className="panel-surface">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Workflow className="h-5 w-5 text-primary" aria-hidden="true" />
               Workflows
             </CardTitle>
-            <CardDescription>Select a workflow to inspect close-workstream gates, blockers, next action, and timeline.</CardDescription>
+            {!closeHub && <CardDescription>Select a workflow to inspect close-workstream gates, blockers, next action, and timeline.</CardDescription>}
           </CardHeader>
           <CardContent>
             {vm.workflowsFundScopeNote && !vm.loading && !vm.errorText ? (
@@ -2332,7 +2360,7 @@ evidence: <><section className="grid gap-4">
               getRowAriaControls={(row) => row.detailPanelId}
               getRowAriaExpanded={(row) => row.expanded}
               getRowClassName={(row) => row.rowClassName}
-              onRowSelect={(row) => { vm.selectWorkflow(row.id); navigate({ search: updateWorkstationSearch(updateWorkstationSearch(location.search, "reconciliationBreak", null), "workflowId", row.id), hash: location.hash }); }}
+              onRowSelect={(row) => { vm.selectWorkflow(row.id); navigate({ search: updateWorkstationSearch(updateWorkstationSearch(updateWorkstationSearch(location.search, "closeTasks", null), "reconciliationBreak", null), "workflowId", row.id), hash: location.hash }); }}
               selectedRowId={vm.selectedWorkflowId}
               emptyText={vm.workflowsEmptyText}
               ariaLabel={vm.workflowsTableLabel}
@@ -2382,7 +2410,11 @@ evidence: <><section className="grid gap-4">
           </CardContent>
         </Card>
       </section>
-{closeHub ? <Tabs value={activeCloseTab} onValueChange={selectCloseTab} tabs={CLOSE_HUB_TABS.map((id) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1) }))} aria-label="Close workspace views">
+{closeHub ? <Tabs value={activeCloseTab} onValueChange={selectCloseTab} tabs={CLOSE_HUB_TABS.map(id => {
+  const title = id.charAt(0).toUpperCase() + id.slice(1);
+  const count = id === "blockers" ? vm.blockers.length : id === "checklist" ? tasks.all.length : null;
+  return { id, ariaLabel: title, label: title, count: vm.hasWorkflowDetail && count ? count : null };
+})} aria-label="Close workspace views">
 <TabPanel>{activeCloseTab === "board" ? closeSections.board : null}</TabPanel>
 <TabPanel>{activeCloseTab === "blockers" ? closeSections.blockers : null}</TabPanel>
 <TabPanel>{activeCloseTab === "checklist" ? closeSections.checklist : null}</TabPanel>
