@@ -200,6 +200,75 @@ describe("MarginControlCenterScreen", () => {
     expect(csv).toContain("ib-flex,EUR,1,41000,,0,0");
   });
 
+  it("offers certification only when the server says it would be accepted and explains a blocked snapshot", async () => {
+    const ready = {
+      ...center.accounts[0],
+      certificationReadiness: { canCertify: true, code: "Ready", reason: "Meets every prerequisite.", nextStep: "Certify with a note." }
+    };
+    // The deficit account is an EOD snapshot awaiting certification, but the server would refuse it.
+    const deficit = {
+      ...center.accounts[0],
+      accountId: "U99999",
+      riskLevel: "Critical",
+      providerExcessLiquidity: -1200,
+      certificationReadiness: {
+        canCertify: false,
+        code: "CriticalProviderCondition",
+        reason: "Critical provider margin conditions must be resolved before certification.",
+        nextStep: "Confirm the broker restriction or margin deficit with the provider."
+      }
+    };
+    vi.mocked(api.getMarginControlCenter).mockResolvedValue({
+      ...center,
+      accountCount: 2,
+      endOfDayCertificationCandidateCount: 2,
+      certificationReadyAccountCount: 1,
+      accounts: [ready, deficit]
+    });
+    vi.mocked(api.certifyMarginSnapshot).mockClear();
+
+    renderWithRouter(<MarginControlCenterScreen />);
+
+    const blockedCard = await screen.findByLabelText("Margin evidence ib-flex U99999");
+    const blocked = within(blockedCard).getByRole("status", { name: "Certification blocked for U99999" });
+    expect(blocked).toHaveTextContent("Not ready to certify · critical provider condition");
+    expect(blocked).toHaveTextContent("Critical provider margin conditions must be resolved before certification.");
+    expect(blocked).toHaveTextContent("Next: Confirm the broker restriction or margin deficit with the provider.");
+    expect(within(blockedCard).queryByRole("button", { name: "Certify EOD snapshot" })).not.toBeInTheDocument();
+    expect(within(blockedCard).queryByLabelText("Certification note")).not.toBeInTheDocument();
+
+    const readyCard = screen.getByLabelText("Margin evidence ib-flex U12345");
+    expect(within(readyCard).queryByRole("status", { name: /Certification blocked/ })).not.toBeInTheDocument();
+    expect(within(readyCard).getByRole("button", { name: "Certify EOD snapshot" })).toBeInTheDocument();
+
+    const summary = screen.getByLabelText("Margin control summary");
+    expect(within(summary).getByText("Ready to certify").nextElementSibling).toHaveTextContent("1");
+    expect(within(summary).getByText("EOD certification candidates").nextElementSibling).toHaveTextContent("2");
+    expect(api.certifyMarginSnapshot).not.toHaveBeenCalled();
+    expect((await axe(blockedCard)).violations).toEqual([]);
+  });
+
+  it("does not offer certification for an already certified snapshot", async () => {
+    vi.mocked(api.getMarginControlCenter).mockResolvedValue({
+      ...center,
+      accounts: [{
+        ...center.accounts[0],
+        certificationState: "Certified",
+        certifiedBy: "fund-controller",
+        certifiedAtUtc: "2026-07-18T23:05:00Z",
+        certificationNote: "First review.",
+        certificationReadiness: { canCertify: false, code: "AlreadyCertified", reason: "Already certified.", nextStep: "No action is needed." }
+      }]
+    });
+
+    renderWithRouter(<MarginControlCenterScreen />);
+
+    const card = await screen.findByLabelText("Margin evidence ib-flex U12345");
+    expect(within(card).getByText(/Certified by fund-controller/)).toBeInTheDocument();
+    expect(within(card).queryByRole("status", { name: /Certification blocked/ })).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Certify EOD snapshot" })).not.toBeInTheDocument();
+  });
+
   it("ignores an aborted response when a newer refresh has completed", async () => {
     let resolveOlderRefresh!: (value: MarginControlCenter) => void;
     vi.mocked(api.getMarginControlCenter).mockResolvedValueOnce(center)
