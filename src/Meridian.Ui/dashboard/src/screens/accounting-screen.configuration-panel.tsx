@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { SectionDescription } from "@/components/ui/section-description";
 import { cn } from "@/lib/utils";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { ChartAccountPathBuilder, ConfigureActivationRail, ConfigureChangePreviewPanel, ConfigureCommandBar, ConfigureProductionReadinessCard, LedgerBookSetupWizard } from "@/screens/accounting-screen.configure-panel";
 import type { AccountingConfigurationViewModel, AccountingRulesStudioPromotionReadinessViewModel } from "@/screens/accounting-screen.view-model";
 import { usesTrackedCaps } from "@/design-system/label-case";
@@ -556,7 +557,7 @@ export function AccountingConfigurationPanel({ view }: { view: AccountingConfigu
                       id={`rules-studio-component-${input.componentId}`}
                       inputMode="decimal"
                       title={input.meaning}
-                      placeholder="Not supplied"
+                      placeholder={VALUE_STATE_LABELS.unavailable}
                       value={input.value}
                       onChange={(event) => view.updateDryRunComponent(input.componentId, event.currentTarget.value)}
                     />
