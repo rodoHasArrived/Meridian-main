@@ -2,11 +2,15 @@
 
 # `ledger-contracts` data objects - page 7 of 9
 
-Objects 481-560 of 689. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 691. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_JournalFileAmountConventionDto["JournalFileAmountConventionDto"] {
+    }
+    class Meridian_Contracts_Ledger_JournalFileDecimalStyleDto["JournalFileDecimalStyleDto"] {
+    }
     class Meridian_Contracts_Ledger_JournalFileImportCreatedDraftDto["JournalFileImportCreatedDraftDto"] {
         +string ExternalJournalId
         +Guid JournalEntryId
@@ -659,28 +663,14 @@ classDiagram
         +DateTimeOffset SignedAtUtc
         +string SignedBy
     }
-    class Meridian_Contracts_Ledger_LedgerToleranceConstants["LedgerToleranceConstants"] {
-    }
-    class Meridian_Contracts_Ledger_LedgerTrialBalanceReportDto["LedgerTrialBalanceReportDto"] {
-        +AccountingBasisKindDto AccountingBasis
-        +string AccountingPolicyId
-        +string AccountingPolicyVersion
-        +DateTimeOffset CompletedAt
-        +int FiscalYear
-        +bool IsPeriodLocked
-        +string Label
-        +Guid LedgerBookId
-        +IReadOnlyList~LedgerPeriodTrialBalanceLineDto~ Lines
-        +decimal NetIncome
-        +int OpenBreakCount
-        +Guid PeriodId
-    }
     Meridian_Contracts_Ledger_JournalFileImportJournalDto --> Meridian_Contracts_Ledger_JournalFileImportIssueDto
     Meridian_Contracts_Ledger_JournalFileImportJournalDto --> Meridian_Contracts_Ledger_JournalFileImportLineDto
     Meridian_Contracts_Ledger_JournalFileImportJournalDto --> Meridian_Contracts_Ledger_JournalFileJournalDispositionDto
     Meridian_Contracts_Ledger_JournalFileImportPreviewDto --> Meridian_Contracts_Ledger_JournalFileImportCurrencyTotalDto
     Meridian_Contracts_Ledger_JournalFileImportPreviewDto --> Meridian_Contracts_Ledger_JournalFileImportIssueDto
     Meridian_Contracts_Ledger_JournalFileImportPreviewDto --> Meridian_Contracts_Ledger_JournalFileImportJournalDto
+    Meridian_Contracts_Ledger_JournalFileImportProfileDto --> Meridian_Contracts_Ledger_JournalFileAmountConventionDto
+    Meridian_Contracts_Ledger_JournalFileImportProfileDto --> Meridian_Contracts_Ledger_JournalFileDecimalStyleDto
     Meridian_Contracts_Ledger_JournalFileImportReceiptDto --> Meridian_Contracts_Ledger_JournalFileImportCreatedDraftDto
     Meridian_Contracts_Ledger_JournalFileImportReceiptDto --> Meridian_Contracts_Ledger_JournalFileImportCurrencyTotalDto
     Meridian_Contracts_Ledger_LedgerAccountRunningBalanceDto --> Meridian_Contracts_Ledger_LedgerAccountRunningBalancePointDto
@@ -735,7 +725,4 @@ classDiagram
     Meridian_Contracts_Ledger_LedgerPeriodSummaryDto --> Meridian_Contracts_Ledger_LedgerPeriodSignoffStatusDto
     Meridian_Contracts_Ledger_LedgerPeriodSummaryDto --> Meridian_Contracts_Ledger_LedgerPeriodTrialBalanceLineDto
     Meridian_Contracts_Ledger_LedgerPeriodTrialBalanceLineDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
-    Meridian_Contracts_Ledger_LedgerTrialBalanceReportDto --> Meridian_Contracts_Ledger_LedgerPeriodSignoffStatusDto
-    Meridian_Contracts_Ledger_LedgerTrialBalanceReportDto --> Meridian_Contracts_Ledger_LedgerPeriodTrialBalanceLineDto
-    Meridian_Contracts_Ledger_LedgerTrialBalanceReportDto --> Meridian_Contracts_Ledger_LedgerReportSignatureDto
 ```

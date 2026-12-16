@@ -95,6 +95,7 @@ import type {
 import { formatBoundPostingAccount, formatLedgerDimensionSet } from "./accounting-screen.posting-account-format";
 import { formatCount as formatCountValue, formatCurrencyAmount, sharedCurrency, VALUE_STATE_LABELS } from "@/lib/format";
 import { buildRulePromotionReceipt, rulePromotionSeparationReason, validateRulePromotionNotes } from "./accounting-screen.rule-promotion-review";
+import { parseEconomicComponentInputs, resolveRuleEconomicComponentFields, ruleUsesEconomicComponentTotal } from "./accounting-screen.economic-components";
 
 const PRODUCTION_CERTIFICATION_RETAINED_EVIDENCE_REQUIRED = "Retained evidence is required before saving production certification controls.";
 interface AccountingTenantAdministrationProfileDraft {
@@ -272,6 +273,12 @@ export function useAccountingConfigurationViewModel(
   const setPreviewBusy = (value: boolean) => setGovernanceBusy("preview", value);
   const dryRunBusy = governanceBusy["dryRun"] === true;
   const setDryRunBusy = (value: boolean) => setGovernanceBusy("dryRun", value);
+  // Operator-entered economic components and event amount for the dry run. Blank means "not supplied".
+  const [dryRunComponentValues, setDryRunComponentValues] = useState<Record<string, string>>({});
+  const [dryRunEventAmountText, setDryRunEventAmountText] = useState("");
+  // The components the last dry run actually sent, so a journal candidate or saved regression case built
+  // from that preview carries the same measured parts.
+  const [lastDryRunComponents, setLastDryRunComponents] = useState<PostingRuleJournalCandidateRequest["economicComponents"]>(null);
   const createLedgerBookBusy = governanceBusy["createLedgerBook"] === true;
   const setCreateLedgerBookBusy = (value: boolean) => setGovernanceBusy("createLedgerBook", value);
   const chartAccountSaveBusy = governanceBusy["chartAccountSave"] === true;
@@ -1017,6 +1024,16 @@ export function useAccountingConfigurationViewModel(
       return;
     }
 
+    const componentFields = resolveRuleEconomicComponentFields(rule);
+    const parsedInputs = parseEconomicComponentInputs(componentFields, dryRunComponentValues, dryRunEventAmountText);
+    if (parsedInputs.error) {
+      setDryRunError({ summary: parsedInputs.error, details: [] });
+      return;
+    }
+    // A rule that posts the components' total still needs the components; send an empty set so the server
+    // reports them as unavailable rather than silently using the sample amount.
+    const economicComponents = parsedInputs.components ?? (ruleUsesEconomicComponentTotal(rule) ? {} : null);
+
     setDryRunBusy(true);
     setDryRunError(null);
     try {
@@ -1024,7 +1041,8 @@ export function useAccountingConfigurationViewModel(
         fundProfileId: workspace.fundProfileId,
         ledgerBookId: workspace.ledgerBookId ?? null,
         sourceEventType: rule.sourceEventType,
-        eventAmount: resolveDryRunEventAmount(rule),
+        eventAmount: parsedInputs.eventAmount ?? resolveDryRunEventAmount(rule),
+        ...(economicComponents ? { economicComponents } : {}),
         currency: dryRunCurrency,
         effectiveDate: resolveDryRunEffectiveDate(rule),
         actor: "browser-accounting-operator",
@@ -1034,13 +1052,18 @@ export function useAccountingConfigurationViewModel(
         correlationId: `browser-accounting-rule-dry-run-${Date.now()}`
       });
       setSelectedRuleId(result.selectedRuleId ?? rule.ruleId);
+      setLastDryRunComponents(economicComponents);
       setDryRunPreview(result);
     } catch (err) {
       setDryRunError(describeApiError(err, "Accounting rule dry run failed."));
     } finally {
       setDryRunBusy(false);
     }
-  }, [dryRunBusy, selectedRuleId, services, workspace]);
+  }, [dryRunBusy, dryRunComponentValues, dryRunEventAmountText, selectedRuleId, services, workspace]);
+
+  const updateDryRunComponent = useCallback((componentId: string, value: string) => {
+    setDryRunComponentValues((current) => ({ ...current, [componentId]: value }));
+  }, []);
 
   const createLedgerBookFromSetupCandidate = useCallback(async () => {
     const candidate = workspace?.ledgerBookSetupCandidate ?? null;
@@ -1226,7 +1249,8 @@ export function useAccountingConfigurationViewModel(
       policyId: resolveRulePolicyId(workspace),
       treatmentKind: "General",
       postingKind: "Originating",
-      evidenceLinks
+      evidenceLinks,
+      ...(lastDryRunComponents ? { economicComponents: lastDryRunComponents } : {})
     };
 
     setJournalCandidateBusy(true);
@@ -1242,7 +1266,7 @@ export function useAccountingConfigurationViewModel(
     } finally {
       setJournalCandidateBusy(false);
     }
-  }, [dryRunPreview, journalCandidateBusy, selectedRuleId, services, workspace]);
+  }, [dryRunPreview, journalCandidateBusy, lastDryRunComponents, selectedRuleId, services, workspace]);
 
   const saveDryRunAsRuleTest = useCallback(async () => {
     if (!workspace || !dryRunPreview || saveRuleTestBusy) {
@@ -1270,7 +1294,8 @@ export function useAccountingConfigurationViewModel(
         dimensions: selectedRule?.scope ?? null,
         counterpartyId: selectedRule?.scope?.counterpartyId ?? null,
         instrumentSymbol: null,
-        correlationId: `browser-accounting-rule-test-${selectedRuleId}`
+        correlationId: `browser-accounting-rule-test-${selectedRuleId}`,
+        ...(lastDryRunComponents ? { economicComponents: lastDryRunComponents } : {})
       },
       expectedRuleId: selectedRuleId,
       expectedRuleVersion: selectedRule?.ruleVersion ?? null,
@@ -2527,6 +2552,12 @@ export function useAccountingConfigurationViewModel(
       dryRunBusy,
       canDryRun: dryRunDisabledReason === null && !dryRunBusy,
       dryRunSelectedRule,
+      dryRunComponentInputs: resolveRuleEconomicComponentFields(
+        workspace?.postingRules.find((rule) => rule.ruleId === resolvedSelectedRuleId) ?? null
+      ).map((field) => ({ ...field, value: dryRunComponentValues[field.componentId] ?? "" })),
+      dryRunEventAmountText,
+      updateDryRunComponent,
+      updateDryRunEventAmount: setDryRunEventAmountText,
       createLedgerBookButtonLabel: createLedgerBookBusy ? "Creating ledger book" : "Create ledger book setup",
       createLedgerBookDisabledReason,
       createLedgerBookStatusText: createLedgerBookError?.summary ?? (createdLedgerBookName ? `Created ${createdLedgerBookName}.` : workspace?.ledgerBookSetupCandidate?.suggestedAction ?? null),
@@ -2700,9 +2731,12 @@ export function useAccountingConfigurationViewModel(
     chartAccountSaveError,
     chartAccountSaveMessage,
     dryRunBusy,
+    dryRunComponentValues,
     dryRunError,
+    dryRunEventAmountText,
     dryRunPreview,
     dryRunSelectedRule,
+    updateDryRunComponent,
     externalGlMappingProfileDraft,
     externalGlMappingProfileError,
     externalGlMappingProfileSaveBusy,
@@ -4655,7 +4689,12 @@ function formatAccountingRuleConditionGroup(group: NonNullable<PostingRule["cond
 }
 
 function formatAccountingRuleFormula(formula: NonNullable<PostingRule["formulas"]>[number]): string {
-  return `${formula.formulaId}: ${formula.kind} ${formatCurrencyAmount(formula.value, formula.currency, { showCode: true })}${formula.description ? ` - ${formula.description}` : ""}`;
+  const description = formula.description ? ` - ${formula.description}` : "";
+  // A component formula has no configured amount: the event supplies the measured value.
+  if (formula.kind === "EconomicComponent") {
+    return `${formula.formulaId}: ${formula.kind} (amount supplied by the event)${description}`;
+  }
+  return `${formula.formulaId}: ${formula.kind} ${formatCurrencyAmount(formula.value, formula.currency, { showCode: true })}${description}`;
 }
 
 function formatAllocationRule(allocation: AllocationRule): string {

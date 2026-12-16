@@ -34,6 +34,13 @@ public sealed record JournalEntryMetadata(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.AssetOperations.AssetAccountingPreparerAttestationDto? PreparerAttestation { get; init; }
 
+    /// <summary>
+    /// Versioned per-line record of which measured economic component each line posts. Absent on
+    /// journals that have no component lines and on every journal posted before the field existed.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public JournalEconomicComponentLineage? EconomicComponentLineage { get; init; }
+
     public IReadOnlyList<JournalEvidenceReference> EvidenceReferences { get; init; } =
         EvidenceReferences ?? [];
 
