@@ -7,7 +7,11 @@ import argparse
 import json
 from pathlib import Path
 import sys
+import os
 import xml.etree.ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_evidence import failed_test_annotations, failed_tests, failed_tests_markdown  # noqa: E402
 
 
 SKIPPED_OUTCOMES = {"notexecuted", "skipped"}
@@ -90,6 +94,7 @@ def collect_evidence(results_dir: Path, required_prefixes: list[str] | None = No
         "requiredSuites": required_suites,
         "totals": totals,
         "skippedTests": skipped,
+        "failedTests": failed_tests(trx_files) if totals["failed"] else [],
         "certifiable": (
             totals["failed"] == 0
             and totals["skipped"] == 0
@@ -151,12 +156,32 @@ def main() -> int:
         for item in skipped:
             assert isinstance(item, dict)
             print(f"- {item['test']} ({item['trx']})", file=sys.stderr)
+        report_failed_tests(evidence)
         return 1
 
     totals = evidence["totals"]
     assert isinstance(totals, dict)
     print(f"production certification: {totals['passed']} passed, zero failed, zero skipped")
     return 0
+
+
+def report_failed_tests(evidence: dict[str, object]) -> None:
+    """Name failed tests in annotations and the job summary instead of only counting them."""
+    failures = evidence.get("failedTests") or []
+    assert isinstance(failures, list)
+    if not failures:
+        return
+    totals = evidence.get("totals")
+    total = int(totals["failed"]) if isinstance(totals, dict) else len(failures)
+    for failure in failures:
+        print(f"- failed: {failure['test']} ({failure['trx']}): {failure['message']}", file=sys.stderr)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for line in failed_test_annotations(failures, total=total):
+            print(line)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as handle:
+            handle.write("\n".join(failed_tests_markdown(failures, total=total)) + "\n")
 
 
 if __name__ == "__main__":
