@@ -88,6 +88,29 @@ public sealed class FinancialValueReadContractTests
     }
 
     [Fact]
+    public void RunJournal_RoundTripsExactTotalsAndReadsLegacyRows()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var legacy = JsonSerializer.Deserialize<LedgerJournalLine>(
+            """{"totalDebits":9007199254740993.0100,"totalCredits":0.0001,"lineCount":2,"description":"Test"}""", options)!;
+
+        var result = JsonSerializer.Deserialize<LedgerJournalLine>(JsonSerializer.Serialize(legacy, options), options)!;
+        result.TotalDebitsExact.Should().Be("9007199254740993.0100");
+        result.TotalCreditsExact.Should().Be("0.0001");
+        (result with { TotalCredits = 1.20m }).TotalCreditsExact.Should().Be("1.20");
+    }
+
+    [Theory]
+    [InlineData("totalDebitsExact", "123.46")]
+    [InlineData("totalCreditsExact", "invalid")]
+    public void RunJournal_RejectsContradictoryExactTotals(string field, string value)
+    {
+        var json = $$"""{"totalDebits":123.45,"totalCredits":123.45,"{{field}}":"{{value}}"}""";
+        var read = () => JsonSerializer.Deserialize<LedgerJournalLine>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        read.Should().Throw<JsonException>();
+    }
+
+    [Fact]
     public void TradingPosition_RetainsSourcePrecisionWithoutChangingLegacyDisplay()
     {
         var row = new WorkstationTradingPositionRow("AAPL", "AAPL", "Long", "1", "10.12", "11.12", "—", "$1.00", "$11.12",
