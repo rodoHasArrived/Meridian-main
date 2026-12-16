@@ -111,7 +111,7 @@ Credential checks and connectivity tests do not establish entitlement or live ac
 | `--symbol-status <symbol>` | Status for one symbol. |
 | `--symbols-import <file>` / `--symbols-export <file>` | Import or export the symbol list. |
 | `--backfill --backfill-symbols <list> --backfill-from <date> --backfill-to <date>` | Historical backfill. `--backfill-provider <name>` overrides `Backfill.Provider` (the sample selects `composite`; the request defaults to `stooq` when the backfill section is absent), `--backfill-granularity` (`Daily`, `Hourly`, `1Min`, `5Min`, `15Min`, `30Min`, `4Hour`), `--resume` from the last checkpoint. |
-| `--import-bars-csv <file> --import-bars-symbol <symbol>` | All-or-nothing import of daily OHLCV bars. `--import-bars-price-basis` (`raw`, `split-adjusted`, `dividend-adjusted`, `fully-adjusted`, default `unknown`), `--import-bars-source`, `--import-bars-data-root`. |
+| `--import-bars-csv <file> --import-bars-symbol <symbol>` | All-or-nothing import of daily OHLCV bars. `--import-bars-price-basis` (`raw`, `split-adjusted`, `dividend-adjusted`, `fully-adjusted`, file declaration or `unknown` when omitted), `--import-bars-source`, `--import-bars-data-root`. |
 | `--import-bars-preview`, then `--import-bars-append --import-bars-plan-hash <hash>` | Extend a stored series; `--import-bars-new-sessions-only` keeps revisions unapplied. Stored bars are never rewritten. |
 | `--replay <path>` | Replay events from a JSONL file. |
 | `--query "<command>" [--from <date>] [--to <date>]` | Quick query of stored data (`last`, `count`, `summary`, `symbols`, `range`). |
@@ -122,6 +122,25 @@ Credential checks and connectivity tests do not establish entitlement or live ac
 Bar-import rules (price basis, revisions, receipts) are described in [HELP](../HELP.md#analysis-ready-exports).
 Provider behavior is in [Provider Backfill Operations](../operators/provider-backfill-operations.md).
 Topic help: `--help backfill`, `--help symbols`.
+
+### Daily bar import decisions
+
+Start with the [two-session preview](../start/common-workflows.md#preview-a-synthetic-file-without-a-provider).
+Preserve the source file and compare its hash, symbol, dates and basis to the plan.
+
+| Input or result | Interpretation |
+| --- | --- |
+| Missing date or close, duplicate session date | Parser rejects the file. Resolve the source discrepancy first. |
+| Missing open, high or low | Open defaults to close. High and low default to the maximum and minimum of open and close respectively. These are constructed values. |
+| Missing volume | Parser stores zero. The resulting number alone cannot distinguish missing volume from an observed zero. |
+| Consistent `PriceBasis` column | Supplies the basis when the flag is absent or unknown. Mixed declarations or a conflicting known flag fail validation. Declaring a basis does not adjust prices. |
+| Unknown basis | Check source documentation. Raw corporate-action replay requires evidence that the series is raw. |
+| Revised stored session | Inspect both observations. Append keeps stored values. A common non-unit close ratio across revisions on an adjusted series can block the plan as a probable rebase, even with `--import-bars-new-sessions-only`. |
+
+A successful preview can print blockers. Check the disposition before using any plan hash.
+If inputs change, preview again. Keep the original file for later verification of missing
+fields. See the [parser](../../src/Meridian.Storage/Backfill/CsvHistoricalBarImporter.cs) and
+[append planner](../../src/Meridian.Storage/Backfill/HistoricalBarIncrementalImport.cs).
 
 ## Packages and exports
 

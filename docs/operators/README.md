@@ -55,6 +55,7 @@ Lookup tables and contract shape belong in [Reference](../reference/README.md). 
 | Keep, preview or audit market-data deletion | [Market-Data Retention](market-data-retention.md) | what can delete data (including the 365-day fallback), preservation holds, disposition preview, dry run, receipts and interrupted runs |
 | Startup, restart, and shutdown control | [Lifecycle Control Plane](../reference/lifecycle-control-plane.md) | states, supervisor commands, database ownership, and receipts |
 | Failed, blocked, or warning operation | [Verified Outcome Recovery](./verified-outcome-recovery.md) | terminal receipt triage, evidence verification, safe retry, and escalation |
+| A run disagrees with Accounting | [Investigate a strategy run](strategy-run-evidence.md) | check run identity, first loss, retained fills, projected cash, journal source and date |
 | Historical journal legs missing their currency | [Ledger Currency Backfill](./ledger-currency-backfill.md) | why legs are currency-blind, what the repair may assert, and the survey/affirm workflow |
 | Retained data blocks tenant enforcement | [Fund Structure Tenant Backfill](fund-structure-tenant-backfill.md) | inventory, attribution, quarantine, and strict-startup checks |
 | Statement intake through reconciliation report | [Statement Reconciliation Report Operations](./statement-reconciliation-report-operations.md) | exact accounting scope, Operations Continuity and canonical-queue handoff, JSON/CSV verification, and recovery |
