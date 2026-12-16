@@ -1538,6 +1538,7 @@ public static class UiApiRoutes
     public const string QuantRun = "/api/quant/run";
     public const string QuantParameters = "/api/quant/parameters";
     public const string QuantTemplates = "/api/quant/templates";
+    public const string QuantIndicators = "/api/quant/indicators";
 
     // Demo mode endpoints
     public const string DemoMode = "/api/demo/mode";
