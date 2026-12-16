@@ -83,6 +83,7 @@ the dated decisions in one place.
 | [Governed Strategy, OMS, and Execution](../plans/governed-strategy-oms-execution-plan.md) | `docs/engineering/plans/` | Strategy Analytics / Execution and Fund Accounts | Draft; phased slices for `W13-STRAT-001` and `W13-OMS-001`, grants no live authority |
 | [Bond Capability Expansion](../plans/bond-capability-expansion.md) | `docs/engineering/plans/` | Fixed income | User-approved implementation and reviewed-cutover acceptance criteria |
 | [Financial Scenario Resilience](../plans/financial-scenario-resilience.md) | `docs/engineering/plans/` | Risk / fixed income | Joint rate/spread stress, retained comparison and validation |
+| [Margin Stress Cures and Proposals](../plans/margin-stress-cure-and-proposals.md) | `docs/engineering/plans/` | Risk / margin | Minimum deposit and de-leveraging cures, hypothetical proposal previews |
 | [Financial Scenario Opportunities](../plans/financial-scenario-opportunities.md) | `docs/engineering/plans/` | Risk / treasury / instruments | Ranked cross-domain opportunities and discovery evidence |
 | [Browser Workstation UX Review and Improvement Plan (2026-11)](../plans/web-workstation-ux-review-plan-2026-11.md) | `docs/engineering/plans/` | Browser workstation | In progress (Phase 3) |
 | [Browser Workstation UX Consolidation Plan (2026-11-13)](../plans/workstation-ux-consolidation-plan-2026-11.md) | `docs/engineering/plans/` | Browser workstation | In progress (Phase 1) |

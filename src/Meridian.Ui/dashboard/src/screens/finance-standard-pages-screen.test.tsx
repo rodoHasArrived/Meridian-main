@@ -1,4 +1,5 @@
 import { createAmountPassport, passportIdentity } from "@/test/amount-passport-fixtures";
+import { ApiError } from "@/lib/api-errors";
 import { getAmountPassport } from "@/lib/amount-passport-api";
 import { AmountPassportProvider } from "@/components/meridian/amount-passport";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -488,6 +489,89 @@ describe("finance standard pages", () => {
       "href",
       `/accounting/journal-entries/detail?journalEntryId=je-cash-1&periodId=${LEDGER_PERIOD_ID}`
     );
+  });
+
+  it.each([
+    { periodId: "prior-period" },
+    { ledgerBookId: "other-book" },
+    { ledgerBookId: null },
+    { lines: [{
+      entryId: "line-1", journalEntryId: "unrelated-parent", timestamp: "2026-07-31T00:00:00Z",
+      accountName: "Cash", accountType: "Asset", debit: 5, credit: 0, description: "Mismatched posting"
+    }] }
+  ])("rejects an entire journal response with a foreign or missing scope %j and retries in place", async mismatch => {
+    mockPostedBook();
+    const entry = {
+      journalEntryId: "valid-entry", ledgerBookId: LEDGER_BOOK_ID, periodId: LEDGER_PERIOD_ID,
+      timestamp: "2026-07-31T00:00:00Z", description: "Matching cash sweep",
+      totalDebits: 500, totalCredits: 500, isBalanced: true, lines: []
+    };
+    const other = { ...entry, ...mismatch, journalEntryId: "foreign-entry", description: "Foreign cash sweep" };
+    const journal = vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries)
+      .mockResolvedValueOnce([entry, other]).mockResolvedValueOnce([entry]);
+
+    await renderPage(<LedgerExplorerScreen data={data} />, "/accounting/ledger");
+    expect(await screen.findByText("Posted journal unavailable")).toBeVisible();
+    expect(screen.getByText(/does not match the selected book and period/).closest('[role="alert"]')).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Ledger Explorer results" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/foreign-entry|valid-entry|cash sweep/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Journal references")).not.toBeInTheDocument();
+    expect(screen.queryByText("Table options")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download journal CSV" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/No posted entries match/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry journal" }));
+    expect(await screen.findByRole("table", { name: "Ledger Explorer results" })).toHaveTextContent("Matching cash sweep");
+    expect(journal).toHaveBeenCalledTimes(2);
+    expect(journal).toHaveBeenLastCalledWith(LEDGER_PERIOD_ID);
+    expect(screen.queryByText("Posted journal unavailable")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Ledger period")).toHaveFocus();
+  });
+
+  it("distinguishes a missing journal period from a successful empty response", async () => {
+    mockPostedBook();
+    vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries)
+      .mockRejectedValueOnce(new ApiError({ path: "/api/ledger/periods/x/journal-entries", status: 404 }))
+      .mockResolvedValueOnce([]);
+    await renderPage(<LedgerExplorerScreen data={data} />, "/accounting/ledger");
+    expect(await screen.findByText(/selected ledger period could not be found/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Download journal CSV" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/0 posted entries/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry journal" }));
+    expect(await screen.findByText(/0 posted entries/)).toBeVisible();
+    expect(screen.queryByText("Posted journal unavailable")).not.toBeInTheDocument();
+  });
+
+  it("shows the retained cents at rest and balances the displayed postings without double counting the journal", async () => {
+    mockPostedBook();
+    const posting = (entryId: string, side: "debit" | "credit", exactValue: string) => {
+      const identity = passportIdentity({ subjectId: `je-large:${entryId}:${side}` });
+      identity.scope = { ...identity.scope, ledgerBookId: LEDGER_BOOK_ID, periodId: LEDGER_PERIOD_ID, fundProfileId: "fund-alpha" };
+      return {
+        entryId, journalEntryId: "je-large", timestamp: "2026-07-31T00:00:00Z",
+        accountName: entryId, accountType: "Asset", description: "Settlement",
+        debit: side === "debit" ? Number(exactValue) : 0,
+        credit: side === "credit" ? Number(exactValue) : 0,
+        amountPassport: createAmountPassport(identity, entryId, exactValue).reference
+      };
+    };
+    const total = "9007199254740993.01";
+    vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockResolvedValue([{
+      journalEntryId: "je-large", periodId: LEDGER_PERIOD_ID, ledgerBookId: LEDGER_BOOK_ID,
+      timestamp: "2026-07-31T00:00:00Z", description: "Settlement", isBalanced: true,
+      totalDebits: Number(total), totalCredits: Number(total),
+      lines: [posting("Cash", "debit", "0.01"), posting("Cost", "debit", "9007199254740993"), posting("Fees", "credit", total)]
+    }]);
+    await renderPage(<LedgerExplorerScreen data={data} />, "/accounting/ledger");
+    const table = await screen.findByRole("table", { name: "Ledger Explorer results" });
+    const footer = within(table).getByRole("row", { name: "Ledger totals" });
+    expect(footer).toHaveTextContent("Totals$9,007,199,254,740,993.01$9,007,199,254,740,993.01Balanced");
+    expect(table.querySelector("tr.ledger-row--journal")).toHaveTextContent("$9,007,199,254,740,993.01");
+    const amount = within(table).getByRole("button", { name: "Inspect credit $9,007,199,254,740,993.01 for Fees in journal je-large" });
+    expect(amount).toBeVisible();
+    fireEvent.change(screen.getByRole("searchbox", { name: /Search by account/ }), { target: { value: "9007199254740993.00" } });
+    expect(await screen.findByRole("row", { name: "Ledger totals" })).toHaveTextContent("Balanced");
+    expect(table.querySelectorAll("tr.ledger-row--posting")).toHaveLength(3);
   });
 
   it("selects a retained posting amount by entry identity and exact book, period and fund scope", async () => {
@@ -1310,7 +1394,7 @@ describe("finance standard pages", () => {
     expect(await screen.findByRole("table", { name: "Ledger Explorer results" })).toHaveTextContent("June sweep");
   });
 
-  it("publishes an operator's period even when the route is still carrying another", async () => {
+  it.each([1, 2])("allows an explicit period choice when the linked period is unconfirmed (cached count %i)", async (cachedCount) => {
     // The pending gate exists so a deep link is applied before the URL is written back. But a
     // period the operator picked by hand supersedes that request, and without saying so the gate
     // never opened: the screen showed the period they chose while the URL went on naming the one
@@ -1332,7 +1416,7 @@ describe("finance standard pages", () => {
     };
     // Earlier than July, so it is never anyone's default -- only a deliberate pick puts it in play.
     const june = { ...july, periodId: JUNE_PERIOD_ID, periodNo: 6, label: "June 2026" };
-    vi.mocked(ledgerReportsApi.getLedgerPeriods).mockResolvedValue([july, june] as never);
+    vi.mocked(ledgerReportsApi.getLedgerPeriods).mockResolvedValue([july, june].slice(0, cachedCount) as never);
 
     // The route already names June while this tab last applied July: the shared scope moved on
     // while the tab was elsewhere, which is what leaves the request pending.
@@ -1342,6 +1426,8 @@ describe("finance standard pages", () => {
     await waitForAsyncEffects();
     await waitForAsyncEffects();
 
+    // The sibling can see June even if Ledger only cached July.
+    vi.mocked(ledgerReportsApi.getLedgerPeriods).mockResolvedValue([july, june] as never);
     fireEvent.click(screen.getByRole("tab", { name: "Trial balance" }));
     await waitForAsyncEffects();
     await userEvent.click(screen.getByRole("combobox", { name: "Period" }));
@@ -1355,15 +1441,27 @@ describe("finance standard pages", () => {
     await waitForAsyncEffects();
     await waitForAsyncEffects();
 
-    // The operator picks the other cached period.
-    const periodSelect = document.getElementById("ledger-period-select") as HTMLSelectElement;
-    fireEvent.change(periodSelect, { target: { value: LEDGER_PERIOD_ID } });
+    expect(screen.getByText("Ledger period unconfirmed")).toBeVisible();
+    expect(screen.queryByText(/0 posted entries/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download journal CSV" })).not.toBeInTheDocument();
+
+    // A native select does not emit change when the operator picks the already selected value.
+    const periodSelect = screen.getByLabelText("Ledger period");
+    expect(periodSelect).toHaveValue("");
+    expect(within(periodSelect).getAllByRole("option")).toHaveLength(cachedCount + 1);
+    expect(within(periodSelect).getByRole("option", { name: "Choose a ledger period" })).toBeDisabled();
+    vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockClear();
+    await userEvent.selectOptions(periodSelect, LEDGER_PERIOD_ID);
     await waitForAsyncEffects();
     await waitForAsyncEffects();
 
-    expect(periodSelect.value).toBe(LEDGER_PERIOD_ID);
+    expect(periodSelect).toHaveValue(LEDGER_PERIOD_ID);
     expect(search()).toContain(LEDGER_PERIOD_ID);
     expect(search()).not.toContain(JUNE_PERIOD_ID);
+    expect(screen.queryByText("Ledger period unconfirmed")).not.toBeInTheDocument();
+    expect(within(periodSelect).queryByRole("option", { name: "Choose a ledger period" })).not.toBeInTheDocument();
+    expect(ledgerReportsApi.getLedgerPeriodJournalEntries).toHaveBeenLastCalledWith(LEDGER_PERIOD_ID);
+    expect(screen.getByRole("button", { name: "Download journal CSV" })).toBeDisabled();
   });
 
   it("offers no ledger filter it does not apply", async () => {

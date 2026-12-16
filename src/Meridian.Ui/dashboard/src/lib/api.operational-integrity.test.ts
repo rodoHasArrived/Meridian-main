@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  getQualityDashboard, getQualityGaps, hasDevelopmentFixtureUsage, remediateQualityGap,
+  getQualityDashboard, getQualityGaps, getSecurityMasterQualityReport, getSymbols, hasDevelopmentFixtureUsage, remediateQualityGap,
   resetDevelopmentFixtureUsage, submitBackfill, triggerBackfill
 } from "@/lib/api";
 import { ApiResponseFormatError } from "@/lib/api-errors";
@@ -29,6 +29,26 @@ describe("operational evidence and command receipts", () => {
     await expect(read({ signal, allowDevelopmentFallback: true })).rejects.toMatchObject({ status: 503 });
     expect(fetchMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ signal }));
     expect(hasDevelopmentFixtureUsage()).toBe(false);
+  });
+
+  it.each([202, 206, 404, 503, "fixture", "partial"] as const)("rejects incomplete monitoring evidence (%s)", async (status) => {
+    const init: ResponseInit = typeof status === "number"
+      ? { status }
+      : { headers: status === "fixture" ? { "x-meridian-dev-fixture": "true" } : { "content-range": "items 0-1/3" } };
+    fetchMock.mockResolvedValueOnce(Response.json([], init))
+      .mockResolvedValueOnce(Response.json({ violations: [] }, init));
+    await expect(getSymbols({ requireCompleteResponse: true })).rejects.toThrow();
+    await expect(getSecurityMasterQualityReport()).rejects.toThrow();
+    expect(hasDevelopmentFixtureUsage()).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("bypasses cached responses for both monitoring verification and the retained coverage report", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(Response.json({ violations: [] }));
+    await expect(getSymbols({ requireCompleteResponse: true })).resolves.toEqual([]);
+    await expect(getSecurityMasterQualityReport()).resolves.toEqual({ violations: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [, options] of fetchMock.mock.calls) expect(options?.cache).toBe("no-store");
   });
 
   it.each([200, 202])("uses HTTP %i independently of the claimed status and preserves the gap identity", async (status) => {

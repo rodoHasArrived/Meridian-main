@@ -125,6 +125,21 @@ public sealed partial class WorkstationEndpointsTests
             verify.StatusCode.Should().Be(HttpStatusCode.OK);
             (await verify.Content.ReadFromJsonAsync<MarginStressRunVerificationDto>(ServerJsonOptions))!
                 .ReproductionStatus.Should().Be("Reproduced");
+
+            // A hypothetical deposit over HTTP: -60% leaves -5,000 headroom; with 10,000 more equity it is +5,000.
+            var proposal = new MarginStressProposalDto("Deposit 10k", "ib-flex", "U1",
+                [new MarginStressAdjustmentDto(MarginStressAdjustmentKinds.CashDeposit, Amount: 10_000m)]);
+            var compared = await client.PostAsJsonAsync(MarginStressRunsRoute,
+                new MarginStressRunRequestDto([new MarginStressScenarioDto("Equity -60%", -60m)], Proposals: [proposal]));
+            compared.StatusCode.Should().Be(HttpStatusCode.OK);
+            var comparedRun = await compared.Content.ReadFromJsonAsync<MarginStressRunDto>(ServerJsonOptions);
+            comparedRun!.Scenarios.Single().Accounts.Single().Cure!.CashDepositToRestoreHeadroom.Should().Be(5_000m);
+            comparedRun.Proposals!.Single().Comparisons.Single().Proposed.StressedModeledHeadroom.Should().Be(5_000m);
+            var refused = await client.PostAsJsonAsync(MarginStressRunsRoute,
+                new MarginStressRunRequestDto([new MarginStressScenarioDto("Equity -60%", -60m)],
+                    Proposals: [proposal with { Adjustments = [new MarginStressAdjustmentDto(MarginStressAdjustmentKinds.ReducePosition, Symbol: "XYZ", ReducePercent: 0m)] }]));
+            refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await File.ReadAllTextAsync(path)).Should().Be(JsonSerializer.Serialize(artifact, options), "a proposal never rewrites the evidence");
         }
         finally
         {

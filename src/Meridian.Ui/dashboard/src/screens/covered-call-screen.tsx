@@ -21,7 +21,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { OptionScreeningMap } from "@/components/meridian/option-screening-map";
-import { formatCurrencyAmount, formatDecimal, formatRatioAsPercent, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatCount, formatCurrencyAmount, formatDecimal, formatRatioAsPercent, VALUE_STATE_LABELS } from "@/lib/format";
 import { toSeverity } from "@/design-system/status-styles";
 import { coveredCallRunResultEndpoint } from "@/lib/workstation-endpoints";
 
@@ -632,19 +632,49 @@ function ResultsActionPanel({ vm }: { vm: CoveredCallScreenViewModel }) {
 }
 
 function MetricsTable({ result }: { result: NonNullable<CoveredCallScreenViewModel["run"]["result"]> }) {
-  const hasAnnualizedRisk = result.metrics.annualizedRiskAvailable !== false;
+  const { metrics, equityCurve } = result;
+  const { totalOptionTrades } = metrics;
+  const validCount = Number.isSafeInteger(totalOptionTrades) && totalOptionTrades >= 0;
+  const hasTrades = validCount && totalOptionTrades > 0;
+  // OptionsOverwriteMetricsCalculator returns zeros and unit capture for a short series.
+  // Drawdown still measures the move from opening equity to the first day-end snapshot.
+  const hasReturns = equityCurve.length >= 2;
+  const hasAnnualizedRisk = hasReturns && metrics.annualizedRiskAvailable !== false;
+  const unavailable = VALUE_STATE_LABELS.unavailable;
+  const hasSharpe = hasAnnualizedRisk && Number.isFinite(metrics.annualizedVolatility) && metrics.annualizedVolatility > 0;
+  const ambiguousSortino = hasReturns && metrics.sortinoRatio === 0;
+  const tradeRate = (value: number) => hasTrades && Number.isFinite(value) && value >= 0 && value <= 1
+    ? fmtPct(value) : unavailable;
+
+  // Empty benchmark buckets also return 1. Opening capital is absent from retained results.
+  // Require an observed move before presenting unit capture as a measured 100%.
+  function capture(value: number, direction: "up" | "down") {
+    if (!hasReturns || !Number.isFinite(value)) return unavailable;
+    if (value !== 1) return fmtPct(value);
+    const observed = equityCurve.some(({ underlyingEquity }, index) => {
+      const prior = equityCurve[index - 1]?.underlyingEquity;
+      return Number.isFinite(prior) && prior > 0 && Number.isFinite(underlyingEquity)
+        && (direction === "up" ? underlyingEquity > prior : underlyingEquity < prior);
+    });
+    return observed ? fmtPct(value) : unavailable;
+  }
+
+  const upCapture = capture(metrics.upCapture, "up");
+  const downCapture = capture(metrics.downCapture, "down");
+  const unverifiedCapture = hasReturns && ((metrics.upCapture === 1 && upCapture === unavailable)
+    || (metrics.downCapture === 1 && downCapture === unavailable));
   const rows: [string, string][] = [
-    ["CAGR", hasAnnualizedRisk ? fmtPct(result.metrics.cagr) : VALUE_STATE_LABELS.unavailable],
-    ["Sharpe", hasAnnualizedRisk ? formatDecimal(result.metrics.sharpeRatio, 2) : VALUE_STATE_LABELS.unavailable],
-    ["Sortino", formatDecimal(result.metrics.sortinoRatio, 2)],
-    ["Max DD", fmtPct(result.metrics.maxDrawdownPct)],
-    ["Win rate", fmtPct(result.metrics.winRate)],
-    ["Assignment rate", fmtPct(result.metrics.assignmentRate)],
-    ["Total trades", String(result.metrics.totalOptionTrades)],
-    ["Total premium", formatCurrencyAmount(result.metrics.totalPremiumCollected, null)],
-    ["Option P&L", formatCurrencyAmount(result.metrics.totalOptionPnl, null)],
-    ["Up capture", fmtPct(result.metrics.upCapture)],
-    ["Down capture", fmtPct(result.metrics.downCapture)]
+    ["CAGR", hasAnnualizedRisk ? fmtPct(metrics.cagr) : unavailable],
+    ["Sharpe", hasSharpe ? formatDecimal(metrics.sharpeRatio, 2) : unavailable],
+    ["Sortino", hasReturns ? formatDecimal(metrics.sortinoRatio, 2) : unavailable],
+    ["Max DD", equityCurve.length ? fmtPct(metrics.maxDrawdownPct) : unavailable],
+    ["Win rate", tradeRate(metrics.winRate)],
+    ["Assignment rate", tradeRate(metrics.assignmentRate)],
+    ["Total trades", validCount ? formatCount(totalOptionTrades) : unavailable],
+    ["Total premium", formatCurrencyAmount(metrics.totalPremiumCollected, null)],
+    ["Option P&L", formatCurrencyAmount(metrics.totalOptionPnl, null)],
+    ["Up capture", upCapture],
+    ["Down capture", downCapture]
   ];
   return (
     <Card>
@@ -653,6 +683,15 @@ function MetricsTable({ result }: { result: NonNullable<CoveredCallScreenViewMod
         <CardDescription>{result.underlyingSymbol} · {result.from} → {result.to}</CardDescription>
       </CardHeader>
       <CardContent>
+        {(!hasTrades || !hasReturns || unverifiedCapture || ambiguousSortino || (hasAnnualizedRisk && !hasSharpe)) && (
+          <div className="mb-2 text-xs text-muted-foreground">
+            {!hasTrades && <p>{validCount ? "Trade rates require a completed option trade." : "The completed trade count is unavailable."}</p>}
+            {!hasReturns && <p>Return ratios require two daily equity observations.</p>}
+            {hasAnnualizedRisk && !hasSharpe && <p>Sharpe requires positive annualized volatility.</p>}
+            {unverifiedCapture && <p>Full capture requires an observed benchmark move in that direction.</p>}
+            {ambiguousSortino && <p>A reported Sortino of zero can also mean there were no downside observations.</p>}
+          </div>
+        )}
         <dl className="divide-y divide-border/30 text-sm" aria-label="Covered call run metrics">
           {rows.map(([label, value]) => <div key={label} className="grid grid-cols-2 gap-2 py-1">
             <dt className="text-muted-foreground">{label}</dt><dd className="text-right tabular-nums">{value}</dd>
@@ -684,8 +723,8 @@ function EquityCurve({ result }: { result: NonNullable<CoveredCallScreenViewMode
     label: `${result.underlyingSymbol} backtest equity`,
     asOf: point.date,
     values: [
-      { series: "Covered-call strategy", value: point.strategyEquity, unit: "Model currency units", basis: "Engine portfolio value plus cumulative option P&L and unrealized P&L on open options." },
-      { series: "Underlying-only benchmark", value: point.underlyingEquity, unit: "Model currency units", basis: "Engine portfolio value scaled by current underlying price ÷ initial underlying price, when both prices are positive." }
+      { series: "Covered-call strategy", value: point.strategyEquity, unit: "Model currency units", basis: "Day-end portfolio equity plus realized and unrealized option P&L." },
+      { series: "Underlying-only benchmark", value: point.underlyingEquity, unit: "Model currency units", basis: "Day-end portfolio equity before the option overlay." }
     ],
     proof,
     sourceDetail: `Backtest run ${result.runId}.`
