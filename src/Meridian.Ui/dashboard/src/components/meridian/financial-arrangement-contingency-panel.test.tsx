@@ -99,4 +99,23 @@ describe("FinancialArrangementContingencyPanel", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("plain decimal");
     expect(api.previewFinancialArrangementCallScenarios).not.toHaveBeenCalled();
   });
+
+  it("offers calculated call scenarios to evidence with their discount inputs and withdraws them on edit", async () => {
+    api.previewFinancialArrangementCallScenarios.mockResolvedValue({
+      definitionHash: "h", asOfDate: "2026-01-01", discountRateFraction: "0.05", methodology: "m",
+      toMaturity: scenario("to-maturity", null, "118000", undefined, "0.05995"),
+      calls: [scenario("call:2027-01-01", "2027-01-01", "108000", "2000", "0.08")],
+      lowestEffectiveRateScenarioId: null, diagnostics: [],
+      isHypothetical: true, isOptionValue: false, isFairValue: false, grantsTransactionAuthority: false
+    });
+    const onRetainableCallsChange = vi.fn();
+    render(<FinancialArrangementContingencyPanel definition={callable} discountRateUnit="Percent" onRetainableCallsChange={onRetainableCallsChange} />);
+    fireEvent.change(screen.getByLabelText("Scenario discount rate"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Project hypothetical calls" }));
+    await screen.findByRole("table", { name: "Call scenario rows" });
+
+    expect(onRetainableCallsChange).toHaveBeenLastCalledWith({ discountRate: "5", discountRateUnit: "Percent" });
+    fireEvent.change(screen.getByLabelText("Scenario discount rate"), { target: { value: "6" } });
+    expect(onRetainableCallsChange).toHaveBeenLastCalledWith(null);
+  });
 });

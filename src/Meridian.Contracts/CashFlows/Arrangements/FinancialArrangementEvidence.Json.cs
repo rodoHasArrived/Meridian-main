@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.SecurityMaster;
 
@@ -19,6 +20,37 @@ public static partial class FinancialArrangementEvidence
         ValidateJsonShape(request);
         return request.Deserialize(FinancialArrangementEvidenceRequestJsonContext.Default.FinancialArrangementPreviewRequest)
             ?? throw new JsonException("An arrangement definition is required.");
+    }
+
+    /// <summary>
+    /// Admits an export request that may also carry an optional <c>scenarios</c> selection. The selection is
+    /// read with the same strict decimal and required-member rules; the remaining object must be an ordinary
+    /// preview request, so a scenario can never introduce different terms, dates or curves.
+    /// </summary>
+    public static (FinancialArrangementPreviewRequest Request, FinancialArrangementEvidenceScenarioSelection? Scenarios) ReadExportRequest(JsonElement request)
+    {
+        if (request.ValueKind != JsonValueKind.Object || Encoding.UTF8.GetByteCount(request.GetRawText()) > MaxPackageBytes)
+            throw new JsonException("A bounded arrangement request object is required.");
+        ValidateJsonShape(request);
+        JsonElement? scenarios = null;
+        var remainder = new JsonObject();
+        foreach (var property in request.EnumerateObject())
+        {
+            if (string.Equals(property.Name, "scenarios", StringComparison.OrdinalIgnoreCase))
+                scenarios = property.Value;
+            else
+                remainder[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+        }
+        var preview = ReadRequest(JsonSerializer.SerializeToElement(remainder));
+        if (scenarios is not { ValueKind: not JsonValueKind.Null } selection)
+            return (preview, null);
+        if (selection.ValueKind != JsonValueKind.Object)
+            throw new JsonException("The scenario selection must be an object.");
+        var read = selection.Deserialize(FinancialArrangementEvidenceRequestJsonContext.Default.FinancialArrangementEvidenceScenarioSelection)
+            ?? throw new JsonException("The scenario selection must be an object.");
+        if (read.Calls is null && read.Prepayment is null)
+            throw new JsonException("Select a call or prepayment scenario to retain, or omit the scenario selection.");
+        return (preview, read);
     }
 
     private static void ValidateJsonShape(JsonElement element)
@@ -94,6 +126,7 @@ internal sealed class FinancialArrangementEvidenceDecimalConverter : JsonConvert
 [JsonSerializable(typeof(FinancialArrangementEvidenceContent))]
 [JsonSerializable(typeof(FinancialArrangementEvidenceReplay))]
 [JsonSerializable(typeof(FinancialArrangementPreview))]
+[JsonSerializable(typeof(FinancialArrangementEvidenceScenarios))]
 internal sealed partial class FinancialArrangementEvidenceJsonContext : JsonSerializerContext;
 
 /// <summary>Authoring admission accepts explicit decimals while preserving required economic fields.</summary>
@@ -108,4 +141,5 @@ internal sealed partial class FinancialArrangementEvidenceJsonContext : JsonSeri
     RespectRequiredConstructorParameters = true,
     Converters = [typeof(FinancialArrangementRequestDecimalConverter)])]
 [JsonSerializable(typeof(FinancialArrangementPreviewRequest))]
+[JsonSerializable(typeof(FinancialArrangementEvidenceScenarioSelection))]
 internal sealed partial class FinancialArrangementEvidenceRequestJsonContext : JsonSerializerContext;

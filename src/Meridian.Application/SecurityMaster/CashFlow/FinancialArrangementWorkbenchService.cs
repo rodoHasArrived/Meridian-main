@@ -13,6 +13,7 @@ public interface IFinancialArrangementWorkbenchService
     Task<FinancialArrangementComparison> CompareAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default);
     FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request);
     Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
+    Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, FinancialArrangementEvidenceScenarioSelection? scenarios, CancellationToken ct = default);
     FinancialArrangementEvidenceReplay ReplayEvidence(string packageJson, CancellationToken ct = default);
     Task<FinancialArrangementPeriodComparison> ComparePeriodsAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default);
     Task<FinancialArrangementObligationLadder> BuildObligationLadderAsync(FinancialArrangementObligationLadderRequest request, CancellationToken ct = default);
@@ -91,12 +92,32 @@ public sealed class FinancialArrangementWorkbenchService(
     /// Calculates once against the installed dependencies and returns a complete, user-held evidence
     /// packet. The caller may save these bytes; no authoritative record or server draft is created.
     /// </summary>
-    public async Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default)
+    public Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default)
+        => ExportEvidenceAsync(request, null, ct);
+
+    /// <summary>
+    /// As <see cref="ExportEvidenceAsync(FinancialArrangementPreviewRequest, CancellationToken)"/>, also retaining the
+    /// selected hypothetical call or prepayment scenarios. Each is calculated once against the same installed
+    /// calendars and resolved curves as the preview, then must reproduce from the packet's retained snapshots
+    /// before the bytes are returned. A refused or partial scenario refuses the whole export.
+    /// </summary>
+    public async Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request,
+        FinancialArrangementEvidenceScenarioSelection? scenarios, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Definition);
         ct.ThrowIfCancellationRequested();
-        var preview = await PreviewAsync(request, ct).ConfigureAwait(false);
+        var asOf = request.AsOfDate ?? request.Definition.StartDate;
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Definition.Currency, asOf, request.KnowledgeCutoff, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        return FinancialArrangementEvidence.Export(request, preview);
+        var preview = FinancialArrangementBuilder.Preview(request, calendars, curves);
+        if (issues.Count > 0)
+            preview = preview with { Diagnostics = [.. issues, .. preview.Diagnostics] };
+        var retained = scenarios is null || !preview.IsCalculated
+            ? null
+            : FinancialArrangementEvidence.CalculateScenarios(request, preview, scenarios, calendars, curves);
+        ct.ThrowIfCancellationRequested();
+        return FinancialArrangementEvidence.Export(request, preview, scenarios: retained);
     }
 
     /// <summary>
