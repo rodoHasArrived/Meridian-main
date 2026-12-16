@@ -48,7 +48,7 @@ class ValidateScreenshotCapturesTests(unittest.TestCase):
         self.assertEqual(unfilter(2, bytearray([2, 255, 1, 0, 0, 0]), row, 3), bytes([1, 9, 21] * 2))
 
     def test_rejects_other_image_formats_with_png_extension(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             path = Path(temp_dir) / "capture.png"
             Image.new("RGB", (640, 420)).save(path, format="JPEG")
             with self.assertRaisesRegex(ValueError, "not a PNG"):
