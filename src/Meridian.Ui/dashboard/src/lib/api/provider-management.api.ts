@@ -313,6 +313,13 @@ export function getProviderCapabilityMatrix() {
   return getJson<import("@/types").ProviderCapabilityMatrixResponse>(PROVIDER_API_ENDPOINTS.capabilityMatrix);
 }
 
+/** What works here now for one instrument type, or every type when omitted. */
+export function getInstrumentCapabilityAvailability(instrumentType?: string, options: ApiRequestOptions = {}) {
+  const query = instrumentType ? `?instrumentType=${encodeURIComponent(instrumentType)}` : "";
+  return getJson<import("@/types").InstrumentCapabilityAvailabilityReport>(
+    `${PROVIDER_API_ENDPOINTS.instrumentAvailability}${query}`, options);
+}
+
 export function getProviderCatalog(options: ApiRequestOptions = {}) {
   return getJson<import("@/types").ProviderCatalogResponse>(PROVIDER_API_ENDPOINTS.catalog, options);
 }
