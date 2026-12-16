@@ -66,7 +66,7 @@ function ResidualAmount({ label, unit, value, asOf, basis, kind }: {
   const displayValue = displayAmount(value, true, unit);
   const declared = unit?.trim();
   return <AmountPassportTrigger compact selection={{
-    label, displayValue, unit: measureUnit(unit, kind), currency: declared && /^[A-Z]{3}$/.test(declared) ? declared : null,
+    label, displayValue, sourceNumber: value, unit: measureUnit(unit, kind), currency: declared && /^[A-Z]{3}$/.test(declared) ? declared : null,
     origin: "calculated", zero: amount.coefficient === 0n, asOf, basis,
     unavailableReason: "The reconciliation case retains this value and its evidence. A separate amount revision is unavailable."
   }}><span className="min-w-0 [overflow-wrap:anywhere]">{displayValue}</span></AmountPassportTrigger>;

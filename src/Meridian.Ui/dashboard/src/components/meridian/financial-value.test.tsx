@@ -181,3 +181,39 @@ describe("FinancialValue", () => {
     expect(screen.getByText("Amount passport unavailable")).toBeInTheDocument();
   });
 });
+
+describe("Source number inspector", () => {
+  it("copies the signed decimal without display rounding and restores keyboard focus", async () => {
+    const user = userEvent.setup();
+    const amount = "-9007199254740993.01234567891";
+    render(<FinancialValue inspectionLabel="Retained debit" value={amount} currency="USD"
+      absolute decimals={2} condition="stale" freshness="Last month" basis="Statement basis" />);
+    const trigger = screen.getByRole("button", { name: /Inspect Retained debit/ });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const input = screen.getByRole("textbox", { name: "Signed source number" });
+    expect(input).toHaveValue(amount);
+    expect(input).toHaveAttribute("readonly");
+    expect(screen.getByRole("region", { name: "Value inspector" })).toHaveTextContent("Last month");
+    await user.click(screen.getByRole("button", { name: "Copy number" }));
+    expect(await navigator.clipboard.readText()).toEqual(amount);
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+  });
+
+  it("supports zero, reports failed copies and withholds inaccessible and missing values", async () => {
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("denied"));
+    const { rerender } = render(<FinancialValue inspectionLabel="Fee" value="0" />);
+    await user.click(screen.getByRole("button", { name: /Inspect Fee/ }));
+    await user.click(screen.getByRole("button", { name: "Copy number" }));
+    expect(write).toHaveBeenCalledWith("0");
+    expect(await screen.findByRole("status")).toHaveTextContent("Copy unavailable");
+    write.mockRestore();
+    rerender(<FinancialValue inspectionLabel="Fee" value="91234.56" restricted />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.body).not.toHaveTextContent("91234");
+    rerender(<FinancialValue inspectionLabel="Fee" value={null} />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});

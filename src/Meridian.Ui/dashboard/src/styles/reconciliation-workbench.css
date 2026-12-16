@@ -1,5 +1,5 @@
-.reconciliation-workbench { min-width: 0; display: grid; gap: .75rem; }
-.reconciliation-workbench-shell .workspace-workbench-shell-layout--with-inspector:not(.workspace-workbench-shell-layout--with-context) { grid-template-columns: minmax(17.5rem, 27%) minmax(0, 1fr); }
+.reconciliation-workbench { min-width: 0; display: grid; grid-template-columns:minmax(0,1fr); gap: .5rem; }
+.reconciliation-workbench-shell .workspace-workbench-shell-layout--with-inspector:not(.workspace-workbench-shell-layout--with-context) { grid-template-columns: minmax(21rem, 35%) minmax(0, 1fr); }
 .reconciliation-workbench-shell .workspace-workbench-shell-main { min-width: 0; }
 /* Keyboard focus must stay above the sticky "More below" cue. */
 .reconciliation-workbench-shell .workspace-workbench-shell-inspector { scroll-padding-block: .75rem 3.5rem; }
@@ -51,4 +51,11 @@
   .reconciliation-workbench-shell .workspace-workbench-shell-layout--with-inspector > .workspace-workbench-shell-inspector {
     min-height: min(calc(100dvh - 9rem), 48rem);
   }
+}
+.reconciliation-filters { display: grid; gap: .375rem; min-width: 0; }
+.reconciliation-filters .reconciliation-queue-toolbar label:first-child { flex: 2 1 13rem; }
+.reconciliation-filters .reconciliation-queue-toolbar label { flex-basis: 10rem; min-width: 0; }
+.reconciliation-filters .reconciliation-queue-toolbar select { padding-right: 1.5rem; }
+@media (max-width: 1279px) {
+  .reconciliation-filters--inspecting { display: none; }
 }

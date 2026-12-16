@@ -1,3 +1,4 @@
+import { DailyBarBuilder } from "./daily-bar-builder";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -261,7 +262,7 @@ function SourceResolutionForm({ api }: { api: DeclarativeConnectorsApi }) {
   );
 }
 
-function DeclarativeResolutionBody({ api }: { api: DeclarativeConnectorsApi }) {
+function DeclarativeResolutionBody({ api, canManageProviders }: { api: DeclarativeConnectorsApi; canManageProviders: boolean }) {
   const [catalog, setCatalog] = useState<DeclarativeCatalogModel | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -297,6 +298,7 @@ function DeclarativeResolutionBody({ api }: { api: DeclarativeConnectorsApi }) {
         {error ? <StatusBanner tone="danger" role="alert" title="Declarative connector catalog unavailable" detail={error} /> : null}
         {loading && !catalog ? <p role="status" className="text-sm text-muted-foreground">Loading declarative connector catalog…</p> : null}
         {catalog ? <CatalogSection model={catalog} /> : null}
+        {catalog && canManageProviders ? <DailyBarBuilder /> : null}
       </section>
       <SourceResolutionForm api={api} />
     </div>
@@ -307,7 +309,7 @@ function DeclarativeResolutionBody({ api }: { api: DeclarativeConnectorsApi }) {
  * Read-only explanation of which declarative provider instances may serve a historical daily-bar
  * request and why the others are excluded. Lazy: nothing is requested until the operator opens it.
  */
-export function DeclarativeSourceResolutionRegion({ api = declarativeConnectorsApi }: { api?: DeclarativeConnectorsApi }) {
+export function DeclarativeSourceResolutionRegion({ api = declarativeConnectorsApi, canManageProviders = false }: { api?: DeclarativeConnectorsApi; canManageProviders?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="workspace-region" aria-labelledby="declarative-resolution-title">
@@ -319,7 +321,7 @@ export function DeclarativeSourceResolutionRegion({ api = declarativeConnectorsA
         <CardContent>
           <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
             <summary className="cursor-pointer text-sm font-semibold focus-visible:outline focus-visible:outline-2">Review declarative connectors and source resolution</summary>
-            {open ? <div className="mt-4"><DeclarativeResolutionBody api={api} /></div> : null}
+            {open ? <div className="mt-4"><DeclarativeResolutionBody api={api} canManageProviders={canManageProviders} /></div> : null}
           </details>
         </CardContent>
       </Card>
