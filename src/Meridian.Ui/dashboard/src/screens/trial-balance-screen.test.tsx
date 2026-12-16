@@ -24,9 +24,11 @@ vi.mock("@/lib/table-workbench", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/table-workbench")>(), loadTableViews: vi.fn().mockResolvedValue([])
 }));
 
+const DEFAULT_BOOK_ID = vi.hoisted(() => "00000000-0000-0000-0000-0000000000aa");
+
 vi.mock("@/lib/ledger-reports-api", () => ({
   getLedgerBooks: vi.fn().mockResolvedValue([{
-    ledgerBookId: "00000000-0000-0000-0000-0000000000aa",
+    ledgerBookId: DEFAULT_BOOK_ID,
     fundProfileId: "fund-alpha",
     fundStructureNodeId: "00000000-0000-0000-0000-0000000000bb",
     fundStructureNodeKind: "Fund",
@@ -50,7 +52,7 @@ const PRIOR_PERIOD_ID = "22222222-2222-2222-2222-222222222222";
 function makePeriod(overrides: Partial<LedgerPeriod> = {}): LedgerPeriod {
   return {
     periodId: PERIOD_ID,
-    ledgerBookId: "book-1",
+    ledgerBookId: DEFAULT_BOOK_ID,
     fiscalYear: 2026,
     periodNo: 7,
     label: "July 2026",
@@ -105,15 +107,15 @@ const postedEntries: LedgerPostedJournalEntry[] = [
   {
     journalEntryId: "je-cash-1",
     periodId: PERIOD_ID,
-    ledgerBookId: "book-1",
-    timestamp: "2026-06-30T00:00:00Z",
+    ledgerBookId: DEFAULT_BOOK_ID,
+    timestamp: "2026-07-30T00:00:00Z",
     description: "Cash sweep",
     totalDebits: 500,
     totalCredits: 500,
     isBalanced: true,
     lines: [
-      { entryId: "e-1", journalEntryId: "je-1", timestamp: "2026-06-30T00:00:00Z", accountName: "Cash", accountType: "Asset", debit: 500, credit: 0, description: "Sweep in" },
-      { entryId: "e-2", journalEntryId: "je-1", timestamp: "2026-06-30T00:00:00Z", accountName: "Suspense", accountType: "Asset", debit: 0, credit: 500, description: "Sweep out" }
+      { entryId: "e-1", journalEntryId: "je-cash-1", timestamp: "2026-07-30T00:00:00Z", accountName: "Cash", accountType: "Asset", debit: 500, credit: 0, description: "Sweep in" },
+      { entryId: "e-2", journalEntryId: "je-cash-1", timestamp: "2026-07-30T00:00:00Z", accountName: "Suspense", accountType: "Asset", debit: 0, credit: 500, description: "Sweep out" }
     ]
   }
 ];
@@ -121,7 +123,7 @@ const postedEntries: LedgerPostedJournalEntry[] = [
 function makePnl(): LedgerPeriodPnlSummary {
   return {
     periodId: PERIOD_ID,
-    ledgerBookId: "book-1",
+    ledgerBookId: DEFAULT_BOOK_ID,
     fiscalYear: 2026,
     periodNo: 7,
     label: "July 2026",
@@ -540,6 +542,21 @@ describe("TrialBalanceScreen", () => {
       "href",
       `/accounting/journal-entries/detail?journalEntryId=je-cash-1&periodId=${PERIOD_ID}`
     );
+  });
+
+  it.each(["book", "parent entry"])("withholds the journal link for a mismatched %s", async (mismatch) => {
+    primeHappyPath();
+    const entry = postedEntries[0];
+    vi.mocked(ledgerReportsApi.getLedgerPeriodJournalEntries).mockResolvedValue([
+      mismatch === "book"
+        ? { ...entry, ledgerBookId: "00000000-0000-0000-0000-0000000000ff" }
+        : { ...entry, lines: entry.lines.map((line, index) => index === 0 ? { ...line, journalEntryId: "je-other" } : line) }
+    ]);
+
+    await renderTrialBalanceScreen(`/accounting/ledger?view=trial-balance&periodId=${PERIOD_ID}`);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Journal lineage unavailable");
+    expect(screen.queryByRole("link", { name: "Cash sweep" })).not.toBeInTheDocument();
   });
 
   it("distinguishes unavailable journal lineage from an empty journal", async () => {

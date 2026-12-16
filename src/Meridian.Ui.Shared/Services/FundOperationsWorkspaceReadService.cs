@@ -444,7 +444,7 @@ public sealed partial class FundOperationsWorkspaceReadService
                 .FirstOrDefault(static currency => !string.IsNullOrWhiteSpace(currency))
             ?? "USD";
 
-    private static Guid TranslateFundProfileId(string fundProfileId)
+    internal static Guid TranslateFundProfileId(string fundProfileId)
     {
         var bytes = MD5.HashData(Encoding.UTF8.GetBytes(fundProfileId));
         return new Guid(bytes);

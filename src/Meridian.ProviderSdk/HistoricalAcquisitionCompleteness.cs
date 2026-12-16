@@ -30,7 +30,10 @@ public enum HistoricalAcquisitionCompleteness
     Partial,
 
     /// <summary>The source answered and returned no rows for the window.</summary>
-    Empty
+    Empty,
+
+    /// <summary>The request failed or the response was refused as a whole.</summary>
+    Failed
 }
 
 /// <summary>Whether the acquisition's evidence (its receipt) was retained.</summary>
@@ -142,8 +145,9 @@ public sealed record HistoricalAcquisitionAttestation(
         return Completeness switch
         {
             HistoricalAcquisitionCompleteness.Unattested => $"unattested: {RowsAdmitted} observations, no completeness guarantee",
+            HistoricalAcquisitionCompleteness.Failed => $"failed{codes}",
             HistoricalAcquisitionCompleteness.Empty => "empty: the source returned no rows",
-            _ => $"{Completeness.ToString().ToLowerInvariant()}: {RowsReceived - RowsRejected} of {RowsReceived} rows admitted{codes}"
+            _ => $"{Completeness.ToString().ToLowerInvariant()}: {RowsAdmitted} of {RowsReceived} rows admitted{codes}"
         };
     }
 }
@@ -235,8 +239,13 @@ public static class HistoricalAcquisitionAdmission
         IReadOnlyCollection<DateOnly>? expectedSessions = null)
     {
         ArgumentNullException.ThrowIfNull(attestation);
+        if (!Enum.IsDefined(requirement) || !Enum.IsDefined(use))
+            return new(false, "invalid", "Choose a supported use and completeness requirement.");
         if (requirement < MinimumFor(use))
             requirement = MinimumFor(use);
+
+        if (attestation.Completeness == HistoricalAcquisitionCompleteness.Failed)
+            return new(false, "failed", "The acquisition failed. Correct the source and retry.");
 
         var materiallyPartial = attestation.Completeness == HistoricalAcquisitionCompleteness.Partial &&
                                 (attestation.Gaps.Count == 0 || AffectsExpectedSessions(attestation.Gaps, expectedSessions));
