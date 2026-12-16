@@ -84479,7 +84479,6 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "d51afbbd27a2b32ba4720940f00359a63c611198b8356fd23ee25592416fe01a",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -124119,13 +124118,5 @@
       "kind": "database-schema",
       "label": "security_master"
     }
-  ],
-  "summary": {
-    "contract_references": 5240,
-    "contract_set_memberships": 6939,
-    "edges": 14039,
-    "foreign_keys": 228,
-    "logical_references": 6,
-    "nodes": 6871
-  }
+  ]
 }
