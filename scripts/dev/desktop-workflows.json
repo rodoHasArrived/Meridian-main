@@ -139,6 +139,12 @@
           "notes": "Capture the Posted ledger screen (posted-journal trial balance and P&L) from the registered WPF shell catalog."
         },
         {
+          "title": "Working orders",
+          "pageTag": "WorkingOrders",
+          "captureName": "wpf-working-orders",
+          "notes": "Capture the Working orders screen (working orders with their origin and the read-only strategy pause/stop preview) from the registered WPF shell catalog."
+        },
+        {
           "title": "Margin control",
           "pageTag": "MarginControl",
           "captureName": "wpf-margin-control",
