@@ -85,7 +85,7 @@ export function PaperSessionTcaPanel({ sessionId, loadTca = defaultLoadTca }: { 
           {view.outlierRows.length > 0
             ? <ul className="space-y-1 text-xs font-mono" aria-label="Commission outliers">
               {view.outlierRows.map((row) => <li key={row.key}>
-                {row.symbol} · order {row.orderId} · {row.rate} · commission {row.commission} on {row.notional} · {row.filledAt}
+                {row.symbol} · order {row.orderId} · {row.rate} · commission {row.commission} on {row.notional} · {row.filledAtLabel}
               </li>)}
             </ul>
             : null}

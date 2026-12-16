@@ -80,7 +80,8 @@ export interface TcaOutlierRow {
   notional: string;
   commission: string;
   rate: string;
-  filledAt: string;
+  /** Already formatted with formatTimestamp. */
+  filledAtLabel: string;
 }
 
 export interface PaperSessionTcaView {
@@ -197,7 +198,7 @@ export function buildPaperSessionTcaView(report: SessionTcaReport): PaperSession
     notional: amount(row.notional),
     commission: amount(row.commission),
     rate: bps(row.commissionRateBps),
-    filledAt: formatTimestamp(row.filledAt)
+    filledAtLabel: formatTimestamp(row.filledAt)
   }));
 
   return {
