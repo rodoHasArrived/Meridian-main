@@ -97,11 +97,9 @@ public sealed class HistoricalBackfillService : IDisposable
         if (request.SourcePolicy is not { } policy)
             return provider;
 
-        var sources = provider is CompositeHistoricalDataProvider composite
+        IReadOnlyCollection<IHistoricalDataProvider> sources = provider is CompositeHistoricalDataProvider composite
             ? composite.Providers
-            : string.Equals(provider.Name, "composite", StringComparison.OrdinalIgnoreCase)
-                ? _providers.Values.Where(static p => !string.Equals(p.Name, "composite", StringComparison.OrdinalIgnoreCase)).ToList()
-                : [provider];
+            : [provider];
         return new SourcePolicyHistoricalDataProvider(provider.Name, sources, policy, SourceDeclarations, _log)
         {
             ResolveExpectedSessionsAsync = ResolveSessionsAsync is { } resolve
@@ -115,7 +113,8 @@ public sealed class HistoricalBackfillService : IDisposable
     private BackfillProvenanceCapture DescribeRoute(BackfillRequest request, IHistoricalDataProvider routed) => new(
         routed, request.Granularity,
         !request.Granularity.IsIntraday() && request.From.HasValue && _symbolTimelineResolver is not null,
-        resolveStaleToleranceDays: ResolveStaleToleranceDays, resolvePriority: ResolveRoutingPriority);
+        resolveStaleToleranceDays: ResolveStaleToleranceDays, resolvePriority: ResolveRoutingPriority)
+    { SourceDeclarations = SourceDeclarations };
 
     private int ResolveStaleToleranceDays(string provider) =>
         ProviderValidationProfile.ResolveProfiles(_validationProfiles, provider).StaleToleranceDays;
@@ -171,6 +170,8 @@ public sealed class HistoricalBackfillService : IDisposable
         var observation = HistoricalBackfillRequestScope.Current;
         var composite = provider as CompositeHistoricalDataProvider;
         var provenance = DescribeRoute(request, provider);
+        if (provider is SourcePolicyHistoricalDataProvider gate)
+            gate.Resolved += result => provenance.RecordResolution(gate, result);
         await using var receiptLease = _checkpointStore is not null
             ? await _checkpointStore.Batches.AcquireRunLeaseAsync(ct).ConfigureAwait(false)
             : null;
@@ -458,15 +459,29 @@ public sealed class HistoricalBackfillService : IDisposable
                     composite is not null
                         ? composite.GetDailyBarsAsync(eraSymbol, from, to, provenance, ct,
                             CaptureRoutingAttempt is { } capture ? attempt => capture(attempt with { Symbol = symbol }) : null,
-                            attestation => ObserveAcquisition(attestation, from, to))
-                        : provider is IHistoricalAcquisitionEvidenceProvider evidence
-                            ? FetchDirectAsync(async token =>
+                            attestation => ObserveAcquisition(attestation, from, to), ExpectedSessions(schedule, from, to))
+                        : FetchDirectAsync(async token =>
+                        {
+                            HistoricalDailyBarAcquisition acquired;
+                            try
                             {
-                                var acquired = await evidence.AcquireDailyBarsAsync(eraSymbol, from, to, token).ConfigureAwait(false);
-                                ObserveAcquisition(acquired.Attestation, from, to);
-                                return acquired.Bars;
-                            })
-                            : FetchDirectAsync(token => provider.GetDailyBarsAsync(eraSymbol, from, to, token));
+                                acquired = await HistoricalAcquisitionEvidence.AcquireAsync(provider, eraSymbol, from, to, token).ConfigureAwait(false);
+                            }
+                            catch (Exception ex) when (provider is not SourcePolicyHistoricalDataProvider && !token.IsCancellationRequested)
+                            {
+                                provenance.RecordFailure(provider, eraSymbol, from, to, ex);
+                                throw;
+                            }
+                            if (provider is not SourcePolicyHistoricalDataProvider)
+                            {
+                                var expected = ExpectedSessions(schedule, from, to);
+                                provenance.RecordAcquisition(ResolvedHistoricalSourceReader.Describe(provider), eraSymbol, from, to,
+                                    acquired.Attestation, acquired.Bars.Count == 0 ? "empty" : "served",
+                                    expected is null ? null : HistoricalSessionCoverage.Of(expected, acquired.Bars));
+                            }
+                            ObserveAcquisition(acquired.Attestation, from, to);
+                            return acquired.Bars;
+                        });
 
                 void ObserveAcquisition(HistoricalAcquisitionAttestation attestation, DateOnly? from, DateOnly? to)
                 {
@@ -748,7 +763,8 @@ public sealed class HistoricalBackfillService : IDisposable
             ProvenanceAccess = provenance.Access,
             ProviderProvenance = provenance.Complete(BackfillProvenanceCapture.DescribeRequest(
                 request.From, request.To, symbols, request.Granularity, maxConcurrent, normalizedPriorities,
-                request.ResumeFromCheckpoint), started, completed),
+                request.ResumeFromCheckpoint), started, completed,
+                request.SourcePolicy is null ? null : "Resolve the source policy again before running another acquisition."),
             BatchReceipts = batchReceipts.Length > 0 ? batchReceipts : null
         };
 

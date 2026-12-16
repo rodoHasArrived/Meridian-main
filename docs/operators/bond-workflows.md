@@ -450,7 +450,7 @@ rechecked. Conflicting sources, revoked evidence and changed batches require cor
 ## Compare assets with liabilities
 
 **Asset-liability analysis** (in the Portfolio cash ladder, below the risk tools) compares the account's
-accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v3`.
+accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v4`.
 
 - **Liability profile.** A JSON population with `profileId`, `name`, `version`, `source`, stated
   `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
@@ -466,7 +466,11 @@ accepted bond holdings with a liability profile you supply. The current methodol
   resolve intraday settlement order. Earlier unpaid liabilities are included on the start date.
   A 40 payment on December 30 followed by a 40 coupon on January 1 leaves zero closing cash
   from a zero opening, yet requires 40 of funding on December 30, even in one annual bucket.
-  The first shortfall date and peak known reserve gap survive subsequent recovery. A missing
+  Expand **Investigate** for each base-ladder breach to see the first day below reserve,
+  the worst known gap and its earliest date, and the first subsequent day at or above reserve.
+  An open episode stays below reserve through the horizon. If liquidity becomes unknown
+  during a breach, recovery is indeterminate. Neither outcome supplies a recovery date.
+  Earlier runs lack daily episodes. A reported bucket close cannot date recovery. A missing
   asset schedule makes the currency ladder incomplete. Retained version 1 runs report only
   bucket-close breaches and keep their original results. Floating coupons projected from curves are shown as forecast receipts. Calls,
   puts and prepayments are not assumed and the contractual ladder does not reinvest receipts. Currencies are never netted or
