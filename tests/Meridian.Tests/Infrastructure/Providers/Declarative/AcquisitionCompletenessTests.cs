@@ -145,6 +145,26 @@ public sealed class AcquisitionCompletenessTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RefusedResponse_CarriesItsOwnFailedReceiptAfterAnotherAcquisition()
+    {
+        var handler = new StubHandler((request, _) => Task.FromResult(StubHandler.Ok(
+            request.RequestUri!.AbsolutePath.EndsWith("/AAPL", StringComparison.Ordinal)
+                ? GoodPage : Page(null, Row("2026-01-06", 50m, 51m, 49m, null!, 500, ticker: "MSFT")))));
+        using var runtime = CreateRuntime(handler, new FileDeclarativeConnectorEvidenceStore(_root));
+        using var provider = Activate(runtime, Instance("acme-us", "acme-api-key")).Single();
+        var reader = new ResolvedHistoricalSourceReader([provider], observeHealth: false);
+        var refused = await reader.ReadAsync(Requirement("MSFT", HistoricalDataUse.Research));
+        var complete = await reader.ReadAsync(Requirement("AAPL", HistoricalDataUse.Research));
+
+        var failure = refused.Attempts.Should().ContainSingle().Which.Acquisition!;
+        failure.Completeness.Should().Be(HistoricalAcquisitionCompleteness.Failed);
+        failure.RowsRejected.Should().Be(1);
+        failure.Evidence.Should().Be(HistoricalEvidenceRetention.Retained);
+        failure.ReceiptId.Should().StartWith("sha256:").And.NotBe(complete.Acquisition!.ReceiptId);
+        refused.HasBars.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task PartialAcquisitionReceipt_SurvivesRestart_AndReplayIsVerifiedAgainstIt()
     {
         var body = Page(null,
@@ -329,6 +349,14 @@ public sealed class AcquisitionCompletenessTests : IAsyncLifetime
         var withoutCalendar = await reader.ReadAsync(requirement);
         var withCalendar = await reader.ReadAsync(requirement, Weekdays);
 
+        var explicitComplete = await reader.ReadAsync(requirement with
+        {
+            Completeness = HistoricalCompletenessRequirement.RequireComplete
+        }, Weekdays);
+        explicitComplete.Status.Should().Be("incomplete");
+        explicitComplete.Attempts.Single().Coverage!.ObservedSessions.Should().Be(4);
+        explicitComplete.Bars.Should().BeEmpty();
+
         withoutCalendar.Status.Should().Be("incomplete", "without a calendar every refusal may hide a session");
         withCalendar.Status.Should().Be("served");
         withCalendar.Acquisition!.Completeness.Should().Be(HistoricalAcquisitionCompleteness.Partial, "the evidence is not rewritten");
@@ -479,10 +507,25 @@ public sealed class AcquisitionCompletenessTests : IAsyncLifetime
         foreach (var run in new[] { direct, routed, research })
         {
             run.Success.Should().BeTrue(run.Error);
+            var attempt = run.ProviderProvenance!.Acquisitions.Should().ContainSingle().Which;
+            attempt.Completeness.Should().Be("Partial");
+            attempt.RowsReceived.Should().Be(3);
+            attempt.RowsAdmitted.Should().Be(2);
+            attempt.RowsRejected.Should().Be(1);
+            attempt.Gaps.Should().ContainSingle().Which.From.Should().Be(Monday.AddDays(2));
+            attempt.ExpectedSessions.Should().BeNull();
             run.SymbolValidationSignals.Should().ContainSingle().Which.Should().Match<SymbolValidationSignal>(s =>
                 s.Status != "Pass" && s.Reason!.Contains("explicitly partial") && s.Reason.Contains("missing-field x1"));
         }
 
+        var refused = backtest.ProviderProvenance!.Acquisitions.Should().ContainSingle().Which;
+        refused.Outcome.Should().Be("incomplete");
+        refused.Completeness.Should().Be("Partial");
+        refused.IntendedUse.Should().Be("Backtest");
+        var store = new Meridian.Storage.Backfill.BackfillStatusStore(_root);
+        await store.WriteAsync(backtest);
+        var retained = store.TryReadRetainedResult(backtest.ProviderProvenance.ReceiptId);
+        retained!.Receipt.Acquisitions.Should().BeEquivalentTo(backtest.ProviderProvenance.Acquisitions);
         backtest.Success.Should().BeFalse("a backtest requires a complete acquisition and none was available");
         _sink.StoredEvents.Count.Should().Be(storedBeforeBacktest, "nothing from the refused acquisition is written");
     }
@@ -506,6 +549,11 @@ public sealed class AcquisitionCompletenessTests : IAsyncLifetime
         await _pipeline.FlushAsync();
 
         result.Success.Should().BeTrue(result.Error);
+        var acquisition = result.ProviderProvenance!.Acquisitions.Should().ContainSingle().Which;
+        acquisition.Completeness.Should().Be("Partial");
+        acquisition.ExpectedSessions.Should().Be(1);
+        acquisition.ObservedSessions.Should().Be(1);
+        acquisition.MissingSessions.Should().BeEmpty();
         result.SymbolValidationSignals.Should().ContainSingle().Which.Status.Should().Be("Pass");
         _sink.StoredEvents.Should().ContainSingle(e => e.Source == "acme-us");
     }
@@ -536,6 +584,8 @@ public sealed class AcquisitionCompletenessTests : IAsyncLifetime
         foreach (var run in new[] { first, resumed })
         {
             run.Success.Should().BeTrue(run.Error);
+            var attempt = run.ProviderProvenance!.Acquisitions.Should().ContainSingle().Which;
+            attempt.Completeness.Should().Be("Partial");
             run.SymbolValidationSignals.Should().ContainSingle().Which.Should().Match<SymbolValidationSignal>(s =>
                 s.Status == "Warn" && s.Reason!.Contains("explicitly partial"));
         }

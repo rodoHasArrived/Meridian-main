@@ -1047,7 +1047,8 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
             var gated = CreateSourcePolicyGate(policy, request.RoutingSnapshot, _provider, _appConfig.Backfill?.SourceDeclarations, _log);
             gated.Resolved += result =>
             {
-                foreach (var attempt in result.Attempts.Where(static a => a.Outcome != "empty"))
+                GetJobProvenance(job, gated).Capture.RecordResolution(gated, result);
+                foreach (var attempt in result.Attempts.Where(static a => a.Contacted))
                     _rateLimitTracker.RecordRequest(attempt.SourceId);
             };
             return await gated.GetDailyBarsAsync(request.Symbol, request.FromDate, request.ToDate, ct).ConfigureAwait(false);
@@ -1075,10 +1076,11 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
             }).ConfigureAwait(false);
     }
 
-    private JobProvenance GetJobProvenance(BackfillJob job, CompositeHistoricalDataProvider provider) =>
+    private JobProvenance GetJobProvenance(BackfillJob job, IHistoricalDataProvider provider) =>
         _jobProvenance.GetValue(job, key => new(
             new BackfillProvenanceCapture(provider, DataGranularity.Daily, symbolTimelineResolution: false, background: true,
-                resolveStaleToleranceDays: providerName => ProviderValidationProfile.Resolve(_appConfig.Backfill, providerName).StaleToleranceDays),
+                resolveStaleToleranceDays: providerName => ProviderValidationProfile.Resolve(_appConfig.Backfill, providerName).StaleToleranceDays)
+            { SourceDeclarations = _appConfig.Backfill?.SourceDeclarations },
             key.Statistics.TotalRequestsMade > 0));
 
     private void CompleteJobReceipt(BackfillJob job, DateTimeOffset completedUtc, BackfillRoutingSnapshot? routing)
