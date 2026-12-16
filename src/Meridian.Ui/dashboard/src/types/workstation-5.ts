@@ -664,7 +664,7 @@ export type AccountingRuleFormulaKind =
 
 /**
  * Supported economic component ids (`AccountingEconomicComponents` on the server). An
- * `EconomicComponent` formula's id must be one of these; the event supplies the measured amount.
+ * `EconomicComponent` formula id must be one of these; the event supplies the measured amount.
  */
 export type AccountingEconomicComponentId =
   | "component.principal"
