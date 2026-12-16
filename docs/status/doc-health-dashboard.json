@@ -1,11 +1,11 @@
 {
-  "total_files": 1212,
+  "total_files": 1211,
   "orphaned_count": 350,
   "no_heading_count": 244,
   "stale_count": 0,
   "todo_count": 293,
   "health_score": 84,
-  "signal_digest": "sha256:68e9404b5f051471e69dcc10bc24b8bff106894c1bf2beceb66d81490101246d",
+  "signal_digest": "sha256:43090251db620f6952e6da2382057cf4898c5f6bd936584c1ab1cbff4e51669b",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -4990,13 +4990,6 @@
     },
     {
       "path": "docs/reference/environment-variables.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/reference/exchange-workbooks.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

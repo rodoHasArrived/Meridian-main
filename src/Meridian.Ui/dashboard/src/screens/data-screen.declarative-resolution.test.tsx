@@ -67,9 +67,9 @@ function routeFetch(resolve: () => Response) {
   });
 }
 
-async function open() {
+async function open(canManageProviders = false) {
   const user = userEvent.setup();
-  const view = renderWithRouter(<DeclarativeSourceResolutionRegion />);
+  const view = renderWithRouter(<DeclarativeSourceResolutionRegion canManageProviders={canManageProviders} />);
   expect(fetchMock).not.toHaveBeenCalled();
   await user.click(screen.getByText("Review declarative connectors and source resolution"));
   await screen.findByRole("table", { name: "Declarative connector instances" });
@@ -80,6 +80,7 @@ describe("DeclarativeSourceResolutionRegion", () => {
   it("lazily loads the catalog and shows registered, rejected and retained-only instances without secret values", async () => {
     routeFetch(() => jsonResponse(resolved));
     await open();
+    expect(screen.queryByText("Build daily-bar connector")).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText("1 registered · 0 disabled · 1 rejected · 1 retained only")).toBeInTheDocument();
     expect(screen.getByText("apiKey · secret name EOD_API_KEY · supply via environment")).toBeInTheDocument();
@@ -153,4 +154,96 @@ describe("DeclarativeSourceResolutionRegion", () => {
     await user.click(screen.getByText("Review declarative connectors and source resolution"));
     expect(await screen.findByText("Declarative connector catalog unavailable")).toBeInTheDocument();
   });
+});
+
+describe("Daily-bar authoring from the catalog", () => {
+  it("corrects a rejected mapping, previews only pasted pages and exports only the validated revision", async () => {
+    const canonical = JSON.stringify({ schemaVersion: 1, connectorVersion: "1.0.0", connectorId: "example-daily" });
+    fetchMock.mockResolvedValueOnce(jsonResponse(catalog))
+      .mockResolvedValueOnce(jsonResponse({ valid: false, diagnostics: [
+        { path: "historicalBars.fields.close", code: "invalid-path", message: "Wildcards are refused." }
+      ] }))
+      .mockResolvedValueOnce(jsonResponse({ valid: true, revision: "abc", canonicalDefinition: canonical }))
+      .mockResolvedValueOnce(jsonResponse({
+        valid: true, definitionRevision: "abc", priceBasis: "SplitAdjusted", currency: "USD",
+        outcome: "partial", rowsReceived: 2, barsOmitted: 0, duplicateRowsCollapsed: 0, unusedSamplePages: 0,
+        bars: [{ symbol: "AAPL", sessionDate: "2026-01-05", open: 100, high: 110, low: 95, close: 105, volume: 12 }],
+        rejectionsByCode: { "currency-mismatch": 1 },
+        rejections: [{ rowIndex: 1, code: "currency-mismatch", detail: "Expected USD." }]
+      }));
+    const { user } = await open(true);
+    await user.click(screen.getByText("Build daily-bar connector"));
+    const form = within(screen.getByRole("form", { name: "Daily-bar definition" }));
+    const close = form.getByLabelText("Close path");
+    const submit = form.getByText("Validate and preview offline");
+    await user.selectOptions(form.getByLabelText("Price basis"), "splitAdjusted");
+    await user.selectOptions(form.getByLabelText("Authentication"), "bearer");
+    await user.type(close, ".*");
+    await user.click(submit);
+    expect(await form.findByRole("alert")).toHaveTextContent("historicalBars.fields.close (invalid-path)");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await user.clear(close);
+    await user.type(close, "$.c");
+    const page = form.getByLabelText("Sample response 1");
+    await user.clear(page);
+    await user.paste('{"data":[{"c":105},{"c":90}],"token":"sample-only-value"}');
+    await user.click(submit);
+    expect(await form.findByRole("table", { name: "Admitted daily bars" })).toHaveTextContent("105");
+    expect(form.getByText(/Expected USD/)).toBeInTheDocument();
+    expect(form.getByText(/Mapped symbol/)).toHaveTextContent("AAPL · Session date (yyyy-MM-dd) · USD · Split adjusted");
+    expect(form.getByText("MERIDIAN_CONNECTOR_SECRET__EXAMPLE_DAILY").closest("li")).toHaveTextContent("Meridian host process environment before restarting");
+    expect(form.getByText(/"DefinitionPath"/)).toHaveTextContent('"Enabled": false');
+    const exportLink = form.getByRole("link", { name: /Export definition v1.0.0/ });
+    expect(decodeURIComponent(exportLink.getAttribute("href")!.split(",")[1])).toBe(canonical);
+    const base = "/api/providers/declarative-connectors";
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([base, base + "/validate", base + "/validate", base + "/preview"]);
+    const definition = String(fetchMock.mock.calls[2][1]?.body);
+    expect(JSON.parse(definition).historicalBars.fields.close).toBe("$.c");
+    expect(definition).not.toContain("sample-only-value");
+    expect(JSON.parse(String(fetchMock.mock.calls[3][1]?.body))).toMatchObject({ definition, samplePages: [expect.stringContaining("sample-only-value")] });
+    await user.type(close, "2");
+    expect(form.queryByRole("link")).toBeNull();
+    await user.click(form.getByText("Cancel"));
+    expect(screen.queryByRole("form", { name: "Daily-bar definition" })).toBeNull();
+    expect(screen.getByText("1 registered · 0 disabled · 1 rejected · 1 retained only")).toBeInTheDocument();
+  });
+
+  it("keeps export unavailable when the server refuses the basis or permission", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(catalog))
+      .mockResolvedValueOnce(jsonResponse({ valid: false, diagnostics: [
+        { path: "priceBasis", code: "undeclared-price-basis", message: "Unknown basis." }
+      ] })).mockResolvedValueOnce(jsonResponse({}, 403));
+    const { user } = await open(true);
+    await user.click(screen.getByText("Build daily-bar connector"));
+    const form = within(screen.getByRole("form", { name: "Daily-bar definition" }));
+    const submit = form.getByText("Validate and preview offline");
+    await user.click(submit);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await user.selectOptions(form.getByLabelText("Price basis"), "raw");
+    await user.click(submit);
+    expect(await form.findByRole("alert")).toHaveTextContent("undeclared-price-basis");
+    await user.click(submit);
+    expect(await form.findByRole("alert")).toHaveTextContent("ManageProviders");
+    expect(form.queryByRole("link")).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/preview"))).toBe(false);
+  });
+});
+
+it("aborts in-flight validation on cancel and never previews the abandoned draft", async () => {
+  let finish!: (response: Response) => void;
+  fetchMock.mockResolvedValueOnce(jsonResponse(catalog))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { user } = await open(true);
+  await user.click(screen.getByText("Build daily-bar connector"));
+  const form = within(screen.getByRole("form", { name: "Daily-bar definition" }));
+  await user.selectOptions(form.getByLabelText("Price basis"), "raw");
+  await user.click(form.getByText("Validate and preview offline"));
+  const signal = fetchMock.mock.calls[1][1]?.signal;
+  expect(signal?.aborted).toBe(false);
+  await user.click(form.getByText("Cancel"));
+  expect(signal?.aborted).toBe(true);
+  finish(jsonResponse({ valid: true, revision: "abc", canonicalDefinition: "{}" }));
+  await user.click(screen.getByText("Build daily-bar connector"));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/Export definition/)).toBeNull();
 });
