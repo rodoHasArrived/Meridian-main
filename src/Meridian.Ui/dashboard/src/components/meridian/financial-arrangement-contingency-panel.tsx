@@ -16,6 +16,7 @@ import type {
   FinancialArrangementDefinition,
   FinancialArrangementFixingInventory
 } from "@/types/financial-arrangement.types";
+import type { ArrangementEvidenceCallSelection } from "@/types/financial-arrangement-evidence.types";
 
 const fixingTone: Record<string, string> = {
   Observed: "text-emerald-600", ForwardCurveAvailable: "text-emerald-600", MissingObservation: "text-red-600", ForwardCurveRequired: "text-amber-600"
@@ -24,6 +25,8 @@ const fixingTone: Record<string, string> = {
 interface Props {
   definition: FinancialArrangementDefinition;
   discountRateUnit: ArrangementRateUnit;
+  /** Receives the exact inputs of calculated call scenarios so evidence can retain them, and null once they are cleared. */
+  onRetainableCallsChange?: (selection: ArrangementEvidenceCallSelection | null) => void;
 }
 
 /**
@@ -31,11 +34,14 @@ interface Props {
  * beside each hypothetical call, and the reference-rate observations a floating arrangement needs.
  * Both are hypothetical reads; nothing is exercised, recorded, valued or substituted.
  */
-export function FinancialArrangementContingencyPanel({ definition, discountRateUnit }: Props) {
+export function FinancialArrangementContingencyPanel({ definition, discountRateUnit, onRetainableCallsChange }: Props) {
   const callable = (definition.calls?.length ?? 0) > 0;
   const floating = definition.floating != null;
   const [discountRate, setDiscountRate] = useState("");
-  const [scenarios, setScenarios] = useState<FinancialArrangementCallScenarios | null>(null);
+  const [calculatedCalls, setCalculatedCalls] = useState<{ result: FinancialArrangementCallScenarios; selection: ArrangementEvidenceCallSelection } | null>(null);
+  const scenarios = calculatedCalls?.result ?? null;
+  const notify = useRef(onRetainableCallsChange);
+  notify.current = onRetainableCallsChange;
   const [fixings, setFixings] = useState<FinancialArrangementFixingInventory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"calls" | "fixings" | null>(null);
@@ -43,12 +49,21 @@ export function FinancialArrangementContingencyPanel({ definition, discountRateU
 
   useEffect(() => {
     inFlight.current?.abort();
-    setScenarios(null);
+    setCalculatedCalls(null);
     setFixings(null);
     setError(null);
     setBusy(null);
   }, [definition]);
   useEffect(() => () => inFlight.current?.abort(), []);
+  // Retainable only when every selected call calculated without a blocking diagnostic.
+  useEffect(() => {
+    const result = calculatedCalls?.result;
+    // A truncated or partly calculated set is never retained: the server would refuse it too.
+    const retainable = result?.toMaturity != null && result.calls.length > 0
+      && !result.diagnostics.some((d) => d.severity === "Error" || d.severity === "Unsupported"
+        || d.code === "CallScenariosTruncated" || d.code === "CallScenarioNotCalculated");
+    notify.current?.(retainable ? calculatedCalls!.selection : null);
+  }, [calculatedCalls]);
 
   if (!callable && !floating) return null;
 
@@ -64,10 +79,9 @@ export function FinancialArrangementContingencyPanel({ definition, discountRateU
     try {
       if (kind === "calls") {
         const rate = discountRate.trim();
-        const result = await previewFinancialArrangementCallScenarios(
-          { definition, discountRate: rate || null, discountRateUnit: rate ? discountRateUnit : null },
-          { signal: controller.signal });
-        if (!controller.signal.aborted) setScenarios(result);
+        const selection: ArrangementEvidenceCallSelection = { discountRate: rate || null, discountRateUnit: rate ? discountRateUnit : null };
+        const result = await previewFinancialArrangementCallScenarios({ definition, ...selection }, { signal: controller.signal });
+        if (!controller.signal.aborted) setCalculatedCalls({ result, selection });
       } else {
         const result = await listFinancialArrangementFixingRequirements({ definition }, { signal: controller.signal });
         if (!controller.signal.aborted) setFixings(result);
@@ -87,7 +101,14 @@ export function FinancialArrangementContingencyPanel({ definition, discountRateU
       {callable ? (
         <div className="flex flex-wrap items-end gap-2">
           <label className="grid gap-1 font-medium text-muted-foreground">Scenario discount rate ({discountRateUnit}, optional)
-            <Input aria-label="Scenario discount rate" value={discountRate} onChange={(e) => { setDiscountRate(e.target.value); setScenarios(null); }} />
+            <Input aria-label="Scenario discount rate" value={discountRate} onChange={(e) => {
+              setDiscountRate(e.target.value);
+              // Cancel a pending run so an earlier rate's result never appears (or is retained) under the new input.
+              inFlight.current?.abort();
+              inFlight.current = null;
+              setBusy(null);
+              setCalculatedCalls(null);
+            }} />
           </label>
           <Button type="button" size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "calls"} onClick={() => void run("calls")}>
             {busy === "calls" ? "Projecting…" : "Project hypothetical calls"}

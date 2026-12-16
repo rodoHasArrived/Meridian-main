@@ -40,6 +40,9 @@ export interface ArrangementFloatingRateTerms {
   fixings?: ArrangementRateFixing[] | null;
 }
 
+/** One explicit scheduled principal repayment; the amount stays an exact decimal string. */
+export interface ArrangementPrincipalRepayment { paymentDate: string; amount: string | number }
+
 export interface FinancialArrangementDefinition {
   templateId: string;
   name: string;
@@ -50,7 +53,8 @@ export interface FinancialArrangementDefinition {
   paymentMonths: number;
   dayCount: string;
   rateUnit: ArrangementRateUnit | null;
-  repayment: { kind: ArrangementRepaymentKind; interestOnlyPeriods?: number | null };
+  /** `schedule` lists explicit principal repayments (ExplicitSchedule only); any unscheduled principal is a balloon at maturity. */
+  repayment: { kind: ArrangementRepaymentKind; interestOnlyPeriods?: number | null; schedule?: ArrangementPrincipalRepayment[] | null };
   fixedRate?: string | number | null;
   floating?: ArrangementFloatingRateTerms | null;
   fees?: ArrangementFee[] | null;

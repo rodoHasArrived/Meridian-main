@@ -747,5 +747,33 @@ public sealed class FinancialArrangementBuilderTests
         FinancialArrangementTemplates.Find(FinancialArrangementTemplates.FloatingRateLoan)!.FloatingRate.Should().BeTrue();
     }
 
+    [Fact]
+    public void Preview_ExplicitRepaymentBetweenPaymentDates_SplitsAccrualAndPaysInterestOnTheNextPaymentDate()
+    {
+        // 100,000 at 6% 30/360 annual to 2029; repay 30,000 on 2027-06-15 and 20,000 on 2028-01-01; 50,000 balloon.
+        // Year 2 accrues 100,000 × 6% × 164/360 = 2,733.33… to the mid-period repayment, then
+        // 70,000 × 6% × 196/360 = 2,286.66…; together 5,020.00, paid on 2028-01-01 with the scheduled 20,000.
+        // Year 1 interest 6,000; year 3 interest 50,000 × 6% = 3,000. Interest 14,020; principal 100,000.
+        var definition = new FinancialArrangementDefinition(FinancialArrangementTemplates.FixedRateAmortizingLoan,
+            "Synthetic sculpted loan", "USD", new DateOnly(2026, 1, 1), new DateOnly(2029, 1, 1), 100_000m, 12,
+            DayCountConvention.Thirty360, ArrangementRateUnit.Percent,
+            new(ArrangementRepaymentKind.ExplicitSchedule, Schedule: [new(new DateOnly(2027, 6, 15), 30_000m), new(new DateOnly(2028, 1, 1), 20_000m)]),
+            FixedRate: 6m);
+
+        var preview = FinancialArrangementBuilder.Preview(new(definition));
+
+        preview.IsCalculated.Should().BeTrue(string.Join("; ", preview.Diagnostics.Select(d => d.Message)));
+        preview.Diagnostics.Should().ContainSingle(d => d.Code == "BalloonAtMaturity" && d.Severity == ArrangementDiagnosticSeverity.Info);
+        preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Interest)
+            .Select(l => (l.Date, l.Amount)).Should().Equal(
+                (new DateOnly(2027, 1, 1), 6_000m), (new DateOnly(2028, 1, 1), 5_020m), (new DateOnly(2029, 1, 1), 3_000m));
+        preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Principal)
+            .Select(l => (l.Date, l.Amount)).Should().Equal(
+                (new DateOnly(2027, 6, 15), 30_000m), (new DateOnly(2028, 1, 1), 20_000m), (new DateOnly(2029, 1, 1), 50_000m));
+        preview.Totals!.Interest.Should().Be(14_020m);
+        preview.Totals.Principal.Should().Be(100_000m);
+        preview.Totals.FinalBalance.Should().Be(0m);
+    }
+
     private static DateTimeOffset FinancialArrangementBuilder_Midnight(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 }
