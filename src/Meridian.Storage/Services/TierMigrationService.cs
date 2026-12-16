@@ -2,11 +2,13 @@ using System.IO.Compression;
 using System.Threading;
 using Meridian.Contracts.Integrity;
 using Meridian.Core.IO;
+using Meridian.Core.Logging;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
 using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Replay;
+using Serilog;
 
 namespace Meridian.Storage.Services;
 
@@ -32,6 +34,7 @@ public sealed class TierMigrationService : ITierMigrationService
     private readonly MarketDataTierTransitionLog _transitions;
     private readonly JsonlStoragePolicy _pathPolicy;
     private readonly ResearchWorkingSetSealedPartitions _sealedPartitions;
+    private readonly ILogger _log = LoggingSetup.ForContext<TierMigrationService>();
     private static StringComparison PathComparison => OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
@@ -554,7 +557,11 @@ public sealed class TierMigrationService : ITierMigrationService
             targetGuard.EnsurePath(staged);
             targetGuard.EnsurePath(targetPath);
             ct.ThrowIfCancellationRequested();
-            File.Move(staged, targetPath, overwrite: false);
+            if (!await TryPublishStagedAsync(staged, targetPath, sourcePath, targetGuard, payloadSha256, ct).ConfigureAwait(false))
+            {
+                throw new IOException(
+                    $"Refusing to publish '{sourcePath}': tier destination '{targetPath}' already exists with different content. It was left unchanged; reconcile it before migrating this partition again.");
+            }
             return await FinishPublicationAsync(sourcePath, targetPath, targetTier, options, targetGuard,
                 originalSize, payloadSha256, seals, ct).ConfigureAwait(false);
         }
@@ -563,6 +570,58 @@ public sealed class TierMigrationService : ITierMigrationService
             targetGuard.EnsurePath(staged);
             File.Delete(staged);
         }
+    }
+
+    /// <summary>
+    /// Publishes the verified staged copy without replacing an existing destination. A destination
+    /// can already exist after an earlier run kept its source (a seal applied during staging, a
+    /// failure after publication, or a copy that retains its source). When its logical payload
+    /// matches the staged copy it is treated as already published, so the rerun completes; any
+    /// other destination is left untouched and the migration is refused.
+    /// </summary>
+    private async Task<bool> TryPublishStagedAsync(string staged, string targetPath, string sourcePath,
+        RootedPathGuard targetGuard, string? stagedSha256, CancellationToken ct)
+    {
+        try
+        {
+            File.Move(staged, targetPath, overwrite: false);
+            return true;
+        }
+        catch (IOException) when (File.Exists(targetPath))
+        {
+            // Fall through to reconcile the existing destination with the staged copy.
+        }
+
+        var stagedHash = stagedSha256
+            ?? Convert.ToHexStringLower(await ComputeLogicalPayloadHashAsync(staged, targetGuard, ct).ConfigureAwait(false));
+        string existingHash;
+        try
+        {
+            existingHash = Convert.ToHexStringLower(
+                await ComputeLogicalPayloadHashAsync(targetPath, targetGuard, ct).ConfigureAwait(false));
+        }
+        catch (InvalidDataException ex)
+        {
+            _log.Warning(ex,
+                "Tier migration of {SourcePath} refused: existing destination {TargetPath} cannot be decoded; it was left unchanged",
+                sourcePath, targetPath);
+            return false;
+        }
+
+        if (!string.Equals(stagedHash, existingHash, StringComparison.Ordinal))
+        {
+            _log.Warning(
+                "Tier migration of {SourcePath} refused: existing destination {TargetPath} has payload {ExistingSha256} but the verified copy has {StagedSha256}; the destination was left unchanged",
+                sourcePath, targetPath, existingHash, stagedHash);
+            return false;
+        }
+
+        _log.Information(
+            "Tier migration of {SourcePath} found destination {TargetPath} already published with the same payload {PayloadSha256}; discarding the staged copy",
+            sourcePath, targetPath, stagedHash);
+        targetGuard.EnsurePath(staged);
+        File.Delete(staged);
+        return true;
     }
 
     private async Task<FileMigrationResult> FinishPublicationAsync(string sourcePath, string targetPath,

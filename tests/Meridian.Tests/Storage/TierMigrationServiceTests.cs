@@ -165,6 +165,55 @@ public sealed class TierMigrationServiceTests : IDisposable
         Directory.EnumerateFiles(_warm, "*", SearchOption.AllDirectories).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MigrateAsync_RerunWithIdenticalExistingTarget_CompletesInsteadOfFailingForever(bool deleteSourceOnRerun)
+    {
+        // A first run that kept its source (a copy, a seal applied during staging, or a failure
+        // after publication) leaves the published target behind. A rerun must complete.
+        var source = Path.Combine(_hot, "rerun.jsonl");
+        const string jsonl = "{\"symbol\":\"SPY\",\"price\":500.12}\n";
+        await File.WriteAllTextAsync(source, jsonl);
+        var target = Path.Combine(_warm, "rerun.jsonl.gz");
+
+        var first = await _sut.MigrateAsync(source, StorageTier.Warm,
+            new MigrationOptions(DeleteSource: false, VerifyChecksum: true, ParallelFiles: 1));
+        first.Success.Should().BeTrue(string.Join("; ", first.Errors));
+        File.Exists(source).Should().BeTrue();
+        File.Exists(target).Should().BeTrue();
+
+        var rerun = await _sut.MigrateAsync(source, StorageTier.Warm,
+            new MigrationOptions(DeleteSource: deleteSourceOnRerun, VerifyChecksum: true, ParallelFiles: 1));
+
+        rerun.Success.Should().BeTrue(string.Join("; ", rerun.Errors));
+        rerun.FilesProcessed.Should().Be(1);
+        File.Exists(source).Should().Be(!deleteSourceOnRerun);
+        (await ReadGzipTextAsync(target)).Should().Be(jsonl);
+        Directory.EnumerateFiles(_warm, "*.tier-tmp*", SearchOption.AllDirectories).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MigrateAsync_ExistingTargetWithDifferentPayload_IsRefusedAndNotOverwritten()
+    {
+        var source = Path.Combine(_hot, "conflict.jsonl");
+        const string jsonl = "{\"symbol\":\"SPY\",\"price\":500.12}\n";
+        await File.WriteAllTextAsync(source, jsonl);
+        var target = Path.Combine(_warm, "conflict.jsonl.gz");
+        await WriteGzipTextAsync(target, "{\"symbol\":\"SPY\",\"price\":499.00}\n");
+        var existingBytes = await File.ReadAllBytesAsync(target);
+
+        var result = await _sut.MigrateAsync(source, StorageTier.Warm,
+            new MigrationOptions(DeleteSource: true, VerifyChecksum: true, ParallelFiles: 1));
+
+        result.Success.Should().BeFalse();
+        result.FilesFailed.Should().Be(1);
+        result.Errors.Should().ContainSingle().Which.Should().Contain("already exists with different content");
+        (await File.ReadAllBytesAsync(target)).Should().Equal(existingBytes);
+        (await File.ReadAllTextAsync(source)).Should().Be(jsonl);
+        Directory.EnumerateFiles(_warm, "*.tier-tmp*", SearchOption.AllDirectories).Should().BeEmpty();
+    }
+
     private static async Task WriteGzipTextAsync(string path, string text)
     {
         await using var file = File.Create(path);
