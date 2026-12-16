@@ -197,12 +197,6 @@ internal static partial class SecurityMasterMapping
             : decoded;
     }
 
-    public static SecurityProjectionRecord FromProjectionPayload(JsonElement payload)
-    {
-        var economicRecord = FromEconomicPayload(payload);
-        return SecurityEconomicDefinitionAdapter.ToProjection(economicRecord);
-    }
-
     public static SecuritySnapshotRecord ToSnapshot(SecurityEconomicDefinitionRecord economic, DateTimeOffset snapshotTimestamp)
         => new(
             economic.SecurityId,

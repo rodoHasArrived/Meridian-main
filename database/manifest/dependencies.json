@@ -11662,18 +11662,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingEconomicComponentDefinitionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingEconomicComponents"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingJournalPreviewLineDto"
     },
     {
@@ -34120,18 +34108,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingEconomicComponentDefinitionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingEconomicComponents"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AccountingJournalPreviewLineDto"
     },
     {
@@ -53447,12 +53423,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.AccountingConfigurationWorkspaceDto",
       "target": "contract:Meridian.Contracts.Ledger.PostingRuleDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.AccountingEconomicComponents",
-      "target": "contract:Meridian.Contracts.Ledger.AccountingEconomicComponentDefinitionDto"
     },
     {
       "kind": "contract-reference",
@@ -84407,7 +84377,6 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "9ec2f4b08a19dfab509048ac8e7889ea7f0b1e50674eab5501de9145fee1ca5b",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -96117,18 +96086,6 @@
       "id": "contract:Meridian.Contracts.Ledger.AccountingConfigurationWorkspaceDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.AccountingConfigurationWorkspaceDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingEconomicComponentDefinitionDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingEconomicComponentDefinitionDto"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Ledger.AccountingEconomicComponents",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.AccountingEconomicComponents"
     },
     {
       "classification": "dto",
@@ -124023,13 +123980,5 @@
       "kind": "database-schema",
       "label": "security_master"
     }
-  ],
-  "summary": {
-    "contract_references": 5230,
-    "contract_set_memberships": 6937,
-    "edges": 14027,
-    "foreign_keys": 228,
-    "logical_references": 6,
-    "nodes": 6867
-  }
+  ]
 }
