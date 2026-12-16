@@ -1,0 +1,235 @@
+<Page x:Class="Meridian.Wpf.Views.MarginControlPage"
+      FontFamily="{DynamicResource MeridianBodyFontFamily}"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Background="{DynamicResource ShellWindowBackgroundBrush}"
+      Loaded="OnPageLoaded"
+      Unloaded="OnPageUnloaded"
+      AutomationProperties.Name="Margin Control"
+      AutomationProperties.AutomationId="MarginControlPage">
+
+    <Page.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+    </Page.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header: what the figures are and who is authoritative. -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Margin Control" FontSize="20" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding AuthorityNote}"
+                       Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,0"
+                       AutomationProperties.AutomationId="MarginControlAuthorityNote" />
+            <TextBlock Text="{Binding StatusText}"
+                       Foreground="{StaticResource ConsoleTextMutedBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,0"
+                       AutomationProperties.LiveSetting="Polite"
+                       AutomationProperties.AutomationId="MarginControlStatus" />
+            <TextBlock Text="{Binding NextAction, StringFormat='Next: {0}'}"
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,0"
+                       AutomationProperties.AutomationId="MarginControlNextAction" />
+            <Button Content="Reload margin evidence"
+                    Command="{Binding RefreshCommand}"
+                    HorizontalAlignment="Left"
+                    Margin="0,8,0,0"
+                    AutomationProperties.AutomationId="MarginControlRefreshButton" />
+        </StackPanel>
+
+        <!-- Server alerts, most severe first. -->
+        <DataGrid Grid.Row="1"
+                  ItemsSource="{Binding Alerts}"
+                  Visibility="{Binding HasAlerts, Converter={StaticResource BoolToVisibilityConverter}}"
+                  AutoGenerateColumns="False"
+                  IsReadOnly="True"
+                  HeadersVisibility="Column"
+                  MaxHeight="180"
+                  Margin="0,0,0,12"
+                  AutomationProperties.Name="Margin alerts"
+                  AutomationProperties.AutomationId="MarginControlAlerts">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" />
+                <DataGridTextColumn Header="Account" Binding="{Binding AccountId}" />
+                <DataGridTextColumn Header="Code" Binding="{Binding Code}" />
+                <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="2*" />
+                <DataGridTextColumn Header="Suggested action" Binding="{Binding SuggestedAction}" Width="2*" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <!-- Per provider and currency. Totals the server could not complete read "Not fully reported". -->
+        <DataGrid Grid.Row="2"
+                  ItemsSource="{Binding Primes}"
+                  Visibility="{Binding HasAccounts, Converter={StaticResource BoolToVisibilityConverter}}"
+                  AutoGenerateColumns="False"
+                  IsReadOnly="True"
+                  HeadersVisibility="Column"
+                  MaxHeight="160"
+                  Margin="0,0,0,12"
+                  AutomationProperties.Name="Provider margin by currency"
+                  AutomationProperties.AutomationId="MarginControlPrimes">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Provider" Binding="{Binding ProviderId}" />
+                <DataGridTextColumn Header="Currency" Binding="{Binding CurrencyText}" />
+                <DataGridTextColumn Header="Accounts" Binding="{Binding AccountCount}" />
+                <DataGridTextColumn Header="Total equity" Binding="{Binding TotalEquityText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                <DataGridTextColumn Header="Provider maintenance" Binding="{Binding ProviderMaintenanceText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                <DataGridTextColumn Header="Provider excess" Binding="{Binding ProviderExcessText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                <DataGridTextColumn Header="Critical" Binding="{Binding CriticalAccountCount}" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*" />
+                <ColumnDefinition Width="3*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Accounts. Selecting one opens its evidence and certification readiness. -->
+            <DataGrid Grid.Column="0"
+                      ItemsSource="{Binding Accounts}"
+                      SelectedItem="{Binding SelectedAccount, Mode=TwoWay}"
+                      AutoGenerateColumns="False"
+                      IsReadOnly="True"
+                      SelectionMode="Single"
+                      HeadersVisibility="Column"
+                      Margin="0,0,12,0"
+                      AutomationProperties.Name="Margin accounts"
+                      AutomationProperties.AutomationId="MarginControlAccounts">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Account" Binding="{Binding Title}" Width="*" />
+                    <DataGridTextColumn Header="Risk" Binding="{Binding RiskLevel}" />
+                    <DataGridTextColumn Header="Snapshot" Binding="{Binding SnapshotPhase}" />
+                    <DataGridTextColumn Header="Certification" Binding="{Binding ReadinessHeadline}" Width="*" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <ScrollViewer Grid.Column="1"
+                          VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibilityConverter}}"
+                          AutomationProperties.AutomationId="MarginControlAccountDetail">
+                <StackPanel DataContext="{Binding SelectedAccount}">
+                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" />
+                    <TextBlock Foreground="{StaticResource ConsoleTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,8">
+                        <Run Text="{Binding MarginRegime, Mode=OneWay}" />
+                        <Run Text=" · as of " />
+                        <Run Text="{Binding AsOfText, Mode=OneWay}" />
+                        <Run Text=" · " />
+                        <Run Text="{Binding Currency, Mode=OneWay}" />
+                        <Run Text=" · evidence " />
+                        <Run Text="{Binding EvidencePath, Mode=OneWay}" />
+                    </TextBlock>
+
+                    <!-- Provider figures are authoritative; the shadow column is diagnostic only. -->
+                    <Grid Margin="0,0,0,8" AutomationProperties.AutomationId="MarginControlProviderVersusShadow">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="Provider reported (authoritative)" FontWeight="SemiBold" Margin="0,0,12,4" />
+                        <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding ShadowModelName, StringFormat='{}{0} (diagnostic)'}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,4" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Initial" Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,0,12,2" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ProviderInitialText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding ShadowInitialText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Maintenance" Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,0,12,2" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ProviderMaintenanceText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding ShadowMaintenanceText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Excess liquidity" Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,0,12,2" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding ProviderExcessText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                        <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding ShadowExcessText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                    </Grid>
+
+                    <WrapPanel Margin="0,0,0,8">
+                        <TextBlock Margin="0,0,16,4"><Run Text="Equity " Foreground="{StaticResource ConsoleTextSecondaryBrush}" /><Run Text="{Binding EquityText, Mode=OneWay}" FontFamily="{DynamicResource MeridianDataFontFamily}" /></TextBlock>
+                        <TextBlock Margin="0,0,16,4"><Run Text="Cash " Foreground="{StaticResource ConsoleTextSecondaryBrush}" /><Run Text="{Binding CashText, Mode=OneWay}" FontFamily="{DynamicResource MeridianDataFontFamily}" /></TextBlock>
+                        <TextBlock Margin="0,0,16,4"><Run Text="Buying power " Foreground="{StaticResource ConsoleTextSecondaryBrush}" /><Run Text="{Binding BuyingPowerText, Mode=OneWay}" FontFamily="{DynamicResource MeridianDataFontFamily}" /></TextBlock>
+                        <TextBlock Margin="0,0,16,4"><Run Text="Maintenance variance " Foreground="{StaticResource ConsoleTextSecondaryBrush}" /><Run Text="{Binding MaintenanceVarianceText, Mode=OneWay}" FontFamily="{DynamicResource MeridianDataFontFamily}" /></TextBlock>
+                        <TextBlock Margin="0,0,16,4"><Run Text="Provider activity " Foreground="{StaticResource ConsoleTextSecondaryBrush}" /><Run Text="{Binding ActivityCompleteText, Mode=OneWay}" /></TextBlock>
+                    </WrapPanel>
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,8">
+                        <Run Text="Restrictions: " Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                        <Run Text="{Binding RestrictionsText, Mode=OneWay}" />
+                    </TextBlock>
+
+                    <!-- Certification readiness is the server's decision, stated in its words. -->
+                    <Border BorderBrush="{DynamicResource ConsoleBorderBrush}" BorderThickness="1" Padding="10" Margin="0,0,0,8"
+                            AutomationProperties.AutomationId="MarginControlReadiness">
+                        <StackPanel>
+                            <TextBlock Text="{Binding ReadinessHeadline}" FontWeight="SemiBold"
+                                       AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock Text="{Binding ReadinessReason}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock Text="{Binding ReadinessNextStep, StringFormat='Next: {0}'}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                            <TextBlock Text="{Binding CertificationSummary}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Certification form: bound to the page's view model, not the selected row. -->
+                    <StackPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Page}}"
+                                Visibility="{Binding SelectedCanCertify, Converter={StaticResource BoolToVisibilityConverter}}"
+                                Margin="0,0,0,8">
+                        <Label Content="_Certification note" Target="{Binding ElementName=CertificationNoteBox}" Padding="0,0,0,2" />
+                        <TextBox x:Name="CertificationNoteBox"
+                                 Text="{Binding CertificationNote, UpdateSourceTrigger=PropertyChanged}"
+                                 TextWrapping="Wrap"
+                                 AcceptsReturn="False"
+                                 MinHeight="28"
+                                 AutomationProperties.Name="Certification note"
+                                 AutomationProperties.HelpText="Describe the end-of-day evidence you reviewed."
+                                 AutomationProperties.AutomationId="MarginControlCertificationNote" />
+                        <Button Content="Certify end-of-day snapshot"
+                                Command="{Binding CertifyCommand}"
+                                HorizontalAlignment="Left"
+                                Margin="0,6,0,0"
+                                ToolTip="{Binding CertifyDisabledReason}"
+                                ToolTipService.ShowOnDisabled="True"
+                                AutomationProperties.HelpText="{Binding CertifyDisabledReason}"
+                                AutomationProperties.AutomationId="MarginControlCertifyButton" />
+                    </StackPanel>
+                    <TextBlock DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Page}}"
+                               Text="{Binding CertificationMessage}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,8"
+                               AutomationProperties.LiveSetting="Assertive"
+                               AutomationProperties.AutomationId="MarginControlCertificationMessage" />
+
+                    <TextBlock Text="Position contributions to the shadow estimate" FontWeight="SemiBold" Margin="0,4,0,4" />
+                    <DataGrid DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Page}}"
+                              ItemsSource="{Binding SelectedPositions}"
+                              AutoGenerateColumns="False"
+                              IsReadOnly="True"
+                              HeadersVisibility="Column"
+                              MaxHeight="280"
+                              AutomationProperties.Name="Position contributions"
+                              AutomationProperties.AutomationId="MarginControlPositions">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Symbol" Binding="{Binding Symbol}" />
+                            <DataGridTextColumn Header="Security" Binding="{Binding SecurityText}" />
+                            <DataGridTextColumn Header="Quantity" Binding="{Binding QuantityText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                            <DataGridTextColumn Header="Market value" Binding="{Binding MarketValueText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                            <DataGridTextColumn Header="Shadow initial" Binding="{Binding ShadowInitialText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                            <DataGridTextColumn Header="Shadow maintenance" Binding="{Binding ShadowMaintenanceText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                            <DataGridTextColumn Header="Borrow" Binding="{Binding BorrowText}" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</Page>
