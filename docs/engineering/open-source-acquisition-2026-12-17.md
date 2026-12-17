@@ -10,9 +10,11 @@
 Meridian already has QLNet bond checks, HiGHS optimization, Math.NET numerical admission,
 Apache Arrow interchange, QuickFIX/n drop copy, DuckDB, and FsCheck. Reintroducing those
 foundations would duplicate existing work. This batch reuses the pinned FsCheck generator and
-shrinker for accounting histories, compares synthetic balances with an optional Ledger CLI, and
-rejects unsafe OFX encoding before statement import. It introduces no package and does not alter
-runtime accounting, posting, or financial authority.
+shrinker for accounting histories, compares synthetic balances with an optional Ledger CLI,
+rejects unsafe OFX encoding before statement import, adds a Math.NET-backed descriptive
+portfolio-study statistic, and compares local trading sessions with an optional external calendar.
+Math.NET was already pinned; Backtesting now references it directly. No external calendar or
+ledger executable is shipped. None of these changes delegates accounting or financial authority.
 
 This is **not a fresh comprehensive review of all candidates or all passes A–T**. The
 [2026-12-14 register](open-source-acquisition-2026-12-14/acquisition-register.md) carries 76
@@ -48,7 +50,7 @@ generated, out-of-order history and reconstruction scenario added here.
 ## Refreshed upstream observations
 
 Source was inspected at the versions linked below; upstream suites were not executed. Licenses
-are evidence, not legal approval, and no new component is shipped.
+are evidence, not legal approval. Math.NET is an existing component used by an additional project.
 
 | Component | Inspected source and license | Disposition and limitations |
 | --- | --- | --- |
@@ -116,6 +118,74 @@ The tool isolates configuration in a temporary directory, uses bounded subproces
 ship Ledger. It only compares final account balances; it does not verify postings, identities,
 currency conversion, durable state, approval, period locks or as-of semantics.
 
+### Retained-run empirical interval statistic
+
+The existing Strategy portfolio study now calls the already pinned Math.NET Numerics 5.0.0
+[`ArrayStatistics.QuantileCustomInplace`](https://github.com/mathnet/mathnet-numerics/blob/4435308e1b0efcb40dc483140059a4e3a2204044/src/Numerics/Statistics/ArrayStatistics.cs)
+with inverse empirical CDF `R1`. This is dependency reuse, not copied source. The direct package
+reference makes the existing MIT-licensed library available to Backtesting and its notice is
+included in that project's output. Package-to-source provenance and complete transitive review
+were not independently established for this change. A GitHub public-advisories query for
+`MathNet.Numerics@5.0.0` returned no entries at investigation time; this is not a security guarantee.
+Avoiding a separately engineered empirical rank selection and its boundary tests might save roughly
+one to three engineer-days; this is an unmeasured estimate, not the effort required for the
+surrounding currency, UX or validation work.
+
+The signed fifth percentile describes unadjusted changes in combined retained values between
+adjacent shared-grid dates. All runs must have an actual value and the common reporting currency
+at both endpoints and the preceding combined value must be positive. Carried observations and
+missing or inconsistent currency evidence are excluded; no FX conversion is applied. The response
+and browser show exclusion counts and the valid intervals' minimum and maximum lengths. Fewer than 20
+observations yields no percentile, 20–99 is labelled small-sample, and 100 or more is labelled
+measured, not statistically reliable. Interval lengths may differ; cash flows are not adjusted.
+It is not a daily return, VaR, forecast, execution control or authoritative accounting valuation.
+Math.NET operates on binary64 values, not exact decimal financial amounts. Existing calculations
+can overflow on extreme decimal inputs before this statistic is reached. The older combined
+portfolio-study amounts still choose each run's last nonblank currency and can add earlier values
+with missing or different currencies; the new percentile's endpoint filter does not repair those
+existing totals. Do not rely on those totals without verifying each retained currency.
+
+### Optional exchange-session comparison
+
+`build/scripts/verification/exchange-calendar-differential.py` compares the existing public
+loopback calendar endpoints against separately installed
+[`exchange_calendars` 4.13.4](https://github.com/gerrymanoim/exchange_calendars/tree/eb6e13dbd430ab3dfc9770d19a419defa99b626f),
+Apache-2.0. It uses the library's XNYS schedule; no upstream code is copied. The explicit inclusive
+range is limited to 366 days. Meridian's UTC times are **derived** from its returned trading-day
+flags and its current status endpoint's `America/New_York` session constants, not historical
+session-time records. Output includes both operands and differences; exit codes are 0 for agreement,
+1 for differences, and 2 for errors. Only regular sessions are compared; this is neither a
+settlement calendar nor permission to update governed reference data automatically.
+Each connection has a five-second connect timeout and a five-second total response deadline; the
+tool connects directly to the chosen loopback IP and does not follow redirects or use proxies.
+
+For an already-running local Meridian host, install the reference separately into an operator-owned
+virtual environment, then run:
+
+```bash
+python3 -m venv .venv-calendar
+.venv-calendar/bin/python -m pip install 'exchange_calendars==4.13.4'
+.venv-calendar/bin/python build/scripts/verification/exchange-calendar-differential.py \
+  --origin http://127.0.0.1:8080 --from 2026-11-25 --to 2026-11-27
+```
+
+Replace the port with the selected host's port; only explicit HTTP loopback IPs are accepted.
+This optional installation is not a locked deployment: transitive versions, timezone data,
+provenance, vulnerability and license review remain the operator's responsibility. The inspected
+4.13.4 wheel had SHA-256 `81527406b14087b12d0b72b4ffed2c2a523e549aadee1f69ee9c41cefd8c1bbd`;
+its correspondence to the inspected source commit was not established.
+
+A temporary local harness linked the actual Meridian `CalendarEndpoints.cs` and
+`TradingCalendar.cs`, with minimal interface/route-metadata stubs; it was not the complete
+Meridian host. The separately installed reference and harness agreed for 2026-11-25–27, including
+Thanksgiving closure and the 18:00 UTC early close. For 2025-01-09 the tool returned a mismatch:
+Meridian reported an open session while the reference did not. The
+[NYSE announcement](https://ir.theice.com/press/news-details/2024/The-New-York-Stock-Exchange-Will-Close-Markets-on-January-9-to-Honor-the-Passing-of-Former-President-Jimmy-Carter-on-National-Day-of-Mourning/default.aspx)
+confirms that day's national-mourning closure. The operational calendar now explicitly includes
+that closure and names it in holiday/status results. After the correction, the same source-linked
+harness and reference agreed for 2025-01-08–10. Other exceptional historical closures have not
+been comprehensively reviewed.
+
 ### OFX encoding admission
 
 The [LibOFX preprocessing source](https://github.com/libofx/libofx/blob/ea5d1cb71a6319b689a87249d53c96f719821113/lib/ofx_preproc.cpp)
@@ -131,6 +201,28 @@ for statement admission and subsequent reconciliation. Synthetic regression case
 admission boundary; institution exports are **live-untested**.
 
 ## Validation and remaining work
+
+For the expansion, `dotnet restore src/Meridian.Backtesting/Meridian.Backtesting.csproj
+/p:EnableWindowsTargeting=true --disable-parallel -v:q` and `dotnet build
+src/Meridian.Backtesting/Meridian.Backtesting.csproj -c Release --no-restore
+/p:EnableWindowsTargeting=true -m:1 --nologo -v:q` passed; the build emitted 567 warnings.
+The exact `StrategyRunPortfolioStudyTests.cs` and `TradingCalendarTests.cs` were also linked into a
+session-only test project using those compiled assemblies and Math.NET 5.0.0: 111 passed, none
+skipped. A preceding run exposed an old test assuming 2025 had no exceptional closure; the
+ordinary-year fixture was corrected and the explicit closure regression retained. This isolated
+harness emitted assembly-version conflict warnings and is not the normal test project or
+packaging proof. Its first run lacked Math.NET and failed; adding the actual dependency to the
+harness resolved that setup error. The normal targeted `dotnet test tests/Meridian.Tests/Meridian.Tests.csproj
+-c Release /p:EnableWindowsTargeting=true --filter 'FullyQualifiedName~StrategyRunPortfolioStudyTests'
+--no-restore -m:1 --nologo -v:q` was stopped during compilation when free disk dropped to 114 MB;
+it did not produce test results.
+
+The browser portfolio-study test file passed 13 tests via Vitest. `NODE_OPTIONS=--max-old-space-size=4096
+npm --prefix src/Meridian.Ui/dashboard run typecheck:strict` passed; the first attempt without
+the explicit heap setting failed with Node heap exhaustion. `python3 -m unittest
+tests/scripts/test_exchange_calendar_differential.py -v` passed eight tests. The calendar
+comparison's real-package, source-linked endpoint results are described above. These checks do
+not prove Windows/WPF behavior, full application packaging or production data compatibility.
 
 The focused command
 `dotnet test tests/Meridian.FSharp.Tests/Meridian.FSharp.Tests.fsproj -c Release --no-restore -p:EnableWindowsTargeting=true -p:FSharpTestSlice=Ledger --filter FullyQualifiedName~LedgerReversalPropertyTests --verbosity quiet`

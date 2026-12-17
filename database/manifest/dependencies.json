@@ -28144,6 +28144,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioTailDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunPromotionState"
     },
     {
@@ -71445,6 +71451,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioTailDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioStudyRequest",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioAllocationDto"
     },
@@ -112772,6 +112784,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioSymbolOverlapDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioSymbolOverlapDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunPortfolioTailDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunPortfolioTailDto"
     },
     {
       "classification": "enum",

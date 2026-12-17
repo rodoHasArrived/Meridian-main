@@ -1,4 +1,5 @@
 using System.Globalization;
+using MathNet.Numerics.Statistics;
 using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.Workstation;
@@ -43,7 +44,10 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
         "share is each run's share of the variance of the combined daily return. Cash drawn is a run's starting " +
         "capital less its retained cash balance; it rises with purchases, realised losses and borrowing. Symbol " +
         "overlap compares retained day-end holdings by symbol text. Nothing here is simulated again, and no " +
-        "figure is a forecast or a statistical test.";
+        "figure is a forecast or a statistical test. The empirical fifth percentile uses unadjusted combined " +
+        "value changes between adjacent grid dates only when every run has its own value and the common reporting " +
+        "currency at both endpoints and the previous combined value is positive. Intervals can have different lengths; they are not daily or " +
+        "annualized returns, cash-flow adjusted, VaR, or a trading or risk control.";
 
     /// <summary>
     /// Studies the named runs. Returns null when any of them is not visible to <paramref name="scope"/>.
@@ -141,9 +145,10 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
         var values = new decimal[count][];
         var drawn = new decimal[count][];
         var own = new bool[count][];
+        var currencies = new string?[count][];
         var holdings = new IReadOnlyDictionary<string, decimal>[count][];
         for (var s = 0; s < count; s++)
-            (values[s], drawn[s], own[s], holdings[s]) = Project(sides[s], grid);
+            (values[s], drawn[s], own[s], currencies[s], holdings[s]) = Project(sides[s], grid);
 
         var combined = new decimal[grid.Length];
         for (var t = 0; t < grid.Length; t++)
@@ -233,17 +238,76 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
             overlaps.Take(MaximumSymbolOverlaps).ToArray(),
             equity,
             Notes(sides, members, currency, riskShares is null),
-            Method);
+            Method)
+        {
+            EmpiricalTail = EmpiricalTail(grid, combined, own, currencies, currency)
+        };
+    }
+
+    private static StrategyRunPortfolioTailDto EmpiricalTail(
+        DateOnly[] grid, decimal[] combined, bool[][] own, string?[][] currencies, string? currency)
+    {
+        var observations = new List<double>(grid.Length - 1);
+        var currencyExcluded = 0;
+        int? minDays = null;
+        int? maxDays = null;
+        for (var t = 1; t < grid.Length; t++)
+        {
+            if (combined[t - 1] <= 0m || own.Any(series => !series[t - 1] || !series[t]))
+                continue;
+            if (currency is null || currencies.Any(series => series[t - 1] != currency || series[t] != currency))
+            {
+                currencyExcluded++;
+                continue;
+            }
+
+            // Subtract in decimal first to preserve small changes; decimal subtraction can overflow
+            // for opposite-signed extremes, in which case double has ample range for decimal values.
+            double change;
+            try
+            {
+                change = (double)(combined[t] - combined[t - 1]);
+            }
+            catch (OverflowException)
+            {
+                change = (double)combined[t] - (double)combined[t - 1];
+            }
+            var value = change / (double)combined[t - 1];
+            if (!double.IsFinite(value))
+                continue;
+
+            observations.Add(value);
+            var days = grid[t].DayNumber - grid[t - 1].DayNumber;
+            minDays = Math.Min(minDays ?? days, days);
+            maxDays = Math.Max(maxDays ?? days, days);
+        }
+
+        var count = observations.Count;
+        var reading = count < 20 ? Tokens.ReadingUnavailable
+            : count < 100 ? Tokens.ReadingSmallSample : Tokens.ReadingMeasured;
+        // Math.NET's in-place selection mutates its input. Keep the observations intact.
+        var quantile = count < 20 ? (double?)null
+            : ArrayStatistics.QuantileCustomInplace(observations.ToArray(), 0.05, QuantileDefinition.R1);
+        if (quantile is { } result && !double.IsFinite(result))
+        {
+            quantile = null;
+            reading = Tokens.ReadingUnavailable;
+        }
+        return new StrategyRunPortfolioTailDto(reading, quantile, count, grid.Length - 1 - count, minDays, maxDays)
+        {
+            CurrencyExcludedCount = currencyExcluded
+        };
     }
 
     /// <summary>Puts one run on the study's dates, carrying its previous retained value where it has none.</summary>
-    private static (decimal[] Values, decimal[] Drawn, bool[] Own, IReadOnlyDictionary<string, decimal>[] Holdings) Project(
+    private static (decimal[] Values, decimal[] Drawn, bool[] Own, string?[] Currencies, IReadOnlyDictionary<string, decimal>[] Holdings) Project(
         Side side,
         DateOnly[] grid)
     {
         var values = new decimal[grid.Length];
         var drawn = new decimal[grid.Length];
         var own = new bool[grid.Length];
+        var currencies = new string?[grid.Length];
         var holdings = new IReadOnlyDictionary<string, decimal>[grid.Length];
         var index = 0;
         for (var t = 0; t < grid.Length; t++)
@@ -254,12 +318,13 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
                 index++;
             var observation = side.Observations[index];
             own[t] = observation.Date == grid[t];
+            currencies[t] = observation.Currency;
             values[t] = observation.Equity * side.Scale;
             drawn[t] = (side.RetainedCapital - observation.Cash) * side.Scale;
             holdings[t] = observation.Holdings;
         }
 
-        return (values, drawn, own, holdings);
+        return (values, drawn, own, currencies, holdings);
     }
 
     private static StrategyRunPortfolioPairDto Pair(
@@ -534,12 +599,14 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
                     .GroupBy(static point => point.Date)
                     .Select(static group => group.Last())
                     .OrderBy(static point => point.Date)
-                    .Select(point => new Observation(point.Date, point.Equity, byDate[point.Date].Cash, Holdings(byDate[point.Date])))
+                    .Select(point => new Observation(point.Date, point.Equity, byDate[point.Date].Cash,
+                        NormalizeCurrency(byDate[point.Date].FunctionalCurrency), Holdings(byDate[point.Date])))
             ];
         }
         else
         {
-            observations = [.. snapshots.Select(static snapshot => new Observation(snapshot.Date, snapshot.TotalEquity, snapshot.Cash, Holdings(snapshot)))];
+            observations = [.. snapshots.Select(static snapshot => new Observation(snapshot.Date, snapshot.TotalEquity, snapshot.Cash,
+                NormalizeCurrency(snapshot.FunctionalCurrency), Holdings(snapshot)))];
         }
 
         if (observations.Length == 0)
@@ -639,7 +706,10 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
 
     private static string Date(DateOnly value) => value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    private sealed record Observation(DateOnly Date, decimal Equity, decimal Cash, IReadOnlyDictionary<string, decimal> Holdings);
+    private static string? NormalizeCurrency(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
+
+    private sealed record Observation(DateOnly Date, decimal Equity, decimal Cash, string? Currency, IReadOnlyDictionary<string, decimal> Holdings);
 
     private sealed record Side(
         StrategyRunEntry Run,
