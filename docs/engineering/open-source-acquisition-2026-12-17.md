@@ -1,0 +1,114 @@
+# Open-source acquisition: ledger invariant verification — 2026-12-17
+
+**Status:** partial assessment and test-only implementation; independent review required
+
+**Baseline:** `origin/main` at `28e14a3400c52ff35dc8870642a7baa4f5b978d6`.
+**Risk:** Level 2. **Evidence:** synthetic, in-memory only.
+
+## Summary and scope
+
+Meridian already has QLNet bond checks, HiGHS optimization, Math.NET numerical admission,
+Apache Arrow interchange, QuickFIX/n drop copy, DuckDB, and FsCheck. Reintroducing those
+foundations would duplicate existing work. This batch reuses the pinned FsCheck generator and
+shrinker to exercise accounting histories, corrections, chronological reads and reconstruction.
+It does not introduce a package or alter runtime accounting, posting, or financial authority.
+
+This is **not a fresh comprehensive review of all candidates or all passes A–T**. The
+[2026-12-14 register](open-source-acquisition-2026-12-14/acquisition-register.md) carries 76
+component records; the [2026-12-11 register and JSON](open-source-acquisition-2026-12-11/acquisition-register.md)
+contain the detailed candidate fields, and the
+[2026-12-14 portfolio](open-source-acquisition-2026-12-14/opportunity-portfolio.md) lists 60
+weighted opportunities and simpler alternatives. These are dated evidence, not current
+recommendations without rechecking. The [2026-12-11 assessment](open-source-acquisition-2026-12-11/README.md)
+records its own independently investigated passes. This run revisited selected financial-math,
+optimization, accounting-verification, reliability and licensing sources below; it did not
+repeat the remaining passes or verify every historical row.
+
+## Baseline and overlap
+
+The checkout was clean and `origin/main` resolved to the baseline above. `global.json` requests
+SDK 10.0.100 with latest-minor roll-forward; the system initially had only SDK 11.0.101. SDK
+10.0.405 was installed in the session workspace for validation. Product Windows/WPF acceptance
+is separate from Linux tests.
+
+The active PR list included bond-discovery work (#4444), financial contract economics (#4428,
+#4415, #4410), LEAN fee integration (#4427), and EDGAR discovery (#4414). Those are not evidence
+that a feature is merged. This batch avoids their financial and provider paths.
+
+Source at the baseline includes `QlNetBondPricingCheck` and `QlNetBondScheduleCheck` under
+`src/Meridian.Instruments/FixedIncome/Verification/`, `HighsOptimizationBackend` and
+`QuadraticMatrixAnalysis` under `src/Meridian.Optimization/`, and FsCheck properties in
+`tests/Meridian.Tests/Ledger/LedgerIntegrationTests.cs`. The latter cover generated balanced
+line ordering and duplicate line IDs. Fixed reversal examples exist in
+`tests/Meridian.Tests/Ledger/LedgerJournalReversalTests.cs`; they do not establish the
+generated, out-of-order history and reconstruction scenario added here.
+
+## Refreshed upstream observations
+
+Source was inspected at the versions linked below; upstream suites were not executed. Licenses
+are evidence, not legal approval, and no new component is shipped.
+
+| Component | Inspected source and license | Disposition and limitations |
+| --- | --- | --- |
+| FsCheck 3.6.0 | [Property API](https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/src/FsCheck.Xunit/PropertyAttribute.fs), [replay example](https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/examples/FsCheck.Examples.Xunit.CSharp/ReplayExample.cs), [BSD-3-Clause license](https://github.com/fscheck/FsCheck/blob/1ef52cfc65d5c318f5ee4da467df9087ad03e34c/License.txt) | Already pinned test dependency; use as a generator and shrinker, not as an independent accounting engine. |
+| QLNet 1.13.2 | [Black formula](https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/src/QLNet/Pricingengines/BlackFormula.cs), [cap/floor tests](https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/tests/QLNet.Tests/T_CapFloor.cs), [BSD license](https://github.com/amaggiulli/QLNet/blob/571d01e9ae72feb32f3ee4c4eeff184fa432c5b4/LICENSE) | Existing non-authoritative bond verification. Cap/floor analytics are a possible future study, not implemented here; curves, fixings, volatility, dates, conventions and negative-rate treatment need explicit admission. |
+| QuantLib 1.44.1 | [numeric types](https://github.com/lballabio/QuantLib/blob/3d3fd3babb3c629e03b6f5dce71cc2907fbf723b/ql/types.hpp), [license](https://github.com/lballabio/QuantLib/blob/3d3fd3babb3c629e03b6f5dce71cc2907fbf723b/LICENSE.TXT) | Reference; C++/SWIG deployment is a cost and binary64 results are not authoritative decimal accounting. |
+| Math.NET 5.0.0 | [project](https://github.com/mathnet/mathnet-numerics/blob/4435308e1b0efcb40dc483140059a4e3a2204044/src/Numerics/Numerics.csproj), [MIT license](https://github.com/mathnet/mathnet-numerics/blob/4435308e1b0efcb40dc483140059a4e3a2204044/LICENSE.md) | Already used for managed eigendecomposition; numerical residuals and tolerances remain material. |
+| HiGHS 1.16.1 | [tag](https://github.com/ERGO-Code/HiGHS/tree/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da), [package notes](https://github.com/ERGO-Code/HiGHS/blob/ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da/nuget/README.md) | Existing MIT solver. `Directory.Packages.props` pins 1.16.1 but its comment still names the 1.16.0 commit `f3f113d2`; the backend identifies `ae2dc9ee`. Review and correct that provenance discrepancy separately. |
+| OR-Tools 9.15 | [.NET package](https://github.com/google/or-tools/blob/551ad10d94835c99e5e1e684500d3db398c0e345/ortools/dotnet/Google.OrTools-full.csproj.in), [integer model](https://github.com/google/or-tools/blob/551ad10d94835c99e5e1e684500d3db398c0e345/ortools/sat/cp_model.proto), [Apache-2.0](https://github.com/google/or-tools/blob/551ad10d94835c99e5e1e684500d3db398c0e345/LICENSE) | Defer another solver until a discrete problem requires CP-SAT; integer scaling and overflow bounds require review. |
+| ACTUS service | [service build](https://github.com/actusfrf/actus-service/blob/7293157a7f272925dbce68b5a037d2e23c585c9e/build.gradle.kts), [events API](https://github.com/actusfrf/actus-service/blob/7293157a7f272925dbce68b5a037d2e23c585c9e/src/main/java/org/actus/webapp/controllers/EventController.java), [core license](https://github.com/actusfrf/actus-core-license/blob/7677145ac1b58b1677d8d2519b316ed6de7889fa/actus-core-license.md) | Defer incorporation. The Apache-licensed Java service depends on a separately licensed core; exact core source and artifact license were not verified. |
+| Microsoft Coyote 1.8.0 | [testing engine](https://github.com/microsoft/coyote/blob/7ce5e1d8674ab0fef49380e03181217723dbb72e/Source/Test/SystematicTesting/TestingEngine.cs), [rewriting limitations](https://github.com/microsoft/coyote/blob/7ce5e1d8674ab0fef49380e03181217723dbb72e/docs/concepts/binary-rewriting.md), [MIT license](https://github.com/microsoft/coyote/blob/7ce5e1d8674ab0fef49380e03181217723dbb72e/LICENSE) | Defer bounded concurrency exploration; rewriting, uncontrolled APIs, runtime compatibility and telemetry need review. |
+| Beancount 3.2.3 | [loader](https://github.com/beancount/beancount/blob/eeda2aa2a3204ffb980dab11220b2abde5e80b38/beancount/loader.py), [balance validation](https://github.com/beancount/beancount/blob/eeda2aa2a3204ffb980dab11220b2abde5e80b38/beancount/ops/validation.py), [license](https://github.com/beancount/beancount/blob/eeda2aa2a3204ffb980dab11220b2abde5e80b38/pyproject.toml) | Potential independent reference, with inferred balance tolerances and GPL-2.0-only licensing. A separate process does not settle distribution obligations. |
+| hledger 2.0 | [balancing](https://github.com/simonmichael/hledger/blob/30d558d27a011a721d5c279b5aa8df2e38ea89f7/hledger-lib/Hledger/Data/Balancing.hs), [license](https://github.com/simonmichael/hledger/blob/30d558d27a011a721d5c279b5aa8df2e38ea89f7/hledger-lib/hledger-lib.cabal) | Potential independent reference; GPL-3.0-or-later, commodity precision, conversions and virtual postings require mapping and legal review. |
+| TigerBeetle 0.18.1 | [.NET client](https://github.com/tigerbeetle/tigerbeetle/blob/6966f637c9d38cf1d07d46e701b6952ec3c89eaa/src/clients/dotnet/TigerBeetle/Client.cs), [integration tests](https://github.com/tigerbeetle/tigerbeetle/blob/6966f637c9d38cf1d07d46e701b6952ec3c89eaa/src/clients/dotnet/TigerBeetle.Tests/IntegrationTests.cs), [package license](https://github.com/tigerbeetle/tigerbeetle/blob/6966f637c9d38cf1d07d46e701b6952ec3c89eaa/src/clients/dotnet/TigerBeetle/TigerBeetle.props) | Apache-2.0 database/server, not a lightweight test dependency or a replacement for Meridian's ledger. Defer a separate synthetic comparison. |
+
+## Selected batch and provenance
+
+The previous portfolio ranked generated posting/replay histories (VOP-03) at 87/100 using
+subjective 20/20/15/10/10/10/5/5/5 weights. This narrower batch is a first step, not completion of
+VOP-03. A simpler alternative is a handful of fixed reversal examples; FsCheck adds bounded
+generated histories and failure shrinking without another dependency. Reimplementing a general
+generator, shrinking and replay facility would plausibly take several engineer-weeks; this is
+an estimate, not measured saved time.
+
+`FsCheck.Xunit` **3.6.0** is already centrally pinned in `Directory.Packages.props` and referenced
+by `tests/Meridian.FSharp.Tests/Meridian.FSharp.Tests.fsproj`. Its release tag resolves to commit
+`1ef52cfc65d5c318f5ee4da467df9087ad03e34c`. Copyright (c) 2008–2014 Kurt Schelfthout;
+BSD-3-Clause requires retaining the notice, conditions and disclaimer on redistribution.
+The test package's .NET Standard group depends on FsCheck 3.6.0, FSharp.Core and
+`xunit.extensibility.execution`; resolved versions follow Meridian's package management. The
+package and upstream source are unmodified; no source is copied and no runtime deployment is
+added. For an upgrade, review the exact package license and dependencies and rerun these
+properties and existing FsCheck suites. Financial review remains required.
+
+The new tests generate up to 25 synthetic USD interest journals per history, post them in reverse
+date order, append distinct-ID reversals, check independently summed cash and income balances,
+check historical as-of balances, preserve equal-date posting order and line IDs during
+reconstruction, and reject a duplicate. The generator uses seed `20261217` and 200 cases;
+the reversal implementation generates fresh line UUIDs, so those IDs are not fixed by the seed.
+A separate linked, balanced but incorrect correction leaves a hand-calculated USD -0.01
+discrepancy, demonstrating that balance alone does not prove economic equivalence. FsCheck
+generates and shrinks inputs; it is **not** an independent ledger implementation. The replay is
+in-memory `Ledger` reconstruction, not PostgreSQL recovery, idempotent store replay, concurrency,
+approval, period-lock or crash-recovery proof. Amounts are bounded to 0.01–1,000.00 USD; sub-cent,
+overflow and other-currency behavior are not covered by this batch.
+
+## Validation and remaining work
+
+The focused command
+`dotnet test tests/Meridian.FSharp.Tests/Meridian.FSharp.Tests.fsproj -c Release --no-restore -p:EnableWindowsTargeting=true -p:FSharpTestSlice=Ledger --filter FullyQualifiedName~LedgerReversalPropertyTests --verbosity quiet`
+passed two tests on Linux with SDK 10.0.405. A baseline run of the existing `LedgerKernelTests`
+passed 57 tests before the change. The same test command without the filter passed the complete
+`FSharpTestSlice=Ledger` slice: 135 tests, none skipped. The complete project command
+`dotnet test tests/Meridian.FSharp.Tests/Meridian.FSharp.Tests.fsproj -c Release --no-restore -p:EnableWindowsTargeting=true --verbosity quiet`
+passed 663 tests, none skipped. `dotnet list tests/Meridian.FSharp.Tests/Meridian.FSharp.Tests.fsproj package --vulnerable --include-transitive --no-restore`
+reported no known vulnerabilities from the configured NuGet source; this is a time-limited
+feed result, not a security guarantee. These results do not certify upstream, database, WPF,
+browser or production behavior. No benchmark or measured development-efficiency comparison was
+run. The full local `bash scripts/ci.sh` was not run; hosted required checks remain authoritative.
+
+Further work should refresh the remaining upstream and Meridian evidence, re-evaluate the
+historical ranking against current source and open PRs, and develop a genuine independent ledger
+oracle with discrepancy detection. Storage-backed replay, concurrency and operator acceptance
+require separate tests. Financial review of the property scope and licensing/distribution review
+for any future external oracle remain outstanding.
