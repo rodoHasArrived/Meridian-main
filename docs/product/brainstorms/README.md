@@ -64,6 +64,7 @@ This review is refreshed at the 2026-12-17 inspected revision. The source and ro
 | `SOG` | Strategy, order management and governed execution | 2026-12-03 | 15 + 4 cross-cutting | 2 built, 10 partial, 7 not started | [pinned](https://github.com/rodoHasArrived/Meridian-main/blob/1773916f6700219f8c57999eed788c3582577031/docs/product/brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md) |
 | `CAP` | Fund capital architecture and development opportunities | 2026-12-11, updated 2026-12-14 | ranked list | Kept in place: [fund-capital-discovery.md](fund-capital-discovery.md) | — |
 | `CUR` | Current-state operator, evidence and close opportunities | 2026-12-17 | 4 | Open: cross-lane action handoff, close replay, Number Passport and reciprocal intercompany review | — |
+| `IDR` | Investment discovery and research origination | 2026-12-17 | 20 | Research hypotheses and existing workflow boundaries; [review](../reviews/investment-discovery-review-2026-12-17.md) | — |
 
 Related follow-up reviews: [Strategy/OMS governance review (2026-12-06)](../reviews/strategy-oms-governance-review-2026-12-06.md)
 re-checked the `SOG` ideas and added two missed gaps. [Recurring opportunity review (2026-12-03)](../reviews/recurring-opportunity-review-2026-12-03.md)
@@ -119,6 +120,12 @@ reach a strategy decision or an order.
 | `DEP-3` | Align `BacktestToLivePromoter.EvaluatePromotionThresholds` with the enforced walk-forward policy | Done 2026-12-15 by deletion. The helper had no production caller, so it was removed with its F# interop entry. `PromotionService` is the only evaluation path and enforces all four walk-forward criteria. | S | — | None |
 | `SOG-G4`, `DEP-3` | Promoted-evidence drift monitor and auto-demotion record | Partial. `StrategyRunParityService` compares a run with its parent on P&L and fills, and sets the parent's assumed slippage beside the run's cost against decision prices (`StrategyRunCostComparison`). No band, monitor or demotion record. | S–M (slippage), L (all) | `W13-STRAT-001` | Store the promoted run's slippage distribution on the promotion record |
 | `HV-7` | User-facing reproducibility manifest for a run | Partial. Retained-entry digest and `EngineRunManifest` exist; no operator-facing manifest. | M | — | Surface the existing digest and inputs on the run detail |
+| `IDR-O05` | Guarded earnings yield | Not established for issuer facts and share-class prices. | L | — | Verify share-class and split compatibility before calculating a ratio. |
+| `IDR-O06`–`O07` | Comparable reported growth and margins | EDGAR retains fact evidence; same-period, restatement and denominator rules require explicit admission. | M | — | Compare two admissible same-unit periods without substituting missing facts. |
+| `IDR-O12` | Desktop discovery journey | Shared discovery routes exist; WPF has no equivalent discovery panel. | M | `W8-WPF-PARITY-001` | Consume the shared screen and retained-population contracts; validate on Windows. |
+| `IDR-O13` | Financing-adjusted bond research | Bond and financing evidence have distinct scopes and dates. | L | — | Compare same-currency, dated funding and bond assumptions with both sources visible. |
+| `IDR-O14` | Bond agency-rating conflict explanation | Bond screening exposes missing and conflicting rating gaps. | M | — | Show eligible observations for one agency and cutoff without inventing an ordinal. |
+| `IDR-O16` | Frozen-population relative-value study | Pair-statistics and population seams exist; a joined journey needs validation. | M | `W13-STRAT-001` | Select a pair and verify common observations, basis and currency. |
 
 ### 3. Order management and execution safety
 
