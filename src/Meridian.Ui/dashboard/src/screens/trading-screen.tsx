@@ -10,6 +10,7 @@ import { ExecutionJournalSection } from "./trading-screen.execution-quality";
 import { ConfirmActionDialog } from "./trading-screen.confirm-dialog";
 import { cancelAllDisabledReason } from "./trading-screen.cancel-preview";
 import { PaperReconciliationPanel } from "./trading-screen.paper-reconciliation";
+import { PaperSessionTcaPanel } from "./trading-screen.paper-session-tca";
 import { MarkFreshnessCell } from "@/components/meridian/mark-freshness-cell";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
 import { Link, useLocation } from "react-router-dom";
@@ -31,6 +32,7 @@ import { LiveAuthorizationRevokeForm } from "@/screens/trading-screen.live-autho
 import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { OrderStatusBanner } from "@/components/ui/order-status-banner";
 import { TradingOrderTicketForm } from "@/screens/trading-screen.order-ticket-form";
+import { HeldExposurePanel } from "@/screens/trading-screen.held-exposure";
 import { Select } from "@/components/ui/select";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { TradingRiskControls } from "@/components/ui/trading-risk-controls";
@@ -822,6 +824,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               orderTicket={orderTicket}
               preview={<>
                 <OrderPreviewPanel preview={orderTicket.preview} />
+                <HeldExposurePanel symbol={orderTicket.controls.symbol.value} side={orderTicket.controls.side.value} quantity={orderTicket.controls.quantity.value} />
                 <BrokerOrderTermsPanel declaration={orderTicket.declaration} orderType={orderTicket.controls.type.value} sessionIntent={orderTicket.sessionIntent} />
                 <ServerOrderPreviewPanel
                   preview={orderTicket.serverPreview} error={orderTicket.serverPreviewError}
@@ -2040,6 +2043,7 @@ function PaperSessionDetailPanelView({ detail }: { detail: PaperSessionDetailPan
       )}
 
       {detail.replay && <PaperSessionReplayPanelView panel={detail.replay} />}
+      <PaperSessionTcaPanel key={`tca-${detail.sessionId}`} sessionId={detail.sessionId} />
       <PaperReconciliationPanel key={detail.sessionId} sessionId={detail.sessionId} />
     </div>
   );

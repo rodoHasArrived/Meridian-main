@@ -108,6 +108,7 @@ describe("workspace nav view model", () => {
       "/portfolio/brokerage-sync",
       "/portfolio/cash-ladder",
       "/portfolio/family-office",
+      "/portfolio/holdings-migration",
       "/portfolio/loan-book",
       "/portfolio/nav"
     ]);
