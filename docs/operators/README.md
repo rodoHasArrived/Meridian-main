@@ -2,7 +2,7 @@
 title: Operator Documentation
 status: active
 owner: core-team
-reviewed: 2026-12-16
+reviewed: 2026-12-17
 audience: operators
 ---
 
@@ -22,6 +22,23 @@ This is the canonical operator procedure lane for Meridian setup, provider workf
 Use this page when the question is: *how do I run, operate, repair, deploy, or support Meridian?*
 
 Lookup tables and contract shape belong in [Reference](../reference/README.md). Implementation behavior belongs in [Engineering](../engineering/README.md).
+
+## Procedure Versus Evidence
+
+A procedure tells an operator how to perform or investigate a bounded workflow. It is not, by itself,
+proof that the workflow passed independent review or is certified for production:
+
+- **Seeded/demo mode** proves the local navigation and synthetic casework only.
+- **Synthetic provider or database tests** prove adapter, contract and failure behavior on fixtures.
+- **Live connectivity** proves only the vendor/account environment observed by that run.
+- **Posting or publication** is governed by the route, role, approval, period-lock and evidence
+  requirements in [High-Consequence API Contracts](../reference/high-consequence-api-contracts.md).
+- **Recovery exercises** are meaningful only with their recorded scope and run evidence; the
+  [Failover and Recovery](failover-and-recovery.md) page distinguishes rehearsed steps from open gaps.
+
+Before a production action, complete [Operator Preflight](preflight-checklist.md), verify the
+installation matches [ADR-019](../adr/019-production-support-matrix-and-deployment-posture.md),
+and check the same release commit against [Implementation and Readiness](../product/implementation-todo-list.md).
 
 ## Canonical Operator Scope
 

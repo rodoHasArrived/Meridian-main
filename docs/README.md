@@ -2,13 +2,28 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-16
+**Reviewed:** 2026-12-17
 
 This update reviewed navigation and evidence routes.
 
 This is the canonical front door for Meridian documentation. Start from an audience or task below,
 then follow the named source of truth. Folder names alone do not establish current status: roadmap,
 source, and generated content remain registry-owned.
+
+## Read Capability Claims in Two Layers
+
+Meridian distinguishes current source evidence from broader delivery status:
+
+1. **Implemented and bounded** means source, tests or a retained workflow establish a specific
+   behavior. It does not prove every provider, installation, operator, or financial environment.
+2. **Roadmap, acceptance and production-readiness** are separate records. A roadmap row may be
+   implemented but not accepted, and an accepted capability may still be outside the supported
+   release envelope.
+
+Use the [latest documentation review](engineering/documentation-review-2026-12-17.md) for the
+evidence-based assessment of this documentation batch. Provider claims use
+`synthetic-verified`, `live-untested`, `live-verified`, and `unsupported` as defined in
+[Provider evidence labels](ai/solo-developer-workflow.md#provider-evidence-labels).
 
 ## Current Project Snapshot
 

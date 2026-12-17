@@ -2,9 +2,25 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-08
+**Reviewed:** 2026-12-17
 
 This is the canonical lookup lane for Meridian APIs, environment variables, CLI/configuration surfaces, schemas, provider capability matrices, glossary-style definitions, and stable product/reference tables.
+
+## How to Read a Reference Claim
+
+Reference pages describe contracts and stable lookup shapes. They do not certify a provider,
+installation or production release:
+
+- A mapped HTTP route does not prove the response, permission or data shape is operationally complete.
+- A declared provider capability does not prove credentials, entitlement, live connection or data
+  coverage. Use the [adapter readiness matrix](../source/generated/adapter-readiness-matrix.md),
+  [provider capability matrix](provider-capability-matrix.md) and
+  [provider validation matrix](provider-validation-matrix.md) together.
+- A configuration key does not prove that a value is valid for a given deployment. Use
+  [Environment Variables](environment-variables.md), [Appsettings Schema](appsettings-schema.md),
+  and the host's `--validate-config` / operator preflight checks.
+- A passing unit or synthetic test does not establish a live-vendor run or independent financial
+  review. Use the [validation evidence map](../testing/validation-evidence-map.md).
 
 ## What Is Canonical Here
 
