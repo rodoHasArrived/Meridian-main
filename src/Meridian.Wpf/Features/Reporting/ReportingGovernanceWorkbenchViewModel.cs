@@ -5,6 +5,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Reporting;
 using Meridian.Contracts.Workstation;
+using Meridian.Reporting;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Meridian.Wpf.ViewModels;

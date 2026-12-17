@@ -1,6 +1,7 @@
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Reporting;
 using Meridian.Contracts.Workstation;
+using Meridian.Reporting;
 using Meridian.Ui.Services;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
