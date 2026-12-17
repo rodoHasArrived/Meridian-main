@@ -1,17 +1,18 @@
-# Open-source acquisition: ledger invariant verification — 2026-12-17
+# Open-source acquisition: financial verification and statement safety — 2026-12-17
 
-**Status:** partial assessment and test-only implementation; independent review required
+**Status:** partial assessment and implementation; independent review required
 
 **Baseline:** `origin/main` at `28e14a3400c52ff35dc8870642a7baa4f5b978d6`.
-**Risk:** Level 2. **Evidence:** synthetic, in-memory only.
+**Risk:** Level 2. **Evidence:** synthetic; live institution compatibility is untested.
 
 ## Summary and scope
 
 Meridian already has QLNet bond checks, HiGHS optimization, Math.NET numerical admission,
 Apache Arrow interchange, QuickFIX/n drop copy, DuckDB, and FsCheck. Reintroducing those
 foundations would duplicate existing work. This batch reuses the pinned FsCheck generator and
-shrinker to exercise accounting histories, corrections, chronological reads and reconstruction.
-It does not introduce a package or alter runtime accounting, posting, or financial authority.
+shrinker for accounting histories, compares synthetic balances with an optional Ledger CLI, and
+rejects unsafe OFX encoding before statement import. It introduces no package and does not alter
+runtime accounting, posting, or financial authority.
 
 This is **not a fresh comprehensive review of all candidates or all passes A–T**. The
 [2026-12-14 register](open-source-acquisition-2026-12-14/acquisition-register.md) carries 76
@@ -20,9 +21,9 @@ contain the detailed candidate fields, and the
 [2026-12-14 portfolio](open-source-acquisition-2026-12-14/opportunity-portfolio.md) lists 60
 weighted opportunities and simpler alternatives. These are dated evidence, not current
 recommendations without rechecking. The [2026-12-11 assessment](open-source-acquisition-2026-12-11/README.md)
-records its own independently investigated passes. This run revisited selected financial-math,
-optimization, accounting-verification, reliability and licensing sources below; it did not
-repeat the remaining passes or verify every historical row.
+records its own independently investigated passes. The
+[research supplement](open-source-acquisition-2026-12-17-research.md) records four independent
+grouped source investigations; they did not repeat all twenty passes or verify every historical row.
 
 ## Baseline and overlap
 
@@ -33,7 +34,8 @@ is separate from Linux tests.
 
 The active PR list included bond-discovery work (#4444), financial contract economics (#4428,
 #4415, #4410), LEAN fee integration (#4427), and EDGAR discovery (#4414). Those are not evidence
-that a feature is merged. This batch avoids their financial and provider paths.
+that a feature is merged. An OFX change also overlaps the FinancialOperations project touched by
+#4382; inspect current branch state before integrating either change.
 
 Source at the baseline includes `QlNetBondPricingCheck` and `QlNetBondScheduleCheck` under
 `src/Meridian.Instruments/FixedIncome/Verification/`, `HighsOptimizationBackend` and
@@ -93,6 +95,41 @@ in-memory `Ledger` reconstruction, not PostgreSQL recovery, idempotent store rep
 approval, period-lock or crash-recovery proof. Amounts are bounded to 0.01–1,000.00 USD; sub-cent,
 overflow and other-currency behavior are not covered by this batch.
 
+The separate optional `build/scripts/verification/ledger-differential.py` runs Meridian's existing
+text-journal CLI and an operator-provided Ledger CLI against fixed synthetic, explicit USD postings.
+It checks signed account balances against independent hand calculations, then runs both engines on a
+deliberately different but balanced one-cent correction and compares it with the original reference.
+It fails on missing,
+malformed, incomplete or divergent output and process failures. This is a controlled mismatch
+between inputs, not evidence that the external engine detects every incorrect real-world posting.
+No live journal is accepted or exported. Run after building the host and installing Ledger separately:
+
+```bash
+dotnet build src/Meridian/Meridian.csproj -c Release -p:EnableWindowsTargeting=true
+python3 build/scripts/verification/ledger-differential.py \
+  --dotnet "$(command -v dotnet)" \
+  --meridian-dll src/Meridian/bin/Release/net10.0/Meridian.dll \
+  --ledger "$(command -v ledger)"
+```
+
+The tool isolates configuration in a temporary directory, uses bounded subprocesses and does not
+ship Ledger. It only compares final account balances; it does not verify postings, identities,
+currency conversion, durable state, approval, period locks or as-of semantics.
+
+### OFX encoding admission
+
+The [LibOFX preprocessing source](https://github.com/libofx/libofx/blob/ea5d1cb71a6319b689a87249d53c96f719821113/lib/ofx_preproc.cpp)
+informed the encoding-risk investigation; it is GPL-2.0-or-later research material, not copied,
+linked, packaged, or executed by Meridian. Meridian's existing connector previously decoded
+invalid bytes using replacement characters, potentially changing account identifiers or transaction
+descriptions. The connector now strictly decodes UTF-8 and returns a blocking issue without
+statement records for invalid bytes or unsupported/ambiguous declarations. It permits ASCII-only
+legacy OFX 1.x declarations using `USASCII` and `1252`; non-ASCII legacy encodings require a
+separately obtained UTF-8 export. These are bounded statement-import checks, not a general LibOFX
+integration or a claim that every institution's exports are supported. Meridian remains authoritative
+for statement admission and subsequent reconciliation. Synthetic regression cases were authored
+but have not yet been executed; institution exports are **live-untested**.
+
 ## Validation and remaining work
 
 The focused command
@@ -107,8 +144,30 @@ feed result, not a security guarantee. These results do not certify upstream, da
 browser or production behavior. No benchmark or measured development-efficiency comparison was
 run. The full local `bash scripts/ci.sh` was not run; hosted required checks remain authoritative.
 
+On Linux, `dotnet build src/Meridian/Meridian.csproj -c Release
+-p:EnableWindowsTargeting=true --verbosity quiet` succeeded with 817 warnings and no errors.
+`python3 -m unittest tests/scripts/test_ledger_differential.py -v` passed nine tests. The
+documented synthetic comparison also passed against separately unpacked Ubuntu Ledger package
+`3.3.2-1build4` (`3.3.2-20230330` at runtime); its altered balanced correction was detected.
+The local package SHA-256 was
+`1af6fa83b3c365f5e0fa8e6da80fa115e2271c294d6d5a356de9dc11faac56d3`. A session-local wrapper
+explicitly supplied that unpacked package's library paths; the verifier does not inherit loader
+paths. Upstream [v3.3.2](https://github.com/ledger/ledger/tree/abc7c069b91f513ecfafe562cb7b39829250d2df)
+resolves to commit `abc7c069b91f513ecfafe562cb7b39829250d2df`, but package-to-commit
+correspondence was not independently established. The binary is not included in Meridian, and its
+complete transitive license and security review was not performed. The comparison used an isolated
+temporary journal and made no live provider calls.
+
+`dotnet build src/Meridian.FinancialOperations/Meridian.FinancialOperations.csproj --no-restore
+/p:EnableWindowsTargeting=true -m:1 --verbosity quiet` passed on the final connector code. The
+focused `dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --no-restore
+/p:EnableWindowsTargeting=true -m:1 --filter
+'FullyQualifiedName~OfxStatementConnectorTests|FullyQualifiedName~StatementImportServiceTests'
+--verbosity quiet` did not complete: after the missing test assets were restored, disk headroom fell
+below 1 GiB and the local run was stopped. Its tests must run in a suitably provisioned environment.
+
 Further work should refresh the remaining upstream and Meridian evidence, re-evaluate the
-historical ranking against current source and open PRs, and develop a genuine independent ledger
-oracle with discrepancy detection. Storage-backed replay, concurrency and operator acceptance
-require separate tests. Financial review of the property scope and licensing/distribution review
-for any future external oracle remain outstanding.
+historical ranking against current source and open PRs, and expand the independent ledger comparison
+beyond its single synthetic final-balance scenario. Storage-backed replay, concurrency and operator
+acceptance require separate tests. Financial review of the property scope and licensing/distribution
+review for any future packaged external oracle remain outstanding.

@@ -1,4 +1,5 @@
 using System.Text;
+using System.Xml;
 using Meridian.Contracts.Integrity;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors.Ofx;
@@ -14,6 +15,7 @@ public sealed class OfxStatementConnector(
     StatementIngressLimits? ingressLimits = null) : IStatementConnector
 {
     private readonly StatementIngressLimits _limits = ingressLimits ?? StatementIngressLimits.Default;
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     public const string ConnectorId = "ofx";
 
@@ -34,7 +36,9 @@ public sealed class OfxStatementConnector(
             return true;
         }
 
-        return OfxDocumentParser.LooksLikeOfx(Encoding.UTF8.GetString(SniffSpan(document)));
+        // Sniffing may end in the middle of a UTF-8 sequence. Latin-1 maps bytes losslessly;
+        // it is only used to recognize ASCII OFX markers, never to decode statement values.
+        return OfxDocumentParser.LooksLikeOfx(Encoding.Latin1.GetString(SniffSpan(document)));
     }
 
     public async Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)
@@ -69,7 +73,24 @@ public sealed class OfxStatementConnector(
             return EmptyResult(profileId, issues);
         }
 
-        var content = Encoding.UTF8.GetString(document.Content.Span);
+        string content;
+        try
+        {
+            content = StrictUtf8.GetString(document.Content.Span);
+        }
+        catch (DecoderFallbackException)
+        {
+            issues.Add(StatementParseIssue.Error("OFX_INVALID_UTF8",
+                "The OFX statement contains invalid UTF-8 bytes; legacy encodings are not supported. Obtain a UTF-8 export."));
+            return EmptyResult(profileId, issues);
+        }
+
+        if (EncodingDeclarationIssue(content) is { } encodingIssue)
+        {
+            issues.Add(encodingIssue);
+            return EmptyResult(profileId, issues);
+        }
+
         if (!OfxDocumentParser.LooksLikeOfx(content))
         {
             issues.Add(StatementParseIssue.Error("NOT_OFX", "The file does not look like an OFX 1.x or 2.x statement."));
@@ -199,6 +220,83 @@ public sealed class OfxStatementConnector(
     {
         var span = document.Content.Span;
         return span.Length > 512 ? span[..512] : span;
+    }
+
+    private static StatementParseIssue? EncodingDeclarationIssue(string content)
+    {
+        static StatementParseIssue Unsupported(string detail) =>
+            StatementParseIssue.Error("OFX_UNSUPPORTED_ENCODING", detail);
+
+        if (content.Contains('\0'))
+            return Unsupported("The OFX statement contains NUL characters and cannot be interpreted as a supported text encoding.");
+
+        var firstTag = content.IndexOf('<');
+        var header = firstTag < 0 ? content : content[..firstTag];
+        string? encoding = null;
+        string? charset = null;
+        using (var lines = new StringReader(header))
+        {
+            while (lines.ReadLine() is { } line)
+            {
+                var separator = line.IndexOf(':');
+                var key = (separator < 0 ? line : line[..separator]).Trim();
+                if (!key.Equals("ENCODING", StringComparison.OrdinalIgnoreCase)
+                    && !key.Equals("CHARSET", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var value = separator < 0 ? string.Empty : line[(separator + 1)..].Trim();
+                if (key.Equals("ENCODING", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (encoding is not null)
+                        return Unsupported("Duplicate OFX ENCODING declarations cannot be interpreted safely.");
+                    encoding = value;
+                }
+                else
+                {
+                    if (charset is not null)
+                        return Unsupported("Duplicate OFX CHARSET declarations cannot be interpreted safely.");
+                    charset = value;
+                }
+            }
+        }
+
+        if (encoding is not null || charset is not null)
+        {
+            if (!string.Equals(encoding, "USASCII", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(charset, "1252", StringComparison.OrdinalIgnoreCase))
+                return Unsupported("Unsupported or incomplete OFX ENCODING/CHARSET declaration; obtain a UTF-8 export.");
+
+            if (content.Any(static character => character > '\x7f'))
+                return Unsupported("OFX USASCII/1252 declarations are supported only for ASCII-only content; legacy decoding is not supported.");
+        }
+
+        var body = firstTag < 0 ? string.Empty : content[firstTag..];
+        if (body.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase))
+        {
+            if (encoding is not null || charset is not null)
+                return Unsupported("Combined OFX and XML encoding declarations cannot be interpreted safely.");
+
+            var end = body.IndexOf("?>", StringComparison.Ordinal);
+            if (end < 0 || end > 4096)
+                return Unsupported("The XML encoding declaration is incomplete or too long.");
+
+            try
+            {
+                using var reader = XmlReader.Create(new StringReader(body[..(end + 2)] + "<root/>"),
+                    new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+                if (!reader.Read() || reader.NodeType != XmlNodeType.XmlDeclaration)
+                    return Unsupported("The XML encoding declaration is malformed.");
+                var xmlEncoding = reader.GetAttribute("encoding");
+                if (xmlEncoding is not null && !string.Equals(xmlEncoding, "UTF-8", StringComparison.OrdinalIgnoreCase))
+                    return Unsupported("The XML declaration specifies an unsupported encoding; obtain a UTF-8 export.");
+            }
+            catch (XmlException)
+            {
+                return Unsupported("The XML encoding declaration is malformed.");
+            }
+        }
+
+        return null;
     }
 
     private static StatementParseResult EmptyResult(string? profileId, IReadOnlyList<StatementParseIssue> issues)

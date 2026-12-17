@@ -1,3 +1,4 @@
+using System.Text;
 using FluentAssertions;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -90,6 +91,74 @@ public sealed class OfxStatementConnectorTests : IDisposable
         positions.Select(position => position.Symbol).Should().BeEquivalentTo("037833100", "922908363");
         positions.Should().OnlyContain(position => position.TradeDate == new DateOnly(2026, 6, 30));
         positions.Single(position => position.Symbol == "922908363").Quantity.Should().Be(250.5m);
+    }
+
+    [Fact]
+    public async Task Parse_Utf8NonAscii_PreservesAccountIdentity()
+    {
+        var content = Encoding.UTF8.GetString(StatementConnectorTestData.ReadFixture("ofx-211-investment.ofx"))
+            .Replace("FUND-A-INV", "FUND-É-投資", StringComparison.Ordinal);
+        var result = await _connector.ParseAsync(new StatementSourceDocument("utf8.ofx", Encoding.UTF8.GetBytes(content)));
+
+        result.HasErrors.Should().BeFalse();
+        result.Records.Should().HaveCount(4);
+        result.Records.Should().OnlyContain(record => record.Account == "FUND-É-投資");
+    }
+
+    [Fact]
+    public async Task Parse_XmlDeclarationWithoutEncoding_DefaultsToUtf8()
+    {
+        var content = Encoding.UTF8.GetString(StatementConnectorTestData.ReadFixture("ofx-211-investment.ofx"))
+            .Replace(" encoding=\"UTF-8\"", "", StringComparison.Ordinal)
+            .Replace("FUND-A-INV", "FUND-É-投資", StringComparison.Ordinal);
+        var bytes = Encoding.UTF8.GetBytes(content);
+        using var reader = System.Xml.XmlReader.Create(new MemoryStream(bytes));
+        System.Xml.Linq.XDocument.Load(reader).Descendants("ACCTID").Single().Value.Should().Be("FUND-É-投資");
+
+        var result = await _connector.ParseAsync(new StatementSourceDocument("utf8-default.ofx", bytes));
+
+        result.HasErrors.Should().BeFalse();
+        result.Records.Should().HaveCount(4);
+        result.Records.Should().OnlyContain(record => record.Account == "FUND-É-投資");
+    }
+
+    [Theory]
+    [InlineData(0xE9)]
+    [InlineData(0xFF)]
+    public async Task Parse_InvalidUtf8AfterValidRows_BlocksWithoutRecords(int invalidByte)
+    {
+        var bytes = StatementConnectorTestData.ReadFixture("ofx-102-bank.ofx")
+            .Concat([(byte)invalidByte]).ToArray();
+        var document = new StatementSourceDocument("legacy.ofx", bytes);
+
+        var result = await _connector.ParseAsync(document);
+
+        result.HasErrors.Should().BeTrue();
+        result.Records.Should().BeEmpty();
+        result.Issues.Should().ContainSingle(issue => issue.Code == "OFX_INVALID_UTF8"
+            && issue.Severity == StatementParseIssue.ErrorSeverity);
+    }
+
+    [Theory]
+    [InlineData("ENCODING:USASCII\nCHARSET:1252\n", "é")]
+    [InlineData("ENCODING:USASCII\n", "A")]
+    [InlineData("CHARSET:1252\n", "A")]
+    [InlineData("ENCODING:USASCII\nCHARSET:1252\nCHARSET:1252\n", "A")]
+    [InlineData("ENCODING:UTF-16\nCHARSET:1252\n", "A")]
+    [InlineData("<?xml version=\"1.0\" encoding=\"windows-1252\"?>", "A")]
+    [InlineData("<?xml version=\"1.0\" encoding=\"UTF-8\" encoding=\"UTF-8\"?>", "A")]
+    [InlineData("", "\0")]
+    public async Task Parse_UnsupportedOrAmbiguousDeclarations_FailClosed(string header, string accountSuffix)
+    {
+        var content = header + "<OFX><STMTRS><CURDEF>USD</CURDEF><BANKACCTFROM><ACCTID>A"
+            + accountSuffix + "</ACCTID></BANKACCTFROM><STMTTRN><TRNTYPE>CREDIT</TRNTYPE>"
+            + "<DTPOSTED>20260601</DTPOSTED><TRNAMT>10</TRNAMT></STMTTRN></STMTRS></OFX>";
+        var result = await _connector.ParseAsync(new StatementSourceDocument("unsupported.ofx", Encoding.UTF8.GetBytes(content)));
+
+        result.HasErrors.Should().BeTrue();
+        result.Records.Should().BeEmpty();
+        result.Issues.Should().ContainSingle(issue => issue.Code == "OFX_UNSUPPORTED_ENCODING"
+            && issue.Severity == StatementParseIssue.ErrorSeverity);
     }
 
     [Fact]
