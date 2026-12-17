@@ -2,6 +2,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Reporting;
 using Meridian.Contracts.Workstation;
+using Meridian.Reporting;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Meridian.Wpf.Features.Reporting;
@@ -23,6 +24,84 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
         text.Should().Contain("of version 7").And.Contain("WithinTolerance").And.Contain("income-policy@2").And.NotContain(reviewId);
         ReportingGovernanceWorkbenchViewModel.ApprovalReviewBindingText(bound with { ReviewEvidence = null })
             .Should().Be("no review evidence bound to this approval");
+    }
+
+    [Fact]
+    public async Task Approval_LoadsAndBindsTheExactCurrentReviewThenReopensItsRetainedCopy()
+    {
+        var client = new FakeReportingGovernanceApiClient { GovernedRun = BuildRun("InReview", 3) };
+        var reviewId = new string('a', 64);
+        client.CurrentReview = BuildReview("run-42", 3, new string('e', 64), reviewId);
+        var viewModel = CreateConfiguredViewModel(client);
+        viewModel.CurrentRunId = "run-42";
+
+        await viewModel.LoadGovernedRunCommand.ExecuteAsync(null);
+
+        viewModel.ReviewEvidenceStatusText.Should().Contain("version 3");
+        viewModel.ReviewLines.Should().ContainSingle().Which.Variance.Should().Be("5.00");
+        viewModel.ApprovalDecisionNote = "Reviewed retained comparison.";
+        viewModel.ApproveCommand.CanExecute(null).Should().BeTrue();
+
+        await viewModel.ApproveCommand.ExecuteAsync(null);
+
+        client.ApprovedReviewEvidenceId.Should().Be(reviewId);
+        client.RetainedReviewReads.Should().ContainSingle().Which.Should().Be(("run-42", reviewId));
+        viewModel.ReviewEvidenceStatusText.Should().Contain("exact retained review of version 3");
+        viewModel.ReviewLines.Should().ContainSingle().Which.Current.Should().Be("105.00");
+    }
+
+    [Fact]
+    public async Task ApprovalReviewUnavailable_DisablesApprovalAndCanRecoverByRefreshingReview()
+    {
+        var client = new FakeReportingGovernanceApiClient
+        {
+            GovernedRun = BuildRun("InReview", 3),
+            CurrentReviewFailure = ApiResponse<ReportingRunReview>.Fail("review store unavailable", 503)
+        };
+        var viewModel = CreateConfiguredViewModel(client);
+        viewModel.CurrentRunId = "run-42";
+
+        await viewModel.LoadGovernedRunCommand.ExecuteAsync(null);
+        viewModel.ApprovalDecisionNote = "Reviewed retained comparison.";
+
+        viewModel.ApproveCommand.CanExecute(null).Should().BeFalse();
+        viewModel.ReviewEvidenceStatusText.Should().Contain("review store unavailable");
+
+        client.CurrentReviewFailure = null;
+        await viewModel.RefreshReviewCommand.ExecuteAsync(null);
+
+        viewModel.ApproveCommand.CanExecute(null).Should().BeTrue();
+        viewModel.HasError.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ApprovalReviewForAnotherVersion_IsRejectedAndCannotAuthorizeApproval()
+    {
+        var client = new FakeReportingGovernanceApiClient { GovernedRun = BuildRun("InReview", 3) };
+        client.CurrentReview = BuildReview("run-42", 2, new string('e', 64), new string('a', 64));
+        var viewModel = CreateConfiguredViewModel(client);
+        viewModel.CurrentRunId = "run-42";
+
+        await viewModel.LoadGovernedRunCommand.ExecuteAsync(null);
+        viewModel.ApprovalDecisionNote = "Reviewed retained comparison.";
+
+        viewModel.ErrorText.Should().Contain("current governed run version");
+        viewModel.ApproveCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ApprovedRunWithoutBoundReview_DoesNotSubstituteTheCurrentComparison()
+    {
+        var client = new FakeReportingGovernanceApiClient { GovernedRun = BuildRun("Approved", 4) };
+        var viewModel = CreateConfiguredViewModel(client);
+        viewModel.CurrentRunId = "run-42";
+
+        await viewModel.LoadGovernedRunCommand.ExecuteAsync(null);
+
+        client.CurrentReviewReads.Should().BeEmpty();
+        client.RetainedReviewReads.Should().BeEmpty();
+        viewModel.ReviewEvidenceStatusText.Should().Contain("did not bind retained review evidence");
+        viewModel.ReviewLines.Should().BeEmpty();
     }
 
     [Fact]
@@ -824,6 +903,41 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
         return viewModel;
     }
 
+    private static ReportingRunReview BuildReview(
+        string runId,
+        long version,
+        string snapshotHash,
+        string reviewId) =>
+        new(
+            reviewId,
+            runId,
+            version,
+            snapshotHash,
+            "2026-06",
+            "USD",
+            "GAAP",
+            "prior-run",
+            2,
+            [new ReportingReviewChange("commissionRate", "0.001", "0.0015")],
+            [new ReportingReviewChange("income/dividend-row", "source-revision-1", "source-revision-2")],
+            [new ReportingReviewLine(
+                "income",
+                "dividend-income",
+                "amount",
+                "Changed",
+                "100.00",
+                "105.00",
+                "5.00",
+                "5.00",
+                ["prior-snapshot", "current-snapshot"])
+            {
+                IsMeasure = true,
+                MaterialityOutcome = "WithinTolerance"
+            }],
+            "WithinTolerance",
+            0,
+            []);
+
     private static GovernedReportingRunDto BuildRun(
         string state,
         long version,
@@ -831,12 +945,14 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
         bool includeRelease = false,
         string runId = "run-42",
         string? restatementOfRunId = null,
-        IReadOnlyList<ReportingGovernanceActionAvailabilityDto>? actionAvailability = null)
+        IReadOnlyList<ReportingGovernanceActionAvailabilityDto>? actionAvailability = null,
+        ReportingGovernanceReviewEvidenceDto? reviewEvidence = null)
     {
         var maker = Authority("maker@example.test", "CreateRun", "ExecuteRun", "ValidateRun", "SubmitRun", "RequestRestatement");
         var checker = Authority("checker@example.test", "ApproveRun", "ApproveRestatement", "ReleaseRun");
         var approval = state is "Approved" or "Released"
             ? new ReportingGovernanceApprovalDto(checker, DateTimeOffset.Parse("2026-07-01T12:00:00Z"), "Independent review complete.")
+            { ReviewEvidence = reviewEvidence }
             : null;
         var release = includeRelease || state == "Released"
             ? new ReportingGovernanceReleaseDto(
@@ -1156,6 +1272,13 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
         public ReportingRunRequestDto? LastReadinessRequest { get; private set; }
         public SecureReportingDeliveryQueueCommand? LastDeliveryRequest { get; private set; }
         public GovernedReportingRunDto GovernedRun { get; set; } = BuildRun("Draft", 1);
+        public ReportingRunReview? CurrentReview { get; set; }
+        public ReportingRunReview? RetainedReview { get; set; }
+        public ApiResponse<ReportingRunReview>? CurrentReviewFailure { get; set; }
+        public ApiResponse<ReportingRunReview>? RetainedReviewFailure { get; set; }
+        public List<string> CurrentReviewReads { get; } = [];
+        public List<(string RunId, string ReviewId)> RetainedReviewReads { get; } = [];
+        public string? ApprovedReviewEvidenceId { get; private set; }
         public bool CanGenerateDraft { get; set; } = true;
         public bool CanGenerateFinal { get; set; } = true;
         public IReadOnlyList<string> BlockingReasons { get; set; } = [];
@@ -1240,6 +1363,34 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
             return PendingGovernedRead ?? Task.FromResult(ApiResponse<GovernedReportingRunDto>.Ok(GovernedRun));
         }
 
+        public Task<ApiResponse<ReportingRunReview>> GetCurrentReviewAsync(
+            string runId,
+            CancellationToken ct = default)
+        {
+            CurrentReviewReads.Add(runId);
+            return Task.FromResult(CurrentReviewFailure
+                ?? ApiResponse<ReportingRunReview>.Ok(CurrentReview ?? BuildReview(
+                    GovernedRun.RunId,
+                    GovernedRun.Version,
+                    GovernedRun.Snapshot.SnapshotHash,
+                    new string('a', 64))));
+        }
+
+        public Task<ApiResponse<ReportingRunReview>> GetRetainedReviewAsync(
+            string runId,
+            string reviewId,
+            CancellationToken ct = default)
+        {
+            RetainedReviewReads.Add((runId, reviewId));
+            var evidence = GovernedRun.Approval?.ReviewEvidence;
+            return Task.FromResult(RetainedReviewFailure
+                ?? ApiResponse<ReportingRunReview>.Ok(RetainedReview ?? BuildReview(
+                    runId,
+                    evidence?.ReviewedVersion ?? 1,
+                    GovernedRun.Snapshot.SnapshotHash,
+                    reviewId)));
+        }
+
         public Task<ApiResponse<GovernedReportingRunDto>> GovernCompletedRunAsync(
             string runId,
             CancellationToken ct = default)
@@ -1265,8 +1416,9 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
             string runId,
             long expectedVersion,
             string decisionNote,
+            string reviewEvidenceId,
             CancellationToken ct = default) =>
-            Transition("approve", "Approved", expectedVersion);
+            Transition("approve", "Approved", expectedVersion, reviewEvidenceId: reviewEvidenceId);
 
         public Task<ApiResponse<GovernedReportingRunDto>> ReleaseAsync(
             string runId,
@@ -1458,16 +1610,27 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
             string action,
             string state,
             long expectedVersion,
-            bool includeRelease = false)
+            bool includeRelease = false,
+            string? reviewEvidenceId = null)
         {
             TransitionCalls.Add($"{action}:{expectedVersion}");
+            if (string.Equals(action, "approve", StringComparison.Ordinal))
+                ApprovedReviewEvidenceId = reviewEvidenceId;
+            var reviewEvidence = reviewEvidenceId is null
+                ? null
+                : new ReportingGovernanceReviewEvidenceDto(
+                    reviewEvidenceId,
+                    expectedVersion,
+                    "WithinTolerance",
+                    "NotConfigured");
             GovernedRun = BuildRun(
                 state,
                 expectedVersion + 1,
                 GovernedRun.Revision,
                 includeRelease,
                 GovernedRun.RunId,
-                GovernedRun.RestatementOfRunId);
+                GovernedRun.RestatementOfRunId,
+                reviewEvidence: reviewEvidence);
             return ReturnResponseAsync(TransitionFailure ?? ApiResponse<GovernedReportingRunDto>.Ok(GovernedRun));
         }
     }
