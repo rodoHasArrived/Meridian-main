@@ -270,33 +270,109 @@ public sealed class OfxStatementConnector(
                 return Unsupported("OFX USASCII/1252 declarations are supported only for ASCII-only content; legacy decoding is not supported.");
         }
 
-        var body = firstTag < 0 ? string.Empty : content[firstTag..];
-        if (body.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase))
+        // Inspect every processing instruction, not just the first one: the tolerant OFX parser
+        // ignores them, including misplaced or duplicate XML declarations. Skip comments, CDATA,
+        // quoted tag attributes and PI data so their text cannot impersonate a declaration.
+        var index = firstTag;
+        while (index >= 0 && index < content.Length)
         {
-            if (encoding is not null || charset is not null)
-                return Unsupported("Combined OFX and XML encoding declarations cannot be interpreted safely.");
-
-            var end = body.IndexOf("?>", StringComparison.Ordinal);
-            if (end < 0 || end > 4096)
-                return Unsupported("The XML encoding declaration is incomplete or too long.");
-
-            try
+            if (content.AsSpan(index).StartsWith("<!--", StringComparison.Ordinal)
+                || content.AsSpan(index).StartsWith("<![CDATA[", StringComparison.Ordinal))
             {
-                using var reader = XmlReader.Create(new StringReader(body[..(end + 2)] + "<root/>"),
-                    new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
-                if (!reader.Read() || reader.NodeType != XmlNodeType.XmlDeclaration)
-                    return Unsupported("The XML encoding declaration is malformed.");
-                var xmlEncoding = reader.GetAttribute("encoding");
-                if (xmlEncoding is not null && !string.Equals(xmlEncoding, "UTF-8", StringComparison.OrdinalIgnoreCase))
-                    return Unsupported("The XML declaration specifies an unsupported encoding; obtain a UTF-8 export.");
+                var terminator = content.AsSpan(index).StartsWith("<!--", StringComparison.Ordinal) ? "-->" : "]]>";
+                var end = content.IndexOf(terminator, index + 4, StringComparison.Ordinal);
+                if (end < 0)
+                    return Unsupported("Unterminated OFX comment or CDATA prevents safe encoding admission.");
+                index = content.IndexOf('<', end + terminator.Length);
+                continue;
             }
-            catch (XmlException)
+
+            if (content.AsSpan(index).StartsWith("<?", StringComparison.Ordinal))
             {
-                return Unsupported("The XML encoding declaration is malformed.");
+                var end = content.IndexOf("?>", index + 2, StringComparison.Ordinal);
+                if (end < 0)
+                    return Unsupported("An OFX processing instruction is incomplete.");
+
+                var isXmlTarget = false;
+                if (content.AsSpan(index).StartsWith("<?xml", StringComparison.OrdinalIgnoreCase))
+                {
+                    var next = index + 5;
+                    isXmlTarget = next == end || content[next] is ' ' or '\t' or '\r' or '\n' or '?';
+                    // A name continuation makes this another PI, not the reserved "xml" target.
+                    // Do not validate its remaining characters: the OFX parser ignores other PIs.
+                    // An invalid immediate delimiter is ambiguous, so refuse instead of guessing.
+                    if (!isXmlTarget && !IsXmlNameChar(content, next))
+                        return Unsupported("The XML processing instruction target is malformed.");
+                }
+                if (isXmlTarget)
+                {
+                    if (index != (content.StartsWith('\uFEFF') ? 1 : 0))
+                        return Unsupported("An XML declaration must appear once at the beginning of the OFX document.");
+                    if (encoding is not null || charset is not null)
+                        return Unsupported("Combined OFX and XML encoding declarations cannot be interpreted safely.");
+                    if (end - index > 4096)
+                        return Unsupported("The XML encoding declaration is too long.");
+
+                    try
+                    {
+                        using var reader = XmlReader.Create(new StringReader(content[index..(end + 2)] + "<root/>"),
+                            new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+                        if (!reader.Read() || reader.NodeType != XmlNodeType.XmlDeclaration)
+                            return Unsupported("The XML encoding declaration is malformed.");
+                        var xmlEncoding = reader.GetAttribute("encoding");
+                        if (xmlEncoding is not null && !string.Equals(xmlEncoding, "UTF-8", StringComparison.OrdinalIgnoreCase))
+                            return Unsupported("The XML declaration specifies an unsupported encoding; obtain a UTF-8 export.");
+                    }
+                    catch (XmlException)
+                    {
+                        return Unsupported("The XML encoding declaration is malformed.");
+                    }
+                }
+
+                index = content.IndexOf('<', end + 2);
+                continue;
             }
+
+            var cursor = index + 1;
+            char quote = '\0';
+            for (; cursor < content.Length; cursor++)
+            {
+                var character = content[cursor];
+                if (quote != '\0')
+                {
+                    if (character == quote)
+                        quote = '\0';
+                }
+                else if (character is '\'' or '"')
+                    quote = character;
+                else if (character == '>')
+                    break;
+                else if (character == '<')
+                    return Unsupported("Malformed OFX markup prevents safe encoding admission.");
+            }
+
+            index = cursor < content.Length ? content.IndexOf('<', cursor + 1) : -1;
         }
 
         return null;
+    }
+
+    // XML 1.0 NameChar, including the supplementary-plane range through U+EFFFF.
+    // XmlConvert.VerifyName on this runtime rejects valid supplementary-plane names.
+    private static bool IsXmlNameChar(string content, int index)
+    {
+        if (!Rune.TryGetRuneAt(content, index, out var rune))
+            return false;
+        var value = rune.Value;
+        return value is ':' or '_' or '-' or '.'
+            or >= '0' and <= '9' or >= 'A' and <= 'Z' or >= 'a' and <= 'z'
+            or 0xB7 or >= 0xC0 and <= 0xD6 or >= 0xD8 and <= 0xF6
+            or >= 0xF8 and <= 0x2FF or >= 0x300 and <= 0x36F
+            or >= 0x370 and <= 0x37D or >= 0x37F and <= 0x1FFF
+            or >= 0x200C and <= 0x200D or >= 0x203F and <= 0x2040
+            or >= 0x2070 and <= 0x218F or >= 0x2C00 and <= 0x2FEF
+            or >= 0x3001 and <= 0xD7FF or >= 0xF900 and <= 0xFDCF
+            or >= 0xFDF0 and <= 0xFFFD or >= 0x10000 and <= 0xEFFFF;
     }
 
     private static StatementParseResult EmptyResult(string? profileId, IReadOnlyList<StatementParseIssue> issues)

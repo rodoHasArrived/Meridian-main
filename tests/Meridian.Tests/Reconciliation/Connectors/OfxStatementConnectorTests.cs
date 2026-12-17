@@ -123,6 +123,51 @@ public sealed class OfxStatementConnectorTests : IDisposable
     }
 
     [Theory]
+    [InlineData("<?xml-stylesheet type=\"text/xsl\" href=\"style.xsl\"?>")]
+    [InlineData("<?xmlfoo data?>")]
+    [InlineData("<?xml𐐀 data?>")]
+    [InlineData("<?xml\U00010000 data?>")]
+    [InlineData("<?xml\U000EFFFF data?>")]
+    [InlineData("<?xml\u0300 data?>")]
+    [InlineData("<?other text <?xml encoding=\"windows-1252\"?>")]
+    [InlineData("<!-- <?xml encoding=\"windows-1252\"?> -->")]
+    public async Task Parse_ProcessingInstructionsAndCommentsAreNotXmlDeclarations(string prefix)
+    {
+        var fixture = Encoding.UTF8.GetString(StatementConnectorTestData.ReadFixture("ofx-211-investment.ofx"));
+        var content = fixture.Replace("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>",
+            prefix, StringComparison.Ordinal);
+
+        var result = await _connector.ParseAsync(new StatementSourceDocument("instructions.ofx", Encoding.UTF8.GetBytes(content)));
+
+        result.HasErrors.Should().BeFalse();
+        result.Records.Should().HaveCount(4);
+    }
+
+    [Theory]
+    [InlineData("<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "<?xml version=\"1.0\" encoding=\"windows-1252\"?>", "")]
+    [InlineData("<?xml-stylesheet href=\"style.xsl\"?>", "<?xml version=\"1.0\" encoding=\"windows-1252\"?>", "")]
+    [InlineData("<?OFX OFXHEADER=\"200\"?>", "<?xml version=\"1.0\" encoding=\"windows-1252\"?>", "")]
+    [InlineData("", "", "<?xml version=\"1.0\" encoding=\"windows-1252\"?>")]
+    [InlineData("<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")]
+    [InlineData("", "<?XML version=\"1.0\" encoding=\"windows-1252\"?>", "")]
+    [InlineData("", "<?xml=version encoding=\"windows-1252\"?>", "")]
+    [InlineData("", "", "<?xml%encoding=\"windows-1252\"?>")]
+    [InlineData("", "", "<?xml\U000F0000 encoding=\"windows-1252\"?>")]
+    public async Task Parse_MisplacedOrDuplicateXmlDeclaration_BlocksAllRows(string prefix, string beforeOfx, string inBody)
+    {
+        var content = prefix + beforeOfx
+            + "<OFX><STMTRS><CURDEF>USD</CURDEF><BANKACCTFROM><ACCTID>FUND-A</ACCTID></BANKACCTFROM>"
+            + "<STMTTRN><TRNTYPE>CREDIT</TRNTYPE><DTPOSTED>20260601</DTPOSTED><TRNAMT>10</TRNAMT></STMTTRN>"
+            + inBody + "</STMTRS></OFX>";
+        var result = await _connector.ParseAsync(new StatementSourceDocument("misplaced.ofx", Encoding.UTF8.GetBytes(content)));
+
+        result.HasErrors.Should().BeTrue();
+        result.Records.Should().BeEmpty();
+        result.Issues.Should().ContainSingle(issue => issue.Code == "OFX_UNSUPPORTED_ENCODING"
+            && issue.Severity == StatementParseIssue.ErrorSeverity);
+    }
+
+    [Theory]
     [InlineData(0xE9)]
     [InlineData(0xFF)]
     public async Task Parse_InvalidUtf8AfterValidRows_BlocksWithoutRecords(int invalidByte)

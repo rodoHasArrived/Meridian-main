@@ -272,8 +272,9 @@ The camt.053 and BAI2 connectors emit the closing booked balance by default; onl
 OFX/QFX imports decode UTF-8 strictly and block the entire import on invalid bytes. An OFX 1.x
 `ENCODING:USASCII` / `CHARSET:1252` header is accepted only with ASCII-only content; non-ASCII
 legacy encodings are unsupported. Other or incomplete OFX encoding declarations and non-UTF-8 or
-malformed XML declarations block rather than guess. An XML declaration without encoding defaults
-to UTF-8; undeclared input is also interpreted as
+malformed, duplicate or misplaced XML declarations block rather than guess. Other processing
+instructions, including `xml-stylesheet`, are not XML declarations. An XML declaration without
+encoding defaults to UTF-8; undeclared input is also interpreted as
 UTF-8; valid UTF-8 bytes alone cannot identify a misdeclared legacy export. Synthetic regression
 fixtures cover the policy; live institution compatibility is untested. LibOFX informed the encoding
 research only: this implementation does not copy LibOFX source.
