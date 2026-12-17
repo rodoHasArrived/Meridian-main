@@ -178,7 +178,7 @@ describe("Bond opportunity research", () => {
     const peerEvidence = within(screen.getByRole("region", { name: `Market evidence for ${peer}` }));
     fireEvent.click(peerEvidence.getByRole("button", { name: "Load retained market inputs" }));
     expect(await peerEvidence.findByText(/Peer source · revision 2/)).toBeInTheDocument();
-    expect(peerEvidence.getByText("Observed 2026-01-05T10:00:00Z")).toBeInTheDocument();
+    expect(peerEvidence.getByText(/Observed/).querySelector("time")).toHaveAttribute("datetime", "2026-01-05T10:00:00Z");
     fireEvent.click(peerEvidence.getByRole("button", { name: "Use retained quote" }));
     expect(screen.getByText(/Retained observation peer-quote · Peer source · economic date 2026-01-05 · original settlement 2026-01-09/)).toBeInTheDocument();
     fill("Comparison settlement", "2026-01-07");
