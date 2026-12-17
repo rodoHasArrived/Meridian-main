@@ -127,8 +127,8 @@ statement records for invalid bytes or unsupported/ambiguous declarations. It pe
 legacy OFX 1.x declarations using `USASCII` and `1252`; non-ASCII legacy encodings require a
 separately obtained UTF-8 export. These are bounded statement-import checks, not a general LibOFX
 integration or a claim that every institution's exports are supported. Meridian remains authoritative
-for statement admission and subsequent reconciliation. Synthetic regression cases were authored
-but have not yet been executed; institution exports are **live-untested**.
+for statement admission and subsequent reconciliation. Synthetic regression cases cover the
+admission boundary; institution exports are **live-untested**.
 
 ## Validation and remaining work
 
@@ -164,7 +164,9 @@ focused `dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --no-restore
 /p:EnableWindowsTargeting=true -m:1 --filter
 'FullyQualifiedName~OfxStatementConnectorTests|FullyQualifiedName~StatementImportServiceTests'
 --verbosity quiet` did not complete: after the missing test assets were restored, disk headroom fell
-below 1 GiB and the local run was stopped. Its tests must run in a suitably provisioned environment.
+below 1 GiB and the local run was stopped. GitHub Actions targeted test run `50171582002` at
+commit `0f555279c8f183782bb668a2c106e29d5cb5864f` passed 179 tests, none skipped, with that
+filter on Linux. It is synthetic evidence, not live-institution compatibility proof.
 
 Further work should refresh the remaining upstream and Meridian evidence, re-evaluate the
 historical ranking against current source and open PRs, and expand the independent ledger comparison
