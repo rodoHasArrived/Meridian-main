@@ -1336,6 +1336,7 @@ public sealed partial class ReportingGovernanceWorkbenchViewModel : BindableBase
             && run is not null
             && !string.Equals(_currentRun.RunId, run.RunId, StringComparison.Ordinal);
         _reportReview = null;
+        _reviewEvidenceError = null;
         _currentRun = run;
         RetainedAmounts.SetRun(run);
         if (runChanged)
@@ -1817,7 +1818,7 @@ public sealed partial class ReportingGovernanceWorkbenchViewModel : BindableBase
     private static string ChangeCountText(int? count, string itemName) => count is null
         ? $"{itemName} comparison unavailable."
         : count == 0
-            ? $"No {itemName}s."
+            ? $"No changes returned for {itemName}; check evidence availability."
             : $"{count} {itemName}(s).";
 
     private static string ShortHash(string? value) =>

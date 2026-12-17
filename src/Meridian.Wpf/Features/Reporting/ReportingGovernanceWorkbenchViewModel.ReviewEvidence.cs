@@ -26,6 +26,7 @@ public sealed record ReportingGovernedReviewLineRow(
 public sealed partial class ReportingGovernanceWorkbenchViewModel
 {
     private ReportingRunReview? _reportReview;
+    private string? _reviewEvidenceError;
 
     public string ReviewEvidenceStatusText
     {
@@ -33,8 +34,8 @@ public sealed partial class ReportingGovernanceWorkbenchViewModel
         {
             if (CurrentRun is null)
                 return "Load a governed run to inspect its report comparison.";
-            if (_reportReview is null && HasError)
-                return $"Review comparison unavailable: {ErrorText} Reload the run or retry the review.";
+            if (_reviewEvidenceError is not null)
+                return $"Review comparison unavailable: {_reviewEvidenceError} Reload the run or retry the review.";
             if (CurrentRun.Approval is { ReviewEvidence: null })
                 return "This approval did not bind retained review evidence. There is no approved comparison to reopen.";
             if (_reportReview is null)
@@ -112,8 +113,27 @@ public sealed partial class ReportingGovernanceWorkbenchViewModel
     {
         var selectionRevision = _runSelectionRevision;
         _reportReview = null;
+        _reviewEvidenceError = null;
         NotifyReviewEvidenceChanged();
 
+        try
+        {
+            await ReadReviewEvidenceCoreAsync(run, selectionRevision, ct).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not StaleReportingSelectionException)
+        {
+            if (selectionRevision != _runSelectionRevision || CurrentRun?.RunId != run.RunId)
+                throw new StaleReportingSelectionException();
+            _reviewEvidenceError = ex.Message;
+            NotifyReviewEvidenceChanged();
+        }
+    }
+
+    private async Task ReadReviewEvidenceCoreAsync(
+        GovernedReportingRunDto run,
+        long selectionRevision,
+        CancellationToken ct)
+    {
         ReportingRunReview review;
         if (run.Approval is { } approval)
         {

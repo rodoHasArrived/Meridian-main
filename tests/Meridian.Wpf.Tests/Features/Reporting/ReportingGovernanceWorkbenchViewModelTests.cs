@@ -75,6 +75,79 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
     }
 
     [Fact]
+    public async Task Approval_RetainedReviewReadFailurePreservesCommittedApprovalAndCanRecover()
+    {
+        var client = new FakeReportingGovernanceApiClient
+        {
+            GovernedRun = BuildRun("InReview", 3),
+            RetainedReviewFailure = ApiResponse<ReportingRunReview>.Fail("review store unavailable", 503)
+        };
+        var viewModel = CreateConfiguredViewModel(client);
+        viewModel.CurrentRunId = "run-42";
+        await viewModel.LoadGovernedRunCommand.ExecuteAsync(null);
+        viewModel.ApprovalDecisionNote = "Reviewed retained comparison.";
+
+        await viewModel.ApproveCommand.ExecuteAsync(null);
+
+        client.TransitionCalls.Should().ContainSingle().Which.Should().Be("approve:3");
+        viewModel.CurrentRun!.GovernanceState.Should().Be("Approved");
+        viewModel.HasError.Should().BeFalse();
+        viewModel.StatusText.Should().Contain("Approved").And.NotContain("failed");
+        viewModel.ReviewEvidenceStatusText.Should().Contain("review store unavailable");
+        viewModel.ReviewLines.Should().BeEmpty();
+        viewModel.ApproveCommand.CanExecute(null).Should().BeFalse();
+
+        client.RetainedReviewFailure = null;
+        await viewModel.RefreshReviewCommand.ExecuteAsync(null);
+
+        viewModel.ReviewEvidenceStatusText.Should().Contain("exact retained review");
+        viewModel.ReviewLines.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ReleasedRun_ReviewReadFailureStillLoadsDistributionHistory()
+    {
+        var binding = new ReportingGovernanceReviewEvidenceDto(new string('a', 64), 3, "WithinTolerance", "policy");
+        var client = new FakeReportingGovernanceApiClient
+        {
+            GovernedRun = BuildRun("Released", 5, reviewEvidence: binding),
+            RetainedReviewFailure = ApiResponse<ReportingRunReview>.Fail("review store unavailable", 503)
+        };
+        var viewModel = CreateConfiguredViewModel(client);
+        viewModel.CurrentRunId = "run-42";
+
+        await viewModel.LoadGovernedRunCommand.ExecuteAsync(null);
+
+        viewModel.HasError.Should().BeFalse();
+        viewModel.StatusText.Should().Contain("Loaded run-42");
+        viewModel.ReviewEvidenceStatusText.Should().Contain("review store unavailable");
+        viewModel.HasDistributionCapabilities.Should().BeTrue();
+        client.DeliveryHistoryReads.Should().Be(1);
+        client.AccessGrantHistoryReads.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ReviewWithUnavailableSourceEvidence_DoesNotClaimNoRevisions()
+    {
+        var client = new FakeReportingGovernanceApiClient
+        {
+            GovernedRun = BuildRun("InReview", 3),
+            CurrentReview = BuildReview("run-42", 3, new string('e', 64), new string('a', 64)) with
+            {
+                SourceChanges = [],
+                UnavailableReasons = ["Certified dataset rows are unavailable."]
+            }
+        };
+        var viewModel = CreateConfiguredViewModel(client);
+        viewModel.CurrentRunId = "run-42";
+
+        await viewModel.LoadGovernedRunCommand.ExecuteAsync(null);
+
+        viewModel.ReviewSourceChangesStatusText.Should().Contain("check evidence availability").And.NotBe("No certified dataset revisions.");
+        viewModel.ReviewUnavailableReasons.Should().Contain("Certified dataset rows are unavailable.");
+    }
+
+    [Fact]
     public async Task ApprovalReviewForAnotherVersion_IsRejectedAndCannotAuthorizeApproval()
     {
         var client = new FakeReportingGovernanceApiClient { GovernedRun = BuildRun("InReview", 3) };
@@ -85,7 +158,8 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
         await viewModel.LoadGovernedRunCommand.ExecuteAsync(null);
         viewModel.ApprovalDecisionNote = "Reviewed retained comparison.";
 
-        viewModel.ErrorText.Should().Contain("current governed run version");
+        viewModel.ReviewEvidenceStatusText.Should().Contain("current governed run version");
+        viewModel.HasError.Should().BeFalse();
         viewModel.ApproveCommand.CanExecute(null).Should().BeFalse();
     }
 
@@ -1288,6 +1362,8 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
         public ApiResponse<SecureReportingDistributionCapabilityCatalog>? DistributionCapabilitiesFailure { get; set; }
         public List<SecureReportingDeliveryResponse> DeliveryHistory { get; } = [];
         public List<SecureReportingAccessGrantSummaryResponse> AccessGrantHistory { get; } = [];
+        public int DeliveryHistoryReads { get; private set; }
+        public int AccessGrantHistoryReads { get; private set; }
         public SecureReportingGrantIssueCommand? LastGrantIssueRequest { get; private set; }
         public string GrantIssueRecipientAccessUri { get; set; } =
             "/portal/reporting/access-grants/grant-issued/exchange#token=one-time-secret";
@@ -1508,9 +1584,12 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
 
         public Task<ApiResponse<SecureReportingDeliveryResponse[]>> ListDeliveriesAsync(
             string runId,
-            CancellationToken ct = default) =>
-            Task.FromResult(ApiResponse<SecureReportingDeliveryResponse[]>.Ok(
+            CancellationToken ct = default)
+        {
+            DeliveryHistoryReads++;
+            return Task.FromResult(ApiResponse<SecureReportingDeliveryResponse[]>.Ok(
                 DeliveryHistory.Where(delivery => delivery.RunId == runId).ToArray()));
+        }
 
         public Task<ApiResponse<SecureReportingDeliveryResponse>> QueueDeliveryAsync(
             SecureReportingDeliveryQueueCommand request,
@@ -1578,9 +1657,12 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
 
         public Task<ApiResponse<SecureReportingAccessGrantSummaryResponse[]>> ListAccessGrantsAsync(
             string runId,
-            CancellationToken ct = default) =>
-            Task.FromResult(ApiResponse<SecureReportingAccessGrantSummaryResponse[]>.Ok(
+            CancellationToken ct = default)
+        {
+            AccessGrantHistoryReads++;
+            return Task.FromResult(ApiResponse<SecureReportingAccessGrantSummaryResponse[]>.Ok(
                 AccessGrantHistory.Where(grant => grant.RunId == runId).ToArray()));
+        }
 
         public Task<ApiResponse<SecureReportingGrantRevocationResponse>> RevokeAccessGrantAsync(
             string grantId,
