@@ -343,7 +343,7 @@ public sealed class ReportingGovernanceWorkbenchViewModelTests
         await viewModel.ApproveCommand.ExecuteAsync(null);
         viewModel.CurrentRun!.GovernanceState.Should().Be("Approved");
         viewModel.MakerCheckerStatusText.Should().Contain("maker@example.test").And.Contain("checker@example.test")
-            .And.Contain("no review evidence bound to this approval");
+            .And.Contain("approved against review").And.Contain("of version 3").And.Contain("WithinTolerance");
 
         await viewModel.ReleaseCommand.ExecuteAsync(null);
         viewModel.CurrentRun!.GovernanceState.Should().Be("Released");
