@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-05
+**Reviewed:** 2026-12-17
 **Scope:** Engineering
 **Review Cadence:** Quarterly or when significant architectural decisions are made
 
@@ -19,6 +19,23 @@ and owning source README establish implemented behavior; a specification or date
 not establish delivery status. Use [Product](../product/README.md) for roadmap and release evidence.
 
 This index's review covers navigation and document scope. Dated reviews retain their own evidence dates.
+
+## Current Architecture Reading Rules
+
+- **Source is authoritative for implementation.** Read the [source module registry](../source/README.md)
+  and an owning source README for what exists now. An ADR or plan records rationale or intent, not
+  delivery evidence by itself.
+- **Keep boundaries explicit.** The browser and WPF clients share host/API and read-model seams,
+  but implementation coverage differs; use [WPF parity](../engineering/plans/wpf-web-ui-alignment-plan.md)
+  rather than assuming feature parity.
+- **PostgreSQL and file-backed storage solve different jobs.** Market-data archives use JSONL,
+  Parquet and WAL paths; governance, Security Master and posted books use PostgreSQL when configured.
+- **Accounting authority is not inferred from a UI, simulation or attributed run.** Read
+  [Ledger Architecture](ledger-architecture.md) and [Ledger Journal Store](../reference/ledger-journal-store.md)
+  for the authority, posting and integrity boundaries.
+- **Historical architecture remains historical.** ADRs under `adr/historical/`, pinned archive
+  documents and dated review plans explain prior decisions; current status is owned by the source,
+  roadmap and release-tracker registries.
 
 ---
 
