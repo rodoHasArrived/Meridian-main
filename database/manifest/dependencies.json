@@ -28198,6 +28198,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewFollowUpDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto"
     },
     {
@@ -28211,6 +28217,30 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueCountsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueItemDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueTokens"
     },
     {
       "kind": "contract-set-member",
@@ -71571,6 +71601,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueCountsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueItemDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewFollowUpDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewResultDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunReviewDto"
     },
@@ -112841,6 +112889,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewFollowUpDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewFollowUpDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunReviewHistoryDto"
@@ -112856,6 +112910,30 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunReviewPacketDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueCountsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewQueueCountsDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewQueueDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueItemDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewQueueItemDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunReviewQueueTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunReviewQueueTokens"
     },
     {
       "classification": "dto",

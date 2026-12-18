@@ -99,6 +99,16 @@ public sealed class StrategyRunReviewPacketService
         }
 
         var workItems = BuildWorkItems(run, continuity, brokerageStatus, fundAccountId, sources);
+        // Whether anyone has reviewed the run is a separate question from whether its evidence
+        // was read, so the reminder sits beside the evidence items and replaces none of them.
+        var reviewItems = await ReadRunReviewWorkItemsAsync(runId, scope, ct).ConfigureAwait(false);
+        if (reviewItems.Count > 0)
+        {
+            workItems = [.. workItems.Concat(reviewItems)
+                .OrderByDescending(static item => item.Tone)
+                .ThenBy(static item => item.CreatedAt)];
+        }
+
         var warnings = workItems
             .Where(static item => item.Tone is OperatorWorkItemToneDto.Warning or OperatorWorkItemToneDto.Critical)
             .Select(static item => item.Detail)
@@ -140,6 +150,34 @@ public sealed class StrategyRunReviewPacketService
             ct.ThrowIfCancellationRequested();
             _logger.LogWarning(ex, "Unable to read optional run evidence source {Source}", source);
             return null;
+        }
+    }
+
+    private async Task<IReadOnlyList<OperatorWorkItemDto>> ReadRunReviewWorkItemsAsync(
+        string runId, StrategyRunReadScope? scope, CancellationToken ct)
+    {
+        if (_services.GetService(typeof(StrategyRunReviewQueueService)) is not StrategyRunReviewQueueService queue)
+            return [];
+
+        try
+        {
+            var (item, storeUnreadable) = await queue.ReadRunAsync(runId, scope, ct: ct).ConfigureAwait(false);
+            var items = new List<OperatorWorkItemDto>();
+            // With an unreliable store a run with no item of its own is still held from live promotion.
+            if (storeUnreadable is not null)
+                items.Add(StrategyRunReviewWorkItems.BuildStoreUnreadable(storeUnreadable, DateTimeOffset.UtcNow));
+            if (item is not null && StrategyRunReviewWorkItems.Build(item, includeInformation: true) is { } workItem)
+                items.Add(workItem);
+            return items;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Unread is reported, never shown as nothing to review. The item names no run: the
+            // fault is the store's, and the inbox keeps one such item whichever path raised it.
+            var safeRunId = runId.Replace("\r", string.Empty, StringComparison.Ordinal)
+                .Replace("\n", string.Empty, StringComparison.Ordinal);
+            _logger.LogWarning(ex, "Unable to read the retained reviews of run {RunId}", safeRunId);
+            return [StrategyRunReviewWorkItems.BuildUnavailable(DateTimeOffset.UtcNow)];
         }
     }
 
