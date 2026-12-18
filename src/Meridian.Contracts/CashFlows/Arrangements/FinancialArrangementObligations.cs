@@ -451,5 +451,8 @@ public static class FinancialArrangementObligations
         => (definition.Calls ?? []).Where(c => c is not null)
             .Select(c => FormattableString.Invariant(
                 $"Issuer call from {c.FirstCallDate:yyyy-MM-dd} at {c.CleanPricePercentOfPar}% of par: retained, not exercised. The ladder runs to scheduled maturity."))
+            .Concat((definition.Puts ?? []).Where(p => p is not null)
+                .Select(p => FormattableString.Invariant(
+                    $"Holder put from {p.FirstPutDate:yyyy-MM-dd} at {p.CleanPricePercentOfPar}% of par: retained, not exercised. The ladder runs to scheduled maturity.")))
             .ToArray();
 }
