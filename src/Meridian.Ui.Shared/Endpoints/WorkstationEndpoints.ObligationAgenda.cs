@@ -56,13 +56,28 @@ public static partial class WorkstationEndpoints
             {
                 await ReadLoansAsync(context, date, horizon, dueSoon, now, logger, ct).ConfigureAwait(false)
             };
-            var bookScope = ledgerBookId is { } bookId
-                ? await ResolveBookReceiptScopeAsync(context, bookId).ConfigureAwait(false)
-                : (Scope: null, Error: null);
-            parts.Add(await ReadBondIncomeAsync(context, ledgerBookId, bookScope.Scope, bookScope.Error, date, horizon, dueSoon, logger, ct).ConfigureAwait(false));
+            (BookReceiptScopeDto? Scope, IResult? Error) bookScope = (null, null);
+            var bookScopeFailed = false;
+            if (ledgerBookId is { } bookId)
+            {
+                try
+                {
+                    bookScope = await ResolveBookReceiptScopeAsync(context, bookId).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger?.LogWarning(ex, "Obligation agenda could not resolve book scope for {LedgerBookId}", bookId);
+                    bookScopeFailed = true;
+                }
+            }
+            parts.Add(bookScopeFailed
+                ? (Agenda.SourceStatus(Agenda.BondIncome, "ReadFailed", "Ledger book authority could not be read."), [])
+                : await ReadBondIncomeAsync(context, ledgerBookId, bookScope.Scope, bookScope.Error, date, horizon, dueSoon, logger, ct).ConfigureAwait(false));
             parts.Add(await ReadDividendsAsync(context, date, horizon, dueSoon, logger, ct).ConfigureAwait(false));
             parts.Add((Agenda.SettlementsWithoutAuthority(), []));
-            parts.Add(await ReadIntercompanyAsync(context, ledgerBookId, bookScope.Scope, bookScope.Error, date, horizon, dueSoon, logger, ct).ConfigureAwait(false));
+            parts.Add(bookScopeFailed
+                ? (Agenda.SourceStatus(Agenda.Intercompany, "ReadFailed", "Ledger book authority could not be read."), [])
+                : await ReadIntercompanyAsync(context, ledgerBookId, bookScope.Scope, bookScope.Error, date, horizon, dueSoon, logger, ct).ConfigureAwait(false));
 
             return Results.Json(Agenda.Compose(date, horizon, dueSoon, ledgerBookId, now, parts), jsonOptions);
         })
