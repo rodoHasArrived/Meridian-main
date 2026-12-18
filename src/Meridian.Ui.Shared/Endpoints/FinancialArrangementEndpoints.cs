@@ -12,7 +12,8 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// <summary>
 /// The financial arrangement builder: list supported templates, preview a hypothetical arrangement,
 /// compare alternatives (in total and by payment date), lay several arrangements on one obligation ladder,
-/// preview an amendment, reconstruct a recorded revision history, project hypothetical calls and prepayments, list required fixings and exchange complete
+/// preview an amendment, reconstruct a recorded revision history, project hypothetical calls and prepayments,
+/// solve a break-even term, list required fixings and exchange complete
 /// calculation evidence. Every call
 /// is a calculation only — no server record, security or loan is created, and no ledger, cash or order
 /// effect follows. The analyst can retain an exported packet as a file and reproduce its economics.
@@ -172,5 +173,17 @@ public static class FinancialArrangementEndpoints
             .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .Produces<FinancialArrangementPrepaymentScenario>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementBreakEven, async (FinancialArrangementBreakEvenRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Baseline is null || request.Alternative is null)
+                    return Results.BadRequest("A baseline and an alternative arrangement are required.");
+                return Results.Json(await service.BreakEvenAsync(request, ct).ConfigureAwait(false), jsonOptions);
+            })
+            .WithName("SolveFinancialArrangementBreakEven")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementBreakEven>().Produces(StatusCodes.Status400BadRequest);
     }
 }

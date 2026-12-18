@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
+import { FinancialArrangementBreakEvenPanel } from "@/components/meridian/financial-arrangement-break-even-panel";
 import { FinancialArrangementContingencyPanel } from "@/components/meridian/financial-arrangement-contingency-panel";
 import { FinancialArrangementEvidencePanel } from "@/components/meridian/financial-arrangement-evidence-panel";
 import { FinancialArrangementObligationPanel } from "@/components/meridian/financial-arrangement-obligation-panel";
@@ -57,6 +58,8 @@ export interface ArrangementDraft {
   openingBalanceFeeRate: string;
   prepaymentPermitted: boolean;
   prepaymentFeeRate: string;
+  /** Optional so drafts saved before payment-in-kind terms existed stay valid. */
+  pikSharePercent?: string;
   perspective: ArrangementPerspective;
 }
 
@@ -65,7 +68,7 @@ const initialDraft: ArrangementDraft = {
   paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "", indexName: "", spread: "", floor: "", cap: "",
   fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", upfrontFee: "", firstCallDate: "", callPrice: "",
   chargeOpeningBalanceFee: false, openingBalanceFeeId: "", openingBalanceFeeRate: "",
-  prepaymentPermitted: false, prepaymentFeeRate: "", perspective: "Lender"
+  prepaymentPermitted: false, prepaymentFeeRate: "", pikSharePercent: "", perspective: "Lender"
 };
 
 const optional = (value: string) => (value.trim() === "" ? null : value.trim());
@@ -120,6 +123,10 @@ export function toArrangementDefinition(draft: ArrangementDraft, template: Finan
     ...(template?.allowsPrepayment && draft.prepaymentPermitted
       ? { prepayment: { feeRate: optional(draft.prepaymentFeeRate) } }
       : {}),
+    // Likewise only stated when entered: a blank share means all interest is paid in cash.
+    ...(template?.allowsCapitalizedInterest && draft.repayment === "Bullet" && optional(draft.pikSharePercent ?? "")
+      ? { capitalizedInterest: { capitalizedSharePercent: (draft.pikSharePercent ?? "").trim() } }
+      : {}),
     perspective: draft.perspective,
     schemaVersion: 1
   };
@@ -164,7 +171,7 @@ export function FinancialArrangementBuilder() {
   const template = useMemo(() => templates.find((t) => t.templateId === draft.templateId), [templates, draft.templateId]);
   const update = (change: Partial<ArrangementDraft>) => { inFlight.current?.abort(); setBusy(null); setSubmitted(null); setDraft((current) => ({ ...current, ...change })); };
   const numericInvalid = [draft.principal, draft.fixedRate, draft.spread, draft.floor, draft.cap, draft.fixingRate, draft.upfrontFee, draft.callPrice,
-    draft.chargeOpeningBalanceFee ? draft.openingBalanceFeeRate : ""]
+    draft.chargeOpeningBalanceFee ? draft.openingBalanceFeeRate : "", draft.pikSharePercent ?? ""]
     .some((value) => value.trim() !== "" && !DECIMAL_LITERAL.test(value.trim()));
 
   async function submit(event: FormEvent) {
@@ -205,7 +212,7 @@ export function FinancialArrangementBuilder() {
 
   const text = (label: string, key: keyof ArrangementDraft, props: { type?: string; placeholder?: string; required?: boolean } = {}) => (
     <label className="grid gap-1 font-medium text-muted-foreground">{label}
-      <Input aria-label={label} type={props.type} required={props.required} placeholder={props.placeholder} value={draft[key] as string} onChange={(e) => update({ [key]: e.target.value } as Partial<ArrangementDraft>)} />
+      <Input aria-label={label} type={props.type} required={props.required} placeholder={props.placeholder} value={(draft[key] as string | undefined) ?? ""} onChange={(e) => update({ [key]: e.target.value } as Partial<ArrangementDraft>)} />
     </label>
   );
 
@@ -290,6 +297,13 @@ export function FinancialArrangementBuilder() {
               {text("Fee identifier", "openingBalanceFeeId", { required: true })}
               {text(`Annual fee rate (${draft.rateUnit})`, "openingBalanceFeeRate", { required: true })}
             </>}
+          </fieldset>
+        )}
+        {template?.allowsCapitalizedInterest && draft.repayment === "Bullet" && (
+          <fieldset className="grid gap-2 rounded border border-border/60 p-2 md:col-span-4 md:grid-cols-2">
+            <legend>Payment-in-kind interest</legend>
+            {text("Capitalized share of each period's interest (%, optional)", "pikSharePercent", { placeholder: "50" })}
+            <p className="text-muted-foreground">The capitalized share is added to principal and repaid at maturity; it is not cash and is never combined with calls or prepayment.</p>
           </fieldset>
         )}
         {template?.allowsPrepayment && (
@@ -408,6 +422,8 @@ export function FinancialArrangementBuilder() {
             </>
           ) : null}
           <FinancialArrangementObligationPanel alternatives={alternatives} discountRate={discountRate} rateUnit={draft.rateUnit} />
+          <FinancialArrangementBreakEvenPanel alternatives={alternatives} discountRate={discountRate} rateUnit={draft.rateUnit}
+            onAddSolved={(definition) => { setAlternatives((list) => (list.length >= 10 ? list : [...list, definition])); setComparison(null); }} />
         </div>
       ) : null}
       {preview?.isCalculated && draft.chargeOpeningBalanceFee && (

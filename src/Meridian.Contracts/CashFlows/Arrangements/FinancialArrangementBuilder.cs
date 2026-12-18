@@ -241,6 +241,7 @@ public static class FinancialArrangementBuilder
             if (prepayment.FeeRate is not null && fees.Any(f => f is not null && string.Equals(f.FeeId, prepayment.EffectiveFeeId, StringComparison.Ordinal)))
                 Error("FeeIdDuplicate", "prepayment.feeId", $"The prepayment fee identifier {prepayment.EffectiveFeeId} is already used by another fee.");
         }
+        FinancialArrangementCapitalizedInterest.Validate(d, template, issues);
         return issues;
     }
 
@@ -296,6 +297,7 @@ public static class FinancialArrangementBuilder
                 : null,
             Floor: ToFraction(d.Floating?.Floor, unit),
             Cap: ToFraction(d.Floating?.Cap, unit),
+            PikFraction: FinancialArrangementCapitalizedInterest.Fraction(d),
             Amortization: amortization,
             // The right and its fee are engine terms; with no selected prepayment neither changes cash.
             PrepaymentAllowed: d.Prepayment is not null,
@@ -565,6 +567,8 @@ public static class FinancialArrangementBuilder
             list.Add(prepayment.FeeRate is { } feeRate
                 ? $"Voluntary prepayment right retained, with a {feeRate} {d.RateUnit} early-repayment fee on prepaid principal; no prepayment is assumed."
                 : "Voluntary prepayment right retained without an early-repayment fee; no prepayment is assumed.");
+        if (d.CapitalizedInterest is { } pik)
+            list.Add(FinancialArrangementCapitalizedInterest.Assumption(pik));
         return list;
     }
 
@@ -608,6 +612,8 @@ public static class FinancialArrangementBuilder
             list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), new("VoluntaryPrepayment", ArrangementSupportLevel.Partial,
                 "A prepayment right and its early-repayment fee are retained; the projection runs on the contractual schedule and never assumes prepayment. "
                 + "Hypothetical prepayment scenarios on scheduled payment dates are available separately; behavioural prepayment speeds and fee accounting are not."));
+        if (d.CapitalizedInterest is not null)
+            list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), FinancialArrangementCapitalizedInterest.Capability(calculated));
         return list;
     }
 
