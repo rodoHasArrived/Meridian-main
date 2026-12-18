@@ -363,6 +363,18 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
             fixture_routes["/api/workstation/strategy/designer/templates"][0]["document"]["documentId"],
         )
 
+    def test_obligations_capture_has_loaded_agenda_fixture(self) -> None:
+        capture = next(c for c in self.web_screenshot_routes["captures"] if c["id"] == "W02G")
+        route = "/api/workstation/obligation-agenda"
+        agenda = self.web_screenshot_fixtures["routes"][route]
+
+        self.assertEqual("/portfolio/obligations", capture["path"])
+        self.assertIn(route, capture["requiredApiRoutes"])
+        self.assertIn("/api/ledger/books", capture["requiredApiRoutes"])
+        self.assertEqual("Senior Term Facility A", agenda["items"][0]["subject"])
+        self.assertTrue(any(source["status"] == "NoAuthority" for source in agenda["sources"]))
+        self.assertIn(agenda["items"][0]["subject"], capture["waitForTexts"])
+
     def test_asset_detail_capture_auto_opens_an_exact_fixture_match(self) -> None:
         captures = self.web_screenshot_routes.get("captures", [])
         asset_capture = next(
@@ -660,7 +672,8 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         # 98 after adding W07K (web-settings-backtest-costs) for the new
         # /settings/backtest-costs cost and fill preset editor.
         # 125 includes 15 disclosure states and 12 additional linked views.
-        self.assertEqual(125, len(captures))
+        # 126 includes the portfolio obligations agenda.
+        self.assertEqual(126, len(captures))
         self.assertEqual("/strategy/builder", captures["W05H"].get("path"))
         self.assertEqual("/accounting/factor-paydown", captures["W03FP"].get("path"))
         self.assertEqual("/accounting/consolidation", captures["W03CO"].get("path"))

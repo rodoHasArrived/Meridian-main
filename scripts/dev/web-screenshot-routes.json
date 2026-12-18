@@ -281,6 +281,25 @@
       ]
     },
     {
+      "id": "W02G",
+      "name": "web-portfolio-obligations",
+      "path": "/portfolio/obligations",
+      "docLabel": "Portfolio — Obligations",
+      "waitForText": "Obligations",
+      "requiredApiRoutes": [
+        "/api/ledger/books",
+        "/api/workstation/obligation-agenda"
+      ],
+      "waitForTexts": [
+        "Senior Term Facility A",
+        "No source record in Meridian"
+      ],
+      "waitForAbsentTexts": [
+        "Obligation agenda could not be loaded",
+        "Loading the obligation agenda."
+      ]
+    },
+    {
       "id": "W03",
       "name": "web-accounting-workspace",
       "maxSidebarSubRows": 7,
