@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FluentAssertions;
+using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Ui.Shared.Endpoints;
@@ -353,6 +354,80 @@ public sealed class MarginControlCenterReadServiceTests : IDisposable
 
         result.Status.Should().Be("Certified");
     }
+
+    [Fact]
+    public async Task GetAsync_PublishesTheCertificationRuleTheCommandEnforces()
+    {
+        var endOfDay = new DateTimeOffset(DateTimeOffset.UtcNow.UtcDateTime.Date.AddDays(-1), TimeSpan.Zero);
+        await WriteArtifactAsync("ready", Artifact("ib-flex", "U-READY", endOfDay, 2500m, 20000m,
+            positions: [Position("U-READY", "MSFT", 25m, 10000m)]));
+        // A negative provider excess is a provider margin deficit: Critical, yet still awaiting EOD certification.
+        await WriteArtifactAsync("deficit", Artifact("ib-flex", "U-DEFICIT", endOfDay, 2500m, -1200m,
+            positions: [Position("U-DEFICIT", "MSFT", 25m, 10000m)]));
+        await WriteArtifactAsync("paging", Artifact("ib-flex", "U-PAGING", endOfDay, 2500m, 20000m,
+            positions: [Position("U-PAGING", "MSFT", 25m, 10000m)]) with
+        {
+            ActivityCursors = [new BrokerageActivityCursorDto("event-1", endOfDay, 1, 50, false)]
+        });
+        await WriteArtifactAsync("intraday", Artifact("alpaca", "A-NOW", DateTimeOffset.UtcNow, 2500m, 20000m,
+            positions: [Position("A-NOW", "MSFT", 25m, 10000m)]));
+        await WriteArtifactAsync("stale", Artifact("alpaca", "A-OLD", DateTimeOffset.UtcNow.AddDays(-4), 2500m, 20000m,
+            positions: [Position("A-OLD", "MSFT", 25m, 10000m)]));
+        var service = CreateService();
+
+        var center = await service.GetAsync();
+
+        Readiness(center, "U-READY").Should().Match<MarginCertificationReadinessDto>(r =>
+            r.CanCertify && r.Code == MarginCertificationReadinessCodes.Ready);
+        Readiness(center, "U-DEFICIT").Should().Match<MarginCertificationReadinessDto>(r =>
+            !r.CanCertify && r.Code == MarginCertificationReadinessCodes.CriticalProviderCondition && r.NextStep.Length > 0);
+        Readiness(center, "U-PAGING").Code.Should().Be(MarginCertificationReadinessCodes.IncompleteActivity);
+        Readiness(center, "A-NOW").Code.Should().Be(MarginCertificationReadinessCodes.IntradayProvisional);
+        Readiness(center, "A-OLD").Code.Should().Be(MarginCertificationReadinessCodes.StaleEvidence);
+        center.Accounts.Single(a => a.AccountId == "U-DEFICIT").CertificationState.Should()
+            .Be("AwaitingOperatorCertification", "the deficit account is an EOD snapshot, yet the rule still blocks it");
+        center.EndOfDayCertificationCandidateCount.Should().Be(2, "U-READY and U-DEFICIT are both awaiting EOD certification");
+        center.CertificationReadyAccountCount.Should().Be(1, "only U-READY would be accepted");
+
+        foreach (var blocked in center.Accounts.Where(a => a.CertificationReadiness!.CanCertify == false))
+        {
+            var act = () => service.CertifyAsync(
+                new MarginCertificationRequestDto(blocked.ProviderId, blocked.AccountId, blocked.AsOf, blocked.EvidencePath, "Attempted."),
+                "fund-controller");
+            (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should()
+                .Be(blocked.CertificationReadiness!.Reason, $"{blocked.AccountId} must be refused with the reason it was shown");
+        }
+
+        (await service.GetAsync()).Accounts.Should().NotContain(a => a.CertificationState == "Certified",
+            "no refused attempt may retain a certification");
+    }
+
+    [Fact]
+    public async Task CertifyAsync_AlreadyCertifiedSnapshot_IsRefusedAndKeepsTheOriginalCertification()
+    {
+        var endOfDay = new DateTimeOffset(DateTimeOffset.UtcNow.UtcDateTime.Date.AddDays(-1), TimeSpan.Zero);
+        await WriteArtifactAsync("ready", Artifact("ib-flex", "U-ONCE", endOfDay, 2500m, 20000m,
+            positions: [Position("U-ONCE", "MSFT", 25m, 10000m)]));
+        var service = CreateService();
+        var account = (await service.GetAsync()).Accounts.Single();
+        await service.CertifyAsync(
+            new MarginCertificationRequestDto(account.ProviderId, account.AccountId, account.AsOf, account.EvidencePath, "First review."),
+            "fund-controller");
+
+        var certified = (await service.GetAsync()).Accounts.Single();
+        certified.CertificationReadiness!.Code.Should().Be(MarginCertificationReadinessCodes.AlreadyCertified);
+        var again = () => service.CertifyAsync(
+            new MarginCertificationRequestDto(account.ProviderId, account.AccountId, account.AsOf, account.EvidencePath, "Second review."),
+            "another-operator");
+
+        await again.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already certified*");
+        var retained = (await service.GetAsync()).Accounts.Single();
+        retained.CertifiedBy.Should().Be("fund-controller");
+        retained.CertificationNote.Should().Be("First review.");
+    }
+
+    private static MarginCertificationReadinessDto Readiness(MarginControlCenterDto center, string accountId)
+        => center.Accounts.Single(a => a.AccountId == accountId).CertificationReadiness!;
 
     private static BrokerageBorrowPositionSnapshotDto Borrow(
         string symbol, decimal quantity, BrokerageBorrowStatus status, decimal? dailyCost, decimal? collateral,

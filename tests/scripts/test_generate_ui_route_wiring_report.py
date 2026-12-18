@@ -256,5 +256,54 @@ class ObsoleteSuppressionTests(unittest.TestCase):
         self.assertNotIn(("/api/workstation/reconciliation/statement-to-report", "POST"), by_path)
 
 
+class OtherClientTests(unittest.TestCase):
+    """Routes reached by WPF, the shared desktop clients or MCP are not browser-only gaps."""
+
+    def _scan(self, files: dict[str, str]) -> set[str]:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            root = Path(directory)
+            for name, text in files.items():
+                (root / name).write_text(text, encoding="utf-8")
+            return wiring.collect_csharp_client_paths(root, {"ExecutionSessionTca": "/api/execution/sessions/{sessionId}/tca"})
+
+    def test_relative_mcp_literals_constants_and_interpolations_become_call_sites(self) -> None:
+        called = self._scan({"Tools.cs": "\n".join([
+            'internal const string Route = "api/portfolio/symbols/{symbol}/exposure";',
+            'var path = $"api/ledger/periods/{periodId:D}/{view}";',
+            'var tca = UiApiRoutes.ExecutionSessionTca;',
+        ])})
+
+        self.assertIn("/api/portfolio/symbols/{}/exposure", called)
+        self.assertIn("/api/execution/sessions/{}/tca", called)
+        # An interpolated hole may be a literal segment such as a ledger view.
+        self.assertTrue(wiring.route_is_called("/api/ledger/periods/{}/trial-balance", called, wiring.index_called(called)))
+
+    def test_a_route_named_only_in_a_csharp_comment_is_not_a_call_site(self) -> None:
+        called = self._scan({"Doc.cs": '/// Reads "api/portfolio/exposure".\n// "api/portfolio/aggregate"\nvar x = 1;'})
+
+        self.assertEqual(set(), called)
+
+    def test_served_routes_leave_the_actionable_list_and_name_their_clients(self) -> None:
+        inventory = [
+            {"path": "/api/portfolio/symbols/{symbol}/exposure", "method": "GET", "files": ["A.cs"], "obsolete_reason": None},
+            {"path": "/api/analytics/gaps", "method": "GET", "files": ["B.cs"], "obsolete_reason": None},
+            {"path": "/api/options/quotes/{underlyingSymbol}", "method": "GET", "files": ["C.cs"], "obsolete_reason": None},
+        ]
+
+        classified = wiring.classify(inventory, set(), set(), set(), set(),
+                                     called_by_desktop_services={"/api/analytics/gaps"},
+                                     called_by_mcp={"/api/portfolio/symbols/{}/exposure"})
+        by_path = {route["path"]: route for route in classified}
+
+        self.assertEqual(["MCP"], wiring.other_clients(by_path["/api/portfolio/symbols/{symbol}/exposure"]))
+        self.assertEqual(["desktop services"], wiring.other_clients(by_path["/api/analytics/gaps"]))
+        self.assertTrue(all(route["state"] == "unwired" for route in classified))
+        self.assertEqual(["/api/options/quotes/{underlyingSymbol}"],
+                         [route["path"] for route in wiring.actionable_routes(classified)])
+        report = wiring.render_markdown(classified, [], [])
+        self.assertIn("| Served by another client only (WPF, desktop services or MCP) | 2 |", report)
+        self.assertIn("| GET | `/api/analytics/gaps` | unwired | desktop services |", report)
+
+
 if __name__ == "__main__":
     unittest.main()

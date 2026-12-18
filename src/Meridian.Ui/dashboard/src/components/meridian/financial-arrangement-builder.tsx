@@ -5,6 +5,7 @@ import { FinancialArrangementContingencyPanel } from "@/components/meridian/fina
 import { FinancialArrangementEvidencePanel } from "@/components/meridian/financial-arrangement-evidence-panel";
 import { FinancialArrangementObligationPanel } from "@/components/meridian/financial-arrangement-obligation-panel";
 import { FinancialArrangementPrepaymentPanel } from "@/components/meridian/financial-arrangement-prepayment-panel";
+import { FinancialArrangementRevisionPanel } from "@/components/meridian/financial-arrangement-revision-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -380,6 +381,7 @@ export function FinancialArrangementBuilder() {
           {submitted && preview.isCalculated ? (
             <FinancialArrangementPrepaymentPanel definition={submitted.definition} discountRateUnit={draft.rateUnit} />
           ) : null}
+          {submitted && preview.isCalculated ? <FinancialArrangementRevisionPanel definition={submitted.definition} /> : null}
           <p className="break-all font-mono text-muted-foreground" aria-label="Arrangement evidence">
             Hypothetical · not postable · no transaction authority · definition {preview.definitionHash}
             {preview.engineResult ? ` · engine output (principal and interest) ${preview.engineResult.evidence.outputHash}` : ""}

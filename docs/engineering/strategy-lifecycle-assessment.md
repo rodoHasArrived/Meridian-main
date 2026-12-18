@@ -21,7 +21,7 @@ The canonical strategy artifact binds the authoring route, source revision, effe
 | 11. Generate signal | Bound strategy and observed inputs → evaluation decision | Designer paper execution has a bounded support envelope. Universal replay of every indicator and schedule tick was unverified. |
 | 12. Validate order intent | Proposed action, account, instrument and risk state → admission decision | OrderAdmissionPolicy and admission tests implemented. An admitted proposal still needs dispatch and broker confirmation. |
 | 13. Execute and reconcile | Account-bound order, external acknowledgments and fills → OMS status, durable fill posting and reconciliation exceptions | BrokerageExecutionReconciliationService and LedgerPostingConsumer implement distinct steps. An unknown broker outcome remains unresolved. |
-| 14. Monitor | Scoped run ID, continuity, fills, attribution and optional brokerage sync → packet and work items | StrategyRunReviewPacketService aggregates authoritative sources. Its baseline success fallback can report evidence available without checking every optional component. A reviewer's reading of a paper or live run beside its research can be retained and is checked for currency on every read (see [Reviewing a deployed run](#reviewing-a-deployed-run)). |
+| 14. Monitor | Scoped run ID, continuity, fills, attribution and optional brokerage sync → packet and work items | StrategyRunReviewPacketService aggregates authoritative sources. Its baseline success fallback can report evidence available without checking every optional component. A reviewer's reading of a paper or live run beside its research can be retained and is checked for currency on every read (see [Reviewing a deployed run](#reviewing-a-deployed-run)). The runs that need a reviewer are listed across strategies, most pressing first, and reach the operator inbox and each run's packet (see [Finding the runs that need a reviewer](#finding-the-runs-that-need-a-reviewer)). |
 | 15. Evaluate performance | Run metrics, symbol attribution, position, ledger coverage and two chosen runs → financial comparison | StrategyRunReadService and StrategyRunComparisonService feed workstation APIs. Baseline diff substitutes zero for missing return and P&L. Run attribution uses retained metrics. Reconciled performance needs ledger evidence. A paper or live run can be read beside its parent backtest per weekday (see [Comparing a deployed run with its research](#comparing-a-deployed-run-with-its-research)); that comparison uses retained figures and is not reconciled performance. |
 | 16. Adapt | Changed rules, parameters or universe → new artifact ID and candidate evaluation | Artifact diff and authorization tests exist. A reviewer can list which retained evidence and approvals name the earlier version and which the revision does not have (see [What a revised version must earn again](#what-a-revised-version-must-earn-again)). The same reading lists the latest run review per version, so a review of the earlier version is shown as something the revision does not have. Reassessment ownership, economic-thesis revision, controlled handover and schedule-sensitive replacement need further validation. |
 | 17. Suspend or retire | Explicit operator request and current run → pause, stop, reconciliation or recovery outcome | Lifecycle endpoints and recovery tests cover retained terminal facts, retry and new attempts. A terminal run alone does not establish canceled orders, closed positions or retired strategy definitions. Before sending pause or stop, the operator can read what the command leaves in place (see [Previewing a pause or stop](#previewing-a-pause-or-stop)). The reading includes the run's orders held for risk approval, which never reach the order book. Cancelling the remaining orders, closing positions and revoking authorization remain separate commands. |
@@ -389,19 +389,75 @@ Every other check is unchanged: the promotion policy, trust evidence, walk-forwa
 - Storage is an append-only file, `strategies/run-reviews/run-reviews.jsonl` under the data root, with a lock file beside it. There is no migration. An older binary ignores the file; removing the file removes the hold and makes cited reviews unverifiable, so preserve it with the promotion history.
 - There is no desktop or MCP consumer yet.
 
+## Finding the runs that need a reviewer
+
+Reviewed source baseline `81769f93`. Evidence is synthetic: fixture runs, a temporary review store, an in-memory run store, no brokerage connection and no order.
+
+A retained review could be read only by opening the run it belonged to. Nothing listed the paper sessions that had ended unreviewed, the reviews a run had since outgrown, or the reviews that concluded against a run and were then left. A review that said "research again" held the live promotion and went no further.
+
+`GET /api/workstation/run-reviews/queue[?maxAgeDays=N&limit=M]` reads every paper and live run in the caller's tenant and company and lists the ones that need a reviewer. It needs `ViewStrategies` or `ManageStrategies`. `StrategyRunReviewQueueService` (`src/Meridian.Strategies/Services/StrategyRunReviewQueueService.cs`) derives the list on each read from the run repository and the review store. It keeps no state, so an item cannot be dismissed: it leaves when a review is recorded or the run changes. Reading it records no review, lifts no hold, and starts, stops and promotes nothing.
+
+| State | When | What it means outside the queue |
+|---|---|---|
+| `adverse-review` | The latest review that did more than ask for more observation concludes `reassess-research` or `do-not-proceed` | For a paper run, the live promotion is held, as the promotion gate already enforces. For a live run nothing is stopped; the item says so and points at the pause or stop preview |
+| `review-superseded` | The run, its backtest or a measured figure differs from what the latest review read | The earlier review can no longer be cited in a live promotion |
+| `awaiting-review` | The run has a recorded end and no review | None. An unreviewed run is not held |
+| `review-stale` | The latest review is older than `maxAgeDays` | None. Without `maxAgeDays` no review is stale |
+| `observing` | The latest review asked for more observation and still describes the run | None |
+
+A run with a supporting review that still describes it is counted as `reviewedCurrent` and not listed. An unreviewed run with no recorded end is counted as `notEnded` and not listed, because a running run retains no result to compare. A running run that already has a review is read like any other. The counts add up to the deployed runs read.
+
+Three rules keep the list short enough to act on:
+
+- **One item per deployment.** An unreviewed ended run is listed when it is the latest ended run of its strategy, mode and fund account. Earlier unreviewed runs of the same deployment are counted on that item (`earlierUnreviewedRunCount`) and in `counts.earlierUnreviewed`.
+- **A promoted run is never folded.** An unreviewed paper run that a live run descends from is listed whatever came after it, ahead of other unreviewed runs, with the live run named.
+- **What happened after an adverse review.** The item reports the latest backtest and the latest paper or live run of the strategy started after the review, and whether that backtest retained a different strategy version (`followUp`: `none`, `research-since`, `deployed-since`). With nothing started the urgency is `act`; otherwise `information`, unless a live run descends from the reviewed run, which keeps the item at `act` and names the live run. A later run does not answer the review: the reviewed run stays held until a later review of it supports it, and the later run is reviewed on its own figures.
+
+Order: an adverse review with nothing started since, a superseded review, an unreviewed run with a live descendant, an unreviewed run, a stale review, an adverse review with something started since, a request for more observation; then the most recently ended first. Urgency orders a reviewer's attention. It is not a measure of risk or loss, and a run that is not listed has not been found sound.
+
+When the review store holds a record that no longer matches its identifier, or a line that cannot be read, `storeUnreadableReason` says so. The promotion gate holds every live promotion in that state, so every paper item reads `holdsLivePromotion: true`, and a run's review packet carries the same critical item even when the run has no item of its own. The queue still lists what the readable records show.
+
+### Where the queue is read
+
+| Consumer | What it shows |
+|---|---|
+| Browser, Strategy → run library: **Runs that need a reviewer** | The list, the counts in words, an age limit selector, and **Open run** for a run in the library. A queue that could not be loaded is reported as such, never as empty |
+| Operator inbox (`GET /api/workstation/operator/inbox`), browser and desktop | Work items of the new kind `StrategyRunReview` for items whose urgency is `act` or `review`: at most five, then one item counting the rest. An unreadable store is a critical item. Contributed only to callers with `ViewStrategies` or `ManageStrategies` in a resolved tenant and company |
+| Run review packet (`GET /api/workstation/runs/{runId}/review-packet`) | The same work item for that run, beside the evidence items. Whether the evidence was read and whether anyone reviewed the run are separate, so the reminder replaces neither "Review packet ready" nor an evidence gap |
+| MCP | `get_strategy_run_review_queue` and `get_strategy_run_reviews`, GET-only through the operator's session. Neither can record a review |
+
+The work item's identifier is the queue item's, so the inbox and the packet describe one condition once. Its age is counted from when the condition arose (the review, or the run's end), not from each read.
+
+Worked fixture (`StrategyRunReviewQueueTests.FromAnAdverseReviewToARevisedRun_TheQueueFollowsEachStep`): a 60-fill paper session ends on 20 November 2026 and is listed as `awaiting-review`. A reviewer records `reassess-research` on 1 December; the item becomes `adverse-review`, urgency `act`, promotion held. A backtest of a revised version is started on 2 December; the same item becomes `information` with `research-since` and "on a different strategy version", still held. A paper session of the revision ends on 22 December and is listed first as `awaiting-review`; the earlier item reads `deployed-since`. A supporting review of the revision's session removes that session from the queue; the earlier run remains held.
+
+### Limits
+
+- The queue reads the whole run library and the whole review store on each request, and recomputes the comparison with research for every reviewed run. The inbox reads it on every refresh. Both stores are in-process files today; a large library will want a cached projection.
+- A legacy run that names no tenant is listed for every tenant, and each tenant's queue reads only its own reviews of it, while the promotion gate reads such a run without a scope and so reads every tenant's reviews. For those runs the queue's `holdsLivePromotion` can differ from the gate. The per-run review history already had this property.
+- The latest-review fields name the latest review; the reason names the deciding one, which can be earlier when a later review only asked for more observation.
+- The inbox count of further runs is taken from the first 200 queue items.
+- "Latest" among unreviewed runs is by recorded end, then start, then run identifier. A deployment is a strategy, a mode and a fund account; a run with no account is its own deployment.
+- Follow-up is matched on strategy identifier and start time. It does not check that a later backtest descends from the reviewed version or addresses the reviewer's reason.
+- The run packet reads only the runs of the run's own strategy, so a live descendant recorded under a different strategy identifier is not seen there. The queue route reads all runs.
+- An adverse item stays while the run is held. A strategy that was retired after an adverse review keeps its item, as information once anything was started afterwards.
+- The desktop shows the items through the shared operator inbox and opens the Strategy workspace; it has no queue page of its own, and no desktop form records a review.
+- No schedule reads the queue and no notification is sent. An assistant can read it through MCP on request.
+
 ## Remaining priorities
 
 1. **Decision for the owner: require a retained review for live promotion.** Today a free-text `PAPER_VALIDATION_REVIEWED` value is still accepted. Making `paper-review/{id}` mandatory, separating reviewer from approver, and setting a maximum review age are policy choices that change who can promote.
 2. **Next: act on the pause/stop preview's lists.** A run-scoped cancel with per-order outcomes, and a run-scoped withdrawal of held orders. Both change orders and need an authority for a run-scoped cancel.
 3. **Next: decision price on order intents**, so implementation shortfall can include the delay between decision and dispatch without changing the journal and approval hashes.
-4. **Next: review reminders.** An ended paper run with no review, or a superseded review, as an operator work item in the run's review packet.
+4. **Done: review reminders.** See [Finding the runs that need a reviewer](#finding-the-runs-that-need-a-reviewer). Still open: a schedule that reads the queue, and a policy for how long an ended run may wait.
 5. **Next: builder definitions in the shared artifact identity**, so the revision assessment and the promotion checklist can read builder research and its thesis.
 6. **Later: bounds from research.** Derive the comparison's ranges from the backtest's own period-to-period variation. This needs a retained per-period series first.
 7. **Later: deployment draft.** Approval creates the target run and copies the source parameters; capital, schedule and data feed cannot be reviewed separately.
-8. **Later: WPF and MCP.** The review, the preview, the research comparison, the revision assessment and the portfolio study have no desktop consumer, and the review has no MCP read tool.
+8. **Later: WPF.** The review, the preview, the research comparison, the revision assessment and the portfolio study have no desktop page. The review queue reaches the desktop only as operator inbox items. The reviews and the queue have MCP read tools.
 9. **Next: carry a plan line into the governed order ticket.** A funded line should open the existing order preview with its sleeve, target and plan inputs attached, and order admission should re-read cash and holdings rather than trust the plan. Sleeve targets should come from the strategy's own retained targets where it has them.
 10. **Next: bind the shared-cash reading to a reservation.** The portfolio study describes retained runs. `SleeveCapitalReservationPlanner` already grants or refuses reservations against settled cash, and the sleeve rebalance plan proposes trades without one. A deployment draft that names a sleeve budget per strategy and is checked by order admission would turn the reading into a control; it needs settlement, currency and concurrency rules first.
 11. **Later: one annualisation convention.** `BacktestMetricsEngine` annualises Sharpe and Sortino with √365 over the days it has snapshots for, `LiveRunMetricsTracker` with √252, and the Strategy Builder with 261 weekdays, so a backtest Sharpe and a paper Sharpe of the same strategy are not on one scale. Promotion thresholds read the backtest figure, so changing it is a policy decision, not a refactor.
+12. **Next: close the loop from an adverse review.** The queue reports that a backtest or a run was started after the review; it cannot say the revision answers it. A review that names the run it supersedes, and a revision assessment opened from the queue item, would let a reviewer close an adverse item deliberately.
+13. **Next: review a live run on a schedule.** A live run retains its result only when it ends, so a running live run is never listed. A retained interim result per period would let the queue ask for a periodic review of a running strategy.
 
 ## Remaining priorities before the run review (superseded)
 

@@ -110,7 +110,7 @@ currently enabled.
 | `Failover` | — | — | — | — | — | — | Composite streaming orchestration over catalogued providers; no independent family descriptor. |
 | `Finnhub` (`finnhub`) | — | Yes | Yes | — | Yes | — | Split-adjusted daily candles and symbol search; dividend/split endpoint projection is review-only. Raw intraday candles (1–60 minutes) by UTC calendar month return bars and window evidence in memory only; no production caller routes them into backfill storage, strategies or fills. |
 | `Fred` (`fred`) | — | Yes | Yes | — | — | — | Economic-series observations and discovery, with module-owned factories; legacy synthetic OHLC compatibility is not point-in-time evidence. Separate native-level date-vintage research acquisition and scoped receipts are Batch N candidates (validation pending). |
-| `InteractiveBrokers` (`ibkr`) | Yes | Yes | — | — | — | Yes | Default build surfaces can simulate; real broker connectivity requires the official vendor runtime described below. |
+| `InteractiveBrokers` (`ibkr`) | Yes | Yes | — | — | — | Yes | Default build surfaces can simulate; real broker connectivity requires the official vendor runtime described below; install it with the [IB quick setup](../operators/provider-onboarding-interactive-brokers.md#quick-setup-connect-the-official-ib-runtime). |
 | `NasdaqDataLink` (`nasdaq`) | — | Yes | Yes | — | Yes | — | Dataset history and exact `DATABASE/DATASET` search; review-only dividend/split projection depends on dataset fields. |
 | `NasdaqTrader` | — | — | — | — | — | — | Public symbol-directory files for Security Master reference ingest; no market-data provider capability. |
 | `NYSE` (`nyse`) | Yes | — | — | — | — | — | Shared streaming adapter plus a separate ProviderSdk compatibility data source. |
@@ -119,7 +119,7 @@ currently enabled.
 | `Plaid` | — | — | — | — | — | — | Financial-connectivity client and connection persistence under Plaid-specific contracts. |
 | `Polygon` (`polygon`) | Yes | Yes | Yes | Yes | — | — | Daily stock aggregates implement acquisition evidence. Intraday uses a direct API. Corporate actions use hosted Security Master ingestion. |
 | `Robinhood` (`robinhood`) | Yes | Yes | Yes | Yes | — | Yes | Unofficial session-based integration; streaming is REST-polled BBO quotes; search is enable-gated, and options additionally require an access token. |
-| `Stooq` (`stooq`) | — | Yes | — | — | — | — | End-of-day CSV history. |
+| `Stooq` (`stooq`) | — | Yes | — | — | — | — | [Daily CSV history](#stooq-daily-history) with unknown adjustment basis. |
 | `Synthetic` (`synthetic`) | Yes | Yes | Yes | Yes | — | — | Deterministic simulation; streaming/search are equity-only, with separate synthetic option chains and historical corporate-action evidence. |
 | `Templates` | — | — | — | — | — | — | Copy-only scaffolds excluded from runtime registration. |
 | `Tiingo` (`tiingo`) | — | Yes | Yes | — | Yes | — | Adjusted end-of-day history and utility search; `divCash`/`splitFactor` projection is review-only. Split evidence is the declared `splitFactor` only, never the adjusted-to-raw price ratio. |
@@ -230,6 +230,23 @@ IB API assembly or establish real broker connectivity. Real runtime builds requi
 Use [IB API Compatibility](interactive-brokers-api-compatibility.md) for the supported build and
 release-evidence contract, and the [IB onboarding runbook](../operators/provider-onboarding-interactive-brokers.md)
 for session and entitlement validation.
+
+### Stooq daily history
+
+The [Stooq adapter](../../src/Meridian.Infrastructure/Adapters/Stooq/StooqHistoricalDataProvider.cs)
+requests daily OHLCV by normalized symbol, appending `.us` if needed. The request supplies
+no vendor key or brokerage account. This US equity and ETF path makes no entitlement, quota
+or coverage guarantee. Runtime throttling and retry settings cannot establish vendor limits.
+
+The adapter filters dates locally and includes both bounds. It rejects partial HTTP responses,
+malformed headers, duplicate in-range dates and invalid in-range OHLCV. A null downloaded
+payload returns no bars. Check expected sessions even when parsing succeeds. Keep source and
+retrieval window with the result. The retained basis is `Unknown` even when prices resemble
+another vendor's adjusted close. Do not relabel a fallback series to match a primary feed.
+
+See the [request example](../start/common-workflows.md#3-retrieve-historical-prices),
+[parser tests](../../tests/Meridian.Tests/Infrastructure/Providers/StooqHistoricalDataProviderTests.cs)
+and [validation matrix](provider-validation-matrix.md) before making availability claims.
 
 ### Polygon historical stock aggregates
 

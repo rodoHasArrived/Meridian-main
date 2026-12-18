@@ -660,7 +660,10 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         # 98 after adding W07K (web-settings-backtest-costs) for the new
         # /settings/backtest-costs cost and fill preset editor.
         # 125 includes 15 disclosure states and 12 additional linked views.
-        self.assertEqual(125, len(captures))
+        # 126 after adding W02H (web-portfolio-holdings-migration) for the new
+        # /portfolio/holdings-migration staging and acceptance workflow.
+        self.assertEqual(126, len(captures))
+        self.assertEqual("/portfolio/holdings-migration", captures["W02H"].get("path"))
         self.assertEqual("/strategy/builder", captures["W05H"].get("path"))
         self.assertEqual("/accounting/factor-paydown", captures["W03FP"].get("path"))
         self.assertEqual("/accounting/consolidation", captures["W03CO"].get("path"))

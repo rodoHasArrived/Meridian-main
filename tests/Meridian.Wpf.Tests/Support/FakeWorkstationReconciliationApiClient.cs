@@ -107,11 +107,32 @@ internal sealed class FakeWorkstationReconciliationApiClient : IWorkstationRecon
         => Task.FromResult<ReconciliationCalibrationSummaryDto?>(
             _calibrationSummaryOverride ?? BuildCalibrationSummary(_breakQueueById.Values));
 
+    /// <summary>
+    /// When set, each returned case carries the permissions the real endpoint publishes for this
+    /// user, computed by the server's own <see cref="ReconciliationBreakQueueRepository.GetPermittedCommands"/>.
+    /// Off by default, like a host that predates the projection.
+    /// </summary>
+    public bool PublishPermittedCommands { get; set; }
+
+    public string PermittedCommandsActor { get; set; } = "ops-1";
+
+    public bool PermittedCommandsPrivileged { get; set; } = true;
+
     public Task<IReadOnlyList<ReconciliationBreakQueueItem>?> GetBreakQueueAsync(CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<ReconciliationBreakQueueItem>?>(
             _breakQueueById.Values
                 .OrderByDescending(item => item.DetectedAt)
+                .Select(WithPublishedPermissions)
                 .ToArray());
+
+    private ReconciliationBreakQueueItem WithPublishedPermissions(ReconciliationBreakQueueItem item)
+        => PublishPermittedCommands
+            ? item with
+            {
+                PermittedCommands = ReconciliationBreakQueueRepository.GetPermittedCommands(
+                    item, PermittedCommandsActor, canMutate: true, humanOperator: true, privileged: PermittedCommandsPrivileged)
+            }
+            : item;
 
     public Task<IReadOnlyList<StatementRunSummaryDto>> GetStatementRunsAsync(CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<StatementRunSummaryDto>>([]);

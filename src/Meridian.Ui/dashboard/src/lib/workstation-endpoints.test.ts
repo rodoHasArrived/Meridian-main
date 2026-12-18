@@ -46,6 +46,7 @@ import {
   executionSessionCloseEndpoint,
   executionSessionEndpoint,
   executionSessionReplayEndpoint,
+  executionSessionTcaEndpoint,
   executionSymbolPositionLimitEndpoint,
   historicalBarsEndpoint,
   marketDataOrderbookEndpoint,
@@ -656,6 +657,7 @@ describe("workstation API endpoint catalog", () => {
     expect(executionSessionEndpoint("sess / 1")).toBe("/api/execution/sessions/sess%20%2F%201");
     expect(executionSessionCloseEndpoint("sess / 1")).toBe("/api/execution/sessions/sess%20%2F%201/close");
     expect(executionSessionReplayEndpoint("sess / 1")).toBe("/api/execution/sessions/sess%20%2F%201/replay");
+    expect(executionSessionTcaEndpoint("sess / 1")).toBe("/api/execution/sessions/sess%20%2F%201/tca");
     expect(executionAuditEndpoint(12)).toBe("/api/execution/audit?take=12");
     expect(executionManualOverrideClearEndpoint("override / 1")).toBe(
       "/api/execution/controls/manual-overrides/override%20%2F%201/clear"
