@@ -16,6 +16,12 @@ prior month. The date is local to the selected run and resets when the run chang
 owns the comparison and may clamp the requested date to the last retained snapshot; the browser
 shows the returned window and any partial-period labels. Summary-only runs remain unavailable.
 This is run-equity attribution, not an investor return or a ledger balance.
+## Lint warning baseline
+
+The reported baseline was 98 warnings. On 2026-12-18, `npm run lint` reported 79 warnings and
+zero errors, all from `react-hooks/exhaustive-deps`. The lint command caps warnings at 79 so the
+count cannot return to the reported baseline; hook dependencies should be fixed individually and
+covered by the affected screen's tests.
 
 Bond opportunity research shows per-candidate quote input coverage and allows explicit retained
 market-observation selection for peers. This is not valuation readiness; the shared calculation
