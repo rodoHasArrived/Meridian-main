@@ -143,7 +143,7 @@ public static class FinancialObligationAgendaComposer
     }
 
     public static bool IsDividend(CorporateActionCalendarEventDto row)
-        => row.ActionType.Contains("Dividend", StringComparison.OrdinalIgnoreCase);
+        => CorporateActionEventTypes.Normalize(row.ActionType) is CorporateActionEventTypes.Dividend or CorporateActionEventTypes.SpecialDividend;
 
     public static (FinancialObligationAgendaSourceDto Source, IReadOnlyList<FinancialObligationAgendaItemDto> Items) FromDividendCalendar(
         IReadOnlyList<CorporateActionCalendarEventDto> rows, bool complete, bool truncated, DateOnly asOf, int dueSoonDays)
