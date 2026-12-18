@@ -121,7 +121,7 @@ public static class FinancialArrangementRateShifts
 
         var basePreview = Run(d, StructuredCashFlowScenario.Base);
         if (!basePreview.IsCalculated || basePreview.Totals is null)
-            return new(hash, asOf, floating.IndexName.Trim(), Methodology, 0, 0, [],
+            return new(hash, asOf, floating.IndexName?.Trim(), Methodology, 0, 0, [],
                 [.. basePreview.Diagnostics, new("BaseCaseNotCalculated", ArrangementDiagnosticSeverity.Error, "definition",
                     "The unshifted projection could not be calculated, so no shift is shown. Supply the missing fixings or pin a forward curve.")]);
 
