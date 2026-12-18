@@ -2,12 +2,27 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-10
+**Reviewed:** 2026-12-17
 
 This update reviewed entry paths and prerequisites.
 
 Use this page for the fastest safe orientation in a fresh Meridian checkout. Run commands from the
 repository root unless a command says otherwise.
+
+## Before You Interpret a Result
+
+There are four separate states for a Meridian capability:
+
+| State | What it establishes |
+| --- | --- |
+| **Source-present** | A project, contract, route or adapter exists in the checkout. It does not establish end-user completeness. |
+| **Locally verified** | A bounded test, build or synthetic workflow passed. It does not establish live vendor, operator or production behavior. |
+| **Accepted** | Recorded evidence and the relevant review requirements agree for a bounded workflow; independent or operator acceptance may still be separate. |
+| **Production-ready** | The release tracker, same-commit packaging evidence and hosted required checks agree. See [current readiness](../product/implementation-todo-list.md). |
+
+Use [Common Workflows](common-workflows.md) for task steps, [Validation and Evidence](../testing/validation-evidence-map.md)
+for what checks prove, and [Provider validation](../reference/provider-validation-matrix.md) before
+interpreting vendor or broker evidence.
 
 ## What Meridian Is
 
@@ -25,6 +40,12 @@ The active user-facing surfaces are:
 - Shared workstation API/read-model support: `src/Meridian.Ui.Services/` and `src/Meridian.Ui.Shared/`
 
 For the current product framing and capability thesis, use the [Meridian Design Document](../product/meridian-design-document.md) before planning changes.
+
+For a first check without a provider or browser bundle, build the host and
+[preview two synthetic daily bars](common-workflows.md#preview-a-synthetic-file-without-a-provider).
+For an interactive evaluation, use the seeded workspace below. A seeded run is suitable for
+[learning how to inspect evidence](../operators/strategy-run-evidence.md). It cannot certify
+broker execution or a posted financial account.
 
 ## Choose an environment
 

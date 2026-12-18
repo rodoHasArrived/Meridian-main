@@ -27,6 +27,9 @@
   <a href="#project-status-and-roadmap">Roadmap</a>
 </p>
 
+**Documentation snapshot:** 2026-12-16. Current status is registry-owned; the generated roadmap
+snapshot below remains authoritative at its rendered date.
+
 <p align="center">
   <img src="docs/screenshots/web/web-daily-control-tower.png" alt="Meridian browser workstation Today queue on the seeded demo: nine ranked items including a blocked cash variance, an incomplete promotion checklist, a stale brokerage sync and open reconciliation breaks, with an evidence drawer showing source, freshness, reconciliation and approval state for the selected item" width="900">
 </p>
@@ -39,9 +42,10 @@ vendors, positions from brokers and custodians, cash from banks, terms from docu
 from a general ledger. Proving that a reported number is right usually means rebuilding its
 history by hand.
 
-Meridian keeps that history as linked records. Market data, strategy runs, orders, broker fills,
-ledger entries, reconciliations, approvals and report lines reference the evidence they came from.
-An operator can ask of any figure:
+Meridian brings research, trading and accounting into one self-hosted workspace. Follow a
+retained strategy run into Portfolio, inspect its fills and compare the result with posted
+activity in Accounting. Evidence varies by source and workflow. For example, a run may retain
+a fill count after the individual rows are gone. Start with four questions.
 
 - **What happened?** Which strategy or instruction produced the order, and what did the broker confirm?
 - **Can it be trusted?** Is the source fresh, reconciled, and approved?
@@ -65,11 +69,11 @@ An individual running their own capital is supported only as a labeled self-dire
 | Principle | What it means in practice |
 | --- | --- |
 | **Traceable financial records** | Supported report lines, journals and positions expose their evidence links and gaps. The [Evidence Vault architecture](docs/architecture/evidence-workflow-fabric.md) describes what Meridian retains. |
-| **Honest about what it cannot prove** | Synthetic data is labeled on every screen; unsupported persistence fails closed; stale marks or missing evidence show as `review-required` or `blocked`, never as success. |
-| **One chain from research to the books** | A strategy run, the order it authorized, the broker fill and the posted journal share identifiers, so the front office and the ledger can be checked against each other. |
-| **Data from more than one provider** | 20+ provider adapters share common contracts; historical backfill can validate one provider's bars against another's before they are trusted. |
+| **Honest about what it cannot prove** | Portfolio checks each run response against the selected ID. A missing equity curve can coexist with a retained headline. [Investigate a run](docs/operators/strategy-run-evidence.md) before interpreting a gap as zero. |
+| **One chain from research to the books** | Trusted run identifiers can link posted activity to a strategy. [Ledger source selection](docs/architecture/ledger-architecture.md#which-journal-answers-the-question) explains why a simulation or an attributed subset cannot establish account NAV. |
+| **Data from more than one provider** | The provider matrix currently inventories 26 direct adapter folders sharing common contracts; validation, runtime enablement and operator acceptance remain separate gates. |
 | **Controls follow the workflow** | The seeded demo needs no provider keys. Governed workflows apply their own account, risk, approval or period controls. |
-| **Self-hosted and reproducible** | Data stays on your machine in WAL-backed files and PostgreSQL; accounting audit is hash-chained, and sealed research working sets let a backtest be replayed against the same inputs. |
+| **Self-hosted and reproducible** | Local archives and PostgreSQL support retained evidence. Sealed research inputs support replay. Configured provider and broker connections can send requests outside the host. |
 
 <p align="center">
   <img src="docs/diagrams/readme/meridian-evidence-trail.svg" alt="Illustrative evidence trail: a realized P&amp;L figure in an approved report pack links to a ledger journal entry, which links to a reconciled broker fill, the governed order, the promoted paper strategy run, and the retained source market data" width="100%">
@@ -290,6 +294,7 @@ readiness item (`PRD-018`).
 
 | Goal | Path |
 | --- | --- |
+| Check the host without a vendor or browser | [Preview two synthetic CSV sessions](docs/start/common-workflows.md#preview-a-synthetic-file-without-a-provider) after building the host. |
 | Install on Windows | [Windows installer guide](docs/operators/browser-workstation-installer.md) and the [releases page](https://github.com/rodoHasArrived/Meridian-main/releases) |
 | Prepare a local installation for your own data | [Operator preflight](docs/operators/preflight-checklist.md) covers authenticated startup and required PostgreSQL stores. |
 | Develop the browser workstation | `npm ci`, `npm --prefix src/Meridian.Ui/dashboard ci`, then `npm run dev` ([browser development](docs/engineering/web-development.md)) |
@@ -374,17 +379,17 @@ pie showData title Roadmap items by status
 ## Engineering quality and governance
 
 - **Tests:** xUnit and F# test projects under [`tests/`](tests/), Vitest suites for the browser workstation, and Python tests for build and documentation tooling. Financial domains are tested with synthetic fixtures and deterministic synthetic market worlds rather than live accounts.
-- **CI gate:** every pull request runs the four-lane `Meridian CI / quality-gate` (.NET, browser, docs, workflows) plus a PostgreSQL-backed `integration-gate`; CodeQL and secret-scan workflows run alongside. See [CI/CD ownership](docs/engineering/ci-cd-optimization.md).
+- **CI evidence.** Inspect `Meridian CI / quality-gate` and `integration-gate` for the candidate commit. Documentation-only changes can skip .NET and PostgreSQL suites. Draft PRs skip CodeQL and Secret Scan. See [how to read the jobs](docs/testing/validation-evidence-map.md#reading-a-green-pull-request).
 - **Decisions on record:** architecture choices are captured in [ADRs](docs/adr/README.md); product scope lives in the [design charter](docs/product/meridian-design-document.md).
-- **Generated, checked documentation:** roadmap views, API references and diagrams are generated from source data, and CI fails when they drift ([generated output delivery](docs/engineering/generated-output-delivery.md)).
+- **Generated, checked documentation:** generated views and hand-maintained guides have different freshness checks. A matching route alone cannot verify a response or permission ([generated output delivery](docs/engineering/generated-output-delivery.md)).
 - **Financial controls in code:** double-entry invariants, idempotent posting, period locks, approval gates and hash-chained audit are enforced by services, not by UI conventions.
 
 ## Design system
 
 Both workstations share one visual language, **Programmed Institutionalism**: a paper canvas, flat
 panels with hairline rules, graphite chrome, blue for focus and selection only, one terracotta
-signal per screen, and desaturated status colors. Every number uses IBM Plex Mono with tabular
-figures so columns align, and Live, Paper and Fixture modes stay visible at all times. The
+signal per screen, and desaturated status colors. The design calls for IBM Plex Mono with tabular
+figures and visible Live, Paper and Fixture modes. The
 [Meridian Design System](Meridian%20Design%20System/README.md) package holds the tokens, and the
 WPF styles mirror them.
 

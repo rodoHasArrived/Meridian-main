@@ -213,7 +213,11 @@ Collect a bounded Actions history with `build/scripts/ci/collect-actions.py`, th
 snapshot to `ci-metrics.py`. Collection is read-only: it does not dispatch, rerun, cancel or
 delete workflows, modify checks or protections, or change concurrency. Keep the raw snapshot
 with the report so workflow/run/attempt/job IDs and collection gaps can be audited. A first-page
-or latest-attempt-only export is insufficient for rollout acceptance. After collecting jobs,
+or latest-attempt-only export is insufficient for rollout acceptance. For completed runs with
+change attribution fields and a valid attempt count, the collector uses the listing to avoid
+one extra run lookup. Active or sparse records still get a direct lookup. Each attempt and its
+jobs are fetched separately. A conflicting run ID, head SHA, event or attempt number makes
+the export incomplete, even when the listing reports success. After collecting jobs,
 the collector pages the same creation window again to verify run IDs and latest attempt numbers
 together. A changed inventory, retry counter or unreadable page marks run data incomplete and
 retains the observations already collected.
@@ -443,6 +447,39 @@ pending request with a newer request in the same concurrency group. For benchmar
 that includes distinct subjects, refs and commits. This is not a durable FIFO queue. Operators
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
+
+### Failed tests named in annotations and job summaries — December 16, 2026 (cicd-optimization-008)
+
+**Measured problem.** A red .NET or service-backed integration lane did not say which test
+failed. On 2026-12-16 `main` went red three times (runs 49711727724, 49720248355, 49734209405)
+and nine PR runs failed between 03:23Z and 03:48Z. The check-run annotations of the failed
+`verify-dotnet` and `integration-gate` jobs were "Process completed with exit code 1" plus ten
+compiler warnings; the integration validator printed only "production certification contains 1
+failed tests". The test name (for example
+`ReportingDistributionStoreTests.DeploymentProbe_IsNotBlockedByLockedSameNamedTablesInAnotherSchema`)
+was on line 2941 of an 8,074-line log, most of it PostgreSQL service-container output, and the
+.NET summary table counted failures per shard without naming them.
+
+**Change.** `build/scripts/ci/test_evidence.py` reads failed `UnitTestResult` entries from the TRX
+files the lanes already write: test name, result file and the first message line (400 characters).
+`run-dotnet-ci-tests.py` (the `verify-dotnet` lane, local `scripts/ci.sh`, Targeted Test) and
+`validate-test-results.py` (the `integration-gate` and Production Certification service-backed
+suites, and IB API smoke) use it to:
+
+- emit at most ten `::error` annotations per step, the GitHub per-step limit, with the tenth
+  pointing at the summary when more tests failed; only when `GITHUB_ACTIONS=true`;
+- add a `#### Failed tests` table (up to 50 rows per evidence set) to the job summary and the
+  retained `ci-dotnet-test-summary.md`;
+- record `failedTests` in `ci-dotnet-test-summary.json` and `skip-evidence.json`.
+
+Test names and messages are escaped as workflow-command data, so a newline in a message cannot
+start another command. Pass/fail decisions, totals, identity digests, required-suite rules and
+check names are unchanged; the new fields are only written when a test failed.
+
+**Expected effect.** The failing test and its assertion appear on the PR checks page and the run
+summary instead of only in the raw log. No runner-minute change.
+
+**Rollback.** Revert the commit; no workflow, permission, secret or required check changed.
 
 ### Blocked `pull_request_target` triggers removed — December 14, 2026 (cicd-optimization-006)
 

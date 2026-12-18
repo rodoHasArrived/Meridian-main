@@ -256,6 +256,7 @@ public sealed partial class AccountingConfigureViewModel
             ? $"{critical} critical configuration issue(s) block activation."
             : "Chart, templates, posting rules, validation, and audit are shared-contract backed.";
         ApplyRulesStudio(workspace.RulesStudio);
+        RefreshPostingCandidateComponentInputs();
         NotifyChartAccountSaveStateChanged();
         NotifyPostingRuleDraftSaveStateChanged();
         NotifyTenantAdministrationSandboxStateChanged();

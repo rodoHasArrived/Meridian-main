@@ -132,10 +132,26 @@ missing and conflicting evidence in its coverage gaps.
   selection and effective criteria stay fixed when the screen is rerun. The date-only screen feeds
   an economic instant at 23:59:59 UTC for prior dates and the current UTC instant for today.
   The screen's knowledge cutoff is preserved exactly.
-- Enter each peer's clean quote per 100 of current face, quote basis, and fees in its transaction
-  currency. Peer quotes use comparison settlement. The primary can use a manual assumption or an
-  eligible retained quote with its own original settlement.
+- Review quote input coverage for each selected bond. For each peer, enter a manual clean quote per
+  100 of current face or load that bond's retained market evidence and explicitly select an observation.
+  Review its source, dates, currency, category, basis and original settlement; no provider or price is
+  automatically chosen. After selecting any retained quote, explicitly choose its nominal or
+  inflation-indexed real workflow basis; the observation's clean/dirty metadata is a separate
+  convention and does not determine that choice. Manual prices initially use nominal basis; verify
+  that assumption and change it when appropriate. Enter fees in the bond's transaction currency. Manual
+  peer quotes use comparison settlement; retained observations carry their own original settlement.
+  Editing a manual price or changing the pricing account or book clears the affected retained selection.
+  Changing the economic or knowledge cutoff also clears selected observations. When the primary
+  selection is cleared by a scope or cutoff change, its original quote settlement and selection
+  receipt are cleared; enter a settlement or select evidence again.
+  The shortlist's economic and knowledge cutoffs are fixed; opening a new shortlist starts fresh.
+  The primary can also use a manual
+  assumption, retained observation or, where supported, curve valuation.
   Values use the same original face and comparison settlement, and remain in each bond's currency.
+- This is **quote input coverage**, not a valuation readiness check: listed or selected evidence has
+  not been validated against the cutoffs, terms, units, currency, fixings or curves. Calculation
+  enforces those requirements and may block or return partial coverage. Failed evidence loads are
+  unavailable, not proof that no evidence exists. A retained quote is not execution authority.
 - **Retain calculated comparison** uses the authorized account and book to calculate and save the
   inputs, result and researcher-supplied screening criteria. The account result can differ from an
   unscoped preview. An account-scoped preview must be saved to that same account and book. Reopen

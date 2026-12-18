@@ -261,7 +261,9 @@ function hasSymbol(item: { symbol: string } | null): boolean {
 }
 
 function hasQuoteRows(snapshot: Pick<QuotesSnapshotResponse, "quotes"> | null): snapshot is Pick<QuotesSnapshotResponse, "quotes"> {
-  return Array.isArray(snapshot?.quotes) && snapshot.quotes.every(hasSymbol);
+  return Array.isArray(snapshot?.quotes) && snapshot.quotes.every((quote) => hasSymbol(quote)
+    && Number.isFinite(quote.bidPrice) && Number.isFinite(quote.bidSize)
+    && Number.isFinite(quote.askPrice) && Number.isFinite(quote.askSize));
 }
 
 export function useWatchlistScreenViewModel(api: WatchlistApi): WatchlistScreenViewModel {

@@ -463,6 +463,16 @@ sys.exit(1 if failed else 0)
         result = self._pre_push([f"refs/heads/topic {head} refs/heads/topic {remote_tip}"], expected=1)
         self.assertIn("dotnet CLI is required", result.stderr)
 
+    def test_pre_push_validation_can_be_overridden(self) -> None:
+        (self.bin / "dotnet").unlink()
+        remote_tip = self._git("rev-parse", "HEAD")
+        head = self._commit("src/Example.cs", "// BAD_FORMAT override\n", "Override check")
+        self.env["MERIDIAN_SKIP_PRE_PUSH_VALIDATION"] = "1"
+        result = self._pre_push([f"refs/heads/topic {head} refs/heads/topic {remote_tip}"])
+        self.assertIn("MERIDIAN_SKIP_PRE_PUSH_VALIDATION=1", result.stdout)
+        self.assertIn("skipping all local pre-push validation", result.stdout)
+        self.assertEqual(self._calls(), [])
+
     def test_installed_pre_push_blocks_real_push_of_bad_format(self) -> None:
         remote = self.base / "remote.git"
         self._git("init", "--bare", "--template=", str(remote))

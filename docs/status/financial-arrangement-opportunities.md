@@ -212,6 +212,47 @@ Scores use 1–5 for financial defensibility, user value, extensibility, downstr
 | 21 | Accounting readiness for fees | Missing policy report, zero journals | Deferred: accounting policy owner |
 | 22 | Server-side drafts | Scoped hypothetical drafts with concurrency | Deferred: retention and permission ownership |
 
+## Run at baseline `12b147e5` (2026-12-16): recorded revision history
+
+**Decision.** Add a recorded revision history over the existing amendment preview. Each amendment
+keeps its recording date beside its effective date. Terms can be reconstructed as known on any
+recording date, and each cash line names the revision that set it. An amendment cannot restate cash
+already due when it was recorded. Before this run an amendment could be previewed once against the
+original only. Nothing retained a sequence of changes or when each change became known, and the
+browser had no amendment surface. The shared engine and `PreviewAmendment` already owned the
+calculation and the history-rewrite rule, so no new calculation path was needed.
+
+**Active work considered.** #4410 covers retained call and prepayment scenarios in evidence and
+explicit installment authoring. #4415 covers holder puts, put scenarios and a rate-shift grid.
+#4377 covers the revolving facility preview in Direct Lending. #4410 and #4415 edit the builder,
+models, templates, evidence and builder form, so this run uses new files. It adds one route, one
+interface member, one form mount and additive documentation.
+
+### Opportunities considered this run
+
+| # | Opportunity | Smallest useful increment | Decision |
+| --- | --- | --- | --- |
+| 1 | Record a sequence of amendments with recording dates | Apply recorded amendments in order through the amendment preview | Selected |
+| 2 | Reconstruct terms as recorded on a date | Select the latest revision recorded on or before the date | Selected with 1 |
+| 3 | Refuse restatement of cash already due | Reject deltas dated before the recording date | Selected with 1 |
+| 4 | Attribute each cash line to its governing revision | Latest revision whose dated change touched the line | Selected with 1 |
+| 5 | Idempotent resubmission of a revision | Identical identifier and content applied once; a conflicting identifier refused | Selected with 1 |
+| 6 | Browser amendment and history authoring | Panel below a calculated preview over the new route | Selected with 1–4 |
+| 7 | Amend fee terms at a period boundary | Fee change with an explicit boundary election | Deferred: touches the fee model #4410 and #4415 also edit |
+| 8 | Recast an amortizing schedule on a maturity change | Stated recast election and engine recast | Deferred: no recast methodology for maturity changes |
+| 9 | Floating spread amendment | Dated spread step in the engine | Deferred: no dated spread step in the engine contract |
+| 10 | Revision history in portable evidence | Retain revisions in a packet version | Next: after #4410's version-2 packet lands |
+| 11 | Server-side retained revision drafts | Scoped store with optimistic concurrency | Deferred: needs write permission, retention and scope ownership |
+| 12 | Compare two recording dates | Deltas between two terms-in-force views | Low value; two calls already answer it |
+| 13 | Accounting readiness for a backdated amendment | Report affected accrual periods with zero journals | Deferred: needs accounting policy ownership |
+| 14 | Accrued-interest election for mid-period prepayment | Definition term for settlement timing | Deferred: edits the definition #4410/#4415 also edit |
+| 15 | Treasury overlay of hypothetical obligations | Tagged lines in a treasury scenario | Still deferred to treasury ownership |
+| 16 | WPF parity for arrangement analysis | Desktop view over the same routes | Windows-only validation; follow-up |
+| 17 | Multi-currency linked legs | Grouped legs per native currency | Ladder already separates currencies; durable links still missing |
+| 18 | Commitment fee on a non-revolving facility | Undrawn base from dated draws | Defer to #4377's facility model |
+| 19 | Break-even rate or fee solver | Solve one term to equalize two PVs | Experimental; analytical PV only |
+| 20 | Shared literal fixtures across clients | One JSON fixture read by C# and browser tests | Low value until WPF consumes the routes |
+
 ### Ranking
 
 Scores use 1–5 for financial defensibility, user value, extensibility, downstream use, reuse, delivery ease, maintenance ease and confidence, in that order.
@@ -228,3 +269,11 @@ Scores use 1–5 for financial defensibility, user value, extensibility, downstr
 **Engineering economics.** Puts needed no new engine behaviour. The work was one optional term, one mapping, validation and a side parameter on existing scenario code. The marginal cost of the next exercise-style right (for example notice periods) is now a builder term, not a second scenario implementation.
 
 **Next batch:** once #4410 lands, retain put scenarios and shift grids in evidence packets. Then decide the opening-balance fee export question #4410 deferred.
+
+| 1 | Recorded revision history with terms as recorded (1–6) | 5 / 5 / 4 / 4 / 5 / 5 / 5 / 5 |
+| 2 | Revision history in portable evidence | 5 / 4 / 4 / 4 / 5 / 3 / 4 / 4 |
+| 3 | Fee amendment at a period boundary | 4 / 4 / 4 / 3 / 4 / 3 / 4 / 4 |
+| 4 | Amortizing recast on maturity change | 4 / 4 / 4 / 3 / 4 / 3 / 3 / 3 |
+| 5 | Treasury overlay | 4 / 5 / 4 / 5 / 3 / 2 / 3 / 3 |
+
+**Next batch:** retain revision histories in portable evidence, after #4410 lands, then fee amendments at a period boundary.

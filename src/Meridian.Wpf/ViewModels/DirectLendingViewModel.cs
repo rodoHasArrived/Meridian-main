@@ -499,6 +499,10 @@ public sealed partial class DirectLendingViewModel : BindableBase
             ApplyFilter();
 
             StatusText = BuildPortfolioStatusText(portfolio);
+
+            // The agenda reads every loan's obligation view on the server; load it after the loan
+            // list so opening a row can select the loan.
+            _ = LoadAgendaAsync(ct);
         }
         catch (OperationCanceledException)
         {

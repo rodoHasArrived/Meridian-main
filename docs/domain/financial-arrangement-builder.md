@@ -25,6 +25,7 @@ authority.
 | Economic components | Principal, fixed or floating interest (reference + spread, all-in floor/cap, observed fixings), repayment, fees, issuer calls, dated rate revisions. |
 | Calculation contract | The definition maps to one `ContractualCashFlowContract` stream (`main`). |
 | Contract revision | `ArrangementRateRevision` (effective date, rate, reason) → engine rate steps. |
+| Recorded revision history | `FinancialArrangementRevisions.Reconstruct`: recorded amendments applied in order, each with a recording date and an effective date; terms as known on any recording date and the revision that set each cash line. |
 | Projected cash flow | `ArrangementCashFlowLine` per component, signed for the perspective. |
 | Capability assessment | `ArrangementCapability` rows: what is supported, partial, or unsupported. |
 | Contingent scenario | `FinancialArrangementScenarios.CallScenarios`: the to-maturity case beside one hypothetical whole call per eligible date. |
@@ -75,6 +76,52 @@ principal, and unknown templates.
   limited to bullet repayment. The original definition is returned unchanged; any change to cash
   dated before the effective date is refused as a history rewrite. `accountingImpact` is always
   `NotDetermined`.
+
+## Recorded revision history
+
+An amendment preview compares one change with the original. A revision history keeps every change
+that was recorded and when it became known. Each `ArrangementRecordedAmendment` has a
+`revisionId`, a `recordedOn` date and the same `amendment` terms the preview accepts. Revision 0 is
+the original, recorded on `originalRecordedOn`.
+
+- **Application.** Amendments are applied in list order. Each is passed through the amendment preview
+  against the revision before it, so the same rules apply: fixed-rate revisions only, maturity
+  changes only for bullet repayment, and no change to cash before the effective date. A history
+  stops at the first refused amendment (`RevisionRefused`, with the preview's reason attributed to
+  `amendments[i]`) and shows no terms in force.
+- **Recording order.** `recordedOn` must not decrease and must not precede the original
+  (`RevisionsOutOfRecordingOrder`).
+- **No restatement of cash already due.** An amendment that changes a line dated before its own
+  recording date is refused (`AmendmentRestatesRecordedCash`). An effective date earlier than the
+  recording date is accepted when no such line changes. An `EffectiveBeforeRecorded` warning states
+  that interest accrual is restated from the effective date and that any accounting consequence is
+  not determined.
+- **Duplicates.** The same `revisionId` with identical content is applied once
+  (`DuplicateRevisionIgnored`). The same identifier with different content, or the reserved
+  identifier `original`, is refused (`RevisionIdConflict`).
+- **Terms as recorded.** With `asRecordedOn`, the terms in force are the latest revision recorded on or
+  before that date. Amendments recorded later remain listed but do not affect the view. A date before
+  the original recording is refused (`NotRecordedYet`). Without it, the latest revision is in force.
+- **Governing revision.** Each cash line of the terms in force names the latest revision, up to the
+  one in force, that changed the amount for that date and component. Otherwise it names the original.
+
+Each revision is calculated over the full life with the installed calendars and no forward curves.
+A floating arrangement whose later resets need a pinned curve therefore cannot be reconstructed
+here, and floating rate amendments are refused as in the preview. Each revision keeps its full
+definition, definition hash, totals and dated changes from the prior revision. The supplied
+definitions are never modified.
+
+For a USD 100,000 three-year 5% bullet (30/360, annual) recorded on 2025-12-15, a repricing to 6%
+effective 2027-01-01 and recorded on 2026-11-30 gives coupons of 5,000, 6,000 and 6,000, a total of
+117,000. As recorded on 2026-06-30 the original 115,000 applies throughout. A one-year extension
+effective 2028-01-01 and recorded on 2027-12-01 moves the 100,000 to 2030 and adds a 6,000 coupon,
+for a total of 123,000. The 2029 coupon remains set by `rev-1`. The same repricing recorded on
+2028-02-01 is refused, because the 2028-01-01 coupon was already due.
+
+The history is a calculation over caller-supplied revisions. Nothing is stored, applied, posted or
+settled. `accountingImpact` is always `NotDetermined`, and the response is never postable and grants
+no transaction authority. In the browser, **Recorded revision history** appears below a calculated
+preview.
 
 ## Hypothetical call scenarios
 
@@ -362,6 +409,7 @@ All routes require View Security Master or View Direct Lending and change nothin
 - `POST /api/financial-arrangements/compare/periods` — the same request as compare; returns the summary comparison, payments by date, deltas from the first alternative, cumulative deltas and a per-alternative reconciliation to the total deltas.
 - `POST /api/financial-arrangements/obligation-ladder` — `{ "arrangements": [...], "asOfDate", "bucket": "Month" | "Quarter" | "Year", "knowledgeCutoff", "rateScenario", "curvePins" }`; one to 25 arrangements, `asOfDate` required.
 - `POST /api/financial-arrangements/amendments/preview` — `{ "original": {...}, "amendment": { "effectiveDate", "reason", "newRate", "newMaturityDate" } }`
+- `POST /api/financial-arrangements/revisions/history` — `{ "original": {...}, "originalRecordedOn", "amendments": [{ "revisionId", "recordedOn", "amendment": {...} }], "asRecordedOn", "knowledgeCutoff" }`; at most 50 amendments.
 - `POST /api/financial-arrangements/evidence/export` — the same request as preview; returns the complete package as JSON bytes after successful calculation and reproduction.
 - `POST /api/financial-arrangements/call-scenarios` — `{ "definition": {...}, "asOfDate", "exerciseDates", "discountRate", "discountRateUnit" }`
 - `POST /api/financial-arrangements/fixing-requirements` — the same request as preview.
@@ -481,6 +529,11 @@ the workbench showed USD 9,000 interest, USD 1,500 fees and USD 110,500 total pa
 
 The [baseline capability matrix and scenario review](../status/financial-arrangement-economics-assessment.md)
 and [ranked opportunities](../status/financial-arrangement-opportunities.md) record the evidence behind this increment.
+`FinancialArrangementRevisionTests` (`Meridian.Contracts.UnitTests`) covers hand-worked recorded
+histories, including repricing, extension, terms as recorded, governing revisions, refused cash
+restatement, backdated acceptance, duplicates, recording order, refused amendments and isolation.
+The endpoint test covers the route, its flags and its permission.
+
 `FinancialArrangementObligationTests` (`Meridian.Contracts.UnitTests`) adds hand-worked period
 comparisons and obligation ladders. The comparisons cover bullet versus amortizing, an upfront fee,
 the borrower basis and the refusal of currency mixing or partial explanations. The ladders cover

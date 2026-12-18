@@ -22,6 +22,7 @@ END = "2026-09-28T00:00:03Z"
 
 def run(number=1, **overrides):
     return dict(dict(id=number, name="CI", head_sha=HEAD, head_branch="feature", event="pull_request",
+                     head_repository=dict(id=42),
                      run_attempt=1, status="completed", conclusion="success", created_at=START,
                      referenced_workflows=[dict(sha=MERGE, ref="refs/pull/7/merge")],
                      pull_requests=[dict(number=7, base=dict(sha=BASE), head=dict(sha=HEAD))]), **overrides)
@@ -95,7 +96,37 @@ class ActionsCollectorTests(unittest.TestCase):
         self.assertEqual(10, len(result["workflow_runs"]))
         self.assertEqual(2, sum("/actions/runs?created=" in path for path in api.requests))
         for number in range(1, 11):
-            self.assertEqual(1, api.requests.count(PREFIX + f"/actions/runs/{number}"))
+            endpoint = PREFIX + f"/actions/runs/{number}"
+            self.assertNotIn(endpoint, api.requests)
+            self.assertEqual(1, api.requests.count(endpoint + "/attempts/1"))
+            self.assertEqual(1, api.requests.count(endpoint + jobs_path))
+
+    def test_completed_inventory_and_refreshed_run_export_the_same_attempts(self):
+        expected, api = self.collect(self.fixture(attempts=3))
+        endpoint = PREFIX + "/actions/runs/1"
+        self.assertNotIn(endpoint, api.requests)
+        for changes in (dict(status="in_progress"), dict(conclusion=None), dict(head_sha=None),
+                        dict(head_branch=None), dict(head_repository=None)):
+            with self.subTest(changes=changes):
+                routes = self.fixture(attempts=3)
+                window = PREFIX + f"/actions/runs?created={START}..{END}&per_page=100&page=1"
+                routes[window]["workflow_runs"] = [run(run_attempt=3, **changes)]
+                result, api = self.collect(routes)
+                self.assertEqual(1, api.requests.count(endpoint))
+                self.assertTrue(result["collection"]["complete"], result["collection"]["errors"])
+                self.assertEqual(expected["workflow_runs"], result["workflow_runs"])
+
+    def test_conflicting_attempt_identity_cannot_supply_a_success(self):
+        for changes in (dict(id=2), dict(id=True), dict(head_sha=BASE), dict(event="push"),
+                        dict(run_attempt=True), None):
+            with self.subTest(changes=changes):
+                routes = self.fixture()
+                endpoint = PREFIX + "/actions/runs/1/attempts/1"
+                routes[endpoint] = run(**changes) if changes is not None else None
+                result, _ = self.collect(routes)
+                self.assertFalse(result["collection"]["runDataComplete"])
+                self.assertFalse(result["workflow_runs"][0]["collectionComplete"])
+                self.assertIsNone(result["workflow_runs"][0]["conclusion"])
 
     def test_final_inventory_change_or_read_failure_keeps_evidence_but_rejects_snapshot(self):
         for final in ([run(run_attempt=2)], [], [run(), run(2)], [dict(run_attempt=1)],

@@ -139,6 +139,25 @@ export async function postFormData<T>(path: string, formData: FormData, options:
   return readJsonResponse<T>(path, response);
 }
 
+/**
+ * Send a file's exact bytes as the request body (no multipart envelope) with the same login and
+ * CSRF transport as JSON commands, for endpoints that hash and retain the source bytes.
+ */
+export async function apiPostFileBody<T>(path: string, body: Blob, options: ApiRequestOptions = {}): Promise<T> {
+  const response = await fetch(path, {
+    method: "POST",
+    signal: options.signal,
+    headers: { ...buildMultipartMutationHeaders(), "Content-Type": "application/octet-stream" },
+    body
+  });
+
+  if (!response.ok) {
+    throw await buildApiError(path, response);
+  }
+
+  return readJsonResponse<T>(path, response);
+}
+
 export function apiGetJson<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   return getJson<T>(path, options);
 }

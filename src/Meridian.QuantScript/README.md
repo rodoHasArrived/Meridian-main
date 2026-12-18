@@ -6,7 +6,7 @@ module_id: SRC-QUANTSCRIPT
 path: src/Meridian.QuantScript
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-16
 ---
 
 # src/Meridian.QuantScript
@@ -39,6 +39,14 @@ objective agreement from global optimality, which remains the HiGHS solver's rep
 Invalid numerical inputs or results return
 diagnostics and no portfolio. See the [optimization workflow](../Meridian.Optimization/README.md#numerical-admission-and-financial-evidence)
 for supported inputs and limits. This does not change Quant Lab activation or worker controls.
+
+Technical indicators: `TechnicalSeriesExtensions` wraps Skender.Stock.Indicators;
+`LeanIndicatorExtensions` (Mass Index, KST, Rogers–Satchell, IBS, NATR, time series forecast,
+target downside deviation) and `MarketBreadth` (advance/decline, Arms Index, McClellan) are ports of
+QuantConnect LEAN indicators at a pinned commit. Ported indicators return null until ready and
+where a value is undefined, never a sentinel. `IndicatorCatalog` lists every indicator with its
+warm-up, inputs and provenance, and the host serves it at `GET /api/quant/indicators`; see
+[§5e of the interop assessment](../../docs/integrations/external-engine-interop.md#5e-indicator-batch--lean-indicator-and-market-breadth-ports-indicator-catalog).
 
 `Backtest.WithCorporateActionMode("RawPricesWithCanonicalEvents")` opts into canonical dividend
 and split accounting on explicitly unadjusted USD equity bars; `Legacy` remains the default.

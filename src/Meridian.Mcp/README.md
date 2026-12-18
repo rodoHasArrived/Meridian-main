@@ -23,8 +23,8 @@ This layer should expose AI/tooling access without mixing MCP mechanics into UI 
 
 - `Meridian.Mcp.csproj` - minimal MCP host project.
 - `Tools/RepoEditTools.cs` - preview/apply wrappers for deterministic scoped repo edits.
-- `Tools/LedgerTools.cs`, `Tools/OperationsTools.cs`, `Tools/StrategyRunTools.cs` and
-  `Tools/WorkstationReads.cs` - the read-only host-API tools described below.
+- `Tools/LedgerTools.cs`, `Tools/OperationsTools.cs`, `Tools/StrategyRunTools.cs`,
+  `Tools/PaperSessionTools.cs` and `Tools/WorkstationReads.cs` - the read-only host-API tools described below.
 - `Tools/AdrTools.cs`, `Tools/ConventionTools.cs`, `Tools/KnownErrorTools.cs`,
   `Tools/ProviderTools.cs` and `Tools/AuditTools.cs` - repository guidance and audit tools; see
   [Repository guidance and audit tools](#repository-guidance-and-audit-tools).
@@ -316,6 +316,32 @@ Behavior an assistant can rely on, in addition to the operations-read guarantees
 
 `StrategyRunToolsTests` covers routes, encoding, refusals and validation; the workstation endpoint
 tests run the tools through real operator sessions, including the company boundary.
+
+### Paper-session reads
+
+`PaperSessionTools` answer "which paper sessions exist and what did their fills cost?" with the same
+server-computed transaction cost analysis the Trading workspace's paper-session detail shows under
+**Transaction costs**. They read through the same allowlist and operator session; every route
+requires ViewTrades and per-session scope is enforced by the endpoint, so another company's session
+reads exactly like an unknown one.
+
+#### Paper-session tool routing
+
+| Question | Tool | Required inputs |
+|---|---|---|
+| Which paper sessions are visible, with their strategy, initial cash and whether they are active | `list_paper_sessions` | none |
+| What a paper session's fills cost: commissions, commission rate and its coverage, per-symbol costs, commission outliers and limit-price improvement | `get_paper_session_tca` | `sessionId` |
+
+- **Read-only.** Neither tool creates, closes, restores or replays a session, trades or posts
+  financing.
+- **Coverage before rate.** `costSummary.commissionRateBps` divides by every fill's notional. When
+  `commissionCoverage.reportedFills` is below `totalFills`, relay `commissionCoverage.reportedRateBps`
+  and say how many fills carried no commission amount.
+- **Scope of the analysis.** Commission and limit-price evidence only; there is no arrival-price,
+  VWAP or market-impact benchmark. Paper results are simulated and must not be added to live
+  evidence.
+
+`PaperSessionToolsTests` covers routes, encoding, refusals and the documented tool set.
 
 ### Preview-first repository edits
 
