@@ -74,7 +74,7 @@ class ProductionReadinessRegistryTests(unittest.TestCase):
         by_id = {item['id']: item for item in data['items']}
         self.assertEqual('implementation_complete', by_id['PRD-003']['status'])
         self.assertEqual('implementation_complete', by_id['PRD-103']['status'])
-        self.assertEqual('implementation_complete', by_id['PRD-104']['status'])
+        self.assertEqual('in_progress', by_id['PRD-104']['status'])
         self.assertIn('DEC-PRD000-SUPPORT-MATRIX-001', by_id['PRD-104']['decision_ids'])
         self.assertIn('docs/adr/019-production-support-matrix-and-deployment-posture.md', by_id['PRD-104']['evidence_links'])
         self.assertEqual('implementation_complete', by_id['PRD-109']['status'])

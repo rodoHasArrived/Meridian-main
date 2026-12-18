@@ -304,9 +304,9 @@ items:
   priority: P1
   owner: Data Integration + Release
   title: Decide and certify the SFTP capability.
-  status: implementation_complete
+  status: in_progress
   release_status: open
-  remaining_gate: Retain release-commit evidence that the shipped build disables and rejects SFTP. Real-adapter packaging and certification remain deferred unless the signed support matrix admits SFTP.
+  remaining_gate: Develop real-adapter packaging and integration evidence outside v1; production admission and certification require signed support-matrix approval. Retain release-commit evidence that v1 disables and rejects SFTP.
   decision_ids:
   - DEC-PRD000-SUPPORT-MATRIX-001
   evidence_links:
