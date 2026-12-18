@@ -106,6 +106,7 @@ export function ObligationAgendaScreen({ initial }: { initial?: ObligationAgenda
     const controller = new AbortController();
     pending.current = controller;
     setLoading(true);
+    setLoaded(null);
     setError(null);
     try {
       const next = await getObligationAgenda({ asOf, horizonDays, ledgerBookId: ledgerBookId || null }, { signal: controller.signal });
