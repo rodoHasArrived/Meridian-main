@@ -195,7 +195,7 @@ public static class FinancialObligationAgendaComposer
         if (!monitor.IsComplete)
             notes.Add("The monitor's observation is incomplete.");
         notes.Add("Only findings with a due date are placed on the agenda.");
-        return (SourceStatus(Intercompany, monitor.IsComplete ? "Included" : "Partial", string.Join(" ", notes), items.Length, monitor.AsOf), items);
+        return (SourceStatus(Intercompany, monitor.Status == "Unavailable" ? "Unavailable" : monitor.IsComplete ? "Included" : "Partial", string.Join(" ", notes), items.Length, monitor.AsOf), items);
     }
 
     private static string EventKindFromCode(string code)
