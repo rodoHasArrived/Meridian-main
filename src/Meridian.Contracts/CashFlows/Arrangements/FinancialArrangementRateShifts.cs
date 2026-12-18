@@ -127,8 +127,13 @@ public static class FinancialArrangementRateShifts
 
         var sign = d.Perspective == ArrangementPerspective.Borrower ? -1m : 1m;
         var baseInterest = InterestLines(basePreview).ToDictionary(x => x.Key, x => sign * x.Value.Amount);
-        var projected = basePreview.CashFlows.Count(l => l.Component == ArrangementCashFlowComponent.Interest && l.RateBasis.StartsWith("ForwardCurve:", StringComparison.Ordinal));
-        var observed = basePreview.CashFlows.Count(l => l.Component == ArrangementCashFlowComponent.Interest && l.RateBasis.StartsWith("Fixing:", StringComparison.Ordinal));
+        var requirements = FinancialArrangementScenarios.FixingRequirements(
+            new(d, asOf, request.KnowledgeCutoff, CurvePins: request.CurvePins), calendars, curves).Requirements
+            .Where(r => r.PaymentInView).ToArray();
+        var projected = requirements.Where(r => r.Status == ArrangementFixingStatus.ForwardCurveAvailable)
+            .Select(r => r.PeriodId).Distinct().Count();
+        var observed = requirements.Where(r => r.Status == ArrangementFixingStatus.Observed)
+            .Select(r => r.PeriodId).Distinct().Count();
         var diagnostics = new List<ArrangementDiagnostic>(basePreview.Diagnostics);
         if (projected == 0)
             diagnostics.Add(new("NoProjectedResets", ArrangementDiagnosticSeverity.Info, "asOfDate",
