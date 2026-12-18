@@ -112,6 +112,11 @@ export function ObligationAgendaScreen({ initial }: { initial?: ObligationAgenda
       if (controller.signal.aborted) return;
       if (!next || typeof next !== "object" || !Array.isArray(next.items) || !Array.isArray(next.sources)) throw new Error("The host returned no agenda.");
       setLoaded(next);
+      setSourceFilter((current) =>
+        current === "all" || next.sources.some((source) =>
+          source.source === current && (source.status === "Included" || source.status === "Partial"))
+          ? current
+          : "all");
     } catch (reason) {
       // A failed read is not "nothing due": drop the previous figures and say so.
       if (!controller.signal.aborted) {
