@@ -20,4 +20,5 @@ export function countIsoTimestampsInJsx(source: string): number;
 export function scanRatchets(dashboardRoot?: string): RatchetCounts;
 export function readBaseline(baselinePath?: string): RatchetCounts;
 export function writeReducedBaseline(current?: RatchetCounts, baselinePath?: string): boolean;
+export function initializeVisualBaseline(current?: RatchetCounts, baselinePath?: string): void;
 export function compareWithBaseline(current?: RatchetCounts, baseline?: RatchetCounts): RatchetComparison;

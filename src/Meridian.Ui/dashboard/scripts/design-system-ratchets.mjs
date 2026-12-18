@@ -44,6 +44,7 @@
 //
 //   node scripts/design-system-ratchets.mjs            # report
 //   node scripts/design-system-ratchets.mjs --write    # record reductions only; never allow growth
+//   node scripts/design-system-ratchets.mjs --initialize-visual # seed newly added visual categories once
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,6 +52,15 @@ import { presentationFiles, sourceFiles } from "./workstation-source-files.mjs";
 
 const DASHBOARD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const BASELINE_PATH = path.join(DASHBOARD_ROOT, "scripts", "design-system-ratchets.baseline.json");
+const VISUAL_RATCHETS = [
+  "hardCodedColorLiterals",
+  "hardCodedRadii",
+  "directFontFamilies",
+  "nonRoleFocusStyles",
+  "nonRoleSelectionStyles",
+  "localTabRoles",
+  "localTableRoles"
+];
 
 const STRING_LITERAL = /"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`/g;
 // `\b` keeps type references such as `Intl.DateTimeFormatOptions` out of the count.
@@ -394,6 +404,28 @@ export function writeReducedBaseline(current = scanRatchets(), baselinePath = BA
   const sorted = Object.fromEntries(Object.keys(RATCHETS).map((name) => [
     name, Object.fromEntries(Object.entries(current[name]).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
   ]));
+  writeBaselineAtomically(sorted, baselinePath);
+  return true;
+}
+
+/** Seed newly added visual ratchets once; later changes must use the reduction-only updater. */
+export function initializeVisualBaseline(current = scanRatchets(), baselinePath = BASELINE_PATH) {
+  const baseline = readBaseline(baselinePath);
+  validateCounts(current, "Current counts");
+  if (VISUAL_RATCHETS.some((name) => Object.keys(baseline[name]).length > 0)) {
+    throw new Error("Refusing to initialize visual ratchets: visual baseline is already seeded");
+  }
+  const initialized = Object.fromEntries(Object.keys(RATCHETS).map((name) => [
+    name,
+    VISUAL_RATCHETS.includes(name) ? current[name] : baseline[name]
+  ]));
+  const sorted = Object.fromEntries(Object.keys(RATCHETS).map((name) => [
+    name, Object.fromEntries(Object.entries(initialized[name]).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+  ]));
+  writeBaselineAtomically(sorted, baselinePath);
+}
+
+function writeBaselineAtomically(sorted, baselinePath) {
   const temporaryDirectory = fs.mkdtempSync(path.join(path.dirname(baselinePath), ".ratchet-update-"));
   try {
     const temporaryFile = path.join(temporaryDirectory, "baseline.json");
@@ -402,7 +434,6 @@ export function writeReducedBaseline(current = scanRatchets(), baselinePath = BA
   } finally {
     fs.rmSync(temporaryDirectory, { recursive: true, force: true });
   }
-  return true;
 }
 
 /** Differences between the tree and the baseline: regressions and unrecorded improvements. */
@@ -437,9 +468,16 @@ function totals(scan) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    if (process.argv.slice(2).some((arg) => arg !== "--write")) throw new Error("Usage: design-system-ratchets.mjs [--write]");
+    if (process.argv.slice(2).some((arg) => !["--write", "--initialize-visual"].includes(arg))
+        || process.argv.includes("--write") && process.argv.includes("--initialize-visual")) {
+      throw new Error("Usage: design-system-ratchets.mjs [--write | --initialize-visual]");
+    }
     const scan = scanRatchets();
-    if (process.argv.includes("--write")) {
+    if (process.argv.includes("--initialize-visual")) {
+      initializeVisualBaseline(scan);
+      console.log(`Initialized visual categories in ${path.relative(DASHBOARD_ROOT, BASELINE_PATH)}`, JSON.stringify(totals(scan)));
+      process.exitCode = 0;
+    } else if (process.argv.includes("--write")) {
       const changed = writeReducedBaseline(scan);
       console.log(`${changed ? "Reduced" : "Unchanged"} ${path.relative(DASHBOARD_ROOT, BASELINE_PATH)}`, JSON.stringify(totals(scan)));
     } else {

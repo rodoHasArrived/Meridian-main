@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { compareWithBaseline, isAdHocBadgeClass, RATCHETS, readBaseline, scanRatchets, writeReducedBaseline, type RatchetCounts } from "../../scripts/design-system-ratchets.mjs";
+import { compareWithBaseline, initializeVisualBaseline, isAdHocBadgeClass, RATCHETS, readBaseline, scanRatchets, writeReducedBaseline, type RatchetCounts } from "../../scripts/design-system-ratchets.mjs";
 
 const temporaryDirectories: string[] = [];
 afterEach(() => {
@@ -194,6 +194,20 @@ describe("design-system ratchets", () => {
     expect(saved.rawTables["src/screens/z.tsx"]).toBe(3);
     expect(saved.rawTables["src/screens/removed.tsx"]).toBeUndefined();
     expect(fs.readdirSync(baseline.directory)).toEqual(["baseline.json"]);
+  });
+
+  it("seeds new visual categories once and refuses to replace an established baseline", () => {
+    const baseline = baselineFixture();
+    const current = counts();
+    current.hardCodedColorLiterals = { "src/screens/screen.tsx": 2 };
+
+    initializeVisualBaseline(current, baseline.file);
+
+    expect(readBaseline(baseline.file).hardCodedColorLiterals).toEqual({ "src/screens/screen.tsx": 2 });
+    expect(compareWithBaseline(current, readBaseline(baseline.file))).toEqual({ regressions: [], improvements: [] });
+    const seeded = fs.readFileSync(baseline.file);
+    expect(() => initializeVisualBaseline(current, baseline.file)).toThrow("visual baseline is already seeded");
+    expect(fs.readFileSync(baseline.file)).toEqual(seeded);
   });
 
   it("leaves an unchanged baseline byte-for-byte intact", () => {
