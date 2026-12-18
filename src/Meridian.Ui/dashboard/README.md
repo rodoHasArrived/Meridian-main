@@ -11,6 +11,12 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+Portfolio → Run attribution evidence can compare a selected run's historical month with its
+prior month. The date is local to the selected run and resets when the run changes. The service
+owns the comparison and may clamp the requested date to the last retained snapshot; the browser
+shows the returned window and any partial-period labels. Summary-only runs remain unavailable.
+This is run-equity attribution, not an investor return or a ledger balance.
+
 Bond opportunity research shows per-candidate quote input coverage and allows explicit retained
 market-observation selection for peers. This is not valuation readiness; the shared calculation
 validates inputs. See [the bond workflow](../../../docs/operators/bond-workflows.md#compare-quotes-and-supply-market-inputs).
