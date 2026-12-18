@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+Portfolio → Run attribution evidence can compare a selected run's historical month with its
+prior month. The date is local to the selected run and resets when the run changes. The service
+owns the comparison and may clamp the requested date to the last retained snapshot; the browser
+shows the returned window and any partial-period labels. Summary-only runs remain unavailable.
+This is run-equity attribution, not an investor return or a ledger balance.
 ## Lint warning baseline
 
 The reported baseline was 98 warnings. On 2026-12-18, `npm run lint` reported 79 warnings and
