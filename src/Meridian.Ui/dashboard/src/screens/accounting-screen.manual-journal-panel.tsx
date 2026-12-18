@@ -826,6 +826,7 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
                   key={draft.journalEntryId}
                   type="button"
                   variant="ghost"
+                  style={{ display: "block" }}
                   className={cn(
                     "accounting-draft-button",
                     draft.journalEntryId === view.draft.journalEntryId && "is-active"
