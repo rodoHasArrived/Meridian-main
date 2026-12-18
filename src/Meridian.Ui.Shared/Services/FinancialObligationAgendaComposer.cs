@@ -120,7 +120,7 @@ public static class FinancialObligationAgendaComposer
                 item.FlowType, item.DisplayName, item.SecurityId.ToString("D"), item.DueDate, "DueDate", "Receivable", item.Currency,
                 item.ExpectedAmount, item.ReceivedAmount, item.RemainingAmount,
                 "Holding-sized expectation from the retained receipt run; received amounts are allocated receipts.",
-                item.Status, attention, detail, $"/accounting/reconciliation?ledgerBookId={ledgerBookId:D}");
+                item.Status, attention, detail, $"/accounting/reconciliation?ledgerBookId={ledgerBookId:D}&receiptRunId={Uri.EscapeDataString(run.RunId)}");
         }).ToArray();
 
         var gaps = run.Coverage.Where(static row => !row.IsComplete).Select(row => row.Reason ?? $"{row.Area} evidence is incomplete.").ToArray();
