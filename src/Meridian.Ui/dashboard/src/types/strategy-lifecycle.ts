@@ -301,6 +301,18 @@ export interface StrategyRunPortfolioStudy {
   equity: StrategyRunPortfolioEquityPoint[];
   notes: string[];
   method: string;
+  /** Absent on older servers or when the study cannot be formed. */
+  empiricalTail?: StrategyRunPortfolioTail | null;
+}
+
+export interface StrategyRunPortfolioTail {
+  reading: "unavailable" | "small-sample" | "measured";
+  fifthPercentile: number | null;
+  observationCount: number;
+  excludedCount: number;
+  currencyExcludedCount?: number;
+  minIntervalDays: number | null;
+  maxIntervalDays: number | null;
 }
 
 export type StrategyRunReviewConclusion =

@@ -164,6 +164,11 @@ To check a local statement before import, run Meridian with
 `--statement-validate --statement-broker <institution> --statement-source-path <file> --statement-external-account-id <account>`.
 A successful validation checks the document. Import still requires the appropriate account scope.
 
+OFX/QFX import blocks invalid UTF-8 bytes and unsupported or ambiguous encoding declarations
+before producing statement rows. If blocked, obtain a UTF-8 export from the institution; Meridian
+does not convert legacy non-ASCII encodings automatically. ASCII-only OFX 1.x exports declaring
+`USASCII` and `1252` remain supported.
+
 ### Selecting one statement from a camt.053 delivery
 
 Split mixed-account files by account at the source. For a delivery containing multiple statements
