@@ -18,7 +18,7 @@ digraph WpfScreenCatalog {
   node [fontname="Segoe UI", shape=box, style="rounded,filled", color="#475569", fontcolor="#e2e8f0", fillcolor="#1e293b"];
   edge [fontname="Segoe UI", color="#94a3b8", penwidth=1.1, arrowsize=0.7];
 
-  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: f6afb052b77b\nScreens: 98\nSource: src/Meridian.Wpf shell registry"];
+  generated [shape=note, fillcolor="#1d4ed8", color="#60a5fa", label="Source fingerprint: c68e7642863a\nScreens: 101\nSource: src/Meridian.Wpf shell registry"];
   registry [shape=component, fillcolor="#0f766e", color="#2dd4bf", label="ShellPageRegistryBuilder\nfeature modules + catalog partials"];
   generated -> registry [color="#38bdf8"];
 
@@ -26,7 +26,7 @@ digraph WpfScreenCatalog {
     label="Trading workspace";
     color="#334155";
     style="rounded";
-    workspace_1 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Trading\n6 screens\n3 sections"];
+    workspace_1 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Trading\n7 screens\n3 sections"];
     registry -> workspace_1 [color="#22d3ee"];
     workspace_1_section_1 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Desk\n1 screens"];
     workspace_1 -> workspace_1_section_1;
@@ -38,12 +38,14 @@ digraph WpfScreenCatalog {
     workspace_1_section_2 -> workspace_1_section_2_LiveData;
     workspace_1_section_2_OrderBook [fillcolor="#1e293b", label="Order book\nOrderBook → OrderBookPage\nPrimary | order 20"];
     workspace_1_section_2 -> workspace_1_section_2_OrderBook;
-    workspace_1_section_3 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Execution\n3 screens"];
+    workspace_1_section_3 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Execution\n4 screens"];
     workspace_1 -> workspace_1_section_3;
     workspace_1_section_3_PositionBlotter [fillcolor="#1e293b", label="Position blotter\nPositionBlotter → PositionBlotterPage\nPrimary | order 30"];
     workspace_1_section_3 -> workspace_1_section_3_PositionBlotter;
     workspace_1_section_3_RunRisk [fillcolor="#1e293b", label="Run risk\nRunRisk → RunRiskPage\nPrimary | order 40"];
     workspace_1_section_3 -> workspace_1_section_3_RunRisk;
+    workspace_1_section_3_WorkingOrders [fillcolor="#312e81", label="Working orders\nWorkingOrders → WorkingOrdersPage\nSecondary | order 35"];
+    workspace_1_section_3 -> workspace_1_section_3_WorkingOrders;
     workspace_1_section_3_TradingHours [fillcolor="#312e81", label="Trading hours\nTradingHours → TradingHoursPage\nSecondary | order 50"];
     workspace_1_section_3 -> workspace_1_section_3_TradingHours;
   }
@@ -52,12 +54,14 @@ digraph WpfScreenCatalog {
     label="Portfolio workspace";
     color="#334155";
     style="rounded";
-    workspace_2 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Portfolio\n9 screens\n6 sections"];
+    workspace_2 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Portfolio\n10 screens\n6 sections"];
     registry -> workspace_2 [color="#22d3ee"];
-    workspace_2_section_1 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Specialty\n1 screens"];
+    workspace_2_section_1 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Specialty\n2 screens"];
     workspace_2 -> workspace_2_section_1;
     workspace_2_section_1_DirectLending [fillcolor="#431407", label="Direct lending\nDirectLending → DirectLendingPage\nOverflow | order 70"];
     workspace_2_section_1 -> workspace_2_section_1_DirectLending;
+    workspace_2_section_1_ObligationAgenda [fillcolor="#312e81", label="Obligations\nObligationAgenda → ObligationAgendaPage\nSecondary | order 65"];
+    workspace_2_section_1 -> workspace_2_section_1_ObligationAgenda;
     workspace_2_section_2 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Launchpad\n1 screens"];
     workspace_2 -> workspace_2_section_2;
     workspace_2_section_2_PortfolioShell [fillcolor="#1e293b", label="Portfolio Workspace\nPortfolioShell → PortfolioWorkspaceShellPage\nPrimary | order 0"];
@@ -90,13 +94,13 @@ digraph WpfScreenCatalog {
     label="Accounting workspace";
     color="#334155";
     style="rounded";
-    workspace_3 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Accounting\n16 screens\n3 sections"];
+    workspace_3 [shape=folder, fillcolor="#1d4ed8", color="#93c5fd", label="Accounting\n17 screens\n3 sections"];
     registry -> workspace_3 [color="#22d3ee"];
     workspace_3_section_1 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Launchpad\n1 screens"];
     workspace_3 -> workspace_3_section_1;
     workspace_3_section_1_AccountingShell [fillcolor="#1e293b", label="Accounting Workspace\nAccountingShell → AccountingWorkspaceShellPage\nPrimary | order 0"];
     workspace_3_section_1 -> workspace_3_section_1_AccountingShell;
-    workspace_3_section_2 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Fund Ops\n13 screens"];
+    workspace_3_section_2 [shape=folder, fillcolor="#172554", color="#93c5fd", label="Fund Ops\n14 screens"];
     workspace_3 -> workspace_3_section_2;
     workspace_3_section_2_FundStructureSetup [fillcolor="#1e293b", label="Entity setup\nFundStructureSetup → FundStructureSetupPage\nPrimary | order 5"];
     workspace_3_section_2 -> workspace_3_section_2_FundStructureSetup;
@@ -120,6 +124,8 @@ digraph WpfScreenCatalog {
     workspace_3_section_2 -> workspace_3_section_2_FundTrialBalance;
     workspace_3_section_2_LedgerExplorer [fillcolor="#312e81", label="Ledger explorer\nLedgerExplorer → FinancialRecordExplorerPage\nSecondary | order 65"];
     workspace_3_section_2 -> workspace_3_section_2_LedgerExplorer;
+    workspace_3_section_2_MarginControl [fillcolor="#312e81", label="Margin control\nMarginControl → MarginControlPage\nSecondary | order 72"];
+    workspace_3_section_2 -> workspace_3_section_2_MarginControl;
     workspace_3_section_2_FundAuditTrail [fillcolor="#312e81", label="Fund audit trail\nFundAuditTrail → FundLedgerPage\nSecondary | order 80"];
     workspace_3_section_2 -> workspace_3_section_2_FundAuditTrail;
     workspace_3_section_2_SecurityInstrumentExplorer [fillcolor="#312e81", label="Security and instrument explorer\nSecurityInstrumentExplorer → FinancialRecordExplorerPage\nSecondary | order 90"];

@@ -2,14 +2,36 @@
 
 **Status:** consolidated brainstorm register (decision input; not delivery or readiness evidence)
 **Owner:** core-team
-**Reviewed:** 2026-12-15
-**Source baseline:** `main` at `1773916f` (#4323)
+**Reviewed:** 2026-12-17
+**Source baseline:** `main` at [`93fd0cd0b572`](https://github.com/rodoHasArrived/Meridian-main/commit/93fd0cd0b572e1f3963943387a1380ae001e4252)
 
 > This page replaces seven separate dated brainstorms with one register. It records what each
 > session proposed, what has shipped since, and the opportunities still open, grouped by theme.
 > It does not move a roadmap row. The roadmap registry (`docs/roadmap/README.md`,
 > `docs/roadmap/data/*.yml`) stays authoritative for status and sequencing. "State" below is a
 > source inspection at the baseline commit, not test or release evidence. File anchors may drift.
+
+## Current state snapshot
+
+This review is refreshed at the 2026-12-17 inspected revision. The source and roadmap now show:
+
+- The browser workstation and WPF desktop workstation are active co-equal lanes. Browser screen
+  consolidation and WPF parity remain in progress under `W8-UX-CONSOL-001` and
+  `W8-WPF-PARITY-001`; they consume shared UI services and contracts rather than forked business
+  state.
+- The shared operator inbox, triage, worklist and notification seams are implemented across
+  browser-facing endpoints and WPF view models. Production triage persistence may use PostgreSQL;
+  synthetic hosts use a file store and missing production configuration fails unavailable rather
+  than borrowing demo state.
+- Reconciliation, close readiness, amount provenance and period work are active foundation lanes.
+  `W10-SEAM-001`, `W10-PROV-001`, `W10-RECON-001`, `W10-MARK-001` and related rows remain in
+  progress or planned rather than complete.
+- Fund accounting, capital and intercompany work continues in `W12-*` rows. Several intercompany
+  rows are accepted or ready for acceptance, but that is not a release claim for the overall fund
+  operations product.
+- Strategy and OMS work remains in progress under `W13-STRAT-001` and `W13-OMS-001`. Shared data
+  trust, preflight, pause policy and the complete order-management journey are not yet delivered
+  by this source inspection.
 
 ## How to use this folder
 
@@ -41,6 +63,9 @@
 | `SET` | Settings and preferences configurability | 2026-11-16 | 7 | 4 built, 3 not started | [pinned](https://github.com/rodoHasArrived/Meridian-main/blob/1773916f6700219f8c57999eed788c3582577031/docs/product/brainstorms/settings-preferences-brainstorm-2026-11-16.md) |
 | `SOG` | Strategy, order management and governed execution | 2026-12-03 | 15 + 4 cross-cutting | 2 built, 10 partial, 7 not started | [pinned](https://github.com/rodoHasArrived/Meridian-main/blob/1773916f6700219f8c57999eed788c3582577031/docs/product/brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md) |
 | `CAP` | Fund capital architecture and development opportunities | 2026-12-11, updated 2026-12-14 | ranked list | Kept in place: [fund-capital-discovery.md](fund-capital-discovery.md) | — |
+| `CUR` | Current-state operator, evidence and close opportunities | 2026-12-17 | 4 | Open: cross-lane action handoff, close replay, Number Passport and reciprocal intercompany review | — |
+| `IDR` | Investment discovery and research origination | 2026-12-17 | 20 | Research hypotheses and existing workflow boundaries; [review](../reviews/investment-discovery-review-2026-12-17.md) | — |
+| `PAH` | Historical attribution and research continuity | 2026-12-18 | 3 | Browser date selection builds on the retained attribution comparison; evidence-linked financing and cross-surface continuity remain hypotheses | — |
 
 Related follow-up reviews: [Strategy/OMS governance review (2026-12-06)](../reviews/strategy-oms-governance-review-2026-12-06.md)
 re-checked the `SOG` ideas and added two missed gaps. [Recurring opportunity review (2026-12-03)](../reviews/recurring-opportunity-review-2026-12-03.md)
@@ -72,6 +97,12 @@ States: **Partial** means some of the proposal exists and the remaining gap is n
 started** means no matching code was found at the baseline. Effort: S = days, M = 1–2 weeks,
 L = 1+ month.
 
+| Origin | Opportunity | State at 2026-12-18 review | Effort | Smallest useful experiment |
+| --- | --- | --- | --- | --- |
+| `PAH-1` | Trace financing lines in a historical run comparison to retained contributing evidence | Proposed; comparison calculates lines, but a provenance drill-through was not established by this review. | M | Compare a synthetic month with a charge and an offset, and expose the existing selected evidence without a second selection algorithm. |
+| `PAH-2` | Carry a historical attribution question between browser and desktop | Proposed; desktop consumes the same service but its date selection and scoped handoff require investigation. | M | Reopen one authorized run and date without repeating an action; reject ambiguous scope. |
+| `PAH-3` | Distinguish an unavailable snapshot window from an observed flat result throughout research | Proposed cross-surface audit; the attribution service already rejects summary-only runs. | M | Test a summary-only run and a genuine zero in one neighboring consumer; retain distinct messages. |
+
 ### 1. Data trust into strategy and execution
 
 The central finding of `SOG`: cross-provider reconciliation (`CrossProviderComparisonService`,
@@ -96,6 +127,12 @@ reach a strategy decision or an order.
 | `DEP-3` | Align `BacktestToLivePromoter.EvaluatePromotionThresholds` with the enforced walk-forward policy | Done 2026-12-15 by deletion. The helper had no production caller, so it was removed with its F# interop entry. `PromotionService` is the only evaluation path and enforces all four walk-forward criteria. | S | — | None |
 | `SOG-G4`, `DEP-3` | Promoted-evidence drift monitor and auto-demotion record | Partial. `StrategyRunParityService` compares a run with its parent on P&L and fills, and sets the parent's assumed slippage beside the run's cost against decision prices (`StrategyRunCostComparison`). No band, monitor or demotion record. | S–M (slippage), L (all) | `W13-STRAT-001` | Store the promoted run's slippage distribution on the promotion record |
 | `HV-7` | User-facing reproducibility manifest for a run | Partial. Retained-entry digest and `EngineRunManifest` exist; no operator-facing manifest. | M | — | Surface the existing digest and inputs on the run detail |
+| `IDR-O05` | Guarded earnings yield | Not established for issuer facts and share-class prices. | L | — | Verify share-class and split compatibility before calculating a ratio. |
+| `IDR-O06`–`O07` | Comparable reported growth and margins | EDGAR retains fact evidence; same-period, restatement and denominator rules require explicit admission. | M | — | Compare two admissible same-unit periods without substituting missing facts. |
+| `IDR-O12` | Desktop discovery journey | Shared discovery routes exist; WPF has no equivalent discovery panel. | M | `W8-WPF-PARITY-001` | Consume the shared screen and retained-population contracts; validate on Windows. |
+| `IDR-O13` | Financing-adjusted bond research | Bond and financing evidence have distinct scopes and dates. | L | — | Compare same-currency, dated funding and bond assumptions with both sources visible. |
+| `IDR-O14` | Bond agency-rating conflict explanation | Bond screening exposes missing and conflicting rating gaps. | M | — | Show eligible observations for one agency and cutoff without inventing an ordinal. |
+| `IDR-O16` | Frozen-population relative-value study | Pair-statistics and population seams exist; a joined journey needs validation. | M | `W13-STRAT-001` | Select a pair and verify common observations, basis and currency. |
 
 ### 3. Order management and execution safety
 
@@ -121,6 +158,8 @@ reach a strategy decision or an order.
 | `DEP-7` | Period evidence-completeness certificate on close | Not started. `EvaluateCloseReadiness` returns typed blockers; no retained certificate. | M | — | Certificate record built from the existing readiness DTO |
 | `DEP-8` | Statement coverage calendar and missing-statement chase | Not started. `StatementFetchSchedulerService` runs schedules but projects no coverage. | S | — | Expected-versus-received matrix from `StatementFetchSchedule` |
 | `HV-3` | Reconciliation break-resolution agent with approval gates | Partial. MCP tools are read-only (`list_reconciliation_breaks`, `get_reconciliation_break`); no propose/resolve tool. | M | — | Propose-only MCP tool that drafts a resolution for operator approval |
+| `CUR-2` | Close rerun and restatement comparison | Partial. Close readiness, report snapshots and diff primitives exist; an operator cannot yet rerun one retained close against changed evidence and compare the resulting blockers, journals and report lines. | L | `W10-SEAM-001`, `W10-PROV-001`, `W12-YEND-001`, `W12-FINRPT-001` | Snapshot inputs and close parameters by digest, run a no-post preview, and use `ReportSnapshotDiffEngine` plus the journal draft queue to show changed values, removed blockers and approval-required restatements |
+| `CUR-4` | Reciprocal intercompany exception workbench | Partial. Reciprocal confirmation, amendment, profile, accrual and pairing seams exist across `W12-IC*` rows, but the operator journey is split across separate foundations. | M–L | `W12-ICPAIR-001`, `W12-ICCONFIRM-001`, `W12-ICAMEND-001`, `W12-ICCOMPOUND-001` | One shared exception queue for two legal entities: compare terms and balances, retain both-book evidence, propose matched entries or adjustments, and require governed approval before any posting |
 
 ### 5. Built but not wired: platform activation
 
@@ -171,6 +210,8 @@ its "next" items at the baseline:
 | `SET-3` residual | Apply the WPF notification sound choice | Not started. `SoundType` is stored but never played. | S | Play or remove the option |
 | `SOG-X4` | Shared min/max downsampling for WPF charts | Not started. `DataSamplingService` is unused by WPF. | M | Wire it into one ScottPlot surface with a 1M-point benchmark |
 | `SOG-X3` | Recorded sessions as strategy/OMS regression fixtures | Partial. One provider-level replay test (`PolygonRecordedSessionReplayTests`). | M | After `SOG-O5` |
+| `CUR-1` | Durable cross-lane action handoff | Partial. Browser endpoints already expose operator inbox, triage and worklist contracts; PostgreSQL/file triage stores and WPF inbox presentation exist, but browser and WPF do not yet present one durable claim, handoff and resolution journey. | M | `W8-WPF-PARITY-001`, `W10-SEAM-001`, `W10-PROV-001` | Give each work item one stable `WorkItemId`, owner state and auditable next action in the shared triage contract; consume it consistently in browser and WPF without granting extra authority |
+| `CUR-3` | Number Passport cover strip | Partial. Amount provenance, evidence graphs, proof drawers and ledger report packs exist, but not every amount has the same one-line passport across screens. | M | `W10-PROV-001`, `W11-PASSPORT-001`, `W10-SEAM-001` | Render subject, as-of date, source, validation state, journal/report linkage and first-blocker reason beside ledger and report amounts; drill to the existing evidence drawer rather than duplicating detail |
 
 ## Cross-cutting patterns
 
@@ -193,6 +234,9 @@ Each session found the same few problems from a different angle.
 5. **One serializable view-state envelope.** Deep links, notifications, saved layouts and
    workstation bundles share `view-state-envelope.ts`. New features should extend it, not add a
    new encoding (`SET-5`).
+6. **Attention must survive lane changes.** Browser and WPF now share work-item sources and triage
+   contracts, but `CUR-1` should make claim, handoff and resolution state portable across both
+   lanes without duplicating or broadening domain authority.
 
 ## Guardrails carried forward
 
@@ -225,6 +269,8 @@ This is a planning suggestion for picking from the backlog. Roadmap rows overrid
 6. **Onboarding commit rails:** `XL-3` (securities rail first), then `XL-4`.
 7. **Later:** `HV-6` Python client, `HV-8` feed bridge, `HV-9` portal-lite after a security review,
    `SET-5`…`SET-7`.
+8. **Cross-lane operator work:** after the active worklist foundations stabilize, implement
+   `CUR-1` so browser and WPF share durable action ownership and resolution evidence.
 
 ## Market signals (July 2026, dated)
 

@@ -313,8 +313,6 @@ def render(declarations: list[EndpointDeclaration]) -> str:
         "Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, "
         "not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.",
         "",
-        f"**{len(declarations)} declarations** from **{len({item.source for item in declarations})} source files**.",
-        "",
     ]
     previous_source = None
     for item in declarations:

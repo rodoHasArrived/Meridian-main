@@ -338,6 +338,61 @@ public sealed class FinancialArrangementEndpointTests
         }
     }
 
+    [Fact]
+    public async Task Revision_history_over_http_reconstructs_terms_as_recorded_and_applies_nothing()
+    {
+        // Synthetic 2-year 5% bullet repriced to 6% from 2027-01-01, recorded 2026-11-30:
+        // coupons 5,000 then 6,000; total 111,000. As recorded on 2026-06-30 the original 110,000 applies.
+        const string original = """
+            {"templateId":"fixed-rate-bullet","name":"Synthetic bullet","currency":"USD",
+             "startDate":"2026-01-01","maturityDate":"2028-01-01","principal":100000,"paymentMonths":12,
+             "dayCount":"Thirty360","rateUnit":"Percent","fixedRate":5,"repayment":{"kind":"Bullet"}}
+            """;
+        const string amendments = """
+            [{"revisionId":"rev-1","recordedOn":"2026-11-30",
+              "amendment":{"effectiveDate":"2027-01-01","reason":"Synthetic repricing","newRate":6}}]
+            """;
+        static StringContent Body(string json) => new(json, System.Text.Encoding.UTF8, "application/json");
+        const string route = "/api/financial-arrangements/revisions/history";
+
+        await using (var app = await CreateApp(UserPermission.ViewSecurityMaster))
+        {
+            using var client = app.GetTestClient();
+            var latest = await client.PostAsync(route, Body($$"""{"original":{{original}},"originalRecordedOn":"2025-12-15","amendments":{{amendments}}}"""));
+            latest.StatusCode.Should().Be(HttpStatusCode.OK);
+            using (var body = JsonDocument.Parse(await latest.Content.ReadAsStringAsync()))
+            {
+                var root = body.RootElement;
+                root.GetProperty("isComplete").GetBoolean().Should().BeTrue();
+                root.GetProperty("isApplied").GetBoolean().Should().BeFalse();
+                root.GetProperty("isPostable").GetBoolean().Should().BeFalse();
+                root.GetProperty("grantsTransactionAuthority").GetBoolean().Should().BeFalse();
+                root.GetProperty("revisionInForce").GetInt32().Should().Be(1);
+                root.GetProperty("revisions")[0].GetProperty("totals").GetProperty("totalPayments").GetDecimal().Should().Be(110_000m);
+                root.GetProperty("revisions")[1].GetProperty("totals").GetProperty("totalPayments").GetDecimal().Should().Be(111_000m);
+                root.GetProperty("governingRevisions").EnumerateArray()
+                    .Select(g => (g.GetProperty("date").GetString(), g.GetProperty("component").GetString(), g.GetProperty("revisionId").GetString()))
+                    .Should().Equal(("2027-01-01", "Interest", "original"), ("2028-01-01", "Interest", "rev-1"), ("2028-01-01", "Principal", "original"));
+            }
+
+            var asRecorded = await client.PostAsync(route,
+                Body($$"""{"original":{{original}},"originalRecordedOn":"2025-12-15","amendments":{{amendments}},"asRecordedOn":"2026-06-30"}"""));
+            using (var body = JsonDocument.Parse(await asRecorded.Content.ReadAsStringAsync()))
+            {
+                body.RootElement.GetProperty("revisionInForce").GetInt32().Should().Be(0);
+                body.RootElement.GetProperty("termsInForce").GetProperty("totals").GetProperty("totalPayments").GetDecimal().Should().Be(110_000m);
+            }
+
+            (await client.PostAsJsonAsync(route, new { }, Json)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+        await using (var app = await CreateApp((UserPermission)0))
+        {
+            using var client = app.GetTestClient();
+            (await client.PostAsync(route, Body($$"""{"original":{{original}},"originalRecordedOn":"2025-12-15"}""")))
+                .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+    }
+
     private static async Task<WebApplication> CreateApp(UserPermission permissions)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });

@@ -133,7 +133,7 @@ public sealed partial class PortableDataPackager
                         if (manifestEntry != null && !string.IsNullOrEmpty(manifestEntry.ChecksumSha256))
                         {
                             var actualChecksum = await ComputeFileChecksumAsync(stagedPath, ct);
-                            if (actualChecksum == manifestEntry.ChecksumSha256)
+                            if (Sha256Digest.Compare(actualChecksum, manifestEntry.ChecksumSha256) == Sha256DigestComparison.Match)
                             {
                                 result.FilesValidated++;
                             }

@@ -61,7 +61,35 @@ public sealed record StrategyRunPortfolioStudyDto(
     IReadOnlyList<StrategyRunPortfolioSymbolOverlapDto> SymbolOverlaps,
     IReadOnlyList<StrategyRunPortfolioEquityPointDto> Equity,
     IReadOnlyList<string> Notes,
-    string Method);
+    string Method)
+{
+    /// <summary>Observed interval changes, when a shared study was possible; absent on older responses.</summary>
+    public StrategyRunPortfolioTailDto? EmpiricalTail { get; init; }
+}
+
+/// <summary>
+/// Empirical fifth percentile of unadjusted combined value changes between adjacent grid dates.
+/// Only intervals with every run's own value and common reporting currency at both endpoints
+/// and a positive previous total qualify.
+/// This is descriptive, not a forecast or a risk control.
+/// </summary>
+/// <param name="Reading">Unavailable below 20 observations or on a nonfinite result; otherwise small-sample at 20–99 and measured at 100 or more.</param>
+/// <param name="FifthPercentile">R1 inverse empirical CDF, as a signed fraction; null when unavailable.</param>
+/// <param name="ObservationCount">Valid adjacent intervals.</param>
+/// <param name="ExcludedCount">Adjacent grid intervals excluded for missing values or currency evidence, nonpositive prior total, or nonfinite arithmetic.</param>
+/// <param name="MinIntervalDays">Shortest valid interval in calendar days, or null when none.</param>
+/// <param name="MaxIntervalDays">Longest valid interval in calendar days, or null when none.</param>
+public sealed record StrategyRunPortfolioTailDto(
+    string Reading,
+    double? FifthPercentile,
+    int ObservationCount,
+    int ExcludedCount,
+    int? MinIntervalDays,
+    int? MaxIntervalDays)
+{
+    /// <summary>Otherwise eligible intervals excluded because endpoint currency evidence is missing or differs from the study currency.</summary>
+    public int CurrencyExcludedCount { get; init; }
+}
 
 /// <summary>One run's part in the study.</summary>
 /// <param name="Usable">False when the run retained no daily values; <paramref name="Detail"/> says why.</param>

@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <None Update="THIRD-PARTY-NOTICES.LEAN.txt" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
+    <None Include="..\Meridian.Optimization\THIRD-PARTY-NOTICES.MathNet.txt" Link="THIRD-PARTY-NOTICES.MathNet.txt" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
+    <PackageReference Include="MathNet.Numerics" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
 

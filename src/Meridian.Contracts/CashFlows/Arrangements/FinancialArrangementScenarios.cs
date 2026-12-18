@@ -121,7 +121,7 @@ public sealed record FinancialArrangementFixingInventory(
 /// existing exercise pricing, and the fixing inventory reads the engine's accrual periods and reset
 /// selection rules. Pure: no clock, I/O, persistence, ledger or execution effects.
 /// </summary>
-public static class FinancialArrangementScenarios
+public static partial class FinancialArrangementScenarios
 {
     public const int MaxCallScenarios = 120;
 
@@ -150,39 +150,67 @@ public static class FinancialArrangementScenarios
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Definition);
-        var d = request.Definition;
+        var run = RunExerciseScenarios(CashFlowExerciseSide.Call, request.Definition, request.AsOfDate, request.KnowledgeCutoff,
+            request.ExerciseDates, request.DiscountRate, request.DiscountRateUnit, calendars);
+        var calls = run.Exercises.Select(x => Scenario($"call:{x.Date:yyyy-MM-dd}", x.Date, x.EntryStart, x.Price, x.Preview, run.ToMaturity, run.Discount, run.Full)).ToArray();
+        var toMaturity = run.ToMaturity;
+        var lowest = toMaturity is null ? null : new[] { toMaturity }.Concat(calls).Where(s => s.EffectiveAnnualRate is not null)
+            .OrderBy(s => s.EffectiveAnnualRate).ThenBy(s => s.ExerciseDate ?? DateOnly.MaxValue).FirstOrDefault()?.ScenarioId;
+        return new(run.Hash, run.AsOf, run.Discount, CallScenarioMethodology, toMaturity, calls, lowest, run.Diagnostics);
+    }
+
+    internal sealed record ExerciseScenarioRun(
+        string Hash, DateOnly AsOf, decimal? Discount, bool Full, ArrangementCallScenario? ToMaturity,
+        IReadOnlyList<(DateOnly Date, DateOnly EntryStart, decimal Price, FinancialArrangementPreview Preview)> Exercises,
+        IReadOnlyList<ArrangementDiagnostic> Diagnostics);
+
+    /// <summary>
+    /// The shared exercise-scenario path for issuer calls and holder puts: the contractual base case,
+    /// then one whole-balance hypothetical exercise per eligible Bermudan date of the requested side,
+    /// each priced by the shared engine. Codes and messages name the side.
+    /// </summary>
+    internal static ExerciseScenarioRun RunExerciseScenarios(CashFlowExerciseSide side, FinancialArrangementDefinition d,
+        DateOnly? requestedAsOf, DateTimeOffset? cutoff, IReadOnlyList<DateOnly>? exerciseDates, decimal? discountRate,
+        ArrangementRateUnit? discountRateUnit, IBusinessDayCalendarSource? calendars)
+    {
+        var noun = side == CashFlowExerciseSide.Call ? "call" : "put";
+        var title = side == CashFlowExerciseSide.Call ? "Call" : "Put";
         var hash = FinancialArrangementBuilder.Hash(d);
-        var asOf = request.AsOfDate ?? d.StartDate;
+        var asOf = requestedAsOf ?? d.StartDate;
         var diagnostics = new List<ArrangementDiagnostic>();
         void Issue(string code, ArrangementDiagnosticSeverity severity, string field, string message) => diagnostics.Add(new(code, severity, field, message));
-        FinancialArrangementCallScenarios Refused() => new(hash, asOf, null, CallScenarioMethodology, null, [], null, diagnostics);
+        ExerciseScenarioRun Refused() => new(hash, asOf, null, false, null, [], diagnostics);
+        var provisions = side == CashFlowExerciseSide.Call
+            ? (d.Calls ?? []).Where(c => c is not null).Select(c => (Start: c.FirstCallDate, Price: c.CleanPricePercentOfPar)).ToArray()
+            : (d.Puts ?? []).Where(p => p is not null).Select(p => (Start: p.FirstPutDate, Price: p.CleanPricePercentOfPar)).ToArray();
+        var field = side == CashFlowExerciseSide.Call ? "calls" : "puts";
 
-        if (d.Calls is not { Count: > 0 })
-            Issue("CallProvisionRequired", ArrangementDiagnosticSeverity.Error, "calls", "Call scenarios need at least one call provision in the definition.");
+        if (provisions.Length == 0)
+            Issue($"{title}ProvisionRequired", ArrangementDiagnosticSeverity.Error, field, $"{title} scenarios need at least one {noun} provision in the definition.");
         foreach (var fee in d.Fees ?? [])
             if (fee is { Kind: ArrangementFeeKind.PeriodicFixed or ArrangementFeeKind.Exit })
-                Issue("CallScenarioFeeTreatmentUndetermined", ArrangementDiagnosticSeverity.Unsupported, "fees",
+                Issue($"{title}ScenarioFeeTreatmentUndetermined", ArrangementDiagnosticSeverity.Unsupported, "fees",
                     $"The {fee.FeeId} {fee.Kind} fee has no stated treatment on early redemption; it is neither dropped nor accelerated.");
         decimal? discount = null;
-        if (request.DiscountRate is not null)
+        if (discountRate is not null)
         {
-            discount = FinancialArrangementBuilder.ToFraction(request.DiscountRate, request.DiscountRateUnit);
+            discount = FinancialArrangementBuilder.ToFraction(discountRate, discountRateUnit);
             if (discount is null)
                 Issue("RateUnitRequired", ArrangementDiagnosticSeverity.Error, "discountRateUnit", "State the discount rate's unit.");
             else if (discount is < 0m or > 1m)
                 Issue("DiscountRateOutOfRange", ArrangementDiagnosticSeverity.Error, "discountRate", "The analytical discount rate must lie between 0% and 100%.");
         }
-        if (request.ExerciseDates is { Count: > MaxCallScenarios })
-            Issue("TooManyScenarios", ArrangementDiagnosticSeverity.Error, "exerciseDates", $"At most {MaxCallScenarios} call scenarios are calculated at once.");
+        if (exerciseDates is { Count: > MaxCallScenarios })
+            Issue("TooManyScenarios", ArrangementDiagnosticSeverity.Error, "exerciseDates", $"At most {MaxCallScenarios} {noun} scenarios are calculated at once.");
         if (Blocking(diagnostics))
             return Refused();
 
-        var previewRequest = new FinancialArrangementPreviewRequest(d, asOf, request.KnowledgeCutoff);
+        var previewRequest = new FinancialArrangementPreviewRequest(d, asOf, cutoff);
         var basePreview = FinancialArrangementBuilder.CalculatePreview(previewRequest, calendars, null, exercises: null);
         diagnostics.AddRange(basePreview.Diagnostics);
         if (!basePreview.IsCalculated || basePreview.Totals is null || basePreview.EngineResult is null)
         {
-            Issue("BaseCaseNotCalculated", ArrangementDiagnosticSeverity.Error, "definition", "The to-maturity projection could not be calculated; no call scenario is shown.");
+            Issue("BaseCaseNotCalculated", ArrangementDiagnosticSeverity.Error, "definition", $"The to-maturity projection could not be calculated; no {noun} scenario is shown.");
             return Refused();
         }
         var full = asOf == d.StartDate;
@@ -190,53 +218,51 @@ public static class FinancialArrangementScenarios
 
         var finalPayment = basePreview.EngineResult.Events.Count > 0 ? basePreview.EngineResult.Events[^1].Date : d.MaturityDate;
         var eligible = basePreview.EngineResult.ExerciseEligibility
-            .Where(e => e.Side == CashFlowExerciseSide.Call)
+            .Where(e => e.Side == side)
             .SelectMany(e => e.Dates.Select(date => (Date: date, Entry: e.EntryStartDate)))
             .Where(x => x.Date >= asOf && x.Date < finalPayment)
             .GroupBy(x => x.Date).Select(g => g.First())
             .OrderBy(x => x.Date)
             .ToArray();
-        if (request.ExerciseDates is { Count: > 0 } requested)
+        if (exerciseDates is { Count: > 0 } requested)
         {
             foreach (var date in requested.Distinct().Where(r => eligible.All(e => e.Date != r)))
                 Issue("ExerciseDateNotEligible", ArrangementDiagnosticSeverity.Error, "exerciseDates",
-                    $"{date:yyyy-MM-dd} is not an eligible call date on or after the as-of date and before the final payment.");
+                    $"{date:yyyy-MM-dd} is not an eligible {noun} date on or after the as-of date and before the final payment.");
             if (Blocking(diagnostics))
                 return Refused();
             eligible = eligible.Where(e => requested.Contains(e.Date)).ToArray();
         }
         if (eligible.Length == 0)
-            Issue("NoEligibleCallDate", ArrangementDiagnosticSeverity.Info, "calls", "No call date remains on or after the as-of date and before the final payment.");
+            Issue($"NoEligible{title}Date", ArrangementDiagnosticSeverity.Info, field, $"No {noun} date remains on or after the as-of date and before the final payment.");
         else if (eligible.Length > MaxCallScenarios)
         {
-            Issue("CallScenariosTruncated", ArrangementDiagnosticSeverity.Warning, "calls",
-                $"{eligible.Length} call dates are eligible; the first {MaxCallScenarios} are shown. Select exercise dates to see later ones.");
+            Issue($"{title}ScenariosTruncated", ArrangementDiagnosticSeverity.Warning, field,
+                $"{eligible.Length} {noun} dates are eligible; the first {MaxCallScenarios} are shown. Select exercise dates to see later ones.");
             eligible = eligible[..MaxCallScenarios];
         }
 
-        var calls = new List<ArrangementCallScenario>();
+        var results = new List<(DateOnly, DateOnly, decimal, FinancialArrangementPreview)>();
         foreach (var (date, entryStart) in eligible)
         {
             // Bullet repayment keeps the full principal outstanding until maturity; the engine refuses
-            // any amount other than the outstanding balance for a whole-only call.
-            var selection = new SelectedCashFlowExercise(CashFlowExerciseSide.Call, entryStart, FinancialArrangementBuilder.StreamId,
+            // any amount other than the outstanding balance for a whole-only exercise.
+            var selection = new SelectedCashFlowExercise(side, entryStart, FinancialArrangementBuilder.StreamId,
                 date, date, d.Principal, HypotheticalNotice: true);
             var scenario = FinancialArrangementBuilder.CalculatePreview(previewRequest, calendars, null, [selection]);
             if (!scenario.IsCalculated || scenario.Totals is null)
             {
                 foreach (var issue in scenario.Diagnostics.Where(x => x.Severity is ArrangementDiagnosticSeverity.Error or ArrangementDiagnosticSeverity.Unsupported))
-                    Issue("CallScenarioNotCalculated", ArrangementDiagnosticSeverity.Warning, "calls", $"{date:yyyy-MM-dd}: {issue.Message}");
+                    Issue($"{title}ScenarioNotCalculated", ArrangementDiagnosticSeverity.Warning, field, $"{date:yyyy-MM-dd}: {issue.Message}");
                 continue;
             }
-            var price = d.Calls!.Where(c => c.FirstCallDate <= date).OrderBy(c => c.FirstCallDate).Last().CleanPricePercentOfPar;
-            calls.Add(Scenario($"call:{date:yyyy-MM-dd}", date, entryStart, price, scenario, toMaturity, discount, full));
+            var price = provisions.Where(c => c.Start <= date).OrderBy(c => c.Start).Last().Price;
+            results.Add((date, entryStart, price, scenario));
         }
-        var lowest = new[] { toMaturity }.Concat(calls).Where(s => s.EffectiveAnnualRate is not null)
-            .OrderBy(s => s.EffectiveAnnualRate).ThenBy(s => s.ExerciseDate ?? DateOnly.MaxValue).FirstOrDefault()?.ScenarioId;
-        return new(hash, asOf, discount, CallScenarioMethodology, toMaturity, calls, lowest, diagnostics);
+        return new(hash, asOf, discount, full, toMaturity, results, diagnostics);
     }
 
-    private static ArrangementCallScenario Scenario(string id, DateOnly? date, DateOnly? entryStart, decimal? price,
+    internal static ArrangementCallScenario Scenario(string id, DateOnly? date, DateOnly? entryStart, decimal? price,
         FinancialArrangementPreview preview, ArrangementCallScenario? baseline, decimal? discount, bool full)
     {
         var totals = preview.Totals!;

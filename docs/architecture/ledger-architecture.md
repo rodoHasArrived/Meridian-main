@@ -1,20 +1,59 @@
 # Ledger Architecture
 
-Meridian uses a **double-entry accounting ledger** to provide the source of all ledger truth and an independent, auditable record of financial movements produced by backtesting runs, fund-operations workflows, and live strategy execution. This document explains the layered design, key types, and the relationship between the C# engine and the F# validation/reconciliation layer.
+**Status:** active
+**Owner:** core-team
+**Reviewed:** 2026-12-16
 
----
+Review scope covers run source selection, bond settlement, registration and extension guidance.
+
+Meridian uses double-entry journals in simulations and in governed accounting. Start with the
+question you need to answer. A balanced entry establishes an arithmetic invariant. It cannot
+establish that every source event arrived, that a broker settled cash, or that an authorized
+posting reached the intended book.
 
 ## Why a ledger?
 
-The portfolio state produced by `SimulatedPortfolio` and `PaperTradingPortfolio` answers the question *"what do we hold right now?"*. The Meridian ledger answers the complementary question *"how did we get here, and does the accounting add up?"* External GL imports are reconciliation evidence against this ledger truth, not the authority that overwrites it.
+A portfolio snapshot describes holdings at a point in time. A journal explains movements between
+snapshots. Compare opening balances, scoped activity and closing balances in the same basis and
+currency. Reconcile against external statements and GL imports separately. Preserve unmatched
+items for investigation.
 
-Every fill, commission, interest accrual, dividend, and corporate-action adjustment is recorded as a balanced journal entry (debits = credits). This means:
+## Which journal answers the question
 
-- **Auditability** — every cash movement has a timestamped, immutable record.
-- **Reconciliation** — the trial balance can be compared to the portfolio snapshot to detect drift.
-- **Reporting** — account-level balances (asset, liability, equity, revenue, expense) can be projected as a P&L or balance sheet.
+The following diagram shows source selection for a visible run in a scoped workstation read.
+The arrows represent reads. No step moves a simulated entry into a posted book.
 
----
+```mermaid
+flowchart TD
+    R["Visible run in tenant and company"] --> B{"Backtest?"}
+    B -->|Yes| M["Retained simulation ledger if present"]
+    B -->|No| P{"Posted source result"}
+    P -->|Validated entries| J["Run subset of one posted book"]
+    P -->|No source or no match| F{"Nonempty retained journal?"}
+    P -->|Conflicting provenance| E["Read error"]
+    F -->|Yes| A["Audit evidence only"]
+    F -->|No| U["Ledger unavailable"]
+```
+
+- **Backtest.** The read service uses the retained metrics ledger. A durable backtest journal
+  supports replay and verification. Durability does not grant authority over a financial account.
+- **Other scoped runs.** The posted source needs the journal store, tenancy registry and resolved
+  ownership. It uses an explicit book or requires a unique Primary book for the account. It never
+  sums parallel bases. Entries need trusted, exact run attribution. The source checks period,
+  strategy, account and line ownership. Contradictory account IDs or conflicting posted
+  provenance can throw. Treat that failure separately from finding no matches.
+- **Posted subset.** Even a valid match omits unrelated account activity and may lack opening
+  balances. The comparison warning still applies. Use the complete account and book population
+  for cash and NAV.
+- **Fallback.** Without an authoritative match, a scoped non-backtest summary can still expose
+  retained audit lines. The service clears accounting position quantity and monetary basis and
+  supplies a coverage failure. An empty private journal cannot prove an empty book.
+
+Follow [Investigate a strategy run](../operators/strategy-run-evidence.md) for cutoff and API
+examples. The governing reads are
+[ReadRunLedgerAsync](../../src/Meridian.Strategies/Services/StrategyRunReadService.Ledger.cs)
+and [PostedStrategyRunLedgerSource](../../src/Meridian.Ui.Shared/Services/PostedStrategyRunLedgerSource.cs).
+The [journal store reference](../reference/ledger-journal-store.md) covers durable accounting.
 
 ## Package layout
 
@@ -551,6 +590,37 @@ inputs, the run detail carries expected accounting events, accrual calculations,
 previews, and structured Security Master accounting issues alongside the existing matches, breaks,
 coverage issues, and classification map.
 
+### Why acquisition cost can differ from cash paid
+
+A bond purchase can reconcile exactly even when the cash movement exceeds clean lot cost.
+This synthetic USD example follows the
+[settlement tests](../../tests/Meridian.Tests/FinancialOperations/Ledger/BondSettlementConsiderationTests.cs).
+The quoted price and purchased accrued interest are both per 100 of current face.
+
+| Component | Calculation | Result |
+| --- | --- | ---: |
+| Current face | 100,000 original face × 0.80 booked factor | 80,000 |
+| Clean acquisition cost | 80,000 ÷ 100 × 101.25 | 81,000.00 |
+| Purchased accrued interest | 80,000 ÷ 100 × 1.50 | 1,200.00 |
+| Fees | Separate amount in USD | 25.00 |
+| Expected cash paid | 81,000.00 + 1,200.00 + 25.00 | 82,225.00 |
+
+The [acquisition receipt](../../src/Meridian.Contracts/FixedIncome/BondSettlementConsideration.cs)
+includes fees in `DirtyConsideration`. Keep this distinct from a quoted dirty price per 100.
+Apply the factor once. Round the clean and accrued components separately to the currency's
+minor-unit precision, with midpoints away from zero. Fees must already fit that precision.
+Purchased interest stays separate from lot cost. Without adopted `BondIncome` terms the
+acquisition must use the clean amount as lot cost. With adopted terms, eligible direct costs
+can enter basis once. In the test, capitalizing 20 of the 25 raises basis to 81,020 and leaves
+5 as expense. The cash payment remains 82,225. Expensing all 25 as well would count 20 twice.
+
+An observed amount of 82,224.99 fails the exact cash check. Preserve the break and inspect
+the source, settlement date, booked factor and retained terms version. Even an exact match
+needs [server verification](../../src/Meridian.FinancialOperations/Ledger/BondSettlementConsiderationService.cs)
+against the retained calculation inputs. This receipt alone cannot authorize a journal or lot
+change. See [account and book scopes](../domain/account-and-book-scopes.md) before comparing
+amounts across books.
+
 ## Structured cash flow → ledger bridge
 
 Structured cash flow projections (`StructuredCashFlowProjectionDto`) were historically display-only:
@@ -767,11 +837,11 @@ Portfolio ↔ ledger checks are evaluated directly inside the F# kernel rather t
 
 ## REST API
 
-Ledger data is exposed through the workstation endpoints under `/api/workstation/runs/{runId}/`:
+Run reads and operations continuity use separate workstation routes. The run summary, trial balance and journal accept an optional `asOf` timestamp.
 
 | Route | Description |
 |-------|-------------|
-| `GET /api/workstation/runs/{runId}/ledger` | Full `LedgerSummary` (trial balance + journal) |
+| `GET /api/workstation/runs/{runId}/ledger` | Scoped `LedgerSummary` when available |
 | `GET /api/workstation/runs/{runId}/continuity` | Shared run-centered continuity drill-in that bundles portfolio, ledger, cash-flow, reconciliation, and lineage context |
 | `GET /api/workstation/runs/{runId}/ledger/trial-balance` | Trial balance lines, optionally filtered by `?accountType=Asset` |
 | `GET /api/workstation/runs/{runId}/ledger/journal` | Journal entries, optionally filtered by `?from=…&to=…` |
@@ -814,29 +884,28 @@ These endpoints are implemented in `WorkstationEndpoints.cs` and `LedgerEndpoint
 
 ## Dependency injection
 
-`LedgerFeatureRegistration` (registered unconditionally by `ServiceCompositionRoot.AddMarketDataServices`) contributes:
+| Registration owner | Singleton services and boundary |
+| --- | --- |
+| [LedgerFeatureRegistration](../../src/Meridian.Application/Composition/Features/LedgerFeatureRegistration.cs) | `ProjectLedgerBook` groups in-process ledgers. Resolving it does not select a durable book. |
+| [StorageFeatureRegistration](../../src/Meridian.Application/Composition/Features/StorageFeatureRegistration.cs) | Registers the file journal log factory. With `MERIDIAN_LEDGER_CONNECTION_STRING` configured, registers the PostgreSQL journal store, tenancy registry and operations continuity store. |
+| [WorkstationServiceCollectionExtensions](../../src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs) | Uses `TryAddSingleton` for `LedgerReadService` and the posted run source. The source can exist without the durable dependencies needed to select posted entries. |
 
-| Service | Lifetime | Notes |
-|---------|----------|-------|
-| `ProjectLedgerBook` | Singleton | Keyed ledger namespace for the host process |
-| `PostgresOperationsContinuityStore` | Singleton when `MERIDIAN_LEDGER_CONNECTION_STRING` is set | PostgreSQL workflow snapshot/audit store and transactional ledger-post commit store |
-
-`LedgerReadService` is registered separately by UI host startup (it depends on `Meridian.Strategies` types that are not available to `Meridian.Application`):
-
-```csharp
-// UiEndpoints.AddUiSharedServices
-services.TryAddSingleton<LedgerReadService>();
-```
-
----
+Check migrations and store readiness separately before relying on durable records. See
+[PostgreSQL schema control](../engineering/README.md#postgresql-schema-control) and
+[coordinated recovery](../operators/failover-and-recovery.md).
 
 ## Extending the ledger
 
-To post custom entries from a new strategy or service:
+For an isolated simulation, follow
+[SimulatedPortfolio.PostFillLedgerEntries](../../src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs).
+The three-argument [Ledger.PostLines](../../src/Meridian.Ledger/Ledger.cs) overload takes a
+`DateTimeOffset`, description and list of `(LedgerAccount account, decimal debit, decimal credit)`
+tuples, in that order. Use the bound policy's accounts and functional currency where applicable.
+`Post` calls the F# validator with the existing journal and line IDs, checks currency balance
+and enforces any bound policy before updating indexes. Duplicate IDs and duplicate economic
+events are different problems.
 
-1. Resolve `ProjectLedgerBook` from DI (or create a local `Ledger` if isolation is preferred).
-2. Define accounts using `LedgerAccounts` or construct a `LedgerAccount` directly.
-3. Call `ledger.PostLines(description, timestamp, debitAccount, creditAccount, amount)`.
-4. The F# validation layer runs automatically; a `LedgerValidationException` is thrown for unbalanced or duplicate entries.
-
-See `SimulatedPortfolio.PostFillLedgerEntries` for a complete reference implementation.
+For financial-account activity, use the governed posting workflow. Check authorization, book,
+period, source identity, approvals, idempotency and any coupled lot changes at the durable
+boundary. A successful local call cannot serve as a posting receipt. See
+[posting and close authorization](../reference/ledger-posting-close-api-authorization.md).

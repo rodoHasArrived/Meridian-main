@@ -11,6 +11,12 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Contracts
 
+`Workstation/StrategyRunPortfolioStudyDtos.cs` adds an optional empirical interval-tail result
+without changing the original positional study constructor. A missing result is not zero; a null
+percentile is unavailable. Counts, sample reading and interval lengths accompany its binary64
+fraction; currency-excluded intervals are counted separately. It is an unadjusted descriptive
+value change, not a VaR or accounting valuation.
+
 The broker cash review in `Reconciliation/BrokerStatementCashDtos.cs` keeps signed decimal
 amounts as strings on the wire. Each row retains nullable statement and broker legs, independent
 dates and a nullable broker-minus-statement difference. Claiming a row preserves its classification.

@@ -24,12 +24,13 @@ public static class FinancialArrangementTemplates
     public static IReadOnlyList<FinancialArrangementTemplateDescriptor> All { get; } =
     [
         new(FixedRateBullet, "Fixed-rate bullet (bond or loan)",
-            "Periodic fixed interest on the full principal; principal repaid at maturity. Optional issuer call schedule and fees.",
+            "Periodic fixed interest on the full principal; principal repaid at maturity. Optional issuer call schedule, holder put schedule and fees.",
             FloatingRate: false,
             [ArrangementRepaymentKind.Bullet],
             [ArrangementFeeKind.Upfront, ArrangementFeeKind.PeriodicFixed, ArrangementFeeKind.Exit],
             AllowsCalls: true,
-            [.. CommonLimitations, "A call provision is retained and its eligible dates reported; the projection runs to maturity and never assumes exercise. Call scenarios project each eligible date separately as a hypothetical redemption. Option value is not calculated."]) { AllowsPrepayment = true },
+            [.. CommonLimitations, "A call provision is retained and its eligible dates reported; the projection runs to maturity and never assumes exercise. Call scenarios project each eligible date separately as a hypothetical redemption. Option value is not calculated.",
+                "A holder put is retained the same way: never assumed, and put scenarios project each eligible date separately as a hypothetical redemption at the put price."]) { AllowsPrepayment = true, AllowsPuts = true },
         new(FixedRateAmortizingLoan, "Fixed-rate amortizing loan",
             "Fixed interest on the opening balance of each period with equal-principal, level-payment or explicit principal repayments (any explicit residual is a balloon at maturity).",
             FloatingRate: false,
