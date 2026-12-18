@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { useRequestLifecycle } from "@/hooks/use-request-lifecycle";
 import { symbolMappingApi, type SymbolMapping, type SymbolMappingRollout } from "@/lib/api/symbol-mapping.api";
+import { formatRelativeAge } from "@/lib/time";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
 const emptyMapping: SymbolMapping = { canonicalSymbol: "", ibSymbol: null, alpacaSymbol: null, polygonSymbol: null, yahooSymbol: null, name: null, figi: null };
@@ -25,6 +26,7 @@ export function SymbolMappingEditor({ api = symbolMappingApi, onChanged }: { api
   const [deleteConfirmed, setDeleteConfirmed] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [snapshotLoadedAt, setSnapshotLoadedAt] = useState<string | null>(null);
   const { status, start, succeed, fail, finish } = useRequestLifecycle({ operation: "symbol-mapping-editor", failureMessage: "The symbol mapping operation failed. Refresh before retrying an uncertain write." });
   const resetReview = useCallback(() => { setReviewed(false); setArchivesConfirmed(false); setSeriesConfirmed(false); setReason(""); }, []);
   const refresh = useCallback(async (keepReview = false) => {
@@ -33,13 +35,14 @@ export function SymbolMappingEditor({ api = symbolMappingApi, onChanged }: { api
     try {
       const [nextMappings, nextRollout] = await Promise.all([api.list({ signal: request.signal }), api.rollout({ signal: request.signal })]);
       if (!request.isCurrent()) return;
-      setMappings(nextMappings); setRollout(nextRollout); if (!keepReview) resetReview(); succeed(request);
-    } catch (error) { if (request.isCurrent()) { setRollout(null); fail(request, error); } }
+      setMappings(nextMappings); setRollout(nextRollout); setSnapshotLoadedAt(new Date().toISOString()); if (!keepReview) resetReview(); succeed(request);
+    } catch (error) { if (request.isCurrent()) fail(request, error); }
     finally { finish(request); }
   }, [api, start, succeed, fail, finish, resetReview]);
   useEffect(() => { void refresh(); }, [refresh]);
 
   async function mutate(operation: (signal: AbortSignal) => Promise<unknown>, success: string) {
+    if (!rollout || status.error || status.inFlight) return;
     const request = start({ busyMode: "drop" });
     if (!request) return;
     setMessage(null);
@@ -49,15 +52,15 @@ export function SymbolMappingEditor({ api = symbolMappingApi, onChanged }: { api
       if (!request.isCurrent()) return;
       const [nextMappings, nextRollout] = await Promise.all([api.list({ signal: request.signal }), api.rollout({ signal: request.signal })]);
       if (!request.isCurrent()) return;
-      setMappings(nextMappings); setRollout(nextRollout); setMessage(success); resetReview(); setDeleteConfirmed(false); succeed(request); onChanged?.();
-    } catch (error) { if (request.isCurrent()) { setRollout(null); fail(request, error); } }
+      setMappings(nextMappings); setRollout(nextRollout); setSnapshotLoadedAt(new Date().toISOString()); setMessage(success); resetReview(); setDeleteConfirmed(false); succeed(request); onChanged?.();
+    } catch (error) { if (request.isCurrent()) fail(request, error); }
     finally { finish(request); }
   }
   const selected = rollout?.providers.find(row => row.provider === provider);
   const busy = status.inFlight;
   // The header Refresh is not a deliberate local click: it waits while a review or removal confirmation is in progress.
   useOnGlobalRefresh(() => { if (!reviewed && !archivesConfirmed && !seriesConfirmed && !reason && !deleteConfirmed) void refresh(true); });
-  const available = rollout !== null && !busy;
+  const available = rollout !== null && !busy && !status.error;
   const existing = mappings.some(row => row.canonicalSymbol === draft.canonicalSymbol.trim().toUpperCase());
   function selectMapping(symbol: string) {
     setDraft(mappings.find(row => row.canonicalSymbol === symbol) ?? { ...emptyMapping, canonicalSymbol: symbol });
@@ -71,6 +74,9 @@ export function SymbolMappingEditor({ api = symbolMappingApi, onChanged }: { api
     </div>
     <p className="text-sm text-muted-foreground">Mapping edits update registry aliases for future requests. Review comparison evidence before promoting each provider. Existing archives retain their original symbols and provenance.</p>
     {status.error ? <StatusBanner tone="danger" title="Mapping change unavailable" detail={status.error} /> : null}
+    {snapshotLoadedAt ? <p className="text-xs" role={status.error ? "status" : undefined}>
+      {status.error ? `Stale last-good mapping and rollout snapshot · last successful read ${formatRelativeAge(snapshotLoadedAt)}. Retained mismatches keep their provider and observed-at time. Writes are blocked until refresh succeeds.` : `Mapping and rollout snapshot last read ${formatRelativeAge(snapshotLoadedAt)}.`}
+    </p> : null}
     {message ? <StatusBanner tone="success" title="Mapping change saved" detail={message} /> : null}
     {!rollout && !status.error ? <p role="status">Loading mappings and rollout evidence…</p> : null}
     <form className="grid gap-3" onSubmit={event => { event.preventDefault(); void mutate(signal => api.save(draft, { signal }), "Registry mapping saved. Compare evidence must be reviewed again after edits."); }}>

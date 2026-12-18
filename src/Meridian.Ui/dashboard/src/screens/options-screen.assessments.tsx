@@ -6,6 +6,7 @@ import { TextArea } from "@/components/ui/text-area";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { acceptOptionAssessment, listOptionAssessments, optionAssessmentSourceUrl, previewOptionAssessment } from "@/lib/api/option-visualization.api";
 import { describeApiError, isApiError } from "@/lib/api-errors";
+import { formatRelativeAge } from "@/lib/time";
 import { comparableBasket, emptyAssessment, OPTION_LEGS_CSV_HEADER } from "@/screens/options-screen.view-model";
 import type { BrokerOptionAssessment, OptionAssessmentBasket, OptionAssessmentImportPreview, OptionAssessmentImportRequest, RetainedOptionAssessment } from "@/types/option-visualization.types";
 
@@ -26,6 +27,7 @@ export function OptionAssessmentPanel({ account, basket, basketKey, onUseBasket 
   const [command, setCommand] = useState<AcceptCommand | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const [rows, setRows] = useState<RetainedOptionAssessment[]>([]); const [loaded, setLoaded] = useState(false);
+  const [historyLoadedAt, setHistoryLoadedAt] = useState<string | null>(null); const [historyStale, setHistoryStale] = useState(false);
   const [error, setError] = useState<string | null>(null); const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState<"history" | "preview" | "accept" | "source" | null>(null);
   const request = useRef<AbortController | null>(null); const revision = useRef(0); const mounted = useRef(true);
@@ -48,11 +50,18 @@ export function OptionAssessmentPanel({ account, basket, basketKey, onUseBasket 
   }
   async function loadHistory() {
     request.current?.abort(); const controller = new AbortController(); request.current = controller;
-    const current = ++revision.current; setBusy("history"); setError(null); setLoaded(false); setRows([]);
+    const current = ++revision.current; const hadLoaded = loaded; setBusy("history"); setError(null);
     try {
       const records = await listOptionAssessments(account, { signal: controller.signal });
-      if (!controller.signal.aborted && current === revision.current) { setRows(records); setLoaded(true); }
-    } catch (failure) { if (!controller.signal.aborted && current === revision.current) setError(describeApiError(failure, "Broker assessment history unavailable.").summary); }
+      if (!controller.signal.aborted && current === revision.current) {
+        setRows(records); setLoaded(true); setHistoryLoadedAt(new Date().toISOString()); setHistoryStale(false);
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted && current === revision.current) {
+        setHistoryStale(hadLoaded);
+        setError(describeApiError(failure, "Broker assessment history unavailable.").summary);
+      }
+    }
     finally { if (!controller.signal.aborted && current === revision.current) setBusy(null); }
   }
   async function readSource(file: File | undefined) {
@@ -84,6 +93,7 @@ export function OptionAssessmentPanel({ account, basket, basketKey, onUseBasket 
     finally { if (!controller.signal.aborted && current === revision.current) setBusy(null); }
   }
   async function accept() {
+    if (historyStale && !command) return;
     const exact = command ?? (preview && previewRequest ? { idempotencyKey: crypto.randomUUID(), previewFingerprint: preview.previewFingerprint, import: previewRequest } : null);
     if (!exact) return;
     const hadUncertainOutcome = uncertain;
@@ -112,6 +122,9 @@ export function OptionAssessmentPanel({ account, basket, basketKey, onUseBasket 
   return <section aria-label="Imported option assessments" className="grid gap-4">
     <div className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={!validAccount || busy !== null} onClick={() => void loadHistory()}>Load assessment history</Button><span className="text-xs">{loaded ? `${rows.length} retained assessment(s).` : "History has not been verified for this account."}</span></div>
     {error ? <StatusBanner role="alert" tone="danger" title={uncertain ? "Import requires recovery" : "Assessment unavailable"} detail={error} /> : null}
+    {historyLoadedAt ? <p className="text-xs" role={historyStale ? "status" : undefined}>
+      {historyStale ? `Stale last-good assessment history · last successful read ${formatRelativeAge(historyLoadedAt)}. Broker source, as-of and recorded-at times remain shown per assessment. New imports are blocked until history refresh succeeds.` : `Assessment history last read ${formatRelativeAge(historyLoadedAt)}.`}
+    </p> : null}
     {notice ? <p role="status" className="text-xs">{notice}</p> : null}
     {uncertain ? <div className="grid gap-2"><p className="text-xs">The exact reviewed import and retry key remain in this view. Retrying cannot create a duplicate. Keep this view open until the outcome is resolved.</p><Button className="w-fit" disabled={busy !== null} onClick={() => void accept()}>Retry exact import</Button></div> : null}
     <details open><summary className="cursor-pointer text-sm font-semibold">Import broker assessment</summary>
@@ -139,7 +152,7 @@ export function OptionAssessmentPanel({ account, basket, basketKey, onUseBasket 
         <label className="grid gap-1 text-xs">Corrects retained assessment<Select aria-label="Corrects retained assessment" value={correction} onChange={event => edit(() => setCorrection(event.target.value))}><option value="">New assessment</option>{rows.filter(row => !row.isSuperseded).map(row => <option key={row.assessmentId} value={row.assessmentId}>{row.assessmentId} · {row.assessment.assessedAt}</option>)}</Select></label>
         <Button className="w-fit" disabled={!validAccount || !source || busy !== null} onClick={() => void makePreview()}>{busy === "preview" ? "Validating…" : "Preview evidence import"}</Button>
       </fieldset>
-      {preview ? <section className="mt-3 grid gap-2 border border-border p-3" aria-label="Reviewed broker assessment preview"><h4 className="text-sm font-semibold">{preview.assessment.outcome} · broker assessed {preview.assessment.assessedAt}</h4><p className="text-xs">{preview.assessment.basket.legs.length} legs · basket quantity {preview.assessment.basket.quantity} · {preview.assessment.basket.priceEffect} {preview.assessment.basket.limitPrice ?? "market"} {preview.assessment.basket.currency}</p><p className="break-all font-mono text-xs">Source SHA-256 {preview.sourceSha256}</p><details><summary className="cursor-pointer text-xs">Inspect exact normalized assessment and legs</summary><pre className="overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(preview.assessment, null, 2)}</pre></details>{preview.warnings.map(warning => <p key={warning} className="text-xs">{warning}</p>)}<Button className="w-fit" disabled={busy !== null || command !== null} onClick={() => void accept()}>Accept reviewed evidence import</Button></section> : null}
+      {preview ? <section className="mt-3 grid gap-2 border border-border p-3" aria-label="Reviewed broker assessment preview"><h4 className="text-sm font-semibold">{preview.assessment.outcome} · broker assessed {preview.assessment.assessedAt}</h4><p className="text-xs">{preview.assessment.basket.legs.length} legs · basket quantity {preview.assessment.basket.quantity} · {preview.assessment.basket.priceEffect} {preview.assessment.basket.limitPrice ?? "market"} {preview.assessment.basket.currency}</p><p className="break-all font-mono text-xs">Source SHA-256 {preview.sourceSha256}</p><details><summary className="cursor-pointer text-xs">Inspect exact normalized assessment and legs</summary><pre className="overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(preview.assessment, null, 2)}</pre></details>{preview.warnings.map(warning => <p key={warning}>{warning}</p>)}<Button className="w-fit" disabled={busy !== null || command !== null || historyStale} disabledReason={historyStale ? "Refresh retained assessment history before accepting another import." : null} onClick={() => void accept()}>Accept reviewed evidence import</Button></section> : null}
     </details>
     {loaded ? <section aria-label="Retained broker assessment history" className="grid gap-3"><h3 className="text-sm font-semibold">Retained assessments</h3><p className="text-xs">{matches.length ? `${matches.length} matching imported assessment(s) for the basket and broker/account text above.` : "No matching imported assessment for the exact proposed basket and broker/account text above."} A historical match establishes no present broker acceptance.</p>
       {rows.map(row => <article key={row.assessmentId} className="grid gap-2 border border-border p-3"><h4 className="text-sm font-semibold">{row.assessment.outcome} as of {row.assessment.assessedAt}{row.isSuperseded ? " · Superseded" : ""}</h4><p className="text-xs">{row.assessment.providerId} · {row.assessment.externalAccountId} · {row.assessment.rawBrokerStatus}</p><p className="text-xs">Recorded {row.recordedAt} by {row.recordedBy}. {row.correctsAssessmentId ? `Corrects ${row.correctsAssessmentId}.` : "Original assessment."}</p><dl className="grid gap-2 text-xs md:grid-cols-3">{amountFields.map(field => <div key={field}><dt className="text-muted-foreground">{label(field)}</dt><dd className="font-mono">{row.assessment[field] ?? "Not reported"} {row.assessment[field] !== null ? (field === "cashImpact" ? row.assessment.cashImpactCurrency : row.assessment.marginCurrency) ?? "Currency unavailable" : ""}</dd></div>)}</dl><p className="text-xs">Permission evidence: {row.assessment.permissionEvidence ?? "Not reported"}</p><p className="text-xs">Restrictions / collateral evidence: {row.assessment.restrictionEvidence ?? "Not reported"}</p>{row.assessment.warnings.map(warning => <p key={warning} className="text-xs">{warning}</p>)}<details><summary className="cursor-pointer text-xs">Basket, identities and provenance</summary><pre className="overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(row, null, 2)}</pre></details><div className="flex flex-wrap gap-3"><Button variant="outline" className="w-fit" disabled={command !== null} onClick={() => edit(() => { onUseBasket(row.assessment.basket); setForm({ ...row.assessment }); })}>Use exact assessed basket</Button><a className="text-xs underline" href={optionAssessmentSourceUrl(account, row.assessmentId)}>Download retained broker source</a></div></article>)}
