@@ -17770,6 +17770,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.EdgarReportingPeriod"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.EdgarResearchDataset"
     },
     {
@@ -38939,6 +38945,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.EdgarReferenceDataManifest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.EdgarReportingPeriod"
     },
     {
       "kind": "contract-set-member",
@@ -102668,6 +102680,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.EdgarReferenceDataManifest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.EdgarReferenceDataManifest"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.SecurityMaster.EdgarReportingPeriod",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.EdgarReportingPeriod"
     },
     {
       "classification": "record",
