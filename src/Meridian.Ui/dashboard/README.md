@@ -11,6 +11,13 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+## Lint warning baseline
+
+The reported baseline was 98 warnings. On 2026-12-18, `npm run lint` reported 79 warnings and
+zero errors, all from `react-hooks/exhaustive-deps`. The lint command caps warnings at 79 so the
+count cannot return to the reported baseline; hook dependencies should be fixed individually and
+covered by the affected screen's tests.
+
 Bond opportunity research shows per-candidate quote input coverage and allows explicit retained
 market-observation selection for peers. This is not valuation readiness; the shared calculation
 validates inputs. See [the bond workflow](../../../docs/operators/bond-workflows.md#compare-quotes-and-supply-market-inputs).
