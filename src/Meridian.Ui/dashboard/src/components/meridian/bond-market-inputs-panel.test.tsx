@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BondMarketInputsPanel } from "./bond-market-inputs-panel";
 import type { BondMarketObservation } from "@/types/bond-workflow.types";
@@ -15,5 +15,29 @@ describe("BondMarketInputsPanel", () => {
     const importer = vi.fn(); render(<BondMarketInputsPanel securityId="bond" onQuoteSelected={vi.fn()} importObservations={importer} />);
     fireEvent.change(screen.getByLabelText(/JSON observations with provider record/), { target: { value: '{"observations":[]}' } });
     fireEvent.click(screen.getByRole("button", { name: "Import retained market observations" })); await screen.findByRole("alert"); expect(importer).not.toHaveBeenCalled();
+  });
+  it("clears earlier evidence when a refresh is unavailable", async () => {
+    const query = vi.fn().mockResolvedValueOnce([quote]).mockRejectedValueOnce(new Error("Source unavailable"));
+    render(<BondMarketInputsPanel securityId="bond" onQuoteSelected={vi.fn()} query={query} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load retained market inputs" }));
+    await screen.findByText(/Synthetic pricing evidence/);
+    fireEvent.click(screen.getByRole("button", { name: "Load retained market inputs" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByText(/Synthetic pricing evidence/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use retained quote" })).not.toBeInTheDocument();
+  });
+  it("aborts an in-flight evidence load on unmount", async () => {
+    let finish!: (rows: BondMarketObservation[]) => void;
+    let signal: AbortSignal | undefined;
+    const query = vi.fn((_securityId: string, options?: { signal?: AbortSignal }) => {
+      signal = options?.signal;
+      return new Promise<BondMarketObservation[]>((resolve) => { finish = resolve; });
+    });
+    const { unmount } = render(<BondMarketInputsPanel securityId="bond" onQuoteSelected={vi.fn()} query={query} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load retained market inputs" }));
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    await act(async () => finish([quote]));
+    expect(screen.queryByText(/Synthetic pricing evidence/)).not.toBeInTheDocument();
   });
 });
