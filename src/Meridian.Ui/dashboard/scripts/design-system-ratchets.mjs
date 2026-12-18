@@ -62,6 +62,14 @@ const VISUAL_RATCHETS = [
   "localTableRoles"
 ];
 
+function stylesheetFiles(directory) {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const file = path.join(directory, entry.name);
+    if (entry.isDirectory()) return stylesheetFiles(file);
+    return entry.isFile() && /\.css$/i.test(entry.name) ? [file] : [];
+  }).sort();
+}
+
 const STRING_LITERAL = /"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`/g;
 // `\b` keeps type references such as `Intl.DateTimeFormatOptions` out of the count.
 const DIRECT_INTL = /Intl\.(?:NumberFormat|DateTimeFormat)\b|\.toLocaleString\(|\.toLocaleDateString\(|\.toLocaleTimeString\(/g;
@@ -345,7 +353,7 @@ export const RATCHETS = {
 /** Current per-file counts for every ratchet, keyed by dashboard-relative POSIX path. */
 export function scanRatchets(dashboardRoot = DASHBOARD_ROOT) {
   const result = Object.fromEntries(Object.keys(RATCHETS).map((name) => [name, {}]));
-  const screenStyles = sourceFiles(path.join(dashboardRoot, "src", "styles")).filter((file) => file.endsWith(".css"));
+  const screenStyles = stylesheetFiles(path.join(dashboardRoot, "src", "styles"));
   for (const file of [...presentationFiles(dashboardRoot), ...screenStyles]) {
     const source = fs.readFileSync(file, "utf8");
     const relative = path.relative(dashboardRoot, file).split(path.sep).join("/");

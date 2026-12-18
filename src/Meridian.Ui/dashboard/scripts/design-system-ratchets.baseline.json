@@ -325,7 +325,17 @@
     "src/screens/strategy-builder-portfolio-studies.tsx": 7,
     "src/screens/strategy-builder-study-results.tsx": 1,
     "src/screens/strategy-screen.portfolio-study.tsx": 7,
-    "src/screens/trading-screen.audit-trace.tsx": 5
+    "src/screens/trading-screen.audit-trace.tsx": 5,
+    "src/styles/accounting-screen.css": 79,
+    "src/styles/app-shell.css": 53,
+    "src/styles/command-palette.css": 23,
+    "src/styles/companion-pane.css": 10,
+    "src/styles/index.css": 441,
+    "src/styles/status-badge.css": 18,
+    "src/styles/ui-kit-primitives.css": 5,
+    "src/styles/workflow-context-disclosure.css": 3,
+    "src/styles/workspace-nav.css": 33,
+    "src/styles/workspace-workbench-shell.css": 1
   },
   "hardCodedRadii": {
     "src/screens/accounting-screen.account-cash-cases.tsx": 4,
@@ -368,9 +378,25 @@
     "src/screens/trading-screen.audit-trace.tsx": 3,
     "src/screens/trading-screen.brokerage-recovery.tsx": 2,
     "src/screens/trading-screen.execution-blotter.tsx": 1,
-    "src/screens/watchlist-screen.row-actions.tsx": 1
+    "src/screens/watchlist-screen.row-actions.tsx": 1,
+    "src/styles/accounting-screen.css": 15,
+    "src/styles/app-shell.css": 14,
+    "src/styles/command-palette.css": 2,
+    "src/styles/companion-pane.css": 1,
+    "src/styles/index.css": 1,
+    "src/styles/reconciliation-workbench.css": 2,
+    "src/styles/status-badge.css": 1,
+    "src/styles/table-workbench.css": 1,
+    "src/styles/ui-kit-primitives.css": 1,
+    "src/styles/workspace-nav.css": 7,
+    "src/styles/workspace-primitives.css": 4,
+    "src/styles/workspace-task-workbench.css": 2,
+    "src/styles/workspace-workbench-shell.css": 1
   },
-  "directFontFamilies": {},
+  "directFontFamilies": {
+    "src/styles/app-shell.css": 1,
+    "src/styles/index.css": 5
+  },
   "nonRoleFocusStyles": {
     "src/screens/accounting-screen.case-workbench.tsx": 2,
     "src/screens/accounting-screen.close-cockpit-panels.tsx": 9,
@@ -423,12 +449,21 @@
     "src/screens/tax-parcel-composition.tsx": 1,
     "src/screens/tax-parcel-map.tsx": 1,
     "src/screens/trading-screen.audit-trace.tsx": 1,
-    "src/screens/watchlist-screen.row-actions.tsx": 1
+    "src/screens/watchlist-screen.row-actions.tsx": 1,
+    "src/styles/app-shell.css": 2,
+    "src/styles/chart-evidence.css": 1,
+    "src/styles/index.css": 2,
+    "src/styles/record-identity-spine.css": 1,
+    "src/styles/table-workbench.css": 1,
+    "src/styles/ui-kit-primitives.css": 1
   },
   "nonRoleSelectionStyles": {
     "src/screens/data-screen.provider-recovery.tsx": 2,
     "src/screens/loan-maturity-view.tsx": 1,
-    "src/screens/strategy-builder-charts.view-model.ts": 1
+    "src/screens/strategy-builder-charts.view-model.ts": 1,
+    "src/styles/index.css": 1,
+    "src/styles/ui-kit-primitives.css": 4,
+    "src/styles/workstation-refinements.css": 1
   },
   "localTabRoles": {
     "src/screens/strategy-screen.tsx": 2
