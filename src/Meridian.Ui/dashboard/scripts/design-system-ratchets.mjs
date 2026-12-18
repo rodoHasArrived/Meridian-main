@@ -140,7 +140,7 @@ const CSS_RADIUS = /border-radius\s*:\s*([^;}]+)/gi;
 const DIRECT_FONT_FAMILY = /font-family\s*:\s*([^;}]+)/gi;
 const ARBITRARY_FONT_FAMILY = /\bfont-\[[^\]]+\]/g;
 const FOCUS_COLOR_CLASS = /\b(?:focus|focus-visible|focus-within):((?:ring|outline|border)-[^\s"'`]+)/g;
-const SELECTION_COLOR_CLASS = /\b(?:aria-selected|aria-pressed|data-\[state=active\])(?::[^\s"'`]+)*:((?:bg|text|border)-[^\s"'`]+)/g;
+const SELECTION_COLOR_CLASS = /\b(?:aria-selected|aria-pressed|data-\[state=active\])(?::[^:\s"'`]+)*:((?:bg|text|border)-[^\s"'`]+)/g;
 const CSS_FOCUS_RULE = /[^{}]*:focus(?:-visible)?[^{}]*\{([^{}]*)\}/gi;
 const CSS_SELECTION_RULE = /[^{}]*(?:::selection|aria-selected|is-selected|\.selected)[^{}]*\{([^{}]*)\}/gi;
 
