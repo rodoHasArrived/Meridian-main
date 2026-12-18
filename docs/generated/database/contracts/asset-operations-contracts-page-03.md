@@ -2,11 +2,17 @@
 
 # `asset-operations-contracts` data objects - page 3 of 3
 
-Objects 161-161 of 161. References crossing pages remain available in the dependency manifest.
+Objects 161-162 of 162. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% asset-operations-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_AssetOperations_StructuredCreditFactorPointDto["StructuredCreditFactorPointDto"] {
+        +DateOnly AsOfDate
+        +decimal Factor
+        +int Ordinal
+        +Guid SecurityId
+    }
     class Meridian_Contracts_AssetOperations_StructuredCreditReferenceDto["StructuredCreditReferenceDto"] {
         +decimal? AttachmentPoint
         +string CollateralType

@@ -1,5 +1,11 @@
 classDiagram
     %% asset-operations-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_AssetOperations_StructuredCreditFactorPointDto["StructuredCreditFactorPointDto"] {
+        +DateOnly AsOfDate
+        +decimal Factor
+        +int Ordinal
+        +Guid SecurityId
+    }
     class Meridian_Contracts_AssetOperations_StructuredCreditReferenceDto["StructuredCreditReferenceDto"] {
         +decimal? AttachmentPoint
         +string CollateralType

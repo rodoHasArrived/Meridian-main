@@ -160,12 +160,23 @@ public static class RetainedPostingEquivalence
     /// stamp nor the merged entries and comparing the list would reject ordinary retries.
     /// </para>
     /// </summary>
+    private static bool ComponentLineageMatches(JournalEconomicComponentLineage retained, JournalEconomicComponentLineage? candidate)
+        => candidate is not null
+           && retained.SchemaVersion == candidate.SchemaVersion
+           && retained.Lines.OrderBy(static line => line.LineIndex)
+               .SequenceEqual(candidate.Lines.OrderBy(static line => line.LineIndex));
+
     private static string? MetadataDifference(JournalEntry retainedEntry, JournalEntry candidateEntry)
     {
         var retained = retainedEntry.Metadata.Normalize();
         var candidate = candidateEntry.Metadata.Normalize();
         if (retained.PreparerAttestation != candidate.PreparerAttestation)
             return "native preparer attestation";
+        // A journal posted before component lineage existed carries none; its replay is judged on the
+        // lines, which already fix every amount, and no lineage is attributed to it after the fact.
+        if (retained.EconomicComponentLineage is { } retainedLineage
+            && !ComponentLineageMatches(retainedLineage, candidate.EconomicComponentLineage))
+            return "economic component lineage";
         if (!TextMatches(retained.ActivityType, candidate.ActivityType))
             return "activity type";
         if (!TextMatches(retained.Symbol, candidate.Symbol))

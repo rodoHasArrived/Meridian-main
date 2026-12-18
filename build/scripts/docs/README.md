@@ -947,7 +947,13 @@ parameter), and `*Subroute` helpers; dashboard call sites through the endpoint r
 in `src/Meridian.Ui/dashboard/src/lib/`. A route is `wired` when a non-registry dashboard module
 resolves to it, `registry-only` when just the registry declares it, and `unwired` otherwise.
 Routes the browser is not meant to call (probes, provider webhooks, `410 Gone` tombstones,
-desktop-only handoffs) are listed separately with the reason, not silently dropped. Use
+desktop-only handoffs) are listed separately with the reason, not silently dropped. A route the
+browser does not call but the WPF workstation, the shared desktop clients
+(`src/Meridian.Ui.Services`) or the MCP read tools (`src/Meridian.Mcp`, whose routes are written
+relative to the API base) reference is reported under "Served by another client only" with
+those clients named, and is not counted as actionable; the actionable list is the browser gaps no
+supported client reaches. C# comments are stripped before scanning, and an interpolated
+`{expression}` in a C# `$"..."` route matches any segment. Use
 `--fail-on-unresolved` to gate on route expressions the analyzer cannot fold to a literal.
 All source scans prune dependency, build, and cache directories before descending, so local
 package junctions cannot recurse back into the repository or invent route coverage.

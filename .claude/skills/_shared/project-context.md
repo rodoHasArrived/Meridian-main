@@ -3,7 +3,7 @@
 > **Canonical reference.** Update this file first when Meridian's product framing, workstation
 > routing, runtime semantics, or key architecture guidance changes.
 >
-> **Last verified:** 2026-09-28
+> **Last verified:** 2026-12-16
 > **Primary grounding docs:** `README.md`, `docs/roadmap/data/*.yml`,
 > `docs/roadmap/generated/ROADMAP_SUMMARY.md`, `docs/product/meridian-design-document.md`,
 > `docs/architecture/meridian-development-intelligence-framework.md`
@@ -241,6 +241,11 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   stops, promotes or approves a run. Comparison readings are observations, not a statistical test or
   a cause. The question-to-tool table is under "Strategy-run tool routing" in
   `src/Meridian.Mcp/README.md`.
+- Paper-session reads over MCP: to list paper sessions or explain what a session's fills cost, use
+  `list_paper_sessions` or `get_paper_session_tca`. They are GET-only through the operator's
+  session. Relay the commission rate over fills that reported a commission when coverage is
+  partial; the analysis has no arrival-price or market-impact benchmark. The table is under
+  "Paper-session tool routing" in `src/Meridian.Mcp/README.md`.
 - Web workstation dashboard: `src/Meridian.Ui/dashboard`
 - Host-served workstation route: `http://localhost:8080/workstation/`
 - Active WPF desktop workstation: `src/Meridian.Wpf/Meridian.Wpf.csproj`

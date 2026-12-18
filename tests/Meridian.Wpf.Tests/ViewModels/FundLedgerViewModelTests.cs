@@ -589,7 +589,11 @@ public sealed partial class FundLedgerViewModelTests
                 var workspaceService = new StrategyRunWorkspaceService(store, runReadService, fundContext);
                 var fakeApiClient = new FakeWorkstationReconciliationApiClient(
                     [BuildBreakQueueItem("run-fund-ops")],
-                    [BuildStrategyDetail("run-fund-ops")]);
+                    [BuildStrategyDetail("run-fund-ops")])
+                {
+                    // Eligibility comes from the server's published permissions, as the real endpoint sends them.
+                    PublishPermittedCommands = true
+                };
                 var fundAccountService = new InMemoryFundAccountService();
                 var fundAccountReadService = new FundAccountReadService(fundAccountService);
                 var cashFinancingReadService = new CashFinancingReadService(workspaceService, fundAccountReadService);
@@ -620,7 +624,9 @@ public sealed partial class FundLedgerViewModelTests
 
                 // Waive: reason, evidence, approval reference, and an approver who is not the operator.
                 viewModel.CanWaiveSelectedBreak.Should().BeFalse();
-                viewModel.CaseworkRequirementText.Should().Contain("approver other than you");
+                viewModel.CaseworkRequirementText.Should().Contain("Waive: Enter a reason, evidence, an approver and an approval reference.");
+                viewModel.CaseworkRequirementText.Should().Contain("Sign-off: Only resolved cases can be signed off.",
+                    "the server's own refusal text explains why sign-off is unavailable");
                 viewModel.CaseworkReasonText = "Below materiality threshold.";
                 viewModel.CaseworkEvidenceText = "evidence:memo-7";
                 viewModel.CaseworkApprovalReferenceText = "APPROVAL-9";
@@ -637,6 +643,9 @@ public sealed partial class FundLedgerViewModelTests
                 fakeApiClient.CaseworkRequests.Should().ContainSingle()
                     .Which.Command.ApprovalActor.Should().Be("controller-2");
                 viewModel.ReconciliationActionFeedbackText.Should().StartWith("Case waived");
+                viewModel.CaseworkChangeRows.Should().Contain(change => change.Field == "Lifecycle" && change.After == "Resolved");
+                viewModel.CaseworkChangeRows.Should().Contain(change => change.Field == "Version");
+                viewModel.CaseworkChangeSummaryText.Should().StartWith("Waive changed");
 
                 // Sign-off by the resolver needs privileged override with a reason.
                 viewModel.CanSignOffSelectedBreak.Should().BeFalse("ops-1 resolved the case");
