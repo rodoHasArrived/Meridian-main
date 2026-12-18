@@ -377,10 +377,13 @@ function validateCounts(counts, label) {
   }
   for (const name of Object.keys(RATCHETS)) {
     if (!object(counts[name])) throw new Error(`${label}: ${name} must be a file/count object`);
+    const ratchet = RATCHETS[name];
     for (const [file, count] of Object.entries(counts[name])) {
-      if (!file.startsWith("src/") || file.includes("\\") || file.includes("\0")
+      const stylePath = ratchet.visualOnly && /^src\/styles\/.+\.css$/i.test(file);
+      const sourcePath = /\.[cm]?[jt]sx?$/.test(file) && !/\.(?:test|spec|d)\.[cm]?[jt]sx?$/.test(file);
+      if ((!stylePath && !sourcePath) || !file.startsWith("src/") || file.includes("\\") || file.includes("\0")
           || file.split("/").some((part) => !part || part === "." || part === "..")
-          || !/\.[cm]?[jt]sx?$/.test(file) || /\.(?:test|spec|d)\.[cm]?[jt]sx?$/.test(file)) {
+          || file.startsWith("src/styles/") && !stylePath) {
         throw new Error(`${label}: unsafe or non-presentation source path ${file}`);
       }
       if (!Number.isSafeInteger(count) || count <= 0) {

@@ -2,6 +2,8 @@
 
 export interface DesignSystemRatchet {
   description: string;
+  screensOnly?: boolean;
+  visualOnly?: boolean;
   count(source: string): number;
 }
 

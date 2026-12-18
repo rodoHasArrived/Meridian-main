@@ -92,6 +92,18 @@ describe("design-system ratchets", () => {
     expect(scan.directFontFamilies).toEqual({ "src/styles/screen.css": 1 });
   });
 
+  it("accepts stylesheet paths only for visual ratchets", () => {
+    const visualBaseline = counts();
+    visualBaseline.hardCodedColorLiterals = { "src/styles/screen.css": 1 };
+    const baseline = baselineFixture(visualBaseline);
+    expect(readBaseline(baseline.file).hardCodedColorLiterals).toEqual({ "src/styles/screen.css": 1 });
+
+    const controlBaseline = counts();
+    controlBaseline.rawTables = { "src/styles/screen.css": 1 };
+    const invalid = baselineFixture(controlBaseline);
+    expect(() => readBaseline(invalid.file)).toThrow("unsafe or non-presentation source path");
+  });
+
   it.each(["rawScreenInputs", "rawScreenTextareas", "rawScreenButtons", "rawScreenTables"] as const)(
     "rejects new %s occurrences even if another file improves", (name) => {
       const baseline = counts();
