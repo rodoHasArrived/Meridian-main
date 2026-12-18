@@ -102,7 +102,10 @@ export function FinancialArrangementSensitivityPanel({ definition, discountRateU
       {puttable ? (
         <div className="flex flex-wrap items-end gap-2">
           <label className="grid gap-1 font-medium text-muted-foreground">Put scenario discount rate ({discountRateUnit}, optional)
-            <Input aria-label="Put scenario discount rate" value={discountRate} onChange={(e) => { setDiscountRate(e.target.value); setPuts(null); }} />
+            <Input aria-label="Put scenario discount rate" value={discountRate} onChange={(e) => {
+              inFlight.current?.abort(); inFlight.current = null; setBusy(null); setError(null);
+              setDiscountRate(e.target.value); setPuts(null);
+            }} />
           </label>
           <Button type="button" size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "puts"} onClick={() => void run("puts")}>
             {busy === "puts" ? "Projecting…" : "Project hypothetical puts"}
@@ -111,7 +114,10 @@ export function FinancialArrangementSensitivityPanel({ definition, discountRateU
       ) : null}
       {floating ? (
         <div className="grid gap-2">
-          <ExactCurveInputs roleLabel="Reference index" pins={pins} onChange={(next) => { setPins(next); setGrid(null); }}
+          <ExactCurveInputs roleLabel="Reference index" pins={pins} onChange={(next) => {
+            inFlight.current?.abort(); inFlight.current = null; setBusy(null); setError(null);
+            setPins(next); setGrid(null);
+          }}
             helpText="Pin the governed forward curve for resets on or after the start date. Without it, the grid is refused; zero is never substituted." />
           <Button type="button" size="sm" variant="outline" className="w-fit" disabled={busy !== null} aria-busy={busy === "shifts"} onClick={() => void run("shifts")}>
             {busy === "shifts" ? "Shifting…" : "Shift the projected reference rate"}
