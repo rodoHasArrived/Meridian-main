@@ -60,12 +60,18 @@ beforeEach(() => {
 });
 
 describe("PortfolioHoldingsMigrationScreen", () => {
-  it("starts empty with the canonical profile id and no fabricated figures", () => {
+  it("starts empty with the canonical profile id and no fabricated figures", async () => {
     renderScreen();
     expect(screen.getByLabelText("Profile id")).toHaveValue("meridian-holdings-snapshot-v1");
+    expect(screen.getByText(/The built-in Meridian holdings snapshot profile/)).toBeInTheDocument();
+    expect(screen.queryByText("meridian-holdings-snapshot-v1")).not.toBeInTheDocument();
     expect(screen.getByText("No stage yet")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stage file" })).toBeDisabled();
     expect(getHoldingsMigrationProfile).not.toHaveBeenCalled();
+    vi.mocked(getHoldingsMigrationProfile).mockResolvedValue(profileRecord());
+    fireEvent.click(screen.getByRole("button", { name: "Load profile" }));
+    expect(getHoldingsMigrationProfile).toHaveBeenCalledWith("meridian-holdings-snapshot-v1", expect.anything());
+    expect(await screen.findByText("LegacyPMS")).toBeInTheDocument();
   });
 
   it("stages a file and shows the review summary with exports", async () => {
