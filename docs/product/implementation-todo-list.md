@@ -19,9 +19,9 @@ Rows by implementation state:
 | Priority | `in_progress` | `open` | `evidence_gated` | `implementation_complete` | Total |
 | --- | --- | --- | --- | --- | --- |
 | [P0](#p0--release-blockers) | 1 | 3 | 6 | 11 | 21 |
-| [P1](#p1--required-hardening-and-acceptance) | 1 | 13 | 0 | 2 | 16 |
+| [P1](#p1--required-hardening-and-acceptance) | 1 | 12 | 0 | 3 | 16 |
 | [P2](#p2--cleanup-after-critical-migrations) | 1 | 5 | 0 | 0 | 6 |
-| **Total** | 3 | 21 | 6 | 13 | 43 |
+| **Total** | 3 | 20 | 6 | 14 | 43 |
 
 ## How to Read This Page
 
@@ -77,7 +77,6 @@ Detail: [P0 evidence and boundaries](history/production-readiness-2026-11-14.md#
 | `PRD-100` | Finish or explicitly remove active roadmap work from the supported release envelope. | Product + owning lanes | `open` | Reconcile included WPF/browser work against current exit criteria; name excluded capability in the signed support matrix without false parity claims. | - |
 | `PRD-101` | Make reconciliation and projections deterministic and real. | Financial Operations + Platform Persistence | `open` | Prove duplicate/out-of-order deterministic replay and seeded projection drift detection through genuine reconciliation/checkpoint behavior. | - |
 | `PRD-102` | Open — make catalogs, lineage, and provider manifests immutable/versioned. | Storage + Provider Platform | `open` | Finish immutable versioned catalog/lineage/provider-manifest ownership beyond the bounded provider slice; preserve complete remaining boundaries in the migration snapshot. | [#3072](https://github.com/rodoHasArrived/Meridian-main/pull/3072), [#4057](https://github.com/rodoHasArrived/Meridian-main/pull/4057), [E1](https://github.com/rodoHasArrived/Meridian-main/pull/3072), [E2](../../docs/architecture/provider-integration-manifest-runtime.md#immutable-manifest-revisions-and-replay-provenance) |
-| `PRD-104` | Decide and certify the SFTP capability. | Data Integration + Release | `open` | Keep SFTP rejected in the v1 production envelope; package and certify the real adapter only if the signed support matrix explicitly admits it. | - |
 | `PRD-105` | Bound Evidence Vault resource use and finish document-runtime ownership. | Documents + Evidence + Storage | `open` | Finish cross-store retention/recovery and remaining document-runtime ownership; bounded export retention and quota slices do not close the parent row. | - |
 | `PRD-107` | Use full host lifecycles and honest runbooks. | Runtime + Workflow | `open` | Adopt full IHost lifecycles and authorized idempotent runbook execution; prove initialization, coordination, shutdown, crash/retry and audit behavior. | - |
 | `PRD-108` | Open — repair the physical dependency graph and its enforcement. | Architecture + DevEx | `open` | Remove remaining forbidden Execution, Backtesting, QuantScript and Strategies references and complete module-kind/direct-reference rules. The Infrastructure-to-Storage correction is bounded. | - |
@@ -88,6 +87,7 @@ Detail: [P0 evidence and boundaries](history/production-readiness-2026-11-14.md#
 | `PRD-114` | Repair repository audit and generated-status tooling. | Documentation + DevEx | `open` | Finish deterministic budgeted audit traversal, source-backed generated-status tooling and separate parsed code-coverage evidence. | - |
 | `PRD-115` | Open — apply payment excess according to the loan's terms and track unapplied cash. | Direct Lending + Ledger | `open` | Implement term-driven excess allocation, durable unapplied/prepaid balances and journal/projection/reconciliation support; explicitly decide compatibility for existing terms hashes. | [#3380](https://github.com/rodoHasArrived/Meridian-main/pull/3380), [E1](../../docs/engineering/blueprints/direct-lending-excess-payment-application.md) |
 | `PRD-103` | Make provider failover subscription-complete and lifecycle-safe. | Provider Platform | `implementation_complete` | Preserve the recorded source closure and retain release-candidate failover/subscription/disposal verification; source closure is not release certification. | - |
+| `PRD-104` | Decide and certify the SFTP capability. | Data Integration + Release | `implementation_complete` | Retain release-commit evidence that the shipped build disables and rejects SFTP. Real-adapter packaging and certification remain deferred unless the signed support matrix admits SFTP. | `DEC-PRD000-SUPPORT-MATRIX-001`, [E1](../../docs/adr/019-production-support-matrix-and-deployment-posture.md), [E2](../../src/Meridian.Infrastructure/Meridian.Infrastructure.csproj), [E3](../../tests/Meridian.Tests/Infrastructure/Etl/SftpCapabilityServiceTests.cs) |
 | `PRD-109` | Consolidate TypeScript contracts and make dense explorers accessible. | Browser Workstation + Contracts | `implementation_complete` | Preserve bounded structural-contract/explorer-accessibility closure. The 34 recorded divergences, unregistered pairs and exhaustive runtime values remain outside it; certify the release separately. | - |
 
 Detail: [P1 evidence and boundaries](history/production-readiness-2026-11-14.md#p1--required-hardening-and-acceptance).
