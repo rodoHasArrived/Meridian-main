@@ -619,6 +619,44 @@ print(json.dumps({'temporary': temporary}), flush=True)
             self.assertEqual(payload["failed"], 1)
             self.assertEqual([result["exit_code"] for result in payload["results"]], [7, 0])
 
+    def test_failed_tests_are_annotated_on_github_and_named_in_the_summary(self):
+        projects = [MODULE.TestProject(name, f"tests/{name}.csproj") for name in ("first", "second")]
+
+        def complete(command, **kwargs):
+            self.write_trx(command)
+            directory = Path(command[command.index("--results-directory") + 1])
+            for trx in directory.glob("*.trx"):
+                document = ET.parse(trx)
+                results = document.getroot().find("Results")
+                for index in range(8):
+                    failed = ET.SubElement(results, "UnitTestResult", testName=f"{Path(command[2]).stem}.T{index}",
+                                           outcome="Failed")
+                    ET.SubElement(ET.SubElement(ET.SubElement(failed, "Output"), "ErrorInfo"),
+                                  "Message").text = "Expected 1.00 but found 0.99"
+                document.write(trx, encoding="utf-8")
+            return subprocess.CompletedProcess(command, 1)
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, \
+                patch.object(MODULE.subprocess, "run", side_effect=complete), \
+                patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                results = self.run_projects(projects, tmp)
+            annotations = [line for line in output.getvalue().splitlines() if line.startswith("::error")]
+            # GitHub keeps ten error annotations per step, shared by every shard; the tenth
+            # points to the summary once failures overflow.
+            self.assertEqual(len(annotations), 10)
+            self.assertTrue(annotations[-1].startswith("::error title=More failed tests::7 more"))
+            self.assertIn("::error title=Failed test%3A first.T0::Expected 1.00 but found 0.99 (first.trx)",
+                          annotations)
+            summary = Path(tmp) / "summary.md"
+            MODULE.write_summaries(results, summary_output=summary, json_output=Path(tmp) / "summary.json")
+            text = summary.read_text(encoding="utf-8")
+            self.assertIn("#### Failed tests", text)
+            self.assertIn("| second.T7 | second/second.trx | Expected 1.00 but found 0.99 |", text)
+            payload = json.loads((Path(tmp) / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(payload["results"][0]["evidence"]["failedTests"]), 8)
+
     def test_default_build_unicode_failure_preserves_log_and_exit_code_for_console_encodings(self):
         failure = "Build failed: expected \u2193; caf\u00e9\n"
 

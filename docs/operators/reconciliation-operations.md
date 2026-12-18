@@ -164,6 +164,11 @@ To check a local statement before import, run Meridian with
 `--statement-validate --statement-broker <institution> --statement-source-path <file> --statement-external-account-id <account>`.
 A successful validation checks the document. Import still requires the appropriate account scope.
 
+OFX/QFX import blocks invalid UTF-8 bytes and unsupported or ambiguous encoding declarations
+before producing statement rows. If blocked, obtain a UTF-8 export from the institution; Meridian
+does not convert legacy non-ASCII encodings automatically. ASCII-only OFX 1.x exports declaring
+`USASCII` and `1252` remain supported.
+
 ### Selecting one statement from a camt.053 delivery
 
 Split mixed-account files by account at the source. For a delivery containing multiple statements
@@ -263,11 +268,24 @@ mapping profile, or uploaded file.
    the shadow is an operator diagnostic and must not drive liquidation or accounting entries.
 4. Inspect activity-cursor alerts, short/borrow evidence, option lifecycle counts, tax-lot counts,
    and position-level shadow contributions before clearing a variance.
-5. Treat intraday snapshots as provisional. At end of day, certify only when the surface reports an
-   EOD candidate and has no stale, incomplete, or critical evidence. Certification is durable,
-   permission checked, actor attributed, and scoped to the exact provider/account/as-of snapshot.
-   Margin Control treats evidence older than 72 hours, or materially future-dated evidence, as stale
-   and requires a fresh fetch before certification.
+5. Treat intraday snapshots as provisional. Each account states whether the server would accept an
+   end-of-day certification now. When it would not, the account shows **Not ready to certify** with
+   the blocking prerequisite and the next step; the certify form appears only for a ready snapshot.
+   The server checks, in order: already certified, intraday snapshot, stale evidence, incomplete
+   provider activity, then a critical provider condition (a margin deficit or an account or trading
+   block). The certification command applies the same rule, so it refuses (409) for the reason the
+   account already showed. Certification is durable, permission checked, actor attributed, and
+   scoped to the exact provider/account/as-of snapshot. A certified snapshot is not re-certified:
+   the original certifier, time and note are kept. Margin Control treats evidence older than 72
+   hours, or materially future-dated evidence, as stale and requires a fresh fetch before
+   certification. The summary shows **EOD certification candidates** (snapshots awaiting
+   certification) beside **Ready to certify** (those the server would accept now).
+6. The Windows desktop workstation has the same review and certification under
+   `Accounting` -> `Fund Ops` -> `Margin control`, over the same routes and readiness. Its account
+   detail shows the provider-reported securities borrow; the **Financing costs** tab reads the same
+   provider charges by account and currency; the **Stress (hypothetical)** tab runs one scenario
+   against the retained snapshots and never retains it. Multi-scenario stress, stress proposals and
+   retaining or verifying runs are browser-only.
 
 ### Securities borrow on each account
 
@@ -376,7 +394,16 @@ cash or collateral, changes borrowing, posts to the ledger or certifies a snapsh
    maintenance), whether it falls below modeled maintenance, extra financing over the horizon, the
    uniform price move at which modeled headroom reaches zero, and the break-even financing rate.
    Select an account for position-level effects and warnings.
-4. **Verify** a retained run to recompute it from its own retained baselines with the current
+4. Read **Modeled cure to zero headroom** where a scenario leaves the account short: the
+   hypothetical cash deposit, or the pro-rata sale of every revalued long, at which that
+   scenario's headroom is exactly zero (after horizon financing when the loan and stressed rate
+   are known, otherwise before it).
+5. Optionally add up to four **Proposals (hypothetical)** before running: a named set of cash
+   deposits, withdrawals, percentage reductions or signed additions for one account. Each runs
+   under every scenario on a copy of the same baseline and is shown beside the current outcome:
+   headroom after financing, change, modeled breach before → after, financing cost change and the
+   change in the uniform move to zero headroom.
+6. **Verify** a retained run to recompute it from its own retained baselines with the current
    model, and to see whether each account's evidence has changed since.
 
 How to read it:
@@ -392,6 +419,19 @@ How to read it:
 - **The reverse-stress move is exact only within the linear model.** It assumes every revalued
   position moves by the same percentage and ignores symbol overrides.
 - **Totals stay within one currency.** Accounts reporting in different currencies are never added.
+- **Cures and proposals are hypothetical (model v3).** Trades are assumed at reported value with
+  no costs, taxes or slippage. Deposits and long-sale proceeds repay the margin loan first;
+  withdrawals and purchases use positive reported cash first and assume the rest is borrowed,
+  which Meridian does not confirm (a cash account or an account with no reported loan refuses
+  it). Short-sale proceeds stay as cash. The proposal's baseline clears the provider's
+  maintenance and excess liquidity because they describe the reported account. A cure status of
+  `ExceedsLongHoldings` means selling every long is not enough; `ReductionDoesNotHelp` means the
+  scenario makes longs add headroom; `PrecisionUnrepresentable` means a sale cures only at exactly
+  the point the loan is repaid, which no six-decimal percentage reaches (a deposit still works).
+  Neither figure is a broker cure requirement or a
+  recommendation, and no proposal becomes an order, transfer or borrowing.
+- **Older runs keep their figures.** Runs retained by model v1 or v2 have no cure figures and are
+  not enriched; verification compares only the figures they produced.
 - **A retained run is never rewritten.** A later run against changed evidence is a new run;
   verification reports `Reproduced`, `NotReproduced`, `ModelVersionChanged` or
   `RetainedBaselineAltered`, and each account's evidence as `Unchanged`, `Changed` or
@@ -402,8 +442,14 @@ $body = @{ retain = $true; scenarios = @(@{ name = "Equity -20%"; equityPriceCha
 Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/margin-control/stress-runs" -Method Post -ContentType "application/json" -Body $body -WebSession $operatorSession
 ```
 
+A proposal is added to the same body, for example
+`proposals = @(@{ name = "Deposit 10k"; providerId = "ib-flex"; accountId = "U1"; adjustments = @(@{ kind = "CashDeposit"; amount = 10000 }) })`.
+Adjustment kinds are `CashDeposit` and `CashWithdrawal` (positive `amount`), `ReducePosition`
+(`symbol`, `reducePercent` above 0 and at most 100) and `AddPosition` (`symbol`, signed `amount`).
+
 Expected result: one result per scenario and visible account. Invalid assumptions (a fall of 100%
-or more, an unknown day-count basis, duplicate scenario names) return `400`; an account the caller
+or more, an unknown day-count basis, duplicate scenario or proposal names, a proposal for an
+account outside the run, or an adjustment to a symbol the model does not revalue) return `400`; an account the caller
 cannot see returns `404`. Retained runs are listed at `GET .../stress-runs`, read at
 `GET .../stress-runs/{runId}` and re-verified at `POST .../stress-runs/{runId}/verify`, and a run
 is shown only to callers who may see every account it was built from.
@@ -698,8 +744,18 @@ Invoke-RestMethod "$meridianBaseUrl/api/loans/obligations/agenda?asOf=2026-10-15
 
 Expected result: a horizon outside 0–3660 days or a due-soon window outside 0–90 days returns `400`.
 Reading requires `ViewDirectLending` or `ManageDirectLending`; it requests no projection, runs no
-reconciliation, opens no case and posts nothing. The desktop client does not show the agenda yet;
-use the per-facility `Direct Lending → Obligations` tab there.
+reconciliation, opens no case and posts nothing.
+
+**Desktop.** `Direct Lending → Debt service` reads the same route for the next 90 days with a
+7-day due-soon window and presents it through the shared `LoanObligationAgendaPresentation`
+(`src/Meridian.Ui.Services/Services/DirectLending/`), so the desktop adds no figure of its own. It
+offers the same three filters, shows each amount in the obligation's own ISO currency, lists totals
+per component and currency, and lists facilities that could not be read, receipts held back as
+possible duplicates, obligations retired by amended terms and open reconciliation exceptions as
+notices. A refused (`403`), unconfigured (`503`) or unreachable read says so and never reads as
+"nothing due". Selecting a row selects that loan (clearing list filters that hide it) and switches
+to its `Obligations` tab; it changes no record. The agenda reloads with each portfolio refresh or
+with **Refresh agenda**.
 
 ## Mandatory Checks
 

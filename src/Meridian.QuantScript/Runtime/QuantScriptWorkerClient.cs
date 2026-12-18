@@ -42,6 +42,13 @@ internal interface IQuantScriptWorkerClient
 
 internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWorkerClient
 {
+    /// <summary>
+    /// How long the resource monitor waits before re-reading a tree whose memory exceeded a limit.
+    /// Long enough for a transient start-up reading to clear; short enough that a genuine overrun
+    /// is still stopped promptly.
+    /// </summary>
+    private static readonly TimeSpan MemoryLimitConfirmationDelay = TimeSpan.FromMilliseconds(100);
+
     public async Task<WorkerExecutionOutcome> ExecuteAsync(
         WorkerExecutionRequest request,
         IQuantDataContext dataContext,
@@ -579,10 +586,25 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
             var observed = Math.Max(resources.CurrentMemoryBytes, resources.PeakMemoryBytes);
             if (ExceedsMemoryLimit(observed))
             {
-                // Read the tree a second time before killing the worker. A genuine overrun is still
-                // there microseconds later; a reading that is gone was not the worker's own memory.
+                // Read the tree a second time, after a short settle delay, before killing the worker.
+                // A genuine overrun is still there a moment later; a reading that is gone was not the
+                // worker's own memory. Re-reading immediately is not enough: a reading taken while
+                // the child was starting has been seen to repeat unchanged (baseline, first poll and
+                // confirmation all equal to the test host's resident size) on a busy CI runner.
                 // Either way the measurement is recorded, so a limit outcome names what was measured.
                 var firstReading = contained.DescribeResourceUsage();
+                try
+                {
+                    await Task.Delay(MemoryLimitConfirmationDelay, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (contained.Process.HasExited || terminal.Task.IsCompleted)
+                    return;
+
                 var confirmation = contained.GetResourceSnapshot();
                 var confirmed = Math.Max(confirmation.CurrentMemoryBytes, confirmation.PeakMemoryBytes);
                 if (ExceedsMemoryLimit(confirmed))

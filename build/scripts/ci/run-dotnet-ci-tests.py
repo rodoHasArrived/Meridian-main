@@ -28,7 +28,7 @@ from threading import Lock
 from typing import Sequence, TextIO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_evidence import collect_trx
+from test_evidence import ANNOTATION_LIMIT, collect_trx, failed_test_annotations, failed_tests_markdown
 
 CORE_TEST_PROJECT_PATH = "tests/Meridian.Tests/Meridian.Tests.csproj"
 
@@ -719,6 +719,15 @@ def run_tests(
             if error:
                 print(error, file=sys.stderr, flush=True)
             elif exit_code != 0:
+                failures = (evidence or {}).get("failedTests", [])
+                if failures and os.environ.get("GITHUB_ACTIONS") == "true":
+                    # Shards share one step, so cap annotations across the run, not per shard.
+                    budget = ANNOTATION_LIMIT - annotations_emitted[0]
+                    lines = failed_test_annotations(failures, total=evidence["counts"]["failed"],
+                                                    limit=max(budget, 0))
+                    for line in lines:
+                        print_console_safe(line)
+                    annotations_emitted[0] += len(lines)
                 print(f"Last 16 KiB of {log_path}:", flush=True)
                 try:
                     with log_path.open("rb") as log:
@@ -729,6 +738,7 @@ def run_tests(
                     print(f"Unable to read shard log: {exc}", file=sys.stderr, flush=True)
         return result
 
+    annotations_emitted = [0]
     # Start long shards first when parallel; local sequential runs retain their order.
     # Every submitted shard runs, including after another process fails to launch.
     scheduled = sorted(projects, key=lambda p: -SHARD_DURATION_HINTS.get(p.name, 0)) if max_parallel > 1 else projects
@@ -794,6 +804,10 @@ def write_summaries(
             f"{result.exit_code} | {result.duration_seconds:.3f} | "
             f"{counts.get('passed', '?')} / {counts.get('failed', '?')} / {counts.get('skipped', '?')} | {log} |"
         )
+    failures = [f | {"trx": f"{r.name}/{f['trx']}"} for r in results if r.evidence for f in r.evidence.get("failedTests", [])]
+    if failures:
+        lines.extend(["", *failed_tests_markdown(
+            failures, total=sum(r.evidence["counts"]["failed"] for r in results if r.evidence))])
     lines.extend(["", "#### Reproduce (after restore/build)", ""])
     for result in results:
         # list2cmdline targets the Windows argv parser, not a shell: filters containing

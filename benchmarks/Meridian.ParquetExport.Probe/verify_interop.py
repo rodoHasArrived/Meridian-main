@@ -33,6 +33,8 @@ for mode in ("split", "combined"):
         rejected(lambda: quotes("BBB"), FileNotFoundError)
         rejected(lambda: trades("*"), FileNotFoundError)
         assert trades("AAA").Price.iloc[0] == Decimal("9007199254740993.01")
+        assert trades("AAA").Symbol.iloc[0] == "AAA-RAW"
+        rejected(lambda: trades("AAA-RAW"), FileNotFoundError)
         assert pd.isna(trades("AAA").Price.iloc[1])
         assert trades("BBB").Price.iloc[0] == Decimal("-1.234")
         assert trades().Price.dtype.pyarrow_dtype == pa.decimal128(38, 3)

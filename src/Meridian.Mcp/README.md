@@ -23,8 +23,8 @@ This layer should expose AI/tooling access without mixing MCP mechanics into UI 
 
 - `Meridian.Mcp.csproj` - minimal MCP host project.
 - `Tools/RepoEditTools.cs` - preview/apply wrappers for deterministic scoped repo edits.
-- `Tools/LedgerTools.cs`, `Tools/OperationsTools.cs`, `Tools/StrategyRunTools.cs` and
-  `Tools/WorkstationReads.cs` - the read-only host-API tools described below.
+- `Tools/LedgerTools.cs`, `Tools/OperationsTools.cs`, `Tools/StrategyRunTools.cs`,
+  `Tools/PaperSessionTools.cs` and `Tools/WorkstationReads.cs` - the read-only host-API tools described below.
 - `Tools/AdrTools.cs`, `Tools/ConventionTools.cs`, `Tools/KnownErrorTools.cs`,
   `Tools/ProviderTools.cs` and `Tools/AuditTools.cs` - repository guidance and audit tools; see
   [Repository guidance and audit tools](#repository-guidance-and-audit-tools).
@@ -211,6 +211,7 @@ same rules below.
 | Which order types, time in force and session, fractional and short-sale terms the routed gateway accepts, and which of them admission refuses on (the order ticket's terms panel) | `get_execution_order_terms` | none |
 | Which execution gateway is selected and whether the broker is actually connected, not just configured | `get_execution_gateway_health` | none |
 | Which provider family implements streaming, history, search, corporate actions, options or brokerage for an instrument type (implementation support, not configuration or entitlement) | `get_provider_capability_matrix` | none (needs ManageProviders) |
+| Whether streaming, backfill, symbol search, corporate actions or an options chain for an instrument type works in this installation now (Available, Impaired, NotConfigured, Unsupported), which providers implement it and the next step for the closest one; flags workflows served only by synthetic data | `get_instrument_capability_availability` | none (`instrumentType` optional) |
 | Which asset classes are ready for pricing, corporate actions, accruals, valuation and accounting, and what blocks the rest | `get_multi_asset_coverage` | none (`fundAccountId`, `entity`, `assetClass` optional) |
 
 #### Portfolio tool routing
@@ -315,6 +316,32 @@ Behavior an assistant can rely on, in addition to the operations-read guarantees
 
 `StrategyRunToolsTests` covers routes, encoding, refusals and validation; the workstation endpoint
 tests run the tools through real operator sessions, including the company boundary.
+
+### Paper-session reads
+
+`PaperSessionTools` answer "which paper sessions exist and what did their fills cost?" with the same
+server-computed transaction cost analysis the Trading workspace's paper-session detail shows under
+**Transaction costs**. They read through the same allowlist and operator session; every route
+requires ViewTrades and per-session scope is enforced by the endpoint, so another company's session
+reads exactly like an unknown one.
+
+#### Paper-session tool routing
+
+| Question | Tool | Required inputs |
+|---|---|---|
+| Which paper sessions are visible, with their strategy, initial cash and whether they are active | `list_paper_sessions` | none |
+| What a paper session's fills cost: commissions, commission rate and its coverage, per-symbol costs, commission outliers and limit-price improvement | `get_paper_session_tca` | `sessionId` |
+
+- **Read-only.** Neither tool creates, closes, restores or replays a session, trades or posts
+  financing.
+- **Coverage before rate.** `costSummary.commissionRateBps` divides by every fill's notional. When
+  `commissionCoverage.reportedFills` is below `totalFills`, relay `commissionCoverage.reportedRateBps`
+  and say how many fills carried no commission amount.
+- **Scope of the analysis.** Commission and limit-price evidence only; there is no arrival-price,
+  VWAP or market-impact benchmark. Paper results are simulated and must not be added to live
+  evidence.
+
+`PaperSessionToolsTests` covers routes, encoding, refusals and the documented tool set.
 
 ### Preview-first repository edits
 

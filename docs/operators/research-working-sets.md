@@ -168,13 +168,15 @@ print(trades.dtypes)
 Omit the symbol to select all admitted symbols. The default request includes Trade and
 BboQuote. The quote loader also admits Quote if explicitly exported. Historical and
 option events stay separate. A combined export still produces one file per event type.
-Symbol selection uses the row's Symbol in combined files. Each split file has one
-symbol. The loader treats symbols literally.
+Symbol selection uses the effective symbol in combined files. Each split file has one
+effective symbol. The loader treats symbols literally and preserves the row's original
+provider symbol.
 
 ### What the export guarantees
 
 - The storage partition must identify a known event. Declared row Type, EventType,
-  payload kind and Symbol must agree with that partition. Rows without event labels
+  payload kind and effective symbol must agree with that partition. The effective
+  symbol is CanonicalSymbol when supplied and Symbol otherwise. Rows without event labels
   inherit the partition identity. Check upstream classification before using these
   data for financial decisions.
 - Top-level JSON numbers are written as DECIMAL(38, s). The largest fractional
@@ -221,6 +223,50 @@ DECIMAL(30,2) and total quantity fits DECIMAL(18,0). Declaring those bounds give
 digits and DuckDB rejects it. Re-establish bounds and scales before using any
 other population. A narrower cast can round or overflow. The probe is a conformance
 example and does not authorize a production pricing calculation.
+
+## Decimal recipes in the SQL workbench
+
+Open **Data → SQL query → Query library → Browse decimal recipes**. Selecting a
+recipe replaces the editor text. Review it before choosing **Run query**. All
+examples start with synthetic inputs. To see the same catalog from a Meridian
+DuckDB session, run
+
+```sql
+SELECT recipe, policy, example_sql FROM meridian_recipes ORDER BY recipe
+```
+
+| Recipe | Inputs and limits | Expected synthetic result |
+| --- | --- | --- |
+| Unit cost | One exact DECIMAL(30,8) amount, a currency code and a positive whole share count fitting DECIMAL(18,0) | 3.333333 |
+| Average price | One observation per trade with equal weight, using DECIMAL(18,8) prices | 100.00000000 |
+| Volume-weighted price | The same trades weighted by whole shares, each quantity fitting DECIMAL(12,0) and total volume fitting DECIMAL(18,0) | 100.005000 |
+
+DuckDB 2.0.1 uses half-even rounding for these native calculations. The simple
+average retains eight places. Division rounds to six. The VWAP numerator keeps
+eight fractional places throughout multiplication and summation. Results are
+analytical estimates at those scales. The workbench retains the submitted SQL
+and projects decimals as exact text.
+
+### Using admitted data
+
+Replace only the input relations before the `checked` clause. Keep amounts,
+prices and quantities as DECIMAL, INTEGER or BIGINT from ingestion onward.
+Avoid casts that could hide an earlier conversion to floating point or truncate
+digits. For unit cost, verify the amount and shares refer to the same holding.
+
+For either trade recipe, use a verified Trade population from the exact Parquet
+workflow above. Supply the independently reconciled record count in `expected`.
+Map each trade to a unique text ID, a single symbol, event type `Trade`, one
+uppercase three-letter currency, unit `share`, basis `Raw`, positive price
+and positive whole quantity. Verify currency identity, timestamps, cancellations,
+units, price basis and the trade IDs against source records. A count alone cannot
+detect a substituted observation. Stop when a required declaration is unavailable.
+
+Empty or incomplete populations, repeated IDs, mixed currencies or symbols,
+quotes, adjusted prices, nulls, fractional shares and values that cannot fit
+exactly fail the calculation. Check the source and reconcile the population
+before retrying. The templates are editable. Changing the checks changes the
+guarantees. They do not authenticate files or certify accounting results.
 
 ## Related references
 

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useCallback, type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { PanelReload } from "@/components/ui/panel-reload";
@@ -10,7 +10,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { comparePillars, type ComparedPillar } from "@/lib/compare-pillars";
 import { DECIMAL_LITERAL, utcInstantFromLocalInput } from "@/lib/bond-decimal-format";
 import { describeApiError, isApiError } from "@/lib/api-errors";
-import { defineSecurityCurve, listSecurityCurves, listSecurityCurveVersions, publishSecurityCurve } from "@/lib/api/security-curves.api";
+import { defineSecurityCurve, listSecurityCurves, listCurveVersionHeaders, getCurveVersion, type CurveVersionHeader, publishSecurityCurve } from "@/lib/api/security-curves.api";
 import type { DefineSecurityCurveRequest, SecurityCurveDefinition, SecurityCurvePoint, SecurityCurveVersion } from "@/types/security-curves.types";
 
 const emptyDefinition: DefineSecurityCurveRequest = {
@@ -25,12 +25,69 @@ const pillarColumns: DenseDataTableColumn<ComparedPillar>[] = [
   { id: "tenor", label: "Tenor", render: (row) => row.tenor }
 ];
 
+const PillarRow = memo(function PillarRow({ id, index, point, single, onEdit }: {
+  id: string;
+  index: number;
+  point: SecurityCurvePoint;
+  single: boolean;
+  onEdit: (index: number, next: SecurityCurvePoint | null) => void;
+}) {
+  return <div className="flex flex-wrap items-end gap-2">
+    <FormGrid columns={3}>
+      <FormRow label={`Pillar date ${index + 1}`} labelFor={`${id}-date-${index}`}>
+        <Input id={`${id}-date-${index}`} type="date" required value={point.date}
+          onChange={(e) => onEdit(index, { ...point, date: e.target.value })} />
+      </FormRow>
+      <FormRow label={`Pillar value ${index + 1}`} labelFor={`${id}-value-${index}`}>
+        <Input id={`${id}-value-${index}`} inputMode="decimal" required value={point.value}
+          onChange={(e) => onEdit(index, { ...point, value: e.target.value })} />
+      </FormRow>
+      <FormRow label={`Pillar tenor ${index + 1}`} labelFor={`${id}-tenor-${index}`}>
+        <Input id={`${id}-tenor-${index}`} value={point.tenor ?? ""}
+          onChange={(e) => onEdit(index, { ...point, tenor: e.target.value })} />
+      </FormRow>
+    </FormGrid>
+    <Button type="button" variant="outline" disabled={single} onClick={() => onEdit(index, null)}>
+      Remove pillar {index + 1}
+    </Button>
+  </div>;
+});
+
+function versionHeader({ curveId, curveVersionId, version, asOf, recordedAt, contentSha256 }: CurveVersionHeader): CurveVersionHeader {
+  return { curveId, curveVersionId, version, asOf, recordedAt, contentSha256 };
+}
+
+function useSelectedVersion(header: CurveVersionHeader | undefined, deny: () => void, published?: SecurityCurveVersion) {
+  const [result, setResult] = useState<{ header: CurveVersionHeader; version?: SecurityCurveVersion; error?: string }>();
+  useEffect(() => {
+    if (!header) { setResult(undefined); return; }
+    if (published) { setResult({ header, version: published }); return; }
+    const controller = new AbortController();
+    getCurveVersion(header, { signal: controller.signal }).then((version) => {
+      if (controller.signal.aborted) return;
+      if (version.curveId !== header.curveId || version.curveVersionId !== header.curveVersionId ||
+          version.version !== header.version || version.contentSha256 !== header.contentSha256 ||
+          version.asOf !== header.asOf || version.recordedAt !== header.recordedAt || !Array.isArray(version.points)) {
+        throw new Error("The selected version does not match retained history.");
+      }
+      setResult({ header, version });
+    }).catch((failure) => {
+      if (controller.signal.aborted) return;
+      if (isApiError(failure) && [401, 403].includes(failure.status)) return deny();
+      setResult({ header, error: describeApiError(failure, "Curve version unavailable.").summary });
+    });
+    return () => controller.abort();
+  }, [header, published, deny]);
+  return header && result?.header === header ? result : undefined;
+}
+
 /** Write-once definitions and append-only versions; all financial values remain exact input text. */
 export function SecurityCurveWorkbench() {
   const id = useId();
   const [definitions, setDefinitions] = useState<SecurityCurveDefinition[]>([]);
   const [selected, setSelected] = useState("");
-  const [versions, setVersions] = useState<SecurityCurveVersion[]>([]);
+  const [versions, setVersions] = useState<CurveVersionHeader[]>([]);
+  const [published, setPublished] = useState<SecurityCurveVersion>();
   const [left, setLeft] = useState("");
   const [right, setRight] = useState("");
   const [definition, setDefinition] = useState<DefineSecurityCurveRequest>(emptyDefinition);
@@ -47,39 +104,63 @@ export function SecurityCurveWorkbench() {
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const request = useRef<AbortController | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const definitionRead = useRef<AbortController | null>(null);
   const mutation = useRef<AbortController | null>(null);
   const shownCurve = useRef("");
+  const deny = useCallback(() => {
+    definitionRead.current?.abort();
+    mutation.current?.abort();
+    setLoading(false); setBusy(false);
+    setPublished(undefined);
+    setReadDenied(true); setLoadFailed(true); setVersions([]); setDefinitions([]);
+    setLeft(""); setRight(""); setMessage(null); setConfirmed(false); setSelected("");
+    setError("Curve access was denied. Reload curves to check your current permissions.");
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
+    definitionRead.current = controller;
     setLoading(true); setError(null); setReadDenied(false); setLoadFailed(false);
     listSecurityCurves({ signal: controller.signal }).then((rows) => {
       if (!controller.signal.aborted) setDefinitions(rows);
     }).catch((failure) => {
       if (controller.signal.aborted) return;
+      if (isApiError(failure) && [401, 403].includes(failure.status)) return deny();
       setDefinitions([]); setVersions([]); setLoadFailed(true);
-      setReadDenied(isApiError(failure) && [401, 403].includes(failure.status));
       setError(describeApiError(failure, "Curves unavailable. This host needs the Security Master curve store.").summary);
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [reload]);
+  }, [reload, deny]);
   useEffect(() => {
-    request.current?.abort();
-    const controller = new AbortController(); request.current = controller;
+    const controller = new AbortController();
+    setPublished(undefined);
+    setVersions([]);
+    setHistoryLoading(Boolean(selected));
     // A reload of the same curve keeps the compared versions, the publication confirmation and the last message.
-    if (shownCurve.current !== selected) { shownCurve.current = selected; setVersions([]); setLeft(""); setRight(""); setConfirmed(false); setMessage(null); }
+    if (shownCurve.current !== selected) { shownCurve.current = selected; setLeft(""); setRight(""); setConfirmed(false); setMessage(null); }
     if (!selected) return () => controller.abort();
-    setLoading(true); setError(null); setLoadFailed(false);
-    listSecurityCurveVersions(selected, { signal: controller.signal }).then((rows) => {
+    setError(null); setLoadFailed(false);
+    listCurveVersionHeaders(selected, { signal: controller.signal }).then((rows) => {
       if (controller.signal.aborted) return;
       if (rows.some((row) => row.curveId !== selected)) throw new Error("The response contains versions of a different curve. Refresh the curve list.");
-      setVersions(rows);
-    }).catch((failure) => { if (!controller.signal.aborted) { setLoadFailed(true); setError(describeApiError(failure, "Curve history unavailable.").summary); } })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      setVersions(rows.map(versionHeader));
+    }).catch((failure) => {
+      if (controller.signal.aborted) return;
+      if (isApiError(failure) && [401, 403].includes(failure.status)) return deny();
+      setLoadFailed(true); setError(describeApiError(failure, "Curve history unavailable.").summary);
+    }).finally(() => { if (!controller.signal.aborted) setHistoryLoading(false); });
     return () => controller.abort();
-  }, [selected, reload]);
+  }, [selected, reload, deny]);
   useEffect(() => () => mutation.current?.abort(), []);
+
+  const editPillar = useCallback((index: number, next: SecurityCurvePoint | null) => {
+    setConfirmed(false);
+    setMessage(null);
+    setPoints((rows) => next === null
+      ? rows.filter((_, i) => i !== index)
+      : rows.map((row, i) => i === index ? next : row));
+  }, []);
 
   function editPoints(change: () => void) { setConfirmed(false); setMessage(null); change(); }
   function showFailure(failure: unknown) {
@@ -107,7 +188,7 @@ export function SecurityCurveWorkbench() {
   }
   async function publish(event: FormEvent) {
     event.preventDefault();
-    if (busy || writeDenied || readDenied || !selected) return;
+    if (busy || writeDenied || readDenied || historyLoading || !selected) return;
     if (!confirmed || !asOf || !source.trim() || points.length === 0 || points.some((point) => !point.date || !DECIMAL_LITERAL.test(String(point.value).trim()))) {
       setError("Enter the as-of date, source and dated decimal pillars, then confirm the immutable publication."); return;
     }
@@ -120,14 +201,26 @@ export function SecurityCurveWorkbench() {
       const row = await publishSecurityCurve({ curveId: selected, asOf, source: source.trim(), sourcedAt: sourcedAt ? utcInstantFromLocalInput(sourcedAt) : null, points: points.map((point) => ({ ...point, value: String(point.value).trim(), tenor: point.tenor?.trim() || null })) }, { signal: controller.signal });
       if (controller.signal.aborted) return;
       if (row.curveId !== selected) throw new Error("Published response names a different curve. Inspect retained history.");
-      setVersions((rows) => [...rows.filter((candidate) => candidate.curveVersionId !== row.curveVersionId), row]);
+      setPublished(row);
+      setVersions((rows) => [...rows.filter((candidate) => candidate.curveVersionId !== row.curveVersionId), versionHeader(row)]
+        .sort((a, b) => a.version - b.version));
       setLeft(row.curveVersionId); setConfirmed(false); setMessage(`Version ${row.version} retained. Exact version ID: ${row.curveVersionId}`);
     } catch (failure) { if (!controller.signal.aborted) showFailure(failure); }
     finally { if (!controller.signal.aborted) setBusy(false); }
   }
   const chosen = definitions.find((row) => row.curveId === selected);
-  const leftVersion = versions.find((row) => row.curveVersionId === left);
-  const rightVersion = versions.find((row) => row.curveVersionId === right);
+  const history = chosen && !readDenied && !loading ? versions : [];
+  const leftHeader = history.find((row) => row.curveId === selected && row.curveVersionId === left);
+  const rightHeader = history.find((row) => row.curveId === selected && row.curveVersionId === right);
+  const inspected = useSelectedVersion(leftHeader, deny, published?.curveVersionId === leftHeader?.curveVersionId &&
+    published?.contentSha256 === leftHeader?.contentSha256 ? published : undefined);
+  const compared = useSelectedVersion(rightHeader === leftHeader ? undefined : rightHeader, deny);
+  const comparison = rightHeader === leftHeader ? inspected : compared;
+  const detailError = inspected?.error ?? comparison?.error;
+  const pending = (leftHeader && !inspected) || (rightHeader && !comparison);
+  // Do not label a pending or failed lookup as an absent pillar.
+  const leftVersion = !pending && !detailError ? inspected?.version : undefined;
+  const rightVersion = !pending && !detailError ? comparison?.version : undefined;
   const comparedPillars = useMemo(
     () => comparePillars(leftVersion?.points ?? [], rightVersion?.points ?? []),
     [leftVersion, rightVersion]
@@ -139,9 +232,9 @@ export function SecurityCurveWorkbench() {
         <FormRow label="Stored curve" labelFor={`${id}-select`}><Select id={`${id}-select`} value={selected} disabled={busy || readDenied} onChange={(e) => { setSelected(e.target.value); setPoints([emptyPoint(), emptyPoint()]); setSource(""); setAsOf(""); setSourcedAt(""); }}>
           <option value="">Select a curve</option>{definitions.map((row) => <option key={row.curveId} value={row.curveId}>{row.curveKey} · {row.kind} · {row.currency}</option>)}
         </Select></FormRow>
-        <PanelReload reload={() => { if (busy || (error && !loadFailed)) return; setWriteDenied(false); setReload((value) => value + 1); }} failed={loadFailed} busy={busy || loading} what="curves" />
+        <PanelReload reload={() => { if (busy || (error && !loadFailed)) return; setWriteDenied(false); setReload((value) => value + 1); }} failed={loadFailed || Boolean(detailError)} busy={busy || loading || historyLoading} what="curves" />
       </div>
-      {loading ? <p role="status">Loading retained curves…</p> : null}
+      {loading || historyLoading ? <p role="status">Loading retained curves…</p> : null}
       {!loading && !error && definitions.length === 0 ? <p>No curve definitions are retained. Create a definition to publish market inputs.</p> : null}
       {error ? <StatusBanner tone="danger" title="Curves unavailable" detail={error} role="alert" /> : null}
       {message ? <p role="status" className="break-all text-sm">{message}</p> : null}
@@ -163,8 +256,10 @@ export function SecurityCurveWorkbench() {
       </details>
       {chosen ? <>
         <p className="break-all text-xs">{chosen.curveKey} · {chosen.kind} · {chosen.currency} · {chosen.indexName ?? "No index"} · {chosen.dayCount} · {chosen.interpolation} · source {chosen.source} · ID {chosen.curveId}</p>
-        <FormGrid columns={2}>{(["Inspect version", "Compare version"] as const).map((label, index) => <FormRow key={label} label={label} labelFor={`${id}-history-${index}`}><Select id={`${id}-history-${index}`} value={index === 0 ? left : right} onChange={(e) => index === 0 ? setLeft(e.target.value) : setRight(e.target.value)}><option value="">Select retained version</option>{versions.map((row) => <option key={row.curveVersionId} value={row.curveVersionId}>v{row.version} · as of {row.asOf} · recorded {row.recordedAt}</option>)}</Select></FormRow>)}</FormGrid>
-        {!loading && versions.length === 0 ? <p>No retained versions. Publish pillars to make this curve selectable for calculations.</p> : null}
+        <FormGrid columns={2}>{(["Inspect version", "Compare version"] as const).map((label, index) => <FormRow key={label} label={label} labelFor={`${id}-history-${index}`}><Select id={`${id}-history-${index}`} value={index === 0 ? left : right} onChange={(e) => index === 0 ? setLeft(e.target.value) : setRight(e.target.value)}><option value="">Select retained version</option>{history.map((row) => <option key={row.curveVersionId} value={row.curveVersionId}>v{row.version} · as of {row.asOf} · recorded {row.recordedAt}</option>)}</Select></FormRow>)}</FormGrid>
+        {!loading && !historyLoading && !loadFailed && history.length === 0 ? <p>No retained versions. Publish pillars to make this curve selectable for calculations.</p> : null}
+        {detailError ? <StatusBanner tone="danger" title="Curve version unavailable" detail={detailError} role="alert" />
+          : pending ? <p role="status">Loading retained pillars…</p> : null}
         {leftVersion || rightVersion ? <DenseDataTable columns={pillarColumns} rows={comparedPillars} getRowId={(row) => row.date}
           ariaLabel="Retained curve pillars" caption="Retained curve pillars" emptyText="No retained pillars are available for these versions." /> : null}
         {[leftVersion, rightVersion].filter((row): row is SecurityCurveVersion => row !== undefined).map((row, index) => <p key={`${row.curveVersionId}-${index}`} className="break-all text-xs">v{row.version} · {row.curveVersionId} · as of {row.asOf} · recorded {row.recordedAt} · sourced {row.sourcedAt ?? "Unspecified"} · {row.source} · publisher {row.publishedBy}<br /><span className="font-mono">SHA-256 {row.contentSha256}</span></p>)}
@@ -176,14 +271,11 @@ export function SecurityCurveWorkbench() {
               <FormRow label="Publication source" labelFor={`${id}-publication-source`}><Input id={`${id}-publication-source`} required value={source} onChange={(e) => editPoints(() => setSource(e.target.value))} /></FormRow>
               <FormRow label="Sourced at (UTC, optional)" labelFor={`${id}-sourced`}><Input id={`${id}-sourced`} type="datetime-local" value={sourcedAt} onChange={(e) => editPoints(() => setSourcedAt(e.target.value))} /></FormRow>
             </FormGrid>
-            {points.map((point, index) => <div key={index} className="flex flex-wrap items-end gap-2"><FormGrid columns={3}>
-              <FormRow label={`Pillar date ${index + 1}`} labelFor={`${id}-date-${index}`}><Input id={`${id}-date-${index}`} type="date" required value={point.date} onChange={(e) => editPoints(() => setPoints(points.map((row, i) => i === index ? { ...row, date: e.target.value } : row)))} /></FormRow>
-              <FormRow label={`Pillar value ${index + 1}`} labelFor={`${id}-value-${index}`}><Input id={`${id}-value-${index}`} inputMode="decimal" required value={point.value} onChange={(e) => editPoints(() => setPoints(points.map((row, i) => i === index ? { ...row, value: e.target.value } : row)))} /></FormRow>
-              <FormRow label={`Pillar tenor ${index + 1}`} labelFor={`${id}-tenor-${index}`}><Input id={`${id}-tenor-${index}`} value={point.tenor ?? ""} onChange={(e) => editPoints(() => setPoints(points.map((row, i) => i === index ? { ...row, tenor: e.target.value } : row)))} /></FormRow>
-            </FormGrid><Button type="button" variant="outline" disabled={points.length <= 1} onClick={() => editPoints(() => setPoints(points.filter((_, i) => i !== index)))}>Remove pillar {index + 1}</Button></div>)}
+            {points.map((point, index) => <PillarRow key={index} id={id} index={index} point={point}
+              single={points.length === 1} onEdit={editPillar} />)}
             <Button type="button" variant="outline" onClick={() => editPoints(() => setPoints([...points, emptyPoint()]))}>Add pillar</Button>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I reviewed these pillars and understand this publishes an immutable version.</label>
-            <Button type="submit" disabled={!confirmed}>Publish curve version</Button>
+            <Button type="submit" disabled={!confirmed || historyLoading}>Publish curve version</Button>
           </fieldset></form>
         </details>
       </> : null}

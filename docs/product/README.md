@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-08
+**Reviewed:** 2026-12-16
 
 Start here for Meridian's product direction, delivery evidence, and release-readiness questions.
 This page routes stakeholders to the owning document; it does not maintain a second status tracker.
@@ -17,6 +17,7 @@ for every strategy or order-management capability.
 | Your question | Start here |
 | --- | --- |
 | What is Meridian for, and who does it serve? | [Meridian Design Document](meridian-design-document.md) |
+| Does a strategy result explain the posted account balance? | [Run evidence](../operators/strategy-run-evidence.md) distinguishes simulated results, retained audit records and attributed postings. Even an attributed subset can omit opening balances and unrelated cash flows. |
 | What can I try, and what does the workflow demonstrate? | [Common Workflows](../start/common-workflows.md) and the [Validation and Evidence Map](../testing/validation-evidence-map.md) |
 | What has been delivered, accepted, or planned? | [Generated Roadmap Summary](../roadmap/generated/ROADMAP_SUMMARY.md) and [Roadmap Register](../roadmap/generated/roadmap-register.md) |
 | What blocks a production release? | [Implementation and Readiness Tracker](implementation-todo-list.md) |

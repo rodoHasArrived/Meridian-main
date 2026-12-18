@@ -174,6 +174,7 @@ const InstrumentDossierScreen = lazy(() => import("@/screens/instrument-dossier-
 const EvidenceWorkbenchScreen = lazy(() => import("@/screens/evidence-workbench-screen").then((module) => ({ default: module.EvidenceWorkbenchScreen })));
 const AccountingScreen = lazy(() => import("@/screens/accounting-screen").then((module) => ({ default: memo(module.AccountingScreen) })));
 const FamilyOfficeScreen = lazy(() => import("@/screens/family-office-screen").then((module) => ({ default: module.FamilyOfficeScreen })));
+const PortfolioHoldingsMigrationScreen = lazy(() => import("@/screens/portfolio-holdings-migration-screen").then((module) => ({ default: module.PortfolioHoldingsMigrationScreen })));
 const LoanBookScreen = lazy(() => import("@/screens/loan-book-screen").then((module) => ({ default: module.LoanBookScreen })));
 const NavComparisonScreen = lazy(() => import("@/screens/nav-comparison-screen").then((module) => ({ default: module.NavComparisonScreen })));
 const CashLadderScreen = lazy(() => import("@/screens/cash-ladder-screen").then((module) => ({ default: module.CashLadderScreen })));
@@ -422,6 +423,7 @@ function AppShell({
   const [commandOpen, setCommandOpen] = useState(false);
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [compactRail, setCompactRail] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [scopePickerOpen, setScopePickerOpen] = useState(false);
   const [globalRefreshSequence, setGlobalRefreshSequence] = useState(0);
@@ -990,6 +992,7 @@ function AppShell({
   }, [hash, pathname, search, shell.routePresentation]);
   const dataRouteElement = (
     <DataScreen
+      canManageProviders={operator.canManageProviders}
       canManageCredentials={operator.canManageCredentials && providerAuthorityCurrent}
       data={data}
       session={session}
@@ -1116,6 +1119,8 @@ function AppShell({
         homeRoute={appendOperatingScopeToRoute("/", shell.workflowContinuity.operatingScope)}
         workspaceLabel={headerWorkspace.label}
         navOpen={navOpen}
+        compactRail={compactRail}
+        onToggleRail={() => setCompactRail(current => !current)}
         onOpenNavigation={() => setNavOpen(true)}
         commandTrigger={shell.commandPaletteTrigger}
         onOpenCommandPalette={() => setCommandOpen(true)}
@@ -1144,9 +1149,10 @@ function AppShell({
 
       <DegradedModeBanner degradedMode={overview?.degradedMode} />
 
-      <div className="workstation-shell">
+      <div className="workstation-shell" data-compact-rail={compactRail}>
         <WorkspaceNav
           className="workstation-rail-desktop"
+          rootsOnly={compactRail}
           density="compact"
           operatingContextScope={operatingScopeInput}
           attention={workspaceAttention}
@@ -1228,6 +1234,7 @@ function AppShell({
                       readStatus={tradingReadStatus} data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
                   ))}
                   <Route path="/portfolio/family-office" element={<FamilyOfficeScreen />} />
+                  <Route path="/portfolio/holdings-migration" element={<PortfolioHoldingsMigrationScreen />} />
                   <Route path="/portfolio/loan-book" element={<LoanBookScreen />} />
                   <Route path="/portfolio/nav" element={<NavComparisonScreen defaultFundProfileId={reporting?.selectedFundProfileId ?? reporting?.fundProfileId ?? null} />} />
                   <Route path="/portfolio/cash-ladder" element={<CashLadderScreen fundAccountId={operatingScopeInput.fundAccountId ?? undefined} />} />

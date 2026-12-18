@@ -142,6 +142,7 @@ public static class UiApiRoutes
     public const string ProviderFailoverThresholds = "/api/providers/failover-thresholds";
     public const string ProviderHealth = "/api/providers/health";
     public const string ProviderReadiness = "/api/providers/readiness";
+    public const string ProviderInstrumentAvailability = "/api/providers/instrument-availability";
     public const string ProviderRoutingConnections = "/api/provider-routing/connections";
     public const string ProviderRoutingConnectionRuntimeCredentialStatus = "/api/provider-routing/connections/{connectionId}/runtime-credentials/status";
     public const string ProviderRoutingConnectionRuntimeCredentialApply = "/api/provider-routing/connections/{connectionId}/runtime-credentials/apply";
@@ -556,6 +557,7 @@ public static class UiApiRoutes
     public const string FinancialArrangementCallScenarios = "/api/financial-arrangements/call-scenarios";
     public const string FinancialArrangementFixingRequirements = "/api/financial-arrangements/fixing-requirements";
     public const string FinancialArrangementPrepaymentScenario = "/api/financial-arrangements/prepayment-scenario";
+    public const string FinancialArrangementRevisionHistory = "/api/financial-arrangements/revisions/history";
     public const string SecurityMasterCashFlowProjectionRuns = "/api/security-master/{subjectId:guid}/cashflow-projections/runs";
     public const string SecurityMasterCashFlowProjectionRun = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}";
     public const string SecurityMasterCashFlowProjectionRunCompare = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}/compare/{otherRunId:guid}";
@@ -825,6 +827,7 @@ public static class UiApiRoutes
     public const string ExecutionSessionClose = "/api/execution/sessions/{sessionId}/close";
     public const string ExecutionSessionReplay = "/api/execution/sessions/{sessionId}/replay";
     public const string ExecutionSessionReconciliation = "/api/execution/sessions/{sessionId}/reconciliation";
+    public const string ExecutionSessionTca = "/api/execution/sessions/{sessionId}/tca";
 
     // Multi-account execution endpoints
     public const string ExecutionAccounts = "/api/execution/accounts";
@@ -850,6 +853,19 @@ public static class UiApiRoutes
     public const string PortfolioClassificationArchive = "/api/portfolio/classifications/{schemeId}/archive";
     public const string PortfolioClassificationPreview = "/api/portfolio/classifications/{schemeId}/preview";
     public const string PortfolioClassifiedExposure = "/api/portfolio/classifications/{schemeId}/exposure";
+
+    // File-based holdings migration: profiles and stages are retained evidence, acceptance runs the governed account import
+    public const string PortfolioHoldingsMigrationProfile = "/api/portfolio/holdings-migrations/profiles/{profileId}";
+    public const string PortfolioHoldingsMigrationStages = "/api/portfolio/holdings-migrations/stages";
+    public const string PortfolioHoldingsMigrationStage = "/api/portfolio/holdings-migrations/stages/{stageId}";
+    public const string PortfolioHoldingsMigrationStageRejectionsCsv = "/api/portfolio/holdings-migrations/stages/{stageId}/rejections.csv";
+    public const string PortfolioHoldingsMigrationStageHoldingsCsv = "/api/portfolio/holdings-migrations/stages/{stageId}/holdings.csv";
+    public const string PortfolioHoldingsMigrationStageHoldingsXlsx = "/api/portfolio/holdings-migrations/stages/{stageId}/holdings.xlsx";
+    public const string PortfolioHoldingsMigrationStageAccept = "/api/portfolio/holdings-migrations/stages/{stageId}/accept";
+    public const string PortfolioHoldingsMigrationReconciliations = "/api/portfolio/holdings-migrations/reconciliations";
+    public const string PortfolioHoldingsMigrationRunHoldingsCsv = "/api/portfolio/holdings-migrations/runs/{runId}/holdings.csv";
+    public const string PortfolioHoldingsMigrationRunHoldingsXlsx = "/api/portfolio/holdings-migrations/runs/{runId}/holdings.xlsx";
+    public const string PortfolioImportRunById = "/api/portfolio/import-runs/{runId}";
 
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
@@ -1155,6 +1171,7 @@ public static class UiApiRoutes
     public const string LedgerAccountClosePriceSet = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/close-price-sets/{valuationDate}/{snapshotId:guid}";
     public const string LedgerAccountClosePriceSetApproval = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/close-price-sets/{valuationDate}/{snapshotId:guid}/approval";
     public const string LedgerAccountCashForecasts = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts";
+    public const string LedgerAccountCashForecastImpact = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/impact";
     public const string LedgerAccountCashForecast = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}";
     public const string LedgerAccountBondWorkflow = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-workflows/{securityId:guid}";
     public const string LedgerAccountBondIncomePreview = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-income/preview";
@@ -1450,7 +1467,8 @@ public static class UiApiRoutes
     public const string FundStructureNavComparison = "/api/fund-structure/nav-comparison";
     public const string FundStructureNavTrend = "/api/fund-structure/nav-trend";
 
-    // Fund account brokerage read-side sync endpoints
+    // Fund account treasury and brokerage read-side sync endpoints
+    public const string FundAccountTreasuryEvidence = "/api/fund-accounts/treasury-evidence";
     public const string FundAccountBrokerageSyncDiscovery = "/api/fund-accounts/brokerage-sync/discovery";
     public const string FundAccountBrokerageSyncAccounts = "/api/fund-accounts/brokerage-sync/accounts";
     public const string FundAccountBrokerageSyncStatus = "/api/fund-accounts/{accountId}/brokerage-sync/status";
@@ -1475,6 +1493,8 @@ public static class UiApiRoutes
 
     // Backfill cost estimation
     public const string BackfillCostEstimate = "/api/backfill/cost-estimate";
+    public const string BackfillPricing = "/api/backfill/pricing";
+    public const string BackfillPricingPreview = "/api/backfill/pricing/preview";
 
     // Retention compliance
     public const string RetentionComplianceReport = "/api/admin/retention/compliance-report";
@@ -1534,6 +1554,7 @@ public static class UiApiRoutes
     public const string QuantRun = "/api/quant/run";
     public const string QuantParameters = "/api/quant/parameters";
     public const string QuantTemplates = "/api/quant/templates";
+    public const string QuantIndicators = "/api/quant/indicators";
 
     // Demo mode endpoints
     public const string DemoMode = "/api/demo/mode";

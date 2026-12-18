@@ -659,7 +659,11 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         # takes a new id rather than reusing the retired W05E.
         # 98 after adding W07K (web-settings-backtest-costs) for the new
         # /settings/backtest-costs cost and fill preset editor.
-        self.assertEqual(98, len(captures))
+        # 125 includes 15 disclosure states and 12 additional linked views.
+        # 126 after adding W02H (web-portfolio-holdings-migration) for the new
+        # /portfolio/holdings-migration staging and acceptance workflow.
+        self.assertEqual(126, len(captures))
+        self.assertEqual("/portfolio/holdings-migration", captures["W02H"].get("path"))
         self.assertEqual("/strategy/builder", captures["W05H"].get("path"))
         self.assertEqual("/accounting/factor-paydown", captures["W03FP"].get("path"))
         self.assertEqual("/accounting/consolidation", captures["W03CO"].get("path"))
@@ -789,6 +793,35 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
                     fixture_route_names,
                     f"{capture_name} requires fixture route '{required_route}' that is missing from screenshot fixtures and typed scenarios",
                 )
+
+    def test_disclosures_retain_the_default_page_and_prove_the_open_state(self) -> None:
+        captures = self.web_screenshot_routes["captures"]
+        defaults = {item["path"] for item in captures if not item.get("openPanel")}
+        panels = [item for item in captures if item.get("openPanel")]
+        self.assertEqual(15, len(panels))
+        self.assertEqual(len(panels), len({(item["path"], item["openPanel"]) for item in panels}))
+        for item in panels:
+            with self.subTest(capture=item["id"]):
+                self.assertIn(item["path"], defaults)
+                self.assertTrue(item["variant"].strip())
+                self.assertRegex(item["waitForSelectors"][0], r'\[open\]|aria-expanded="true"')
+                self.assertNotIn(item["openPanel"], item["waitForTexts"])
+
+    def test_retained_review_and_close_tabs_prove_the_selected_panel(self) -> None:
+        for path, parameter, expected in [
+            ("/reporting/preview", "tab", {"preview", "validation", "changes", "approval", "evidence", "output"}),
+            ("/accounting/close", "closeTab", {"blockers", "checklist", "approvals", "evidence"}),
+        ]:
+            observed = set()
+            for capture in self.web_screenshot_routes["captures"]:
+                route = urlsplit(capture["path"])
+                query = parse_qs(route.query)
+                if route.path != path or parameter not in query:
+                    continue
+                tab = query[parameter][0]
+                observed.add(tab)
+                self.assertIn(f'[role="tab"][data-tab-id="{tab}"][aria-selected="true"]', capture["waitForSelectors"])
+            self.assertEqual(expected, observed)
 
     def test_web_screenshot_routes_do_not_reuse_an_unqualified_route_state(self) -> None:
         captures_by_path: dict[str, list[dict]] = {}

@@ -85,9 +85,11 @@ vi.mock("@/lib/api/reconciliation-readiness.api", async () => {
     resolutionCodes: [{ code: "EvidenceAccepted", displayName: "Evidence accepted", version: 1, isActive: true }] }) };
 });
 
+const DEFAULT_BOOK_ID = vi.hoisted(() => "00000000-0000-0000-0000-0000000000aa");
+
 vi.mock("@/lib/ledger-reports-api", () => ({
   getLedgerBooks: vi.fn().mockResolvedValue([{
-    ledgerBookId: "00000000-0000-0000-0000-0000000000aa",
+    ledgerBookId: DEFAULT_BOOK_ID,
     fundProfileId: "fund-alpha",
     fundStructureNodeId: "00000000-0000-0000-0000-0000000000bb",
     fundStructureNodeKind: "Fund",
@@ -5143,7 +5145,7 @@ describe("AccountingScreen", () => {
     vi.mocked(ledgerReportsApi.getLedgerPeriods).mockResolvedValueOnce([
       {
         periodId: "11111111-1111-1111-1111-111111111111",
-        ledgerBookId: "22222222-2222-2222-2222-222222222222",
+        ledgerBookId: DEFAULT_BOOK_ID,
         fiscalYear: 2026,
         periodNo: 7,
         label: "July 2026",
@@ -5170,7 +5172,7 @@ describe("AccountingScreen", () => {
     ]);
     vi.mocked(ledgerReportsApi.getLedgerPeriodPnlSummary).mockResolvedValueOnce({
       periodId: "11111111-1111-1111-1111-111111111111",
-      ledgerBookId: "22222222-2222-2222-2222-222222222222",
+      ledgerBookId: DEFAULT_BOOK_ID,
       fiscalYear: 2026,
       periodNo: 7,
       label: "July 2026",
@@ -5193,7 +5195,7 @@ describe("AccountingScreen", () => {
       name: "Primary trial balance lines for the posted journal for period July 2026"
     });
     expect(postedTable).toBeInTheDocument();
-    expect(ledgerReportsApi.getLedgerPeriods).toHaveBeenCalled();
+    expect(ledgerReportsApi.getLedgerPeriods).toHaveBeenCalledWith({ ledgerBookId: DEFAULT_BOOK_ID });
     expect(ledgerReportsApi.getLedgerPeriodTrialBalance).toHaveBeenCalledWith("11111111-1111-1111-1111-111111111111");
     expect(ledgerReportsApi.getLedgerPeriodPnlSummary).toHaveBeenCalledWith("11111111-1111-1111-1111-111111111111");
     expect(screen.getByText("Source: posted journal")).toBeInTheDocument();

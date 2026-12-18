@@ -3887,12 +3887,16 @@ export function buildBackfillResultCardState(
   const timingText = isPreview || accepted ? null : formatBackfillTiming((result as BackfillTriggerResult).startedUtc, (result as BackfillTriggerResult).completedUtc);
   const tone = isPreview ? "warning" : resolveBackfillResultTone(result as BackfillTriggerResult, kind);
   const statusLabel = isPreview ? "Preview only" : resolveBackfillResultStatusLabel(result as BackfillTriggerResult, kind);
+  const acquisitions = !isPreview && (result as BackfillTriggerResult).providerProvenance?.acquisitions;
+  const evidence = acquisitions && acquisitions.length
+    ? [...new Set(acquisitions.map(a => a.completeness + (a.evidence === "Failed" ? " (retention failed)" : "")))].join(", ")
+    : null;
   const title = kind === "preview"
     ? `Preview ready — ${providerText}`
     : accepted
       ? `Backfill accepted — ${providerText}`
       : backfillSucceeded(result as BackfillTriggerResult)
-        ? `Backfill complete — ${providerText}`
+        ? evidence ? `Backfill finished · ${evidence} — ${providerText}` : `Backfill complete — ${providerText}`
         : `Backfill unsuccessful — ${providerText}`;
   const rows = [
     { id: "provider", label: "Provider", value: providerText },

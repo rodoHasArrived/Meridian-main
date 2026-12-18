@@ -462,7 +462,21 @@
       ],
       "aliases": []
     },
-    "/api/security-master/sec-dev-001/corporate-actions": [],
+    "/api/security-master/sec-dev-001/cashflow-projections/runs": [],
+    "/api/security-master/sec-dev-001/corporate-actions": [
+      {
+        "corpActId": "dividend-june",
+        "securityId": "sec-dev-001",
+        "eventType": "Dividend",
+        "exDate": "2026-06-01",
+        "recordDate": "2026-06-02",
+        "payDate": "2026-06-15",
+        "dividendPerShare": 0.25,
+        "currency": "USD",
+        "lifecycleState": "Announced",
+        "payloadSchemaVersion": 1
+      }
+    ],
     "/api/security-master/sec-dev-001/trading-parameters": {
       "securityId": "sec-dev-001",
       "lotSize": 100,

@@ -1,78 +1,66 @@
-import { formatCurrency, VALUE_STATE_LABELS } from "@/lib/format";
-import type { PortfolioReportingCut, TreasuryCashPosition } from "@/types";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { formatCurrencyAmount, formatCountOfTotal, VALUE_STATE_LABELS } from "@/lib/format";
+import type { PortfolioReportingCut, PortfolioReportingLiveView } from "@/types";
+import { ReportingTreasuryEvidence } from "./reporting-treasury-evidence";
 
-export interface ReportingCutCashBasisRow {
-  currency: string;
-  cash: string;
-  pendingSettlement: string;
-  coverage: string;
+const retainedPrefix = "reporting-portfolio-cut:";
+
+export function isRetained(cut: PortfolioReportingCut | PortfolioReportingLiveView) {
+  return "cutId" in cut ? cut.cutId.startsWith(retainedPrefix) : cut.viewId.startsWith("reporting-live-view:" + retainedPrefix);
 }
 
-/**
- * Rows for cash reported in a currency other than the cut's. These amounts are not in the cut total.
- */
-export function buildReportingCutCashBasisRows(cut: PortfolioReportingCut): ReportingCutCashBasisRow[] {
-  return (cut.cashPositions ?? [])
-    .filter((position) => !position.isReportingCurrency)
-    .map((position) => ({
-      currency: position.currency,
-      cash: formatPositionAmount(position.reportedCash, position.currency),
-      pendingSettlement: formatPositionAmount(position.reportedPendingSettlement, position.currency),
-      coverage: describeCoverage(position)
-    }));
+// Retained cuts can omit a metric entirely. The scalar alone defaults to zero in that case.
+export function retainedAmount(cut: PortfolioReportingCut | PortfolioReportingLiveView, metric: "Cash" | "PendingSettlement") {
+  const retained = isRetained(cut);
+  if (retained && !cut.tags?.includes("metric:" + metric)) return "No retained line";
+  if (cut.kind === "Strategy" && metric === "PendingSettlement") return "Not applicable";
+  const amount = metric === "Cash" ? cut.totalCash : cut.pendingSettlement;
+  return formatCurrencyAmount(amount, cut.currency, { showCode: true });
 }
 
-/**
- * Coverage of the cut total itself when some of its own-currency accounts have no balance
- * observation. It carries no amount: the observed cash is already in the total.
- */
-export function describeReportingCutTotalCoverage(cut: PortfolioReportingCut): string | null {
-  const position = (cut.cashPositions ?? []).find((candidate) => candidate.isReportingCurrency);
-  if (!position || position.accountsWithoutObservation === 0) {
-    return null;
-  }
-  return `The ${position.currency} total covers ${describeCoverage(position)}.`;
-}
-
-// A null amount was not reported by any account; showing 0.00 would claim a balance nobody observed.
-function formatPositionAmount(value: number | null, currency: string): string {
-  return value === null ? VALUE_STATE_LABELS.unavailable : formatCurrency(value, { currency });
-}
-
-function describeCoverage(position: TreasuryCashPosition): string {
-  const observed = position.accountCount - position.accountsWithoutObservation;
-  const base = `${observed} of ${position.accountCount} account${position.accountCount === 1 ? "" : "s"} observed`;
-  return position.latestObservationDate ? `${base}, latest ${position.latestObservationDate}` : base;
+function profileFor(cut: PortfolioReportingCut) {
+  if (cut.kind !== "Fund" || !cut.cutId.startsWith(retainedPrefix)) return null;
+  const profile = cut.cutId.slice(retainedPrefix.length);
+  const tags = cut.tags?.filter(tag => tag.startsWith("fund:")) ?? [];
+  return profile && profile !== "unknown-fund" && tags.length === 1 && tags[0].slice(5).trim() === profile ? profile : null;
 }
 
 export function ReportingCutCashBasis({ cut }: { cut: PortfolioReportingCut }) {
-  const rows = buildReportingCutCashBasisRows(cut);
-  const totalCoverage = describeReportingCutTotalCoverage(cut);
-  if (rows.length === 0 && !totalCoverage && !cut.cashBasisNote) {
-    return null;
-  }
+  const [open, setOpen] = useState(false);
+  const profile = profileFor(cut);
+  const retained = cut.cutId.startsWith(retainedPrefix);
+  if (cut.kind === "Strategy") return <p className="mt-3 text-xs">Run cash · {retainedAmount(cut, "Cash")}. Account settlement is unavailable for strategy runs.</p>;
 
-  return (
-    <div role="group" aria-label={`${cut.label} cash basis`} className="mt-3 border-t border-border/60 pt-2 text-xs">
-      {totalCoverage ? <p className="font-medium text-foreground">{totalCoverage}</p> : null}
-      {rows.length > 0 ? (
-        <>
-          <p className="mt-1 font-medium text-foreground">Cash not in the {cut.currency} total</p>
-          <ul className="mt-1 space-y-1">
-            {rows.map((row) => (
-              <li key={row.currency} className="flex flex-wrap justify-between gap-x-3 text-muted-foreground">
-                <span className="font-mono text-foreground">
-                  {row.currency} {row.cash}
-                </span>
-                <span>
-                  Settlement {row.pendingSettlement} · {row.coverage}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-      {cut.cashBasisNote ? <p className="mt-1 leading-5 text-muted-foreground">{cut.cashBasisNote}</p> : null}
-    </div>
-  );
+  return <div role="group" aria-label={`${cut.label} cash basis`} className="mt-3 space-y-2 border-t border-border pt-3 text-xs">
+    {cut.cashPositions?.length ? <>
+      <p className="font-medium">Account observations · No conversion</p>
+      {cut.cashPositions.map(row => {
+        const observed = row.accountCount - row.accountsWithoutObservation;
+        const settled = observed - row.accountsWithoutPendingSettlement;
+        const amount = (value: number | null, count: number) => row.currency === "UNSPECIFIED" ? "Total withheld"
+          : count > 0 && value != null ? formatCurrencyAmount(value, row.currency, { showCode: true }) : "Not reported";
+        return <div key={row.currency} className="space-y-1">
+          <p className="font-medium">{row.currency} · {row.isReportingCurrency ? "Reporting currency" : "Excluded from reporting total"}</p>
+          <p>Cash {amount(row.reportedCash, observed)} · {formatCountOfTotal(observed, row.accountCount, "account")}</p>
+          <p>Pending {amount(row.reportedPendingSettlement, settled)} · {formatCountOfTotal(settled, row.accountCount, "account")}</p>
+          <p>Balance dates · {row.oldestObservationDate ?? VALUE_STATE_LABELS.unavailable} to {row.latestObservationDate ?? VALUE_STATE_LABELS.unavailable}</p>
+        </div>;
+      })}
+    </> : retained ? <>
+      <p className="font-medium">Retained report · Reporting label {cut.currency}</p>
+      <p>Cash · {retainedAmount(cut, "Cash")}</p>
+      <p>Pending settlement · {retainedAmount(cut, "PendingSettlement")}</p>
+    </> : <>
+      <p>Account cash and settlement coverage unavailable</p>
+      {cut.totalCash !== 0 && <p>Cut cash · {retainedAmount(cut, "Cash")}</p>}
+      {cut.pendingSettlement !== 0 && <p>Cut settlement · {retainedAmount(cut, "PendingSettlement")}</p>}
+    </>}
+    {cut.cashBasisNote && !cut.cashPositions?.some(row => row.currency === "UNSPECIFIED") && <p className="text-muted-foreground">{cut.cashBasisNote}</p>}
+    {profile ? <>
+      <Button size="sm" variant="outline" aria-haspopup="dialog" aria-label={`Inspect current accounts for ${profile}`}
+        onClick={() => setOpen(true)}>Inspect current accounts</Button>
+      {open && <ReportingTreasuryEvidence key={profile} profile={profile} close={() => setOpen(false)} />}
+    </> : retained && <p>Current accounts unavailable without a matching fund profile tag.</p>}
+  </div>;
 }

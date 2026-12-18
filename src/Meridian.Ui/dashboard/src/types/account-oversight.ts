@@ -132,6 +132,7 @@ export interface AccountSettledCashObservation {
   isSettled: boolean; provenance: AccountCashProvenance;
 }
 export interface AccountCashFlow {
+  factorReceipt?: { positionId: string; positionVersion: number; heldFace: string; priorFactor: string; currentFactor: string; currentFace: string } | null;
   flowId: string; versionId: string; accountId: string; bookId: string;
   /** Expected = 0; Actual = 1. */
   status: 0 | 1; flowType: string; amount: OversightDecimal; currency: string;
@@ -191,4 +192,15 @@ export interface AccountFundingPreview {
   currencyLadders: AccountCashForecastLadder[];
   residuals: AccountCashResidual[];
   blockers: AccountCashForecastSnapshot["blockers"];
+}
+
+export interface ImpactPeriod { periodId: string; ledgerBookId: string; label: string; status: string }
+export interface ForecastDependency {
+  snapshotId: string; runId: string; expectation: AccountCashFlow; periods: ImpactPeriod[]; reason: string;
+}
+export interface CashForecastImpact {
+  scope: AccountCashForecastScope; versionId: string; confirmed: ForecastDependency[]; possible: ForecastDependency[];
+  proposedReplacements: { originalVersionId: string; retainedRevision: ForecastDependency }[];
+  firstAffectedPeriod: ImpactPeriod | null; completeDependencies: number;
+  requiresAccountingReview: true; canPost: false; canRecalculate: false;
 }

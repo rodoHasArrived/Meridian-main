@@ -499,55 +499,89 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
         }
     }
 
-    private static class LinuxProcessTree
+    /// <summary>
+    /// Sums resident memory, CPU time, and live processes over a root's <c>/proc</c> child tree.
+    /// </summary>
+    /// <remarks>
+    /// Linux starts children with <c>vfork</c>, and the kernel resumes the parent before the child
+    /// has switched to its own address space: <c>exec_mmap</c> wakes the parent, then waits for the
+    /// old address space's lock before installing the new one. Until then the child's
+    /// <c>/proc/&lt;pid&gt;/stat</c> reports the parent's resident memory. A process that still shares
+    /// its tree parent's address space (or, for the root, the caller's) is therefore counted as a
+    /// live process with no resident memory of its own. A <c>fork</c> child has its own copy and is
+    /// counted in full, so a forked descendant cannot hide memory this way.
+    /// </remarks>
+    internal static class LinuxProcessTree
     {
         private const int ClockTicksName = 2;
+        private const int KcmpVm = 1;
         private static readonly long ClockTicksPerSecond = Math.Max(1, SysConf(ClockTicksName));
 
         public static bool TryReadResourceSnapshot(
             int rootProcessId,
             out ContainedProcessResourceSnapshot snapshot,
             List<(int ProcessId, long ResidentBytes)>? breakdown = null)
+            => TryReadResourceSnapshot(
+                rootProcessId,
+                Environment.ProcessId,
+                ReadStatText,
+                ReadChildrenText,
+                SharesAddressSpace,
+                Environment.SystemPageSize,
+                out snapshot,
+                breakdown);
+
+        internal static bool TryReadResourceSnapshot(
+            int rootProcessId,
+            int observerProcessId,
+            Func<int, string?> readStat,
+            Func<int, string?> readChildren,
+            Func<int, int, bool> sharesAddressSpace,
+            long pageSize,
+            out ContainedProcessResourceSnapshot snapshot,
+            List<(int ProcessId, long ResidentBytes)>? breakdown = null)
         {
             snapshot = default;
-            var pending = new Stack<int>();
+            var pending = new Stack<(int ProcessId, int ParentProcessId)>();
             var visited = new HashSet<int>();
-            pending.Push(rootProcessId);
+            pending.Push((rootProcessId, observerProcessId));
             long memory = 0;
             long cpuTicks = 0;
             var liveProcesses = 0;
 
             while (pending.Count > 0)
             {
-                var processId = pending.Pop();
+                var (processId, parentProcessId) = pending.Pop();
                 if (!visited.Add(processId))
                     continue;
 
-                if (TryReadStat(processId, out var residentPages, out var processCpuTicks))
+                // Ask before reading: a child leaves its parent's address space once and never
+                // returns, so after a "not shared" answer the stat read is the child's own memory.
+                var sharesParentAddressSpace = sharesAddressSpace(parentProcessId, processId);
+                if (TryParseStat(readStat(processId), out var residentPages, out var processCpuTicks))
                 {
                     liveProcesses++;
-                    var residentBytes = SaturatingMultiply(residentPages, Environment.SystemPageSize);
+                    var residentBytes = sharesParentAddressSpace
+                        ? 0
+                        : SaturatingMultiply(residentPages, pageSize);
                     breakdown?.Add((processId, residentBytes));
                     memory = SaturatingAdd(memory, residentBytes);
                     cpuTicks = SaturatingAdd(cpuTicks, processCpuTicks);
                 }
 
-                try
-                {
-                    var childrenPath = $"/proc/{processId}/task/{processId}/children";
-                    if (!File.Exists(childrenPath))
-                        continue;
+                var children = readChildren(processId);
+                if (children is null)
+                    continue;
 
-                    foreach (var child in File.ReadAllText(childrenPath)
-                                 .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    {
-                        if (int.TryParse(child, out var childProcessId) && childProcessId > 0)
-                            pending.Push(childProcessId);
-                    }
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                foreach (var child in children.Split(
+                             ' ',
+                             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {
-                    // A child can exit while /proc is being sampled.
+                    if (int.TryParse(child, NumberStyles.None, CultureInfo.InvariantCulture, out var childProcessId) &&
+                        childProcessId > 0)
+                    {
+                        pending.Push((childProcessId, processId));
+                    }
                 }
             }
 
@@ -566,35 +600,82 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
             return true;
         }
 
-        private static bool TryReadStat(int processId, out long residentPages, out long cpuTicks)
+        /// <summary>
+        /// Whether two processes use the same address space, from <c>kcmp(KCMP_VM)</c>. Any failure
+        /// (unsupported architecture, kernel without kcmp, seccomp, exited process) answers false,
+        /// which keeps the full resident reading.
+        /// </summary>
+        internal static bool SharesAddressSpace(int firstProcessId, int secondProcessId)
         {
-            residentPages = 0;
-            cpuTicks = 0;
+            var kcmp = RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X64 => 312L,
+                Architecture.Arm64 => 272L,
+                _ => -1L,
+            };
+            if (kcmp < 0)
+                return false;
+
             try
             {
-                var stat = File.ReadAllText($"/proc/{processId}/stat");
-                var commandEnd = stat.LastIndexOf(')');
-                if (commandEnd < 0 || commandEnd + 2 >= stat.Length)
-                    return false;
-
-                var fields = stat[(commandEnd + 2)..]
-                    .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                if (fields.Length <= 21 ||
-                    !long.TryParse(fields[11], out var userTicks) ||
-                    !long.TryParse(fields[12], out var kernelTicks) ||
-                    !long.TryParse(fields[21], out residentPages))
-                {
-                    return false;
-                }
-
-                residentPages = Math.Max(0, residentPages);
-                cpuTicks = SaturatingAdd(Math.Max(0, userTicks), Math.Max(0, kernelTicks));
-                return true;
+                return Syscall(kcmp, firstProcessId, secondProcessId, KcmpVm, 0, 0) == 0;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException)
             {
                 return false;
             }
+        }
+
+        private static string? ReadStatText(int processId)
+        {
+            try
+            {
+                return File.ReadAllText($"/proc/{processId}/stat");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        private static string? ReadChildrenText(int processId)
+        {
+            try
+            {
+                var childrenPath = $"/proc/{processId}/task/{processId}/children";
+                return File.Exists(childrenPath) ? File.ReadAllText(childrenPath) : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A child can exit while /proc is being sampled.
+                return null;
+            }
+        }
+
+        private static bool TryParseStat(string? stat, out long residentPages, out long cpuTicks)
+        {
+            residentPages = 0;
+            cpuTicks = 0;
+            if (stat is null)
+                return false;
+
+            var commandEnd = stat.LastIndexOf(')');
+            if (commandEnd < 0 || commandEnd + 2 >= stat.Length)
+                return false;
+
+            var fields = stat[(commandEnd + 2)..]
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (fields.Length <= 21 ||
+                !long.TryParse(fields[11], NumberStyles.Integer, CultureInfo.InvariantCulture, out var userTicks) ||
+                !long.TryParse(fields[12], NumberStyles.Integer, CultureInfo.InvariantCulture, out var kernelTicks) ||
+                !long.TryParse(fields[21], NumberStyles.Integer, CultureInfo.InvariantCulture, out residentPages))
+            {
+                return false;
+            }
+
+            residentPages = Math.Max(0, residentPages);
+            cpuTicks = SaturatingAdd(Math.Max(0, userTicks), Math.Max(0, kernelTicks));
+            return true;
         }
 
         private static long SaturatingMultiply(long left, long right)
@@ -609,6 +690,9 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
 
         [DllImport("libc", EntryPoint = "sysconf", SetLastError = true)]
         private static extern long SysConf(int name);
+
+        [DllImport("libc", EntryPoint = "syscall", SetLastError = true)]
+        private static extern long Syscall(long number, long first, long second, long type, long index1, long index2);
     }
 
     private sealed class SafeJobHandle : SafeHandleZeroOrMinusOneIsInvalid

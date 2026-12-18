@@ -1,5 +1,5 @@
 import { usePageRefreshPhase } from "@/lib/page-trust-context";
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { FinancialRecordExplorerShell } from "@/components/meridian/financial-record-explorer";
@@ -16,6 +16,9 @@ import { Combobox } from "@/components/ui/combobox";
 import { getFinancialRecordExplorer, getRunLedgerJournal, getRunTrialBalance } from "@/lib/api";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 import { DENSE_VIRTUALIZATION_THRESHOLD } from "@/lib/dense-table-virtualization";
+import { VALUE_STATE_LABELS } from "@/lib/format";
+import { utcDayOfInstant } from "@/lib/local-date";
+import { isIsoDate } from "@/lib/reporting-periods";
 import { cn } from "@/lib/utils";
 import { workstationRunLedgerExportEndpoint } from "@/lib/workstation-endpoints";
 import { STRATEGY_RUN_LEDGER_RUN_SELECT_ID } from "@/app-shell.operating-scope";
@@ -35,6 +38,29 @@ import type {
   LedgerTrialBalanceLine
 } from "@/types";
 
+// Only the server's scope and row ownership attest to this proof. Saved views
+// deliberately cover other accessible runs and must remain available for navigation.
+function matchesRun(explorer: FinancialRecordExplorerDto, runId: string): boolean {
+  const scopes = explorer.scopeItems.filter((item) => /^run( id)?$/i.test(item.label.trim()));
+  return explorer.explorerId === "ledger" && scopes.length === 1 && scopes[0].value === runId
+    && explorer.rows.every((row) => row.sourceRunId === runId);
+}
+
+function isTrialLine(line: LedgerTrialBalanceLine): boolean {
+  return typeof line?.accountName === "string" && typeof line.accountType === "string"
+    && Number.isFinite(line.balance) && Number.isSafeInteger(line.entryCount) && line.entryCount >= 0;
+}
+
+function isJournalLine(line: LedgerJournalLine, asOfDate: string): boolean {
+  if (typeof line?.journalEntryId !== "string" || !line.journalEntryId.trim()
+    || !Number.isFinite(line.totalDebits) || !Number.isFinite(line.totalCredits)
+    || !Number.isSafeInteger(line.lineCount) || line.lineCount < 0) return false;
+  // A DateTimeOffset without its offset cannot prove the UTC posting day.
+  if (typeof line.timestamp !== "string" || !/^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:\d{2})$/.test(line.timestamp)) return false;
+  const day = utcDayOfInstant(line.timestamp);
+  return day !== null && (!asOfDate || day <= asOfDate);
+}
+
 /**
  * The strategy run's ledger — a simulation artifact, not the fund's book.
  *
@@ -48,8 +74,14 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
 } = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const runId = searchParams.get("runId")?.trim() || null;
-  const requestedDate = searchParams.get("asOf") ?? "";
-  const asOfDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : "";
+  const requestedDates = searchParams.getAll("asOf");
+  const requestedDate = requestedDates[0] ?? "";
+  // Only an absent parameter means run end. Never widen a broken saved link.
+  const invalidDate = requestedDates.length > 0
+    && (requestedDates.length !== 1 || !isIsoDate(requestedDate) || requestedDate.startsWith("0000-"));
+  const asOfDate = invalidDate ? "" : requestedDate;
+  const dateInput = useRef<HTMLInputElement>(null);
+  const [retry, setRetry] = useState(0);
   // The selected date is inclusive in UTC, independent of the operator's browser timezone.
   const asOf = asOfDate ? `${asOfDate}T23:59:59.9999999Z` : undefined;
 
@@ -81,11 +113,23 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
     // Scoped to the run on screen. Unscoped, the explorer answered for whichever run was newest,
     // so an operator reading an older run saw that run's rows under the newest run's header,
     // proof links and scope.
-    getFinancialRecordExplorer("ledger", { signal: controller.signal }, runId ? [{ filterId: "run", value: runId }] : [])
+    getFinancialRecordExplorer("ledger", { signal: controller.signal, allowDevelopmentFallback: false }, runId ? [{ filterId: "run", value: runId }] : [])
       .then((dto) => {
         if (!controller.signal.aborted) {
+          if (!dto || dto.isBlocked || !Array.isArray(dto.rows) || !Array.isArray(dto.savedViews)) {
+            throw new Error("Run ledger explorer is unavailable.");
+          }
+          const mismatch = runId && !matchesRun(dto, runId);
           setExplorer(dto);
-          setExplorerRunId(runId);
+          if (mismatch) {
+            setExplorerRunId(null);
+            setExplorerError({
+              summary: "Ledger proof does not match the selected run. Proof links are hidden.",
+              details: []
+            });
+          } else {
+            setExplorerRunId(runId);
+          }
           setExplorerLoading(false);
         }
       })
@@ -100,11 +144,11 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
     return () => {
       controller.abort();
     };
-  }, [runId]);
+  }, [runId, retry]);
 
   useLayoutEffect(() => {
     setSelectedRowId(null);
-    if (!runId) {
+    if (!runId || invalidDate) {
       setTrialBalanceRows([]);
       setTrialBalanceError(null);
       setTrialBalanceLoading(false);
@@ -132,14 +176,16 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
       if (++successfulReads === 2) onLedgerRead?.({ runId, asOf: asOfDate });
     };
     const cutoff = asOf ? { asOf } : undefined;
-    getRunTrialBalance(runId, cutoff, { signal: controller.signal })
+    const request = { signal: controller.signal, allowDevelopmentFallback: false };
+    getRunTrialBalance(runId, cutoff, request)
       .then((rows) => {
         if (!controller.signal.aborted) {
+          if (!Array.isArray(rows) || !rows.every(isTrialLine)) throw new Error("Invalid trial balance response.");
           setTrialBalanceRows(rows);
-          recordRead();
           // Resolved from the rows themselves rather than reset to a fixed basis: see
           // resolveAvailableAccountingBasis for why neither keeping nor pinning the selection works.
           setSelectedBasis(resolveAvailableAccountingBasis(rows));
+          recordRead();
         }
       })
       .catch((err) => {
@@ -155,9 +201,13 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
         }
       });
 
-    getRunLedgerJournal(runId, cutoff, { signal: controller.signal })
+    getRunLedgerJournal(runId, cutoff, request)
       .then((lines) => {
         if (!controller.signal.aborted) {
+          if (!Array.isArray(lines) || !lines.every((line) => isJournalLine(line, asOfDate))) {
+            setJournalErrorText("Journal entries could not be verified for the selected scope.");
+            return;
+          }
           setJournalLines(lines);
           recordRead();
         }
@@ -178,10 +228,10 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
       controller.abort();
       onLedgerRead?.(null);
     };
-  }, [asOf, asOfDate, runId, onLedgerRead]);
+  }, [asOf, asOfDate, invalidDate, runId, onLedgerRead, retry]);
 
   usePageRefreshPhase(
-    explorerLoading || trialBalanceLoading || journalLoading ? "refreshing"
+    invalidDate ? "failed" : explorerLoading || trialBalanceLoading || journalLoading ? "refreshing"
       : runId && trialBalanceError && journalErrorText ? "failed"
         : explorerError || trialBalanceError || journalErrorText ? "partial" : null
   );
@@ -221,7 +271,7 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
       seen.set(id, view.label?.trim() || id);
     }
 
-    if (seen.size === 0) {
+    if (seen.size === 0 && explorerRunId === runId) {
       for (const row of explorer?.rows ?? []) {
         const id = row.sourceRunId?.trim();
         if (!id || seen.has(id)) continue;
@@ -232,7 +282,12 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
     // Deep links may name a run outside the published choices. Keep its exact scope visible.
     if (runId && !seen.has(runId)) seen.set(runId, runId);
     return [...seen].map(([value, label]) => ({ value, label }));
-  }, [explorer, runId]);
+  }, [explorer, explorerRunId, runId]);
+
+  function focusScope() {
+    if (runId) dateInput.current?.focus();
+    else document.getElementById(STRATEGY_RUN_LEDGER_RUN_SELECT_ID)?.focus();
+  }
 
   function selectRun(nextRunId: string) {
     const next = new URLSearchParams(searchParams);
@@ -245,6 +300,11 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
     setSearchParams(next, { replace: true });
   }
 
+  const scopeHint = invalidDate ? "Check date" : !runId ? "Choose a run" : null;
+  const rowsLabel = scopeHint ?? (trialBalanceLoading ? "Loading…" : trialBalanceError ? VALUE_STATE_LABELS.unavailable : trialBalanceView.filteredRowCountLabel);
+  const journalLabel = scopeHint ?? (journalLoading ? "Loading…" : journalErrorText ? VALUE_STATE_LABELS.unavailable : String(journalEvidence.rows.length));
+  const ledgerReady = !invalidDate && !trialBalanceLoading && !journalLoading && !trialBalanceError && !journalErrorText;
+
   return (
     <FinancialRecordExplorerShell
       explorerLabel="Financial Record Explorer"
@@ -255,23 +315,23 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
         { id: "workspace", label: "Workspace", value: "Strategy" },
         { id: "source", label: "Ledger source", value: "Strategy run (simulation) — not the posted journal" },
         { id: "run-id", label: "Run ID", value: runId ?? "No run selected" },
-        { id: "as-of", label: "As of (UTC)", value: asOfDate || "Run end" }
+        { id: "as-of", label: "As of (UTC)", value: invalidDate ? "Invalid date" : asOfDate || "Run end" }
       ]}
       savedViews={[]}
       summaryItems={[
-        { id: "rows", label: "Rows", value: trialBalanceView.filteredRowCountLabel },
-        { id: "journal", label: "Journal entries", value: journalLoading ? "…" : String(journalEvidence.rows.length) }
+        { id: "rows", label: "Rows", value: rowsLabel },
+        { id: "journal", label: "Journal entries", value: journalLabel }
       ]}
       appliedFilters={[]}
-      explorer={runId && explorerRunId === runId && !asOf && !explorerLoading ? explorer : null}
+      explorer={runId && ledgerReady && explorerRunId === runId && !asOf && !explorerLoading ? explorer : null}
       scopeControls={
         <div className="flex flex-wrap items-start gap-4" role="group" aria-label="Run ledger scope">
           <FormRow
             label="Strategy run"
             labelFor={STRATEGY_RUN_LEDGER_RUN_SELECT_ID}
             className="w-full max-w-sm"
-            hint={<span id="run-ledger-run-help">{explorerError
-              ? "Run choices could not be loaded. Refresh this page to try again."
+            hint={<span id="run-ledger-run-help">{explorerError && !explorer
+              ? invalidDate ? "Run choices could not be loaded. Resolve the date first." : "Run choices could not be loaded. Select Retry ledger to try again."
               : explorerLoading
                 ? "Loading available strategy runs…"
                 : runOptions.length === 0
@@ -292,7 +352,9 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
           <FormRow label="As of date (UTC)" labelFor="run-ledger-as-of" className="w-full max-w-sm">
             <div className="flex items-center gap-2">
               <Input
+                ref={dateInput}
                 id="run-ledger-as-of"
+                aria-invalid={invalidDate}
                 type="date"
                 value={asOfDate}
                 disabled={!runId}
@@ -308,23 +370,36 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
               <Button
                 type="button"
                 variant="outline"
-                disabled={!asOfDate}
+                disabled={!asOfDate && !invalidDate}
                 onClick={() => {
                   const next = new URLSearchParams(searchParams);
                   next.delete("asOf");
+                  focusScope();
                   setSearchParams(next, { replace: true });
                   setSelectedRowId(null);
                 }}
               >Run end</Button>
             </div>
-            <p id="run-ledger-as-of-help" className="mt-1 text-xs text-muted-foreground">
-              Balances and journal include postings through the selected UTC date.
-            </p>
+            {invalidDate ? (
+              <p id="run-ledger-as-of-help" role="alert" className="mt-1 text-sm text-danger">
+                Choose a valid UTC date or select Run end to view and download this ledger.
+              </p>
+            ) : (
+              <p id="run-ledger-as-of-help" className="mt-1 text-xs text-muted-foreground">
+                Balances and journal include postings through the selected UTC date.
+              </p>
+            )}
           </FormRow>
+          {!invalidDate && (trialBalanceError || journalErrorText || explorerError) ? (
+            <Button type="button" variant="outline" className="self-center" onClick={() => {
+              focusScope();
+              setRetry((attempt) => attempt + 1);
+            }}>Retry ledger</Button>
+          ) : null}
         </div>
       }
     >
-      {runId ? (
+      {runId && ledgerReady ? (
         <div className="mb-4 flex flex-wrap items-end gap-2">
           <FormRow label="Accounting export format" labelFor="run-ledger-export-format">
             <Select id="run-ledger-export-format" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}>
@@ -344,7 +419,7 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
           </p>
         </div>
       ) : null}
-      <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]">
+      {!invalidDate ? <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]">
         <Card aria-labelledby="run-trial-balance-title" className="panel-surface">
           <CardHeader>
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -354,7 +429,7 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
             <CardDescription>{trialBalanceView.description}</CardDescription>
           </CardHeader>
           <CardContent>
-            <span className="sr-only" aria-live="polite">{trialBalanceView.statusAnnouncement}</span>
+            <span className="sr-only" aria-live="polite">{runId ? trialBalanceView.statusAnnouncement : null}</span>
             {trialBalanceView.basisOptions.length > 0 ? (
               <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Accounting basis">
                 {trialBalanceView.basisOptions.map((option) => (
@@ -387,7 +462,7 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
                       className="pl-9"
                     />
                   </div>
-                  <span className="font-mono text-xs text-muted-foreground">{trialBalanceView.filteredRowCountLabel}</span>
+                  <span className="font-mono text-xs text-muted-foreground">{rowsLabel}</span>
                 </div>
               </FormRow>
             </div>
@@ -432,7 +507,10 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
                     : "border-border/70 bg-secondary/25 text-muted-foreground"
                 )}
               >
-                <div className="text-sm font-semibold text-foreground">{trialBalanceView.emptyTitle}</div>
+                <div className="text-sm font-semibold text-foreground">
+                  {!runId ? "Choose a strategy run" : trialBalanceError ? "Trial balance unavailable"
+                    : trialBalanceLoading ? "Loading trial balance" : trialBalanceView.emptyTitle}
+                </div>
                 <p className="mt-2 text-sm leading-6">
                   {trialBalanceView.errorText
                     ?? trialBalanceView.loadingText
@@ -454,7 +532,9 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
             <CardDescription>{trialBalanceView.basisBridge.description}</CardDescription>
           </CardHeader>
           <CardContent>
-            <BasisBridgeRows bridge={trialBalanceView.basisBridge} />
+            {!runId || trialBalanceLoading || trialBalanceError ? (
+              <p className="text-sm text-muted-foreground">{rowsLabel}</p>
+            ) : <BasisBridgeRows bridge={trialBalanceView.basisBridge} />}
           </CardContent>
         </Card>
         <Card className="panel-surface">
@@ -463,7 +543,9 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
             <CardDescription>{journalEvidence.description}</CardDescription>
           </CardHeader>
           <CardContent>
-            {journalLoading ? (
+            {!runId ? (
+              <p className="text-sm text-muted-foreground">Select a run to view its journal.</p>
+            ) : journalLoading ? (
               <p role="status" aria-busy="true" aria-live="polite" className="rounded-md border border-border/70 bg-secondary/25 px-3 py-2 text-sm text-muted-foreground">
                 Loading journal lineage for this run.
               </p>
@@ -497,7 +579,7 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
             ) : null}
           </CardContent>
         </Card>
-      </div>
+      </div> : null}
     </FinancialRecordExplorerShell>
   );
 }

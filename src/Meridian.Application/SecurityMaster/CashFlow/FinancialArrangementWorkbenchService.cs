@@ -12,6 +12,7 @@ public interface IFinancialArrangementWorkbenchService
     Task<FinancialArrangementPreview> PreviewAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     Task<FinancialArrangementComparison> CompareAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default);
     FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request);
+    FinancialArrangementRevisionHistory ReconstructRevisions(FinancialArrangementRevisionHistoryRequest request);
     Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     FinancialArrangementEvidenceReplay ReplayEvidence(string packageJson, CancellationToken ct = default);
     Task<FinancialArrangementPeriodComparison> ComparePeriodsAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default);
@@ -86,6 +87,10 @@ public sealed class FinancialArrangementWorkbenchService(
 
     public FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request)
         => FinancialArrangementAnalysis.PreviewAmendment(request, calendars);
+
+    /// <summary>Recorded amendments applied in order against the installed calendars; nothing is stored or applied.</summary>
+    public FinancialArrangementRevisionHistory ReconstructRevisions(FinancialArrangementRevisionHistoryRequest request)
+        => FinancialArrangementRevisions.Reconstruct(request, calendars);
 
     /// <summary>
     /// Calculates once against the installed dependencies and returns a complete, user-held evidence

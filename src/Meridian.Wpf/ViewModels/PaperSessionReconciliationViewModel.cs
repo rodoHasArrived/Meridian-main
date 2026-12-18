@@ -16,12 +16,16 @@ public sealed class PaperSessionReconciliationViewModel : BindableBase
     public PaperSessionReconciliationViewModel(ApiClientService api)
     {
         _api = api;
+        Tca = new PaperSessionTcaViewModel(api);
         LoadSessionsCommand = new AsyncRelayCommand(LoadSessionsAsync);
         ReviewCommand = new AsyncRelayCommand(ReviewAsync, () => Session is not null);
     }
 
     public IAsyncRelayCommand LoadSessionsCommand { get; }
     public IAsyncRelayCommand ReviewCommand { get; }
+
+    /// <summary>Transaction costs for the same selected session; reading them is independent of reconciliation.</summary>
+    public PaperSessionTcaViewModel Tca { get; }
 
     public IReadOnlyList<PaperSessionSummaryDto> Sessions
     {
@@ -40,6 +44,7 @@ public sealed class PaperSessionReconciliationViewModel : BindableBase
             ReviewCommand.NotifyCanExecuteChanged();
             Evidence = null;
             Status = string.Empty;
+            Tca.SessionId = value?.SessionId;
         }
     }
 

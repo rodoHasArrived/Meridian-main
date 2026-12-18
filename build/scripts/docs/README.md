@@ -512,15 +512,17 @@ Generates documentation health metrics with scoring.
 python3 generate-health-dashboard.py \
   --output docs/status/doc-health-dashboard.md \
   --json-output health.json \
-  --volatile-json-output artifacts/docs/doc-health-line-metrics.json
+  --details-json-output artifacts/docs/doc-health-details.json
 ```
 
-`--json-output` writes the tracked, merge-stable payload: file, orphan, heading, staleness and
-marker counts plus a `signal_digest` of them. Line counts (`total_lines`, `average_lines`, per-file
-`line_count`) change on every Markdown edit, so they are written only to the optional untracked
-`--volatile-json-output` path. Independent Markdown edits therefore do not conflict on the
-dashboard. Concurrent signal changes, such as two branches that each add a file, conflict on the
-digest line instead of merging into a wrong count.
+`--json-output` writes the tracked, merge-stable payload: the health score, its rating and a
+whole-percent ratio per score component. It carries no absolute counts, file lists or per-file
+entries, because every pull request that added or removed a Markdown file changed them and made
+every other open docs pull request conflict on the dashboard after each merge. One added file
+moves a ratio by well under a percentage point, and each ratio has its own block, so parallel pull
+requests normally leave the dashboard unchanged or merge cleanly. `--summary` prints the absolute
+counts, and the optional untracked `--details-json-output` path (older spelling
+`--volatile-json-output`) receives counts, file lists and per-file line counts.
 
 ### repair-links.py
 
@@ -945,7 +947,13 @@ parameter), and `*Subroute` helpers; dashboard call sites through the endpoint r
 in `src/Meridian.Ui/dashboard/src/lib/`. A route is `wired` when a non-registry dashboard module
 resolves to it, `registry-only` when just the registry declares it, and `unwired` otherwise.
 Routes the browser is not meant to call (probes, provider webhooks, `410 Gone` tombstones,
-desktop-only handoffs) are listed separately with the reason, not silently dropped. Use
+desktop-only handoffs) are listed separately with the reason, not silently dropped. A route the
+browser does not call but the WPF workstation, the shared desktop clients
+(`src/Meridian.Ui.Services`) or the MCP read tools (`src/Meridian.Mcp`, whose routes are written
+relative to the API base) reference is reported under "Served by another client only" with
+those clients named, and is not counted as actionable; the actionable list is the browser gaps no
+supported client reaches. C# comments are stripped before scanning, and an interpolated
+`{expression}` in a C# `$"..."` route matches any segment. Use
 `--fail-on-unresolved` to gate on route expressions the analyzer cannot fold to a literal.
 All source scans prune dependency, build, and cache directories before descending, so local
 package junctions cannot recurse back into the repository or invent route coverage.

@@ -37,6 +37,28 @@ public static class HoldingsSnapshotSchema
         Quantity, Currency, CostBasisPerUnit, MarketValue, Amount, SourceRecordId
     ];
 
+    /// <summary>Typed cells and column meanings for the canonical <c>.xlsx</c> export.</summary>
+    public static readonly ExchangeWorkbookLayout WorkbookLayout = new(
+        "holdings",
+        new HashSet<string>(StringComparer.Ordinal) { Quantity, CostBasisPerUnit, MarketValue, Amount },
+        new HashSet<string>(StringComparer.Ordinal) { AsOfDate },
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [SchemaVersionField] = "Contract version (1). Other versions are rejected, never reinterpreted.",
+            [RecordType] = "position or cash.",
+            [AccountId] = "External account identifier. One account per file.",
+            [AsOfDate] = "Observation date. One date per file.",
+            [InstrumentIdType] = "TICKER, ISIN, CUSIP, ... (positions only).",
+            [InstrumentId] = "Instrument identifier (positions only).",
+            [AssetClass] = "Asset class; openings accept unit-priced equities only.",
+            [Quantity] = "Signed units; negative is short (positions only).",
+            [Currency] = "ISO 4217 native currency of the row. Never converted.",
+            [CostBasisPerUnit] = "Cost per unit in the row currency. Empty means unknown, never zero.",
+            [MarketValue] = "Observed market value. Empty means unknown.",
+            [Amount] = "Cash balance in the row currency (cash rows only). Explicit 0 is evidence.",
+            [SourceRecordId] = "Source system row identity; unique in the file."
+        });
+
     /// <summary>Every field a mapping profile may bind to a source column.</summary>
     public static readonly IReadOnlySet<string> MappableFields = new HashSet<string>(StringComparer.Ordinal)
     {

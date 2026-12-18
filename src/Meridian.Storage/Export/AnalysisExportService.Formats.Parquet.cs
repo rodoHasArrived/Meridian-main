@@ -48,7 +48,10 @@ public sealed partial class AnalysisExportService
                         ValidateMembership(record, sourceFile.Symbol, eventType);
                         members.Add(sourceFile.Symbol!.ToUpperInvariant());
                         if (!profile.SplitBySymbol)
+                        {
                             record.TryAdd("Symbol", sourceFile.Symbol);
+                            record["EffectiveSymbol"] = sourceFile.Symbol;
+                        }
                         records.Add(record);
                     }
                 }
@@ -107,8 +110,12 @@ public sealed partial class AnalysisExportService
 
     private static void ValidateMembership(Dictionary<string, object?> record, string? symbol, string eventType)
     {
-        if (string.IsNullOrWhiteSpace(symbol) || (record.TryGetValue("Symbol", out var actual) &&
-            !symbol.Equals(actual as string, StringComparison.OrdinalIgnoreCase)))
+        var declaredSymbol = record.GetValueOrDefault("CanonicalSymbol")
+            ?? (record.TryGetValue("Symbol", out var rawSymbol) ? rawSymbol : symbol);
+        if (string.IsNullOrWhiteSpace(symbol) ||
+            !symbol.Equals(declaredSymbol as string, StringComparison.OrdinalIgnoreCase) ||
+            (record.TryGetValue("EffectiveSymbol", out var effectiveSymbol) &&
+                !symbol.Equals(effectiveSymbol as string, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException($"Conflicting or missing Parquet symbol for '{symbol}'.");
 
         if (record.TryGetValue("Payload", out var payload) && payload is JsonElement envelope)
@@ -181,8 +188,13 @@ public sealed partial class AnalysisExportService
     private static ParquetDataColumn BuildParquetColumn(string name, object?[] values, bool hasBasis)
     {
         var present = values.OfType<object>().ToArray();
-        if (present.Length == 0 && !(hasBasis && name.Equals("IsAdjusted", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException($"Parquet column '{name}' has only nulls and no declared type.");
+        if (present.Length == 0)
+        {
+            if (name.Equals("CanonicalSymbol", StringComparison.OrdinalIgnoreCase))
+                return new(new DataField<string>(name, nullable: true), new string?[values.Length]);
+            if (!(hasBasis && name.Equals("IsAdjusted", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException($"Parquet column '{name}' has only nulls and no declared type.");
+        }
         if (present.All(v => v is bool))
             return new(new DataField<bool?>(name), values.Cast<bool?>().ToArray());
         if (present.All(v => v is string))

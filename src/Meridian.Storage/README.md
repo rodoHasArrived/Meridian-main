@@ -69,6 +69,22 @@ subject, evidence and a revision workflow's accounting scope immutable. No rows 
 rewritten. The scoped schema-control waiver explains the index replacement; it authorizes neither
 live execution nor data deletion.
 
+PostgreSQL `GetCurrentDetailsAsync` accepts at most 256 input IDs before deduplication.
+A prepared reference lookup must match an identifier against the terms of the same revision.
+At READ COMMITTED, one pooled connection can return old terms and a newly committed ticker.
+The four SELECTs now share a REPEATABLE READ snapshot for committed IDs. Separate batches
+can see different commits. The active mutation's own ID stays on its serialized READ COMMITTED
+lease. Projection and alias writers both update the parent tuple, so the reader compares
+its PostgreSQL `xmin` before and after assembly, retries that read once on change, then
+reports a mutation conflict on a second change. Other IDs cannot see local writes.
+
+`SecurityMasterPostgresBatchTests` commits an amendment after each of the first three SELECTs
+in turn. A single statement with aggregated children would also provide one snapshot but would
+require new decoding and ordering logic. A projection version check misses same-version
+replacements and independent alias changes, and even an uncontended check adds a fifth query.
+The snapshot preserves the existing 48 data queries for 3,000 IDs, with transaction completion
+adding a round trip per batch.
+
 Security Master projection storage composes one `SecurityTermsStorageContribution` for each of
 the 32 asset classes through `SecurityTermsStorageModules` (`SecurityMaster/AssetPacks/`). A
 declarative class contributes its `SecurityTermsProjectionDescriptor`; Option and CustomAsset
@@ -488,6 +504,8 @@ that cannot fsync a directory at all (`EINVAL`, `EBADF`, `ENOTSUP`) are counted 
 torn final line first; `JsonlStorageSink` uses the same torn-tail repair for its day files. Use it
 for logs that grow with every event. `AtomicFileWriter.AppendLinesAsync` still copies the whole
 destination per call and remains for small, low-frequency artifacts.
+
+The read-only `meridian_recipes` view supplies [decimal recipes](../../docs/operators/research-working-sets.md#decimal-recipes-in-the-sql-workbench) for unit cost, simple average price and VWAP.
 
 Workstation SQL queries retain a completed result once for export. `DataQuery.MaxRows` limits
 the preview; SQL-authored limits remain part of the result. Retention defaults are 250,000 rows,
@@ -2068,6 +2086,7 @@ authority.
 ## Audit hardening (2026-11)
 
 - **Portable packages.** `PortableDataPackager` writes through `AtomicFileWriter.WriteStreamAsync`, so a cancelled or failed run never leaves a truncated `.zip` under the final name. The package checksum and size are recorded only on the returned manifest and `PackageResult`, and they match the file on disk. The manifest embedded in the zip leaves them empty, because a file cannot contain its own hash; `ListPackageContentsAsync` reports the size from the file on disk. The embedded manifest is written as the last entry, so it includes the supplementary-file inventory.
+- **Package verification and format compatibility.** `ValidatePackageAsync` hashes every declared data file in place, without extracting it, and compares it with the manifest size and SHA-256 digest. A package is valid only when no file is missing, corrupt or carries a malformed digest, and when no entry would make import refuse the package. Such entries are undeclared, escape the destination or are repeated. Files with no recorded digest leave the package valid but are listed in `UnverifiedFiles`, and `ContentVerified` stays false. Validation and import both call `PackageFormatCompatibility.Assess` first. They refuse a manifest with format major version other than 1, a malformed version, or a `minRequiredVersion` newer than this build's reader version (`1.6.1`). Refusal happens before any ledger or data entry is read, and import leaves the destination untouched. Manifests that omit the version fields are read as format 1, the original baseline. Validation does not assess provider licensing, dataset completeness or financial reconstruction.
 - **Parquet conversion.** `ParquetConversionService` writes atomically and throws on cancellation, so a partial output can never be mistaken for a completed conversion.
 - **ETL audit and reject logs.** `EtlAuditStore` and `EtlRejectSink` append through `DurableLineAppender`. Appends to one file are serialized by striped locks, hashed case-insensitively on Windows and macOS, and each line is flushed to disk. When a log file or job directory is newly created, its directory entry is fsynced before the append is acknowledged.
 

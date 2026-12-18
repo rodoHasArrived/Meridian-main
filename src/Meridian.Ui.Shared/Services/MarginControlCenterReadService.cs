@@ -50,7 +50,10 @@ public sealed class MarginControlCenterReadService(
             .ThenBy(static item => item.Snapshot.AccountId, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        var accounts = latestAccounts.Select(item => BuildAccount(item, now, certifications)).ToArray();
+        var accounts = latestAccounts
+            .Select(item => BuildAccount(item, now, certifications))
+            .Select(static account => account with { CertificationReadiness = MarginCertificationReadiness.Evaluate(account) })
+            .ToArray();
         var providerGroups = accounts.ToLookup(static account => account.ProviderId, StringComparer.OrdinalIgnoreCase);
         var primes = providerGroups
             .SelectMany(provider => provider
@@ -85,7 +88,8 @@ public sealed class MarginControlCenterReadService(
                 ? "Import or schedule an Alpaca or IB Flex statement containing account and position sections."
                 : alerts.Any(static alert => alert.Severity == "Critical")
                     ? "Review critical provider margin restrictions and contact the broker before changing exposure."
-                    : "Review provider-versus-shadow variance, then certify eligible end-of-day account snapshots.");
+                    : "Review provider-versus-shadow variance, then certify eligible end-of-day account snapshots.",
+            CertificationReadyAccountCount: accounts.Count(static account => account.CertificationReadiness?.CanCertify == true));
     }
 
     public async Task<MarginCertificationResultDto> CertifyAsync(
@@ -110,14 +114,12 @@ public sealed class MarginControlCenterReadService(
             throw new KeyNotFoundException("The margin account snapshot is not available.");
         if (account.AsOf != request.AsOf || !string.Equals(account.EvidencePath, request.EvidencePath, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The margin snapshot changed; refresh before certifying it.");
-        if (account.SnapshotPhase != "EndOfDay")
-            throw new InvalidOperationException("Intraday snapshots are provisional and cannot be certified as end of day.");
-        if (account.CertificationState == "StaleEvidence")
-            throw new InvalidOperationException("The margin snapshot is stale; fetch current provider evidence before certification.");
-        if (account.ActivityComplete == false)
-            throw new InvalidOperationException("The activity cursor is incomplete; fetch the account again before certification.");
-        if (account.RiskLevel == "Critical")
-            throw new InvalidOperationException("Critical provider margin conditions must be resolved before certification.");
+        // Enforce the same rule the read view publishes, so a refusal here is always the reason the
+        // operator was already shown. A certified snapshot is refused rather than re-stamped, which
+        // keeps the original certifier, time and note as retained evidence.
+        var readiness = account.CertificationReadiness ?? MarginCertificationReadiness.Evaluate(account);
+        if (!readiness.CanCertify)
+            throw new InvalidOperationException(readiness.Reason);
 
         var result = new MarginCertificationResultDto(
             ProviderId: account.ProviderId,
