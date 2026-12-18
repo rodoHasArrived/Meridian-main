@@ -182,6 +182,34 @@ export const RATCHETS = {
       return [...source.matchAll(RAW_SELECT)].length;
     }
   },
+  rawScreenInputs: {
+    description: "native <input> elements in screens/ (review for the shared Input adapter)",
+    screensOnly: true,
+    count(source) {
+      return [...source.matchAll(/<input\b/g)].length;
+    }
+  },
+  rawScreenTextareas: {
+    description: "native <textarea> elements in screens/ (use the shared TextArea adapter)",
+    screensOnly: true,
+    count(source) {
+      return [...source.matchAll(/<textarea\b/g)].length;
+    }
+  },
+  rawScreenButtons: {
+    description: "native <button> elements in screens/ (review for the shared Button adapter)",
+    screensOnly: true,
+    count(source) {
+      return [...source.matchAll(/<button\b/g)].length;
+    }
+  },
+  rawScreenTables: {
+    description: "native <table> elements in screens/ (review for the shared table adapters)",
+    screensOnly: true,
+    count(source) {
+      return [...source.matchAll(/<table\b/g)].length;
+    }
+  },
   prefixedCurrency: {
     description: "formatPrefixedCurrency, formatSignedCurrency or formatCompactCurrency in screens/, which always print \"$\" (use formatCurrencyAmount(value, currency) from @/lib/format)",
     count(source) {
@@ -238,6 +266,7 @@ export function scanRatchets(dashboardRoot = DASHBOARD_ROOT) {
     const source = fs.readFileSync(file, "utf8");
     const relative = path.relative(dashboardRoot, file).split(path.sep).join("/");
     for (const [name, ratchet] of Object.entries(RATCHETS)) {
+      if (ratchet.screensOnly && !relative.startsWith("src/screens/")) continue;
       const count = ratchet.count(source);
       if (count > 0) {
         result[name][relative] = count;

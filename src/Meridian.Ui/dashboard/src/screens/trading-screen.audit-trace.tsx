@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { TimeText } from "@/components/ui/time-text";
 import { executionEventLabel, formatEnumLabel } from "@/lib/display-labels";
@@ -137,10 +138,10 @@ export function ExecutionAuditTrace({ result }: { result: AuditTrailExplorerResu
             {selected.reason || selected.message ? <p className="mt-2 break-words text-xs">{[selected.reason, selected.message].filter(Boolean).join(" · ")}</p> : null}
             {related.length ? <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="Related returned events">
               <span className="text-xs text-muted-foreground">Recorded links:</span>
-              {related.map((entry) => <button key={entry.auditId} type="button" className="rounded-[2px] border border-border bg-background px-2 py-1 text-xs focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary"
+              {related.map((entry) => <Button key={entry.auditId} type="button" variant="outline" size="sm"
                 onClick={() => { setCorrelationFilter(""); setSelectedId(entry.auditId); }} aria-label={`Inspect related event ${entry.auditId}: ${relationLabel(selected, entry)}`}>
                 {relationLabel(selected, entry)} · {entry.objectId} · {executionEventLabel(entry.action)}
-              </button>)}
+              </Button>)}
             </div> : <p className="mt-2 text-xs text-muted-foreground">No correlated or explicitly related event is present in the returned records.</p>}
             {missingObjects.length ? <p className="mt-2 break-all text-xs text-warning">Referenced objects without a returned event: {missingObjects.join(", ")}. They may be outside the filter or result limit; their state is unknown.</p> : null}
           </section> : null}

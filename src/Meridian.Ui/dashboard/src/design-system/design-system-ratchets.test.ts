@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { compareWithBaseline, isAdHocBadgeClass, RATCHETS, readBaseline, writeReducedBaseline, type RatchetCounts } from "../../scripts/design-system-ratchets.mjs";
+import { compareWithBaseline, isAdHocBadgeClass, RATCHETS, readBaseline, scanRatchets, writeReducedBaseline, type RatchetCounts } from "../../scripts/design-system-ratchets.mjs";
 
 const temporaryDirectories: string[] = [];
 afterEach(() => {
@@ -51,6 +51,38 @@ describe("design-system ratchets", () => {
     expect(RATCHETS.rawSelects.count("<Select id=\"a\"><option /></Select>")).toBe(0);
     expect(RATCHETS.rawSelects.count("<select\n  id=\"a\">")).toBe(1);
   });
+
+  it.each([
+    ["rawScreenInputs", "input", "Input"],
+    ["rawScreenTextareas", "textarea", "TextArea"],
+    ["rawScreenButtons", "button", "Button"],
+    ["rawScreenTables", "table", "DenseDataTable"]
+  ] as const)("counts native %s occurrences, including multiple tags on a line", (name, tag, adapter) => {
+    expect(RATCHETS[name].count(`<${tag} /><${tag}\n id="a" />`)).toBe(2);
+    expect(RATCHETS[name].count(`<${adapter} />`)).toBe(0);
+  });
+
+  it("limits the screen control ratchets to production screen files", () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "meridian-screen-ratchet-"));
+    temporaryDirectories.push(directory);
+    for (const owner of ["screens", "components"]) fs.mkdirSync(path.join(directory, "src", owner), { recursive: true });
+    fs.writeFileSync(path.join(directory, "src/screens/screen.tsx"), "<input /><button />");
+    fs.writeFileSync(path.join(directory, "src/screens/screen.test.tsx"), "<input />");
+    fs.writeFileSync(path.join(directory, "src/components/adapter.tsx"), "<input />");
+    const scan = scanRatchets(directory);
+    expect(scan.rawScreenInputs).toEqual({ "src/screens/screen.tsx": 1 });
+    expect(scan.rawScreenButtons).toEqual({ "src/screens/screen.tsx": 1 });
+  });
+
+  it.each(["rawScreenInputs", "rawScreenTextareas", "rawScreenButtons", "rawScreenTables"] as const)(
+    "rejects new %s occurrences even if another file improves", (name) => {
+      const baseline = counts();
+      baseline[name] = { "src/screens/old.tsx": 2 };
+      const current = counts();
+      current[name] = { "src/screens/new.tsx": 1 };
+      expect(compareWithBaseline(current, baseline).regressions).toHaveLength(1);
+    }
+  );
 
   it("keeps hand-styled native selects out of every component, not only screens", () => {
     const srcRoot = path.resolve(__dirname, "..");
