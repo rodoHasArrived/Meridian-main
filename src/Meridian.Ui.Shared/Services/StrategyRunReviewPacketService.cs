@@ -174,7 +174,9 @@ public sealed class StrategyRunReviewPacketService
         {
             // Unread is reported, never shown as nothing to review. The item names no run: the
             // fault is the store's, and the inbox keeps one such item whichever path raised it.
-            _logger.LogWarning(ex, "Unable to read the retained reviews of run {RunId}", runId);
+            var safeRunId = runId.Replace("\r", string.Empty, StringComparison.Ordinal)
+                .Replace("\n", string.Empty, StringComparison.Ordinal);
+            _logger.LogWarning(ex, "Unable to read the retained reviews of run {RunId}", safeRunId);
             return [StrategyRunReviewWorkItems.BuildUnavailable(DateTimeOffset.UtcNow)];
         }
     }
