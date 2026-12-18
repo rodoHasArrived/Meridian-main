@@ -55,6 +55,8 @@ public interface IFundAccountStore
     // Statement ingestion
     Task InsertCustodianStatementBatchAsync(CustodianStatementBatchDto batch, IReadOnlyList<CustodianPositionLineDto> lines, CancellationToken ct = default);
     Task InsertBankStatementBatchAsync(BankStatementBatchDto batch, IReadOnlyList<BankStatementLineDto> lines, CancellationToken ct = default);
+    Task<BankStatementBatchDto?> GetBankStatementBatchAsync(Guid accountId, Guid batchId, CancellationToken ct = default)
+        => Task.FromException<BankStatementBatchDto?>(new NotSupportedException("Retained bank statement batches are unavailable."));
     Task<IReadOnlyList<CustodianPositionLineDto>> GetCustodianPositionsAsync(Guid accountId, DateOnly asOfDate, CancellationToken ct = default);
     Task<IReadOnlyList<CustodianStatementBatchDto>> GetCustodianStatementBatchesAsync(Guid accountId, DateOnly asOfDate, CancellationToken ct = default);
     Task<CustodianHoldingSnapshotDto?> GetCustodianSnapshotAsync(Guid accountId, DateOnly asOf,

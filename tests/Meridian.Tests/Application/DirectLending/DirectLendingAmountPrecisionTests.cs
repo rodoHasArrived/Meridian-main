@@ -51,6 +51,82 @@ public sealed class DirectLendingAmountPrecisionTests
         DirectLendingServiceSupport.ValidateTerms(Terms(CurrencyCode.JPY, 150_000_000m)).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(CurrencyCode.USD, "1000.005")]
+    [InlineData(CurrencyCode.JPY, "1000.5")]
+    public async Task InMemoryCommands_RejectCommitmentsTheDurablePathCannotStoreExactly(
+        CurrencyCode currency, string invalidAmount)
+    {
+        var service = new InMemoryDirectLendingService();
+        var valid = Terms(currency, 1000m);
+        var invalid = valid with { CommitmentAmount = Parse(invalidAmount) };
+        var request = new CreateLoanRequest(Guid.NewGuid(), "Facility",
+            new BorrowerInfoDto(Guid.NewGuid(), "Borrower", null), valid.OriginationDate, invalid);
+
+        var create = () => service.CreateLoanAsync(request);
+        var createError = await create.Should().ThrowAsync<DirectLendingCommandException>();
+        createError.Which.Error.Should().Be(DirectLendingServiceSupport.ValidateCreateRequest(request));
+
+        var loan = await service.CreateLoanAsync(request with { Terms = valid });
+        var amend = () => service.AmendTermsAsync(loan.LoanId, new AmendLoanTermsRequest(invalid, "amend"));
+        var amendError = await amend.Should().ThrowAsync<DirectLendingCommandException>();
+        amendError.Which.Error.Should().Be(DirectLendingServiceSupport.ValidateTerms(invalid));
+        (await service.GetLoanAsync(loan.LoanId))!.TermsVersions.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(CurrencyCode.USD, "0.005")]
+    [InlineData(CurrencyCode.JPY, "0.5")]
+    public async Task InMemoryServicing_RejectsAmountsTheDurablePathCannotStoreWithoutMutation(
+        CurrencyCode currency, string invalidAmount)
+    {
+        var service = new InMemoryDirectLendingService();
+        var terms = Terms(currency, 1000m);
+        var date = terms.OriginationDate;
+        var loan = await service.CreateLoanAsync(new CreateLoanRequest(Guid.NewGuid(), "Facility",
+            new BorrowerInfoDto(Guid.NewGuid(), "Borrower", null), date, terms));
+        await service.ActivateLoanAsync(loan.LoanId, new ActivateLoanRequest(date));
+        await service.BookDrawdownAsync(loan.LoanId, new BookDrawdownRequest(100m, date, date, "draw"));
+        var amount = Parse(invalidAmount);
+        var before = await service.GetServicingStateAsync(loan.LoanId);
+        var historyCount = (await service.GetHistoryAsync(loan.LoanId)).Count;
+
+        Func<Task>[] commands =
+        [
+            () => service.BookDrawdownAsync(loan.LoanId, new BookDrawdownRequest(amount, date, date, "draw")),
+            () => service.ApplyPrincipalPaymentAsync(loan.LoanId, new ApplyPrincipalPaymentRequest(amount, date, "principal")),
+            () => service.ApplyMixedPaymentAsync(loan.LoanId, new ApplyMixedPaymentRequest(amount, date, null, "payment")),
+            () => service.AssessFeeAsync(loan.LoanId, new AssessFeeRequest("fee", amount, date, null)),
+            () => service.ApplyWriteOffAsync(loan.LoanId, new ApplyWriteOffRequest(amount, date, "write-off")),
+            () => service.RestructureLoanAsync(loan.LoanId, new RestructureLoanRequest(
+                RestructuringType.PrincipalHaircut, "restructure", date, HaircutAmount: amount))
+        ];
+        foreach (var command in commands)
+        {
+            var failure = await command.Should().ThrowAsync<DirectLendingCommandException>();
+            failure.Which.Error.Code.Should().Be(DirectLendingErrorCode.Validation);
+            (await service.GetServicingStateAsync(loan.LoanId)).Should().BeEquivalentTo(before);
+            (await service.GetHistoryAsync(loan.LoanId)).Should().HaveCount(historyCount);
+        }
+
+        await service.ApplyMixedPaymentAsync(loan.LoanId, new ApplyMixedPaymentRequest(101m, date, null, "excess"));
+        var withUnappliedCash = await service.GetServicingStateAsync(loan.LoanId);
+        withUnappliedCash!.Balances.UnappliedCash.Should().Be(1m);
+        historyCount = (await service.GetHistoryAsync(loan.LoanId)).Count;
+        Func<Task>[] cashCommands =
+        [
+            () => service.ApplyUnappliedCashAsync(loan.LoanId, new ApplyUnappliedCashRequest(amount, date, null, "apply")),
+            () => service.RefundUnappliedCashAsync(loan.LoanId, new RefundUnappliedCashRequest(amount, date, "refund"))
+        ];
+        foreach (var command in cashCommands)
+        {
+            var failure = await command.Should().ThrowAsync<DirectLendingCommandException>();
+            failure.Which.Error.Code.Should().Be(DirectLendingErrorCode.Validation);
+            (await service.GetServicingStateAsync(loan.LoanId)).Should().BeEquivalentTo(withUnappliedCash);
+            (await service.GetHistoryAsync(loan.LoanId)).Should().HaveCount(historyCount);
+        }
+    }
+
     private static decimal Parse(string value) => decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
 
     private static DirectLendingTermsDto Terms(CurrencyCode currency, decimal commitment) =>

@@ -2,6 +2,7 @@ using FluentAssertions;
 using Meridian.Contracts.Banking;
 using Meridian.FinancialOperations.Banking;
 using Meridian.Storage.Banking;
+using Meridian.Tests.FinancialOperations.Banking;
 using Meridian.TestSupport;
 using Npgsql;
 using Xunit;
@@ -25,6 +26,13 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
         {
             await _server.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    [BankingDatabaseFact]
+    public async Task PaymentLifecycle_MatchesSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_contract", CancellationToken.None);
+        await BankingServiceContractTests.AssertPaymentContractAsync(service);
     }
 
     [BankingDatabaseFact]
