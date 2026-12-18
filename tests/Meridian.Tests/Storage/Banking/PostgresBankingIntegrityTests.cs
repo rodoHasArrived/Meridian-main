@@ -295,6 +295,15 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
     }
 
     [BankingDatabaseFact]
+    public async Task ConcurrentEvidenceIdentityConflict_RetainsOneCanonicalResult()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var (_, service) = await CreateServiceAsync("banking_conflicting_evidence", cts.Token);
+        await Meridian.Tests.FinancialOperations.Banking.BankingServiceContractTests
+            .AssertConcurrentEvidenceIdentityConflictAsync(service);
+    }
+
+    [BankingDatabaseFact]
     public async Task RecordEvidence_ConcurrentReplayConflictAndRestart_ShouldRetainOneCanonicalResult()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));

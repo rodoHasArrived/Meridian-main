@@ -7,6 +7,50 @@ namespace Meridian.Tests.FinancialOperations.Banking;
 
 public sealed class BankingServiceContractTests
 {
+    [Fact]
+    public Task ConcurrentEvidenceIdentityConflict_RetainsOneCanonicalResult()
+        => AssertConcurrentEvidenceIdentityConflictAsync(new InMemoryBankingService());
+
+    internal static async Task AssertConcurrentEvidenceIdentityConflictAsync(IBankingService service)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var entityId = Guid.NewGuid();
+        var pending = await service.InitiatePaymentAsync(entityId,
+            new InitiatePaymentRequest(125m, new DateOnly(2026, 2, 1), "source", null, "USD"), cts.Token);
+        await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest("approved", "checker"), cts.Token);
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new[]
+        {
+            new RecordPaymentBankEvidenceRequest("BankConfirmation", ExternalRef: "bank-reference-a", EvidenceId: "bank-event"),
+            new RecordPaymentBankEvidenceRequest("BankConfirmation", ExternalRef: "bank-reference-b", EvidenceId: "bank-event")
+        };
+        var writes = requests.Select(request => Task.Run(async () =>
+        {
+            await start.Task.WaitAsync(cts.Token);
+            try
+            {
+                var transaction = await service.RecordPaymentBankEvidenceAsync(pending.PendingPaymentId, request, cts.Token);
+                return (Request: request, Transaction: transaction, Error: (Exception?)null);
+            }
+            catch (BankingConflictException error)
+            {
+                return (Request: request, Transaction: (BankTransactionDto?)null, Error: (Exception?)error);
+            }
+        })).ToArray();
+        start.SetResult();
+        var outcomes = await Task.WhenAll(writes).WaitAsync(cts.Token);
+        var winner = Assert.Single(outcomes, outcome => outcome.Transaction is not null);
+        var loser = Assert.Single(outcomes, outcome => outcome.Error is BankingConflictException);
+        var retained = Assert.Single(await service.GetBankTransactionsAsync(entityId, cts.Token));
+        Assert.Equal(winner.Transaction!.BankTransactionId, retained.BankTransactionId);
+        Assert.Equal(winner.Request.ExternalRef, retained.ExternalRef);
+        var replay = await service.RecordPaymentBankEvidenceAsync(pending.PendingPaymentId, winner.Request, cts.Token);
+        Assert.Equal(retained.BankTransactionId, replay!.BankTransactionId);
+        await Assert.ThrowsAsync<BankingConflictException>(() =>
+            service.RecordPaymentBankEvidenceAsync(pending.PendingPaymentId, loser.Request, cts.Token));
+        Assert.Single(await service.GetBankTransactionsAsync(entityId, cts.Token));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

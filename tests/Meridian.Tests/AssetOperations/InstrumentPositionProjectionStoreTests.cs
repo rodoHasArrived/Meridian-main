@@ -12,6 +12,52 @@ namespace Meridian.Tests.AssetOperations;
 public sealed class InMemoryInstrumentPositionProjectionStoreTests
 {
     [Fact]
+    public Task SameDayEconomicStateRevision_MatchSharedHistoryContract()
+        => AssertSameDayEconomicStateRevisionAsync(new InMemoryAssetOperationsProjectionStore());
+
+    internal static async Task AssertSameDayEconomicStateRevisionAsync(IInstrumentPositionProjectionStore store)
+    {
+        var initial = InstrumentPositionProjectionFixture.CreateStrict();
+        await store.UpsertAsync(initial.Role, initial.Position, initial.State, 0,
+            InstrumentPositionProjectionFixture.Approval);
+        var advanced = InstrumentPositionProjectionFixture.AdvanceStrict(initial);
+        var source = advanced.State.SourceEvent! with { EffectiveDate = initial.State.AsOfDate };
+        var lineage = advanced.State.ProjectionLineage! with
+        {
+            ProjectionAsOfDate = initial.State.AsOfDate,
+            TriggerEvent = source
+        };
+        var revisedState = advanced.State with
+        {
+            AsOfDate = initial.State.AsOfDate,
+            SourceEvent = source,
+            ProjectionLineage = lineage
+        };
+        var revisedPosition = advanced.Position with
+        {
+            CurrentEconomicState = revisedState,
+            ProjectionLineage = lineage
+        };
+        await store.UpsertAsync(advanced.Role, revisedPosition, revisedState, initial.Position.Version,
+            InstrumentPositionProjectionFixture.Approval);
+
+        var bookId = initial.Position.BookContext.LedgerBookId;
+        var previousDay = await store.GetAsOfAsync(initial.Position.SecurityId, bookId, initial.State.AsOfDate.AddDays(-1));
+        previousDay.PositionEconomicStates.Should().BeEmpty();
+        var sameDay = await store.GetAsOfAsync(initial.Position.SecurityId, bookId, initial.State.AsOfDate);
+        sameDay.PositionEconomicStates.Should().HaveCount(2);
+        sameDay.BookPositions.Should().ContainSingle().Which.CurrentEconomicState!.EconomicStateId
+            .Should().Be(revisedState.EconomicStateId);
+        var book = await store.GetBookAsync(bookId, initial.State.AsOfDate);
+        book.Should().ContainSingle().Which.BookPositions.Should().ContainSingle().Which.CurrentEconomicState!.EconomicStateId
+            .Should().Be(revisedState.EconomicStateId);
+        var current = await store.GetSecurityAsync(initial.Position.SecurityId);
+        current.PositionEconomicStates.Should().HaveCount(2);
+        current.BookPositions.Should().ContainSingle().Which.CurrentEconomicState!.EconomicStateId
+            .Should().Be(revisedState.EconomicStateId);
+    }
+
+    [Fact]
     public Task RoleAndPositionTransitions_MatchSharedContract()
         => AssertRoleAndPositionTransitionsAsync(new InMemoryAssetOperationsProjectionStore());
 
@@ -286,6 +332,14 @@ public sealed class PostgresInstrumentPositionProjectionStoreTests : IAsyncLifet
         {
             await _server.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    [AssetOperationsDatabaseFact]
+    public async Task SameDayEconomicStateRevision_MatchSharedHistoryContract()
+    {
+        await new AssetOperationsMigrationRunner(_options).EnsureMigratedAsync();
+        await InMemoryInstrumentPositionProjectionStoreTests.AssertSameDayEconomicStateRevisionAsync(
+            new PostgresAssetOperationsProjectionStore(_options));
     }
 
     [AssetOperationsDatabaseFact]
