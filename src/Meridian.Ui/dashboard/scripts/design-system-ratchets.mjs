@@ -44,13 +44,31 @@
 //
 //   node scripts/design-system-ratchets.mjs            # report
 //   node scripts/design-system-ratchets.mjs --write    # record reductions only; never allow growth
+//   node scripts/design-system-ratchets.mjs --initialize-visual # seed newly added visual categories once
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { presentationFiles } from "./workstation-source-files.mjs";
+import { presentationFiles, sourceFiles } from "./workstation-source-files.mjs";
 
 const DASHBOARD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const BASELINE_PATH = path.join(DASHBOARD_ROOT, "scripts", "design-system-ratchets.baseline.json");
+const VISUAL_RATCHETS = [
+  "hardCodedColorLiterals",
+  "hardCodedRadii",
+  "directFontFamilies",
+  "nonRoleFocusStyles",
+  "nonRoleSelectionStyles",
+  "localTabRoles",
+  "localTableRoles"
+];
+
+function stylesheetFiles(directory) {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const file = path.join(directory, entry.name);
+    if (entry.isDirectory()) return stylesheetFiles(file);
+    return entry.isFile() && /\.css$/i.test(entry.name) ? [file] : [];
+  }).sort();
+}
 
 const STRING_LITERAL = /"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`/g;
 // `\b` keeps type references such as `Intl.DateTimeFormatOptions` out of the count.
@@ -116,6 +134,15 @@ export function isAdHocBadgeClass(value) {
 }
 
 const RAW_SELECT = /<select\b/g;
+const DIRECT_COLOR_LITERAL = /#[\da-f]{3,4}\b|#[\da-f]{6}(?:[\da-f]{2})?\b|\b(?:rgb|rgba|hsl|hsla)\(\s*(?:\d|\.)/gi;
+const ARBITRARY_RADIUS = /\brounded-\[-?\d*\.?\d+(?:px|rem)\]/g;
+const CSS_RADIUS = /border-radius\s*:\s*([^;}]+)/gi;
+const DIRECT_FONT_FAMILY = /font-family\s*:\s*([^;}]+)/gi;
+const ARBITRARY_FONT_FAMILY = /\bfont-\[[^\]]+\]/g;
+const FOCUS_COLOR_CLASS = /\b(?:focus|focus-visible|focus-within):((?:ring|outline|border)-[^\s"'`]+)/g;
+const SELECTION_COLOR_CLASS = /\b(?:aria-selected|aria-pressed|data-\[state=active\])(?::[^:\s"'`]+)*:((?:bg|text|border)-[^\s"'`]+)/g;
+const CSS_FOCUS_RULE = /[^{}]*:focus(?:-visible)?[^{}]*\{([^{}]*)\}/gi;
+const CSS_SELECTION_RULE = /[^{}]*(?:::selection|aria-selected|is-selected|\.selected)[^{}]*\{([^{}]*)\}/gi;
 
 export const RATCHETS = {
   adHocStatusBadges: {
@@ -182,6 +209,98 @@ export const RATCHETS = {
       return [...source.matchAll(RAW_SELECT)].length;
     }
   },
+  rawScreenInputs: {
+    description: "native <input> elements in screens/ (review for the shared Input adapter)",
+    screensOnly: true,
+    count(source) {
+      return [...source.matchAll(/<input\b/g)].length;
+    }
+  },
+  rawScreenTextareas: {
+    description: "native <textarea> elements in screens/ (use the shared TextArea adapter)",
+    screensOnly: true,
+    count(source) {
+      return [...source.matchAll(/<textarea\b/g)].length;
+    }
+  },
+  rawScreenButtons: {
+    description: "native <button> elements in screens/ (review for the shared Button adapter)",
+    screensOnly: true,
+    count(source) {
+      return [...source.matchAll(/<button\b/g)].length;
+    }
+  },
+  rawScreenTables: {
+    description: "native <table> elements in screens/ (review for the shared table adapters)",
+    screensOnly: true,
+    count(source) {
+      return [...source.matchAll(/<table\b/g)].length;
+    }
+  },
+  hardCodedColorLiterals: {
+    description: "explicit hexadecimal or numeric rgb/hsl color literals in screens and workstation styles",
+    visualOnly: true,
+    count(source) {
+      return [...source.matchAll(DIRECT_COLOR_LITERAL)].length;
+    }
+  },
+  hardCodedRadii: {
+    description: "pixel/rem radius values in screen classes and workstation styles",
+    visualOnly: true,
+    count(source) {
+      const cssRadii = [...source.matchAll(CSS_RADIUS)].filter((match) => /-?\d*\.?\d+(?:px|rem)\b/i.test(match[1])).length;
+      return [...source.matchAll(ARBITRARY_RADIUS)].length + cssRadii;
+    }
+  },
+  directFontFamilies: {
+    description: "direct font-family declarations and arbitrary font-family utilities in screens and styles",
+    visualOnly: true,
+    count(source) {
+      const cssFamilies = [...source.matchAll(DIRECT_FONT_FAMILY)]
+        .filter((match) => !/var\(\s*--font-(?:body|data)\b/.test(match[1])).length;
+      return cssFamilies + [...source.matchAll(ARBITRARY_FONT_FAMILY)].length;
+    }
+  },
+  nonRoleFocusStyles: {
+    description: "focus color classes or CSS rules that do not use --interaction-focus",
+    visualOnly: true,
+    count(source) {
+      const classes = [...source.matchAll(FOCUS_COLOR_CLASS)].filter((match) => {
+        const utility = match[1];
+        const value = utility.slice(utility.indexOf("-") + 1);
+        return !/^(?:\d+|solid|dashed|dotted|double|none|hidden|offset-\d+)$/.test(value)
+          && !utility.includes("--interaction-focus");
+      }).length;
+      const cssRules = [...source.matchAll(CSS_FOCUS_RULE)].filter((match) =>
+        /(?:outline|box-shadow|border-color)\s*:/.test(match[1]) && !match[1].includes("--interaction-focus")).length;
+      return classes + cssRules;
+    }
+  },
+  nonRoleSelectionStyles: {
+    description: "selected-state color classes or CSS rules that do not use --interaction-selected",
+    visualOnly: true,
+    count(source) {
+      const classes = [...source.matchAll(SELECTION_COLOR_CLASS)]
+        .filter((match) => !match[1].includes("--interaction-selected")).length;
+      const cssRules = [...source.matchAll(CSS_SELECTION_RULE)].filter((match) =>
+        /(?:background|color|border-color)\s*:/.test(match[1]) && !match[1].includes("--interaction-selected")).length;
+      return classes + cssRules;
+    }
+  },
+  localTabRoles: {
+    description: "screen-local ARIA tab/tablist implementations rather than shared Tabs",
+    screensOnly: true,
+    count(source) {
+      return [...source.matchAll(/\brole\s*=\s*["'](?:tab|tablist)["']/g)].length;
+    }
+  },
+  localTableRoles: {
+    description: "screen-local ARIA table/grid implementations",
+    screensOnly: true,
+    count(source) {
+      return [...source.matchAll(/\brole\s*=\s*["'](?:table|grid)["']/g)].length;
+    }
+  },
   prefixedCurrency: {
     description: "formatPrefixedCurrency, formatSignedCurrency or formatCompactCurrency in screens/, which always print \"$\" (use formatCurrencyAmount(value, currency) from @/lib/format)",
     count(source) {
@@ -234,10 +353,13 @@ export const RATCHETS = {
 /** Current per-file counts for every ratchet, keyed by dashboard-relative POSIX path. */
 export function scanRatchets(dashboardRoot = DASHBOARD_ROOT) {
   const result = Object.fromEntries(Object.keys(RATCHETS).map((name) => [name, {}]));
-  for (const file of presentationFiles(dashboardRoot)) {
+  const screenStyles = stylesheetFiles(path.join(dashboardRoot, "src", "styles"));
+  for (const file of [...presentationFiles(dashboardRoot), ...screenStyles]) {
     const source = fs.readFileSync(file, "utf8");
     const relative = path.relative(dashboardRoot, file).split(path.sep).join("/");
     for (const [name, ratchet] of Object.entries(RATCHETS)) {
+      if (ratchet.screensOnly && !relative.startsWith("src/screens/")) continue;
+      if (ratchet.visualOnly && !relative.startsWith("src/screens/") && !relative.startsWith("src/styles/")) continue;
       const count = ratchet.count(source);
       if (count > 0) {
         result[name][relative] = count;
@@ -255,10 +377,13 @@ function validateCounts(counts, label) {
   }
   for (const name of Object.keys(RATCHETS)) {
     if (!object(counts[name])) throw new Error(`${label}: ${name} must be a file/count object`);
+    const ratchet = RATCHETS[name];
     for (const [file, count] of Object.entries(counts[name])) {
-      if (!file.startsWith("src/") || file.includes("\\") || file.includes("\0")
+      const stylePath = ratchet.visualOnly && /^src\/styles\/.+\.css$/i.test(file);
+      const sourcePath = /\.[cm]?[jt]sx?$/.test(file) && !/\.(?:test|spec|d)\.[cm]?[jt]sx?$/.test(file);
+      if ((!stylePath && !sourcePath) || !file.startsWith("src/") || file.includes("\\") || file.includes("\0")
           || file.split("/").some((part) => !part || part === "." || part === "..")
-          || !/\.[cm]?[jt]sx?$/.test(file) || /\.(?:test|spec|d)\.[cm]?[jt]sx?$/.test(file)) {
+          || file.startsWith("src/styles/") && !stylePath) {
         throw new Error(`${label}: unsafe or non-presentation source path ${file}`);
       }
       if (!Number.isSafeInteger(count) || count <= 0) {
@@ -290,6 +415,28 @@ export function writeReducedBaseline(current = scanRatchets(), baselinePath = BA
   const sorted = Object.fromEntries(Object.keys(RATCHETS).map((name) => [
     name, Object.fromEntries(Object.entries(current[name]).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
   ]));
+  writeBaselineAtomically(sorted, baselinePath);
+  return true;
+}
+
+/** Seed newly added visual ratchets once; later changes must use the reduction-only updater. */
+export function initializeVisualBaseline(current = scanRatchets(), baselinePath = BASELINE_PATH) {
+  const baseline = readBaseline(baselinePath);
+  validateCounts(current, "Current counts");
+  if (VISUAL_RATCHETS.some((name) => Object.keys(baseline[name]).length > 0)) {
+    throw new Error("Refusing to initialize visual ratchets: visual baseline is already seeded");
+  }
+  const initialized = Object.fromEntries(Object.keys(RATCHETS).map((name) => [
+    name,
+    VISUAL_RATCHETS.includes(name) ? current[name] : baseline[name]
+  ]));
+  const sorted = Object.fromEntries(Object.keys(RATCHETS).map((name) => [
+    name, Object.fromEntries(Object.entries(initialized[name]).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+  ]));
+  writeBaselineAtomically(sorted, baselinePath);
+}
+
+function writeBaselineAtomically(sorted, baselinePath) {
   const temporaryDirectory = fs.mkdtempSync(path.join(path.dirname(baselinePath), ".ratchet-update-"));
   try {
     const temporaryFile = path.join(temporaryDirectory, "baseline.json");
@@ -298,7 +445,6 @@ export function writeReducedBaseline(current = scanRatchets(), baselinePath = BA
   } finally {
     fs.rmSync(temporaryDirectory, { recursive: true, force: true });
   }
-  return true;
 }
 
 /** Differences between the tree and the baseline: regressions and unrecorded improvements. */
@@ -333,9 +479,16 @@ function totals(scan) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    if (process.argv.slice(2).some((arg) => arg !== "--write")) throw new Error("Usage: design-system-ratchets.mjs [--write]");
+    if (process.argv.slice(2).some((arg) => !["--write", "--initialize-visual"].includes(arg))
+        || process.argv.includes("--write") && process.argv.includes("--initialize-visual")) {
+      throw new Error("Usage: design-system-ratchets.mjs [--write | --initialize-visual]");
+    }
     const scan = scanRatchets();
-    if (process.argv.includes("--write")) {
+    if (process.argv.includes("--initialize-visual")) {
+      initializeVisualBaseline(scan);
+      console.log(`Initialized visual categories in ${path.relative(DASHBOARD_ROOT, BASELINE_PATH)}`, JSON.stringify(totals(scan)));
+      process.exitCode = 0;
+    } else if (process.argv.includes("--write")) {
       const changed = writeReducedBaseline(scan);
       console.log(`${changed ? "Reduced" : "Unchanged"} ${path.relative(DASHBOARD_ROOT, BASELINE_PATH)}`, JSON.stringify(totals(scan)));
     } else {
