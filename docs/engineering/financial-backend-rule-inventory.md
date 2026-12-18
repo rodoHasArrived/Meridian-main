@@ -46,6 +46,10 @@ the durable save; successful replay for every concurrent interleaving has not be
 These concurrency and error contracts, together with remaining servicing and projection paths, need
 independent characterization before declaring the DirectLending pair consolidated.
 
+Concurrent full-principal restructuring retries and competing requests sharing one command ID are
+covered against both backends. The contracts verify one retained event, the resulting principal,
+and its history rebuild; they do not force every database interleaving.
+
 Local workflow collection reads take snapshots under the same lock as mutations and honor cancellation;
 the PostgreSQL store retains its own transaction and query isolation. Both full-rebuild paths replay
 retained loan histories before advancing their respective checkpoints. Their legacy checkpoint names

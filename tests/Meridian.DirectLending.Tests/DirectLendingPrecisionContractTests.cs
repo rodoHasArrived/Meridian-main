@@ -416,6 +416,90 @@ public sealed class DirectLendingPrecisionContractTests
         await AssertConcurrentPaymentRetryAsync(db!.Service);
     }
 
+    [Fact]
+    public Task Local_ConcurrentFullHaircutRetriesRetainOneRestructuring() =>
+        AssertConcurrentRestructuringRetryAsync(new InMemoryDirectLendingService());
+
+    [DirectLendingDatabaseFact]
+    [Trait("Category", "Integration")]
+    public async Task Postgres_ConcurrentFullHaircutRetriesRetainOneRestructuring()
+    {
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        db.Should().NotBeNull();
+        await AssertConcurrentRestructuringRetryAsync(db!.Service);
+    }
+
+    [Fact]
+    public Task Local_ConcurrentConflictingRestructuringsRetainOneMutation() =>
+        AssertConcurrentRestructuringConflictAsync(new InMemoryDirectLendingService());
+
+    [DirectLendingDatabaseFact]
+    [Trait("Category", "Integration")]
+    public async Task Postgres_ConcurrentConflictingRestructuringsRetainOneMutation()
+    {
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        db.Should().NotBeNull();
+        await AssertConcurrentRestructuringConflictAsync(db!.Service);
+    }
+
+    private static async Task AssertConcurrentRestructuringRetryAsync(IDirectLendingService service)
+    {
+        var date = new DateOnly(2026, 3, 22);
+        var loan = await service.CreateLoanAsync(new CreateLoanRequest(Guid.NewGuid(), "Facility",
+            new BorrowerInfoDto(Guid.NewGuid(), "Borrower", null), date, Terms(CurrencyCode.USD, date)));
+        await service.ActivateLoanAsync(loan.LoanId, new ActivateLoanRequest(date));
+        await service.BookDrawdownAsync(loan.LoanId, new BookDrawdownRequest(100m, date, date, "draw"));
+        var metadata = new DirectLendingCommandMetadataDto(Guid.NewGuid(), null, null, "contract", false);
+        var request = new RestructureLoanRequest(RestructuringType.PrincipalHaircut, "workout", date, HaircutAmount: 100m);
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
+        {
+            await start.Task;
+            return await service.RestructureLoanAsync(loan.LoanId, request, metadata);
+        })).ToArray();
+        start.SetResult();
+        var results = await Task.WhenAll(attempts).WaitAsync(TimeSpan.FromSeconds(30));
+        results.Should().OnlyContain(result => result != null && result.Status == LoanStatus.Workout);
+        (await service.GetServicingStateAsync(loan.LoanId))!.Balances.PrincipalOutstanding.Should().Be(0m);
+        (await service.GetHistoryAsync(loan.LoanId)).Should().ContainSingle(entry => entry.CommandId == metadata.CommandId);
+        var rebuilt = await service.RebuildStateFromHistoryAsync(loan.LoanId);
+        rebuilt!.Servicing.Balances.PrincipalOutstanding.Should().Be(0m);
+    }
+
+    private static async Task AssertConcurrentRestructuringConflictAsync(IDirectLendingService service)
+    {
+        var date = new DateOnly(2026, 3, 22);
+        var loan = await service.CreateLoanAsync(new CreateLoanRequest(Guid.NewGuid(), "Facility",
+            new BorrowerInfoDto(Guid.NewGuid(), "Borrower", null), date, Terms(CurrencyCode.USD, date)));
+        await service.ActivateLoanAsync(loan.LoanId, new ActivateLoanRequest(date));
+        await service.BookDrawdownAsync(loan.LoanId, new BookDrawdownRequest(100m, date, date, "draw"));
+        var metadata = new DirectLendingCommandMetadataDto(Guid.NewGuid(), null, null, "contract", false);
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = new[] { 30m, 40m }.Select(amount => Task.Run(async () =>
+        {
+            await start.Task;
+            try
+            {
+                await service.RestructureLoanAsync(loan.LoanId,
+                    new RestructureLoanRequest(RestructuringType.PrincipalHaircut, "workout", date, HaircutAmount: amount), metadata);
+                return (Amount: amount, Error: (DirectLendingErrorCode?)null);
+            }
+            catch (DirectLendingCommandException error)
+            {
+                return (Amount: amount, Error: (DirectLendingErrorCode?)error.Error.Code);
+            }
+        })).ToArray();
+        start.SetResult();
+        var results = await Task.WhenAll(attempts).WaitAsync(TimeSpan.FromSeconds(30));
+        results.Should().ContainSingle(result => result.Error == null);
+        results.Should().ContainSingle(result => result.Error == DirectLendingErrorCode.Conflict);
+        var expectedPrincipal = 100m - results.Single(result => result.Error == null).Amount;
+        (await service.GetServicingStateAsync(loan.LoanId))!.Balances.PrincipalOutstanding.Should().Be(expectedPrincipal);
+        (await service.GetHistoryAsync(loan.LoanId)).Should().ContainSingle(entry => entry.CommandId == metadata.CommandId);
+        var rebuilt = await service.RebuildStateFromHistoryAsync(loan.LoanId);
+        rebuilt!.Servicing.Balances.PrincipalOutstanding.Should().Be(expectedPrincipal);
+    }
+
     private static async Task AssertConcurrentPaymentRetryAsync(IDirectLendingService service)
     {
         var date = new DateOnly(2026, 3, 22);
