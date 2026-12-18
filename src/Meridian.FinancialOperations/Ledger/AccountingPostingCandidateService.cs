@@ -144,6 +144,24 @@ public sealed partial class AccountingPostingCandidateService :
             typedProjectionIssues,
             ct).ConfigureAwait(false);
 
+        // A bond settlement receipt already measures the acquisition's parts; feed them to the rule rather
+        // than asking the caller to restate them. A caller-stated split must agree with the calculation.
+        var componentIssues = new List<PostingRuleJournalCandidateIssueDto>();
+        var economicComponents = request.EconomicComponents;
+        string? economicComponentSource = null;
+        if (AccountingEconomicComponentSources.FromBondSettlement(request.AssetLotMutation) is { } calculated)
+        {
+            if (request.EconomicComponents is { } stated && !SameComponents(stated, calculated.Components))
+                componentIssues.Add(Issue(
+                    "posting-candidate.economic-components-calculation-mismatch",
+                    AccountingConfigurationValidationSeverityDto.Critical,
+                    "The stated economic components differ from the bond settlement receipt that measured this acquisition.",
+                    "economicComponents",
+                    "Omit the components and let the settlement receipt supply them, or correct the receipt."));
+            economicComponents = calculated.Components;
+            economicComponentSource = calculated.Source;
+        }
+
         var dryRun = await _configurationService.DryRunPostingRuleAsync(
                 new RuleDryRunRequestDto(
                     request.FundProfileId,
@@ -165,7 +183,13 @@ public sealed partial class AccountingPostingCandidateService :
                     // under another intent never reaches the rule's formulas.
                     LotMutationComponents: request.AssetLotMutation is { Intent: AssetLotMutationIntentDto.FactorPaydown, FactorPaydown: { } factorPaydownComponents }
                         ? Meridian.Contracts.Accounting.Lots.OpenLotFactorPaydown.Components(factorPaydownComponents)
-                        : null),
+                        : null,
+                    // Measured parts of the event (principal, interest, accrued interest, commission,
+                    // fee) from its calculation owner. The rule maps them to accounts; it never derives them.
+                    EconomicComponents: economicComponents)
+                {
+                    EconomicComponentSource = economicComponentSource
+                },
                 ct)
             .ConfigureAwait(false);
 
@@ -194,6 +218,7 @@ public sealed partial class AccountingPostingCandidateService :
             .Select(ToCandidateIssue)
             .ToList();
         issues.AddRange(typedProjectionIssues);
+        issues.AddRange(componentIssues);
         var selectedRuleVersion = dryRun.RuleMatches
             .Where(match => match.IsMatched)
             .Where(match => string.Equals(match.RuleId, dryRun.SelectedRuleId, StringComparison.OrdinalIgnoreCase))
@@ -500,6 +525,9 @@ public sealed partial class AccountingPostingCandidateService :
                 return new AccountingPostingCandidateWriteResult(BuildBlockedResult(request, dryRun, selectedRuleVersion, issues), null);
             }
         }
+
+        if (write is not null)
+            write = WithEconomicComponentLineage(write, dryRun, selectedRuleVersion, economicComponentSource, request.BondCouponRecognition);
 
         return new AccountingPostingCandidateWriteResult(
             new PostingRuleJournalCandidateResultDto(

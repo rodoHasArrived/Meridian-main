@@ -228,6 +228,20 @@
       ]
     },
     {
+      "id": "W02H",
+      "name": "web-portfolio-holdings-migration",
+      "path": "/portfolio/holdings-migration",
+      "docLabel": "Portfolio — Holdings Migration",
+      "waitForText": "1. Mapping profile",
+      "requiredApiRoutes": [
+        "/api/workstation/portfolio"
+      ],
+      "waitForTexts": [
+        "2. Stage a holdings file",
+        "No stage yet"
+      ]
+    },
+    {
       "id": "W02N",
       "name": "web-portfolio-nav",
       "chartTables": true,

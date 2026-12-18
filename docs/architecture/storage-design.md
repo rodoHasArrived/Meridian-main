@@ -93,7 +93,7 @@ The storage layer currently delivers:
 - Data lineage tracking (`DataLineageService`; implemented and tested, but not registered in the host, so nothing records lineage at runtime yet)
 - File metadata tagging (`MetadataTagService`)
 - Archive maintenance scheduling with cron support (`ScheduledArchiveMaintenanceService`)
-- Portable data packaging with import/export scripts (`PortableDataPackager`)
+- Portable data packaging with import/export scripts (`PortableDataPackager`). Validation verifies each declared file against its manifest digest. Validation and import refuse unsupported package format versions before reading any content (`PackageFormatCompatibility`).
 - 7 built-in export profiles for Python, R, QuantConnect Lean, Excel, PostgreSQL, Arrow and RunMat (`ExportProfile.GetBuiltInProfiles()`)
 - File maintenance and health checking (`FileMaintenanceService`)
 - Storage search service (`StorageSearchService`)

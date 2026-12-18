@@ -8,17 +8,45 @@ namespace Meridian.Strategies.Services;
 /// <summary>Projects posted native effects and already-applied asset receipts, including zero-cash splits.</summary>
 public static class StrategyPositionAccountingProjector
 {
+    /// <summary>
+    /// Projects a journal population of unknown provenance. Every journal is first posted to an
+    /// unbound ledger, so an invalid population fails with <see cref="LedgerValidationException"/>.
+    /// </summary>
     public static IReadOnlyList<StrategyPositionAccountingEvidence> Project(IReadOnlyList<JournalEntry> journals,
         IReadOnlyList<AssetEventCashFlow> receipts, IChartOfAccounts? chart = null)
     {
-        chart ??= StandardChartOfAccounts.Instance;
-        var ledger = new Meridian.Ledger.Ledger();
+        var validation = new Meridian.Ledger.Ledger();
         foreach (var journal in journals)
-            ledger.Post(journal);
+            validation.Post(journal);
+        return ProjectValidated(journals,
+            validation.SummarizeAccounts().Select(static summary => (summary.Account, summary.Balance)), receipts, chart);
+    }
+
+    /// <summary>
+    /// Projects a ledger's journal. A <see cref="Meridian.Ledger.Ledger"/> admits a journal only
+    /// through <see cref="Meridian.Ledger.Ledger.Post"/>, which runs the same validation kernel as
+    /// the unbound replay in the journal overload (a bound ledger adds policy checks on top), so its
+    /// journal is projected without posting it again. Any other <see cref="IReadOnlyLedger"/> takes
+    /// the validating overload.
+    /// </summary>
+    public static IReadOnlyList<StrategyPositionAccountingEvidence> Project(IReadOnlyLedger ledger,
+        IReadOnlyList<AssetEventCashFlow> receipts, IChartOfAccounts? chart = null)
+    {
+        ArgumentNullException.ThrowIfNull(ledger);
+        return ledger is Meridian.Ledger.Ledger
+            ? ProjectValidated(ledger.Journal, SummarizeAccounts(ledger.Journal), receipts, chart)
+            : Project(ledger.Journal, receipts, chart);
+    }
+
+    private static IReadOnlyList<StrategyPositionAccountingEvidence> ProjectValidated(IReadOnlyList<JournalEntry> journals,
+        IEnumerable<(LedgerAccount Account, decimal Balance)> accountSummaries,
+        IReadOnlyList<AssetEventCashFlow> receipts, IChartOfAccounts? chart)
+    {
+        chart ??= StandardChartOfAccounts.Instance;
         var sourcesByAccount = IndexSources(journals);
         var (receiptsByAccount, receiptsWithoutAccount) = IndexReceipts(receipts);
         var result = new List<StrategyPositionAccountingEvidence>();
-        foreach (var summary in ledger.SummarizeAccounts())
+        foreach (var summary in accountSummaries)
         {
             if (!chart.TryGetRegistered(summary.Account, out var role)
                 || role is not (LedgerAccountRole.Securities or LedgerAccountRole.ShortSecuritiesPayable))
@@ -87,6 +115,34 @@ public static class StrategyPositionAccountingProjector
                     .Concat(events.Select(flow => $"processed-asset:{flow.AccountId}:{flow.Symbol}:{flow.Timestamp:O}:{flow.EventType}")).ToArray()));
         }
         return result;
+    }
+
+    /// <summary>
+    /// The account balances <see cref="Meridian.Ledger.Ledger.SummarizeAccounts"/> reports after
+    /// posting <paramref name="journals"/> in order to an empty ledger: per-account debit and credit
+    /// totals accumulated line by line in journal order, accounts in first-posted order, then
+    /// stably sorted by type, name, symbol and financial account id. Only the account and its
+    /// normal-balance net amount are read by the projection.
+    /// </summary>
+    private static IEnumerable<(LedgerAccount Account, decimal Balance)> SummarizeAccounts(IReadOnlyList<JournalEntry> journals)
+    {
+        var totals = new Dictionary<LedgerAccount, (decimal Debits, decimal Credits)>();
+        foreach (var journal in journals)
+        {
+            foreach (var line in journal.Lines)
+            {
+                totals.TryGetValue(line.Account, out var current);
+                totals[line.Account] = (current.Debits + line.Debit, current.Credits + line.Credit);
+            }
+        }
+
+        return totals
+            .Select(static pair => (Account: pair.Key,
+                Balance: Meridian.Ledger.Ledger.CalculateNetBalance(pair.Key, pair.Value.Debits, pair.Value.Credits)))
+            .OrderBy(static summary => summary.Account.AccountType)
+            .ThenBy(static summary => summary.Account.Name, StringComparer.Ordinal)
+            .ThenBy(static summary => summary.Account.Symbol, StringComparer.Ordinal)
+            .ThenBy(static summary => summary.Account.FinancialAccountId, StringComparer.Ordinal);
     }
 
     /// <summary>

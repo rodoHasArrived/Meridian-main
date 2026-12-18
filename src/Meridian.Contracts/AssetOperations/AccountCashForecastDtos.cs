@@ -44,7 +44,14 @@ public sealed record AccountCashFlowDto(
     string? ProjectionEngineVersion = null,
     Guid? TermsVersionId = null,
     string? TermsHash = null,
-    string? SupersedesVersionId = null);
+    string? SupersedesVersionId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    FactorCalculationReceiptDto? FactorReceipt = null);
+
+/// <summary>Optional for legacy snapshots. Omit absent receipts to preserve their original content hashes.</summary>
+public sealed record FactorCalculationReceiptDto(
+    Guid PositionId, long PositionVersion, decimal HeldFace, decimal PriorFactor,
+    decimal CurrentFactor, decimal CurrentFace, DateTimeOffset OccurredAtUtc);
 
 /// <summary>
 /// Declared dated conversion: multiply native Currency units by BaseUnitsPerCurrencyUnit to obtain

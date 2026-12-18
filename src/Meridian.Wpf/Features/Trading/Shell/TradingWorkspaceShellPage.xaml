@@ -675,6 +675,98 @@
                                                            AutomationProperties.Name="Reconciliation source hash" />
                                             </StackPanel>
                                         </StackPanel>
+                                        <StackPanel Margin="0,14,0,0" DataContext="{Binding Tca}"
+                                                    AutomationProperties.Name="Paper session transaction costs">
+                                            <TextBlock Text="Transaction costs" Style="{StaticResource StudioPanelTitleStyle}" />
+                                            <Button Margin="0,8,0,0" HorizontalAlignment="Left"
+                                                    Style="{StaticResource GhostButtonStyle}"
+                                                    Content="{Binding ReviewButtonText}"
+                                                    Command="{Binding ReviewCommand}" />
+                                            <TextBlock Margin="0,8,0,0" Text="{Binding Status}" TextWrapping="Wrap"
+                                                       Foreground="{StaticResource ConsoleTextMutedBrush}"
+                                                       AutomationProperties.LiveSetting="Polite" />
+                                            <TextBlock Margin="0,4,0,0" Text="{Binding Error, StringFormat='Transaction costs unavailable: {0}'}"
+                                                       TextWrapping="Wrap" Foreground="{StaticResource WarningColorBrush}"
+                                                       Visibility="{Binding ErrorVisibility}"
+                                                       AutomationProperties.LiveSetting="Assertive" />
+                                            <TextBlock Margin="0,4,0,0" Text="{Binding View.EmptyText}" TextWrapping="Wrap"
+                                                       Foreground="{StaticResource ConsoleTextMutedBrush}"
+                                                       Visibility="{Binding EmptyVisibility}" />
+                                            <StackPanel Visibility="{Binding ReportVisibility}">
+                                                <StackPanel DataContext="{Binding View}">
+                                                    <TextBlock Margin="0,8,0,0" Text="{Binding CoverageTitle}" FontWeight="SemiBold" TextWrapping="Wrap">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{StaticResource SuccessColorBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsCoverageWarning}" Value="True">
+                                                                        <Setter Property="Foreground" Value="{StaticResource WarningColorBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding CoverageDetail}" TextWrapping="Wrap" />
+                                                    <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding CostRows}"
+                                                                  AutomationProperties.Name="Session costs">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <StackPanel Margin="0,4,0,0">
+                                                                    <TextBlock Text="{Binding Label}" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                                    <TextBlock Text="{Binding Value}" FontFamily="Consolas" />
+                                                                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap"
+                                                                               Foreground="{StaticResource ConsoleTextMutedBrush}"
+                                                                               Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                    <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding QualityRows}"
+                                                                  AutomationProperties.Name="Execution quality">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <StackPanel Margin="0,4,0,0">
+                                                                    <TextBlock Text="{Binding Label}" Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                                    <TextBlock Text="{Binding Value}" FontFamily="Consolas" />
+                                                                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap"
+                                                                               Foreground="{StaticResource ConsoleTextMutedBrush}"
+                                                                               Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                    <DataGrid Margin="0,8,0,0" ItemsSource="{Binding SymbolRows}"
+                                                              AutoGenerateColumns="False" IsReadOnly="True"
+                                                              HeadersVisibility="Column" CanUserAddRows="False"
+                                                              AutomationProperties.Name="Costs by symbol">
+                                                        <DataGrid.Columns>
+                                                            <DataGridTextColumn Header="Symbol" Binding="{Binding Symbol}" />
+                                                            <DataGridTextColumn Header="Fills" Binding="{Binding Fills}" />
+                                                            <DataGridTextColumn Header="Buy notional" Binding="{Binding BuyNotional}" />
+                                                            <DataGridTextColumn Header="Sell notional" Binding="{Binding SellNotional}" />
+                                                            <DataGridTextColumn Header="Avg buy" Binding="{Binding AvgBuyPrice}" />
+                                                            <DataGridTextColumn Header="Avg sell" Binding="{Binding AvgSellPrice}" />
+                                                            <DataGridTextColumn Header="Commission" Binding="{Binding Commission}" />
+                                                            <DataGridTextColumn Header="Rate" Binding="{Binding Rate}" />
+                                                        </DataGrid.Columns>
+                                                    </DataGrid>
+                                                    <TextBlock Margin="0,8,0,0" Text="{Binding OutlierText}" TextWrapping="Wrap" />
+                                                    <ItemsControl ItemsSource="{Binding OutlierRows}"
+                                                                  AutomationProperties.Name="Commission outliers">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Margin="0,2,0,0" Text="{Binding Text}" FontFamily="Consolas"
+                                                                           TextWrapping="Wrap" />
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                    <TextBlock Margin="0,8,0,0" Text="{Binding ProvenanceText}" TextWrapping="Wrap"
+                                                               Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                    <TextBlock Margin="0,4,0,0" Text="{Binding ScopeText}" TextWrapping="Wrap"
+                                                               Foreground="{StaticResource ConsoleTextMutedBrush}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </StackPanel>
                                     </StackPanel>
                                 </Expander>
                             </StackPanel>

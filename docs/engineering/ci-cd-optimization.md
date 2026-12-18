@@ -213,7 +213,11 @@ Collect a bounded Actions history with `build/scripts/ci/collect-actions.py`, th
 snapshot to `ci-metrics.py`. Collection is read-only: it does not dispatch, rerun, cancel or
 delete workflows, modify checks or protections, or change concurrency. Keep the raw snapshot
 with the report so workflow/run/attempt/job IDs and collection gaps can be audited. A first-page
-or latest-attempt-only export is insufficient for rollout acceptance. After collecting jobs,
+or latest-attempt-only export is insufficient for rollout acceptance. For completed runs with
+change attribution fields and a valid attempt count, the collector uses the listing to avoid
+one extra run lookup. Active or sparse records still get a direct lookup. Each attempt and its
+jobs are fetched separately. A conflicting run ID, head SHA, event or attempt number makes
+the export incomplete, even when the listing reports success. After collecting jobs,
 the collector pages the same creation window again to verify run IDs and latest attempt numbers
 together. A changed inventory, retry counter or unreadable page marks run data incomplete and
 retains the observations already collected.

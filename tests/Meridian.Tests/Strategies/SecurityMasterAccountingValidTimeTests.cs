@@ -111,6 +111,26 @@ public sealed class SecurityMasterAccountingValidTimeTests
         issue.Reason.Should().Contain("2041-01-16").And.Contain("version 2");
         result.AccrualCalculations.Should().ContainSingle().Which.AccruedAmount.Should().Be(SixPercentJanuary,
             "the single-terms accrual uses the period-end terms for the whole period");
+        var comparison = result.AccrualComparisons.Should().ContainSingle().Subject;
+        comparison.Change.Should().Be(AccrualChangeKind.ProspectiveAmendment);
+        comparison.ExistingAmount.Should().Be(SixPercentJanuary);
+        comparison.ComparisonAmount.Should().Be(4_583.33m);
+        comparison.Difference.Should().Be(-416.67m);
+        comparison.ReviewReason.Should().BeNull();
+        comparison.Intervals.Select(i => i.AccrualDays).Should().Equal(15, 15);
+        comparison.Intervals.Select(i => i.AnnualRate).Should().Equal(0.05m, 0.06m);
+        comparison.Intervals.SelectMany(i => i.StreamVersions).Should().Equal(1L, 2L);
+        comparison.Intervals[0].EndExclusive.Should().Be(changeFrom);
+        comparison.Intervals[1].EndExclusive.Should().Be(IssueInstant.AddMonths(1));
+
+        var originalResult = new SecurityMasterAccountingEventService().Generate(request with
+        {
+            Securities = [security with { TermsHistory = null }]
+        });
+        result.AccrualCalculations.Should().BeEquivalentTo(originalResult.AccrualCalculations);
+        result.ExpectedEvents.Should().BeEquivalentTo(originalResult.ExpectedEvents);
+        result.JournalPreviews.Should().BeEquivalentTo(originalResult.JournalPreviews);
+        result.Issues.Should().BeEquivalentTo(originalResult.Issues);
         await query.DidNotReceive().GetEconomicDefinitionByIdAsync(id, Arg.Any<CancellationToken>());
     }
 
@@ -161,7 +181,10 @@ public sealed class SecurityMasterAccountingValidTimeTests
 
         var security = request!.Securities.Should().ContainSingle().Subject;
         security.TermsValidity!.ChangedWithinPeriodAt.Should().BeNull();
+        security.TermsHistory!.Intervals.Should().ContainSingle().Which.Sources
+            .Select(segment => segment.StreamVersion).Should().Equal(1L, 2L);
         var result = new SecurityMasterAccountingEventService().Generate(request);
+        result.AccrualComparisons.Should().BeEmpty();
         result.Issues.Select(static issue => issue.Code).Should().NotContain(SecurityMasterAccountingEventService.SecurityTermsChangedInPeriodCode);
         result.AccrualCalculations.Should().ContainSingle().Which.AccruedAmount.Should().Be(FivePercentJanuary);
     }
@@ -188,6 +211,7 @@ public sealed class SecurityMasterAccountingValidTimeTests
         security.TermsValidity.Should().Be(new SecurityAccountingTermsValidity(1, IssueInstant, changeFrom, null));
         security.FixedIncomeTerms!.CouponRate.Should().Be(5m);
         var result = new SecurityMasterAccountingEventService().Generate(request);
+        result.AccrualComparisons.Should().BeEmpty();
         result.Issues.Select(static issue => issue.Code).Should().NotContain(SecurityMasterAccountingEventService.SecurityTermsChangedInPeriodCode);
         result.AccrualCalculations.Should().ContainSingle().Which.AccruedAmount.Should().Be(FivePercentJanuary);
     }
@@ -213,6 +237,140 @@ public sealed class SecurityMasterAccountingValidTimeTests
         await query.Received(1).GetEconomicDefinitionByIdAsync(id, Arg.Any<CancellationToken>());
         new SecurityMasterAccountingEventService().Generate(request)
             .AccrualCalculations.Should().ContainSingle().Which.AccruedAmount.Should().Be(SevenPercentJanuary);
+    }
+
+    [Fact]
+    public async Task MultipleChanges_ClipToPeriod_GroupIdentifierEdits_AndRoundOnlyTheTotal()
+    {
+        var id = Guid.NewGuid();
+        var end = Definition(id, 4, 6m);
+        var timeline = Segments(
+            (IssueInstant.AddMonths(-1), Definition(id, 1, 6m)),
+            (IssueInstant.AddDays(5), Definition(id, 2, 6m) with { DisplayName = "New label" }),
+            (IssueInstant.AddDays(10), Definition(id, 3, 1.5m)),
+            (IssueInstant.AddDays(20), end));
+        var result = await GenerateAsync(end, timeline);
+        var comparison = result.AccrualComparisons.Single();
+        comparison.Intervals.Select(i => i.AccrualDays).Should().Equal(10, 10, 10);
+        comparison.Intervals[0].Start.Should().Be(IssueInstant);
+        comparison.Intervals[0].StreamVersions.Should().Equal(1L, 2L);
+        // Rounding each contribution would give 1,666.67 + 416.67 + 1,666.67 = 3,750.01.
+        comparison.ComparisonAmount.Should().Be(3_750m);
+    }
+
+    [Fact]
+    public async Task ReconciliationSnapshot_PreservesLegacyShapeAndRoundTripsSeparateComparisonEvidence()
+    {
+        var id = Guid.NewGuid();
+        var end = Definition(id, 2, 6m);
+        var result = await GenerateAsync(end, Segments((IssueInstant, Definition(id, 1, 5m)), (IssueInstant.AddDays(15), end)));
+        var legacy = new ReconciliationRunDetail(
+            new ReconciliationRunSummary("receipt", "vt-run", RunAsOf, RunAsOf, null, 0, 0, 0, false, 0.01m, 0),
+            [], [], AccrualCalculations: result.AccrualCalculations);
+        var original = JsonSerializer.Serialize(legacy);
+        original.Should().NotContain("AccrualComparisons");
+        var updated = legacy with { AccrualComparisons = result.AccrualComparisons };
+        var saved = JsonSerializer.Deserialize<ReconciliationRunDetail>(JsonSerializer.Serialize(updated))!;
+        saved.AccrualComparisons.Should().BeEquivalentTo(result.AccrualComparisons);
+        JsonSerializer.Serialize(saved with { AccrualComparisons = null }).Should().Be(original);
+    }
+
+    [Theory]
+    [InlineData("overflow", AccrualChangeKind.ProspectiveAmendment)]
+    [InlineData("deactivated", AccrualChangeKind.ProspectiveAmendment)]
+    [InlineData("late", AccrualChangeKind.RetroactiveCorrection)]
+    [InlineData("opening-correction", AccrualChangeKind.RetroactiveCorrection)]
+    [InlineData("missing-start", AccrualChangeKind.IncompleteCoverage)]
+    [InlineData("gap", AccrualChangeKind.IncompleteCoverage)]
+    [InlineData("overlap", AccrualChangeKind.IncompleteCoverage)]
+    [InlineData("missing-end", AccrualChangeKind.IncompleteCoverage)]
+    [InlineData("intraday", AccrualChangeKind.ProspectiveAmendment)]
+    [InlineData("day-count", AccrualChangeKind.ProspectiveAmendment)]
+    [InlineData("repricing", AccrualChangeKind.ProspectiveAmendment)]
+    public async Task UnsupportedHistory_EntersReviewWithoutPartialAmounts(string scenario, AccrualChangeKind expected)
+    {
+        var id = Guid.NewGuid();
+        var first = Definition(id, 1, 5m);
+        var last = Definition(id, 2, 6m);
+        var boundary = IssueInstant.AddDays(15);
+        if (scenario == "intraday")
+            boundary = boundary.AddHours(1);
+        if (scenario == "day-count")
+            first = first with { EconomicTerms = Json(first.EconomicTerms.GetRawText().Replace("30/360", "ACT/365")) };
+        if (scenario == "repricing")
+            first = first with
+            {
+                EconomicTerms = Json(first.EconomicTerms.GetRawText().Replace(
+                "\"schemaVersion\":2", "\"schemaVersion\":2,\"repriceWholePeriod\":true"))
+            };
+        if (scenario == "overflow")
+            first = Definition(id, 1, decimal.MaxValue);
+        var timeline = Segments((IssueInstant, first), (boundary, last));
+        switch (scenario)
+        {
+            case "deactivated":
+                last = Definition(id, 3, 6m);
+                timeline = Segments((IssueInstant, first),
+                    (IssueInstant.AddDays(4), Definition(id, 2, 5m) with { Status = SecurityStatusDto.Inactive }),
+                    (boundary, last));
+                break;
+            case "late":
+                timeline[1] = timeline[1] with { RecordedAt = boundary.AddMonths(1) };
+                break;
+            case "opening-correction":
+                timeline = [timeline[1] with { ValidFrom = IssueInstant }];
+                break;
+            case "missing-start":
+                timeline = [timeline[1]];
+                break;
+            case "gap":
+            case "overlap":
+                timeline[0] = timeline[0] with { ValidTo = boundary.AddDays(scenario == "gap" ? -1 : 1) };
+                break;
+            case "missing-end":
+                timeline[1] = timeline[1] with { ValidTo = boundary.AddDays(1) };
+                last = Definition(id, 3, 7m);
+                timeline = [.. timeline, Segments((IssueInstant.AddMonths(2), last))[0]];
+                break;
+        }
+
+        var result = await GenerateAsync(last, timeline);
+        // With no governing end segment the compatibility path uses the projection.
+        if (scenario == "missing-end")
+        {
+            result.TermsCoverage.Single().UsedCompatibilityFallback.Should().BeTrue();
+            result.TermsCoverage.Single().History.Should().Be(SecurityTermsHistoryStatus.Partial);
+        }
+        result.AccrualCalculations.Single().AccruedAmount.Should().Be(
+            scenario == "missing-end" ? SevenPercentJanuary : SixPercentJanuary);
+        var comparison = result.AccrualComparisons.Single();
+        comparison.Change.Should().Be(expected);
+        comparison.ReviewReason.Should().NotBeNullOrEmpty();
+        comparison.ComparisonAmount.Should().BeNull();
+        comparison.Intervals.Should().OnlyContain(i => i.UnroundedAmount == null);
+        result.Issues.Should().Contain(i => i.Code == "SM_ACCRUAL_COMPARISON_REVIEW");
+    }
+
+    [Fact]
+    public async Task LateIdentifierEditAtOpening_DoesNotTriggerCorrectionReview()
+    {
+        var id = Guid.NewGuid();
+        var latest = Definition(id, 2, 5m) with { DisplayName = "New label" };
+        var timeline = Segments((IssueInstant.AddMonths(-1), Definition(id, 1, 5m)), (IssueInstant, latest));
+        timeline[1] = timeline[1] with { RecordedAt = IssueInstant.AddDays(10) };
+
+        var result = await GenerateAsync(latest, timeline);
+        result.AccrualComparisons.Should().BeEmpty();
+        result.Issues.Should().NotContain(i => i.Code == "SM_ACCRUAL_COMPARISON_REVIEW");
+    }
+
+    private static async Task<SecurityMasterAccountingEventResult> GenerateAsync(
+        SecurityEconomicDefinitionRecord latest, SecurityTermsValidTimeSegment[] timeline)
+    {
+        var adapter = new SecurityMasterAccountingEventSourceAdapter(QueryReturning(latest.SecurityId, latest),
+            validTime: new FakeValidTimeReader(timeline));
+        var request = await adapter.BuildRequestAsync(Detail(latest.SecurityId), new ReconciliationRunRequest("vt-run"));
+        return new SecurityMasterAccountingEventService().Generate(request!);
     }
 
     [Fact]
@@ -280,6 +438,7 @@ public sealed class SecurityMasterAccountingValidTimeTests
         result.ExpectedEvents.Should().BeEmpty();
         result.AccrualCalculations.Should().BeEmpty();
         result.JournalPreviews.Should().BeEmpty();
+        result.AccrualComparisons.Should().BeEmpty();
     }
 
     private static ISecurityMasterQueryService QueryReturning(Guid id, SecurityEconomicDefinitionRecord definition)

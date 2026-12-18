@@ -42,9 +42,14 @@ describe("BondWorkflowPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load retained market inputs" }));
     fireEvent.click(await screen.findByRole("button", { name: "Use retained quote" }));
     const calculate = screen.getByRole("button", { name: "Calculate purchase and comparison" });
+    expect(screen.getByLabelText("Quote basis")).toHaveValue("");
+    fireEvent.click(calculate);
+    expect(screen.getByText("Choose the nominal or real price basis for the selected primary quote.")).toBeInTheDocument();
+    expect(requests).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText("Quote basis"), { target: { value: "RealClean" } });
     fireEvent.click(calculate); await screen.findByText("Temporary retained input failure");
     fireEvent.click(calculate); await screen.findByRole("region", { name: "Bond workflow result" });
-    expect(requests[0]).toMatchObject({ context: { asOf: "2026-11-12T11:15:30Z", settlementDate: "2026-11-16", knownAt: "2026-11-13T12:00:00Z" }, quoteObservationId: "quote-at-ten", cleanPricePer100: null, quoteSettlementDate: "2026-11-16" });
+    expect(requests[0]).toMatchObject({ context: { asOf: "2026-11-12T11:15:30Z", settlementDate: "2026-11-16", knownAt: "2026-11-13T12:00:00Z" }, quoteObservationId: "quote-at-ten", cleanPricePer100: null, quoteSettlementDate: "2026-11-16", priceBasis: "RealClean" });
     expect(Date.parse(requests[0].context.asOf)).toBeGreaterThan(Date.parse(quote.input.quote.observedAtUtc));
     expect(requests[1]).toEqual(requests[0]);
     fireEvent.click(screen.getByRole("button", { name: "Screen comparison bonds" }));
@@ -69,12 +74,65 @@ describe("BondWorkflowPanel", () => {
     fireEvent.change(knowledge, { target: { value: "2026-11-14T12:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Load retained market inputs" }));
     fireEvent.click(await screen.findByRole("button", { name: "Use retained quote" }));
+    fireEvent.change(screen.getByLabelText("Quote basis"), { target: { value: "NominalClean" } });
     fireEvent.click(screen.getByRole("button", { name: "Calculate purchase and comparison" }));
     await screen.findByText("Calculation blocked");
     expect(submitted?.context).toMatchObject({ asOf: "2026-11-12T11:15:30Z", knownAt: "2026-11-14T12:00:00Z" });
     expect(economic).toHaveValue("2026-11-12T11:15:30");
     expect(knowledge).toHaveValue("2026-11-14T12:00");
     expect(screen.getByText(/The selected quote is outside the economic cutoff/)).toBeInTheDocument();
+  });
+  it.each([
+    ["Economic date and time (UTC)", "2026-11-12T11:15:30"],
+    ["Knowledge cutoff (UTC, optional)", "2026-11-14T12:00"],
+    ["Pricing account ID (optional)", "account-a"],
+    ["Pricing ledger book ID (required with account)", "book-a"]
+  ])("clears the primary quote and receipt when %s changes", async (label, value) => {
+    const quote = { observationId: "quote-a", recordedAtUtc: "2026-11-12T10:05:00Z", contentSha256: "hash", input: {
+      observationKey: "quote-a", revision: 1, kind: "Quote", providerId: "synthetic", seriesKey: "bond-a",
+      economicDate: "2026-11-12", unit: "PercentOfPar", value: "99", sourceName: "Synthetic",
+      securityId: "bond-a", currency: "USD", quote: { category: "IndicativeQuote", priceBasis: "Dirty", settlementDate: "2026-11-16" }
+    } };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json([quote])));
+    const calculate = vi.fn(async (request: BondWorkflowRequest) => response(request));
+    render(<BondWorkflowPanel securityId="bond-a" calculate={calculate} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load retained market inputs" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use retained quote" }));
+    fireEvent.change(screen.getByLabelText("Quote basis"), { target: { value: "RealClean" } });
+    fireEvent.change(screen.getByLabelText("Price selection receipt ID (optional)"), { target: { value: "receipt-a" } });
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    expect(screen.queryByText(/Selected retained quote quote-a/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Price selection receipt ID (optional)")).toHaveValue("");
+    expect(screen.getByLabelText("Original quote settlement")).toHaveValue("");
+    expect(screen.getByLabelText("Quote basis")).toHaveValue("NominalClean");
+    fireEvent.click(screen.getByRole("button", { name: "Calculate purchase and comparison" }));
+    expect(calculate).not.toHaveBeenCalled();
+  });
+  it("requires a fresh basis after reselecting a primary quote and preserves the manual default", async () => {
+    const quote = { observationId: "quote-a", recordedAtUtc: "2026-11-12T10:05:00Z", contentSha256: "hash", input: {
+      observationKey: "quote-a", revision: 1, kind: "Quote", providerId: "synthetic", seriesKey: "bond-a",
+      economicDate: "2026-11-12", unit: "PercentOfPar", value: "99", sourceName: "Synthetic",
+      securityId: "bond-a", currency: "USD", quote: { category: "IndicativeQuote", priceBasis: "Dirty", settlementDate: "2026-11-16" }
+    } };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json([quote])));
+    const calculate = vi.fn(async (request: BondWorkflowRequest) => response(request));
+    render(<BondWorkflowPanel securityId="bond-a" calculate={calculate} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load retained market inputs" }));
+    const useQuote = await screen.findByRole("button", { name: "Use retained quote" });
+    fireEvent.click(useQuote);
+    fireEvent.change(screen.getByLabelText("Quote basis"), { target: { value: "RealClean" } });
+    fireEvent.change(screen.getByLabelText("Price selection receipt ID (optional)"), { target: { value: "receipt-a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Clear retained quote" }));
+    expect(screen.getByLabelText("Price selection receipt ID (optional)")).toHaveValue("");
+    fireEvent.click(useQuote);
+    fireEvent.change(screen.getByLabelText("Quote basis"), { target: { value: "RealClean" } });
+    fireEvent.click(useQuote);
+    expect(screen.getByLabelText("Quote basis")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("Clean quote / 100 current face"), { target: { value: "99.25" } });
+    expect(screen.getByLabelText("Quote basis")).toHaveValue("NominalClean");
+    fireEvent.click(screen.getByRole("button", { name: "Calculate purchase and comparison" }));
+    await screen.findByRole("region", { name: "Bond workflow result" });
+    expect(calculate.mock.calls[0][0]).toMatchObject({ priceBasis: "NominalClean", cleanPricePer100: "99.25", quoteObservationId: null });
   });
   it("submits exact face and price through keyboard and retains partial signed results", async () => {
     const user = userEvent.setup(); const calculate = vi.fn(async (request: BondWorkflowRequest) => response(request));

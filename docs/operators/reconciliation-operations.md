@@ -164,6 +164,11 @@ To check a local statement before import, run Meridian with
 `--statement-validate --statement-broker <institution> --statement-source-path <file> --statement-external-account-id <account>`.
 A successful validation checks the document. Import still requires the appropriate account scope.
 
+OFX/QFX import blocks invalid UTF-8 bytes and unsupported or ambiguous encoding declarations
+before producing statement rows. If blocked, obtain a UTF-8 export from the institution; Meridian
+does not convert legacy non-ASCII encodings automatically. ASCII-only OFX 1.x exports declaring
+`USASCII` and `1252` remain supported.
+
 ### Selecting one statement from a camt.053 delivery
 
 Split mixed-account files by account at the source. For a delivery containing multiple statements
@@ -263,11 +268,24 @@ mapping profile, or uploaded file.
    the shadow is an operator diagnostic and must not drive liquidation or accounting entries.
 4. Inspect activity-cursor alerts, short/borrow evidence, option lifecycle counts, tax-lot counts,
    and position-level shadow contributions before clearing a variance.
-5. Treat intraday snapshots as provisional. At end of day, certify only when the surface reports an
-   EOD candidate and has no stale, incomplete, or critical evidence. Certification is durable,
-   permission checked, actor attributed, and scoped to the exact provider/account/as-of snapshot.
-   Margin Control treats evidence older than 72 hours, or materially future-dated evidence, as stale
-   and requires a fresh fetch before certification.
+5. Treat intraday snapshots as provisional. Each account states whether the server would accept an
+   end-of-day certification now. When it would not, the account shows **Not ready to certify** with
+   the blocking prerequisite and the next step; the certify form appears only for a ready snapshot.
+   The server checks, in order: already certified, intraday snapshot, stale evidence, incomplete
+   provider activity, then a critical provider condition (a margin deficit or an account or trading
+   block). The certification command applies the same rule, so it refuses (409) for the reason the
+   account already showed. Certification is durable, permission checked, actor attributed, and
+   scoped to the exact provider/account/as-of snapshot. A certified snapshot is not re-certified:
+   the original certifier, time and note are kept. Margin Control treats evidence older than 72
+   hours, or materially future-dated evidence, as stale and requires a fresh fetch before
+   certification. The summary shows **EOD certification candidates** (snapshots awaiting
+   certification) beside **Ready to certify** (those the server would accept now).
+6. The Windows desktop workstation has the same review and certification under
+   `Accounting` -> `Fund Ops` -> `Margin control`, over the same routes and readiness. Its account
+   detail shows the provider-reported securities borrow; the **Financing costs** tab reads the same
+   provider charges by account and currency; the **Stress (hypothetical)** tab runs one scenario
+   against the retained snapshots and never retains it. Multi-scenario stress, stress proposals and
+   retaining or verifying runs are browser-only.
 
 ### Securities borrow on each account
 
@@ -726,8 +744,18 @@ Invoke-RestMethod "$meridianBaseUrl/api/loans/obligations/agenda?asOf=2026-10-15
 
 Expected result: a horizon outside 0–3660 days or a due-soon window outside 0–90 days returns `400`.
 Reading requires `ViewDirectLending` or `ManageDirectLending`; it requests no projection, runs no
-reconciliation, opens no case and posts nothing. The desktop client does not show the agenda yet;
-use the per-facility `Direct Lending → Obligations` tab there.
+reconciliation, opens no case and posts nothing.
+
+**Desktop.** `Direct Lending → Debt service` reads the same route for the next 90 days with a
+7-day due-soon window and presents it through the shared `LoanObligationAgendaPresentation`
+(`src/Meridian.Ui.Services/Services/DirectLending/`), so the desktop adds no figure of its own. It
+offers the same three filters, shows each amount in the obligation's own ISO currency, lists totals
+per component and currency, and lists facilities that could not be read, receipts held back as
+possible duplicates, obligations retired by amended terms and open reconciliation exceptions as
+notices. A refused (`403`), unconfigured (`503`) or unreachable read says so and never reads as
+"nothing due". Selecting a row selects that loan (clearing list filters that hide it) and switches
+to its `Obligations` tab; it changes no record. The agenda reloads with each portfolio refresh or
+with **Refresh agenda**.
 
 ### Obligation Agenda Across Domains
 
