@@ -822,9 +822,10 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
             </div>
             <div className="space-y-2">
               {view.drafts.length > 0 ? view.drafts.map((draft) => (
-                <button
+                <Button
                   key={draft.journalEntryId}
                   type="button"
+                  variant="ghost"
                   className={cn(
                     "accounting-draft-button",
                     draft.journalEntryId === view.draft.journalEntryId && "is-active"
@@ -835,7 +836,7 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
                   <span className="mt-1 block text-xs text-muted-foreground">{draft.entryType}</span>
                   <span className="mt-1 block font-mono text-xs text-muted-foreground">{draft.status} / v{draft.version}</span>
                   <span className="mt-1 block font-mono text-xs text-muted-foreground">{draft.accountingDate} / {draft.currency}</span>
-                </button>
+                </Button>
               )) : (
                 <p role="status" className="rounded-md border border-border/70 bg-secondary/20 px-3 py-2 text-sm text-muted-foreground">
                   No saved drafts yet. Save the current entry to add it to the queue.
@@ -864,7 +865,7 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
             <div className="accounting-journal-header-grid">
               <label>
                 <span>Date</span>
-                <input
+                <Input
                   id="manual-je-header-accountingDate"
                   type="date"
                   value={view.draft.accountingDate}
@@ -873,7 +874,7 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
               </label>
               <label>
                 <span>Prepared by</span>
-                <input
+                <Input
                   id="manual-je-header-preparedBy"
                   readOnly
                   value={view.draft.preparedBy || "Current operator"}
@@ -881,7 +882,7 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
               </label>
               <label className="md:col-span-2 xl:col-span-1">
                 <span>Memo</span>
-                <input
+                <Input
                   id="manual-je-header-memo"
                   value={view.draft.memo}
                   onChange={(event) => view.updateHeader("memo", event.target.value)}
@@ -889,15 +890,15 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
               </label>
               <label>
                 <span>Fund profile</span>
-                <input id="manual-je-header-fundProfileId" className="font-mono" value={view.draft.fundProfileId} onChange={(event) => view.updateHeader("fundProfileId", event.target.value)} />
+                <Input id="manual-je-header-fundProfileId" className="font-mono" value={view.draft.fundProfileId} onChange={(event) => view.updateHeader("fundProfileId", event.target.value)} />
               </label>
               <label>
                 <span>Period</span>
-                <input id="manual-je-header-periodId" className="font-mono" value={view.draft.periodId ?? ""} onChange={(event) => view.updateHeader("periodId", event.target.value)} />
+                <Input id="manual-je-header-periodId" className="font-mono" value={view.draft.periodId ?? ""} onChange={(event) => view.updateHeader("periodId", event.target.value)} />
               </label>
               <label>
                 <span>Currency</span>
-                <input id="manual-je-header-currency" className="font-mono" value={view.draft.currency} onChange={(event) => view.updateHeader("currency", event.target.value.toUpperCase())} />
+                <Input id="manual-je-header-currency" className="font-mono" value={view.draft.currency} onChange={(event) => view.updateHeader("currency", event.target.value.toUpperCase())} />
               </label>
             </div>
 
@@ -965,7 +966,7 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
                           {badges.length > 0 ? <ManualJournalLineBadges badges={badges} /> : null}
                         </td>
                         <td>
-                          <input disabled={Boolean(view.draft.assetAccountingDraft)}
+                          <Input disabled={Boolean(view.draft.assetAccountingDraft)}
                             id={`manual-je-debit-${line.lineId}`}
                             aria-label={`Debit amount for line ${line.lineId}`}
                             aria-describedby="manual-je-keyboard-hint"
@@ -983,7 +984,7 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
                           ) : null}
                         </td>
                         <td>
-                          <input disabled={Boolean(view.draft.assetAccountingDraft)}
+                          <Input disabled={Boolean(view.draft.assetAccountingDraft)}
                             id={`manual-je-credit-${line.lineId}`}
                             aria-label={`Credit amount for line ${line.lineId}`}
                             aria-describedby={`${line.lineId}:Credit` in amountDrafts ? `manual-je-keyboard-hint manual-je-credit-error-${line.lineId}` : "manual-je-keyboard-hint"}
@@ -1001,15 +1002,16 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
                           ) : null}
                         </td>
                         <td>
-                          <button
+                          <Button
+                            variant="ghost"
                             type="button"
                             className="accounting-journal-support-button"
                             onClick={() => view.selectLine(line.lineId)}
                           >
                             <span className="block truncate font-semibold text-foreground">{line.securityDisplayName || (view.draft.assetAccountingDraft ? "Inspect line attribution" : "Choose security")}</span>
                             <span className={cn("block truncate text-xs text-muted-foreground", line.securityId && "font-mono")}>{line.securityId || "No Security Master reference"}</span>
-                          </button>
-                          <input disabled={Boolean(view.draft.assetAccountingDraft)}
+                          </Button>
+                          <Input disabled={Boolean(view.draft.assetAccountingDraft)}
                             id={`manual-je-description-${line.lineId}`}
                             className="mt-2"
                             aria-label={`Description for line ${line.lineId}`}

@@ -318,6 +318,13 @@
     "src/screens/reporting-screen.report-writer.tsx": 1,
     "src/screens/statement-import-preview.tsx": 1
   },
+  "hardCodedColorLiterals": {},
+  "hardCodedRadii": {},
+  "directFontFamilies": {},
+  "nonRoleFocusStyles": {},
+  "nonRoleSelectionStyles": {},
+  "localTabRoles": {},
+  "localTableRoles": {},
   "prefixedCurrency": {},
   "assumedMoneyDefaults": {
     "src/components/meridian/security-create-draft.view-model.ts": 1

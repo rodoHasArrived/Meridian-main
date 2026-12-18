@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { TextArea } from "@/components/ui/text-area";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { acceptOptionAssessment, listOptionAssessments, optionAssessmentSourceUrl, previewOptionAssessment } from "@/lib/api/option-visualization.api";
 import { describeApiError, isApiError } from "@/lib/api-errors";
@@ -10,7 +11,7 @@ import type { BrokerOptionAssessment, OptionAssessmentBasket, OptionAssessmentIm
 
 const amountFields = ["initialMarginBefore", "initialMarginChange", "initialMarginAfter", "maintenanceMarginBefore", "maintenanceMarginChange", "maintenanceMarginAfter", "excessLiquidityAfter", "cashImpact"] as const;
 const label = (value: string) => value.replace(/([A-Z])/g, " $1").replace(/^./, first => first.toUpperCase());
-const areaClass = "min-h-24 w-full rounded-sm border border-border bg-background p-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-primary";
+const areaClass = "min-h-24 font-mono text-xs";
 type AcceptCommand = Parameters<typeof acceptOptionAssessment>[1];
 
 export function OptionAssessmentPanel({ account, basket, basketKey, onUseBasket }: {
@@ -129,11 +130,11 @@ export function OptionAssessmentPanel({ account, basket, basketKey, onUseBasket 
             <label className="grid gap-1 text-xs">Reported cash-impact currency<Input value={form.cashImpactCurrency ?? ""} onChange={event => update("cashImpactCurrency", event.target.value || null)} placeholder="Required when cash impact is reported" /></label>
             {amountFields.map(field => <label key={field} className="grid gap-1 text-xs">{label(field)} ({(field === "cashImpact" ? form.cashImpactCurrency : form.marginCurrency) || "currency unspecified"})<Input inputMode="decimal" placeholder="Not reported" value={form[field] ?? ""} onChange={event => update(field, event.target.value || null)} /></label>)}
           </div>
-          <label className="grid gap-1 text-xs">Dated account permission evidence<textarea className={areaClass} value={form.permissionEvidence ?? ""} onChange={event => update("permissionEvidence", event.target.value || null)} placeholder="Copy broker account approval/permission statements; leave blank if not reported" /></label>
-          <label className="grid gap-1 text-xs">Dated restrictions and collateral evidence<textarea className={areaClass} value={form.restrictionEvidence ?? ""} onChange={event => update("restrictionEvidence", event.target.value || null)} placeholder="Record broker conditions, restrictions and collateral observations separately" /></label>
-          <label className="grid gap-1 text-xs">Broker warnings (one per line)<textarea className={areaClass} value={form.warnings.join("\n")} onChange={event => update("warnings", event.target.value.split("\n").filter(Boolean))} /></label>
-        </> : <label className="grid gap-1 text-xs">Canonical broker assessment JSON<textarea className={`${areaClass} min-h-64`} value={jsonText} onChange={event => edit(() => setJsonText(event.target.value))} /><Button type="button" variant="outline" className="w-fit" onClick={() => edit(() => setJsonText(JSON.stringify({ ...form, fundAccountId: account, basket }, null, 2)))}>Fill schema from form and basket</Button></label>}
-        <details><summary className="cursor-pointer text-xs">Optional CSV leg replacement</summary><p className="my-2 break-all font-mono text-xs">{OPTION_LEGS_CSV_HEADER}</p><label className="grid gap-1 text-xs">Basket legs CSV<textarea className={areaClass} value={legsCsv} onChange={event => edit(() => setLegsCsv(event.target.value))} placeholder="Header followed by one row per leg; quote fields containing commas" /></label></details>
+          <label className="grid gap-1 text-xs">Dated account permission evidence<TextArea className={areaClass} value={form.permissionEvidence ?? ""} onChange={event => update("permissionEvidence", event.target.value || null)} placeholder="Copy broker account approval/permission statements; leave blank if not reported" /></label>
+          <label className="grid gap-1 text-xs">Dated restrictions and collateral evidence<TextArea className={areaClass} value={form.restrictionEvidence ?? ""} onChange={event => update("restrictionEvidence", event.target.value || null)} placeholder="Record broker conditions, restrictions and collateral observations separately" /></label>
+          <label className="grid gap-1 text-xs">Broker warnings (one per line)<TextArea className={areaClass} value={form.warnings.join("\n")} onChange={event => update("warnings", event.target.value.split("\n").filter(Boolean))} /></label>
+        </> : <label className="grid gap-1 text-xs">Canonical broker assessment JSON<TextArea className={`${areaClass} min-h-64`} value={jsonText} onChange={event => edit(() => setJsonText(event.target.value))} /><Button type="button" variant="outline" className="w-fit" onClick={() => edit(() => setJsonText(JSON.stringify({ ...form, fundAccountId: account, basket }, null, 2)))}>Fill schema from form and basket</Button></label>}
+        <details><summary className="cursor-pointer text-xs">Optional CSV leg replacement</summary><p className="my-2 break-all font-mono text-xs">{OPTION_LEGS_CSV_HEADER}</p><label className="grid gap-1 text-xs">Basket legs CSV<TextArea className={areaClass} value={legsCsv} onChange={event => edit(() => setLegsCsv(event.target.value))} placeholder="Header followed by one row per leg; quote fields containing commas" /></label></details>
         <label className="grid gap-1 text-xs">Original broker source document (maximum 8 MiB)<Input ref={sourceInput} type="file" onChange={event => void readSource(event.target.files?.[0])} /><span>{source ? `${source.name} attached` : "No source attached"}</span></label>
         <label className="grid gap-1 text-xs">Corrects retained assessment<Select aria-label="Corrects retained assessment" value={correction} onChange={event => edit(() => setCorrection(event.target.value))}><option value="">New assessment</option>{rows.filter(row => !row.isSuperseded).map(row => <option key={row.assessmentId} value={row.assessmentId}>{row.assessmentId} · {row.assessment.assessedAt}</option>)}</Select></label>
         <Button className="w-fit" disabled={!validAccount || !source || busy !== null} onClick={() => void makePreview()}>{busy === "preview" ? "Validating…" : "Preview evidence import"}</Button>

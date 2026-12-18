@@ -47,7 +47,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { presentationFiles } from "./workstation-source-files.mjs";
+import { presentationFiles, sourceFiles } from "./workstation-source-files.mjs";
 
 const DASHBOARD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const BASELINE_PATH = path.join(DASHBOARD_ROOT, "scripts", "design-system-ratchets.baseline.json");
@@ -116,6 +116,15 @@ export function isAdHocBadgeClass(value) {
 }
 
 const RAW_SELECT = /<select\b/g;
+const DIRECT_COLOR_LITERAL = /#[\da-f]{3,4}\b|#[\da-f]{6}(?:[\da-f]{2})?\b|\b(?:rgb|rgba|hsl|hsla)\(\s*(?:\d|\.)/gi;
+const ARBITRARY_RADIUS = /\brounded-\[-?\d*\.?\d+(?:px|rem)\]/g;
+const CSS_RADIUS = /border-radius\s*:\s*([^;}]+)/gi;
+const DIRECT_FONT_FAMILY = /font-family\s*:\s*([^;}]+)/gi;
+const ARBITRARY_FONT_FAMILY = /\bfont-\[[^\]]+\]/g;
+const FOCUS_COLOR_CLASS = /\b(?:focus|focus-visible|focus-within):((?:ring|outline|border)-[^\s"'`]+)/g;
+const SELECTION_COLOR_CLASS = /\b(?:aria-selected|aria-pressed|data-\[state=active\])(?::[^\s"'`]+)*:((?:bg|text|border)-[^\s"'`]+)/g;
+const CSS_FOCUS_RULE = /[^{}]*:focus(?:-visible)?[^{}]*\{([^{}]*)\}/gi;
+const CSS_SELECTION_RULE = /[^{}]*(?:::selection|aria-selected|is-selected|\.selected)[^{}]*\{([^{}]*)\}/gi;
 
 export const RATCHETS = {
   adHocStatusBadges: {
@@ -210,6 +219,70 @@ export const RATCHETS = {
       return [...source.matchAll(/<table\b/g)].length;
     }
   },
+  hardCodedColorLiterals: {
+    description: "explicit hexadecimal or numeric rgb/hsl color literals in screens and workstation styles",
+    visualOnly: true,
+    count(source) {
+      return [...source.matchAll(DIRECT_COLOR_LITERAL)].length;
+    }
+  },
+  hardCodedRadii: {
+    description: "pixel/rem radius values in screen classes and workstation styles",
+    visualOnly: true,
+    count(source) {
+      const cssRadii = [...source.matchAll(CSS_RADIUS)].filter((match) => /-?\d*\.?\d+(?:px|rem)\b/i.test(match[1])).length;
+      return [...source.matchAll(ARBITRARY_RADIUS)].length + cssRadii;
+    }
+  },
+  directFontFamilies: {
+    description: "direct font-family declarations and arbitrary font-family utilities in screens and styles",
+    visualOnly: true,
+    count(source) {
+      const cssFamilies = [...source.matchAll(DIRECT_FONT_FAMILY)]
+        .filter((match) => !/var\(\s*--font-(?:body|data)\b/.test(match[1])).length;
+      return cssFamilies + [...source.matchAll(ARBITRARY_FONT_FAMILY)].length;
+    }
+  },
+  nonRoleFocusStyles: {
+    description: "focus color classes or CSS rules that do not use --interaction-focus",
+    visualOnly: true,
+    count(source) {
+      const classes = [...source.matchAll(FOCUS_COLOR_CLASS)].filter((match) => {
+        const utility = match[1];
+        const value = utility.slice(utility.indexOf("-") + 1);
+        return !/^(?:\d+|solid|dashed|dotted|double|none|hidden|offset-\d+)$/.test(value)
+          && !utility.includes("--interaction-focus");
+      }).length;
+      const cssRules = [...source.matchAll(CSS_FOCUS_RULE)].filter((match) =>
+        /(?:outline|box-shadow|border-color)\s*:/.test(match[1]) && !match[1].includes("--interaction-focus")).length;
+      return classes + cssRules;
+    }
+  },
+  nonRoleSelectionStyles: {
+    description: "selected-state color classes or CSS rules that do not use --interaction-selected",
+    visualOnly: true,
+    count(source) {
+      const classes = [...source.matchAll(SELECTION_COLOR_CLASS)]
+        .filter((match) => !match[1].includes("--interaction-selected")).length;
+      const cssRules = [...source.matchAll(CSS_SELECTION_RULE)].filter((match) =>
+        /(?:background|color|border-color)\s*:/.test(match[1]) && !match[1].includes("--interaction-selected")).length;
+      return classes + cssRules;
+    }
+  },
+  localTabRoles: {
+    description: "screen-local ARIA tab/tablist implementations rather than shared Tabs",
+    screensOnly: true,
+    count(source) {
+      return [...source.matchAll(/\brole\s*=\s*["'](?:tab|tablist)["']/g)].length;
+    }
+  },
+  localTableRoles: {
+    description: "screen-local ARIA table/grid implementations",
+    screensOnly: true,
+    count(source) {
+      return [...source.matchAll(/\brole\s*=\s*["'](?:table|grid)["']/g)].length;
+    }
+  },
   prefixedCurrency: {
     description: "formatPrefixedCurrency, formatSignedCurrency or formatCompactCurrency in screens/, which always print \"$\" (use formatCurrencyAmount(value, currency) from @/lib/format)",
     count(source) {
@@ -262,11 +335,13 @@ export const RATCHETS = {
 /** Current per-file counts for every ratchet, keyed by dashboard-relative POSIX path. */
 export function scanRatchets(dashboardRoot = DASHBOARD_ROOT) {
   const result = Object.fromEntries(Object.keys(RATCHETS).map((name) => [name, {}]));
-  for (const file of presentationFiles(dashboardRoot)) {
+  const screenStyles = sourceFiles(path.join(dashboardRoot, "src", "styles")).filter((file) => file.endsWith(".css"));
+  for (const file of [...presentationFiles(dashboardRoot), ...screenStyles]) {
     const source = fs.readFileSync(file, "utf8");
     const relative = path.relative(dashboardRoot, file).split(path.sep).join("/");
     for (const [name, ratchet] of Object.entries(RATCHETS)) {
       if (ratchet.screensOnly && !relative.startsWith("src/screens/")) continue;
+      if (ratchet.visualOnly && !relative.startsWith("src/screens/") && !relative.startsWith("src/styles/")) continue;
       const count = ratchet.count(source);
       if (count > 0) {
         result[name][relative] = count;

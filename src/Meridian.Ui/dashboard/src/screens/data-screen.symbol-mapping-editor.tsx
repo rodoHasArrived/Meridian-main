@@ -3,6 +3,7 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { useRequestLifecycle } from "@/hooks/use-request-lifecycle";
 import { symbolMappingApi, type SymbolMapping, type SymbolMappingRollout } from "@/lib/api/symbol-mapping.api";
@@ -89,7 +90,7 @@ export function SymbolMappingEditor({ api = symbolMappingApi, onChanged }: { api
         <p className="text-sm text-muted-foreground">Blank aliases preserve existing overrides. Removing overrides restores the registry fallback for all four providers.</p>
         <div><Button type="submit" disabled={!draft.canonicalSymbol.trim()}>Save symbol mapping</Button></div>
         {existing ? <div className="grid gap-2">
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={deleteConfirmed} onChange={event => setDeleteConfirmed(event.currentTarget.checked)} />Remove all operator overrides for {draft.canonicalSymbol}; retain canonical identity.</label>
+          <Checkbox className="text-sm" checked={deleteConfirmed} onCheckedChange={setDeleteConfirmed} label={`Remove all operator overrides for ${draft.canonicalSymbol}; retain canonical identity.`} />
           <div><Button type="button" variant="outline" disabled={!deleteConfirmed} onClick={() => void mutate(signal => api.remove(draft.canonicalSymbol, { signal }), "Operator overrides removed; canonical identity retained.")}>Remove provider overrides</Button></div>
         </div> : null}
       </fieldset>
@@ -97,7 +98,7 @@ export function SymbolMappingEditor({ api = symbolMappingApi, onChanged }: { api
     <fieldset disabled={!available} className="grid gap-2 rounded-md border p-3">
       <legend className="text-sm font-semibold">Import CSV mappings</legend>
       <p className="text-sm text-muted-foreground">Columns: canonical (or symbol), ib, alpaca, polygon, yahoo, name, figi. Imports can update existing aliases.</p>
-      <label className="grid gap-1 text-sm" htmlFor={`${id}-csv`}>Mapping CSV file<input id={`${id}-csv`} type="file" accept=".csv,text/csv" onChange={event => setFile(event.currentTarget.files?.[0] ?? null)} /></label>
+      <label className="grid gap-1 text-sm" htmlFor={`${id}-csv`}>Mapping CSV file<Input id={`${id}-csv`} type="file" accept=".csv,text/csv" onChange={event => setFile(event.currentTarget.files?.[0] ?? null)} /></label>
       <div><Button type="button" variant="outline" disabled={!file} onClick={() => file && void mutate(signal => api.importCsv(file, { signal }), "CSV mappings imported. Refresh and review comparisons before promotion.")}>Import mappings</Button></div>
     </fieldset>
     <fieldset disabled={!available} className="grid gap-3 rounded-md border p-3">
@@ -114,9 +115,9 @@ export function SymbolMappingEditor({ api = symbolMappingApi, onChanged }: { api
           {selected.recentMismatches.length ? <ul className="mt-2 grid gap-2">{selected.recentMismatches.map(row => <li key={`${row.observedAt}:${row.input}:${row.fromProvider}`} className="rounded-md border p-2"><span className="font-mono">{row.input}: {row.legacyResult ?? "∅"} → {row.canonicalResult ?? "∅"}</span><div className="text-muted-foreground">{row.fromProvider} → {row.toProvider} · {row.observedAt}</div></li>)}</ul> : <p>No mismatch retained for this provider. Absence of mismatches does not prove provider coverage.</p>}
         </div>
         {selected.savedMode !== "Compare" ? <div><Button type="button" variant="outline" disabled={!selected.activeMode} onClick={() => void mutate(signal => api.saveRollout(provider, { mode: "Compare", expectedMode: selected.savedMode, reviewedMismatchCount: rollout!.mismatchCount, evidenceReviewed: false, confirmArchivesNotRewritten: false, confirmSeriesRemainSeparate: false, reason: "Return provider to comparison" }, { signal }), "Compare mode saved. Restart the host, then refresh to verify it is active.")}>Save Compare mode</Button></div> : <>
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.currentTarget.checked)} />I reviewed this provider’s comparison evidence and coverage.</label>
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={archivesConfirmed} onChange={event => setArchivesConfirmed(event.currentTarget.checked)} />I understand existing archives are not rewritten.</label>
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={seriesConfirmed} onChange={event => setSeriesConfirmed(event.currentTarget.checked)} />I will keep raw and adjusted series separate.</label>
+          <Checkbox className="text-sm" checked={reviewed} onCheckedChange={setReviewed} label="I reviewed this provider’s comparison evidence and coverage." />
+          <Checkbox className="text-sm" checked={archivesConfirmed} onCheckedChange={setArchivesConfirmed} label="I understand existing archives are not rewritten." />
+          <Checkbox className="text-sm" checked={seriesConfirmed} onCheckedChange={setSeriesConfirmed} label="I will keep raw and adjusted series separate." />
           <label className="grid gap-1 text-sm" htmlFor={`${id}-reason`}>Promotion reason<Input id={`${id}-reason`} value={reason} onChange={event => setReason(event.currentTarget.value)} /></label>
           <div><Button type="button" disabled={!reviewed || !archivesConfirmed || !seriesConfirmed || !reason.trim() || selected.activeMode !== "Compare" || selected.pendingRestart} onClick={() => void mutate(signal => api.saveRollout(provider, { mode: "Canonical", expectedMode: selected.savedMode, reviewedMismatchCount: rollout!.mismatchCount, evidenceReviewed: reviewed, confirmArchivesNotRewritten: archivesConfirmed, confirmSeriesRemainSeparate: seriesConfirmed, reason: reason.trim() }, { signal }), "Canonical mode saved for this provider only. Pending host restart; refresh afterwards to verify the active mode.")}>Promote {provider} to Canonical</Button></div>
         </>}

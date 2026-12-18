@@ -62,16 +62,34 @@ describe("design-system ratchets", () => {
     expect(RATCHETS[name].count(`<${adapter} />`)).toBe(0);
   });
 
+  it("counts explicit screen colors, arbitrary radii, and direct font-family declarations", () => {
+    expect(RATCHETS.hardCodedColorLiterals.count('color: "#123456"; background: rgb(2, 4, 6);')).toBe(2);
+    expect(RATCHETS.hardCodedColorLiterals.count('color: "var(--chart-equity)"; color: hsl(var(--chart-axis));')).toBe(0);
+    expect(RATCHETS.hardCodedRadii.count('className="rounded-[2px]"; border-radius: var(--radius-card);')).toBe(1);
+    expect(RATCHETS.hardCodedRadii.count("border-radius: 2px 0 0 2px;")).toBe(1);
+    expect(RATCHETS.directFontFamilies.count('font-family: "Segoe UI", sans-serif;')).toBe(1);
+    expect(RATCHETS.directFontFamilies.count('font-family: var(--font-body), sans-serif;')).toBe(0);
+  });
+
+  it("finds non-role focus/selection colors and local tabs and table grids", () => {
+    expect(RATCHETS.nonRoleFocusStyles.count('className="focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-[var(--interaction-focus)]"')).toBe(1);
+    expect(RATCHETS.nonRoleSelectionStyles.count('className="aria-selected:bg-primary aria-pressed:bg-[var(--interaction-selected)]"')).toBe(1);
+    expect(RATCHETS.localTabRoles.count('<div role="tablist"><button role="tab">A</button></div>')).toBe(2);
+    expect(RATCHETS.localTableRoles.count('<div role="grid" /><section role="table" />')).toBe(2);
+  });
+
   it("limits the screen control ratchets to production screen files", () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "meridian-screen-ratchet-"));
     temporaryDirectories.push(directory);
-    for (const owner of ["screens", "components"]) fs.mkdirSync(path.join(directory, "src", owner), { recursive: true });
+    for (const owner of ["screens", "components", "styles"]) fs.mkdirSync(path.join(directory, "src", owner), { recursive: true });
     fs.writeFileSync(path.join(directory, "src/screens/screen.tsx"), "<input /><button />");
     fs.writeFileSync(path.join(directory, "src/screens/screen.test.tsx"), "<input />");
     fs.writeFileSync(path.join(directory, "src/components/adapter.tsx"), "<input />");
+    fs.writeFileSync(path.join(directory, "src/styles/screen.css"), "font-family: 'Segoe UI';");
     const scan = scanRatchets(directory);
     expect(scan.rawScreenInputs).toEqual({ "src/screens/screen.tsx": 1 });
     expect(scan.rawScreenButtons).toEqual({ "src/screens/screen.tsx": 1 });
+    expect(scan.directFontFamilies).toEqual({ "src/styles/screen.css": 1 });
   });
 
   it.each(["rawScreenInputs", "rawScreenTextareas", "rawScreenButtons", "rawScreenTables"] as const)(
