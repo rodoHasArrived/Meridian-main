@@ -56,6 +56,95 @@ internal static class InstrumentPositionProjectionRules
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    internal static bool SamePositionIdentity(BookPositionDto persisted, BookPositionDto incoming)
+        => persisted.SecurityId == incoming.SecurityId &&
+           persisted.RoleId == incoming.RoleId &&
+           persisted.BookContext.LedgerBookId == incoming.BookContext.LedgerBookId &&
+           persisted.BookContext.FundStructureNodeId == incoming.BookContext.FundStructureNodeId &&
+           persisted.BookContext.FundStructureNodeKind == incoming.BookContext.FundStructureNodeKind &&
+           ExactTextEquals(persisted.BookContext.FundProfileId, incoming.BookContext.FundProfileId) &&
+           ExactTextEquals(persisted.PositionSide, incoming.PositionSide);
+
+    internal static void ValidateRoleTransition(
+        InstrumentRoleDto? persisted, InstrumentRoleDto incoming, bool requireConsecutiveVersion)
+    {
+        if (persisted is null)
+            return;
+
+        if (persisted.SecurityId != incoming.SecurityId ||
+            !ExactTextEquals(persisted.OwnerScopeId, incoming.OwnerScopeId) ||
+            !ExactTextEquals(persisted.OwnerScopeKind, incoming.OwnerScopeKind) ||
+            !ExactTextEquals(persisted.RoleKind, incoming.RoleKind))
+        {
+            throw new InvalidOperationException(
+                $"Instrument role '{incoming.RoleId:D}' cannot change security, owner scope, or role kind.");
+        }
+
+        if (!PayloadEquals(persisted, incoming) &&
+            (incoming.Version <= persisted.Version ||
+             requireConsecutiveVersion && incoming.Version != persisted.Version + 1))
+        {
+            throw new InvalidOperationException(
+                $"Instrument role '{incoming.RoleId:D}' is stale or conflicts with the persisted version.");
+        }
+    }
+
+    internal static void ValidateDedicatedPositionVersion(
+        BookPositionDto? persisted, BookPositionDto incoming, long expectedVersion)
+    {
+        if (persisted is null)
+        {
+            if (expectedVersion != 0 || incoming.Version != 1)
+                throw new InvalidOperationException("New book positions require ExpectedVersion 0 and Version 1.");
+            return;
+        }
+
+        if (expectedVersion != persisted.Version || incoming.Version != checked(persisted.Version + 1))
+        {
+            throw new InvalidOperationException(
+                $"Book position '{incoming.PositionId:D}' is stale; expected persisted version {persisted.Version} and next version {persisted.Version + 1}.");
+        }
+    }
+
+    internal static void ValidateCompatibilityPositionVersion(BookPositionDto? persisted, BookPositionDto incoming)
+    {
+        if (persisted is not null && !PayloadEquals(persisted, incoming) && incoming.Version <= persisted.Version)
+        {
+            throw new InvalidOperationException(
+                $"Book position '{incoming.PositionId:D}' is stale or conflicts with the persisted version.");
+        }
+    }
+
+    internal static void ValidateCompatibilityStateVersion(
+        BookPositionDto position,
+        PositionEconomicStateDto state)
+    {
+        if (state.Version != position.Version && state.Version != checked(position.Version + 1))
+        {
+            throw new InvalidOperationException(
+                "Compatibility economic-state writes must match the position version or its immediate successor.");
+        }
+    }
+
+    internal static BookPositionDto HydratePosition(
+        BookPositionDto position,
+        IEnumerable<PositionEconomicStateDto> states,
+        IEnumerable<ProjectionLineageDto> lineages)
+    {
+        var current = states.Where(state => state.PositionId == position.PositionId)
+            .OrderByDescending(static state => state.AsOfDate)
+            .ThenByDescending(static state => state.Version)
+            .ThenByDescending(static state => state.EconomicStateId)
+            .FirstOrDefault();
+        var lineage = lineages
+            .Where(item => (item.BookPositionId ?? item.TriggerEvent.BookPositionId) == position.PositionId)
+            .OrderByDescending(static item => item.ProjectionAsOfDate)
+            .ThenByDescending(static item => item.GeneratedAtUtc)
+            .ThenByDescending(static item => item.ProjectionRunId)
+            .FirstOrDefault();
+        return position with { CurrentEconomicState = current, ProjectionLineage = current?.ProjectionLineage ?? lineage };
+    }
+
     internal static InstrumentPositionProjectionSnapshot FilterBookHistoryAsOf(
         InstrumentPositionProjectionSnapshot snapshot, DateOnly asOfDate)
     {
@@ -70,20 +159,7 @@ internal static class InstrumentPositionProjectionRules
         {
             AsOfDate = asOfDate,
             InstrumentRoles = roles.Where(row => positions.Any(position => position.RoleId == row.RoleId)).ToArray(),
-            BookPositions = positions.Select(position =>
-            {
-                var state = states.Where(row => row.PositionId == position.PositionId)
-                    .OrderByDescending(static row => row.AsOfDate).ThenByDescending(static row => row.Version)
-                    .ThenByDescending(static row => row.EconomicStateId).FirstOrDefault();
-                return position with
-                {
-                    CurrentEconomicState = state,
-                    ProjectionLineage = state?.ProjectionLineage ?? lineages
-                        .Where(row => (row.BookPositionId ?? row.TriggerEvent.BookPositionId) == position.PositionId)
-                        .OrderByDescending(static row => row.ProjectionAsOfDate).ThenByDescending(static row => row.GeneratedAtUtc)
-                        .ThenByDescending(static row => row.ProjectionRunId).FirstOrDefault()
-                };
-            }).ToArray(),
+            BookPositions = positions.Select(position => HydratePosition(position, states, lineages)).ToArray(),
             PositionEconomicStates = states,
             ProjectionLineages = lineages
         };
@@ -369,7 +445,7 @@ internal static class InstrumentPositionProjectionRules
         }
     }
 
-    private static bool PayloadEquals<T>(T left, T right)
+    internal static bool PayloadEquals<T>(T left, T right)
         => JsonElement.DeepEquals(
             JsonSerializer.SerializeToElement(left, JsonOptions),
             JsonSerializer.SerializeToElement(right, JsonOptions));

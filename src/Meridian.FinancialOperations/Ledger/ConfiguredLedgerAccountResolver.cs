@@ -2,7 +2,7 @@ using Meridian.Contracts.Ledger;
 
 namespace Meridian.FinancialOperations.Ledger;
 
-public sealed class ConfiguredLedgerAccountResolver(IAccountingConfigurationService configuration) : IConfiguredLedgerAccountResolver
+public sealed class ConfiguredLedgerAccountResolver(IAccountingConfigurationService? configuration = null) : IConfiguredLedgerAccountResolver
 {
     private static readonly HashSet<string> SupportedAccountTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -15,6 +15,8 @@ public sealed class ConfiguredLedgerAccountResolver(IAccountingConfigurationServ
         ArgumentException.ThrowIfNullOrWhiteSpace(request.TenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.FundProfileId);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.AccountPath);
+        if (configuration is null)
+            throw new InvalidOperationException("Accounting configuration is unavailable; an authoritative account mapping cannot be resolved.");
         var workspace = await configuration.GetWorkspaceAsync(request.FundProfileId, request.LedgerBookId, ct,
             request.TenantId, request.CompanyId).ConfigureAwait(false);
         if (workspace.LedgerBookId != request.LedgerBookId || workspace.TenantId != request.TenantId

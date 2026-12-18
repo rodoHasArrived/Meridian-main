@@ -540,14 +540,14 @@ public sealed class DirectLendingPostgresIntegrationTests
             created.LoanId,
             new ApplyPrincipalPaymentRequest(50_000m, new DateOnly(2026, 4, 1), "wire-dup-2"),
             metadata);
-        Func<Task> act = () => db.CommandService.ApplyPrincipalPaymentAsync(
-            created.LoanId,
-            new ApplyPrincipalPaymentRequest(10_000m, new DateOnly(2026, 4, 2), "wire-dup-3"),
-            metadata);
+        var changed = new ApplyPrincipalPaymentRequest(10_000m, new DateOnly(2026, 4, 2), "wire-dup-3");
+        var conflict = await db.CommandService.ApplyPrincipalPaymentAsync(created.LoanId, changed, metadata);
 
         first.Error.Should().BeNull();
-        var exception = await act.Should().ThrowAsync<DirectLendingCommandException>();
-        exception.Which.Error.Code.Should().Be(DirectLendingErrorCode.Conflict);
+        conflict.Error!.Code.Should().Be(DirectLendingErrorCode.Conflict);
+        var facade = () => db.Service.ApplyPrincipalPaymentAsync(created.LoanId, changed, metadata);
+        (await facade.Should().ThrowAsync<DirectLendingCommandException>()).Which.Error.Code
+            .Should().Be(DirectLendingErrorCode.Conflict);
 
         var history = await db.Service.GetHistoryAsync(created.LoanId);
         history.Count(item => item.EventType == "loan.principal-payment-applied").Should().Be(1);
