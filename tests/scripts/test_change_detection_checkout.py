@@ -90,7 +90,7 @@ class ChangeDetectionCheckoutTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("git"), "git is required")
     def test_detectors_classify_from_a_sparse_partial_clone(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
             origin = Path(temp) / "origin"
             origin.mkdir()
 
