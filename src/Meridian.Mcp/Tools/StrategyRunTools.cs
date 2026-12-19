@@ -21,7 +21,7 @@ public sealed class StrategyRunTools(LedgerApiClient api)
     internal static readonly string[] RunStatuses = ["Pending", "Running", "Paused", "Completed", "Failed", "Cancelled", "Stopped"];
 
     [McpServerTool(Name = "list_strategy_runs")]
-    [Description("List retained strategy runs visible to the operator, newest first, optionally filtered by mode (Backtest, Paper, Live; comma-separated for several), status or strategy. Each run carries its identifiers, mode, engine, status, dataset, timestamps, headline metrics and lineage (parent run). Use it to find the run identifiers the other strategy-run tools take. Simulated (Backtest, Paper) and Live results are different kinds of evidence: never add or average them together.")]
+    [Description("List retained strategy runs visible to the operator, newest first, optionally filtered by mode (Backtest, Paper, Live; comma-separated for several), status or strategy. Each run carries its identifiers, mode, engine, status, dataset, timestamps, headline metrics and lineage (parent run). Use it to find the run identifiers the other strategy-run tools take. Simulated (Backtest, Paper) and Live results are different kinds of evidence: never add or average them together. The result is a bare list capped at the requested maximum: a result with exactly that many items may be cut short, so raise the maximum or narrow the filter before treating it as complete.")]
     public Task<string> ListStrategyRunsAsync(
         [Description("Optional mode filter: Backtest, Paper or Live, or a comma-separated list such as 'Paper,Live'")] string? mode = null,
         [Description("Optional status: Pending, Running, Paused, Completed, Failed, Cancelled or Stopped")] string? status = null,
@@ -34,7 +34,7 @@ public sealed class StrategyRunTools(LedgerApiClient api)
         return ReadAsync("Strategy run history", "api/workstation/runs/history", null, new Dictionary<string, string?>
         {
             ["mode"] = NormalizeModes(mode),
-            ["status"] = status is null ? null : RequireOneOf(status, RunStatuses, nameof(status)),
+            ["status"] = string.IsNullOrWhiteSpace(status) ? null : RequireOneOf(status, RunStatuses, nameof(status)),
             ["strategyId"] = OptionalBoundedFilter(strategyId, nameof(strategyId)),
             ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
         }, ct);
