@@ -18,25 +18,31 @@ This note expands on the data-quality goals for the collector so downstream user
 | Event filtering | ✅ Done | `MarketEventFilter` (Symbol / Type / Tier predicates) |
 | Manifest files | ✅ Done | `PackageManifest` with per-file metadata |
 | Downstream-readiness score | ✅ Done | `DataQualityScoringService` (multi-dimension, A–F grades) |
-| Quarantine channel | ⚠️ Partial | Naming convention recognized; auto-routing not yet wired |
+| Quarantine channel | ⚠️ Partial | `CanonicalizingPublisher` records unresolved-symbol events to a `DeadLetterSink` under `{root}/_quarantine`; other failures are not routed |
 | Replay filtering API | ⚠️ Partial | `JsonlReplayer` streams raw events; consumer applies `MarketEventFilter` |
 
-## Current implementation snapshot (2026-03-14)
+## Current implementation snapshot (reviewed 2026-12-16)
 * **Envelope fields:** `MarketEvent` includes `CanonicalSymbol`, `CanonicalVenue`, `CanonicalizationVersion`, `ExchangeTimestamp`, `ReceivedAtUtc`, and `ReceivedAtMonotonic` alongside the original `Symbol`, `Source`, `Timestamp`, `Type`, `Payload`, `Sequence`, `SchemaVersion`, and `Tier`. Computed properties `EffectiveSymbol` (returns `CanonicalSymbol ?? Symbol`) and `EstimatedLatencyMs` (wall-clock difference when both exchange and receive timestamps are present) are also available.
-* **Event types:** Factory methods cover all event types currently in the domain:
-  `Trade`, `L2Snapshot`, `BboQuote`, `OrderFlow`, `Integrity`,
+* **Event types:** `MarketEvent` has factory methods for
+  `Trade`, `L2Snapshot`, `L2SnapshotPayload`, `BboQuote`, `OrderFlow`, `Integrity`, `DepthIntegrity`, `ResyncRequested`,
   `HistoricalBar`, `AggregateBar`,
   `OptionQuote`, `OptionTrade`, `OptionGreeks`, `OptionChain`, `OpenInterest`,
   `OrderAdd`, `OrderModify`, `OrderCancel`, `OrderExecute`, `OrderReplace`, and `Heartbeat`.
+  The `HistoricalQuote`, `HistoricalTrade`, `HistoricalAuction`, `Quote`, `Depth` and `ConnectionStatus`
+  event types have no factory; those events are constructed directly.
 * **Schema evolution:** Payload records are versioned via `schemaVersion` at the event level; per-payload version fields remain a future enhancement.
-* **Canonicalization pipeline:** `EventCanonicalizer` enriches events with canonical symbol, ISO MIC venue, and (via payload extraction) condition codes. `CanonicalizingPublisher` wraps any `IMarketEventPublisher` to apply this transparently, with lock-free metrics (`CanonicalizationCount`, `UnresolvedCount`, `DualWriteCount`, `AverageDurationUs`).
+* **Canonicalization pipeline:** `EventCanonicalizer` enriches events with canonical symbol, ISO MIC venue, and (via payload extraction) condition codes. `CanonicalizingPublisher` wraps any `IMarketEventPublisher` to apply this transparently, with lock-free metrics (`CanonicalizationCount`, `SkippedCount`, `UnresolvedCount`, `DualWriteCount`, `QuarantinedCount`, `AverageDurationUs`).
 * **Symbol mapping:** `CanonicalSymbolRegistry` resolves symbols by alias, ISIN, FIGI, SEDOL, CUSIP, or provider ticker and is wired into the `CanonicalizingPublisher` decorator so ingestion emits both raw and canonical symbols.
 * **Retention and manifests:** Retention policies are active. `PackageManifest` writes per-file metadata (path, event count, checksum, timestamp range, quality score) alongside data exports. `DataQualityScoringService` computes composite readiness scores exposed in the status dashboard.
 
 ## Canonical JSONL schema
 * **Single envelope:** Persist `MarketEvent` with consistent envelope fields for every row so downstream tools do not need per-provider readers.
 * **Typed payloads:** Keep `Trade`, `BboQuote`, `LOBSnapshot`, and `OrderFlowStatistics` payloads stable with explicit version fields to support gradual schema evolution.
-* **Nullable fields:** Represent missing provider values explicitly (`null` for sequence/venue/stream) instead of omitting fields; keeps JSON column order consistent for parquet conversion.
+* **Nullable fields:** The storage serializer uses `DefaultIgnoreCondition = WhenWritingNull`
+  ([`MarketDataJsonContext`](../../src/Meridian.Core/Serialization/MarketDataJsonContext.cs)), so a null
+  field such as `streamId` or `venue` is omitted from the JSONL row rather than written as `null`.
+  Readers must treat a missing key as null. Writing explicit nulls to keep a fixed column order is not
+  implemented.
 
 ## Metadata and identifiers
 * **Provider provenance** ✅ — `MarketEvent.Source` carries the provider name on every row; `CanonicalizingPublisher` preserves both raw and canonical values.
@@ -62,8 +68,8 @@ This note expands on the data-quality goals for the collector so downstream user
 
 ## Validation and integrity tagging
 * **Schema validators** ✅ — `EventSchemaValidator` enforces contract validation (timestamp, symbol, type, schema version, payload presence) at ingestion before events reach the pipeline. `Meridian.DataIntegration.Monitoring.SchemaValidationService` performs stored JSONL schema compatibility checks for startup and CLI validation adapters.
-* **Integrity codes** ✅ — Machine-readable codes (`SEQ_GAP`, `SEQ_OOO`, `DEPTH_STALE`, `UNKNOWN_SYMBOL`, `CLOCK_DRIFT`) are emitted as `IntegrityEvent` payloads and tracked in dashboards.
-* **Quarantine channel** ⚠️ Partial — The storage layer recognizes `_quarantine/` directory naming convention, but automatic routing of critically-failed events to a quarantine sink is not yet wired.
+* **Integrity codes** ✅ — `IntegrityEvent` payloads carry a numeric `ErrorCode` from `1001` (sequence gap) to `1010` (provider failover), and depth-stream problems are reported as `DepthIntegrityEvent` with a numeric `DepthIntegrityKind`. The full code lists are in the [data dictionary](data-dictionary.md#integrityevent).
+* **Quarantine channel** ⚠️ Partial — When canonicalization is enabled, the host creates a `DeadLetterSink` at `{root}/_quarantine` and passes it to `CanonicalizingPublisher`. Events whose symbol cannot be resolved are recorded there (counted by `QuarantinedCount`) and are still published to the main pipeline with their raw symbol. No other failure class is routed to quarantine.
 
 ## File organization and retention
 * **Folder conventions:** Eight naming conventions are available via `FileNamingConvention`:
@@ -87,11 +93,11 @@ This note expands on the data-quality goals for the collector so downstream user
 * **Downstream-readiness score** ✅ — `DataQualityScoringService` computes a multi-dimension composite score (completeness, sequence integrity, freshness, format quality, source reliability) with A–F grades. Exposed in manifests via `PackageManifest.Quality` and in the status UI.
 
 ## Replay and interoperability
-* **Replay filters** ✅ — `JsonlReplayer` and `MemoryMappedJsonlReader` stream JSONL events as `IAsyncEnumerable<MarketEvent>` with automatic gzip decompression and configurable chunk/batch sizes. Consumer-side filtering is handled by `MarketEventFilter` (filter by `Symbol`, `Type`, and/or `Tier`).
+* **Replay filters** ⚠️ Partial — `JsonlReplayer` and `MemoryMappedJsonlReader` stream JSONL events as `IAsyncEnumerable<MarketEvent>` with automatic gzip decompression and configurable chunk/batch sizes. Consumer-side filtering is handled by `MarketEventFilter` (filter by `Symbol`, `Type`, and/or `Tier`).
 * **Columnar exports** ✅ — `ParquetStorageSink` and `AnalysisExportService` produce Parquet exports with stable column order matching the canonical schema. Arrow and XLSX export formats are also supported.
 * **Compatibility adapters** — Portable data packages include SQL loader scripts and import helpers. Dedicated pandas/polars/duckdb adapters are a future enhancement.
 
 ## Governance and evolution
-* **Versioned schemas** ✅ — `SchemaVersionManager` tracks schema versions and coordinates migrations. `MarketEvent.SchemaVersion` tags every event.
+* **Versioned schemas** ⚠️ Partial — `MarketEvent.SchemaVersion` tags every event, and `EventSchemaValidator` (`CurrentSchemaVersion = 1`) rejects any other version at ingestion. No component tracks older schema versions or migrates them.
 * **Contract tests** ✅ — Integration endpoint tests in `tests/Meridian.Tests/Integration/` verify schema compliance. (A reflection-based `ContractVerificationService` existed but was never registered in any host; it was removed on 2026-12-08.)
 * **Config-driven rollout** ✅ — Canonicalization is enabled via `CanonicalizationConfig` with `PilotSymbols` list and `EnableDualWrite` flag. Operators can gradually roll out new normalization rules without disrupting existing pipelines.
