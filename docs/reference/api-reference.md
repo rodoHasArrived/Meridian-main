@@ -1202,8 +1202,6 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**542 declarations** from **75 source files**.
-
 
 ### AccountActivityExchangeEndpoints
 
@@ -2216,8 +2214,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1326](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1326) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1329](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1329) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1327](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1327) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1330](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1330) |
 
 ### WorkstationEndpoints.OperatorTriage
 

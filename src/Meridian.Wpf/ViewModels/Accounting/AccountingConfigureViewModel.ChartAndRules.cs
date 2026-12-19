@@ -377,6 +377,13 @@ public sealed partial class AccountingConfigureViewModel
         var correlationId = Guid.NewGuid();
         var sourceEventId = Guid.NewGuid();
         var evidenceLinks = BuildPostingCandidateEvidenceLinks(rule);
+        RefreshPostingCandidateComponentInputs();
+        if (!TryParseEconomicComponentInputs(PostingCandidateComponentInputs, out var economicComponents, out var componentError))
+        {
+            PostingCandidateStatusText = componentError!;
+            PostingCandidateDetailText = "No journal draft candidate was requested; correct the economic component amounts first.";
+            return;
+        }
 
         try
         {
@@ -407,7 +414,10 @@ public sealed partial class AccountingConfigureViewModel
                             SelectedEntryType,
                             effectiveDate,
                             sourceEventId),
-                        EvidenceLinks: evidenceLinks),
+                        EvidenceLinks: evidenceLinks)
+                    {
+                        EconomicComponents = economicComponents
+                    },
                     ct)
                 .ConfigureAwait(false);
 

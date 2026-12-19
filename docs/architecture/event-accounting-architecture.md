@@ -2,7 +2,7 @@
 
 **Owner:** Accounting and Ledger
 **Scope:** Event-backed accounting postings, durable journal writes, and audit evidence
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-16
 
 ## Purpose
 
@@ -417,6 +417,115 @@ and fail closed:
   found. The comparison activates nothing and never re-evaluates posted journals, which keep the
   policy and rule versions they recorded.
 
+### Economic components in Rules Studio postings
+
+One economic event often carries several measured parts: a $1,200 loan payment is $1,000 principal
+and $200 interest; a bond purchase pays principal, accrued interest bought and commission in one cash
+movement. Before this slice a Rules Studio rule could price lines only from the single event amount
+(`SourceAmount`, `PercentageOfSourceAmount`, `FixedAmount`), or from a governed lot instruction
+(`LotMutationComponent`), so a mixed event had to be split into artificial events or approximated
+with fixed percentages.
+
+- `AccountingRuleFormulaKindDto.EconomicComponent` resolves a line's amount from a measured component
+  the event supplies on `RuleDryRunRequestDto.EconomicComponents` /
+  `PostingRuleJournalCandidateRequestDto.EconomicComponents`. The formula id names the component; the
+  formula value is unused.
+- The vocabulary is closed (`AccountingEconomicComponents` in
+  `src/Meridian.Contracts/Ledger/AccountingEconomicComponents.cs`): `component.principal`,
+  `component.interest`, `component.accruedInterest`, `component.commission`, `component.fee`. Adding one
+  is a reviewed code change because it adds a financial meaning, not an account mapping.
+- `component.interest` is interest not recognized before the event (normally income);
+  `component.accruedInterest` is interest already in, or added to, a receivable (a collection relieves
+  it; a purchase records it). The caller states which applies from the event's accrual history, so a
+  collection cannot recognize the same income twice through a rule choice.
+- Measurement stays with the calculation owner. A rule maps components to accounts; remapping a
+  component (for example capitalizing commission instead of expensing it) changes accounts, never amounts.
+- Fail-closed controls (all critical; the dry run then generates no lines and no candidate posting
+  command): `rule-dry-run.economic-component-missing` (a component the selected rule posts was not
+  supplied; missing is not zero), `-unmapped` (a non-zero supplied component has no line in the selected
+  rule, so it would silently drop out of the journal), `-unknown`, `-duplicate`, `-negative` and
+  `-precision` (more decimals than the currency's minor unit). Rule configuration rejects an
+  `EconomicComponent` formula whose id is not supported (`posting-rule.economic-component-unsupported`)
+  and an allocation weighted by a component (`posting-rule.allocation-economic-component`). A component
+  supplied as zero generates no line. Balance still applies: components that do not reconcile to the cash
+  line leave the journal unbalanced (`rule.generated-unbalanced`).
+- The generic post path rebuilds the candidate from the request, including its components, so a stale
+  review is revalidated against the current rule and mapping, and a changed split under an already-posted
+  source event is refused rather than replayed. Saved rule test cases and impact scenarios replay the
+  components because they live on the dry-run request.
+- `AccountingRuleFormulaKindDto.EconomicComponentTotal` resolves to the sum of the supplied components,
+  for the single settlement line that moves the whole consideration (for example the dirty cash paid for
+  a bond). It is valid only when every component moves cash the same way; a mixed event leaves the
+  journal unbalanced and is refused. An event without components reports
+  `rule-dry-run.economic-component-total-unavailable`.
+- `component.withholdingTax` names tax withheld at source from income; it is never income.
+
+#### Components fed from existing calculations
+
+- **Bond settlement.** `AccountingEconomicComponentSources.FromBondSettlement`
+  (`src/Meridian.FinancialOperations/Ledger/AccountingEconomicComponentSources.cs`) turns a verified
+  `BondSettlementConsiderationDto` on a spine acquisition into components:
+  - `component.principal` = clean consideration plus fees the retained bond-income terms classify as
+    an eligible direct acquisition cost (the lot's cost);
+  - `component.accruedInterest` = purchased accrued interest;
+  - `component.fee` = the remaining fees, which the settlement posting guard posts as expense.
+
+  The parts sum to the dirty consideration. `AccountingPostingCandidateService` and the spine's
+  selection dry run feed them to the rule with a server-only `RuleDryRunRequestDto.EconomicComponentSource`
+  (`[JsonIgnore]`, so a client cannot set it). A rule that maps no components ignores them entirely: its
+  journal is governed by `BondSettlementPostingGuard` exactly as before, and drafts retained before this
+  change rebuild unchanged. A rule that maps any component must map all of them. A caller-stated split
+  that differs from the receipt is refused (`posting-candidate.economic-components-calculation-mismatch`).
+  Component rules cannot yet post an ex-coupon purchase (negative purchased accrued interest); a
+  pre-component rule still can.
+- **Coupon recognition.** The coupon calculation already produces its own lines. Each line is named
+  by the account role the calculation bound (`BondCouponBookAccountsDto`):
+  - income → `component.interest`;
+  - receivable or payable → `component.accruedInterest`;
+  - tax → `component.withholdingTax`;
+  - fees → `component.fee`;
+  - cash → no component (it is the settlement).
+
+  An instruction without retained account roles is not guessed at. The calculator nets accrual and
+  collection on the receivable line, so that line's lineage says "accrued interest" without separating
+  the two movements.
+
+#### Per-line component lineage on posted journals
+
+`JournalEntryMetadata.EconomicComponentLineage` (`JournalEconomicComponentLineage` in
+`src/Meridian.Ledger/JournalEconomicComponentLineage.cs`) is a versioned, null-omitted field.
+- **Contents.** It lists, for each line that carries a known component, the line index, component id,
+  side, transaction-currency amount and who measured it:
+  - `{source} via rule:{ruleId}/{version}` for a rule line, where the source is
+    `bond-settlement-consideration:{model}` or `event-supplied`;
+  - the calculation model version (for example `bond-coupon-recognition-v1`) for a calculation line.
+- **Storage.** It is stored with the journal metadata (jsonb), so no migration is needed.
+- **Validation.** `AccountingPostingCommandValidator` refuses a lineage that does not describe its
+  journal: unsupported schema version, unknown component, duplicate or out-of-range index, wrong side
+  or amount, or a missing measurement owner. The schema version is
+  `AccountingEconomicComponents.LineageSchemaVersion` (1); readers interpret each journal under the
+  version it was posted with.
+- **Replay.** `RetainedPostingEquivalence` treats a changed or dropped lineage as a different posting.
+  A retained journal without lineage, posted before the field existed, is judged on its lines alone and
+  is never given lineage after the fact.
+- **Where it is attached.** The lineage is written to the journal metadata, not to the candidate
+  result or posting command, so drafted asset candidates retained before this change still rebuild to
+  their retained fingerprints and post.
+
+#### Operator inputs
+
+- **Browser.** The Rules Studio dry run shows one input per component the selected rule posts, plus an
+  optional event amount (`accounting-screen.economic-components.ts`). A blank part is not supplied and
+  is never sent as zero. The components that dry run sent are carried into the journal candidate and
+  any regression test case saved from it.
+- **WPF.** The desktop posting-candidate preview offers the same inputs
+  (`AccountingConfigureViewModel.EconomicComponents.cs`) over the same request contract.
+
+Not covered yet for economic components:
+- Servicer imports and broker confirmations do not yet supply components.
+- The factor-paydown and amortization lot paths do not use them.
+- Journals posted before the lineage field existed have none.
+
 Not covered yet: the Postgres automated-posting grant store still applies its own exact-match rule
 check (the storage layer cannot reference `FinancialOperations`). The in-memory policy registry is
 not persisted.
@@ -433,6 +542,12 @@ Focused coverage lives in:
 - `AccountingPostingCandidateServiceTests.BuildCandidateAsync_MbsFactorPaydown_RecalculatesPersistedProjectionBeforeDrafting`
 - `AccountingPostingCandidateServiceTests.BuildCandidateAsync_MbsFactorPaydown_PremiumLotRelievesProRataBasisAndBooksTheLoss`
 - `AssetAccountingEventSpineServiceTests.FactorPaydown_RequiresRetainedInstructionAndIndependentApproval_ThenPostsAtomicallyAndReplays`
+- `AccountingEconomicComponentSourcesTests` (settlement and coupon component sources, pre-component rule pass-over,
+  wire-spoofing refusal, component total)
+- `RetainedPostingEquivalenceTests.ComponentLineage` (lineage replay, legacy journals, storage validation)
+- `AccountingPostingCandidateServiceTests.EconomicComponents` (principal/interest, accrued-interest relief,
+  purchase with accrued interest and commission, missing/unmapped/invalid components, saved regression
+  replay, post/replay/duplicate refusal, rule revision history, hard-closed period)
 - `AssetAccountingEventSpineServiceTests` (projection across all eight kinds, drafting authority
   resolution, evidence-only lifecycle-stage restrictions, positive-event-amount gates)
 - `AssetAccountingEventSpineContractTests` (lifecycle contract plus acquisition, disposal, and

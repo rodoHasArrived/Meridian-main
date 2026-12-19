@@ -499,7 +499,7 @@ describe("planIssuerLimit", () => {
 describe("planDiscovery", () => {
   it("sends percent thresholds as fractions and refuses price levels on adjusted prices", () => {
     const form = { ...createDiscoveryForm("2016-04-08"), symbolsText: "a, b" };
-    form.criteria = [{ metric: "AnnualizedVolatility", comparison: "Between", value: "5", upperValue: "30", window: "63", currency: "" }];
+    form.criteria = [{ metric: "AnnualizedVolatility", comparison: "Between", value: "5", upperValue: "30", window: "63", currency: "" , concept: "", unit: "", period: "Annual" }];
     const plan = planDiscovery(form);
     expect(plan.ok && plan.request.criteria).toEqual([
       { metric: "AnnualizedVolatility", comparison: "Between", value: 0.05, upperValue: 0.3, window: 63, currency: null }
@@ -511,7 +511,7 @@ describe("planDiscovery", () => {
 
   it("needs a currency for currency-denominated thresholds, and a universe", () => {
     const form = { ...createDiscoveryForm("2016-04-08"), symbolsText: "a" };
-    form.criteria = [{ metric: "MedianDollarVolume", comparison: "AtLeast", value: "1000000", upperValue: "", window: "20", currency: " " }];
+    form.criteria = [{ metric: "MedianDollarVolume", comparison: "AtLeast", value: "1000000", upperValue: "", window: "20", currency: " " , concept: "", unit: "", period: "Annual" }];
     expect(planDiscovery(form)).toEqual({ ok: false, error: "Criterion 1 needs the currency its threshold is in." });
     expect(planDiscovery({ ...form, symbolsText: "" })).toEqual({ ok: false, error: "List the symbols to screen, or screen every symbol with stored bars." });
   });
@@ -519,5 +519,81 @@ describe("planDiscovery", () => {
   it("puts every compared line on one shared axis", () => {
     const chart = buildGrowthChart([{ symbol: "A", growth: [100, 120] }, { symbol: "B", growth: [100, 80] }, { symbol: "C", growth: null }], 100, 40);
     expect(chart?.lines.map((line) => line.points)).toEqual(["0,20 100,0", "0,20 100,40"]);
+  });
+});
+
+describe("StrategyBuilderDiscoveryPanel reported facts", () => {
+  const evidence = "Reported by CIK 0000000101 in 10-K 0000000101-16-000001 filed 2016-02-25 for the period 2015-01-01 to 2015-12-31 (EDGAR dataset 0123456789ab)";
+  const fact = { concept: "NetIncomeLoss", unit: "USD", period: "Annual" as const, taxonomy: "us-gaap", maxPeriodAgeDays: 456 };
+  const reportedResult: StrategyBuilderDiscoveryResponse = {
+    ...result,
+    shortlist: ["id-ALFA"],
+    warnings: [],
+    limitations: ["Reported facts are admitted by filing date: a filing counts only from the day after it was filed."],
+    rows: [
+      row("ALFA", {
+        metrics: [{
+          metric: "ReportedFact", value: 120, unit: "USD", basis: evidence, fact,
+          reported: { cik: "0000000101", datasetId: "0123456789abcdef", form: "10-K", accessionNumber: "0000000101-16-000001", filedDate: "2016-02-25", periodStart: "2015-01-01", periodEnd: "2015-12-31", fiscalYear: 2015, fiscalPeriod: "FY" }
+        }],
+        criteria: [{ criterion: 0, description: "Reported annual us-gaap:NetIncomeLoss (USD) at least 0", outcome: "Met", value: 120, evidence }],
+        rank: { position: 1, score: null, contributions: [] }
+      }),
+      row("GAMA", {
+        status: "Incomplete",
+        shortlisted: false,
+        metrics: [{ metric: "ReportedFact", value: null, unit: "USD", fact, unavailable: "No issuer is linked to the security as of 2016-04-08." }],
+        criteria: [{ criterion: 0, description: "Reported annual us-gaap:NetIncomeLoss (USD) at least 0", outcome: "Unknown", reason: "No issuer is linked to the security as of 2016-04-08." }],
+        rank: { position: null, score: null, contributions: [], unranked: "Not shortlisted." }
+      })
+    ]
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getStrategyBuilderDiscoverySavedScreens).mockResolvedValue([]);
+    vi.mocked(getStrategyBuilderPopulations).mockResolvedValue([]);
+    vi.mocked(runStrategyBuilderDiscoveryScreen).mockResolvedValue(reportedResult);
+  });
+
+  it("sends a reported-fact criterion with its concept, unit and period, and shows the filing behind each value", async () => {
+    const user = userEvent.setup();
+    const { container } = renderPanel();
+
+    await user.type(screen.getByLabelText("Symbols"), "alfa gama");
+    const criteria = within(screen.getByTestId("discovery-criteria"));
+    await user.selectOptions(criteria.getByLabelText("Metric"), "ReportedFact");
+    expect(criteria.getByLabelText("Window (bars)")).toBeDisabled();
+    expect(criteria.getByLabelText("Reported concept (us-gaap)")).toHaveValue("NetIncomeLoss");
+    expect(criteria.getByLabelText("Reported unit")).toHaveValue("USD");
+    await user.click(screen.getByRole("button", { name: "Run screen" }));
+
+    await waitFor(() => expect(runStrategyBuilderDiscoveryScreen).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(runStrategyBuilderDiscoveryScreen).mock.calls[0][0].criteria).toEqual([
+      { metric: "ReportedFact", comparison: "AtLeast", value: 0, upperValue: null, window: 1, currency: null,
+        fact: { concept: "NetIncomeLoss", unit: "USD", period: "Annual", taxonomy: "us-gaap" } }
+    ]);
+
+    const alfa = within(await screen.findByRole("row", { name: "ALFA" }));
+    expect(alfa.getByText(`Source: ${evidence}`)).toBeInTheDocument();
+    const value = alfa.getByText((_, element) => element?.tagName === "LI" && (element.textContent ?? "").startsWith("Reported NetIncomeLoss FY 2015: "));
+    expect(value.textContent).toMatch(/120/);
+    expect(value).toHaveTextContent(evidence);
+    const gama = within(screen.getByRole("row", { name: "GAMA" }));
+    expect(gama.getByText(/Unknown: Reported annual us-gaap:NetIncomeLoss \(USD\) at least 0 — No issuer is linked/)).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("refuses a reported fact without a concept or with a malformed unit before anything is sent", () => {
+    const form = createDiscoveryForm("2016-04-08");
+    form.symbolsText = "ALFA";
+    form.criteria = [{ ...form.criteria[0], metric: "ReportedFact", concept: "" }];
+    expect(planDiscovery(form)).toEqual({ ok: false, error: "Criterion 1 needs an XBRL concept such as NetIncomeLoss." });
+    form.criteria = [{ ...form.criteria[0], concept: "Revenues", unit: "USD per share" }];
+    expect(planDiscovery(form)).toEqual({ ok: false, error: "Criterion 1 needs the reported unit, such as USD or USD/shares." });
+    form.criteria = [{ ...form.criteria[0], unit: "USD/shares", period: "Quarterly" }];
+    const plan = planDiscovery(form);
+    expect(plan.ok && plan.request.criteria?.[0].fact).toEqual({ concept: "Revenues", unit: "USD/shares", period: "Quarterly", taxonomy: "us-gaap" });
+    expect(plan.ok && plan.request.ranking?.[0].fact).toBeUndefined();
   });
 });

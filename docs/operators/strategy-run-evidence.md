@@ -1,0 +1,104 @@
+# Investigate a strategy run
+
+**Status:** active
+**Owner:** core-team
+**Reviewed:** 2026-12-16
+
+**Scope:** browser workstation and read-only host API
+
+A researcher sees an initial loss in Portfolio. Accounting shows no corresponding loss in the
+posted book. Before proposing a correction, establish which run, source and date each view used.
+A simulated loss can be correct even when there is no accounting entry to find.
+
+## Start with the retained run
+
+1. Use an authorized session in the intended company. In Strategy, select a retained run.
+   Record its exact run ID, engine, mode, dates and available strategy and input hashes. A strategy
+   name can cover many runs. An unsaved [Builder result](../start/common-workflows.md#4-run-a-backtest)
+   has no run ID to investigate.
+2. In Portfolio, select the same run. Check attribution, equity curve, cash flow and fills
+   separately. A failed request or a response carrying another run ID leaves that source
+   unavailable. Other matching results may still display. Keep the warning with your comparison.
+3. In Strategy, open the run ledger. The browser route is `/workstation/strategy/run-ledger`. A synthetic
+   example of the query is `?runId=example-17&asOf=2026-01-30`. Substitute the actual ID within
+   your session and preserve the company context. Use one valid calendar date. Omit `asOf`
+   for run end. An empty, repeated or invalid date needs correction.
+4. Check both trial balance and journal. The browser requests the **inclusive end of the UTC
+   day** for both. The explorer has its own run filter. Its presence alone cannot establish
+   that either dated read succeeded. If one read fails, retry the same scope before comparing.
+5. For posted activity, open Accounting and independently confirm book, basis, currency, period
+   and posting references. Follow [posted balance explanations](posted-balance-explanations.md)
+   and [statement reconciliation](reconciliation-operations.md) for differences in the books.
+
+## Check the first loss
+
+For a native backtest opening with 10,000 currency units, a first observed equity of 9,800
+already implies a 200 drawdown. Starting the peak at 9,800 instead would hide that loss.
+
+| Observation | Equity | Running peak | Drawdown in currency units | Drawdown fraction |
+| --- | ---: | ---: | ---: | ---: |
+| First | 9,800 | 10,000 | 200 | 0.02 |
+| Second | 10,100 | 10,100 | 0 | 0 |
+| Third | 9,595 | 10,100 | 505 | 0.05 |
+
+For these points the peak is the greater of the previous peak and current equity. Subtract
+equity from that peak and divide the difference by the positive peak. The API's
+`drawdownFromPeakPercent` is a fraction, so 0.05 represents a 5% loss. Portfolio plots it as −5%. For a nonpositive peak the
+implementation emits zero for the fraction. That fallback cannot establish that capital was safe.
+
+The ordinary snapshot series can report the first observation as `initialEquity` even though
+the native backtest uses initial capital for its starting peak. Check the engine before applying
+this example elsewhere. For covered calls the read service joins modeled equity to underlying
+cash by date. That cash does not include a reconstructed option cash ledger. A summary-only
+archive may retain a headline while lacking enough observations to rebuild the curve.
+
+## Read the evidence behind the view
+
+Use the authenticated client's network inspector. Keep credentials, request headers and raw
+account data out of tickets. These GET requests use the selected run ID. The workstation routes
+below require `ViewStrategies` or `ManageStrategies`. The portfolio cash-flow handler also
+accepts `ViewTrades`. The workstation handlers also check run access. Access to a run alone cannot establish ownership of the accounting book.
+
+| GET path | Inspect |
+| --- | --- |
+| `/api/workstation/runs/{runId}/equity-curve` | Run ID, dated points and retained drawdown metrics |
+| `/api/workstation/runs/{runId}/attribution` | Run ID and attribution for that run |
+| `/api/workstation/runs/{runId}/fills` | Run ID and fills, including any symbol restriction |
+| `/api/portfolio/{runId}/cash-flows` | Run ID and projection parameters such as currency and bucket days |
+| `/api/workstation/runs/{runId}/ledger` | Summary, including any `balanceComparisonUnavailableReason` |
+| `/api/workstation/runs/{runId}/ledger/trial-balance` | Array of rows for the request scope. Check `asOf` and any `accountType` filter. |
+| `/api/workstation/runs/{runId}/ledger/journal` | Array of entries. Check `asOf` and any inclusive `from` and `to` timestamp filters. |
+
+Two responses need special care.
+
+- **Fills.** When `fillRowsRetained` is false the handler keeps run-wide totals even with a
+  `symbol` query. An empty detail array then gives no symbol-level count.
+- **Cash flow.** The [projection service](../../src/Meridian.Strategies/Services/CashFlowProjectionService.cs)
+  labels amounts with the requested currency (default USD) without converting them. Confirm
+  native currency and any FX evidence elsewhere. The ladder starts at `asOf` or run start and
+  defaults to seven-day buckets. Totals include all projected entries. Do not use that label or
+  those totals as proof of settled cash at the cutoff.
+
+For example, the browser date above becomes `asOf=2026-01-30T23:59:59.9999999Z` on the two
+dated reads. A midnight timestamp would omit later entries that day. Preserve the request
+alongside the returned arrays. A filtered subset can omit the other side of a comparison.
+
+- **Access denied** — verify the session and permitted scope. Do not broaden the query.
+- **404** — check the selected ID, visibility and retained detail. An unavailable curve or
+  ledger can produce this response even for a known run.
+- **501** — check host service registration. Retrying with a different run cannot supply a
+  missing service.
+- **Successful but incomplete** — an empty set, missing currency, unavailable basis or missing
+  position quantity cannot establish a zero balance. Do not infer currency from the UI locale
+  or post an adjustment to fill the gap.
+
+Use the [ledger source selection rules](../architecture/ledger-architecture.md#which-journal-answers-the-question)
+to classify the result. Retain the scope, UTC cutoff, source, filters, missing evidence and
+redacted errors with the review. A run comparison confers no trading, posting or close approval.
+
+## Maintenance
+
+Check the [route constants](../../src/Meridian.Contracts/Api/UiApiRoutes.cs),
+[handlers](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs),
+[curve calculation](../../src/Meridian.Strategies/Services/StrategyRunReadService.cs) and
+[focused browser tests](../engineering/README.md#browser-workstation-slices) when these reads change.

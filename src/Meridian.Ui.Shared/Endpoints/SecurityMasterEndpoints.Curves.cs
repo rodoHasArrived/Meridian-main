@@ -103,12 +103,14 @@ public static partial class SecurityMasterEndpoints
             DateOnly? asOf,
             DateTimeOffset? knownAt,
             bool? headersOnly,
+            HttpContext context,
             [FromServices] ISecurityCurveStore store,
             CancellationToken ct) =>
         {
             if (await store.GetDefinitionAsync(curveId, ct).ConfigureAwait(false) is null)
                 return Results.NotFound();
 
+            context.Response.Headers.CacheControl = "private, no-store";
             if (headersOnly == true)
             {
                 if (asOf.HasValue || knownAt.HasValue)
@@ -176,11 +178,15 @@ public static partial class SecurityMasterEndpoints
         group.MapGet(UiApiRoutes.SecurityMasterCurveVersion, async (
             Guid curveId,
             long version,
+            HttpContext context,
             [FromServices] ISecurityCurveStore store,
             CancellationToken ct) =>
-            await store.GetVersionAsync(curveId, version, ct).ConfigureAwait(false) is { } stored
+        {
+            context.Response.Headers.CacheControl = "private, no-store";
+            return await store.GetVersionAsync(curveId, version, ct).ConfigureAwait(false) is { } stored
                 ? Results.Json(stored, jsonOptions)
-                : Results.NotFound())
+                : Results.NotFound();
+        })
         .WithName("GetSecurityMasterCurveVersion").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
         .Produces<SecurityCurveVersionDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status404NotFound);

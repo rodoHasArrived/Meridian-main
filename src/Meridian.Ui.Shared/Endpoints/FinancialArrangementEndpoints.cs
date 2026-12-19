@@ -12,7 +12,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// <summary>
 /// The financial arrangement builder: list supported templates, preview a hypothetical arrangement,
 /// compare alternatives (in total and by payment date), lay several arrangements on one obligation ladder,
-/// preview an amendment, project hypothetical calls and prepayments, list required fixings and exchange complete
+/// preview an amendment, reconstruct a recorded revision history, project hypothetical calls, puts and prepayments, shift projected floating rates, list required fixings and exchange complete
 /// calculation evidence. Every call
 /// is a calculation only — no server record, security or loan is created, and no ledger, cash or order
 /// effect follows. The analyst can retain an exported packet as a file and reproduce its economics.
@@ -89,6 +89,20 @@ public static class FinancialArrangementEndpoints
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .Produces<FinancialArrangementAmendmentPreview>().Produces(StatusCodes.Status400BadRequest);
 
+        group.MapPost(UiApiRoutes.FinancialArrangementRevisionHistory, (FinancialArrangementRevisionHistoryRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service) =>
+            {
+                if (request?.Original is null)
+                    return Results.BadRequest("An original arrangement is required.");
+                if (request.Amendments?.Count > FinancialArrangementRevisions.MaxAmendments)
+                    return Results.BadRequest($"At most {FinancialArrangementRevisions.MaxAmendments} recorded amendments are reconstructed at once.");
+                return Results.Json(service.ReconstructRevisions(request), jsonOptions);
+            })
+            .WithName("ReconstructFinancialArrangementRevisionHistory")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementRevisionHistory>().Produces(StatusCodes.Status400BadRequest);
+
         group.MapPost(UiApiRoutes.FinancialArrangementEvidenceExport, (JsonElement request,
                 [FromServices] IFinancialArrangementWorkbenchService service, HttpContext context, CancellationToken ct) =>
             EndpointHelpers.GuardAsync(async () =>
@@ -158,5 +172,29 @@ public static class FinancialArrangementEndpoints
             .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
             .Produces<FinancialArrangementPrepaymentScenario>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementPutScenarios, (ArrangementPutScenarioRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Definition is null)
+                    return Results.BadRequest("An arrangement definition is required.");
+                return Results.Json(service.PutScenarios(request, ct), jsonOptions);
+            })
+            .WithName("PreviewFinancialArrangementPutScenarios")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementPutScenarios>().Produces(StatusCodes.Status400BadRequest);
+
+        group.MapPost(UiApiRoutes.FinancialArrangementRateShifts, async (FinancialArrangementRateShiftRequest? request,
+                [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
+            {
+                if (request?.Definition is null)
+                    return Results.BadRequest("An arrangement definition is required.");
+                return Results.Json(await service.RateShiftGridAsync(request, ct).ConfigureAwait(false), jsonOptions);
+            })
+            .WithName("PreviewFinancialArrangementRateShifts")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<FinancialArrangementRateShiftGrid>().Produces(StatusCodes.Status400BadRequest);
     }
 }

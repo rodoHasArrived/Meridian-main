@@ -453,6 +453,46 @@ requests.
 
 ---
 
+## Strategy-Run Ledger Summary Identity Requests and Position Projection (2026-12-16)
+
+**Scope:** the `LedgerReadService.BuildLookupRequests` item in the 2026-12-15 "Still open" list, and
+the rest of `LedgerReadService.BuildSummaryAsync`, which backs the strategy-run ledger, portfolio,
+reconciliation and Security Master workbench reads in both workstations.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Identity requests grew with trial-balance lines × accounting positions and allocated a key string per pair | Each line composed a key for every position to find its own | Positions grouped once per summary by the same key and case-insensitive comparer, in position order |
+| One Security Master read per trial-balance line with a security id | The ledger read did not use the batch contract the portfolio read already uses | Ids prepared through `IBatchSecurityReferenceLookup` in groups of 256; each request still validated on its own, misses take the same fallback |
+| The position projector posted the whole journal to a fresh ledger on every summary | It needed account balances, and received only the journal | New `Project(IReadOnlyLedger, ...)` overload: a concrete `Ledger` (journals already validated by `Post`) is projected without re-posting; balances are summed in journal order as the replay did. Other ledgers and the journal overload still validate |
+
+| Benchmark | Size | Before | After |
+|---|---|---:|---:|
+| `LedgerSummaryReadBenchmarks.Final` | 250 symbols × 2 accounts, 5,000 journals | 47.2 ms, 43.0 MB | 21.7 ms, 12.8 MB |
+| `LedgerSummaryReadBenchmarks.Final` | 1,000 symbols × 2 accounts, 20,000 journals | 436.4 ms, 401.7 MB | 184.6 ms, 51.5 MB |
+| `LedgerSummaryReadBenchmarks.AsOf` | 1,000 symbols × 2 accounts, cut at the midpoint | 384.9 ms, 390.3 MB | 163.6 ms, 61.1 MB |
+
+Security Master reads per summary fell from 2,000 single-id reads to 8 batch reads at 2,000 lines
+(counted by the benchmark lookup; database time not measured). Same host type as above (Intel Xeon
+2.30 GHz, 4 cores, in-process toolchain, `warmupCount 2, iterationCount 10`). The benchmark setup
+fails unless every trial-balance security resolves. Evidence, intermediate measurement and method:
+[results/ledger-summary-read-2026-12-16](results/ledger-summary-read-2026-12-16/README.md).
+
+**Financial equivalence.** `StrategyPositionAccountingProjectorEquivalenceTests` requires the
+ledger overload to match the verbatim pre-index projector, including basis scale, also for ledgers
+posted out of time order, and shows other `IReadOnlyLedger` implementations still fail on an
+invalid journal. `LedgerReadServiceSecurityLookupEquivalenceTests` keeps the previous request build
+verbatim and requires identical requests in order over ten seeded populations, plus identical
+summaries from batch and single-read lookups.
+
+**Still open, not changed here.**
+- The `AsOf` summary still re-posts the cut journal into a historical ledger.
+- `PortfolioReadService.BuildLookupRequests` filters every accounting position per symbol (string
+  comparison without allocation; not measured).
+- At 20,000 journals the summary still costs 8.5× the 5,000-journal time for 4× the work; the
+  remainder was not attributed.
+
+---
+
 ## Executive Summary
 
 Static analysis of all per-event code paths identified **12 high-priority bottlenecks** across 7 files.
