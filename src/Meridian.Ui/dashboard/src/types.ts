@@ -95,6 +95,7 @@ export * from "./types/private-capital.types";
 export * from "./types/corporate-action-calendar.types";
 export * from "./types/option-visualization.types";
 export type * from "./types/strategy-builder.types";
+export type * from "./types/strategy-builder-placebo.types";
 export type * from "./types/research-working-sets.types";
 export type * from "./types/strategy-lifecycle";
 export type * from "./types/investment-thesis";
