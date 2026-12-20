@@ -510,6 +510,10 @@ the measured population, including legacy `.jsonl.gzip`.
 
 Only `Eligible` files are deleted. Unknown is never read as absent.
 
+- **Renamed partitions.** A path segment carrying the `DELETED_` operator marker is assessed under
+  both its stored scope and the scope without the marker, so `DELETED_SPY/Trade/2024-01-02.jsonl`
+  stays under a hold or retained backtest on `SPY`. Both scopes must be identified. The marker is
+  never treated as a disposition decision. This applies to retention, capacity and orphan cleanup.
 - **Holds** never expire. They are released explicitly, with a reason and an actor, and the released
   record stays in the register. The WPF Retention Assurance page places and releases holds on this
   host register (through the shared `MarketDataPreservationHoldClient`). Holds created earlier and
@@ -561,7 +565,9 @@ Only `Eligible` files are deleted. Unknown is never read as absent.
   before a fresh assessment. Do not infer success or resume by replaying a deletion list.
 - **Policy authority.** Receipts and previews label the retention period as `HostConfiguration`,
   `MaintenanceScheduleOverride`, `ImplicitDefault` (the sweep's 365-day fallback when nothing is
-  configured; not a regulatory period) or `OperatorWhatIf` (a period typed into a preview).
+  configured; not a regulatory period), `OperatorWhatIf` (a period typed into a preview) or
+  `OrphanCleanup` (guarded orphan cleanup; `retentionDays` is the schedule's orphan quiet period,
+  not a retention period, and is not host-attested).
   The additive optional `policy.maxTotalBytes` identifies a host capacity receipt. In that case
   `retentionDays` is zero because no age test applies. Existing age receipts omit the field
   or have a null value. This is a host configuration decision, never a provider entitlement.
@@ -574,6 +580,7 @@ Read-only and operator endpoints (`StorageLifecycleEndpoints`):
 | `GET /api/storage/lifecycle/holds` | ViewDiagnostics or ManageStorage | Active and released holds with the register revision |
 | `POST /api/storage/lifecycle/holds` | ManageStorage | Places a hold (`reason`, optional `symbols`, `from`, `to`, `eventTypes`) |
 | `POST /api/storage/lifecycle/holds/{holdId}/release` | ManageStorage | Releases with a required `reason`; the record is kept |
+| `GET /api/storage/lifecycle/orphan-preview?orphanAgeDays=&maxItems=` | ViewDiagnostics or ManageStorage | Read-only; each `DELETED_`/`_temp` orphan candidate, whether it meets the quiet period, and the same hold, dependency, coverage and scope decision as retention (see 6) |
 | `GET /api/storage/lifecycle/disposition-receipts` | ViewDiagnostics or ManageStorage | Latest receipts and the ids of interrupted runs |
 | `GET /api/storage/lifecycle/archive-integrity?maxItems=` | ViewDiagnostics or ManageStorage | Read-only; re-hashes archived partitions against their tier-transition receipts (see 2c) |
 | `GET /api/storage/lifecycle/archive-retrieval/preview?logicalPath=` | ViewDiagnostics or ManageStorage | Read-only; whether the latest verified archive of a partition can be copied back, and where (see 2d) |
@@ -1481,6 +1488,31 @@ record CompactionResult(
 ```
 
 ### 6. Orphan Detection & Cleanup
+
+**Implemented today.** `FileMaintenanceService.FindOrphansAsync` nominates data files beneath the
+root whose path has a `DELETED_` or `_temp` segment (quarantine excluded). The `Cleanup`
+maintenance task (`DeleteOrphans`, enabled by the `WeeklyFullMaintenance` preset) handles them:
+
+- **Guarded host (an assessor is composed, as `MaintenanceFeatureRegistration` does).**
+  `MarketDataRetentionSweep.RunOrphansAsync` assesses every candidate with
+  `MarketDataDispositionAssessor.AssessOrphan`. A candidate is eligible only when it has not been
+  written for `OrphanAgeDays` and the assessment is `Eligible`. Records in protected stores
+  (`ledger/`, `strategies/`, `reporting/` and the rest of `MarketDataRetentionScope`), system
+  folders, `.parquet` and other non-partition files, quarantine, held or depended-on partitions
+  (including through a `DELETED_` rename), and every candidate while coverage is incomplete are
+  preserved and logged with the reason. Eligible files go through the same intent receipt,
+  writer lock, revalidation, content-hash binding and outcome receipt as retention, labelled
+  `OrphanCleanup`. A dry run deletes nothing and writes no receipt.
+- **Legacy constructor (no assessor).** Unchanged age-only deletion. The admin retention route
+  refuses such a service. Hosts should not compose it.
+- **Preview.** `GET /api/storage/lifecycle/orphan-preview` reports the decision for each candidate
+  without changing anything. A run reassesses every candidate itself; a past preview is never
+  execution authority.
+
+`DeleteTemporaryFiles` (`*.tmp` older than 24 hours, quarantine excluded) is a separate step and is
+not assessed by the guard. It does not touch `.jsonl` or `.parquet` data.
+
+The configuration below is the original design sketch. It is not implemented.
 
 ```csharp
 record OrphanDetectionConfig(
