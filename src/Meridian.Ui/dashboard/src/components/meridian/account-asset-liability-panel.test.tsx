@@ -218,7 +218,7 @@ describe("FundingBreachEvidence", () => {
       isComplete: false, firstShortfallDate: first.breachDate, reserveBreachEpisodes: [first, second] }} />);
     expect(screen.getAllByText(/Investigate USD shortfall/)).toHaveLength(2);
     expect(screen.getByText(/Worst known shortfall 1,200 USD on 2027-01-04/).textContent).toContain("Recovered to or above reserve on 2027-01-05");
-    expect(screen.getByText(/Signed asset flows from breach through 2027-01-05/)).toBeTruthy();
+    expect(screen.getByText(/Payments and signed asset flows through 2027-01-05/)).toBeTruthy();
     expect(screen.getByText(/Recovery indeterminate/)).toBeTruthy();
     expect(screen.queryByText(/First reported close/)).toBeNull();
     rerender(<FundingBreachEvidence result={result} ladder={{ ...ladder, firstShortfallDate: second.breachDate,
@@ -256,5 +256,47 @@ describe("FundingBreachEvidence", () => {
     expect(screen.getByText(/Daily attribution is unavailable/)).toBeTruthy();
     rerender(<FundingBreachEvidence result={result} ladder={{ ...ladder, buckets: [ladder.buckets[0]] }} />);
     expect(screen.getByText(/No reported close at or above reserve/)).toBeTruthy();
+  });
+});
+
+describe("Retained funding timeline", () => {
+  const payment = { flowId: "jan", paymentDate: "2027-01-20", currency: "USD", basis: "Contractual" as const,
+    amount: "50000", discountFactor: null, presentValue: null, issue: null };
+  const feb = { ...payment, flowId: "feb", paymentDate: "2027-02-01", amount: "40000" };
+  const receipt = { securityId: "note", paymentDate: "2027-02-15", currency: "USD", interest: "0", principal: "80000", isForecast: false };
+  const saved = { ...result, liabilities: [feb, { ...feb, flowId: "foreign", currency: "EUR" }, payment],
+    assets: [{ securityId: "note", currency: "USD", presentValue: null, dv01: null, hasEmbeddedOptionality: false,
+      isCurveDiscounted: false, issues: [], cashFlows: [receipt, { ...receipt, paymentDate: payment.paymentDate, principal: "20000" }] }] };
+  const episode = { breachDate: payment.paymentDate, worstShortfallDate: feb.paymentDate, worstShortfall: "60000",
+    recoveryDate: receipt.paymentDate, status: "Recovered" as const };
+  const ladder = { ...result.ladders[0], firstShortfallDate: payment.paymentDate, largestShortfall: "60000", reserveBreachEpisodes: [episode] };
+
+  it("traces the January gap through the February low and recovery in date order", () => {
+    const { container } = render(<FundingBreachEvidence ladder={ladder} result={{ ...saved,
+      liabilities: [...saved.liabilities, { ...feb, flowId: "later", paymentDate: "2027-02-16" }] }} />);
+    expect(container.textContent).toContain("Worst known shortfall 60,000 USD on 2027-02-01");
+    expect(Array.from(container.querySelectorAll("li"), row => row.textContent)).toEqual([
+      "2027-01-20 · Payment · jan · Contractual · 50,000",
+      "2027-01-20 · Asset · Same day · note · Contractual · interest 0 · principal 20,000",
+      "2027-02-01 · Payment · feb · Contractual · 40,000",
+      "2027-02-15 · Asset · After breach · note · Contractual · interest 0 · principal 80,000"
+    ]);
+  });
+
+  it("stops at an unknown payment and excludes later receipts", () => {
+    const { container } = render(<FundingBreachEvidence ladder={{ ...ladder, isComplete: false,
+      reserveBreachEpisodes: [{ ...episode, status: "Indeterminate", worstShortfallDate: payment.paymentDate, worstShortfall: "20000", recoveryDate: null }] }}
+      result={{ ...saved, liabilities: [payment, { ...feb, amount: null }] }} />);
+    expect(container.textContent).toContain("feb · Contractual · Amount unavailable");
+    expect(container.textContent).not.toContain("80,000");
+  });
+
+  it("includes horizon-day payments for an open breach but nothing beyond", () => {
+    const { container } = render(<FundingBreachEvidence ladder={{ ...ladder,
+      reserveBreachEpisodes: [{ ...episode, status: "Open", recoveryDate: null }] }}
+      result={{ ...saved, assets: [], liabilities: [payment, { ...feb, paymentDate: result.horizonEnd },
+        { ...feb, flowId: "march", paymentDate: "2027-03-01" }] }} />);
+    expect(container.textContent).toContain("2027-02-28 · Payment · feb");
+    expect(container.textContent).not.toContain("march");
   });
 });
