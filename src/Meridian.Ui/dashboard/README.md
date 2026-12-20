@@ -4730,3 +4730,22 @@ table. Changing the filter keeps the selection and labels it if outside the resu
 Inspect and verify opens Diagnostics. Check the verification target before running the
 explicit test. Activation, failover, routing and accounting tools have independent targets.
 Refresh after a repair to confirm the latest provider evidence.
+
+### Comparing strategy runs
+
+In Strategy → Promotions, compare two to four retained runs. In the shared window,
+choose any drawn run as the baseline and switch between levels and differences.
+The two plots share a cursor. Use arrow keys to preview and Enter to select, or
+use the date slider to inspect a date omitted by plot sampling.
+
+Equity gaps are differences in index points after rebasing each run to 100.
+Drawdown gaps are percentage points relative to the baseline’s drawdown.
+A positive drawdown gap means the run fell less from its own peak. These measures
+include cash movements. They do not adjust currencies, prove comparable inputs,
+or change promotion eligibility. Check the compatibility warnings and sources.
+The widest gap shortcut compares all dates observed by both runs and chooses the
+first largest absolute separation. Carried observations are labeled separately.
+
+Run `npm run verify:strategy-comparison -- /tmp/strategy-comparison` against Vite
+with PORT set to the server port. It supplies four synthetic runs, tests keyboard
+and baseline changes, checks overflow and accessibility, and captures both themes.

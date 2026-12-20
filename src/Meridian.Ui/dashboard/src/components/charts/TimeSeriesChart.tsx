@@ -1,9 +1,10 @@
+import { seriesPattern } from "./series-pattern";
 // Meridian time-series pane — one or more lines over a shared day axis, with gaps where a value
 // is missing, optional horizontal threshold rules, point markers (trade entries and exits) and a
 // crosshair. Points carry their own position on the axis, so a caller can thin a long series for
 // drawing while markers and the crosshair stay on the exact day. Draws at its measured pixel size
 // with the same left and right insets as EquityCurve, so stacked panes share a time axis.
-import { AXIS_LABEL_STYLE, fitValueTicks, formatTimeTickLabel, selectTimeTickIndices, timeLabelSpanDays } from "./axis-ticks";
+import { AXIS_LABEL_STYLE, fitValueTicks, selectTimeTickIndices, timeTickFormatter } from "./axis-ticks";
 import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { ChartInteractionOverlay, isChartInteractive } from "./chart-interaction";
 import { useChartSize } from "./use-chart-size";
@@ -74,12 +75,6 @@ const GRID = "var(--chart-grid, #E2DED5)";
 const AXIS = "var(--chart-axis, #606870)";
 const BORDER = "var(--chart-border, #AAA49A)";
 const CROSSHAIR = "var(--chart-crosshair, #C56343)";
-
-// Keep explicit patterns, and distinguish comparisons even without color.
-function seriesPattern(line: TimeSeriesLine, index: number) {
-  if (line.dashed !== undefined) return line.dashed ? "5 4" : undefined;
-  return [undefined, "8 3", "2 3", "8 3 2 3"][index % 4];
-}
 
 /** Runs of consecutive points that have a value; a null point ends a run. */
 export function splitLineSegments(points: readonly TimeSeriesPoint[]): Array<Array<{ index: number; value: number }>> {
@@ -159,7 +154,7 @@ export function TimeSeriesChart({
 
   const vTicks = fitValueTicks(bottom, top, valueTicks, plotB - plotT);
   const timeTickIndices = selectTimeTickIndices(count, plotR - plotL, timeTicks);
-  const spanDays = timeLabelSpanDays(labels);
+  const timeLabel = timeTickFormatter(labels, timeTickIndices);
   const interactive = isChartInteractive(count, onCrosshairChange);
 
   const markerLayer = markers.length > 0 ? (
@@ -224,7 +219,7 @@ export function TimeSeriesChart({
             <line x1={x(index)} x2={x(index)} y1={plotT} y2={plotB} stroke={GRID} strokeWidth="0.8" opacity="0.55" />
             {showTimeAxis ? (
               <text x={x(index)} y={H - 8} fill={AXIS} textAnchor={index === 0 ? "start" : index === count - 1 ? "end" : "middle"} style={AXIS_LABEL_STYLE}>
-                {formatTimeTickLabel(labels[index] ?? "", spanDays)}
+                {timeLabel(labels[index] ?? "")}
               </text>
             ) : null}
           </g>

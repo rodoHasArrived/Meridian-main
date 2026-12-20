@@ -1101,6 +1101,31 @@
         "coverage": "/api/workstation/portfolio/multi-asset-coverage"
       }
     },
+    "/api/portfolio/symbols/MSFT/exposure": {
+      "symbol": "MSFT",
+      "netQuantity": 6.125,
+      "grossQuantity": 6.125
+    },
+    "/api/workstation/run-reviews/queue": {
+      "asOf": "2026-12-16T08:00:00Z",
+      "maxAgeDays": null,
+      "items": [],
+      "totalItemCount": 0,
+      "counts": {
+        "deployedRuns": 0,
+        "notEnded": 0,
+        "adverseReview": 0,
+        "reviewSuperseded": 0,
+        "awaitingReview": 0,
+        "reviewStale": 0,
+        "observing": 0,
+        "reviewedCurrent": 0,
+        "earlierUnreviewed": 0
+      },
+      "storeUnreadableReason": null,
+      "method": "run-review-queue/1",
+      "authorityStatement": "The queue is a reading of retained runs and retained reviews."
+    },
     "/api/workstation/strategy": {
       "metrics": [
         {
@@ -3639,6 +3664,13 @@
           "disabledReason": null
         }
       ]
+    },
+    "/api/providers/instrument-availability": {
+      "asOf": "2026-12-15T10:00:00Z",
+      "readinessAsOf": null,
+      "knownInstrumentTypes": ["Equity"],
+      "limitations": ["Provider availability is not included in this screenshot fixture."],
+      "instrumentTypes": []
     },
     "/api/providers/connections": [
       {
