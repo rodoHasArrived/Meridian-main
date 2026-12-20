@@ -65,3 +65,25 @@
   .financial-chart-svg [data-series] circle { fill: CanvasText; }
   .financial-chart { border-color: CanvasText; }
 }
+
+.financial-chart-svg path[data-series] { vector-effect: non-scaling-stroke; }
+.comparison-key {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .5rem;
+}
+.comparison-key li {
+  min-width: 0;
+  padding: .5rem .625rem;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--radius-card);
+  background: var(--ws-surface);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.comparison-key li[data-baseline] { border-color: hsl(var(--primary)); }
+@media (forced-colors: active) {
+  .financial-chart-svg path[data-series], .comparison-key line { stroke: CanvasText; }
+  .financial-chart-svg circle { fill: CanvasText; }
+  .comparison-key li[data-baseline] { border: 2px solid Highlight; }
+}
