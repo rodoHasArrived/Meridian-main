@@ -13,8 +13,14 @@ last_reviewed: 2026-12-14
 
 The order manager validates account identity and supplies local amendment limits to
 `Meridian.FSharp.Trading.BrokerOrderRules`. It applies the returned transition and retains
-control of recovery, durable writes and publication. Paper matching uses the same F# stop
-activation rule as backtesting, with its own observed price and liquidity conventions.
+control of recovery, durable writes and publication. The fill processor books only the
+increase in accepted cumulative quantity, even when an acknowledgement or modification
+carries the fill. Cumulative averages are converted to incremental prices against the
+latest accepted state. Overlapping acknowledgements and replays reserve exposure until
+the portfolio handoff, with the original report identifying retries.
+
+Paper matching uses the same F# stop activation rule as backtesting, with its own
+observed price and liquidity conventions.
 The C# feed adapter retains evidence and filters stale observations. F# `PaperPrices` selects
 the touch, trade-preferred trigger and envelope from the available quote, trade and bar.
 

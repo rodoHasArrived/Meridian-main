@@ -18,7 +18,7 @@ public sealed partial class OrderManagementSystem
         decimal? locallyAuthorizedModifiedQuantity = null,
         decimal? pendingExecutionLimit = null)
     {
-        ValidateBrokerAccountEvidence(current, report);
+        ValidateBrokerEvidence(current, report);
         var change = BrokerOrderRules.Apply(current, report, locallyAuthorizedModifiedQuantity, pendingExecutionLimit);
         if (change.IsIgnore)
             return current;
@@ -36,6 +36,27 @@ public sealed partial class OrderManagementSystem
             AverageFillPrice = change.AverageFillPrice,
             LastUpdatedAt = report.Timestamp
         };
+    }
+
+    private static ExecutionReport ResolveIncrementPrice(OrderState prior, ExecutionReport report, bool isLookup = false)
+    {
+        var price = BrokerOrderRules.ResolveIncrementPrice(prior, report, isLookup);
+        if (price.IsMissingEconomics)
+            throw new InvalidDataException(isLookup
+                ? "Retained fills lack cumulative economics required for broker recovery."
+                : "Broker cumulative fill economics are incomplete.");
+        if (price.IsContradictoryEconomics)
+            throw new InvalidDataException(isLookup
+                ? "Broker recovery fill economics contradict retained executions."
+                : "Broker cumulative fill economics contradict prior executions.");
+        return price.IsDerived ? report with { FillPrice = price.Price, FillPriceIsCumulativeAverage = false } : report;
+    }
+
+    private static void ValidateBrokerEvidence(OrderState current, ExecutionReport report)
+    {
+        ValidateBrokerAccountEvidence(current, report);
+        if (!BrokerOrderRules.CanApplyAdvance(current, report))
+            throw new InvalidDataException("Broker execution identity or price does not support the reported fill advance.");
     }
 
     private static void ValidateBrokerAccountEvidence(OrderState current, ExecutionReport report)
@@ -220,19 +241,7 @@ public sealed partial class OrderManagementSystem
                     && !(report.FilledQuantity > state.FilledQuantity
                         && report.OrderStatus is OrderStatus.Filled or OrderStatus.PartiallyFilled)))
                 throw new InvalidDataException("Broker recovery evidence does not match the retained order.");
-            if (report.FilledQuantity > state.FilledQuantity && state.FilledQuantity > 0m)
-            {
-                if (state.AverageFillPrice is not > 0m)
-                    throw new InvalidDataException("Retained fills lack cumulative economics required for broker recovery.");
-                // Lookup snapshots quote the average across every fill, while the ordinary fill
-                // path consumes only the missing increment. Recover its actual notional first.
-                var increment = report.FilledQuantity - state.FilledQuantity;
-                var incrementPrice = (report.FilledQuantity * report.FillPrice!.Value
-                    - state.FilledQuantity * state.AverageFillPrice.Value) / increment;
-                if (incrementPrice <= 0m)
-                    throw new InvalidDataException("Broker recovery fill economics contradict retained executions.");
-                report = report with { FillPrice = incrementPrice, FillPriceIsCumulativeAverage = false };
-            }
+            report = ResolveIncrementPrice(state, report, isLookup: true);
             var recoveryVersion = GetBrokerageRecoveryVersion(orderId);
             var canResolveAmendment = !OrderStatusFacts.IsTerminal(state.Status) || OrderStatusFacts.IsTerminal(report.OrderStatus);
             if (selectedTerms is not null)

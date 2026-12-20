@@ -18,6 +18,18 @@ let private apply state evidence =
     BrokerOrderRules.Apply(state, evidence, Nullable(), Nullable())
 
 [<Fact>]
+let ``A cumulative average is resolved against the latest accepted value before booking`` () =
+    let state = retained OrderStatus.PartiallyFilled
+    let resolve amount price isLookup =
+        let ack = report ExecutionReportType.New OrderStatus.Accepted amount price
+        BrokerOrderRules.ResolveIncrementPrice(state, ack, isLookup)
+    Assert.Equal(IncrementPrice.Unchanged, resolve 10m (Nullable 130m) false)
+    Assert.Equal(IncrementPrice.Unchanged, resolve 4m (Nullable 130m) true)
+    Assert.Equal(IncrementPrice.Derived 150m, resolve 10m (Nullable 130m) true)
+    Assert.Equal(IncrementPrice.MissingEconomics, resolve 10m (Nullable()) true)
+    Assert.Equal(IncrementPrice.ContradictoryEconomics, resolve 10m (Nullable 40m) true)
+
+[<Fact>]
 let ``Late acknowledgements cannot erase accepted fills or alter their average`` () =
     for status in [ OrderStatus.PendingNew; OrderStatus.Accepted ] do
         for cumulative in [ 0m; 3m; 4m ] do
@@ -120,3 +132,17 @@ let ``Reordered broker acknowledgements cannot reduce cumulative fills or grant 
         | _ -> failwith "The working order must retain its execution watermark."
         true
     FsCheck.Check.One(generated, property)
+
+[<Fact>]
+let ``Booking uses the admitted advance exactly once even on a status-only report`` () =
+    let modified = report ExecutionReportType.Modified OrderStatus.Accepted 1200m (Nullable 100m)
+    let increment previous accepted = BrokerOrderRules.Increment(modified, previous, Nullable accepted)
+    Assert.Equal(FillDelta.NoFill, increment 21m 20m)
+    Assert.Equal(FillDelta.NoFill, increment 20m 20m)
+    Assert.Equal(FillDelta.Book(20m, 5m, ExecutionReportType.PartialFill, OrderStatus.PartiallyFilled),
+                 increment 15m 20m)
+    Assert.Equal(FillDelta.Book(1000m, 20m, ExecutionReportType.Fill, OrderStatus.Filled),
+                 increment 980m 1000m)
+    let late = report ExecutionReportType.PartialFill OrderStatus.Cancelled 10m (Nullable 95m)
+    Assert.Equal(FillDelta.Book(10m, 3m, ExecutionReportType.PartialFill, OrderStatus.Cancelled),
+                 BrokerOrderRules.Increment(late, 7m, Nullable()))
