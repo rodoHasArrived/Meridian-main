@@ -1727,6 +1727,11 @@ Core workstation host. Do not introduce a second listener or independent monitor
 
 ## Important workflows
 
+The ingestion pipeline stamps an unstamped streaming aggregate once before WAL admission.
+`PersistentDedupLedger` reserves the window and content revision together, including the native
+publication token when present. An old window-only key cannot certify new content. Recovery uses
+the same key as first delivery. Historical receipts retain their established batch and row identity.
+
 `DatabaseStartupPlan` is the shared, sequential migration plan consumed by executable hosts and
 `UiServer`. Each existing `*Startup` owner declares its initializer and prerequisite in
 `DatabaseStartupStep`; `AddDatabaseStartupPlan` registers the eight core participants without

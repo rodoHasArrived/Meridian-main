@@ -125,6 +125,11 @@ This layer provides low-level reusable infrastructure. It must stay independent 
 
 ## Important workflows
 
+`AlpacaOptions.SubscribeBars` defaults to false. Enabling it adds minute bars, updated minute bars
+and partial daily bars to the symbols subscribed for equity trades. Trade corrections and
+cancellations accompany the normal trade channel. The market-data JSON context includes the
+immutable amendment payload so the WAL and replay read the same evidence.
+
 `Config/TracingConfig.cs` defines the restart-required `AppConfig.Tracing` JSON section. Tracing and
 both exporters default off; the host's Platform integration validates explicit destinations, root
 sampling ratio, and flush timeout before creating the provider. Core owns configuration shape and

@@ -1607,6 +1607,13 @@ their existing behavior.
 
 ## Important workflows
 
+A seal holds an exclusive lease over discovery and hashing. Writers share that lease while
+selecting an unsealed physical partition. A later observation goes to a numbered rotation.
+Verification includes all rotations of a carry-in date and returns the exact checked scope.
+`JsonlReplayer` can pin that scope, replay causal receipt order, or derive a restated view with
+`EffectiveObservations` and an optional `KnownBy` cutoff. The default preserves the raw tape.
+Parquet keeps enriched observations in versioned schemas with their complete JSON envelopes.
+
 Security Master PostgreSQL searches break equal display names and full-text ranks with the unique
 security ID, so offset scans such as corporate-action backfills visit every unchanged matching
 projection exactly once. Search closes its ID reader before hydrating those projections on the

@@ -120,6 +120,7 @@ public sealed class JsonlStorageSink : IStorageSink
     internal static double WriteFailuresValue => SinkWriteFailuresTotal.WithLabels(SinkLabel).Value;
 
     private readonly StorageOptions _options;
+    private readonly ResearchWorkingSetSealedPartitions _seals;
     private readonly IStoragePolicy _policy;
     private readonly JsonlBatchOptions _batchOptions;
     private readonly ILogger<JsonlStorageSink> _logger;
@@ -224,6 +225,7 @@ public sealed class JsonlStorageSink : IStorageSink
         ILogger<JsonlStorageSink>? logger, MarketDataDispositionAssessor? dispositionAssessor)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _seals = new(options);
         _policy = policy ?? throw new ArgumentNullException(nameof(policy));
         _batchOptions = batchOptions ?? throw new ArgumentNullException(nameof(batchOptions));
         _logger = logger ?? NullLogger<JsonlStorageSink>.Instance;
@@ -339,9 +341,11 @@ public sealed class JsonlStorageSink : IStorageSink
 
     private async ValueTask WriteEventImmediateAsync(string path, MarketEvent evt, CancellationToken ct)
     {
-        var writer = _writers.GetOrAdd(path, _writerFactory).Value;
         try
         {
+            await using var lease = await _seals.EnterWriteAsync(ct).ConfigureAwait(false);
+            var target = await _seals.WritablePathAsync(path, ct).ConfigureAwait(false);
+            var writer = _writers.GetOrAdd(target, _writerFactory).Value;
             await writer.WriteEventAsync(evt, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -367,7 +371,9 @@ public sealed class JsonlStorageSink : IStorageSink
             }
             else
             {
-                var writer = _writers.GetOrAdd(path, _writerFactory).Value;
+                await using var lease = await _seals.EnterWriteAsync(ct).ConfigureAwait(false);
+                var target = await _seals.WritablePathAsync(path, ct).ConfigureAwait(false);
+                var writer = _writers.GetOrAdd(target, _writerFactory).Value;
                 await writer.WriteBatchAsync(events, ct).ConfigureAwait(false);
             }
         }

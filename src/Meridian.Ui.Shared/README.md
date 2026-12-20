@@ -1997,6 +1997,10 @@ without endpoint or workstation orchestration. The larger cross-domain workflows
 
 ## Important workflows
 
+Live endpoints expose decimal effective trade size alongside any exact source measurement.
+Quote snapshots retain separate venue identities and side availability. A complete withdrawal
+clears the symbol's quote availability while preserving the timestamp of that state change.
+
 ### Account-scoped execution workflows
 
 The shared host composes equity session/coverage policies, authoritative previews, a durable operational journal, reconciliation/notification workers, an independent disabled-by-default webhook outbox, and retained strategy comparison. Browser Orders, Settings and Strategy reuse these authenticated services. Unavailable baseline, activity or cost evidence remains unassessed. See [execution workflows](../../docs/engineering/execution-workflows.md).
