@@ -33,15 +33,14 @@ internal sealed class OrderBookFillModel(
             return new OrderFillResult(order, [], RemoveOrder: true);
 
         var isBuy = order.Quantity > 0;
-        var triggered = order.IsTriggered || IsTriggered(order, lob, isBuy);
-        var executableType = OrderFillRules.GetExecutableType(order.Type, triggered);
-        if (executableType is null)
+        var trigger = OrderFillRules.EvaluateBook(order, lob);
+        if (trigger.Action.IsResting)
         {
             return new OrderFillResult(
-                order with { IsTriggered = triggered },
+                order with { IsTriggered = trigger.IsTriggered },
                 [],
                 RemoveOrder: false,
-                WasTriggered: triggered && !order.IsTriggered);
+                WasTriggered: trigger.NewlyTriggered);
         }
 
         var remainingSigned = order.RemainingSignedQuantity;
@@ -51,15 +50,15 @@ internal sealed class OrderBookFillModel(
             ? lob.Asks.OrderBy(l => l.Price).ToList()
             : lob.Bids.OrderByDescending(l => l.Price).ToList();
 
-        var executableLevels = FilterExecutableLevels(levels, executableType.Value, order, isBuy);
+        var executableLevels = FilterExecutableLevels(levels, trigger.Action.IsMarket, order, isBuy);
         if (order.TimeInForce == TimeInForce.FillOrKill &&
             SumQueueAdjustedQuantity(executableLevels, _queueAheadFraction) < remainingAbsolute)
         {
             return new OrderFillResult(
-                order with { Status = OrderStatus.Cancelled, IsTriggered = triggered },
+                order with { Status = OrderStatus.Cancelled, IsTriggered = trigger.IsTriggered },
                 [],
                 RemoveOrder: true,
-                WasTriggered: triggered && !order.IsTriggered);
+                WasTriggered: trigger.NewlyTriggered);
         }
 
         // A fill-or-kill order that got past the depth check above is covered by the executable
@@ -109,7 +108,7 @@ internal sealed class OrderBookFillModel(
 
         if (fills.Count == 0)
         {
-            return BarTimeInForce.NoFillThisBar(order, triggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
         }
 
         var totalFilled = fills.Sum(static fill => fill.FilledQuantity);
@@ -119,7 +118,7 @@ internal sealed class OrderBookFillModel(
             CommissionCharged = commissionOrder.CommissionCharged,
             FilledNotional = commissionOrder.FilledNotional,
             Status = remainingAbsolute == 0 ? OrderStatus.Filled : OrderStatus.PartiallyFilled,
-            IsTriggered = triggered
+            IsTriggered = trigger.IsTriggered
         };
 
         var removeOrder = updatedOrder.IsComplete || order.TimeInForce == TimeInForce.ImmediateOrCancel;
@@ -132,7 +131,7 @@ internal sealed class OrderBookFillModel(
             updatedOrder,
             fills,
             removeOrder,
-            WasTriggered: triggered && !order.IsTriggered);
+            WasTriggered: trigger.NewlyTriggered);
     }
 
     private static long SumQueueAdjustedQuantity(
@@ -168,11 +167,11 @@ internal sealed class OrderBookFillModel(
 
     private static IReadOnlyList<OrderBookLevel> FilterExecutableLevels(
         IReadOnlyList<OrderBookLevel> levels,
-        OrderType executableType,
+        bool isMarket,
         Order order,
         bool isBuy)
     {
-        if (executableType == OrderType.Market)
+        if (isMarket)
         {
             // All levels are executable — return the input directly, no allocation.
             return levels;
@@ -186,23 +185,5 @@ internal sealed class OrderBookFillModel(
                 filtered.Add(level);
         }
         return filtered;
-    }
-
-    private static bool IsTriggered(Order order, LOBSnapshot lob, bool isBuy)
-    {
-        if (order.StopPrice is null)
-            return order.Type is OrderType.Market or OrderType.Limit;
-
-        // Use O(n) min/max scan instead of sorting the whole order book.
-        if (isBuy)
-        {
-            var bestAsk = lob.Asks.Count > 0 ? lob.Asks.Min(static l => l.Price) : (decimal?)null;
-            return bestAsk.HasValue && bestAsk.Value >= order.StopPrice.Value;
-        }
-        else
-        {
-            var bestBid = lob.Bids.Count > 0 ? lob.Bids.Max(static l => l.Price) : (decimal?)null;
-            return bestBid.HasValue && bestBid.Value <= order.StopPrice.Value;
-        }
     }
 }

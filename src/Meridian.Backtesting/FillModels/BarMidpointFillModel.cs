@@ -45,23 +45,23 @@ internal sealed class BarMidpointFillModel(
             return new OrderFillResult(order, [], RemoveOrder: true);
 
         var isBuy = order.Quantity > 0;
-        var triggered = order.IsTriggered || BarOrderPricing.IsTriggered(order, bar, isBuy);
-        var newlyTriggered = triggered && !order.IsTriggered;
-        var executableType = OrderFillRules.GetExecutableType(order.Type, triggered);
-
-        if (executableType is null)
+        var (trigger, price) = OrderFillRules.EvaluateBar(order, bar, conservatism);
+        if (trigger.Action.IsResting)
         {
             return new OrderFillResult(
-                order with { IsTriggered = triggered },
+                order with { IsTriggered = trigger.IsTriggered },
                 [],
                 RemoveOrder: false,
-                WasTriggered: triggered && !order.IsTriggered);
+                WasTriggered: trigger.NewlyTriggered);
         }
 
-        if (!TryResolveFillPrice(bar, order, executableType.Value, isBuy, newlyTriggered, out var fillPrice))
+        if (price is not { } fillPrice)
         {
-            return BarTimeInForce.NoFillThisBar(order, triggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
         }
+
+        if (trigger.Action.IsMarket)
+            fillPrice = OrderFillRules.ApplySlippage(fillPrice, ComputeEffectiveSlippage(bar, fillPrice), isBuy);
 
         fillPrice = OrderFillRules.SnapToTick(fillPrice, order.Symbol, tickSizes);
 
@@ -73,13 +73,13 @@ internal sealed class BarMidpointFillModel(
         if (fillableAbsolute == 0)
         {
             // Volume cap prevents any fill this bar — leave the order working.
-            return BarTimeInForce.NoFillThisBar(order, triggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
         }
 
         if (fillableAbsolute < remainingAbsolute && !BarTimeInForce.AllowsPartialFill(order))
         {
             // Volume cap would produce a partial fill but the order disallows it.
-            return BarTimeInForce.NoFillThisBar(order, triggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
         }
 
         var fillQuantitySigned = isBuy ? fillableAbsolute : -fillableAbsolute;
@@ -107,14 +107,14 @@ internal sealed class BarMidpointFillModel(
             Status = isFullyFilled
                 ? OrderStatus.Filled
                 : cancelRemainder ? OrderStatus.Cancelled : OrderStatus.PartiallyFilled,
-            IsTriggered = triggered
+            IsTriggered = trigger.IsTriggered
         };
 
         return new OrderFillResult(
             updated,
             [fill],
             RemoveOrder: isFullyFilled || cancelRemainder,
-            WasTriggered: triggered && !order.IsTriggered);
+            WasTriggered: trigger.NewlyTriggered);
     }
 
     /// <summary>
@@ -129,18 +129,6 @@ internal sealed class BarMidpointFillModel(
 
         var barVolumeCap = (long)(barVolume * maxParticipationRate);
         return Math.Min(remainingAbsolute, barVolumeCap);
-    }
-
-    private bool TryResolveFillPrice(HistoricalBar bar, Order order, OrderType executableType, bool isBuy, bool newlyTriggered, out decimal fillPrice)
-    {
-        if (!BarOrderPricing.TryResolveReferencePrice(bar, order, executableType, isBuy, newlyTriggered, conservatism, out fillPrice, out var takesSlippage))
-            return false;
-
-        // Slippage is scaled from the price being slipped: the stop anchor on a trigger bar,
-        // the midpoint otherwise.
-        if (takesSlippage)
-            fillPrice = BarOrderPricing.ApplySlippage(fillPrice, ComputeEffectiveSlippage(bar, fillPrice), isBuy);
-        return true;
     }
 
     private decimal ComputeEffectiveSlippage(HistoricalBar bar, decimal referencePrice)

@@ -9,7 +9,7 @@ namespace Meridian.Backtesting.FillModels;
 /// Fill model that simulates realistic market impact for large orders.
 /// Uses a square-root market impact formula: impact = impactCoefficient * sqrt(orderQty / barVolume).
 /// Fills are split into multiple partial fills to simulate time-slicing through bar volume.
-/// Order types and triggers follow <see cref="BarOrderPricing"/>, the same rules as <see cref="BarMidpointFillModel"/>.
+/// Order types and triggers follow <see cref="OrderFillRules"/>, the same rules as <see cref="BarMidpointFillModel"/>.
 /// </summary>
 internal sealed class MarketImpactFillModel(
     ICommissionModel commissionModel,
@@ -41,23 +41,23 @@ internal sealed class MarketImpactFillModel(
             return new OrderFillResult(order, [], RemoveOrder: true);
 
         var isBuy = order.Quantity > 0;
-        var triggered = order.IsTriggered || BarOrderPricing.IsTriggered(order, bar, isBuy);
-        var newlyTriggered = triggered && !order.IsTriggered;
-        var executableType = OrderFillRules.GetExecutableType(order.Type, triggered);
-
-        if (executableType is null)
+        var (trigger, price) = OrderFillRules.EvaluateBar(order, bar, conservatism);
+        if (trigger.Action.IsResting)
         {
             return new OrderFillResult(
-                order with { IsTriggered = triggered },
+                order with { IsTriggered = trigger.IsTriggered },
                 [],
                 RemoveOrder: false,
-                WasTriggered: triggered && !order.IsTriggered);
+                WasTriggered: trigger.NewlyTriggered);
         }
 
-        if (!TryResolveBaseFillPrice(bar, order, executableType.Value, isBuy, newlyTriggered, out var baseFillPrice))
+        if (price is not { } baseFillPrice)
         {
-            return BarTimeInForce.NoFillThisBar(order, triggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
         }
+
+        if (trigger.Action.IsMarket)
+            baseFillPrice = OrderFillRules.ApplySlippage(baseFillPrice, slippageBasisPoints, isBuy);
 
         // A zero-volume bar has no traded liquidity to fill against. Treating it as volume 1
         // turned any order into a huge participation rate (and unbounded impact), so leave the
@@ -65,7 +65,7 @@ internal sealed class MarketImpactFillModel(
         // already produces for such bars.
         if (bar.Volume <= 0)
         {
-            return BarTimeInForce.NoFillThisBar(order, triggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
         }
 
         var remainingAbsolute = order.RemainingQuantity;
@@ -73,12 +73,12 @@ internal sealed class MarketImpactFillModel(
 
         if (fillableAbsolute == 0)
         {
-            return BarTimeInForce.NoFillThisBar(order, triggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
         }
 
         if (fillableAbsolute < remainingAbsolute && !BarTimeInForce.AllowsPartialFill(order))
         {
-            return BarTimeInForce.NoFillThisBar(order, triggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
         }
 
         // Calculate participation rate and market impact
@@ -113,7 +113,7 @@ internal sealed class MarketImpactFillModel(
                 : baseFillPrice * (1m - sliceImpact);
 
             // Ensure limit orders don't exceed limit price
-            if (executableType == OrderType.Limit)
+            if (trigger.Action.IsLimit)
             {
                 if (isBuy && fillPrice > order.LimitPrice!.Value)
                     continue;
@@ -143,7 +143,7 @@ internal sealed class MarketImpactFillModel(
 
         if (fills.Count == 0)
         {
-            return BarTimeInForce.NoFillThisBar(order, triggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
         }
 
         var totalFilled = fills.Sum(static f => f.FilledQuantity);
@@ -154,7 +154,7 @@ internal sealed class MarketImpactFillModel(
         // order that disallows partial fills (or is fill-or-kill) must then take nothing.
         if (!isFullyFilled && !BarTimeInForce.AllowsPartialFill(order))
         {
-            return BarTimeInForce.NoFillThisBar(order, triggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
         }
 
         // An immediate-or-cancel order keeps what filled and cancels the unfilled remainder
@@ -168,14 +168,14 @@ internal sealed class MarketImpactFillModel(
             Status = isFullyFilled
                 ? OrderStatus.Filled
                 : cancelRemainder ? OrderStatus.Cancelled : OrderStatus.PartiallyFilled,
-            IsTriggered = triggered
+            IsTriggered = trigger.IsTriggered
         };
 
         return new OrderFillResult(
             updated,
             fills,
             RemoveOrder: updated.IsComplete || cancelRemainder,
-            WasTriggered: triggered && !order.IsTriggered);
+            WasTriggered: trigger.NewlyTriggered);
     }
 
     private long ComputeFillableQuantity(long remainingAbsolute, long barVolume)
@@ -187,15 +187,5 @@ internal sealed class MarketImpactFillModel(
 
         var barVolumeCap = (long)(barVolume * _maxParticipationRate);
         return Math.Min(remainingAbsolute, Math.Max(0L, barVolumeCap));
-    }
-
-    private bool TryResolveBaseFillPrice(HistoricalBar bar, Order order, OrderType executableType, bool isBuy, bool newlyTriggered, out decimal fillPrice)
-    {
-        if (!BarOrderPricing.TryResolveReferencePrice(bar, order, executableType, isBuy, newlyTriggered, conservatism, out fillPrice, out var takesSlippage))
-            return false;
-
-        if (takesSlippage)
-            fillPrice = BarOrderPricing.ApplySlippage(fillPrice, slippageBasisPoints, isBuy);
-        return true;
     }
 }

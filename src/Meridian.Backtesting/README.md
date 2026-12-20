@@ -734,10 +734,10 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   alone covered it, so backtests with order-book execution and multi-level FOK orders now report
   fills they previously did not. A resting order with `AllowPartialFills = false` still fills only
   from a single level.
-- Order rules shared by the fill models have one owner each under `FillModels/`.
-  `BarOrderPricing` decides whether an order triggers on a bar and its price before slippage or
-  impact (midpoint, conservative limit and stop rules) for both bar models. `OrderFillRules` holds
-  what a triggered stop executes as and tick rounding. `BarTimeInForce` holds the time-in-force
+- `Meridian.FSharp.Trading.FillRules` decides when stops trigger, which order type executes,
+  and the reference price for both bar models. `FillModels/OrderFillRules` supplies SDK order
+  data and bar or best-quote observations and handles slippage and tick rounding.
+  `BarTimeInForce` holds the time-in-force
   outcomes for all three models. Each model keeps what is its own: slippage (spread-aware on the
   bar-midpoint model, flat on market impact), impact slicing, volume caps and book-depth walking.
 - `MeridianNativeBacktestStudioEngine` stamps native engine output through

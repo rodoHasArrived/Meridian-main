@@ -692,6 +692,7 @@
       "projectReferences": [
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.FSharp.Trading",
         "Meridian.Instruments",
         "Meridian.Platform",
         "Meridian.ProcessIsolation",
@@ -1814,6 +1815,7 @@
       "projectReferences": [
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.FSharp.Trading",
         "Meridian.Instruments",
         "Meridian.Platform",
         "Meridian.ProcessIsolation",
@@ -3676,6 +3678,11 @@
       "from": "Meridian.Backtesting",
       "to": "Meridian.Contracts",
       "reason": "Meridian.Backtesting references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Backtesting",
+      "to": "Meridian.FSharp.Trading",
+      "reason": "Meridian.Backtesting references Meridian.FSharp.Trading directly via project reference."
     },
     {
       "from": "Meridian.Backtesting",
