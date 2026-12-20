@@ -448,6 +448,18 @@ definition model) to the workstation:
     sleeve's own warnings are repeated under its label. The study describes the past of
     sleeves that never shared cash; it is not an allocation instruction, proposes no orders and
     grants no authority to trade.
+  - **Placebo** (`/placebo`): one run's closed trades against the same trades entered on random
+    dates. Each trade keeps its instruments, sides, leg weights and holding length; a draw
+    moves every entry to a session chosen at random (seeded, 100 to 5,000 draws) and takes the
+    mean close-to-close return per trade. The response gives the actual mean, the draws' mean,
+    median, 5th and 95th percentiles (nearest rank) and standard deviation, the difference
+    (`timingContribution`), a one-sided add-one p-value, a histogram of the draws and a
+    reading. Both sides are priced at closes before costs; the run's net return per trade is
+    given for reference only. It needs at least 10 priced closed trades and 30 sessions, and
+    counts any trade it leaves out instead of treating it as zero. Trades are treated as
+    independent, capital limits are ignored and nothing corrects for the number of variants
+    tried. It is evidence about past timing in one sample: not a forecast, and no authority to
+    trade. See [the method and limits](../../docs/engineering/strategy-builder-research-evidence.md#placebo-random-timing-comparison).
 - A builder backtest response lists `dataSources`: per instrument, how many replayed bars came
   from each stored source (from the engine's `BacktestInputCoverage.SourceMix`). An instrument
   whose bars came from more than one source adds a warning, because providers can disagree on a
@@ -487,7 +499,7 @@ for an instrument. Without it every stored bar is replayed, so a session stored 
 replayed twice: orders can fill against either copy and the copy read last sets the close. A
 backtest now says so, per instrument, with the number of repeated sessions.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,scan/*,saved-scans,dividends}`.
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
 running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
 trade.
@@ -557,7 +569,7 @@ trade.
   The review is a reading of retained research. It is not an approval, is not an input to
   promotion, and grants no authority to trade.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,scan/*,saved-scans,dividends}`
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`
 and `/api/workstation/strategy/builder/definitions/{definitionId}/research[/thesis|/evidence[/{evidenceId}[/reproduce]]]`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends,
 running backtests or studies, and recording a thesis, evidence or a re-run need
