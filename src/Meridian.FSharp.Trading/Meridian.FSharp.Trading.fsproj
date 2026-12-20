@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="FillRules.fs" />
     <Compile Include="StrategyRunTypes.fs" />
     <Compile Include="StrategyLifecycleState.fs" />
     <Compile Include="StrategyLifecycleTransitions.fs" />
