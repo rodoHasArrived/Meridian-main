@@ -1,5 +1,5 @@
 /**
- * Portfolio → Obligations: dated expectations and deadlines from loans, bond income, cash
+ * Portfolio → Obligations: dated expectations and deadlines from loans, bond income, capital calls, cash
  * dividends, intercompany agreements and (where Meridian has a record) trade settlement, on one
  * list. Each source is reported with its own availability; a source that cannot be read is shown
  * as such, never as nothing due. Read-only: nothing here records a payment, runs a receipt queue
@@ -150,7 +150,7 @@ export function ObligationAgendaScreen({ initial }: { initial?: ObligationAgenda
             <CalendarRange className="h-4 w-4 text-primary" aria-hidden="true" />
             Obligations
           </CardTitle>
-          <CardDescription>What is expected, when, and whether the owning record shows it received or resolved: loan debt service, bond income, cash dividends and intercompany deadlines.</CardDescription>
+          <CardDescription>What is expected, when, and whether the owning record shows it received or resolved: loan debt service, bond income, investor capital-call funding, cash dividends and intercompany deadlines.</CardDescription>
         </div>
         <PanelReload reload={() => (initial === undefined ? refresh() : undefined)} failed={error !== null} busy={loading} what="the obligation agenda" className="shrink-0" />
       </CardHeader>
@@ -180,7 +180,7 @@ export function ObligationAgendaScreen({ initial }: { initial?: ObligationAgenda
             </label>
           ) : null}
         </div>
-        {booksError ? <p role="note" className="text-xs text-warning">Ledger books could not be listed; bond income and intercompany deadlines need one.</p> : null}
+        {booksError ? <p role="note" className="text-xs text-warning">Ledger books could not be listed; bond income, capital calls and intercompany deadlines need one.</p> : null}
 
         <span className="sr-only" aria-live="polite">{loading ? "Loading the obligation agenda." : view.announcement}</span>
         {error ? <StatusBanner tone="danger" role="alert" title="Obligation agenda could not be loaded" detail={`${error} Retry, or confirm the workstation host is reachable.`} /> : null}

@@ -98,7 +98,7 @@ public sealed class ObligationAgendaViewModel : BindableBase
         private set => SetProperty(ref _totalsText, value);
     }
 
-    /// <summary>Optional ledger book id; bond income and intercompany deadlines need one.</summary>
+    /// <summary>Optional ledger book id; bond income, capital calls and intercompany deadlines need one.</summary>
     public string LedgerBookIdText
     {
         get => _ledgerBookIdText;
