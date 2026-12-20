@@ -1,3 +1,4 @@
+import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
 import { cureDeficit } from "@/screens/margin-stress-deficit";
 import { formatMoney, VALUE_STATE_LABELS } from "@/lib/format";
 import type { MarginStressBaseline, MarginStressRun } from "@/types";
@@ -40,7 +41,7 @@ export function CommonDeposits({ run }: { run: MarginStressRun }) {
         const result = commonDeposit(run, baseline);
         return (
           <p key={baseline.fingerprint}>
-            {baseline.providerId} · {baseline.accountId} · {baseline.currency} · as of {baseline.asOf} ·{" "}
+            {baseline.providerId} · {baseline.accountId} · {baseline.currency} · as of {formatDateTimeLabel(baseline.asOf)} ·{" "}
             {result == null ? VALUE_STATE_LABELS.unavailable : result.minimum === 0 ? "None needed" : (
               <><strong>{formatMoney(result.minimum, { currency: baseline.currency, decimals: 2 })}</strong> · Binding scenarios — {result.binding.join(", ")}</>
             )}
