@@ -16,6 +16,10 @@ The order manager validates account identity and supplies local amendment limits
 control of recovery, durable writes and publication. Paper matching uses the same F# stop
 activation rule as backtesting, with its own observed price and liquidity conventions.
 
+Paper accounting uses `Meridian.FSharp.Ledger.TradeAccounting` for closing and residual
+quantities, including variation-margin fills. Paper reversals charge the entire fee on
+the closing leg. Settlement, owner attribution, financing and posting remain in C#.
+
 Paper matching retains the source/quality snapshot alongside the coherent quote, trade and bar
 observation. A filled report freezes those inputs before the cache can advance; freshness filtering
 excludes discarded inputs. Range assessments retain their observation window, calculation time and

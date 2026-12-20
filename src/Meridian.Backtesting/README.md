@@ -122,7 +122,9 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 - `FillModels/` - bar-midpoint, market-impact and order-book models apply the shared F# rules
   for triggers and time in force. The engine reconciles only admitted fills, creates child
   identifiers and applies the sibling changes returned by `SimulatedOrderRules`.
-- `Portfolio/` - `SimulatedPortfolio` and commission models.
+- `Portfolio/` - `SimulatedPortfolio` and commission models. One F# fill allocation supplies
+  opening and closing quantities to both lot accounting and journal evidence. Reversals
+  split fees in proportion to the closed quantity and assign the remainder to the new lot.
 - `Metrics/` - `BacktestMetricsEngine`, `XirrCalculator` and post-simulation TCA.
 - `StrategyBuilder/` - Strategy Builder backtest, evidence and reference services behind the
   strategy-builder routes.
