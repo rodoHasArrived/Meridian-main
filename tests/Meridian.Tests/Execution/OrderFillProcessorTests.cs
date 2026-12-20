@@ -80,6 +80,38 @@ public sealed partial class OrderFillProcessorTests
         Assert.Empty(processor.GetIncompleteOrderIds());
     }
 
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(5, 5)]
+    public async Task PublishedFill_CarriesTheCanonicalFillId_WhateverTheAccountOrPriorFilledQuantity(
+        int previousFilledQuantity, int incrementQuantity)
+    {
+        // One broker fill must keep one identity across producer paths and retries: the id is a
+        // function of the execution report alone, never of the fund account or of how much of
+        // the order had filled before it.
+        var report = CreateReport("identity") with
+        {
+            GatewayOrderId = "gateway-42",
+            FilledQuantity = incrementQuantity,
+            Timestamp = new DateTimeOffset(2026, 3, 2, 14, 30, 0, TimeSpan.Zero)
+        };
+        var expected = PaperSessionFillRecord.ComputeCanonicalFillId(report);
+        var published = new List<Guid>();
+
+        foreach (var fundAccountId in new[] { Guid.NewGuid(), Guid.NewGuid() })
+        {
+            var order = CreateOrder("identity") with { FundAccountId = fundAccountId };
+            var publisher = new RecordingPublisher();
+            var processor = CreateProcessor(order, new PaperTradingPortfolio(100_000m), publisher, null, out _);
+
+            await processor.ProcessAsync(null, report, previousFilledQuantity, order);
+
+            published.Add(Assert.Single(publisher.Events).FillId);
+        }
+
+        Assert.All(published, fillId => Assert.Equal(expected, fillId));
+    }
+
     [Fact]
     public async Task OptionFill_StampsTheMultiplierSoReplayRestoresTheSameCash()
     {

@@ -53,11 +53,29 @@ public sealed class StrategyRunReviewService(
         if (run is null)
             return null;
 
-        var loaded = await LoadRunAsync(run.RunId, scope, ct).ConfigureAwait(false);
+        var load = await store.LoadAsync(ct).ConfigureAwait(false);
+        return await ReadHistoryAsync(run, load, scope, maxAgeDays, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The reviews of a run the caller has already been given, read from a store that is already
+    /// loaded, so a caller reading many runs loads the store once. A null
+    /// <paramref name="scope"/> reads the reviews of every tenant and reads the run's research
+    /// within the run's own retained scope.
+    /// </summary>
+    internal async Task<StrategyRunReviewHistoryDto> ReadHistoryAsync(
+        StrategyRunEntry run,
+        StrategyRunReviewLoad load,
+        StrategyRunReadScope? scope,
+        int? maxAgeDays,
+        CancellationToken ct)
+    {
+        var loaded = SelectRun(load, run.RunId, scope);
         var reviews = loaded.Intact;
+        var readScope = scope ?? RetainedScopeOf(run);
         var latest = reviews.Count > 0 ? reviews[^1] : null;
         var hold = run.RunType == RunType.Paper ? HoldReason(run, loaded) : null;
-        var (comparison, researchLost) = await ReadComparisonAsync(run, latest?.ResearchRunId, scope, ct).ConfigureAwait(false);
+        var (comparison, researchLost) = await ReadComparisonAsync(run, latest?.ResearchRunId, readScope, ct).ConfigureAwait(false);
         var fingerprint = ComputeFingerprint(run, comparison);
         var changes = latest is null ? [] : DescribeChanges(latest, run, comparison, researchLost);
         var blockers = SupportBlockers(run, comparison);
@@ -285,9 +303,7 @@ public sealed class StrategyRunReviewService(
             return $"names review {id}, which concludes {cited.Conclusion}";
 
         // An unscoped caller has already been given the run; read its research within the run's own scope.
-        var readScope = scope ?? (StrategyRunRepositoryVisibility.TryGetRetainedScope(paperRun, out var retained)
-            ? new StrategyRunReadScope(retained.TenantId, retained.CompanyId)
-            : new StrategyRunReadScope(null, null));
+        var readScope = scope ?? RetainedScopeOf(paperRun);
         var (comparison, researchLost) = await ReadComparisonAsync(paperRun, cited.ResearchRunId, readScope, ct).ConfigureAwait(false);
         if (researchLost || DescribeChanges(cited, paperRun, comparison, researchLost).Count > 0 ||
             !string.Equals(cited.Fingerprint, ComputeFingerprint(paperRun, comparison), StringComparison.Ordinal))
@@ -323,9 +339,16 @@ public sealed class StrategyRunReviewService(
     /// <param name="UnreadableLines">Lines of the store that could not be read at all, for any run.</param>
     private sealed record RunReviews(IReadOnlyList<StrategyRunReviewDto> Intact, int Damaged, int UnreadableLines);
 
-    private async Task<RunReviews> LoadRunAsync(string runId, StrategyRunReadScope? scope, CancellationToken ct)
+    private async Task<RunReviews> LoadRunAsync(string runId, StrategyRunReadScope? scope, CancellationToken ct) =>
+        SelectRun(await store.LoadAsync(ct).ConfigureAwait(false), runId, scope);
+
+    private static StrategyRunReadScope RetainedScopeOf(StrategyRunEntry run) =>
+        StrategyRunRepositoryVisibility.TryGetRetainedScope(run, out var retained)
+            ? new StrategyRunReadScope(retained.TenantId, retained.CompanyId)
+            : new StrategyRunReadScope(null, null);
+
+    private static RunReviews SelectRun(StrategyRunReviewLoad load, string runId, StrategyRunReadScope? scope)
     {
-        var load = await store.LoadAsync(ct).ConfigureAwait(false);
         // Integrity is checked before a record's run or scope is read, never after filtering on them.
         var intact = load.Reviews.Where(IsIntact).ToArray();
         var ofRun = intact
@@ -528,7 +551,7 @@ public sealed class StrategyRunReviewService(
     private static string Hash(StringBuilder text) =>
         Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(text.ToString());
 
-    private static bool InScope(StoredStrategyRunReview stored, StrategyRunReadScope scope) =>
+    internal static bool InScope(StoredStrategyRunReview stored, StrategyRunReadScope scope) =>
         string.Equals(Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(stored.TenantId), Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(scope.TenantId), StringComparison.Ordinal) &&
         string.Equals(Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(stored.CompanyId), Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(scope.CompanyId), StringComparison.Ordinal);
 

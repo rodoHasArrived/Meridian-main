@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-15
+**Reviewed:** 2026-12-16
 
 This contract moves one external account's holdings, as of one date, into or out of Meridian as a
 plain CSV file or an Excel workbook ([Exchange Workbooks](exchange-workbooks.md)). Use it to migrate an account from a legacy portfolio system, a spreadsheet or a
@@ -57,9 +57,11 @@ canonical columns directly.
 | Step | Route | Effect |
 | --- | --- | --- |
 | Save profile | `PUT /api/portfolio/holdings-migrations/profiles/{profileId}` | Retains a profile revision. No financial effect. |
+| Read profile | `GET …/profiles/{profileId}` (optional `revision`) | Returns the current revision, or the requested earlier one. |
 | Stage | `POST /api/portfolio/holdings-migrations/stages?profileId=…&fileName=…` (body: file bytes, ≤ 16 MiB, ≤ 200,000 rows) | Retains a read-only preview: rows, row/field diagnostics, unmapped columns, per-currency control totals and opening blockers. Identical bytes through the same profile revision return the same stage. |
+| Read stage | `GET …/stages/{stageId}` | Returns the retained stage. |
 | Rejected rows | `GET …/stages/{stageId}/rejections.csv` | Rejected and duplicate rows with codes, messages and original values, formula-neutralized, for correction and restaging. |
-| Accept | `POST …/stages/{stageId}/accept` | Requires the previewed `expectedStageHash`, a `Ready` stage, an unchanged profile revision, the account bound to the file's `account_id`, and the file's as-of date. Runs the governed account import with `broker: "file"`; with `prepareOpeningBalances`, queues an opening-balance **draft** that still needs human approval before posting. Retrying with the same `runId` repeats nothing. |
+| Accept | `POST …/stages/{stageId}/accept` (JSON body: `runId`, `expectedStageHash`, `financialAccountId`, `ledgerBookId`, `periodId`; optional `prepareOpeningBalances`, `subscribeTrades`, `subscribeDepth`, `createWatchlist`) | Requires a human-operator origin and a fund-scoped write tenant. Requires the previewed `expectedStageHash`, a `Ready` stage, an unchanged profile revision, the account bound to the file's `account_id`, and the file's as-of date. Runs the governed account import with `broker: "file"`; with `prepareOpeningBalances`, queues an opening-balance **draft** that still needs human approval before posting. Retrying with the same `runId` repeats nothing. |
 | Reconcile | `GET …/reconciliations?sourceStageId=…&destinationStageId=…` or `&destinationRunId=…` | Read-only comparison against another stage or an account-import run (broker or file). |
 | Export | `GET …/stages/{stageId}/holdings.csv`, `GET …/runs/{runId}/holdings.csv`, or `holdings.xlsx` on either route | Canonical v1 CSV. Headers `X-Meridian-Exchange-Schema`, `X-Meridian-Exchange-Content-Hash` and `X-Meridian-Exchange-Omitted-Fields` state what the file cannot carry (for example broker buying power or unrealized P&L). |
 

@@ -23,8 +23,8 @@ This layer should expose AI/tooling access without mixing MCP mechanics into UI 
 
 - `Meridian.Mcp.csproj` - minimal MCP host project.
 - `Tools/RepoEditTools.cs` - preview/apply wrappers for deterministic scoped repo edits.
-- `Tools/LedgerTools.cs`, `Tools/OperationsTools.cs`, `Tools/StrategyRunTools.cs` and
-  `Tools/WorkstationReads.cs` - the read-only host-API tools described below.
+- `Tools/LedgerTools.cs`, `Tools/OperationsTools.cs`, `Tools/StrategyRunTools.cs`,
+  `Tools/PaperSessionTools.cs` and `Tools/WorkstationReads.cs` - the read-only host-API tools described below.
 - `Tools/AdrTools.cs`, `Tools/ConventionTools.cs`, `Tools/KnownErrorTools.cs`,
   `Tools/ProviderTools.cs` and `Tools/AuditTools.cs` - repository guidance and audit tools; see
   [Repository guidance and audit tools](#repository-guidance-and-audit-tools).
@@ -280,7 +280,8 @@ describes term boundaries and target paths. Inputs are capped at 2,000 character
 `StrategyRunTools` lets an assistant follow a strategy from research into deployment without the
 workstation open: find the runs, ask whether a paper or live run is trading like the backtest it
 descends from, see what changed between strategy versions and whether that change was assessed,
-say which instruments drove a result, and read the review packet. They use the same session
+say which instruments drove a result, read the review packet, read the reviews retained for a run,
+and list the deployed runs that need a reviewer. They use the same session
 client, allowlist (`LedgerApiClient.OperationsReadRoutes`), credentials and refusal wording as the
 operations reads.
 
@@ -294,11 +295,18 @@ operations reads.
 | Exactly which parameters or definition lines changed between two versions | `get_strategy_version_diff` | `runId` (`againstRunId` optional) |
 | Which instruments drove a run's realized and unrealized P&L and commissions | `get_strategy_run_attribution` | `runId` |
 | Everything a reviewer reads before acting on a run | `get_strategy_run_review_packet` | `runId` (`fundAccountId` optional) |
+| Who reviewed this paper or live run, what they concluded, and whether that review still describes the run | `get_strategy_run_reviews` | `runId` (`maxAgeDays` optional) |
+| Which deployed runs need a reviewer now, and why | `get_strategy_run_review_queue` | none (`maxAgeDays`, `limit` optional) |
 
 A typical drift investigation: `list_strategy_runs` with `mode: "Paper,Live"` to find the deployed
 run, `compare_run_with_research` for its readings, then `get_strategy_revision_assessment` when the
 comparison reports a different strategy version, and `get_strategy_run_attribution` to name the
 instruments behind an out-of-range reading.
+
+A typical review round: `get_strategy_run_review_queue` to see which runs need a reviewer and why,
+`get_strategy_run_reviews` on one of them for what the latest review read and what has changed
+since, then `compare_run_with_research` for the figures as they are now. The tools cannot record a
+review; that stays with a signed-in reviewer in the workstation.
 
 Behavior an assistant can rely on, in addition to the operations-read guarantees:
 
@@ -316,6 +324,32 @@ Behavior an assistant can rely on, in addition to the operations-read guarantees
 
 `StrategyRunToolsTests` covers routes, encoding, refusals and validation; the workstation endpoint
 tests run the tools through real operator sessions, including the company boundary.
+
+### Paper-session reads
+
+`PaperSessionTools` answer "which paper sessions exist and what did their fills cost?" with the same
+server-computed transaction cost analysis the Trading workspace's paper-session detail shows under
+**Transaction costs**. They read through the same allowlist and operator session; every route
+requires ViewTrades and per-session scope is enforced by the endpoint, so another company's session
+reads exactly like an unknown one.
+
+#### Paper-session tool routing
+
+| Question | Tool | Required inputs |
+|---|---|---|
+| Which paper sessions are visible, with their strategy, initial cash and whether they are active | `list_paper_sessions` | none |
+| What a paper session's fills cost: commissions, commission rate and its coverage, per-symbol costs, commission outliers and limit-price improvement | `get_paper_session_tca` | `sessionId` |
+
+- **Read-only.** Neither tool creates, closes, restores or replays a session, trades or posts
+  financing.
+- **Coverage before rate.** `costSummary.commissionRateBps` divides by every fill's notional. When
+  `commissionCoverage.reportedFills` is below `totalFills`, relay `commissionCoverage.reportedRateBps`
+  and say how many fills carried no commission amount.
+- **Scope of the analysis.** Commission and limit-price evidence only; there is no arrival-price,
+  VWAP or market-impact benchmark. Paper results are simulated and must not be added to live
+  evidence.
+
+`PaperSessionToolsTests` covers routes, encoding, refusals and the documented tool set.
 
 ### Preview-first repository edits
 

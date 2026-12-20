@@ -231,6 +231,23 @@ public static class FinancialArrangementBuilder
         if (calls.Where(c => c is not null).Select(c => c.FirstCallDate).Distinct().Count() != calls.Count(c => c is not null))
             Error("CallDuplicate", "calls", "Two call provisions cannot start on the same date.");
 
+        var puts = d.Puts ?? [];
+        if (puts.Count > 0 && !template.AllowsPuts)
+            Unsupported("PutsNotSupportedByTemplate", "puts", $"Holder put provisions are not part of the {template.Title} template.");
+        if (puts.Count > 50)
+            Error("TooManyRows", "puts", "At most 50 put provisions are supported.");
+        foreach (var put in puts)
+        {
+            if (put is null)
+            { Error("PutInvalid", "puts", "A put row is empty."); continue; }
+            if (put.FirstPutDate <= d.StartDate || put.FirstPutDate >= d.MaturityDate)
+                Error("PutOutsideTerm", "puts", "A put date must fall strictly between the start date and maturity.");
+            if (put.CleanPricePercentOfPar <= 0)
+                Error("PutPriceInvalid", "puts", "A put price (percent of par) must be positive.");
+        }
+        if (puts.Where(p => p is not null).Select(p => p.FirstPutDate).Distinct().Count() != puts.Count(p => p is not null))
+            Error("PutDuplicate", "puts", "Two put provisions cannot start on the same date.");
+
         if (d.Prepayment is { } prepayment)
         {
             if (!template.AllowsPrepayment)
@@ -300,11 +317,14 @@ public static class FinancialArrangementBuilder
             // The right and its fee are engine terms; with no selected prepayment neither changes cash.
             PrepaymentAllowed: d.Prepayment is not null,
             PrepaymentPenaltyRate: ToFraction(d.Prepayment?.FeeRate, unit) ?? 0m);
+        var exerciseEntries = (d.Calls ?? []).OrderBy(c => c.FirstCallDate).Select(c => new ContractualExerciseEntry(CashFlowExerciseSide.Call, c.FirstCallDate, null,
+                CashFlowExerciseStyle.Bermudan, c.CleanPricePercentOfPar, StreamId))
+            // Holder puts map onto the engine's existing Put side with the same Bermudan coupon-date grid.
+            .Concat((d.Puts ?? []).OrderBy(p => p.FirstPutDate).Select(p => new ContractualExerciseEntry(CashFlowExerciseSide.Put, p.FirstPutDate, null,
+                CashFlowExerciseStyle.Bermudan, p.CleanPricePercentOfPar, StreamId)))
+            .ToArray();
         var contract = new ContractualCashFlowContract(d.StartDate, d.MaturityDate, d.Currency.ToUpperInvariant(), [stream],
-            d.Calls is { Count: > 0 } calls
-                ? calls.OrderBy(c => c.FirstCallDate).Select(c => new ContractualExerciseEntry(CashFlowExerciseSide.Call, c.FirstCallDate, null,
-                    CashFlowExerciseStyle.Bermudan, c.CleanPricePercentOfPar, StreamId)).ToArray()
-                : null);
+            exerciseEntries.Length > 0 ? exerciseEntries : null);
         try
         {
             if (d.Repayment.Kind == ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal)
@@ -432,6 +452,7 @@ public static class FinancialArrangementBuilder
             return new(d, hash, asOf, diagnostics, Capabilities(d, diagnostics, contract, result), [], null, exportableContract, result, assumptions);
 
         var sign = d.Perspective == ArrangementPerspective.Borrower ? -1m : 1m;
+        var exerciseSide = exercises is { Count: > 0 } && exercises[0].Side == CashFlowExerciseSide.Put ? "Put" : "Call";
         var lines = new List<ArrangementCashFlowLine>();
         foreach (var e in result.Events)
         {
@@ -444,7 +465,7 @@ public static class FinancialArrangementBuilder
             var principal = e.ScheduledPrincipal + e.RedeemedPrincipal;
             if (principal != 0)
                 lines.Add(new(e.Date, ArrangementCashFlowComponent.Principal, StreamId, sign * principal, null, null,
-                    e.OpeningBalance, e.ClosingBalance, e.RedeemedPrincipal != 0 ? "HypotheticalCallRedemption"
+                    e.OpeningBalance, e.ClosingBalance, e.RedeemedPrincipal != 0 ? $"Hypothetical{exerciseSide}Redemption"
                         : e.ClosingBalance == 0 && e.Date == result.Events[^1].Date && e.ForecastPrepayment == 0 ? "FinalRepayment" : "ScheduledRepayment"));
             // A selected prepayment stays its own principal line beside the scheduled repayment, and its
             // early-repayment fee its own fee line; neither is ever produced by an ordinary preview.
@@ -456,7 +477,7 @@ public static class FinancialArrangementBuilder
                     sign * e.PrepaymentPenalty, null, null, e.OpeningBalance, e.ClosingBalance, "PrepaymentFee:PercentOfPrepaidPrincipal"));
             if (e.RedemptionPremium != 0)
                 lines.Add(new(e.Date, ArrangementCashFlowComponent.RedemptionPremium, StreamId, sign * e.RedemptionPremium, null, null,
-                    e.OpeningBalance, e.ClosingBalance, "HypotheticalCallPremium"));
+                    e.OpeningBalance, e.ClosingBalance, $"Hypothetical{exerciseSide}Premium"));
         }
         var paymentDates = feePeriods?.Select(p => p.PaymentDate).ToArray()
             ?? ContractualCashFlowEngine.PaymentDates(contract, contract.Streams[0], calendars);
@@ -561,6 +582,8 @@ public static class FinancialArrangementBuilder
             list.Add("Annual fees accrue on the balance after movements effective at each loan accrual start, using the loan day count and payment date. The arrangement cash flows include these fees.");
         if (d.Floating is { } f)
             list.Add($"Floating: {f.IndexName} plus spread; floor/cap bound the {f.FloorCapBasis} rate. Rate scenario: {request.RateScenario}.");
+        if (d.Puts is { Count: > 0 } puts)
+            list.Add($"Holder put right(s) from {string.Join(", ", puts.Where(p => p is not null).OrderBy(p => p.FirstPutDate).Select(p => FormattableString.Invariant($"{p.FirstPutDate:yyyy-MM-dd} at {p.CleanPricePercentOfPar}% of par")))} retained; no put is assumed.");
         if (d.Prepayment is { } prepayment)
             list.Add(prepayment.FeeRate is { } feeRate
                 ? $"Voluntary prepayment right retained, with a {feeRate} {d.RateUnit} early-repayment fee on prepaid principal; no prepayment is assumed."
@@ -602,6 +625,11 @@ public static class FinancialArrangementBuilder
             new("Accounting", ArrangementSupportLevel.Unsupported, "No accounting policy is attached; nothing is accrued, recognized or posted."),
             new("TransactionAuthority", ArrangementSupportLevel.Unsupported, "A definition never grants authority to originate, trade, settle or move cash.")
         };
+        // Stated only when a put exists, so previews and packets without one keep their statements byte for byte.
+        if (d.Puts is { Count: > 0 })
+            list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), new("PutOptionality", ArrangementSupportLevel.Partial,
+                "Holder put rights are retained and their eligible dates reported; the projection runs to maturity and exercise is never assumed. "
+                + "Hypothetical put scenarios are available separately; option value and exercise behaviour are not calculated."));
         // Stated only when a right exists: previews of definitions without one, and the evidence
         // packets that retain them, keep their capability statements byte for byte.
         if (d.Prepayment is not null)

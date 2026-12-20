@@ -67,7 +67,9 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
     feature("portfolioBrokerageSync", "Brokerage sync", "Review household brokerage account sync status and recovery actions.", ["sync broker", "brokerage account", "account synchronization"]),
     feature("portfolioCashLadder", "Cash ladder", "Review projected cash flows and upcoming funding needs.", ["cash forecast", "cash flow", "liquidity", "funding schedule", "coupon income", "bond maturities", "bond cash flows"]),
     feature("portfolioFamilyOffice", "Family office", "Review family net worth, entity ownership, asset-class exposure, commitments, breaks, and stale valuations.", ["net worth", "household", "family assets"]),
+    feature("portfolioHoldingsMigration", "Holdings migration", "Stage a holdings file from another system, review it, and accept it into an account.", ["import holdings", "opening positions", "migrate holdings", "holdings file", "opening balances"]),
     feature("portfolioLoanBook", "Loan book", "Review lending exposure, loan balances, and servicing activity.", ["loans", "loan portfolio", "lending", "debt"]),
+    feature("portfolioObligations", "Obligations", "See what is due, overdue or soon due across loans, bond income, dividends and intercompany deadlines.", ["obligation agenda", "debt service", "coupon income", "dividend dates", "overdue receipts", "intercompany deadlines", "financial calendar"]),
     feature("portfolioNav", "NAV", "Compare net asset value with a prior date, in total and by asset class.", ["net asset value", "nav change", "prior period", "month over month"])
   ],
   accounting: ACCOUNTING_NAVIGATION_ITEMS.map((item) => {

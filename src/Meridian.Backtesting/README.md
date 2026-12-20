@@ -11,6 +11,27 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Backtesting
 
+### Retained-run portfolio study: empirical interval tail
+
+The Strategy portfolio study reports the empirical fifth percentile of unadjusted combined value
+changes `(current - previous) / previous` on adjacent dates in its shared grid. Each run must have
+its own retained value and the study's common reporting currency at both endpoints, and the previous
+combined value must be positive; carried endpoints, unknown or inconsistent currencies and nonfinite
+results are excluded. No currency conversion is applied. The response gives valid and excluded
+interval counts, currency-excluded intervals and minimum/maximum calendar-day lengths. Intervals can be irregular. Allocated
+runs use the study's proportional scaling; cash flows are not adjusted. The signed result can be
+positive. It is not a daily or annualized return, VaR, forecast, statistical guarantee, or trading
+or risk control. Fewer than 20 valid intervals is unavailable; 20–99 is small-sample; 100 or more
+is measured, not proof of reliability. An unstudied portfolio has no tail result.
+
+The calculation uses the centrally pinned unmodified Math.NET Numerics 5.0.0
+`ArrayStatistics.QuantileCustomInplace` with `QuantileDefinition.R1` (inverse empirical CDF),
+on a copied array. The reviewed upstream version is commit
+`4435308e1b0efcb40dc483140059a4e3a2204044`. Its MIT notice is included from
+[`Meridian.Optimization/THIRD-PARTY-NOTICES.MathNet.txt`](../Meridian.Optimization/THIRD-PARTY-NOTICES.MathNet.txt)
+in Backtesting output and packages; distributors must retain it. Existing portfolio calculations
+can still overflow on extreme decimal inputs before the tail calculation is reached.
+
 When retaining backtest journals, use a fresh scope for each batch or walk-forward invocation.
 Batch variants append `/batch/<zero-based index>`. Walk-forward windows append
 `/walk-forward-training/<window index>` for the training batch and
@@ -713,10 +734,10 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   alone covered it, so backtests with order-book execution and multi-level FOK orders now report
   fills they previously did not. A resting order with `AllowPartialFills = false` still fills only
   from a single level.
-- Order rules shared by the fill models have one owner each under `FillModels/`.
-  `BarOrderPricing` decides whether an order triggers on a bar and its price before slippage or
-  impact (midpoint, conservative limit and stop rules) for both bar models. `OrderFillRules` holds
-  what a triggered stop executes as and tick rounding. `BarTimeInForce` holds the time-in-force
+- `Meridian.FSharp.Trading.FillRules` decides when stops trigger, which order type executes,
+  and the reference price for both bar models. `FillModels/OrderFillRules` supplies SDK order
+  data and bar or best-quote observations and handles slippage and tick rounding.
+  `BarTimeInForce` holds the time-in-force
   outcomes for all three models. Each model keeps what is its own: slippage (spread-aware on the
   bar-midpoint model, flat on market impact), impact slicing, volume caps and book-depth walking.
 - `MeridianNativeBacktestStudioEngine` stamps native engine output through

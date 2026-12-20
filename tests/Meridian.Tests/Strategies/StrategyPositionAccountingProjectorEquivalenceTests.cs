@@ -1,4 +1,5 @@
 using FluentAssertions;
+using NSubstitute;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
@@ -60,6 +61,71 @@ public sealed class StrategyPositionAccountingProjectorEquivalenceTests
         actual.Select(static position => position.EvidenceReferences)
             .Should().BeEquivalentTo(expected.Select(static position => position.EvidenceReferences),
                 options => options.WithStrictOrdering());
+        AssertLedgerOverloadMatches(ledger, receipts, expected);
+    }
+
+    /// <summary>
+    /// Posting order differs from journal order, so the ledger's own running totals accumulate in
+    /// a different sequence and its accounts are first seen in a different order. The ledger
+    /// overload must still return exactly what replaying the journal returned.
+    /// </summary>
+    [Theory]
+    [InlineData(11)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(14)]
+    public void LedgerProjection_PostedOutOfTimeOrder_MatchesJournalReplay(int seed)
+    {
+        var random = new Random(seed);
+        var ledger = new Meridian.Ledger.Ledger(LedgerPolicy.Trading());
+        var start = new DateTimeOffset(2026, 3, 2, 14, 30, 0, TimeSpan.Zero);
+        var timestamps = new List<DateTimeOffset>();
+        foreach (var index in Enumerable.Range(0, 160).OrderBy(_ => random.Next()).ToArray())
+        {
+            var at = start.AddHours(index / 2);
+            timestamps.Add(at);
+            PostRandomJournal(ledger, random, at, AccountIds[(index * 5 + seed) % (AccountIds.Length - 1)]!);
+        }
+
+        var receipts = Enumerable.Range(0, 40)
+            .Select(index => RandomReceipt(random, timestamps, AccountIds[(index * 3 + seed) % AccountIds.Length]))
+            .ToArray();
+
+        var expected = ReferenceProjector.Project(ledger.Journal, receipts);
+
+        expected.Should().NotBeEmpty();
+        AssertLedgerOverloadMatches(ledger, receipts, expected);
+    }
+
+    [Fact]
+    public void LedgerProjection_OtherReadOnlyLedger_StillValidatesItsJournal()
+    {
+        var ledger = new Meridian.Ledger.Ledger(LedgerPolicy.Trading());
+        PostTrade(ledger, new DateTimeOffset(2026, 3, 2, 14, 30, 0, TimeSpan.Zero), "acct-A", "AAA",
+            [new(SecurityTradePostingKind.OpenLong, 10m, 1_000m)]);
+        var view = Substitute.For<IReadOnlyLedger>();
+        view.Journal.Returns(ledger.Journal);
+
+        StrategyPositionAccountingProjector.Project(view, [])
+            .Should().BeEquivalentTo(ReferenceProjector.Project(ledger.Journal, []), options => options.WithStrictOrdering());
+
+        var repeated = Substitute.For<IReadOnlyLedger>();
+        repeated.Journal.Returns([ledger.Journal[0], ledger.Journal[0]]);
+        var project = () => StrategyPositionAccountingProjector.Project(repeated, []);
+        project.Should().Throw<LedgerValidationException>();
+    }
+
+    private static void AssertLedgerOverloadMatches(Meridian.Ledger.Ledger ledger, IReadOnlyList<AssetEventCashFlow> receipts,
+        IReadOnlyList<StrategyPositionAccountingEvidence> expected)
+    {
+        var actual = StrategyPositionAccountingProjector.Project((IReadOnlyLedger)ledger, receipts);
+        actual.Should().BeEquivalentTo(expected, options => options.WithStrictOrdering());
+        actual.Select(static position => position.EvidenceReferences)
+            .Should().BeEquivalentTo(expected.Select(static position => position.EvidenceReferences),
+                options => options.WithStrictOrdering());
+        // Same scale as well as value: the balances are accumulated in the same order.
+        actual.Select(static position => position.MonetaryBasis?.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Should().Equal(expected.Select(static position => position.MonetaryBasis?.ToString(System.Globalization.CultureInfo.InvariantCulture)));
     }
 
     [Fact]

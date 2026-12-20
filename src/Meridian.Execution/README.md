@@ -396,14 +396,12 @@ identity fallback. Host registrations can provide each narrow service independen
 - `OrderManagement/` - internal OMS policies and owners of lifecycle, amendments, dispatch tracking, broker sweeps, approval reservations, recovery, fill progress, accounting handoff, report delivery, and audit evidence.
 - `Services/` - execution services and orchestration.
 - `Models/`, `Events/`, and `Serialization/` - execution payloads and event contracts.
-- `Allocation/`, `Margin/`, `Derivatives/`, and `TaxLotAccounting/` - execution support domains.
+- `Allocation/`, `Margin/`, and `TaxLotAccounting/` - execution support domains.
 - `Adapters/` - `BaseBrokerageGateway`, `BrokerageGatewayAdapter` (bridges `IBrokerageGateway` to
   `IOrderGateway`) and `OmsGovernedExecutionOrderGateway`, plus paper-gateway support.
 - `PaperMatching/` - the paper order-matching policy, observation freshness and the paper cost model
   (`PaperTradingCostModel`, `PaperCostRates`).
 - `Live/` - `LiveMarketEventHub` and the `ILiveMarketEventFeed` contract.
-- `MultiCurrency/` - FX rate contracts (`IFxRateProvider`, `InMemoryFxRateProvider`) and
-  multi-currency cash balances.
 
 ## OMS ownership
 
@@ -960,7 +958,6 @@ rather than measured at a size the broker will not route.
 - **Margin models.** `RegTMarginModel`'s short rates (150 % initial, 130 % maintenance) are credit-balance rates. Requirements are reported against net equity (long MV − short MV + cash) as `(rate − 1) × |short MV|`, so a compliant short no longer raises a false margin call. `PortfolioMarginModel` equity subtracts the short liability.
 - **Fail-closed pricing.** `CheckMarginStatus` evaluates portfolio and per-position equity at the same supplied prices, never the stored marks. Both models, and `PaperTradingPortfolio.CheckMarginStatus`, throw `MarginPriceUnavailableException` when an open position has no price, instead of skipping it. Flat positions need no price.
 - **Exact quantities.** Margin sizing, `PortfolioStatePositionTracker` and `PositionReconciliationService` use `ExactQuantity`, so fractional holdings are not rounded to whole shares.
-- **Futures P&L.** `FuturePosition.UnrealizedPnl` excludes mark-to-market already settled into `RealizedPnl`, so each daily settlement is counted once.
 - **Allocation weights.** `ProportionalAllocationEngine.Allocate` validates rule weights (non-empty, non-negative, non-zero sum) even for rules built with `AllocationRule`'s positional constructor.
 - **Lot relief method.** `PaperTradingPortfolio.LotSelectionMethod` exposes the relief method fixed at construction, which every closing fill applies. An order carries no lot instruction, so the blotter close action compares a requested selection against this value and refuses one the fill would not honour.
 

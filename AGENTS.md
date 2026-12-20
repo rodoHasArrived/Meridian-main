@@ -159,7 +159,8 @@ Actions remains the merge authority.
 ## Current Direction
 
 - Meridian is a .NET 10 operational-finance and trading-platform codebase; fund management is a first-class specialization, not the root model for every workflow.
-- The authoritative local checkout path for this workspace is `D:\Meridian-main`.
+- Resolve the checkout and repository root from the active workspace; do not assume a fixed absolute
+  path such as `D:\Meridian-main`.
 - Position roadmap and docs work from current source evidence, the roadmap registry, and the current [Meridian Design Document](docs/product/meridian-design-document.md).
 - Treat prior baselines and named productization targets as roadmap/status evidence, not development ceilings. Expansion lanes can proceed when current source, roadmap, or user direction supports them.
 - Use the current [Meridian Design Document](docs/product/meridian-design-document.md) as the canonical product scope reference.

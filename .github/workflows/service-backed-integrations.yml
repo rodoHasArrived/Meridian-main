@@ -108,6 +108,11 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           filter: blob:none
+          # The detector reads commit and tree history only (git diff --name-only), so check out
+          # just its script: a full working tree lazily downloads every blob a second time.
+          sparse-checkout: |
+            build/scripts/ci/detect-dotnet-changes.py
+          sparse-checkout-cone-mode: false
           path: .ci-change-detection
 
       - name: Detect .NET changes

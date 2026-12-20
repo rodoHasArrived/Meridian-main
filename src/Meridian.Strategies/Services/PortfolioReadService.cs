@@ -224,6 +224,18 @@ public sealed class PortfolioReadService
                 StringComparer.OrdinalIgnoreCase)
             ?? new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
 
+        // A missing key means no usable accounting ID. A present null is a conflict
+        // across accounts and must never be replaced by a later duplicate or ledger ID.
+        var accountingIds = new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var position in summary.AccountingPositions)
+        {
+            if (string.IsNullOrWhiteSpace(position.Symbol) || position.SecurityId is not Guid id || id == Guid.Empty)
+                continue;
+
+            if (!accountingIds.TryAdd(position.Symbol, id) && accountingIds[position.Symbol] != id)
+                accountingIds[position.Symbol] = null;
+        }
+
         return summary.Positions.Select(static position => position.Symbol)
             .Concat(summary.AccountingPositions.Select(static position => position.Symbol))
             .Where(static symbol => !string.IsNullOrWhiteSpace(symbol))
@@ -232,14 +244,13 @@ public sealed class PortfolioReadService
                 static symbol => symbol,
                 symbol =>
                 {
-                    var retainedIds = summary.AccountingPositions.Where(position =>
-                            string.Equals(position.Symbol, symbol, StringComparison.OrdinalIgnoreCase))
-                        .Select(static position => position.SecurityId).Where(static id => id.HasValue && id != Guid.Empty)
-                        .Distinct().ToArray();
-                    if (retainedIds.Length > 0 || summary.HasRetainedAccountingPositionPopulation)
-                        return new SecurityReferenceLookupRequest(SecurityId: retainedIds.Length == 1 ? retainedIds[0] : null,
-                            Symbol: symbol, Source: retainedIds.Length == 1 ? "native-accounting-security-id"
-                                : retainedIds.Length > 1 ? "native-accounting-identity-conflict" : "native-accounting-identity-unavailable");
+                    if (accountingIds.TryGetValue(symbol, out var accountingId))
+                        return new SecurityReferenceLookupRequest(SecurityId: accountingId, Symbol: symbol,
+                            Source: accountingId.HasValue ? "native-accounting-security-id" : "native-accounting-identity-conflict");
+                    if (summary.HasRetainedAccountingPositionPopulation)
+                        return new SecurityReferenceLookupRequest(SecurityId: null, Symbol: symbol,
+                            Source: "native-accounting-identity-unavailable");
+
                     var resolvedSecurityId = symbolsToSecurityId.GetValueOrDefault(symbol);
                     var source = resolvedSecurityId is null ? "portfolio-position-symbol" : "ledger-metadata-security-id";
                     return new SecurityReferenceLookupRequest(

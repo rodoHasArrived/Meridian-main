@@ -56,7 +56,7 @@ public enum ArrangementCashFlowComponent
     CapitalizedInterest,
     Principal,
     Fee,
-    /// <summary>Call price above par paid on a hypothetical redemption. Only call scenarios produce it.</summary>
+    /// <summary>Call or put price above par (negative below par) paid on a hypothetical redemption. Only call and put scenarios produce it.</summary>
     RedemptionPremium
 }
 
@@ -99,6 +99,13 @@ public sealed record FinancialArrangementDefinition(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ArrangementPrepaymentTerms? Prepayment { get; init; }
+
+    /// <summary>
+    /// Holder put rights: the lender may require early redemption. Absent means no put is stated.
+    /// Omitted from JSON when absent, so existing definitions keep their hashes.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ArrangementPutProvision>? Puts { get; init; }
 }
 
 /// <summary>
@@ -153,6 +160,14 @@ public sealed record ArrangementFee(string FeeId, ArrangementFeeKind Kind, Arran
 /// </summary>
 public sealed record ArrangementCallProvision(DateOnly FirstCallDate, decimal CleanPricePercentOfPar);
 
+/// <summary>
+/// A holder (lender) put exercisable on each coupon payment date from <paramref name="FirstPutDate"/>
+/// (Bermudan) at a clean price in percent of par. The right is retained and its eligible dates are
+/// reported; it is never assumed exercised. A price below par yields a negative redemption premium
+/// (a redemption discount) in a put scenario.
+/// </summary>
+public sealed record ArrangementPutProvision(DateOnly FirstPutDate, decimal CleanPricePercentOfPar);
+
 /// <summary>A contractual rate revision effective from <paramref name="EffectiveDate"/>.</summary>
 public sealed record ArrangementRateRevision(DateOnly EffectiveDate, decimal Rate, string Reason);
 
@@ -173,6 +188,9 @@ public sealed record FinancialArrangementTemplateDescriptor(
 {
     /// <summary>Whether the template accepts a voluntary prepayment right and its early-repayment fee.</summary>
     public bool AllowsPrepayment { get; init; }
+
+    /// <summary>Whether the template accepts holder put rights.</summary>
+    public bool AllowsPuts { get; init; }
 }
 
 /// <summary>
@@ -341,4 +359,6 @@ public static class FinancialArrangementVersions
     public const string OpeningBalanceFee = "financial-arrangement-opening-balance-fee-v1";
     public const string Builder = "financial-arrangement-builder-v1";
     public const string PrepaymentScenario = "financial-arrangement-prepayment-scenario-v1";
+    public const string PutScenario = "financial-arrangement-put-scenario-v1";
+    public const string RateShiftGrid = "financial-arrangement-rate-shift-grid-v1";
 }

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "@/test/render";
@@ -11,6 +11,7 @@ import { CashLadderPeriodComparison } from "@/screens/cash-ladder-screen.compari
 import { RunAttributionPeriodComparison } from "@/screens/portfolio-screen.attribution-comparison";
 import { NavTrendChart } from "@/components/meridian/nav-trend-chart";
 import type { FundNavTrend } from "@/lib/api/period-comparison.api";
+import type { ApiRequestOptions } from "@/lib/api";
 
 function trend(points: Array<[string, number]>, notes: string[] = [], exposure?: Array<[number, number]>): FundNavTrend {
   return { fundProfileId: "fund-alpha", subject: "Alpha Fund", currency: "USD", generatedAt: "2026-11-17T12:00:00Z", notes,
@@ -166,5 +167,65 @@ describe("prior-period surfaces", () => {
     rerender(<RunAttributionPeriodComparison runId="run-7" service={service} />);
     expect(await screen.findByRole("table", { name: "P&L by symbol vs prior month" })).toBeInTheDocument();
     expect(service).toHaveBeenCalledWith("run-7", null, expect.anything());
+  });
+
+  it("revisits a partial attribution month, shows the returned cutoff, and resets for another run", async () => {
+    vi.setSystemTime(new Date(2026, 8, 15, 12));
+    try {
+      const historical = comparison({
+        subject: "Period Strategy",
+        current: { label: "Sep 2026 (partial)", start: "2026-09-01", end: "2026-09-12", isPartial: true },
+        baseline: { label: "Aug 2026", start: "2026-08-01", end: "2026-08-31", isPartial: false },
+        lines: [{ key: "symbol:AAPL", label: "AAPL", current: "20", prior: "10", change: "10", percentChange: "100", isTotal: false }]
+      });
+      const service = vi.fn(async (_run: string, end?: string | null) => end ? historical : comparison({ subject: "Latest run" }));
+      const user = userEvent.setup();
+      const { rerender } = renderWithRouter(<RunAttributionPeriodComparison runId="run-7" service={service} />);
+      await screen.findByText(/Latest run/);
+      await user.click(screen.getByRole("button", { name: "Comparison end date" }));
+      await user.click(screen.getByRole("button", { name: "Tuesday, September 15, 2026" }));
+      await waitFor(() => expect(service).toHaveBeenCalledWith("run-7", "2026-09-15", expect.objectContaining({ signal: expect.any(AbortSignal) })));
+      expect(await screen.findByText(/Requested 2026-09-15; the comparison ends on 2026-09-12/)).toBeInTheDocument();
+      expect(screen.getByText(/Sep 2026 \(partial\).*2026-09-12/)).toBeInTheDocument();
+      expect(within(screen.getByRole("row", { name: /AAPL/ })).getByText("20.00")).toBeInTheDocument();
+      rerender(<RunAttributionPeriodComparison runId="run-8" service={service} />);
+      await waitFor(() => expect(service).toHaveBeenLastCalledWith("run-8", null, expect.anything()));
+      expect(screen.queryByRole("button", { name: "Use last recorded day" })).not.toBeInTheDocument();
+      rerender(<RunAttributionPeriodComparison runId="run-7" service={service} />);
+      await user.click(screen.getByRole("button", { name: "Comparison end date" }));
+      await user.click(screen.getByRole("button", { name: "Tuesday, September 15, 2026" }));
+      await screen.findByText(/Requested 2026-09-15/);
+      await user.click(screen.getByRole("button", { name: "Use last recorded day" }));
+      await waitFor(() => expect(service).toHaveBeenLastCalledWith("run-7", null, expect.anything()));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not show a superseded run's delayed attribution", async () => {
+    let resolveOld!: (result: PeriodComparison) => void;
+    const old = new Promise<PeriodComparison>((resolve) => { resolveOld = resolve; });
+    const service = vi.fn((run: string, _end?: string | null, _options?: ApiRequestOptions) =>
+      run === "run-old" ? old : Promise.resolve(comparison({ subject: "New run" })));
+    const { rerender } = renderWithRouter(<RunAttributionPeriodComparison runId="run-old" service={service} />);
+    await waitFor(() => expect(service).toHaveBeenCalled());
+    const signal = service.mock.calls[0]?.[2]?.signal as AbortSignal | undefined;
+    rerender(<RunAttributionPeriodComparison runId="run-new" service={service} />);
+    expect(await screen.findByText(/New run/)).toBeInTheDocument();
+    await act(async () => resolveOld(comparison({ subject: "Old run" })));
+    expect(screen.queryByText(/Old run/)).not.toBeInTheDocument();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("reports unavailable snapshots and retries a failed comparison without inventing values", async () => {
+    const service = vi.fn()
+      .mockRejectedValueOnce(new Error("Run service offline"))
+      .mockResolvedValue(comparison({ status: "Unavailable", reason: "This run retained summary results only, without daily snapshots.", lines: [] }));
+    renderWithRouter(<RunAttributionPeriodComparison runId="summary-run" service={service} />);
+    expect(await screen.findByText("Run service offline")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Retry comparison" }));
+    expect(await screen.findByText(/summary results only/)).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "P&L by symbol vs prior month" })).not.toBeInTheDocument();
+    expect(service).toHaveBeenLastCalledWith("summary-run", null, expect.anything());
   });
 });

@@ -2,7 +2,7 @@
 title: API Reference
 status: active
 owner: core-team
-reviewed: 2026-06-02
+reviewed: 2026-12-16
 audience: developers-and-operators
 ---
 
@@ -119,14 +119,16 @@ compatibility, and the separate Lean-host verification requirements.
 
 ## REST API Endpoints
 
-The application exposes a REST API when running with `--mode desktop`. All `/api/*` endpoints require an API key when `MDC_API_KEY` is set, except requests already authenticated by a browser login session (the workstation UI authenticates with the session cookie + CSRF token instead of an API key). Swagger UI is available at `/swagger` in development mode.
+The application exposes a REST API when running with `--mode desktop`. All `/api/*` endpoints require an API key when `MDC_API_KEY` is set, except requests already authenticated by a browser login session (the workstation UI authenticates with the session cookie + CSRF token instead of an API key). Swagger UI is available at `/swagger`; the host enables it in every environment, not only in development.
 
 ### Authentication
 
 Set the `MDC_API_KEY` environment variable to enable API-key authentication for out-of-band clients (scripts, service-to-service calls). Pass the key via:
 - `X-Api-Key` header (the only accepted transport — query-string keys are rejected to avoid leakage via URLs, logs, and browser history)
 
-Health probes (`/healthz`, `/readyz`, `/livez`) are always exempt.
+The lifecycle probes and scrape path `/healthz`, `/ready`, `/readyz`, `/live`, `/livez`, `/startup`,
+`/startupz` and `/metrics` are always exempt (exact match, apart from a trailing slash). `/health`
+and the `/api/health/*` routes are not.
 
 #### What a key is allowed to do
 
@@ -137,7 +139,7 @@ therefore carries a role, named by `MDC_API_KEY_ROLE`:
 | Value | Effect |
 | --- | --- |
 | unset or `ReadOnly` | The key carries `ReadOnly`, which holds `ViewMarketData`, `ViewHistoricalData`, `ViewAnalytics` and `ViewStrategies`. An unscoped key can read live and historical market data and analytics, but cannot reach ledger, reporting, fund or security-master surfaces. It is also method-capped — see below. Note that `ViewHistoricalData` is accepted by the `/api/storage/*` reads, so a `ReadOnly` key can see storage statistics and on-disk layout, including absolute host paths from `GET /api/storage/symbol/{symbol}/path`; give a key `ReadOnly` only where that is acceptable. `ViewStrategies` reaches the `/api/lean/*` reads, which are not tenant-scoped and disclose the deployment's Lean installation path and data directory, its algorithm source listing, auto-export destination and last error, and backtest history, status and results. Strategy-run reads themselves sit under the tenant-scoped `/api/workstation` surface described below and stay out of a key's reach, but the Lean integration surface does not — weigh that before giving a key `ReadOnly`. |
-| `Analysis` or `Executive` | Both hold `ReadOnly`'s four permissions plus `ExportData`, `ViewSecurityMaster`, `ViewDirectLending` and `ViewReporting`; `Executive` adds `ViewTrades`. Neither holds any `Manage`, `Modify`, `Execute` or `Admin` permission, so both are method-capped alongside `ReadOnly` — see below. |
+| `Analysis` or `Executive` | Both hold `ReadOnly`'s four permissions plus `ExportData`, `ViewSecurityMaster`, `ViewDirectLending`, `ViewReporting`, `ViewPrivateCapitalRecords` and `ViewOptionAssessments`; `Executive` adds `ViewTrades`. Neither holds any `Manage`, `Modify`, `Execute` or `Admin` permission, so both are method-capped alongside `ReadOnly` — see below. |
 | another role name (`Admin`, `TradeDesk`, `Accounting`, …) | The key carries that role's permissions, with no method cap. Match it to what the calling script actually needs. |
 | anything else | Requests are refused with `503` rather than quietly falling back, so a typo surfaces instead of applying a permission set nobody chose. Only role **names** are accepted — a numeric value is rejected, because `Admin` is the zero value and `0` would otherwise resolve to full administrator. |
 
@@ -145,7 +147,7 @@ therefore carries a role, named by `MDC_API_KEY_ROLE`:
 
 `ReadOnly`, `Analysis` and `Executive` are the built-in roles whose permission sets carry no `Manage`,
 `Modify`, `Execute` or `Admin` permission at all. A principal carrying any of them — an API key or an
-optional-mode anonymous caller — is restricted to `GET`, `HEAD` and `OPTIONS`, with two exceptions.
+optional-mode anonymous caller — is restricted to `GET`, `HEAD` and `OPTIONS`, with three exceptions.
 Anything else outside the safe methods is refused with `403` before the route's own permission check
 runs, and the message names the variable to change.
 
@@ -156,7 +158,12 @@ body.
 The second is a route that carries an explicit **non-mutating declaration**. Some reads cannot fit
 their query in a URL, so they are `POST` while changing nothing. Each such route states why, per
 route, after its handler was read — the declaration is a claim about that handler, never a
-convention applied to a path prefix. These routes carry one today:
+convention applied to a path prefix. The table below lists a selection of these routes; it is not
+the full set. Other declarations cover the replay pause, resume, seek and speed commands, the
+money-market-fund search, the option screen and option-assessment preview, the private-capital
+unit-register and capital-call previews, the fund-capital previews, Strategy Builder validation,
+backtest and discovery, the runs portfolio study, the table-view export and the classification
+preview. Search `src/` for `.DeclareNonMutating(` for the authoritative list.
 
 | Route | Why it is a read | Permission it still enforces |
 | --- | --- | --- |
@@ -172,12 +179,19 @@ convention applied to a path prefix. These routes carry one today:
 | `POST /api/workstation/strategy/designer/preview` | Previews the posted document in memory. Saving a design is a separate route. | `ViewStrategies` or `ManageStrategies` |
 | `POST /api/workstation/strategy/engine/validate-run` | Validates a posted run request against the engine registry; it does not start or record a run. | `ViewStrategies` or `ManageStrategies` |
 | `POST /api/strategies/covered-call/chain-preview` | Fetches the option chain, filters in memory and returns a projection, never touching the run channel. | `ViewStrategies` or `ManageStrategies` |
-| `POST /api/fund-structure/reporting/templates/render` | Resolves the template, evaluates the grids through `ReportWriterGridEngine` in memory and returns a DTO; `ReportingWorkflowService.Render` persists nothing. The body carries the template id, parameters, grid definitions and dataset rows. | `ViewReporting`, `ManageReporting`, `ApproveReporting`, `DeliverReporting` or `AdminMaintenance` |
+| `POST /api/fund-structure/reporting/templates/render` | Resolves the template, evaluates the grids through `ReportWriterGridEngine` in memory and returns a DTO; `ReportTemplateRegistryService.Render` persists nothing. The body carries the template id, parameters, grid definitions and dataset rows. | `ViewReporting`, `ManageReporting`, `ApproveReporting`, `DeliverReporting` or `AdminMaintenance` |
 
 The declaration only lifts the method cap; it grants nothing, as the last column shows. A capped
 principal reaches one of these routes only when it also holds that route's permission, so `ReadOnly`
 can run the data query but not the evidence-vault search. An undeclared non-safe route stays refused,
 so the failure mode of a forgotten declaration is a lost capability rather than a reopened mutation.
+
+The third is a route that carries an **independent-authentication declaration**: it authenticates
+its own caller in the handler, so the cap would be judging the wrong principal. Inbound callbacks
+and token exchanges use it — the Plaid webhook, the secure-reporting delivery receipt (HMAC
+headers), the external report recipient's grant exchange (one-use token) and the loopback
+lifecycle shutdown (supervisor token or `AdminMaintenance`). Search `src/` for
+`.DeclareIndependentAuthentication(` for the authoritative list.
 
 Query-style `POST` routes whose permission no capped role holds — the `Validate` and `Preview` routes
 declaring `ManageStorage`, `ManageCredentials`, `ModifyConfig`, `AdminMaintenance` or a `Manage`
@@ -223,19 +237,36 @@ tenant-scoped group, so tenant scope does not stand in front of them.
 curl -H "X-Api-Key: your-api-key" http://localhost:8080/api/status
 ```
 
-When authentication fails, the API returns `401 Unauthorized`:
+When authentication fails, the API returns `401 Unauthorized` with an RFC 7807 problem body
+(`application/problem+json`):
 
 ```json
-{ "error": "Unauthorized. Provide a valid API key via the X-Api-Key header." }
+{
+  "type": "https://meridian.io/errors/unauthorized",
+  "title": "Authentication Required",
+  "status": 401,
+  "detail": "Provide a valid API key using the X-Api-Key header.",
+  "instance": "/api/status",
+  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "timestamp": "2026-12-16T14:30:00+00:00"
+}
 ```
 
 ### Rate Limiting
 
-- **Global**: 120 requests/minute per API key or IP address
-- **Mutations**: POST/PUT/DELETE endpoints have an additional 10 requests/minute limit
-- Rate limit headers: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After`
+- **Global**: 120 requests per minute for `/api/` paths only, counted per API key when one was
+  presented and otherwise per client IP. A refusal carries `Retry-After`, `X-RateLimit-Limit` and
+  `X-RateLimit-Remaining`.
+- **`mutation` policy**: 10 requests per minute per client IP (not per key), with a queue of 2. It
+  applies only to routes that opt in with `.RequireRateLimiting`, not to every `POST`, `PUT` or
+  `DELETE`.
+- **`direct-lending-mutation` policy**: direct-lending mutations use 20 requests per minute, counted
+  per signed-in actor (per IP when there is no actor), with no queue.
+- **`login` policy**: the sign-in route allows 10 attempts per minute per IP, with no queue.
 
-When rate-limited, the API returns `429 Too Many Requests` with a `Retry-After` header.
+When rate-limited, the API returns `429 Too Many Requests` with a `Retry-After` header. Explicit
+development and test hosts outside production, packaged and customer postures can bypass every limit
+with `MDC_DISABLE_RATE_LIMIT=true`.
 
 ### Common Usage Examples
 
@@ -247,23 +278,42 @@ curl http://localhost:8080/api/status
 
 ```json
 {
-  "status": "Running",
+  "isConnected": true,
+  "timestampUtc": "2026-12-16T14:30:00+00:00",
   "uptime": "02:15:30",
-  "provider": "ALPACA",
-  "symbolCount": 5,
-  "eventsPerSecond": 42.3,
-  "lastEventAt": "2026-02-25T14:30:00Z"
+  "metrics": {
+    "published": 184220,
+    "dropped": 0,
+    "integrity": 2,
+    "historicalBars": 0,
+    "eventsPerSecond": 42.3,
+    "dropRate": 0
+  },
+  "pipeline": {
+    "publishedCount": 184220,
+    "droppedCount": 0,
+    "consumedCount": 184218,
+    "currentQueueSize": 2
+  }
 }
 ```
 
-**Add symbols to monitoring:**
+The sample is trimmed. `metrics` and `pipeline` carry more counters, and `degradedMode` reports
+whether market data is simulated and which stores do not persist; it is `null` when the host does not
+evaluate degraded modes, which does not mean the host is healthy. The full shape is `StatusResponse`
+in `src/Meridian.Contracts/Api/StatusModels.cs`.
+
+**Add a symbol to monitoring:**
 
 ```bash
 curl -X POST http://localhost:8080/api/symbols/add \
   -H "Content-Type: application/json" \
   -H "X-Api-Key: your-key" \
-  -d '{"symbols": ["AAPL", "MSFT", "GOOGL"]}'
+  -d '{"symbol": "AAPL"}'
 ```
+
+`/api/symbols/add` takes one `symbol` (and an optional `provider`); an empty symbol returns `400`.
+To add several at once, post `{"symbols": ["AAPL", "MSFT", "GOOGL"]}` to `/api/symbols/bulk-add`.
 
 **Get live quote for a symbol:**
 
@@ -308,23 +358,30 @@ curl http://localhost:8080/api/storage/quality/symbol/SPY
 
 ### Error Responses
 
-All endpoints return errors in a consistent format:
+The shared error helpers return RFC 7807 problem details (`application/problem+json`) with `type`,
+`title`, `status`, `detail` and `instance`, plus the extensions `traceId`, `timestamp` and, where
+the helper sets one, a numeric `errorCode`. Validation failures add an `errors` map. See the `401`
+sample under [Authentication](#authentication) and `ApiProblemDetails` in
+`src/Meridian.Ui.Shared/Endpoints/ProblemDetails/`.
 
-```json
-{
-  "error": "ErrorCodeName",
-  "message": "Human-readable description of the error",
-  "details": { }
-}
-```
+Not every route uses the shared helpers. Many handlers return their own bodies, such as `{ "error":
+"..." }` or `{ "code": "...", "error": "..." }`, and some report a refusal inside a `200` response.
+Read the route's own section or its handler before you parse an error body in a script; the
+[High-Consequence API Contracts](high-consequence-api-contracts.md) page documents the bodies of the
+routes where this matters most.
 
 | HTTP Status | Meaning |
 |-------------|---------|
 | `400` | Bad request — invalid parameters or payload |
-| `401` | Unauthorized — missing or invalid API key |
+| `401` | Unauthorized — missing or invalid API key or session |
+| `403` | Forbidden — the caller lacks the permission, role or scope, or a method-capped role sent a non-safe method |
 | `404` | Not found — symbol or resource does not exist |
+| `409` | Conflict — stale version, invalid state transition or a competing operation |
+| `422` | Unprocessable — the request is valid but the domain rejects it (for example a missing rate fixing) |
 | `429` | Too many requests — rate limit exceeded |
 | `500` | Internal server error — unexpected failure |
+| `501` | Not implemented — the service behind the route is not registered in this host |
+| `503` | Service unavailable — a dependency or authority the route needs is unavailable |
 
 ### Endpoint Groups
 
@@ -514,7 +571,7 @@ For provisioning, source JSON and retained-review field requirements, see
 | GET | `/api/symbols/monitored` | Symbols with monitoring config |
 | GET | `/api/symbols/archived` | Symbols with stored data |
 | GET | `/api/symbols/{symbol}/status` | Detailed status for one symbol |
-| POST | `/api/symbols/add` | Add symbols to configuration |
+| POST | `/api/symbols/add` | Add one symbol to configuration (use `/api/symbols/bulk-add` for several) |
 | POST | `/api/symbols/{symbol}/remove` | Remove symbol from monitoring |
 | POST | `/api/symbols/{symbol}/archive` | Archive symbol (keep data) |
 | POST | `/api/symbols/bulk-add` | Add multiple symbols at once |
@@ -1174,7 +1231,7 @@ When adding or changing public APIs:
 ---
 
 **Version:** 1.6.3
-**Last Updated:** 2026-06-02
+**Last Updated:** 2026-12-16
 **Audience:** Contributors maintaining the HTTP API surface and AI assistants working on endpoint documentation.
 
 
@@ -2214,8 +2271,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1326](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1326) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1329](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1329) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1327](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1327) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1330](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1330) |
 
 ### WorkstationEndpoints.OperatorTriage
 

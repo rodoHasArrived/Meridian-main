@@ -19,9 +19,9 @@ Rows by implementation state:
 | Priority | `in_progress` | `open` | `evidence_gated` | `implementation_complete` | Total |
 | --- | --- | --- | --- | --- | --- |
 | [P0](#p0--release-blockers) | 1 | 3 | 6 | 11 | 21 |
-| [P1](#p1--required-hardening-and-acceptance) | 1 | 13 | 0 | 2 | 16 |
+| [P1](#p1--required-hardening-and-acceptance) | 2 | 12 | 0 | 2 | 16 |
 | [P2](#p2--cleanup-after-critical-migrations) | 1 | 5 | 0 | 0 | 6 |
-| **Total** | 3 | 21 | 6 | 13 | 43 |
+| **Total** | 4 | 20 | 6 | 13 | 43 |
 
 ## How to Read This Page
 
@@ -73,11 +73,11 @@ Detail: [P0 evidence and boundaries](history/production-readiness-2026-11-14.md#
 
 | ID | Scope | Owner | State | Remaining gate | References |
 | --- | --- | --- | --- | --- | --- |
+| `PRD-104` | Decide and certify the SFTP capability. | Data Integration + Release | `in_progress` | Complete shared vault credential resolution, host-key validation, cancellation, timeout/retry, real-adapter packaging and integration evidence for v1; retain release-commit verification before claiming certified SFTP support. | `DEC-PRD000-SUPPORT-MATRIX-001`, `DEC-PRD104-SFTP-001`, [E1](../../docs/adr/019-production-support-matrix-and-deployment-posture.md), [E2](../../docs/roadmap/data/decision-log.yml), [E3](../../src/Meridian.Infrastructure/Meridian.Infrastructure.csproj), [E4](../../tests/Meridian.Tests/Infrastructure/Etl/SftpCapabilityServiceTests.cs) |
 | `PRD-106` | Unify and harden backtest orchestration. | Backtesting + Strategy Analytics | `in_progress` | WPF and hosted runs share Backtesting-owned engine construction with forwarded cancellation and per-variant journal scopes (#4110). Still route browser and WPF through one orchestrator with durable intent, bounded ordered batches, terminal outbox/retry and crash/restart recovery. | [#4110](https://github.com/rodoHasArrived/Meridian-main/pull/4110) |
 | `PRD-100` | Finish or explicitly remove active roadmap work from the supported release envelope. | Product + owning lanes | `open` | Reconcile included WPF/browser work against current exit criteria; name excluded capability in the signed support matrix without false parity claims. | - |
 | `PRD-101` | Make reconciliation and projections deterministic and real. | Financial Operations + Platform Persistence | `open` | Prove duplicate/out-of-order deterministic replay and seeded projection drift detection through genuine reconciliation/checkpoint behavior. | - |
 | `PRD-102` | Open — make catalogs, lineage, and provider manifests immutable/versioned. | Storage + Provider Platform | `open` | Finish immutable versioned catalog/lineage/provider-manifest ownership beyond the bounded provider slice; preserve complete remaining boundaries in the migration snapshot. | [#3072](https://github.com/rodoHasArrived/Meridian-main/pull/3072), [#4057](https://github.com/rodoHasArrived/Meridian-main/pull/4057), [E1](https://github.com/rodoHasArrived/Meridian-main/pull/3072), [E2](../../docs/architecture/provider-integration-manifest-runtime.md#immutable-manifest-revisions-and-replay-provenance) |
-| `PRD-104` | Decide and certify the SFTP capability. | Data Integration + Release | `open` | Keep SFTP rejected in the v1 production envelope; package and certify the real adapter only if the signed support matrix explicitly admits it. | - |
 | `PRD-105` | Bound Evidence Vault resource use and finish document-runtime ownership. | Documents + Evidence + Storage | `open` | Finish cross-store retention/recovery and remaining document-runtime ownership; bounded export retention and quota slices do not close the parent row. | - |
 | `PRD-107` | Use full host lifecycles and honest runbooks. | Runtime + Workflow | `open` | Adopt full IHost lifecycles and authorized idempotent runbook execution; prove initialization, coordination, shutdown, crash/retry and audit behavior. | - |
 | `PRD-108` | Open — repair the physical dependency graph and its enforcement. | Architecture + DevEx | `open` | Remove remaining forbidden Execution, Backtesting, QuantScript and Strategies references and complete module-kind/direct-reference rules. The Infrastructure-to-Storage correction is bounded. | - |

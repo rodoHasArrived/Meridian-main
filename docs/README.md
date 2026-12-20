@@ -2,13 +2,28 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-14
+**Reviewed:** 2026-12-17
 
 This update reviewed navigation and evidence routes.
 
 This is the canonical front door for Meridian documentation. Start from an audience or task below,
 then follow the named source of truth. Folder names alone do not establish current status: roadmap,
 source, and generated content remain registry-owned.
+
+## Read Capability Claims in Two Layers
+
+Meridian distinguishes current source evidence from broader delivery status:
+
+1. **Implemented and bounded** means source, tests or a retained workflow establish a specific
+   behavior. It does not prove every provider, installation, operator, or financial environment.
+2. **Roadmap, acceptance and production-readiness** are separate records. A roadmap row may be
+   implemented but not accepted, and an accepted capability may still be outside the supported
+   release envelope.
+
+Use the [latest documentation review](engineering/documentation-review-2026-12-17.md) for the
+evidence-based assessment of this documentation batch. Provider claims use
+`synthetic-verified`, `live-untested`, `live-verified`, and `unsupported` as defined in
+[Provider evidence labels](ai/solo-developer-workflow.md#provider-evidence-labels).
 
 ## Current Project Snapshot
 
@@ -76,12 +91,12 @@ separate evidence requirements; this front door does not duplicate their changin
 | Primary audience lanes | `start/`, `product/`, `engineering/`, `operators/`, `reference/` | Begin here for portable, current guidance. |
 | Canonical knowledge systems | `architecture/`, `domain/`, `ai/`, `roadmap/`, `source/`, `generated/` | Follow their registry, generation, and ownership rules. |
 | Supporting lanes | `adr/`, `development/`, `diagrams/`, `docfx/`, `examples/`, `integrations/`, `prompts/`, `screenshots/`, `security/`, `status/`, `testing/` | Keep discoverable from a canonical index; do not duplicate higher-level truth. |
-| Transitional compatibility lanes | `operations/`, `plans/` | Retain only while active tools, tests, or links require the paths; do not add new durable guidance here. |
+| Transitional compatibility lanes | `plans/` | Retain only while active tools, tests, or links require the paths; do not add new durable guidance here. The former `operations/` lane was retired on 2026-12-14. |
 | Historical material | Git history ([pinned `archive/` snapshot](https://github.com/rodoHasArrived/Meridian-main/tree/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive)) | The repository no longer carries an `archive/` folder; recover superseded material with `git show 9c0c9de4:archive/<path>`. Historical ADRs still cited by source live in `adr/historical/`. |
 
-See the [Documentation Inventory](documentation-inventory.md) for the folder-by-folder map. Removed
-lanes such as `developer/`, `providers/`, `api/`, `design/`, `ui/`, `evaluations/`, and `audits/`
-must not be recreated; use their canonical owner or the archive.
+See the [Documentation Inventory](documentation-inventory.md) for the folder-by-folder map. Removed lanes such as `developer/`, `providers/`, `api/`, `design/`, `ui/`, `evaluations/`,
+`audits/`, and `operations/` must not be recreated; use their canonical owner or a commit-pinned
+history link.
 
 ## Generated And Registry-Owned Content
 
@@ -123,5 +138,6 @@ The repository no longer keeps an `archive/` folder. Delete superseded material 
 - Committed docs use repository-relative paths and commands that work from the repository root.
 - Active docs do not claim source-of-truth ownership when a registry or generator owns the truth.
 - Every active folder has a clear `README.md`.
-- High-traffic retired paths either redirect or are linked from an archive index.
+- High-traffic retired paths link to their canonical replacement or to a commit-pinned historical
+  reference; do not create an in-repository archive index.
 - Root `README.md`, `AGENTS.md`, `CLAUDE.md`, and AI indexes route to this documentation model.
