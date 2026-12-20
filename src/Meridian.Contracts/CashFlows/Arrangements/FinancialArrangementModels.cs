@@ -37,8 +37,10 @@ public enum ArrangementFeeBasis { FixedAmount, PercentOfOriginalPrincipal, Annua
 public enum ArrangementPerspective { Lender, Borrower }
 
 /// <summary>
-/// What a floor or cap bounds. The shared engine bounds the all-in rate (reference plus spread);
-/// a floor on the reference rate alone is a different contract and is refused, not approximated.
+/// What a stated floor or cap bounds. <see cref="AllInRate"/> bounds reference plus spread.
+/// <see cref="ReferenceRate"/> bounds the reference rate alone, before the spread is added, as a
+/// benchmark floor in a loan agreement does. The two give different interest whenever the bound is
+/// reached, so the basis is always stated rather than inferred.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ArrangementFloorCapBasis>))]
 public enum ArrangementFloorCapBasis { AllInRate, ReferenceRate }
@@ -127,6 +129,8 @@ public sealed record ArrangementPrepaymentTerms(decimal? FeeRate = null, string?
 /// <remarks>
 /// <para><c>Spread</c>: Contractual spread over the reference rate in the definition's rate unit.</para>
 /// <para><c>Fixings</c>: Observed reference-rate fixings, each with its provenance.</para>
+/// <para><c>SpreadSteps</c>: Contractual spread changes (for example a margin step-up), each effective
+/// from an accrual period start. Written only when stated, so existing definitions keep their hash.</para>
 /// </remarks>
 public sealed record ArrangementFloatingRateTerms(
     string IndexName,
@@ -134,7 +138,15 @@ public sealed record ArrangementFloatingRateTerms(
     decimal? Floor = null,
     decimal? Cap = null,
     ArrangementFloorCapBasis FloorCapBasis = ArrangementFloorCapBasis.AllInRate,
-    IReadOnlyList<ArrangementRateFixing>? Fixings = null);
+    IReadOnlyList<ArrangementRateFixing>? Fixings = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ArrangementSpreadStep>? SpreadSteps = null);
+
+/// <summary>
+/// A contractual spread effective from <paramref name="EffectiveDate"/>, which must be an accrual period
+/// start, until the next step. <paramref name="Spread"/> is in the definition's rate unit.
+/// <paramref name="Reason"/> records why the spread changes (for example the step-up clause).
+/// </summary>
+public sealed record ArrangementSpreadStep(DateOnly EffectiveDate, decimal Spread, string Reason);
 
 /// <summary>An observed reference-rate fixing. <paramref name="Source"/> is required provenance.</summary>
 public sealed record ArrangementRateFixing(DateOnly ResetDate, decimal Rate, string Source);

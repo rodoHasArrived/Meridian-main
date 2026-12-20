@@ -4498,6 +4498,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementSpreadStep"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementSupportLevel"
     },
     {
@@ -4943,6 +4949,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.ContractualSchedulePeriodView"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualSpreadStep"
     },
     {
       "kind": "contract-set-member",
@@ -46197,6 +46209,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFloatingRateTerms",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementSpreadStep"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementGoverningRevision",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCashFlowComponent"
     },
@@ -47129,6 +47147,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowStream",
       "target": "contract:Meridian.Contracts.CashFlows.ContractualCouponAmount"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowStream",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualSpreadStep"
     },
     {
       "kind": "contract-reference",
@@ -89410,6 +89434,12 @@
       "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementRevision"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementSpreadStep",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementSpreadStep"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementSupportLevel",
       "kind": "contract-type",
@@ -89858,6 +89888,12 @@
       "id": "contract:Meridian.Contracts.CashFlows.ContractualSchedulePeriodView",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.ContractualSchedulePeriodView"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.ContractualSpreadStep",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.ContractualSpreadStep"
     },
     {
       "classification": "request",

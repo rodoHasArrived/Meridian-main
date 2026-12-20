@@ -35,13 +35,19 @@ export interface ArrangementFee { feeId: string; kind: ArrangementFeeKind; basis
 /** Voluntary prepayment right on scheduled payment dates; feeRate is on prepaid principal in the definition's rate unit. Never assumed exercised. */
 export interface ArrangementPrepaymentTerms { feeRate?: string | number | null; feeId?: string | null }
 export interface ArrangementRateFixing { resetDate: string; rate: string | number; source: string }
+/** What a stated floor and cap bound: reference plus spread, or the reference rate alone before the spread is added. */
+export type ArrangementFloorCapBasis = "AllInRate" | "ReferenceRate";
+/** A contractual spread effective from an accrual period start until the next step, in the definition's rate unit. */
+export interface ArrangementSpreadStep { effectiveDate: string; spread: string | number; reason: string }
 export interface ArrangementFloatingRateTerms {
   indexName: string;
   spread: string | number;
   floor?: string | number | null;
   cap?: string | number | null;
-  floorCapBasis?: "AllInRate" | "ReferenceRate";
+  floorCapBasis?: ArrangementFloorCapBasis;
   fixings?: ArrangementRateFixing[] | null;
+  /** Omitted when no step is stated, so earlier definitions keep their JSON and hash. */
+  spreadSteps?: ArrangementSpreadStep[];
 }
 
 export interface FinancialArrangementDefinition {
