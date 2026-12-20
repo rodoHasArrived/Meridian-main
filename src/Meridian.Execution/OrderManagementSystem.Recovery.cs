@@ -1,5 +1,6 @@
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.Sdk;
+using Meridian.FSharp.Trading;
 using static Meridian.Execution.OrderManagement.OrderAmendmentBook;
 
 namespace Meridian.Execution;
@@ -18,73 +19,23 @@ public sealed partial class OrderManagementSystem
         decimal? pendingExecutionLimit = null)
     {
         ValidateBrokerAccountEvidence(current, report);
+        var change = BrokerOrderRules.Apply(current, report, locallyAuthorizedModifiedQuantity, pendingExecutionLimit);
+        if (change.IsIgnore)
+            return current;
+
         var brokerAccount = current.BrokerAccountId ?? report.BrokerAccountId;
-        var authorizedQuantity = report.ReportType is ExecutionReportType.Modified
-            && report.OrderStatus is not OrderStatus.Rejected
-            && locallyAuthorizedModifiedQuantity is > 0m
-            ? Math.Max(locallyAuthorizedModifiedQuantity.Value, current.FilledQuantity)
-            : current.Quantity;
+        if (change.IsBindAccount)
+            return current.BrokerAccountId == brokerAccount ? current : current with { BrokerAccountId = brokerAccount };
 
-        // Cancel/expiry can arrive ahead of an already executed fill. Preserve terminal
-        // state unless authoritative cumulative execution advances; never reopen or resize.
-        if (OrderStatusFacts.IsTerminal(current.Status))
-        {
-            if (!string.Equals(current.Symbol, report.Symbol, StringComparison.OrdinalIgnoreCase)
-                || current.Side != report.Side)
-                return current;
-            if (report.FilledQuantity <= current.FilledQuantity || report.FillPrice is not > 0m)
-            {
-                // IB may report the actual account only after a status-only terminal fill.
-                // Validated identity evidence can enrich ownership without reopening the
-                // order, changing its economics/timestamp, or publishing another fill.
-                return current.BrokerAccountId == brokerAccount
-                    ? current : current with { BrokerAccountId = brokerAccount };
-            }
-            var terminalQuantity = pendingExecutionLimit is > 0m
-                ? Math.Max(current.Quantity, Math.Min(pendingExecutionLimit.Value, report.FilledQuantity)) : current.Quantity;
-            var filled = Math.Min(terminalQuantity, report.FilledQuantity);
-            return current with
-            {
-                Quantity = terminalQuantity,
-                FilledQuantity = filled,
-                AverageFillPrice = ComputeAverageFillPrice(current, filled, report.FillPrice),
-                Status = filled >= terminalQuantity ? OrderStatus.Filled : current.Status,
-                BrokerAccountId = brokerAccount,
-                LastUpdatedAt = report.Timestamp
-            };
-        }
-
-        // Gateway-streamed modifications are not trusted to authorize a quantity change.
-        // A quantity may change only while applying the response to a locally initiated
-        // modification, and is capped to the local request rather than report data.
-        if (pendingExecutionLimit is > 0m && report.FillPrice is > 0m)
-            authorizedQuantity = Math.Max(authorizedQuantity, Math.Min(pendingExecutionLimit.Value, report.FilledQuantity));
-        var filledQuantity = Math.Min(authorizedQuantity, Math.Max(report.FilledQuantity, current.FilledQuantity));
         return current with
         {
-            Status = ResolveWorkingStatus(current.Status, report.OrderStatus, filledQuantity),
+            Status = change.Status,
             BrokerAccountId = brokerAccount,
-            Quantity = authorizedQuantity,
-            FilledQuantity = filledQuantity,
-            AverageFillPrice = ComputeAverageFillPrice(current, filledQuantity, report.FillPrice),
+            Quantity = change.Quantity,
+            FilledQuantity = change.FilledQuantity,
+            AverageFillPrice = change.AverageFillPrice,
             LastUpdatedAt = report.Timestamp
         };
-    }
-
-    /// <summary>
-    /// Keeps lifecycle status consistent with retained fills when reports arrive out of order.
-    /// Filled quantity is already monotonic; without this a late <c>PendingNew</c>/<c>Accepted</c>
-    /// acknowledgement would overwrite <c>PartiallyFilled</c> and present an order holding fills
-    /// as untouched. An acknowledgement also never walks <c>Accepted</c> back to <c>PendingNew</c>.
-    /// Every other transition (pending cancel, terminal states, fills) is the broker's to report.
-    /// </summary>
-    private static OrderStatus ResolveWorkingStatus(OrderStatus current, OrderStatus reported, decimal filledQuantity)
-    {
-        if (reported is not (OrderStatus.PendingNew or OrderStatus.Accepted))
-            return reported;
-        if (filledQuantity > 0m)
-            return OrderStatus.PartiallyFilled;
-        return reported == OrderStatus.PendingNew && current == OrderStatus.Accepted ? current : reported;
     }
 
     private static void ValidateBrokerAccountEvidence(OrderState current, ExecutionReport report)
@@ -92,16 +43,6 @@ public sealed partial class OrderManagementSystem
         if (current.BrokerAccountId is { } retainedAccount && report.BrokerAccountId is { } reportedAccount
             && !string.Equals(retainedAccount, reportedAccount, StringComparison.Ordinal))
             throw new InvalidDataException("Broker order evidence names a different external account.");
-    }
-
-    private static decimal? ComputeAverageFillPrice(OrderState current, decimal filledQuantity, decimal? incrementPrice)
-    {
-        var increment = filledQuantity - current.FilledQuantity;
-        if (increment <= 0m || incrementPrice is null)
-            return current.AverageFillPrice;
-        if (current.FilledQuantity == 0m || current.AverageFillPrice is null)
-            return incrementPrice;
-        return (current.FilledQuantity * current.AverageFillPrice.Value + increment * incrementPrice.Value) / filledQuantity;
     }
 
     // Recovery lookups and the live report stream share the same cumulative-fill watermark.

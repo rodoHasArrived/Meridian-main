@@ -119,8 +119,9 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   coverage, execution-model compatibility, and optional Security Master validation.
 - `Engine/` - `BacktestEngine`, the multi-symbol merge, contingent orders, delisting and universe
   discovery.
-- `FillModels/` - `IFillModel` with bar-midpoint, market-impact and order-book fill models and the
-  shared order fill rules.
+- `FillModels/` - bar-midpoint, market-impact and order-book models apply the shared F# rules
+  for triggers and time in force. The engine reconciles only admitted fills, creates child
+  identifiers and applies the sibling changes returned by `SimulatedOrderRules`.
 - `Portfolio/` - `SimulatedPortfolio` and commission models.
 - `Metrics/` - `BacktestMetricsEngine`, `XirrCalculator` and post-simulation TCA.
 - `StrategyBuilder/` - Strategy Builder backtest, evidence and reference services behind the

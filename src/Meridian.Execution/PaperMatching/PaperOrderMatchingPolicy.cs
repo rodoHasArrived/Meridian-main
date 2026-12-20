@@ -1,4 +1,5 @@
 using Meridian.Execution.Sdk;
+using MatchingRules = Meridian.FSharp.Trading.PaperMatching;
 
 namespace Meridian.Execution.PaperMatching;
 
@@ -88,118 +89,18 @@ public static class PaperOrderMatchingPolicy
         bool stopAlreadyTriggered,
         in PaperMarketObservation observation)
     {
-        return type switch
-        {
-            OrderType.Market => EvaluateMarket(side, observation, stopTriggered: false),
-            OrderType.Limit => EvaluateLimit(side, limitPrice, observation, stopTriggered: false),
-            OrderType.StopMarket => EvaluateStop(side, stopPrice, stopAlreadyTriggered, observation, isStopLimit: false, limitPrice),
-            OrderType.StopLimit => EvaluateStop(side, stopPrice, stopAlreadyTriggered, observation, isStopLimit: true, limitPrice),
-            _ => new PaperMatchResult(PaperMatchOutcome.NoMarketData, null, stopAlreadyTriggered)
-        };
-    }
-
-    private static PaperMatchResult EvaluateMarket(
-        OrderSide side, in PaperMarketObservation observation, bool stopTriggered)
-    {
-        var reference = AggressiveReferencePrice(side, observation);
-        if (reference is not { } price)
-        {
-            return new PaperMatchResult(PaperMatchOutcome.NoMarketData, null, stopTriggered);
-        }
+        // Use the same trade-preferred trigger and side-specific touch as the price controls.
+        var (action, triggered) = MatchingRules.Evaluate(
+            side, type, limitPrice, stopPrice, stopAlreadyTriggered, observation.HasAnyObservation,
+            observation.ResolveStopTriggerPrice(side), observation.ResolveAggressiveReferencePrice(side));
+        if (action.IsFill)
+            return new PaperMatchResult(PaperMatchOutcome.Filled, ClampToEnvelope(action.Price, observation), triggered);
 
         return new PaperMatchResult(
-            PaperMatchOutcome.Filled,
-            ClampToEnvelope(price, observation),
-            stopTriggered);
+            action.IsResting ? PaperMatchOutcome.Resting : PaperMatchOutcome.NoMarketData,
+            null,
+            triggered);
     }
-
-    private static PaperMatchResult EvaluateLimit(
-        OrderSide side, decimal? limitPrice, in PaperMarketObservation observation, bool stopTriggered)
-    {
-        if (limitPrice is not { } limit || limit <= 0m)
-        {
-            return new PaperMatchResult(PaperMatchOutcome.NoMarketData, null, stopTriggered);
-        }
-
-        var reference = AggressiveReferencePrice(side, observation);
-        if (reference is not { } price)
-        {
-            // No usable observation: a limit order rests until market data arrives — it
-            // never fills at its own limit price without an observed market to cross.
-            return new PaperMatchResult(
-                observation.HasAnyObservation ? PaperMatchOutcome.Resting : PaperMatchOutcome.NoMarketData,
-                null,
-                stopTriggered);
-        }
-
-        var marketable = IsBuy(side) ? price <= limit : price >= limit;
-        if (!marketable)
-        {
-            return new PaperMatchResult(PaperMatchOutcome.Resting, null, stopTriggered);
-        }
-
-        // Fill at the observed price — at or better than the limit by construction.
-        return new PaperMatchResult(
-            PaperMatchOutcome.Filled,
-            ClampToEnvelope(price, observation),
-            stopTriggered);
-    }
-
-    private static PaperMatchResult EvaluateStop(
-        OrderSide side,
-        decimal? stopPrice,
-        bool stopAlreadyTriggered,
-        in PaperMarketObservation observation,
-        bool isStopLimit,
-        decimal? limitPrice)
-    {
-        var triggered = stopAlreadyTriggered || IsStopTriggered(side, stopPrice, observation);
-        if (!triggered)
-        {
-            return new PaperMatchResult(
-                observation.HasAnyObservation ? PaperMatchOutcome.Resting : PaperMatchOutcome.NoMarketData,
-                null,
-                false);
-        }
-
-        return isStopLimit
-            ? EvaluateLimit(side, limitPrice, observation, stopTriggered: true)
-            : EvaluateMarket(side, observation, stopTriggered: true);
-    }
-
-    /// <summary>
-    /// Trade-preferred stop trigger policy: last trade (or bar close) crossing the stop
-    /// price triggers; with no trade-side observation the quote fallback applies (buy
-    /// stops trigger on ask, sell stops on bid).
-    /// </summary>
-    private static bool IsStopTriggered(OrderSide side, decimal? stopPrice, in PaperMarketObservation observation)
-    {
-        if (stopPrice is not { } stop || stop <= 0m)
-        {
-            return false;
-        }
-
-        // Shared with the pre-trade fat-finger guard, so the control that refuses wrong-side
-        // stops and the engine that fires them can never disagree about what a stop triggers on.
-        var trigger = observation.ResolveStopTriggerPrice(side);
-        if (trigger is not { } price)
-        {
-            return false;
-        }
-
-        return IsBuy(side) ? price >= stop : price <= stop;
-    }
-
-    /// <summary>
-    /// The observed price a marketable order transacts against: buys pay the ask (falling
-    /// back to last trade, then bar close), sells hit the bid (same fallbacks). The
-    /// opposite side of the book alone is never used — that would fill better than any
-    /// real counterparty offered.
-    /// </summary>
-    // Shared with the pre-trade fat-finger guard, so the control that refuses limits priced through
-    // the market and the engine that fills them read the same observation the same way.
-    private static decimal? AggressiveReferencePrice(OrderSide side, in PaperMarketObservation observation) =>
-        observation.ResolveAggressiveReferencePrice(side);
 
     private static decimal ClampToEnvelope(decimal price, in PaperMarketObservation observation)
     {
@@ -215,6 +116,4 @@ public static class PaperOrderMatchingPolicy
 
         return price;
     }
-
-    private static bool IsBuy(OrderSide side) => side == OrderSide.Buy;
 }

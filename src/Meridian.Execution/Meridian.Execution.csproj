@@ -12,6 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="../Meridian.Storage.Accounting/Meridian.Storage.Accounting.csproj" />
     <ProjectReference Include="..\Meridian.Execution.Sdk\Meridian.Execution.Sdk.csproj" />
+    <ProjectReference Include="..\Meridian.FSharp.Trading\Meridian.FSharp.Trading.fsproj" />
     <ProjectReference Include="..\Meridian.Ledger\Meridian.Ledger.csproj" />
     <ProjectReference Include="..\Meridian.Core\Meridian.Core.csproj" />
     <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
