@@ -15,6 +15,8 @@ The order manager validates account identity and supplies local amendment limits
 `Meridian.FSharp.Trading.BrokerOrderRules`. It applies the returned transition and retains
 control of recovery, durable writes and publication. Paper matching uses the same F# stop
 activation rule as backtesting, with its own observed price and liquidity conventions.
+The C# feed adapter retains evidence and filters stale observations. F# `PaperPrices` selects
+the touch, trade-preferred trigger and envelope from the available quote, trade and bar.
 
 Paper accounting uses `Meridian.FSharp.Ledger.TradeAccounting` for closing and residual
 quantities, including variation-margin fills. Paper reversals charge the entire fee on

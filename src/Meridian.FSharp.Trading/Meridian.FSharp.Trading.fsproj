@@ -14,7 +14,9 @@
     <Compile Include="FillRules.fs" />
     <Compile Include="SimulatedOrderRules.fs" />
     <Compile Include="BrokerOrderRules.fs" />
+    <Compile Include="PaperPrices.fs" />
     <Compile Include="PaperMatching.fs" />
+    <Compile Include="PerformanceStatistics.fs" />
     <Compile Include="StrategyRunTypes.fs" />
     <Compile Include="StrategyLifecycleState.fs" />
     <Compile Include="StrategyLifecycleTransitions.fs" />

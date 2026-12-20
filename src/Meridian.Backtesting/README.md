@@ -694,7 +694,9 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
 
 - Drawdown currency and percentage maxima are tracked independently, including the decline from
   initial capital to the first snapshot. Recovery days and Calmar follow the worst percentage
-  episode, matching live-run metrics and the promotion threshold contract.
+  episode. Calmar is zero when no percentage drawdown can be measured. Backtests and portfolio
+  studies both use `Meridian.FSharp.Trading.PerformanceStatistics` for drawdown. Sharpe and Sortino
+  share a dated excess-return series with a 365-day year and the configured fallback rate.
 - `BacktestRequest.OrderBookQueueAheadFraction` feeds `OrderBookFillModel` when order-book
   execution is selected. The model infers a bounded queue-ahead quantity from each visible L2
   level, reducing fillable depth without retaining per-order book state across large replay windows.

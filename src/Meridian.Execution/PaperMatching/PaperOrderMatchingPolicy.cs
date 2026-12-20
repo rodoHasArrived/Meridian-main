@@ -91,29 +91,13 @@ public static class PaperOrderMatchingPolicy
     {
         // Use the same trade-preferred trigger and side-specific touch as the price controls.
         var (action, triggered) = MatchingRules.Evaluate(
-            side, type, limitPrice, stopPrice, stopAlreadyTriggered, observation.HasAnyObservation,
-            observation.ResolveStopTriggerPrice(side), observation.ResolveAggressiveReferencePrice(side));
+            side, type, limitPrice, stopPrice, stopAlreadyTriggered, observation.Prices);
         if (action.IsFill)
-            return new PaperMatchResult(PaperMatchOutcome.Filled, ClampToEnvelope(action.Price, observation), triggered);
+            return new PaperMatchResult(PaperMatchOutcome.Filled, action.Price, triggered);
 
         return new PaperMatchResult(
             action.IsResting ? PaperMatchOutcome.Resting : PaperMatchOutcome.NoMarketData,
             null,
             triggered);
-    }
-
-    private static decimal ClampToEnvelope(decimal price, in PaperMarketObservation observation)
-    {
-        if (observation.EnvelopeLow is { } low && price < low)
-        {
-            price = low;
-        }
-
-        if (observation.EnvelopeHigh is { } high && price > high)
-        {
-            price = high;
-        }
-
-        return price;
     }
 }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Backtesting.StrategyBuilder;
 
@@ -157,18 +158,8 @@ public static class PortfolioStudyStatistics
     public static (decimal Amount, double Percent) MaxDrawdown(decimal start, IEnumerable<decimal> equity)
     {
         ArgumentNullException.ThrowIfNull(equity);
-        var peak = start;
-        var amount = 0m;
-        var percent = 0d;
-        foreach (var value in equity)
-        {
-            peak = Math.Max(peak, value);
-            amount = Math.Max(amount, peak - value);
-            if (peak > 0m)
-                percent = Math.Max(percent, (double)((peak - value) / peak));
-        }
-
-        return (amount, percent);
+        var drawdown = PerformanceStatistics.MaxDrawdown(start, equity);
+        return (drawdown.Amount, (double)drawdown.Fraction);
     }
 
     /// <summary>Sample standard deviation; null for fewer than two values or a value that is not finite.</summary>
