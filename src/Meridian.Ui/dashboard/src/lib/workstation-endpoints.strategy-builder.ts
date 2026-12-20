@@ -15,6 +15,7 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   costSensitivity: UI_API_ROUTES.WorkstationStrategyBuilderCostSensitivity,
   periods: UI_API_ROUTES.WorkstationStrategyBuilderPeriods,
   combination: UI_API_ROUTES.WorkstationStrategyBuilderCombination,
+  placebo: UI_API_ROUTES.WorkstationStrategyBuilderPlacebo,
   scanUniverse: UI_API_ROUTES.WorkstationStrategyBuilderScanUniverse,
   scanSignals: UI_API_ROUTES.WorkstationStrategyBuilderScanSignals,
   scanPairs: UI_API_ROUTES.WorkstationStrategyBuilderScanPairs,
