@@ -27,6 +27,8 @@ export interface ChartA11yProps {
 }
 
 const VISUALLY_HIDDEN: CSSProperties = {
+  // Prevent long accessible rows from widening the page at narrow viewport sizes.
+  tableLayout: "fixed",
   position: "absolute",
   width: 1,
   height: 1,
@@ -43,36 +45,33 @@ const VISUALLY_HIDDEN: CSSProperties = {
 // visually hidden table beside them.
 export const ChartDataTable = memo(function ChartDataTable({ data, label }: { data: ChartAccessibleData; label: string }) {
   return (
-    // A table retains its intrinsic minimum width even when clipped. Hide its wrapper instead.
-    <div style={VISUALLY_HIDDEN}>
-      <table>
-        <caption>{data.caption ?? `${label} data`}</caption>
-        <thead>
-          <tr>
-            {data.columns.map((column, c) => (
-              <th key={c} scope="col">
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {data.rows.map((row, r) => (
-            <tr key={r}>
-              {row.map((cell, c) =>
-                c === 0 ? (
-                  <th key={c} scope="row">
-                    {cell}
-                  </th>
-                ) : (
-                  <td key={c}>{cell}</td>
-                )
-              )}
-            </tr>
+    <table style={VISUALLY_HIDDEN}>
+      <caption>{data.caption ?? `${label} data`}</caption>
+      <thead>
+        <tr>
+          {data.columns.map((column, c) => (
+            <th key={c} scope="col">
+              {column}
+            </th>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </tr>
+      </thead>
+      <tbody>
+        {data.rows.map((row, r) => (
+          <tr key={r}>
+            {row.map((cell, c) =>
+              c === 0 ? (
+                <th key={c} scope="row">
+                  {cell}
+                </th>
+              ) : (
+                <td key={c}>{cell}</td>
+              )
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 });
 

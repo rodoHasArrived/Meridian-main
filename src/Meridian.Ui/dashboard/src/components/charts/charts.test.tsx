@@ -99,7 +99,7 @@ describe("chart accessibility", () => {
     // Caption defaults to the chart label; the table sits outside the role="img" subtree.
     const table = screen.getByRole("table", { name: "AAPL daily data" });
     expect(img.contains(table)).toBe(false);
-    expect(table.parentElement).toHaveStyle({ position: "absolute", width: "1px", height: "1px", overflow: "hidden" });
+    expect(table).toHaveStyle({ position: "absolute", width: "1px", height: "1px", overflow: "hidden" });
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Period", "Value"]);
     expect(screen.getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Jan", "Feb"]);
     expect(screen.getAllByRole("cell").map((c) => c.textContent)).toEqual(["100", "110"]);
