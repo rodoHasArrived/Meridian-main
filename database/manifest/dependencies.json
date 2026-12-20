@@ -28624,6 +28624,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TradingBrokerageOrderAwaitingEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.TradingBrokerageRecoveryDto"
     },
     {
@@ -72106,6 +72112,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.TradingBrokerageRecoveryDto",
+      "target": "contract:Meridian.Contracts.Workstation.TradingBrokerageOrderAwaitingEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.TradingBrokerageRecoveryDto",
       "target": "contract:Meridian.Contracts.Workstation.TradingBrokerageRecoveryPortfolioDto"
     },
     {
@@ -113534,6 +113546,12 @@
       "id": "contract:Meridian.Contracts.Workstation.TradingBrokerageAffectedRunDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.TradingBrokerageAffectedRunDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TradingBrokerageOrderAwaitingEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TradingBrokerageOrderAwaitingEvidenceDto"
     },
     {
       "classification": "dto",
