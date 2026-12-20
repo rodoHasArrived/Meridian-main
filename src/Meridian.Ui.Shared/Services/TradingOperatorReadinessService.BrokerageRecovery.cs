@@ -81,13 +81,15 @@ public sealed partial class TradingOperatorReadinessService
         {
             var state = order.State;
             var (uncertainty, detail) = order.HasPendingAmendment
-                ? ("AmendmentOutcome", "A replace was sent and the broker has not confirmed whether it took effect. The original terms may still be working.")
+                ? ("AmendmentOutcome", "A replace was sent and the broker has not confirmed whether it took effect. The original terms may still be working, and the replace may have changed the quantity that can fill.")
                 : state.Status switch
                 {
-                    OrderStatus.PendingNew => ("SubmissionOutcome",
-                        "The order was sent and no acknowledgement was retained. It may be working at the broker; it must not be sent again."),
+                    OrderStatus.PendingNew when order.BrokerOrderId is null => ("SubmissionOutcome",
+                        "The order was handed to the broker connection and no acknowledgement has been retained. It may be in flight, working at the broker, or never have arrived; it must not be sent again."),
                     OrderStatus.PendingCancel => ("CancelOutcome",
                         "A cancel was sent and the broker has not confirmed it. The order may still fill."),
+                    OrderStatus.Filled or OrderStatus.Cancelled or OrderStatus.Rejected or OrderStatus.Expired => ("TerminalOutcomeUnverified",
+                        "The order was last processed as finished, and that has not been confirmed against the broker since. A fill may exist that is not booked here."),
                     _ => ("WorkingOrderUnverified",
                         "The last processed state has not been confirmed against the broker since it was retained. Fills may have occurred that are not booked here.")
                 };

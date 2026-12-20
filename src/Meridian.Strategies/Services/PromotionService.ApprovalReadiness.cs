@@ -50,8 +50,10 @@ public sealed partial class PromotionService
         if (run is null)
             return PromotionApprovalReadiness.NotFound(request.RunId);
 
-        // The order below is the order ApproveSingleDecisionAsync checks in, so the first
-        // blocked entry is the refusal an approval made now would return.
+        // The order below is the order the approval checks in, so the first blocked entry is the
+        // refusal an approval made now would return. One exception errs toward caution: a run
+        // that already has an approved decision is reported as blocked, because a new approval
+        // cannot be made, although approving again returns the retained decision.
         var gates = new List<PromotionReadinessGate>();
         var reviewerBlocker = string.IsNullOrWhiteSpace(request.ApprovedBy)
             ? "Promotion approval requires an approver."
@@ -73,7 +75,8 @@ public sealed partial class PromotionService
         {
             return new PromotionApprovalReadiness(
                 run.RunId, Found: true, run.RunType, TargetMode: null, CanApprove: false,
-                FirstBlocker: reviewerBlocker ?? sourceBlocker, gates, Items: [], UnusedEvidenceReferences: []);
+                FirstBlocker: reviewerBlocker ?? sourceBlocker, gates, Items: [], UnusedEvidenceReferences: [],
+                CheckedAt: DateTimeOffset.UtcNow);
         }
 
         var targetRunType = run.RunType == RunType.Backtest ? RunType.Paper : RunType.Live;
@@ -136,7 +139,14 @@ public sealed partial class PromotionService
             .Where(reference => !requiredSet.Contains(PromotionEvidenceReference.GetRequirementKey(reference)))
             .ToArray();
 
-        if (targetRunType == RunType.Live && _operatorControls is not null)
+        if (targetRunType == RunType.Live && _operatorControls is null)
+        {
+            // The approval refuses a live target it cannot check against execution controls.
+            gates.Add(Gate(
+                PromotionReadinessGateCodes.ExecutionControls, "Execution controls",
+                "Execution controls are not available in this host, so a live promotion cannot be checked against them."));
+        }
+        else if (targetRunType == RunType.Live && _operatorControls is not null)
         {
             var controlDecision = _operatorControls.EvaluateLivePromotion(run.RunId, run.StrategyId, request.ManualOverrideId);
             gates.Add(Gate(
@@ -150,7 +160,7 @@ public sealed partial class PromotionService
         return new PromotionApprovalReadiness(
             run.RunId, Found: true, run.RunType, targetRunType,
             CanApprove: firstBlocker is null,
-            firstBlocker, gates, items, unused);
+            firstBlocker, gates, items, unused, DateTimeOffset.UtcNow);
     }
 
     private static PromotionReadinessGate Gate(string code, string label, string? blocker) => new(
@@ -293,9 +303,11 @@ public sealed record PromotionApprovalReadiness(
     string? FirstBlocker,
     IReadOnlyList<PromotionReadinessGate> Gates,
     IReadOnlyList<PromotionReadinessItem> Items,
-    IReadOnlyList<string> UnusedEvidenceReferences)
+    IReadOnlyList<string> UnusedEvidenceReferences,
+    DateTimeOffset CheckedAt)
 {
     public static PromotionApprovalReadiness NotFound(string runId) => new(
         runId, Found: false, SourceMode: null, TargetMode: null, CanApprove: false,
-        FirstBlocker: "Run not found.", Gates: [], Items: [], UnusedEvidenceReferences: []);
+        FirstBlocker: "Run not found.", Gates: [], Items: [], UnusedEvidenceReferences: [],
+        CheckedAt: DateTimeOffset.UtcNow);
 }

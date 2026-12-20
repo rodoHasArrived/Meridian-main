@@ -53,7 +53,7 @@ public sealed record StrategyBuilderPlaceboBin(double Lower, double Upper, int C
 /// <param name="Sessions">Days on which every traded instrument has a close: the dates a random entry may fall on.</param>
 /// <param name="Draws">Random-timing portfolios drawn.</param>
 /// <param name="Seed">Seed the draws used.</param>
-/// <param name="ActualMeanReturn">Mean close-to-close return per trade at the real entry and exit decision dates.</param>
+/// <param name="ActualMeanReturn">Mean close-to-close return per trade over its real holding sessions: from the close of the session after the entry decision to the close of the session after the exit decision.</param>
 /// <param name="RealizedNetMeanReturn">For reference only: the engine's mean return per trade at its fills, after costs. Not used in the comparison.</param>
 /// <param name="PlaceboMeanReturn">Mean over the draws of each draw's mean return per trade.</param>
 /// <param name="PlaceboMedian">Median draw, by nearest rank.</param>

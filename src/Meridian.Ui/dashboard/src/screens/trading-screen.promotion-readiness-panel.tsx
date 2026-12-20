@@ -6,6 +6,7 @@ import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian
 import * as workstationApi from "@/lib/api";
 import type { ApprovePromotionRequest } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
+import { formatTimestamp } from "@/lib/format";
 import type { PromotionApprovalReadiness, PromotionEvaluationResult } from "@/types";
 import type { PromotionGateForm } from "@/screens/trading-screen.promotion-evidence";
 import {
@@ -27,11 +28,13 @@ const itemColumns: DenseDataTableColumn<PromotionReadinessItemRow>[] = [
  * Asks the server what an approval of the current draft would be refused for. The answer is
  * shown against the draft it was computed for and marked out of date as soon as the draft moves.
  */
-export function PromotionReadinessPanel({ form, evaluation, disabled = false, check = workstationApi.getPromotionApprovalReadiness }: {
+export function PromotionReadinessPanel({ form, evaluation, disabled = false, resetToken = null, check = workstationApi.getPromotionApprovalReadiness }: {
   form: PromotionGateForm;
   evaluation: PromotionEvaluationResult | null;
   /** True while the gate is writing a decision. */
   disabled?: boolean;
+  /** Changes when a decision is written or the run is evaluated again; the answer is then dropped. */
+  resetToken?: unknown;
   check?: (draft: ApprovePromotionRequest) => Promise<PromotionApprovalReadiness>;
 }) {
   const [readiness, setReadiness] = useState<PromotionApprovalReadiness | null>(null);
@@ -44,14 +47,15 @@ export function PromotionReadinessPanel({ form, evaluation, disabled = false, ch
 
   useEffect(() => () => { requestRef.current += 1; }, []);
 
-  // A different run invalidates the answer outright; it is not merely out of date.
+  // A different run, a new evaluation or a written decision invalidates the answer outright; it
+  // is not merely out of date.
   useEffect(() => {
     requestRef.current += 1;
     setReadiness(null);
     setCheckedKey(null);
     setErrorText(null);
     setBusy(false);
-  }, [draft.runId]);
+  }, [draft.runId, resetToken]);
 
   const runCheck = useCallback(async () => {
     const request = ++requestRef.current;
@@ -106,6 +110,9 @@ export function PromotionReadinessPanel({ form, evaluation, disabled = false, ch
         title={model.title}
         detail={model.detail}
       />
+      {model.checkedAt && Number.isFinite(Date.parse(model.checkedAt)) ? (
+        <p className="text-muted-foreground">Checked {formatTimestamp(model.checkedAt, { precision: "second" })}.</p>
+      ) : null}
       {model.gates.length > 0 ? (
         <ul aria-label="Approval gates" className="space-y-1">
           {model.gates.map((gate) => (

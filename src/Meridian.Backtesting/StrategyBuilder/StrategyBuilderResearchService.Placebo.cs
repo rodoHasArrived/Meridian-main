@@ -8,7 +8,8 @@ public sealed partial class StrategyBuilderResearchService
     private static readonly string[] PlaceboMethod =
     [
         "Each closed trade keeps its instruments, sides, leg weights and holding length. Only its entry date is moved, to a session chosen at random from those that leave room for the holding length.",
-        "A trade's return is measured from the close of the day the rule decided to enter to the close of the day an exit condition fired, with each leg weighted by its share of the entry notional, bought legs counted as gains when the price rises and sold legs when it falls. The actual trades and the random ones are both priced this way, before costs, so the two are comparable. The fills the run actually got, a day later and after slippage and commission, are shown for reference only.",
+        "A rule decides on one session's close and the run fills on the next session. A trade's return is therefore measured from the close of the session after the entry decision to the close of the session after the exit decision: the first closes at which the position could have been held and given up. The move between the decision and that first close could not have been captured and is left out. The actual trades and the random ones are both priced this way, before costs, so the two are comparable. The fills the run actually got, after slippage and commission, are shown for reference only.",
+        "Each leg is weighted by its entry notional over the larger of the trade's bought and sold notional, the same base the run uses for a trade's return, so a trade that buys one instrument and sells another for the same amount counts both legs in full. Bought legs gain when the price rises and sold legs when it falls.",
         "The sessions are the days on which every traded instrument has a close. A random entry may fall on any of them.",
         "Capital limits, overlapping positions and costs are ignored, and the trades are treated as independent although they may overlap in time. Trades that overlap or cluster make the spread of random draws look narrower than it is.",
         "Whatever the instruments earned by drifting shows up in the random-timing mean as well. The timing contribution is the actual mean less that mean: what is left after drift.",
@@ -63,17 +64,28 @@ public sealed partial class StrategyBuilderResearchService
             StringComparer.OrdinalIgnoreCase);
 
         var included = new List<(ComposedTrade Source, PlaceboTrade Trade)>(closed.Length);
-        var (offAxis, tooShort, noNotional) = (0, 0, 0);
+        var (offAxis, pastEnd, tooShort, noNotional) = (0, 0, 0, 0);
         foreach (var trade in closed)
         {
             ct.ThrowIfCancellationRequested();
-            var notional = trade.Legs.Sum(leg => Math.Abs(leg.EntryNotional));
+            // The base the run itself divides a trade's result by (ComposedTrade.Notional).
+            var notional = Math.Max(
+                trade.Legs.Where(leg => leg.Side == TradeLegSide.Buy).Sum(leg => Math.Abs(leg.EntryNotional)),
+                trade.Legs.Where(leg => leg.Side != TradeLegSide.Buy).Sum(leg => Math.Abs(leg.EntryNotional)));
             if (trade.ExitDate is not { } exitDate
-                || !sessionOf.TryGetValue(trade.EntryDate, out var entry)
-                || !sessionOf.TryGetValue(exitDate, out var exit)
+                || !sessionOf.TryGetValue(trade.EntryDate, out var entryDecision)
+                || !sessionOf.TryGetValue(exitDate, out var exitDecision)
                 || trade.Legs.Any(leg => !closes.ContainsKey(leg.Instrument)))
             {
                 offAxis++;
+                continue;
+            }
+
+            // Decided on one close, held from the next: price from the session after each decision.
+            var (entry, exit) = (entryDecision + 1, exitDecision + 1);
+            if (exit > axis.Length - 1)
+            {
+                pastEnd++;
             }
             else if (exit - entry < 1)
             {
@@ -99,13 +111,14 @@ public sealed partial class StrategyBuilderResearchService
             }
         }
 
-        var excluded = offAxis + tooShort + noNotional;
+        var excluded = offAxis + pastEnd + tooShort + noNotional;
         string[] exclusions =
         [
             .. new[]
             {
                 (offAxis, "entered or exited on a day without a close for every traded instrument"),
-                (tooShort, "exited on the day of entry, which leaves no close-to-close return"),
+                (pastEnd, "decided to exit on the last session, which leaves no later close to price the exit from"),
+                (tooShort, "decided to exit on the day of the entry decision, which leaves no close-to-close return"),
                 (noNotional, "filled nothing on entry, so the legs have no weights")
             }.Where(item => item.Item1 > 0).Select(item => $"{item.Item1} {item.Item2}")
         ];
@@ -140,7 +153,7 @@ public sealed partial class StrategyBuilderResearchService
             warnings.Add($"The realized net mean covers {realized.Length} of the {included.Count} compared trades; the others have no return on notional.");
         if (run.Trades!.Count > closed.Length)
             warnings.Add($"{run.Trades.Count - closed.Length} trades were still open or exiting when the run ended and are not compared.");
-        warnings.Add("The comparison is priced at closes before costs, so the actual mean here differs from the run's own return per trade, which is measured at its fills after slippage and commission.");
+        warnings.Add("The comparison is priced at closes, from the session after each decision, before costs. The run's own return per trade is measured at its fills after slippage and commission, so the two differ.");
         warnings.Add("Trades are treated as independent and capital limits are ignored. The comparison does not correct for how many rule variants were tried; a low p-value describes these past trades and is not a forecast.");
         warnings.AddRange(run.Warnings ?? []);
 

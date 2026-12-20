@@ -36,7 +36,8 @@ const blocked: PromotionApprovalReadiness = {
     { item: "RUN_LINEAGE_REVIEWED", acknowledged: true, evidence: "Invalid", evidenceReference: "RUN_LINEAGE_REVIEWED:", problems: ["must include retained evidence after ':'"], ready: false },
     { item: "PAPER_EXECUTION_MODEL_REVIEWED", acknowledged: true, evidence: "Missing", evidenceReference: null, problems: [], ready: false }
   ],
-  unusedEvidenceReferences: ["NOTE:ignored"]
+  unusedEvidenceReferences: ["NOTE:ignored"],
+  checkedAt: "2026-12-20T15:30:02Z"
 };
 
 const ready: PromotionApprovalReadiness = {
@@ -142,6 +143,20 @@ describe("PromotionReadinessPanel", () => {
     rerender(<PromotionReadinessPanel form={{ ...form, runId: "run-other" }} evaluation={null} check={check} />);
     await waitFor(() => expect(screen.getByRole("status", { name: "Approval readiness result" })).toHaveTextContent("Approval not checked"));
     expect(screen.queryByRole("table", { name: "Approval checklist evidence" })).not.toBeInTheDocument();
+  });
+
+  it("says when the answer was computed, and drops it once a decision is written", async () => {
+    const check = vi.fn().mockResolvedValue(ready);
+    const { rerender } = render(<PromotionReadinessPanel form={form} evaluation={null} check={check} resetToken={null} />);
+    await userEvent.click(screen.getByRole("button", { name: "Check this approval" }));
+    await waitFor(() => expect(screen.getByRole("status", { name: "Approval readiness result" })).toHaveTextContent("Nothing would refuse this approval"));
+    expect(screen.getByText("Checked Dec 20, 2026, 15:30:02 UTC.")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Approval readiness result" })).toHaveTextContent("can change afterwards");
+
+    rerender(<PromotionReadinessPanel form={form} evaluation={null} check={check} resetToken={{ level: "success", message: "Promoted." }} />);
+
+    await waitFor(() => expect(screen.getByRole("status", { name: "Approval readiness result" })).toHaveTextContent("Approval not checked"));
+    expect(screen.queryByText(/^Checked Dec/u)).not.toBeInTheDocument();
   });
 
   it("shows a failed check as unknown, not as ready", async () => {

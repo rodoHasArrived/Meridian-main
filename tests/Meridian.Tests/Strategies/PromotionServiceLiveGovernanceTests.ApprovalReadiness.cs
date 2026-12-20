@@ -89,10 +89,15 @@ public sealed partial class PromotionServiceLiveGovernanceTests
     {
         var (service, _, _, run, _) = await BuildLiveReadinessScenarioAsync(createOverride: false);
 
-        var readiness = await service.PreviewApprovalAsync(new PromotionApprovalRequest(
+        var request = new PromotionApprovalRequest(
             run.RunId,
+            ApprovedBy: "ops",
+            ApprovalReason: "Ready for live capital",
             ApprovalChecklist: PromotionApprovalChecklist.CreateRequiredFor(RunType.Live),
-            EvidenceReferences: CreateLiveEvidenceReferences("OVR-NOT-ISSUED")));
+            EvidenceReferences: CreateLiveEvidenceReferences("OVR-NOT-ISSUED"));
+        var readiness = await service.PreviewApprovalAsync(request);
+        (await service.ApproveAsync(request)).Reason.Should().Be(readiness.FirstBlocker,
+            "the read names the refusal the live approval gives first");
 
         readiness.CanApprove.Should().BeFalse();
         readiness.Gates.Single(gate => gate.Code == PromotionReadinessGateCodes.ExecutionControls)

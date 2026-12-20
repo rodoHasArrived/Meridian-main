@@ -710,8 +710,9 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         result.Result.ExcludedTrades.Should().Be(0);
         result.Result.Draws.Should().Be(200);
         result.Result.Seed.Should().Be(5);
-        // Every trade buys a cycle's low of 96 and decides to sell two sessions later at 101.
-        result.Result.ActualMeanReturn.Should().BeApproximately(101d / 96d - 1d, 1e-12);
+        // Every trade decides to buy on a cycle's low and to sell two sessions later. It is held
+        // from the close after each decision: 98 to 104, not the decision-day 96 to 101.
+        result.Result.ActualMeanReturn.Should().BeApproximately(104d / 98d - 1d, 1e-12);
         result.Result.PValue.Should().Be((result.Result.DrawsAtOrAboveActual + 1d) / 201d);
         result.Result.Histogram.Sum(bin => bin.Count).Should().Be(200);
         result.Result.Reading.Should().Be(StrategyBuilderPlaceboReading.BeatsRandomTiming);

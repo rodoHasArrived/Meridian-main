@@ -302,7 +302,8 @@ public sealed class StrategyBuilderPlaceboStudyTests : IDisposable
         var result = response.Result!;
 
         // The rule decides to buy on each cycle's low, the second of its six sessions, and to
-        // sell two sessions later, so every trade runs from session 6k + 1 to 6k + 3.
+        // sell two sessions later. It fills on the session after each decision, so every trade
+        // is held from the close of session 6k + 2 to the close of session 6k + 4.
         closed.Length.Should().BeGreaterThanOrEqualTo(20);
         closed.Should().OnlyContain(trade => _sessions.IndexOf(trade.EntryDate) % 6 == 1);
         closed.Should().OnlyContain(trade => _sessions.IndexOf(trade.ExitDate!.Value) == _sessions.IndexOf(trade.EntryDate) + 2);
@@ -313,20 +314,24 @@ public sealed class StrategyBuilderPlaceboStudyTests : IDisposable
         result.Seed.Should().Be(99);
 
         // Recomputed from the fixture's own price function: one bought leg, so each trade's
-        // return is close(exit) / close(entry) - 1.
+        // return is close(session after the exit decision) / close(session after the entry
+        // decision) - 1.
         var expected = closed.Average(trade =>
-            (double)Close(_sessions.IndexOf(trade.ExitDate!.Value)) / (double)Close(_sessions.IndexOf(trade.EntryDate)) - 1d);
+            (double)Close(_sessions.IndexOf(trade.ExitDate!.Value) + 1) / (double)Close(_sessions.IndexOf(trade.EntryDate) + 1) - 1d);
         result.ActualMeanReturn.Should().BeApproximately(expected, 1e-12);
-        // The same in closed form: the lows are 96, 95.6 and 95.2 in turn and the exits 101,
-        // 101.1 and 101.2, so no trade returns less than 101/96 - 1.
-        result.ActualMeanReturn.Should().BeInRange(101d / 96d - 1d, 101.2 / 95.2 - 1d);
+        // The same in closed form: the first held closes are 98, 97.8 and 97.6 in turn and the
+        // last 104, 104.4 and 104.8, about 6.1%, 6.7% and 7.4%. Priced from the decision-day
+        // lows instead (96 to 101, at most 101.2/95.2 - 1 = 6.3%) the mean would be lower than
+        // the last bound below, so that bound fails if the uncapturable session is counted.
+        result.ActualMeanReturn.Should().BeInRange(104d / 98d - 1d, 104.8 / 97.6 - 1d);
+        result.ActualMeanReturn.Should().BeGreaterThan(101.2 / 95.2 - 1d, "the decision-day window never returns this much");
 
         result.RealizedNetMeanReturn.Should().BeApproximately(closed.Average(trade => trade.Return!.Value), 1e-12);
-        result.RealizedNetMeanReturn.Should().NotBe(result.ActualMeanReturn, "the run fills a session later than it decides");
+        result.RealizedNetMeanReturn.Should().NotBe(result.ActualMeanReturn, "the run is priced at its fills and after costs");
         result.TimingContribution.Should().Be(result.ActualMeanReturn - result.PlaceboMeanReturn);
         result.PValue.Should().Be((result.DrawsAtOrAboveActual + 1d) / 401d);
         result.Histogram.Sum(bin => bin.Count).Should().Be(400);
-        result.Reading.Should().Be(StrategyBuilderPlaceboReading.BeatsRandomTiming, "each trade gains over 5% in two sessions, while a two-session window chosen at random gains nothing on average");
+        result.Reading.Should().Be(StrategyBuilderPlaceboReading.BeatsRandomTiming, "each trade gains over 6% in two sessions, while a two-session window chosen at random gains nothing on average");
         response.Method.Should().Contain(line => line.Contains("no authority to trade"));
         response.Method.Should().Contain(line => line.Contains("not a forecast") && line.Contains("selection evidence"));
         response.Warnings.Should().Contain(warning => warning.Contains("before costs"));

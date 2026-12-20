@@ -61,13 +61,25 @@ public static class PromotionEndpoints
             if (string.IsNullOrWhiteSpace(request.RunId))
                 return Results.BadRequest(new { error = "Enter the run to check." });
 
+            // A live target's checks disclose facts about the run's fund account (its broker
+            // connection, its overrides, its paper review). Only someone who could make the
+            // approval may read them, and nobody else is told that nothing would refuse it.
+            var scope = ResolveStrategyRunScope(context);
+            var authorityScope = await service.GetPromotionAuthorityScopeAsync(request.RunId, scope, context.RequestAborted)
+                .ConfigureAwait(false);
+            if (authorityScope.TargetsLive &&
+                (!HasPromotionMutationPermission(context) || !IsHumanReviewer(context) ||
+                 authorityScope.FundAccountId is not { } account ||
+                 !await CanAuthorizeAccountAsync(context, account).ConfigureAwait(false)))
+                return EndpointHelpers.Forbidden();
+
             // The approval records the authenticated actor, whatever the body says; check the same.
             var draft = EndpointAuthorization.TryResolveActor(context, out var actor)
                 ? request with { ApprovedBy = actor }
                 : request;
             var readiness = await service.PreviewApprovalAsync(
                     draft,
-                    ResolveStrategyRunScope(context),
+                    scope,
                     context.RequestAborted)
                 .ConfigureAwait(false);
 
@@ -84,7 +96,8 @@ public static class PromotionEndpoints
         .Produces(403)
         .Produces<PromotionApprovalReadiness>(404)
         .Produces(501)
-        .RequireWorkstationTenantCompanyScope();
+        .RequireWorkstationTenantCompanyScope()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
         group.MapPost("/approve", async (PromotionApprovalRequest request, HttpContext context) =>
         {

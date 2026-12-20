@@ -117,9 +117,9 @@ unsupported assets or missing provider fields block rather than supply guessed e
 
 When the panel reports that retained orders still require broker recovery, **Orders awaiting
 broker evidence** lists each one: its local and broker order identity (or that no acknowledgement
-was retained), the question still open (submission, cancel or replace not confirmed, or a working
-order not verified since it was retained), the fill already booked here, and the quantity not yet
-confirmed. Those figures are the last state this host processed, not the broker's. The list is a
+was retained), the question still open (submission, cancel or replace not confirmed, a working
+order not verified since it was retained, or an order finished here that the broker has not
+confirmed), the fill already booked here, and the last known quantity less that fill. Those figures are the last state this host processed, not the broker's. The list is a
 read: it does not resolve an order, release its reserved quantity or send anything. Synchronize
 and reconcile asks the broker about each order; until it answers, the order is not sent again. If
 the order book cannot be read the panel says so instead of showing an empty list.

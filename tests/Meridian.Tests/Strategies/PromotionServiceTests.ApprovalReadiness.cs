@@ -149,6 +149,24 @@ public sealed partial class PromotionServiceTests
     }
 
     [Fact]
+    public async Task PreviewApproval_AfterAnApproval_ReportsThatNoNewDecisionCanBeMade()
+    {
+        var service = BuildService(out var store, CreateTempRoot());
+        var run = await RecordCompletedBacktestAsync(store);
+        var request = new PromotionApprovalRequest(
+            run.RunId, ApprovedBy: "ops", ApprovalReason: "Cleared for paper.",
+            ApprovalChecklist: PromotionApprovalChecklist.CreateRequiredFor(RunType.Paper),
+            EvidenceReferences: CreateEvidenceReferences(RunType.Paper));
+        (await service.ApproveAsync(request)).Success.Should().BeTrue();
+
+        var readiness = await service.PreviewApprovalAsync(request);
+
+        readiness.CanApprove.Should().BeFalse("the decision is already made; there is nothing left to approve");
+        readiness.FirstBlocker.Should().Be("Promotion from Backtest to Paper was already approved.");
+        (await service.GetPromotionHistoryAsync()).Should().ContainSingle("the read adds no second decision");
+    }
+
+    [Fact]
     public async Task PreviewApproval_RunThatCannotBePromoted_StopsAtTheSourceRunWithNoChecklist()
     {
         var service = BuildService(out var store, CreateTempRoot());

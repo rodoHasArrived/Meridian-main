@@ -1767,7 +1767,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 </div>
               </div>
             )}
-            <PromotionReadinessPanel form={promotionGate.form} evaluation={promotionGate.evaluation} disabled={promotionGate.busy} />
+            <PromotionReadinessPanel form={promotionGate.form} evaluation={promotionGate.evaluation} disabled={promotionGate.busy} resetToken={promotionGate.outcome ?? promotionGate.evaluation} />
             {promotionGate.outcome && (
               <p role="status" className={cn("text-xs", promotionOutcomeTone[promotionGate.outcome.level])}>
                 {promotionGate.outcome.message}

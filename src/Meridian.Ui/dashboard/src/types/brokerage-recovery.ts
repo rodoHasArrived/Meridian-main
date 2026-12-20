@@ -34,7 +34,7 @@ export interface TradingBrokerageOrderAwaitingEvidence {
   filledQuantity: number;
   unconfirmedQuantity: number;
   lastKnownStatus: string;
-  uncertainty: "SubmissionOutcome" | "CancelOutcome" | "AmendmentOutcome" | "WorkingOrderUnverified" | (string & {});
+  uncertainty: "SubmissionOutcome" | "CancelOutcome" | "AmendmentOutcome" | "WorkingOrderUnverified" | "TerminalOutcomeUnverified" | (string & {});
   detail: string;
   strategyId: string | null;
   runId: string | null;

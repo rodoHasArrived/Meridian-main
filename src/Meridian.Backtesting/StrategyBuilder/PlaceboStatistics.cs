@@ -4,13 +4,16 @@ namespace Meridian.Backtesting.StrategyBuilder;
 
 /// <summary>One leg of a trade in a placebo comparison.</summary>
 /// <param name="Instrument">Key of the instrument's closes.</param>
-/// <param name="Weight">The leg's share of the trade's entry notional; a trade's weights add to one.</param>
+/// <param name="Weight">
+/// The leg's entry notional over the trade's base notional. The weights of a one-sided trade add
+/// to one; a trade that both buys and sells carries more than one in total.
+/// </param>
 /// <param name="Sign">+1 for a bought leg, -1 for a sold one.</param>
 public readonly record struct PlaceboLeg(string Instrument, double Weight, int Sign);
 
 /// <summary>One trade in a placebo comparison, placed on the session axis.</summary>
-/// <param name="EntryIndex">Session of the entry decision.</param>
-/// <param name="Holding">Sessions from the entry decision to the exit decision; at least one.</param>
+/// <param name="EntryIndex">First session the position is held from.</param>
+/// <param name="Holding">Sessions held; at least one.</param>
 /// <param name="Legs">What the trade bought and sold.</param>
 public sealed record PlaceboTrade(int EntryIndex, int Holding, IReadOnlyList<PlaceboLeg> Legs);
 

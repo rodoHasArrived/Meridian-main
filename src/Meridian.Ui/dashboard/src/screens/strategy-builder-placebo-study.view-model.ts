@@ -87,7 +87,7 @@ export function buildPlaceboRows(result: StrategyBuilderPlaceboResult): PlaceboR
   return [
     {
       id: "actual", label: "Actual mean return per trade", value: formatPlaceboReturn(result.actualMeanReturn),
-      note: "Close to close at the real entry and exit decision dates, before costs."
+      note: "Close to close over the sessions each trade was held, starting the session after its entry decision, before costs."
     },
     {
       id: "placebo", label: "Random-timing mean return per trade", value: formatPlaceboReturn(result.placeboMeanReturn),

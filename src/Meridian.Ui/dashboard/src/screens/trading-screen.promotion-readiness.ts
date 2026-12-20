@@ -72,6 +72,8 @@ export interface PromotionReadinessPanelModel {
   items: PromotionReadinessItemRow[];
   outstandingCount: number;
   unusedEvidenceReferences: string[];
+  /** When the shown answer was computed, or null when no answer is shown. */
+  checkedAt: string | null;
 }
 
 /**
@@ -152,13 +154,13 @@ export function buildPromotionReadinessPanel({
     reference: item.evidenceReference
   }));
   const outstandingCount = items.filter((item) => !item.ready).length + gates.filter((gate) => gate.blocked).length;
-  const lists = { gates, items, outstandingCount, unusedEvidenceReferences: current?.unusedEvidenceReferences ?? [] };
+  const lists = { gates, items, outstandingCount, unusedEvidenceReferences: current?.unusedEvidenceReferences ?? [], checkedAt: current?.checkedAt ?? null };
 
   if (busy) {
     return { ...base, ...lists, phase: "checking", tone: "info", title: "Checking this approval", detail: "The server is running the approval checks over the draft. Nothing is being decided." };
   }
   if (errorText) {
-    return { ...base, gates: [], items: [], outstandingCount: 0, unusedEvidenceReferences: [], phase: "error", tone: "danger", title: "Approval check unavailable", detail: `${errorText} No approval readiness is known; an earlier answer is not shown.` };
+    return { ...base, gates: [], items: [], outstandingCount: 0, unusedEvidenceReferences: [], checkedAt: null, phase: "error", tone: "danger", title: "Approval check unavailable", detail: `${errorText} No approval readiness is known; an earlier answer is not shown.` };
   }
   if (!current) {
     return {
@@ -175,7 +177,7 @@ export function buildPromotionReadinessPanel({
   if (current.canApprove) {
     return {
       ...base, ...lists, phase: "ready", tone: "success", title: "Nothing would refuse this approval",
-      detail: "Every gate passed and every item has accepted evidence, as of this check. This is not an approval: Confirm promote runs the checks again and records the decision."
+      detail: "Every gate passed and every item has accepted evidence when this was checked. An override, a circuit breaker or trust evidence can change afterwards. This is not an approval: Confirm promote runs the checks again and records the decision."
     };
   }
   return {

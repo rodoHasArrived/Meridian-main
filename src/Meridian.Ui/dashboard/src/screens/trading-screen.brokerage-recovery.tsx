@@ -34,7 +34,8 @@ const UNCERTAINTY_LABELS: Record<string, string> = {
   SubmissionOutcome: "Submission not confirmed",
   CancelOutcome: "Cancel not confirmed",
   AmendmentOutcome: "Replace not confirmed",
-  WorkingOrderUnverified: "Not verified since retained"
+  WorkingOrderUnverified: "Not verified since retained",
+  TerminalOutcomeUnverified: "Finished here, not confirmed"
 };
 
 const quantity = (value: number) => formatNumber(value, { maximumFractionDigits: 6 });
@@ -248,7 +249,7 @@ export function BrokerageRecoveryPanel({ readiness, fundAccountId, brokerageEnvi
             rows={awaitingOrders ?? []} getRowId={(row) => row.orderId}
             ariaLabel="Orders awaiting broker evidence"
             emptyText={awaitingOrders ? "No retained order is waiting for broker evidence." : "Retained orders could not be read. An empty list does not mean none are waiting."} />
-          <p className="mt-2 text-xs text-muted-foreground">Synchronize and reconcile asks the broker about each of these. Until it answers, the unconfirmed quantity stays reserved and the order is not sent again.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Synchronize and reconcile asks the broker about each of these. Until it answers, no listed order is sent again and trading on this account stays blocked. The unconfirmed quantity is the last known order quantity less the fill booked here; a replace that is not confirmed may have changed it.</p>
         </div>
         <div>
           <h4 className="mb-2 text-xs font-semibold">Affected strategy runs</h4>

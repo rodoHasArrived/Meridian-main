@@ -67,9 +67,9 @@ order, records a decision or grants authority.
 1. **Random-timing comparison** (`POST /api/workstation/strategy/builder/placebo`, "Placebo"
    tab). Takes a backtest's closed trades and asks what the same instruments, sides, leg weights
    and holding lengths earned when entered on random dates in the same window. Both the actual
-   trades and the random ones are priced from the close of the decision day to the close of the
-   exit decision day, gross of costs, so they are compared on one basis (the run itself fills on
-   the next bar, so this figure is not the run's own return per trade, which is shown beside it). It reports the actual mean trade return, the random-timing distribution, the
+   trades and the random ones are priced close to close over the sessions the position was held,
+   starting the session after each decision, gross of costs, so they are compared on one basis
+   (this is not the run's own return per trade at its fills, which is shown beside it). It reports the actual mean trade return, the random-timing distribution, the
    difference (what timing added beyond drift), and a one-sided, add-one-corrected share of random
    draws that did at least as well. Fixed seed, so a result reproduces. It records nothing.
 2. **Approval readiness** (`POST /api/promotion/readiness`, Trading promotion gate). Runs the
@@ -86,9 +86,14 @@ What these deliberately do not do:
   limits, overlapping positions and costs, treats trades as independent, and does not correct for
   the number of rule variants tried; the sweep's selection evidence does that. It is not offered
   as a retained evidence kind and does not feed promotion readiness.
+- For a live target the approval check answers only a caller who could make the approval; it
+  would otherwise tell a reader about another account's overrides and broker connection.
 - A ready approval check is not an approval and is not retained. The approval runs every check
   again. The approval path was not rewritten to call the readiness read; the two share the
   validators, and tests compare their answers for the same drafts.
+- The random-timing comparison prices each trade from the close of the session after its entry
+  decision, not from the decision-day close. A rule that buys after a sharp fall would otherwise
+  be credited with a rebound it could not have traded.
 - The awaiting-evidence list resolves nothing and offers no per-order action. Synchronize and
   reconcile remains the one route to broker truth.
 

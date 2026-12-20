@@ -276,11 +276,15 @@ to trade.
 Method:
 
 - The backtest runs once. Only closed trades are compared. Each keeps its instruments, sides,
-  leg weights (each leg's share of the entry notional) and holding length.
+  leg weights and holding length.
 - The sessions are the days on which every traded instrument has a close. A trade's return over
   a window is the sum over its legs of weight × sign × (close at the end / close at the start
-  − 1), with bought legs positive and sold legs negative. The window runs from the close of the
-  day the rule decided to enter to the close of the day an exit condition fired.
+  − 1), with bought legs positive and sold legs negative. A leg's weight is its entry notional
+  over the larger of the trade's bought and sold notional, the base the run divides a trade's
+  result by. A rule decides on one close and the run fills on the next session, so the window
+  runs from the close of the session after the entry decision to the close of the session after
+  the exit decision. The move between a decision and that first close could not have been
+  captured and is left out; a trade whose exit decision falls on the last session is excluded.
 - The actual figure is the mean of that return over the trades at their real dates. One draw
   moves every trade to a start session chosen uniformly from those that leave room for its
   holding length and takes the same mean. The request sets the number of draws (100 to 5,000,

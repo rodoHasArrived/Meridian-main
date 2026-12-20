@@ -28,4 +28,6 @@ export interface PromotionApprovalReadiness {
   gates: PromotionReadinessGate[];
   items: PromotionReadinessItem[];
   unusedEvidenceReferences: string[];
+  /** When the server ran the checks. Overrides, breakers and trust evidence can change after it. */
+  checkedAt: string;
 }

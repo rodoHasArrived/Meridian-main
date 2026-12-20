@@ -2,6 +2,7 @@ using FluentAssertions;
 using Meridian.Execution;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
+using Meridian.Execution.Services;
 using Xunit;
 
 namespace Meridian.Tests.Execution;
@@ -64,6 +65,9 @@ public sealed partial class BrokerageOrderRecoveryTests
 
         await gateway.PublishAsync(Report(request.ClientOrderId!, OrderStatus.Filled, 10m));
         (await ReadFillAsync(oms)).FilledQuantity.Should().Be(6m);
+        // The recovery flag clears when the report has been checkpointed, just after the fill is
+        // published; wait for the report stream to pass a marker before reading it.
+        await DrainThroughMarkerAsync(oms, gateway);
 
         oms.GetOrdersAwaitingBrokerEvidence(FundAccountId).Should().BeEmpty(
             "the broker's final fill is the evidence the order was waiting for");

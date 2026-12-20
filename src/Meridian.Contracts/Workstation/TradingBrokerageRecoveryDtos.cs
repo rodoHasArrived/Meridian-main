@@ -22,8 +22,11 @@ public sealed record TradingBrokerageRecoveryDto(
 /// One retained order the broker has not yet confirmed the outcome of. Quantities are the last
 /// state this host fully processed; the broker may have filled or cancelled more.
 /// </summary>
-/// <param name="Uncertainty">Stable code: SubmissionOutcome, CancelOutcome, AmendmentOutcome or WorkingOrderUnverified.</param>
-/// <param name="UnconfirmedQuantity">Order quantity less the fill processed here: the exposure still reserved.</param>
+/// <param name="Uncertainty">Stable code: SubmissionOutcome, CancelOutcome, AmendmentOutcome, WorkingOrderUnverified or TerminalOutcomeUnverified.</param>
+/// <param name="UnconfirmedQuantity">
+/// Last known order quantity less the fill processed here. Not a statement of reserved exposure:
+/// a finished order reserves nothing, and an unconfirmed replace may have changed the quantity.
+/// </param>
 public sealed record TradingBrokerageOrderAwaitingEvidenceDto(
     string OrderId,
     string? BrokerOrderId,

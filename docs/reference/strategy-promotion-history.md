@@ -39,9 +39,13 @@ The `/api/promotion/history` endpoint returns this model directly, so these fiel
 
 `POST /api/promotion/readiness` takes the same body as `/api/promotion/approve` and reports what
 an approval of that draft would be refused for. It is a read: it reserves no decision, writes no
-audit entry, creates no target run and grants no authority. It needs `ViewStrategies` or
-`ManageStrategies` and the workstation tenant and company scope; a run outside that scope is
-reported as not found.
+audit entry, creates no target run and grants no authority. For a Backtest -> Paper draft it needs
+`ViewStrategies` or `ManageStrategies` and the workstation tenant and company scope. For a
+Paper -> Live draft the checks disclose facts about the run's fund account (its broker connection,
+its overrides, its paper review), so the route answers only a caller who could make that approval:
+`ManageStrategies`, a human reviewer, and trade authority over the run's account. Anyone else gets
+`403`. A run outside the caller's scope is reported as not found, the same as a run that does not
+exist. The route is rate limited like the approval.
 
 The answer (`PromotionApprovalReadiness`) carries:
 
@@ -53,7 +57,9 @@ The answer (`PromotionApprovalReadiness`) carries:
   draft acknowledges it, whether the evidence reference filed under it is `Missing`, `Invalid` or
   `Accepted`, the reference that was checked, and what is wrong with it.
 - `unusedEvidenceReferences`: references not filed under a required item, which count for nothing.
-- `canApprove` and `firstBlocker`, the refusal an approval made at that moment would return.
+- `canApprove` and `firstBlocker`, the refusal an approval made at that moment would return, and
+  `checkedAt`, when the checks ran. A run that already has an approved decision is reported as
+  blocked: no new decision can be made, although approving again returns the retained one.
 
 The approval stops at its first refusal, and a refused live approval is itself retained in the
 audit trail. This read lets a reviewer see all fifteen live items at once without leaving refused

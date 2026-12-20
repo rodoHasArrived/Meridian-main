@@ -16,21 +16,28 @@ public sealed class TradingBrokerageOrdersAwaitingEvidenceTests
     private static readonly DateTimeOffset Created = new(2026, 12, 18, 14, 30, 0, TimeSpan.Zero);
 
     [Theory]
-    [InlineData(OrderStatus.PendingNew, false, "SubmissionOutcome")]
-    [InlineData(OrderStatus.PendingCancel, false, "CancelOutcome")]
-    [InlineData(OrderStatus.Accepted, false, "WorkingOrderUnverified")]
-    [InlineData(OrderStatus.PartiallyFilled, false, "WorkingOrderUnverified")]
-    [InlineData(OrderStatus.Cancelled, false, "WorkingOrderUnverified")]
-    [InlineData(OrderStatus.Accepted, true, "AmendmentOutcome")]
-    [InlineData(OrderStatus.PendingCancel, true, "AmendmentOutcome")]
-    public void Describe_NamesTheOpenQuestionFromTheRetainedState(OrderStatus status, bool pendingAmendment, string expected)
+    [InlineData(OrderStatus.PendingNew, null, false, "SubmissionOutcome")]
+    [InlineData(OrderStatus.PendingNew, "broker-1", false, "WorkingOrderUnverified")]
+    [InlineData(OrderStatus.PendingCancel, "broker-1", false, "CancelOutcome")]
+    [InlineData(OrderStatus.Accepted, "broker-1", false, "WorkingOrderUnverified")]
+    [InlineData(OrderStatus.PartiallyFilled, "broker-1", false, "WorkingOrderUnverified")]
+    [InlineData(OrderStatus.Cancelled, "broker-1", false, "TerminalOutcomeUnverified")]
+    [InlineData(OrderStatus.Expired, "broker-1", false, "TerminalOutcomeUnverified")]
+    [InlineData(OrderStatus.Filled, "broker-1", false, "TerminalOutcomeUnverified")]
+    [InlineData(OrderStatus.Rejected, null, false, "TerminalOutcomeUnverified")]
+    [InlineData(OrderStatus.Accepted, "broker-1", true, "AmendmentOutcome")]
+    [InlineData(OrderStatus.PendingCancel, "broker-1", true, "AmendmentOutcome")]
+    public void Describe_NamesTheOpenQuestionFromTheRetainedState(
+        OrderStatus status, string? brokerOrderId, bool pendingAmendment, string expected)
     {
         var rows = TradingOperatorReadinessService.DescribeOrdersAwaitingBrokerEvidence(
-            [new BrokerageOrderAwaitingEvidence(State("order-1", status, 100m, 0m), "broker-1", pendingAmendment)]);
+            [new BrokerageOrderAwaitingEvidence(State("order-1", status, 100m, 0m), brokerOrderId, pendingAmendment)]);
 
         rows.Should().ContainSingle().Which.Uncertainty.Should().Be(expected);
         rows[0].LastKnownStatus.Should().Be(status.ToString());
         rows[0].Detail.Should().NotBeNullOrWhiteSpace();
+        if (brokerOrderId is not null)
+            rows[0].Detail.Should().NotContain("no acknowledgement", "a retained broker identity is an acknowledgement");
     }
 
     [Fact]
