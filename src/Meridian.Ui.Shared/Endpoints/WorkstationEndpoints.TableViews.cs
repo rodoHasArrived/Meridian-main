@@ -192,7 +192,7 @@ public static partial class WorkstationEndpoints
             // Mirrors the portfolio/trading position reads used by the instrument dossier.
             "instrument-dossier-positions",
             "trading-positions", "trading-orders", "trading-fills", "trading-execution-audit", "trading-execution-blotter",
-            "trading-broker-order-discrepancies", "trading-broker-affected-runs",
+            "trading-broker-order-discrepancies", "trading-broker-affected-runs", "trading-broker-orders-awaiting-evidence",
             "trading-cancel-incident-orders",
             "account-balance-history",
             // Mirrors /api/execution/journal/* and /api/portfolio/cash-ladder/comparison.
