@@ -25,6 +25,7 @@
     "screenshots": "node ../../../scripts/dev/capture-web-screenshots.mjs",
     "verify:shell": "node scripts/verify-shell.mjs",
     "verify:financial-ui": "node scripts/verify-financial-ui.mjs",
+    "verify:strategy-comparison": "node scripts/verify-strategy-comparison.mjs",
     "verify:investigations": "node scripts/verify-investigations.mjs",
     "smoke:workstation": "node scripts/smoke-workstation.mjs",
     "e2e:historical-window": "node scripts/e2e-historical-identifier-window.mjs",

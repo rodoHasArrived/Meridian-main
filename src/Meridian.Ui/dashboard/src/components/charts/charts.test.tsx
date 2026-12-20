@@ -99,7 +99,7 @@ describe("chart accessibility", () => {
     // Caption defaults to the chart label; the table sits outside the role="img" subtree.
     const table = screen.getByRole("table", { name: "AAPL daily data" });
     expect(img.contains(table)).toBe(false);
-    expect(table).toHaveStyle({ position: "absolute", width: "1px", height: "1px", overflow: "hidden" });
+    expect(table.parentElement).toHaveStyle({ position: "absolute", width: "1px", height: "1px", overflow: "hidden" });
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Period", "Value"]);
     expect(screen.getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Jan", "Feb"]);
     expect(screen.getAllByRole("cell").map((c) => c.textContent)).toEqual(["100", "110"]);
@@ -126,7 +126,7 @@ describe("chart accessibility", () => {
       )
     }
   ])("$name exposes the crosshair slider outside the role=img subtree", ({ renderChart }) => {
-    const { container } = render(renderChart());
+    render(renderChart());
     const slider = screen.getByRole("slider");
     const img = screen.getByRole("img");
 
@@ -134,7 +134,7 @@ describe("chart accessibility", () => {
     expect(img).toHaveAccessibleDescription("Three bars.");
     expect(img.contains(slider)).toBe(false);
     expect(slider.closest('[role="img"]')).toBeNull();
-    expect(container.querySelector("svg")).toHaveAttribute("role", "group");
+    expect(slider.closest("svg")).toHaveAttribute("role", "group");
     // Still the top-most element of the same svg so it keeps capturing pointer input.
     expect(slider.closest("svg")).toBe(img.closest("svg"));
     expect(slider.closest("svg")?.lastElementChild).toBe(slider);
@@ -155,6 +155,16 @@ describe("chart accessibility", () => {
 });
 
 describe("EquityCurve", () => {
+  it("pairs four distinct patterns with equity legends and disambiguates repeated months", () => {
+    const { container } = render(<EquityCurve
+      series={["A","B","C","D"].map(label => ({ label, color: "black", points: [1, 2, 3, 4] }))}
+      labels={["2025-01-01","2025-01-25","2025-02-05","2025-03-31"]} />);
+    const patterns = (selector: string) => Array.from(container.querySelectorAll(selector), el => el.getAttribute("stroke-dasharray"));
+    expect(new Set(patterns("path[data-series]")).size).toBe(4);
+    expect(patterns("li line")).toEqual(patterns("path[data-series]"));
+    expect(screen.getByText("Jan 25")).toBeVisible();
+  });
+
   it("renders a legend and a series path", () => {
     const { container } = render(
       <EquityCurve

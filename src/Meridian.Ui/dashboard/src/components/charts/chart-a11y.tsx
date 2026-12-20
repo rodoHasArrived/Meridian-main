@@ -43,33 +43,36 @@ const VISUALLY_HIDDEN: CSSProperties = {
 // visually hidden table beside them.
 export const ChartDataTable = memo(function ChartDataTable({ data, label }: { data: ChartAccessibleData; label: string }) {
   return (
-    <table style={VISUALLY_HIDDEN}>
-      <caption>{data.caption ?? `${label} data`}</caption>
-      <thead>
-        <tr>
-          {data.columns.map((column, c) => (
-            <th key={c} scope="col">
-              {column}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {data.rows.map((row, r) => (
-          <tr key={r}>
-            {row.map((cell, c) =>
-              c === 0 ? (
-                <th key={c} scope="row">
-                  {cell}
-                </th>
-              ) : (
-                <td key={c}>{cell}</td>
-              )
-            )}
+    // A table retains its intrinsic minimum width even when clipped. Hide its wrapper instead.
+    <div style={VISUALLY_HIDDEN}>
+      <table>
+        <caption>{data.caption ?? `${label} data`}</caption>
+        <thead>
+          <tr>
+            {data.columns.map((column, c) => (
+              <th key={c} scope="col">
+                {column}
+              </th>
+            ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {data.rows.map((row, r) => (
+            <tr key={r}>
+              {row.map((cell, c) =>
+                c === 0 ? (
+                  <th key={c} scope="row">
+                    {cell}
+                  </th>
+                ) : (
+                  <td key={c}>{cell}</td>
+                )
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 });
 
