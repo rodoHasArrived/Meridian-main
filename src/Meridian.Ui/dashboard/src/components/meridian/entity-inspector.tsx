@@ -1,3 +1,5 @@
+import { recordKey, usePersonalDesk } from "./personal-workstation";
+import { Button } from "@/components/ui/button";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useInRouterContext, useLocation } from "react-router-dom";
 import { Drawer, DrawerBody, DrawerFooter } from "@/components/ui/drawer";
@@ -40,6 +42,7 @@ export function EntityInspectorProvider({ children, scopeKey, sessionIdentity, r
   refreshSequence?: string | number;
 }) {
   const location = useLocation();
+  const desk = usePersonalDesk();
   const contextKey = JSON.stringify([location.pathname, location.search, location.hash, scopeKey, refreshSequence]);
   const [selection, setSelection] = useState<Selection | null>(null);
   // This comparison withholds old details in the same render as a route, scope, session or refresh change.
@@ -49,10 +52,12 @@ export function EntityInspectorProvider({ children, scopeKey, sessionIdentity, r
   }, [contextKey, sessionIdentity]);
   const open = useCallback((record: EntityInspectorRecord) => {
     if (!record.id.trim() || !isWorkspaceHref(record.workspaceHref)) return;
+    desk?.visit(record);
     setSelection({ record, contextKey, sessionIdentity });
-  }, [contextKey, sessionIdentity]);
+  }, [contextKey, sessionIdentity, desk]);
   const close = useCallback(() => setSelection(null), []);
   const record = current?.record;
+  const favorite = record && desk?.starred.some(item => recordKey(item) === recordKey(record));
   return <EntityInspectorContext.Provider value={sessionIdentity ? open : null}>
     {children}
     <Drawer open={Boolean(record)} onClose={close} title={record ? `${record.label} details` : "Entity details"} className="max-w-[30rem]">
@@ -85,7 +90,11 @@ export function EntityInspectorProvider({ children, scopeKey, sessionIdentity, r
             <p className="mt-2 break-all font-mono text-xs">{record.kind}: {record.id}</p>
           </details>
         </DrawerBody>
-        <DrawerFooter><Link className="text-sm font-semibold underline underline-offset-4" to={record.workspaceHref}>Open in workspace</Link></DrawerFooter>
+        <DrawerFooter>
+          {desk && <Button size="sm" variant="outline" aria-pressed={favorite} onClick={() => desk.toggleRecord(record)}>
+            {favorite ? "Remove from favorites" : "Favorite this record"}
+          </Button>}
+          <Link className="text-sm font-semibold underline underline-offset-4" to={record.workspaceHref}>Open in workspace</Link></DrawerFooter>
       </> : null}
     </Drawer>
   </EntityInspectorContext.Provider>;

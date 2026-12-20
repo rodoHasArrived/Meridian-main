@@ -1,3 +1,4 @@
+import { usePersonalDesk } from "./personal-workstation";
 import { useEffect, useRef, useState, type FocusEvent } from "react";
 import { History, ListChecks, MonitorUp, SlidersHorizontal } from "lucide-react";
 import { Popover } from "@/components/ui/popover";
@@ -59,6 +60,7 @@ export function WorkstationUtilities({
   onOpenActivity,
   desktopPage = "Portfolio"
 }: WorkstationUtilitiesProps) {
+  const desk = usePersonalDesk();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -218,6 +220,12 @@ export function WorkstationUtilities({
                 </p>
               ) : null}
             </li>
+            {desk && <li>
+              <button type="button" className={ITEM_CLASS} onClick={() => { close(); desk.setPanel("arrange"); }}>
+                <SlidersHorizontal className="size-4" aria-hidden="true" />
+                Personalize workstation
+              </button>
+            </li>}
           </ul>
         </div>
       </Popover>

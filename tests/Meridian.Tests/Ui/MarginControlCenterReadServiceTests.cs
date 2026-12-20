@@ -426,6 +426,78 @@ public sealed class MarginControlCenterReadServiceTests : IDisposable
         retained.CertificationNote.Should().Be("First review.");
     }
 
+    [Fact]
+    public async Task GetAsync_NoAuxiliaryEvidence_PreservesContributionsAndOrdering()
+    {
+        var artifact = Artifact("ib-flex", "U1", DateTimeOffset.UtcNow, 500m, 1000m,
+            [Position("U1", "B", 1m, 100m), Position("U1", "A", 1m, 100m), Position("U1", "C", 1m, 200m)]);
+        await WriteArtifactAsync("ib", artifact with { TaxLots = [], ActivityEvents = [], BorrowPositions = [] });
+
+        var account = (await CreateService().GetAsync()).Accounts.Single();
+
+        account.PositionContributions.Select(item => item.Symbol).Should().Equal("C", "A", "B");
+        account.PositionContributions.Should().OnlyContain(item =>
+            item.TaxLotCount == 0 && item.OptionLifecycleEventCount == 0 &&
+            item.BorrowStatus == null && item.BorrowRate == null);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(8)]
+    public async Task GetAsync_ContributionEvidence_PreservesAccountScopeMultiplicityAndFirstBorrow(int extraSymbols)
+    {
+        var positions = new List<StatementCanonicalRecord>
+        {
+            Position("U1", "AaPl", -8m, -810m),
+            Position("u1", "AAPL", -2m, -202.50m),
+            Position("other", "AAPL", 10m, 1000m)
+        };
+        for (var i = 0; i < extraSymbols; i++)
+            positions.Add(Position("U1", $"OTHER{i}", 1m, 10m));
+
+        var artifact = Artifact("ib-flex", "U1", DateTimeOffset.UtcNow, 500m, 1000m, positions);
+        var lot = artifact.TaxLots!.Single() with { Symbol = "aapl" };
+        var activity = artifact.ActivityEvents!.Single();
+        var borrow = artifact.BorrowPositions!.Single() with { Symbol = "Aapl" };
+        await WriteArtifactAsync("ib", artifact with
+        {
+            TaxLots = [lot, lot, lot with { AccountId = "other" }, lot with { Symbol = "UNHELD" }],
+            ActivityEvents =
+            [
+                activity, activity with { Metadata = null }, activity with { Option = null },
+                activity with { Metadata = new Dictionary<string, string> { ["accountId"] = "other" } }
+            ],
+            BorrowPositions =
+            [
+                borrow with { AccountId = "other" },
+                borrow with { AccountId = " ", BorrowRate = null },
+                borrow
+            ]
+        });
+
+        var account = (await CreateService().GetAsync()).Accounts.Single();
+        account.TaxLotCount.Should().Be(3);
+        account.BorrowPositionCount.Should().Be(2);
+        account.OptionLifecycleEventCount.Should().Be(2);
+        account.PositionContributions.Should().HaveCount(extraSymbols + 1);
+        var first = account.PositionContributions.First();
+        first.Symbol.Should().Be("AaPl");
+        first.Quantity.Should().Be(-10m);
+        first.ShadowInitialMargin.Should().Be(1518.75m);
+        first.ShadowMaintenanceMargin.Should().Be(1316.25m);
+        first.TaxLotCount.Should().Be(2);
+        first.OptionLifecycleEventCount.Should().Be(2);
+        first.BorrowStatus.Should().Be("HardToBorrow");
+        first.BorrowRate.Should().BeNull();
+        foreach (var other in account.PositionContributions.Skip(1))
+        {
+            other.TaxLotCount.Should().Be(0);
+            other.OptionLifecycleEventCount.Should().Be(0);
+            other.BorrowStatus.Should().BeNull();
+        }
+    }
+
     private static MarginCertificationReadinessDto Readiness(MarginControlCenterDto center, string accountId)
         => center.Accounts.Single(a => a.AccountId == accountId).CertificationReadiness!;
 

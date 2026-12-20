@@ -72,23 +72,43 @@ export async function createRateRepairBatch(input: CreateRateRepairBatch, option
   return assertRateRepairProposal(result, input);
 }
 export function assertRateRepairProposal(result: RateRepairBatch, input: CreateRateRepairBatch): RateRepairBatch {
+  validateProposalItems(result, input);
+  return result;
+}
+
+function validateProposalItems(result: RateRepairBatch, input: CreateRateRepairBatch) {
+  const mismatch = "The retained repair does not match the reviewed scope, evidence, unit and record versions. Reload retained batches before continuing.";
   if (!sameId(result.batchId, input.requestId) || result.unit !== input.unit || !sameId(result.scope.fundAccountId, input.scope.fundAccountId)
     || !sameId(result.scope.ledgerBookId, input.scope.ledgerBookId) || result.scope.fundProfileId !== input.scope.fundProfileId
     || result.scope.periodId !== input.scope.periodId || result.evidenceId !== input.evidenceId || result.justification !== input.justification
     || Date.parse(result.effectiveFrom) !== Date.parse(input.effectiveFrom)
     || Object.keys(input.cohort).some(key => result.cohort[key as keyof RateRepairCohort] !== input.cohort[key as keyof RateRepairCohort])
-    || result.items.length !== input.items.length || input.items.some(item => !result.items.some(row =>
-      sameId(row.securityId, item.securityId) && row.baseVersion === item.expectedVersion))) {
-    throw new Error("The retained repair does not match the reviewed scope, evidence, unit and record versions. Reload retained batches before continuing.");
+    || result.items.length !== input.items.length) {
+    throw new Error(mismatch);
   }
-  return result;
+
+  // Transport rejects duplicates. Keep lookup order for direct callers too:
+  // any matching version satisfies the proposal, the first row supplies the scalar.
+  const byId = new Map<string, RateRepairItem[]>();
+  for (const row of result.items) {
+    const key = row.securityId.toLowerCase();
+    const rows = byId.get(key);
+    if (rows) rows.push(row);
+    else byId.set(key, [row]);
+  }
+  for (const item of input.items) {
+    if (!byId.get(item.securityId.toLowerCase())?.some(row => row.baseVersion === item.expectedVersion))
+      throw new Error(mismatch);
+  }
+  return byId;
 }
+
 export function assertFrozenRateRepairUnchanged(previous: RateRepairBatch, result: RateRepairBatch): RateRepairBatch {
-  assertRateRepairProposal(result, { requestId: previous.batchId, scope: previous.scope, cohort: previous.cohort,
+  const byId = validateProposalItems(result, { requestId: previous.batchId, scope: previous.scope, cohort: previous.cohort,
     items: previous.items.map(item => ({ securityId: item.securityId, expectedVersion: item.baseVersion })), unit: previous.unit,
     effectiveFrom: previous.effectiveFrom, evidenceId: previous.evidenceId, justification: previous.justification, evidenceAppliesToAllRecords: true });
   if (result.evidenceSha256 !== previous.evidenceSha256 || result.version < previous.version
-    || previous.items.some(item => result.items.find(row => sameId(row.securityId, item.securityId))?.rawValue !== item.rawValue))
+    || previous.items.some(item => byId.get(item.securityId.toLowerCase())?.[0].rawValue !== item.rawValue))
     throw new Error("The command response changed the frozen source scalar or evidence. Refresh retained authority before continuing.");
   return result;
 }

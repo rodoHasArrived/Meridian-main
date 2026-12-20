@@ -1,3 +1,5 @@
+import { PersonalContext, usePersonalWorkstation } from "@/components/meridian/personal-workstation";
+import { PersonalDrawer } from "@/components/meridian/personal-drawer";
 import { Component, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import {
   ArrowRight,
@@ -424,7 +426,6 @@ function AppShell({
   const [commandOpen, setCommandOpen] = useState(false);
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
-  const [compactRail, setCompactRail] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [scopePickerOpen, setScopePickerOpen] = useState(false);
   const [globalRefreshSequence, setGlobalRefreshSequence] = useState(0);
@@ -585,6 +586,9 @@ function AppShell({
   // operator there is nothing to sync (the host preference routes need a session) and the
   // descriptions choice holds for the visit only.
   const preferenceOperatorKey = session && signedInUsername ? `${session.environment}:${signedInUsername}:${session.role}` : null;
+  const personal = usePersonalWorkstation(preferenceOperatorKey
+    ? JSON.stringify([signedInUsername, operator.companyId, session?.role, session?.environment, firstRunStatus?.workspace.id]) : null, operator.generation === 0);
+  const compactRail = personal.arrangement.compact;
   useEffect(() => {
     if (!preferenceOperatorKey || usingDevelopmentFixtures) return undefined;
     return startOperatorPreferenceSync({ operatorKey: preferenceOperatorKey });
@@ -735,6 +739,7 @@ function AppShell({
     // The layout's density applies to this session only. Writing it to the stored preference
     // would announce it and sync it to the host as the operator's global density.
     applySessionDensity(plan.density);
+    if (plan.arrangement) personal.restore(plan.arrangement);
 
     const compacted = compactOperatingScope(plan.operatingScope);
     operatorChoseScopeRef.current = true;
@@ -1098,6 +1103,7 @@ function AppShell({
     <SectionDescriptionPreferences key={JSON.stringify([session?.environment, session?.role])} operatorKey={preferenceOperatorKey}>
     <GlobalRefreshProvider sequence={globalRefreshSequence}>
     <MetricPassportSessionProvider scopeKey={JSON.stringify([operatingScopeInput, refreshStatus.inFlight])} sessionIdentity={session}>
+    <PersonalContext.Provider value={personal}>
     <EntityInspectorProvider scopeKey={JSON.stringify(operatingScopeInput)} sessionIdentity={session} refreshSequence={refreshStatus.inFlight ? 1 : 0}>
     <ScopePickerOpenerProvider open={openScopePicker}>
     <FundAccountScopeSelectionProvider value={fundAccountScopeSelection}>
@@ -1121,7 +1127,7 @@ function AppShell({
         workspaceLabel={headerWorkspace.label}
         navOpen={navOpen}
         compactRail={compactRail}
-        onToggleRail={() => setCompactRail(current => !current)}
+        onToggleRail={() => personal.arrange({ compact: !compactRail })}
         onOpenNavigation={() => setNavOpen(true)}
         commandTrigger={shell.commandPaletteTrigger}
         onOpenCommandPalette={() => setCommandOpen(true)}
@@ -1150,7 +1156,7 @@ function AppShell({
 
       <DegradedModeBanner degradedMode={overview?.degradedMode} />
 
-      <div className="workstation-shell" data-compact-rail={compactRail}>
+      <div className="workstation-shell" data-compact-rail={compactRail} data-inspector-layout={shell.routePresentation.workspaceKey ? personal.arrangement.inspectors[shell.routePresentation.workspaceKey] : undefined}>
         <WorkspaceNav
           className="workstation-rail-desktop"
           rootsOnly={compactRail}
@@ -1405,6 +1411,8 @@ function AppShell({
     </FundAccountScopeSelectionProvider>
     </ScopePickerOpenerProvider>
     </EntityInspectorProvider>
+    <PersonalDrawer scope={operatingScopeInput} />
+    </PersonalContext.Provider>
     </MetricPassportSessionProvider>
     </GlobalRefreshProvider>
     </SectionDescriptionPreferences>
