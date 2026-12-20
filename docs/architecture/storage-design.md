@@ -1120,6 +1120,11 @@ data/
 
 ### 3. Source Conflict Resolution
 
+> **Design sketch, not implemented.** No storage type implements this policy. An unused
+> `ConflictStrategy` enum that mirrored it was removed from `Meridian.Storage` on 2026-12-20.
+> Cross-provider price disagreement is bounded today by `CrossProviderTolerancePolicy`
+> (`src/Meridian.Core/Config/CrossProviderTolerancePolicy.cs`).
+
 **When multiple sources have overlapping data:**
 
 ```csharp
