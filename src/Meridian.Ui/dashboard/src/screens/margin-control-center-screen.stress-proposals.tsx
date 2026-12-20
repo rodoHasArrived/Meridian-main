@@ -1,3 +1,4 @@
+import { cureDeficit } from "@/screens/margin-stress-deficit";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -234,6 +235,13 @@ interface ComparisonRow {
   reverseChange: number | null;
 }
 
+// The solver classifies the exact deficit before amounts are rounded to cents.
+function financingDeficit(account: MarginStressAccountResult, maintenance: boolean | null): boolean | null {
+  if (account.marginLoan === 0 && account.horizonFinancingCostAtStressedRate === 0) return maintenance;
+  if (account.cure?.basis !== "AfterFinancing") return null;
+  return cureDeficit(account.cure.longReductionStatus);
+}
+
 function ProposalComparison({ run, result }: { run: MarginStressRun; result: MarginStressProposalResult }) {
   const { proposal } = result;
   const current = (scenarioName: string): MarginStressAccountResult | undefined =>
@@ -243,14 +251,15 @@ function ProposalComparison({ run, result }: { run: MarginStressRun; result: Mar
   const rows: ComparisonRow[] = result.comparisons.map((comparison) => {
     const before = current(comparison.scenarioName);
     const after = comparison.proposed;
+    const afterFinancing = before?.stressedHeadroomAfterFinancing != null && after.stressedHeadroomAfterFinancing != null;
     return {
       scenarioName: comparison.scenarioName,
       // One basis for both sides: after financing only when both sides computed it.
-      ...(before?.stressedHeadroomAfterFinancing != null && after.stressedHeadroomAfterFinancing != null
+      ...(afterFinancing
         ? { afterFinancing: true, beforeHeadroom: before.stressedHeadroomAfterFinancing, afterHeadroom: after.stressedHeadroomAfterFinancing, headroomChange: comparison.headroomAfterFinancingChange }
         : { afterFinancing: false, beforeHeadroom: before?.stressedModeledHeadroom ?? null, afterHeadroom: after.stressedModeledHeadroom, headroomChange: comparison.stressedHeadroomChange }),
-      currentBreach: comparison.currentModeledBreach,
-      proposedBreach: comparison.proposedModeledBreach,
+      currentBreach: afterFinancing ? financingDeficit(before, comparison.currentModeledBreach) : comparison.currentModeledBreach,
+      proposedBreach: afterFinancing ? financingDeficit(after, comparison.proposedModeledBreach) : comparison.proposedModeledBreach,
       financingChange: comparison.stressedFinancingCostChange,
       reverseChange: comparison.uniformMoveToZeroHeadroomChangePoints
     };
@@ -272,7 +281,7 @@ function ProposalComparison({ run, result }: { run: MarginStressRun; result: Mar
             { id: "headroom", label: "Modeled headroom: current → proposed", exportValue: (row) => row.afterHeadroom, render: (row) => <span className="font-mono tabular-nums">{money(row.beforeHeadroom, currency)} → {money(row.afterHeadroom, currency)}</span> },
             { id: "basis", label: "Headroom basis", exportValue: (row) => (row.afterFinancing ? "AfterFinancing" : "BeforeFinancing"), render: (row) => <>{row.afterFinancing ? "After horizon financing" : "Before financing (financing not computed)"}</> },
             { id: "change", label: "Change", exportValue: (row) => row.headroomChange, render: (row) => <span className="font-mono tabular-nums">{signedMoney(row.headroomChange, currency)}</span> },
-            { id: "breach", label: "Modeled breach", exportValue: (row) => `${breachLabel(row.currentBreach)} → ${breachLabel(row.proposedBreach)}`, render: (row) => <>{breachLabel(row.currentBreach)} → {breachLabel(row.proposedBreach)}</> },
+            { id: "breach", label: "Deficit on shown basis", exportValue: deficitTransition, render: (row) => <>{deficitTransition(row)}</> },
             { id: "financing", label: "Financing cost change", exportValue: (row) => row.financingChange, render: (row) => <span className="font-mono tabular-nums">{signedMoney(row.financingChange, currency)}</span> },
             { id: "reverse", label: "Uniform move to zero: change", exportValue: (row) => row.reverseChange, render: (row) => <span className="font-mono tabular-nums">{row.reverseChange == null ? VALUE_STATE_LABELS.unavailable : `${formatNumber(row.reverseChange, { maximumFractionDigits: 2, signed: true })} pts`}</span> }
           ]}
@@ -296,7 +305,7 @@ export function cureLabel(account: MarginStressAccountResult): string {
   if (!cure) return "Not computed (model before v3)";
   if (cure.basis === "Unavailable") return VALUE_STATE_LABELS.unavailable;
   if (cure.longReductionStatus === "NoDeficit") return "None needed";
-  const deposit = cure.cashDepositToRestoreHeadroom == null ? "deposit unavailable" : `deposit ${money(cure.cashDepositToRestoreHeadroom, account.currency)}`;
+  const deposit = cure.cashDepositToRestoreHeadroom == null ? "deposit unavailable" : `deposit ${formatMoney(cure.cashDepositToRestoreHeadroom, { currency: account.currency.trim() || null, decimals: 2 })}`;
   const sale = cure.longReductionStatus === "Solved"
     ? `or sell ${formatPercent(cure.proRataLongReductionPercent, { maximumFractionDigits: 6 })} of longs (${money(cure.longValueToSell, account.currency)})`
     : cure.longReductionStatus === "ExceedsLongHoldings"
@@ -307,6 +316,10 @@ export function cureLabel(account: MarginStressAccountResult): string {
           ? "no sale percentage at six decimals cures exactly"
         : "no revalued longs to sell";
   return `${deposit}; ${sale}${cure.basis === "BeforeFinancing" ? " (before financing)" : ""}`;
+}
+
+function deficitTransition(row: ComparisonRow): string {
+  return `${breachLabel(row.currentBreach)} → ${breachLabel(row.proposedBreach)}`;
 }
 
 function breachLabel(value: boolean | null): string {
