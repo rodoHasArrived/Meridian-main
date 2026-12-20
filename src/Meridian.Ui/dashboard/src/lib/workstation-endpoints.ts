@@ -271,7 +271,8 @@ export const PROMOTION_API_ENDPOINTS = {
   approve: UI_API_ROUTES.PromotionApprove,
   evaluate: "/api/promotion/evaluate",
   reject: UI_API_ROUTES.PromotionReject,
-  history: UI_API_ROUTES.PromotionHistory
+  history: UI_API_ROUTES.PromotionHistory,
+  readiness: UI_API_ROUTES.PromotionApprovalReadiness
 } as const;
 
 export const PORTFOLIO_API_ENDPOINTS = {

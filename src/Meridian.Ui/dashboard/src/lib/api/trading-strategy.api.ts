@@ -2,7 +2,7 @@
 // Re-exported through @/lib/api.
 import type { ApprovePromotionRequest, RejectPromotionRequest } from "./promotion.contracts";
 import type { StrategySweepResultGroup } from "@/types/workstation-6";
-import type { EquityCurveSummary, LedgerJournalLine, LedgerSummary, LedgerTrialBalanceLine, OrderResult, OrderSubmitRequest, PaperSessionSummary, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, RiskRuleConfig, RiskRuleConfigUpdateRequest, RiskRuleStatus, StrategyRunSummaryApiRecord, RunAttributionSummary, RunCashFlowSummary, RunComparisonRow, RunDiff, RunFillSummary, ReplayFileRecord, ReplayStatus, StrategyRunContinuityDto, StrategyRunReviewPacket, TradingActionResult, CreateExecutionManualOverrideRequest, ExecutionManualOverride, StrategyInterventionPreview, VerifiedOperationOutcome } from "@/types";
+import type { EquityCurveSummary, LedgerJournalLine, LedgerSummary, LedgerTrialBalanceLine, OrderResult, OrderSubmitRequest, PaperSessionSummary, PromotionApprovalReadiness, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, RiskRuleConfig, RiskRuleConfigUpdateRequest, RiskRuleStatus, StrategyRunSummaryApiRecord, RunAttributionSummary, RunCashFlowSummary, RunComparisonRow, RunDiff, RunFillSummary, ReplayFileRecord, ReplayStatus, StrategyRunContinuityDto, StrategyRunReviewPacket, TradingActionResult, CreateExecutionManualOverrideRequest, ExecutionManualOverride, StrategyInterventionPreview, VerifiedOperationOutcome } from "@/types";
 import { EXECUTION_API_ENDPOINTS, PROMOTION_API_ENDPOINTS, REPLAY_API_ENDPOINTS, executionManualOverrideClearEndpoint, executionOrderCancelEndpoint, executionPositionCloseEndpoint, executionSessionCloseEndpoint, riskRuleConfigEndpoint, riskRuleStatusEndpoint, portfolioRunCashFlowsEndpoint, promotionEvaluateEndpoint, replayFilesEndpoint, replaySessionActionEndpoint, strategyActionEndpoint, workstationRunAttributionEndpoint, workstationRunCompareEndpoint, workstationRunContinuityEndpoint, workstationRunDiffEndpoint, workstationRunEquityCurveEndpoint, workstationRunFillsEndpoint, workstationRunHistoryEndpoint, workstationRunLedgerEndpoint, workstationRunLedgerJournalEndpoint, workstationRunLedgerTrialBalanceEndpoint, workstationRunReconciliationEndpoint, workstationRunReconciliationHistoryEndpoint, workstationRunReviewPacketEndpoint, workstationRunSweepsEndpoint, workstationRunTimelineEndpoint, RISK_API_ENDPOINTS, type LedgerJournalQueryOptions, type LedgerTrialBalanceQueryOptions } from "@/lib/workstation-endpoints";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import { isApiError } from "@/lib/api-errors";
@@ -20,6 +20,14 @@ export function evaluatePromotion(runId: string) {
 
 export function approvePromotion(request: ApprovePromotionRequest) {
   return postJson<PromotionDecisionResult>(PROMOTION_API_ENDPOINTS.approve, request);
+}
+
+/**
+ * Runs the approval checks over a draft and reports every refusal. Decides nothing: the server
+ * reserves no decision and writes no audit entry for this read.
+ */
+export function getPromotionApprovalReadiness(request: ApprovePromotionRequest, options?: ApiRequestOptions) {
+  return postJson<PromotionApprovalReadiness>(PROMOTION_API_ENDPOINTS.readiness, request, options);
 }
 
 export function rejectPromotion(request: RejectPromotionRequest) {

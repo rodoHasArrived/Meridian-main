@@ -128,6 +128,21 @@ public sealed partial class OrderManagementSystem
         GetRetainedBrokerageOrders(fundAccountId).Where(order => _recoveryJournal.RequiresRecovery(order.OrderId)).ToArray();
 
     /// <summary>
+    /// The same orders as <see cref="GetRecoveryOrders"/>, each with the broker identity and
+    /// amendment state retained for it, oldest first. A read for an operator who must decide what
+    /// to check at the broker; it changes nothing and resolves nothing.
+    /// </summary>
+    public IReadOnlyList<BrokerageOrderAwaitingEvidence> GetOrdersAwaitingBrokerEvidence(Guid? fundAccountId = null) =>
+        GetRecoveryOrders(fundAccountId)
+            .OrderBy(static order => order.CreatedAt)
+            .ThenBy(static order => order.OrderId, StringComparer.Ordinal)
+            .Select(order => new BrokerageOrderAwaitingEvidence(
+                order,
+                GetBrokerOrderChainForRecovery(order.OrderId).ActiveBrokerOrderId,
+                GetPendingAmendmentForRecovery(order.OrderId) is not null))
+            .ToArray();
+
+    /// <summary>
     /// Broker identities retained for an order: the chain's current member, when an
     /// acknowledgement was retained, and its earlier, replaced members.
     /// </summary>
@@ -324,3 +339,12 @@ public sealed partial class OrderManagementSystem
         }
     }
 }
+
+/// <summary>
+/// A dispatched order whose outcome the broker has not yet established for this process.
+/// <see cref="State"/> is the last state fully processed here, not the broker's.
+/// </summary>
+/// <param name="State">Last locally processed state, including its cumulative fill.</param>
+/// <param name="BrokerOrderId">The broker's identity for the order when an acknowledgement was retained; null when none was.</param>
+/// <param name="HasPendingAmendment">Whether a replace was sent and its outcome is not established.</param>
+public sealed record BrokerageOrderAwaitingEvidence(OrderState State, string? BrokerOrderId, bool HasPendingAmendment);

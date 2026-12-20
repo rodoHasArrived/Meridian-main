@@ -21,6 +21,27 @@ export interface TradingBrokerageRecoveryRun {
   detail: string;
 }
 
+/**
+ * A retained order whose broker outcome is not established. Quantities are the last state the
+ * host fully processed; the broker may have filled or cancelled more.
+ */
+export interface TradingBrokerageOrderAwaitingEvidence {
+  orderId: string;
+  brokerOrderId: string | null;
+  symbol: string;
+  side: string;
+  quantity: number;
+  filledQuantity: number;
+  unconfirmedQuantity: number;
+  lastKnownStatus: string;
+  uncertainty: "SubmissionOutcome" | "CancelOutcome" | "AmendmentOutcome" | "WorkingOrderUnverified" | (string & {});
+  detail: string;
+  strategyId: string | null;
+  runId: string | null;
+  createdAt: string;
+  lastUpdatedAt: string | null;
+}
+
 export interface TradingBrokerageRecovery {
   fundAccountId: string | null;
   providerId: string | null;
@@ -30,4 +51,6 @@ export interface TradingBrokerageRecovery {
   portfolio: TradingBrokerageRecoveryPortfolio | null;
   affectedRuns: TradingBrokerageRecoveryRun[];
   blockingReasons: string[];
+  /** Null or absent when the order book could not be read: unknown, not none. */
+  ordersAwaitingBrokerEvidence?: TradingBrokerageOrderAwaitingEvidence[] | null;
 }

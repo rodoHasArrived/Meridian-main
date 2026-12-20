@@ -49,6 +49,43 @@ public static class PromotionEndpoints
         .Produces(501)
         .RequireWorkstationTenantCompanyScope();
 
+        group.MapPost("/readiness", async (PromotionApprovalRequest request, HttpContext context) =>
+        {
+            if (TryAuthorizePromotionRead(context) is { } authorizationFailure)
+                return authorizationFailure;
+
+            var service = context.RequestServices.GetService<PromotionService>();
+            if (service is null)
+                return Results.Problem("Promotion service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+
+            if (string.IsNullOrWhiteSpace(request.RunId))
+                return Results.BadRequest(new { error = "Enter the run to check." });
+
+            // The approval records the authenticated actor, whatever the body says; check the same.
+            var draft = EndpointAuthorization.TryResolveActor(context, out var actor)
+                ? request with { ApprovedBy = actor }
+                : request;
+            var readiness = await service.PreviewApprovalAsync(
+                    draft,
+                    ResolveStrategyRunScope(context),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+
+            return readiness.Found
+                ? Results.Json(readiness, jsonOptions)
+                : Results.Json(readiness, jsonOptions, statusCode: StatusCodes.Status404NotFound);
+        })
+        .WithName("PreviewPromotionApprovalReadiness")
+        .DeclareNonMutating("Runs the approval checks over a draft and reports them; PreviewApprovalAsync reserves no decision, writes no audit entry and creates no run.")
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<PromotionApprovalReadiness>(200)
+        .Produces(400)
+        .Produces(401)
+        .Produces(403)
+        .Produces<PromotionApprovalReadiness>(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope();
+
         group.MapPost("/approve", async (PromotionApprovalRequest request, HttpContext context) =>
         {
             if (TryAuthorizePromotionMutation(context, jsonOptions) is { } authorizationFailure)

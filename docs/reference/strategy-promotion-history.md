@@ -34,3 +34,35 @@ use the checklist item as a stable prefix, for example
 durable history before exposing it.
 
 The `/api/promotion/history` endpoint returns this model directly, so these fields are exposed in endpoint payloads.
+
+## Checking an approval before making it
+
+`POST /api/promotion/readiness` takes the same body as `/api/promotion/approve` and reports what
+an approval of that draft would be refused for. It is a read: it reserves no decision, writes no
+audit entry, creates no target run and grants no authority. It needs `ViewStrategies` or
+`ManageStrategies` and the workstation tenant and company scope; a run outside that scope is
+reported as not found.
+
+The answer (`PromotionApprovalReadiness`) carries:
+
+- `gates`, in the order the approval checks them: `REVIEWER_AND_REASON`, `SOURCE_RUN`, `PRIOR_DECISION`,
+  `LIVE_AUTHORIZATION` (live targets, when a live authorization service is registered),
+  `PROMOTION_POLICY`, `DATA_PROVENANCE` and `EXECUTION_CONTROLS` (live targets). Each is `Passed`
+  or `Blocked` with every reason it gave.
+- `items`, one per checklist item the target mode requires, in the server's order: whether the
+  draft acknowledges it, whether the evidence reference filed under it is `Missing`, `Invalid` or
+  `Accepted`, the reference that was checked, and what is wrong with it.
+- `unusedEvidenceReferences`: references not filed under a required item, which count for nothing.
+- `canApprove` and `firstBlocker`, the refusal an approval made at that moment would return.
+
+The approval stops at its first refusal, and a refused live approval is itself retained in the
+audit trail. This read lets a reviewer see all fifteen live items at once without leaving refused
+attempts behind. It uses the validators the approval uses. A ready answer is not an approval and
+is not retained: `/api/promotion/approve` runs every check again when the decision is made, and an
+override can expire or a circuit breaker can open between the two calls.
+
+The Trading promotion gate shows this as **Approval readiness**. The browser no longer needs its
+own copy of the required list to know what is outstanding; its copy had fallen behind the server
+(`PAPER_EXECUTION_MODEL_REVIEWED` was missing), so every Paper -> Live approval sent from the
+browser was refused as an incomplete checklist. The copy is corrected and
+`PromotionChecklistBrowserParityTests` fails when the two lists differ again.

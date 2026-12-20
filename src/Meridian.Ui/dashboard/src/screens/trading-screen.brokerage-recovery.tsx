@@ -11,7 +11,8 @@ import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import type { DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { formatCurrency, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
-import type { TradingBrokerageRecoveryRun, TradingExecutionReconciliationBreak, TradingOperatorReadiness } from "@/types";
+import type { TradingBrokerageOrderAwaitingEvidence, TradingBrokerageRecoveryRun, TradingExecutionReconciliationBreak, TradingOperatorReadiness } from "@/types";
+import { formatNumber } from "@/lib/format";
 
 type RecoveryBreak = TradingExecutionReconciliationBreak & { rowId: string };
 
@@ -27,6 +28,24 @@ const runColumns: DenseDataTableColumn<TradingBrokerageRecoveryRun>[] = [
   { id: "strategy", label: "Strategy", render: (row) => row.strategyId },
   { id: "status", label: "Status", render: (row) => row.status },
   { id: "impact", label: "Recovery impact", render: (row) => <span className="whitespace-normal">{row.detail}</span> }
+];
+
+const UNCERTAINTY_LABELS: Record<string, string> = {
+  SubmissionOutcome: "Submission not confirmed",
+  CancelOutcome: "Cancel not confirmed",
+  AmendmentOutcome: "Replace not confirmed",
+  WorkingOrderUnverified: "Not verified since retained"
+};
+
+const quantity = (value: number) => formatNumber(value, { maximumFractionDigits: 6 });
+
+const awaitingColumns: DenseDataTableColumn<TradingBrokerageOrderAwaitingEvidence>[] = [
+  { id: "order", label: "Order", render: (row) => <><span className="font-mono font-semibold">{row.symbol}</span> <span>{row.side}</span><dl className="mt-1 font-mono text-xs"><dt className="text-muted-foreground">Local</dt><dd>{row.orderId}</dd><dt className="mt-1 text-muted-foreground">Broker</dt><dd>{row.brokerOrderId ?? "No acknowledgement retained"}</dd></dl></> },
+  { id: "open", label: "Open question", render: (row) => <><span className="font-semibold">{UNCERTAINTY_LABELS[row.uncertainty] ?? row.uncertainty}</span><p className="mt-1 text-xs text-muted-foreground whitespace-normal">{row.detail}</p></> },
+  { id: "quantity", label: "Unconfirmed / order", align: "right", render: (row) => <span className="font-mono">{quantity(row.unconfirmedQuantity)} / {quantity(row.quantity)}</span> },
+  { id: "filled", label: "Fill booked here", align: "right", render: (row) => <span className="font-mono">{quantity(row.filledQuantity)}</span> },
+  { id: "status", label: "Last processed status", render: (row) => <>{row.lastKnownStatus}<p className="mt-1 font-mono text-xs text-muted-foreground">{timestamp(row.lastUpdatedAt ?? row.createdAt)}</p></> },
+  { id: "run", label: "Strategy / run", render: (row) => <span className="font-mono text-xs whitespace-normal">{row.strategyId ?? "Manual"}{row.runId ? ` · ${row.runId}` : ""}</span> }
 ];
 
 const ACCOUNT_SETUP_TITLE = "Choose a fund account";
@@ -71,6 +90,7 @@ export function BrokerageRecoveryPanel({ readiness, fundAccountId, brokerageEnvi
     || reconciliation.breakCount !== 0 || reconciliation.breaks.length !== 0 || recovery.blockingReasons.length !== 0;
   const environment = brokerageEnvironment?.trim().toLowerCase() ?? "";
   const needsAccountSetup = !fundAccountId && !error && environment === "paper";
+  const awaitingOrders = recovery?.ordersAwaitingBrokerEvidence ?? null;
   const discrepancies = (reconciliation?.breaks ?? []).map((item, index) => ({ ...item, rowId: `${item.kind}:${index}` }));
   const reasons = [...new Set([...(recovery?.blockingReasons ?? []), ...(portfolio?.warnings ?? [])])];
   const money = (value: number | null | undefined) => portfolio?.currency
@@ -217,6 +237,18 @@ export function BrokerageRecoveryPanel({ readiness, fundAccountId, brokerageEnvi
             columns={discrepancyColumns.map((column) => ({ ...column, exportValue: (row: RecoveryBreak) => column.id === "symbol" ? `${row.symbol ?? "Account"}: ${row.description}` : column.id === "order" ? [row.localOrderId, row.brokerOrderId, row.clientOrderId].filter(Boolean).join(" | ") : column.id === "local" ? row.localValue : row.brokerValue }))} rows={discrepancies} getRowId={(row) => row.rowId}
             ariaLabel="Local and broker order discrepancies"
             emptyText={reconciliation?.status === "Ready" && !blocked ? "No unresolved order discrepancies." : "Order comparison is not verified. An empty result does not establish recovery."} />
+        </div>
+        <div>
+          <h4 className="mb-2 text-xs font-semibold">Orders awaiting broker evidence</h4>
+          <TableWorkbench<TradingBrokerageOrderAwaitingEvidence> workbenchId="trading-broker-orders-awaiting-evidence" sourceKey={`${fundAccountId}:${reconciliation?.reconciledAt ?? "unavailable"}:${awaitingOrders?.length ?? "unknown"}`}
+            sourceDescription="Every retained order in the selected account whose broker outcome is not established. Quantities are the last state processed here, not the broker's."
+            completePopulation={Boolean(awaitingOrders) && scopeMatches && !busy && !error}
+            getSearchText={(row) => `${row.symbol} ${row.side} ${row.orderId} ${row.brokerOrderId ?? ""} ${row.strategyId ?? ""} ${row.runId ?? ""} ${row.uncertainty}`}
+            columns={awaitingColumns.map((column) => ({ ...column, exportValue: (row: TradingBrokerageOrderAwaitingEvidence) => column.id === "order" ? `${row.symbol} ${row.side} ${row.orderId} | ${row.brokerOrderId ?? ""}` : column.id === "open" ? `${row.uncertainty}: ${row.detail}` : column.id === "quantity" ? `${row.unconfirmedQuantity} / ${row.quantity}` : column.id === "filled" ? row.filledQuantity : column.id === "status" ? row.lastKnownStatus : [row.strategyId, row.runId].filter(Boolean).join(" | ") }))}
+            rows={awaitingOrders ?? []} getRowId={(row) => row.orderId}
+            ariaLabel="Orders awaiting broker evidence"
+            emptyText={awaitingOrders ? "No retained order is waiting for broker evidence." : "Retained orders could not be read. An empty list does not mean none are waiting."} />
+          <p className="mt-2 text-xs text-muted-foreground">Synchronize and reconcile asks the broker about each of these. Until it answers, the unconfirmed quantity stays reserved and the order is not sent again.</p>
         </div>
         <div>
           <h4 className="mb-2 text-xs font-semibold">Affected strategy runs</h4>
