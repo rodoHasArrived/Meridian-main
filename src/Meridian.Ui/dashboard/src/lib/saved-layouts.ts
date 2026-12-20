@@ -1,3 +1,4 @@
+import { normalizeArrangement, packArrangement, type Arrangement } from "./workstation-personalization";
 // Saved operator layouts: a named snapshot of the workstation arrangement — the
 // active route (scope query params and all), the operating scope, the display
 // density, and which companion panes are popped out. Serialized through the
@@ -52,6 +53,8 @@ export interface SavedLayoutState {
   route: string;
   operatingScope: AppShellOperatingScopeInput;
   density: Density;
+  /** Optional so previously saved layouts leave the current arrangement unchanged. */
+  arrangement?: Arrangement;
   /** Companion pane ids to re-open on restore (see COMPANION_PANES). */
   panes: string[];
 }
@@ -99,6 +102,7 @@ function serializeLayoutState(state: SavedLayoutState): Record<string, unknown> 
     route: state.route,
     operatingScope: compactScope(state.operatingScope),
     density: state.density,
+    ...(state.arrangement ? { arrangement: packArrangement(state.arrangement) } : {}),
     panes: state.panes
   };
 }
@@ -110,12 +114,14 @@ export function captureLayoutState(input: {
   route: string;
   operatingScope: AppShellOperatingScopeInput;
   density: Density;
+  arrangement?: Arrangement;
   panes: string[];
 }): SavedLayoutState {
   return {
     route: normalizeRoute(input.route),
     operatingScope: compactScope(input.operatingScope),
     density: isDensity(input.density) ? input.density : DEFAULT_DENSITY,
+    ...(input.arrangement ? { arrangement: normalizeArrangement(input.arrangement) } : {}),
     panes: normalizePanes(input.panes)
   };
 }
@@ -133,6 +139,7 @@ export function normalizeLayoutState(value: unknown): SavedLayoutState | null {
     route,
     operatingScope: normalizeScope(record.operatingScope),
     density: isDensity(record.density) ? record.density : DEFAULT_DENSITY,
+    ...(record.arrangement ? { arrangement: normalizeArrangement(record.arrangement) } : {}),
     panes: normalizePanes(record.panes)
   };
 }
@@ -491,6 +498,7 @@ export interface LayoutRestorePlan {
   route: string;
   density: Density;
   operatingScope: AppShellOperatingScopeInput;
+  arrangement?: Arrangement;
   panes: string[];
 }
 
@@ -502,6 +510,7 @@ export function buildLayoutRestorePlan(layout: SavedLayout): LayoutRestorePlan {
     route: layout.state.route,
     density: layout.state.density,
     operatingScope: mergeOperatingScopes(hasExplicitRecordScope(search) ? {} : compactScope(layout.state.operatingScope), selection),
+    ...(layout.state.arrangement ? { arrangement: normalizeArrangement(layout.state.arrangement) } : {}),
     panes: normalizePanes(layout.state.panes)
   };
 }

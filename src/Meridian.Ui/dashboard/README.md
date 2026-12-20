@@ -4749,3 +4749,33 @@ first largest absolute separation. Carried observations are labeled separately.
 Run `npm run verify:strategy-comparison -- /tmp/strategy-comparison` against Vite
 with PORT set to the server port. It supplies four synthetic runs, tests keyboard
 and baseline changes, checks overflow and accessibility, and captures both themes.
+
+### Personal workstation
+
+Open **Favorites** under Today, or use **Workstation utilities → Personalize workstation**
+when the desktop rail is compact. Star the current destination or browse All destinations.
+Favorite pages follow the current financial scope through the same links as the workspace rail.
+They store the catalog destination without record identifiers, search text or financial filters.
+
+Open a record inspector or a supported instrument, position, account or fund detail to
+add its shortcut to Recently visited records. The list keeps the last 20 distinct record
+links. Star a record to keep it separate from the recent list. Clear recent leaves starred
+records alone. Record shortcuts live in memory for this visit and disappear on reload or
+operator change. Opening a shortcut uses the ordinary workspace and its access checks.
+
+Under **Arrange workspace**, select a starting workspace, change the order of all seven
+workspaces, reorder pages or Accounting groups, and choose compact navigation. Shared
+desktop inspectors can sit beside the work list at standard or wide size, or below it.
+Narrow windows retain their existing list and detail controls. Reset arrangement restores
+the original order and sizing without clearing favorites or the starting workspace.
+
+The starting workspace applies on a fresh launch at the bare root. Today, direct links,
+scoped URLs, bookmarks and browser history still open their requested destinations.
+Page favorites, arrangement and startup settings are browser preferences for the signed-in
+operator, company, role, environment and workspace. Changes remain temporary when storage
+is unavailable. Use **Views → Saved layouts** to name an arrangement with the existing
+scope, density and companion panes. Restoring a layout applies the arrangement for this visit.
+Earlier layouts leave the current arrangement intact.
+
+Run `npm run verify:personalization -- /tmp/personalization` against a local Vite server
+with PORT set to the Vite port. The script uses synthetic data and a fresh Chromium context.
