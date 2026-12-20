@@ -3,6 +3,7 @@
 **Owner:** Accounting / Fund Operations
 **Scope:** Local workstation API, configuration DTOs, rule dry-run behavior, manual journal lifecycle actions, and audit evidence
 **Status:** Shared browser/WPF accounting configuration and lifecycle foundation
+**Reviewed:** 2026-12-16
 
 ---
 
@@ -211,7 +212,9 @@ Generated external GL export lines are suppressed unless all retained dimension 
 
 The [journal posting workflow](../operators/external-gl-providers.md#post-meridian-journals-to-quickbooks-online)
 uses `ExternalGlPostingPayload` and the `/api/accounting-system/posting/{fundProfileId}/{ledgerBookId}`
-route group. The retained payload binds the certified destination and mapping version to one
+route group, which has no root route: its routes are `GET`/`POST /policy`, `GET /mapping-profiles`,
+`GET`/`POST /{periodId}/packages`, `GET /{periodId}/packages/{packageId}`,
+`POST /{periodId}/packages/{packageId}/decision` and `GET /{periodId}/packages/{packageId}/audit`. The retained payload binds the certified destination and mapping version to one
 accounting period and exact posted journal lines. Its certification and approval bind a
 content hash. Approval commits alongside the transactional outbox. Provider receipt status
 comes from an append-only history, with a deterministic provider key for each document.
@@ -242,7 +245,7 @@ Implemented in this slice:
 - Manual journal dimensional normalization that propagates fund, entity, sleeve, strategy, investor, capital-account, instrument, tax-lot, cost-center, counterparty, and external GL dimensions from header/rule context into saved JE lines.
 - Production-readiness dimensional reporting certification for period report filters, cross-period report filters, journal dimension filters, and external-export dimension mappings, requiring retained evidence that identifies the selected ledger book before dimensional accounting can be treated as complete for rollout.
 - Durable PostgreSQL payload storage for rich posting-rule definitions and saved Accounting Rules Studio test cases.
-- External accounting provider catalog posture for QBO, Xero, and NetSuite as import-first integrations with posting disabled.
+- External accounting provider catalog posture for QBO, Xero, and NetSuite as import-first integrations. The catalog and the export-package path keep live posting disabled; journal posting to QuickBooks Online is a separate, gated path (see below).
 - External GL mapping-profile list/upsert behavior and guarded export-package creation/certification over the shared AccountingSystem endpoint group, including generated mapped export lines from Meridian-owned ledger totals, retained same-artifact profile/provider/fund-specific evidence requirements for certified mapping profiles, ledger-book-scoped mapping requirements for scoped exports, retained ledger-book-scoped export-control evidence requirements for export-package review readiness, and package-, book-, certification-, and period-specific retained approval/certification/sign-off/review evidence requirements for export certification plus certification blockers for wrong-book mapping profiles, missing account mappings, unmapped reconciled GL accounts, uncertified dimension mappings, incomplete fund/entity dimension coverage, ledger-empty packages, posting-enabled retained packages, draft packages, evidence-weak packages, split mapping/export evidence, package/period-mismatched evidence, and duplicate certifications.
 - Close-period plan projection over Operations Continuity workflow state, including checklist dependency ordering, close-calendar milestone rows, role-scoped sign-off requirement rows, dependency-enforced task sign-off, retained task sign-off rows with approval/sign-off/control/review evidence that identifies the task/workflow/period, sign-off rows from approvals, period-lock posture, materiality policy, late-adjustment review requests with journal/workflow/period-specific evidence, and retained late-adjustment approval/rejection decisions with request/journal/workflow/period-specific approval/rejection/decision/review evidence requirements.
 - File-backed late-adjustment retention and accounting report package history when Financial Operations is registered with `StorageOptions`.
@@ -252,5 +255,5 @@ Implemented in this slice:
 
 Still guarded or future work:
 
-- External GL live posting remains disabled. QBO import/reconciliation evidence, Xero/NetSuite planned import rows, mapping-profile upsert, certification-state validation, and guarded export-package artifacts exist, but live QBO/Xero/NetSuite posting still requires an explicit approved adapter and release gate.
+- Journal posting to QuickBooks Online is implemented behind gates: `QuickBooksOnlinePostingProvider`, `ExternalGlPostingDispatcher` and `ExternalGlPostingService`, the posting route group above and migration `V_ledger_082__external_gl_posting.sql`. It needs a PostgreSQL ledger, a verified tenant-owned QuickBooks connection, a book posting policy (set by `AdminMaintenance`) and an approved, certified package per period; see the [operator procedure](../operators/external-gl-providers.md#post-meridian-journals-to-quickbooks-online). Live posting to Xero and NetSuite has no adapter, and the export-package path above still certifies only packages with live posting disabled.
 - Close-management still relies on Operations Continuity for workflow command transitions; configurable sign-off matrix administration beyond the projected workflow-owner requirements, rendered statement artifact byte generation/download execution, package approval workflow execution, and restatement execution remain separate Financial Operations service work.

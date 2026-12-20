@@ -2,9 +2,8 @@
 
 **Status:** canonical  
 **Owner:** core-team  
-**Reviewed:** 2026-08-03
+**Reviewed:** 2026-12-16
 
-Last reviewed: 2026-08-03
 Scope: workstation contracts and shared service/ledger interfaces consumed by workstation APIs.
 
 This matrix defines compatibility commitments for:
@@ -79,9 +78,9 @@ Policy requirements:
 
 Any pull request touching scoped surfaces must pass:
 
-1. **Standard PR gates:** existing build/test/format gates in `.github/workflows/pr-checks.yml`.
+1. **Standard PR gates:** the build, test and format lanes behind `Meridian CI / quality-gate` (`.github/workflows/meridian-ci.yml`).
 2. **Contract review packet:** `scripts/generate_contract_review_packet.py` for the same base/head range. The packet summarizes tracked surfaces, change category, migration-note status, and reviewer checklist items for the weekly interop cadence.
-3. **Contract compatibility gate:** `scripts/check_contract_compatibility_gate.py` from the `contract-compatibility` PR job and the release workflow. The gate flags public type/member/route removals, shared `UiApiRoutes` constant removals or value changes, scoped record constructor parameter and enum-member removals, and **new v1 required DTO fields** (non-nullable additions without null/default compatibility).
+3. **Contract compatibility gate:** `scripts/check_contract_compatibility_gate.py` for the same base/head range. **No workflow in `.github/workflows/` runs this gate or the review-packet script today** (checked 2026-12-16), so run both locally and attach the output to the PR; the scripts take `--base`, `--head`, `--pr-body-file`, `--output` and `--markdown-output`. The gate flags public type/member/route removals, shared `UiApiRoutes` constant removals or value changes, scoped record constructor parameter and enum-member removals, and **new v1 required DTO fields** (non-nullable additions without null/default compatibility).
 4. **Contract regression tests (required when contract code changes):**
    - targeted workstation contract serialization/deserialization tests,
    - strategy service interface compatibility tests,
@@ -146,9 +145,10 @@ the weekly interop notes and, when readiness status changes, in `kernel-readines
 For v1 contract deltas, include the compatibility-gate output in the packet attachment and explicitly
 confirm these assertions in the interop note: **(a)** no route removal/rename, **(b)** no required-field
 regression for existing DTOs, and **(c)** additive-only enum/field evolution.
-Pull request checks also upload a `contract-review-packet` artifact and append the Markdown packet
-to the contract-compatibility job summary so reviewers can inspect tracked surfaces and blocking
-findings even when the compatibility gate fails.
+Pull request checks do not currently upload a `contract-review-packet` artifact or run a
+contract-compatibility job; the workflow this page used to name (`pr-checks.yml`) no longer exists.
+Until a workflow runs the gate again, paste the Markdown packet into the PR body so reviewers can
+inspect tracked surfaces and blocking findings.
 
 ## Weekly Interop Owner Decisions
 
@@ -162,7 +162,7 @@ findings even when the compatibility gate fails.
 Use this section for every potential contract-breaking change. Entries must be append-only.
 
 - 2026-04-21: Established initial compatibility matrix and CI policy gate for workstation contracts/services/ledger/endpoints. No runtime break introduced in this change.
-- 2026-04-25: Wired the contract compatibility gate into `.github/workflows/pr-checks.yml` so pull requests and releases both enforce the matrix. No runtime contract break introduced.
+- 2026-04-25: Wired the contract compatibility gate into `.github/workflows/pr-checks.yml` so pull requests and releases both enforce the matrix. No runtime contract break introduced. *(Superseded: as of 2026-12-16 that workflow no longer exists and no workflow runs the gate.)*
 - 2026-04-26: Expanded the compatibility gate to detect scoped record constructor parameter and enum-member removals, with focused Python regression coverage. No runtime contract break introduced.
 - 2026-04-26: Added `UiApiRoutes.cs` route constants to the compatibility scope and gate heuristics so shared route removals or string changes require migration notes. No runtime contract break introduced.
 - 2026-04-26: Added additive trading-readiness control evidence fields (`TradingControlEvidenceDto`, `TradingControlReadinessDto.RecentEvidence`, explainability counts, and warnings) plus `OperatorWorkItemKindDto.ExecutionControl`. Older clients can ignore the new payload fields; enum-aware clients should treat the new work-item kind as an execution-risk blocker.
