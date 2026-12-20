@@ -67,3 +67,56 @@ let ``A resting stop does not spend an immediate attempt but a rejected candidat
                  SimulatedOrderRules.AfterAttempt(FillDuration.Resting, 10L, -5L, true, false))
     Assert.Equal(AttemptOutcome.Cancelled,
                  SimulatedOrderRules.AfterAttempt(FillDuration.Resting, 10L, 0L, false, true))
+
+let private generated =
+    FsCheck.Config.QuickThrowOnFailure.WithMaxTest(500)
+        .WithReplay(Some { Rnd = FsCheck.Rnd(20261221UL); Size = None })
+
+[<Fact>]
+let ``Sibling reductions cannot resell units already executed or affect another group`` () =
+    let group = Guid("12345678-0000-0000-0000-000000000001")
+    let filledId = Guid("12345678-0000-0000-0000-000000000002")
+    let siblingId = Guid("12345678-0000-0000-0000-000000000003")
+    let property (size: int) (prior: int) (next: int) (shortEntry: bool) =
+        let direction = if shortEntry then 1L else -1L
+        let quantity = 1L + abs (int64 size)
+        let filled = abs (int64 prior) % quantity
+        let increment = 1L + abs (int64 next)
+        let change id key =
+            SimulatedOrderRules.ReconcileSibling(filledId, group, direction * increment, id, key,
+                                                 direction * quantity, direction * filled)
+        Assert.Equal(SiblingChange.Keep, change filledId (Nullable group))
+        Assert.Equal(SiblingChange.Keep, change siblingId (Nullable filledId))
+        Assert.Equal(SiblingChange.Keep, change siblingId (Nullable()))
+        let outstanding =
+            match change siblingId (Nullable group) with
+            | SiblingChange.Cancel -> 0L
+            | SiblingChange.Resize total ->
+                Assert.Equal(direction, int64 (sign total))
+                Assert.True(abs total > filled)
+                abs total - filled
+            | SiblingChange.Keep -> failwith "An execution must consume the sibling's remaining quantity."
+        Assert.Equal(max 0L (quantity - filled - increment), outstanding)
+        true
+    FsCheck.Check.One(generated, property)
+
+[<Fact>]
+let ``Reordered broker acknowledgements cannot reduce cumulative fills or grant a resize`` () =
+    let property (quantity: int) (executed: int) (cumulative: int) =
+        let size = 1m + abs (decimal quantity)
+        let watermark = abs (decimal executed) % size
+        let requested = abs (decimal cumulative)
+        let current =
+            OrderState(OrderId = "order", Symbol = "ABC", Side = OrderSide.Sell, Type = OrderType.Limit,
+                       Quantity = size, FilledQuantity = watermark, AverageFillPrice = Nullable 50m,
+                       Status = OrderStatus.Accepted)
+        let evidence = report ExecutionReportType.New OrderStatus.PendingNew requested (Nullable 50m)
+        match apply current evidence with
+        | BrokerReportChange.Update (status, total, filled, price) ->
+            Assert.Equal(size, total)
+            Assert.Equal(min size (max watermark requested), filled)
+            Assert.Equal((if filled > 0m then OrderStatus.PartiallyFilled else OrderStatus.Accepted), status)
+            Assert.Equal(Nullable 50m, price)
+        | _ -> failwith "The working order must retain its execution watermark."
+        true
+    FsCheck.Check.One(generated, property)
