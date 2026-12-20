@@ -136,7 +136,7 @@ export function EquityCurve({
               <svg aria-hidden="true" width="26" height="8">
                 <line x1="0" x2="26" y1="4" y2="4" stroke={s.color} strokeWidth="2" strokeDasharray={seriesPattern(s, k)} />
               </svg>
-              {s.label}
+              <span className="min-w-0">{s.label}</span>
             </li>
           ))}
           {drawdown && (
