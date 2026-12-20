@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import type { PromotionEvaluationResult } from "@/types";
 import {
   buildWalkForwardEvidencePanelState,
@@ -107,6 +108,6 @@ describe("buildWalkForwardEvidencePanelState", () => {
     }));
     expect(state.visible).toBe(true);
     expect(state.statusTone).toBe("success");
-    expect(state.recordedRows.find((row) => row.id === "source")?.value).toBe("Not recorded");
+    expect(state.recordedRows.find((row) => row.id === "source")?.value).toBe(VALUE_STATE_LABELS.unavailable);
   });
 });

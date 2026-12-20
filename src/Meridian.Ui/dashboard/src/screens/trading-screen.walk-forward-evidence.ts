@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as workstationApi from "@/lib/api";
-import { formatDecimal, formatPercent, formatTimestamp } from "@/lib/format";
+import { VALUE_STATE_LABELS, formatDecimal, formatPercent, formatTimestamp } from "@/lib/format";
 import type {
   PromotionEvaluationResult,
   RecordWalkForwardEvidenceRequest,
@@ -113,7 +113,7 @@ export function buildWalkForwardEvidenceRows(evidence: StrategyRunWalkForwardEvi
     },
     { id: "degradation", label: "Degradation ratio", value: formatDecimal(evidence.degradationRatio, 2) },
     { id: "windows", label: "Windows", value: String(evidence.windowCount) },
-    { id: "source", label: "Retained report", value: evidence.sourceReference?.trim() || "Not recorded" },
+    { id: "source", label: "Retained report", value: evidence.sourceReference?.trim() || VALUE_STATE_LABELS.unavailable },
     { id: "recorded-at", label: "Recorded", value: formatTimestamp(evidence.recordedAt) }
   ];
 }
