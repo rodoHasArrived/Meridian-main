@@ -67,8 +67,9 @@ order, records a decision or grants authority.
 1. **Random-timing comparison** (`POST /api/workstation/strategy/builder/placebo`, "Placebo"
    tab). Takes a backtest's closed trades and asks what the same instruments, sides, leg weights
    and holding lengths earned when entered on random dates in the same window. Both the actual
-   trades and the random ones are priced close to close, gross of costs, so they are compared on
-   one basis. It reports the actual mean trade return, the random-timing distribution, the
+   trades and the random ones are priced from the close of the decision day to the close of the
+   exit decision day, gross of costs, so they are compared on one basis (the run itself fills on
+   the next bar, so this figure is not the run's own return per trade, which is shown beside it). It reports the actual mean trade return, the random-timing distribution, the
    difference (what timing added beyond drift), and a one-sided, add-one-corrected share of random
    draws that did at least as well. Fixed seed, so a result reproduces. It records nothing.
 2. **Approval readiness** (`POST /api/promotion/readiness`, Trading promotion gate). Runs the
