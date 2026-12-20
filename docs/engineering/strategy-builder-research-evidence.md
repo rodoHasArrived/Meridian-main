@@ -104,6 +104,24 @@ receipts as unreadable. These checks do not authenticate file contents. Back up 
 directory before downgrading. Earlier strict JSON readers can reject the new field.
 No database migration, new route or execution permission is needed.
 
+### Carrying walk-forward figures to the live promotion gate
+
+The paper-to-live promotion policy refuses a paper run that carries no walk-forward
+evidence. In **Trading → Promotion gate**, evaluate the paper run. When the target is live,
+the **Walk-forward evidence** section shows whether evidence is recorded and, if so, the
+out-of-sample Sharpe, out-of-sample max drawdown, degradation ratio, window count, retained
+report and recording time that the policy judged. To record or replace it, copy those
+figures from the retained walk-forward report and name the report. Drawdown is entered in
+percent and sent as a fraction. The gate re-evaluates after the server accepts the figures.
+
+`POST /api/promotion/runs/{runId}/walk-forward-evidence` requires `ManageStrategies`, the
+run's tenant and company scope, finite metrics, a non-negative drawdown, at least one window
+and a non-blank `sourceReference`; a blank reference returns `400`. Figures that fail the
+thresholds are still recorded so the policy can explain the refusal. The evaluation response
+carries `requiresWalkForwardEvidence` and `walkForwardEvidence`. The figures are operator
+transcriptions: the server does not recompute them from the named report, and recording
+replaces earlier evidence on the run.
+
 ## How the review reads evidence
 
 The review is computed on each read from the retained records. It stores nothing.

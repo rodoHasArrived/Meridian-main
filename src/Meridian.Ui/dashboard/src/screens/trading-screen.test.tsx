@@ -189,6 +189,7 @@ vi.mock("@/lib/api", async () => {
     approvePromotion: vi.fn().mockResolvedValue({ success: true, promotionId: "promo-1", newRunId: "paper-1", reason: "approved", auditReference: "audit-promo-1", approvedBy: "operator-7" }),
     rejectPromotion: vi.fn().mockResolvedValue({ success: true, promotionId: "promo-reject-1", newRunId: null, reason: "Promotion rejected: Run breached risk gate.", auditReference: "audit-reject-1", approvedBy: "operator-7" }),
     revokeLiveAuthorization: vi.fn(),
+    recordWalkForwardEvidence: vi.fn(),
     getPromotionHistory: vi.fn().mockResolvedValue([{
       promotionId: "promo-1",
       strategyId: "strat-1",
@@ -1157,6 +1158,68 @@ describe("TradingScreen", () => {
     await user.click(submitButton);
 
     await waitFor(() => expect(api.getExecutionControls).toHaveBeenCalledTimes(2));
+  });
+
+  it("records walk-forward evidence from the live promotion gate and shows the re-evaluated verdict", async () => {
+    const user = userEvent.setup();
+    const blocked = {
+      runId: "paper-7", strategyId: "strat-1", strategyName: "S1", sourceMode: "Paper", targetMode: "Live",
+      isEligible: false, sharpeRatio: 1.4, maxDrawdownPercent: 0.06, totalReturn: 0.12,
+      reason: "Promotion requires operator promotion review.", found: true, ready: true,
+      blockingReasons: ["No walk-forward/out-of-sample evidence is recorded for this run."],
+      requiresWalkForwardEvidence: true, walkForwardEvidence: null
+    };
+    const recorded = {
+      outOfSampleSharpeRatio: 0.92, outOfSampleMaxDrawdownPercent: 0.125, degradationRatio: 0.71,
+      windowCount: 6, recordedAt: "2026-12-20T10:00:00Z", sourceReference: "reports/wf/paper-7.json"
+    };
+    vi.mocked(api.evaluatePromotion)
+      .mockResolvedValueOnce(blocked)
+      .mockResolvedValueOnce({ ...blocked, blockingReasons: ["A manual override is required."], walkForwardEvidence: recorded });
+    vi.mocked(api.recordWalkForwardEvidence)
+      .mockRejectedValueOnce(new Error("Run 'paper-7' was not found."))
+      .mockResolvedValueOnce(recorded);
+
+    await renderTradingScreen();
+    const gate = within(await openPromotionGate(user));
+    fireEvent.change(gate.getByLabelText("Run id"), { target: { value: "paper-7" } });
+    await user.click(gate.getByRole("button", { name: /evaluate gate checks/i }));
+
+    const panel = within(await gate.findByRole("region", { name: "Walk-forward evidence" }));
+    expect(panel.getByText(/No walk-forward evidence is recorded on this run/)).toBeVisible();
+
+    await user.click(panel.getByRole("button", { name: "Record evidence and re-evaluate" }));
+    expect(await panel.findByRole("alert")).toHaveTextContent("Enter the out-of-sample Sharpe ratio");
+    expect(api.recordWalkForwardEvidence).not.toHaveBeenCalled();
+
+    fireEvent.change(panel.getByLabelText("Out-of-sample Sharpe"), { target: { value: "0.92" } });
+    fireEvent.change(panel.getByLabelText("Out-of-sample max drawdown (%)"), { target: { value: "12.5" } });
+    fireEvent.change(panel.getByLabelText("Degradation ratio (OOS / in-sample)"), { target: { value: "0.71" } });
+    fireEvent.change(panel.getByLabelText("Windows evaluated"), { target: { value: "6" } });
+    fireEvent.change(panel.getByLabelText("Retained walk-forward report"), { target: { value: " reports/wf/paper-7.json " } });
+
+    // A server refusal keeps the typed figures for correction.
+    await user.click(panel.getByRole("button", { name: "Record evidence and re-evaluate" }));
+    expect(await panel.findByRole("alert")).toHaveTextContent("Run 'paper-7' was not found.");
+    expect(panel.getByLabelText("Out-of-sample Sharpe")).toHaveValue("0.92");
+    expect(api.evaluatePromotion).toHaveBeenCalledTimes(1);
+
+    await user.click(panel.getByRole("button", { name: "Record evidence and re-evaluate" }));
+    expect(api.recordWalkForwardEvidence).toHaveBeenLastCalledWith("paper-7", {
+      outOfSampleSharpeRatio: 0.92,
+      outOfSampleMaxDrawdownPercent: 0.125,
+      degradationRatio: 0.71,
+      windowCount: 6,
+      sourceReference: "reports/wf/paper-7.json"
+    });
+    await waitFor(() => expect(api.evaluatePromotion).toHaveBeenCalledTimes(2));
+    const refreshed = within(await gate.findByRole("region", { name: "Walk-forward evidence" }));
+    const evidence = within(await refreshed.findByLabelText("Recorded walk-forward evidence"));
+    expect(evidence.getByText("reports/wf/paper-7.json")).toBeVisible();
+    expect(evidence.getByText("12.5%")).toBeVisible();
+    expect(refreshed.getByText("Recorded walk-forward evidence meets the out-of-sample thresholds.")).toBeVisible();
+    expect(refreshed.getByRole("status")).toHaveTextContent("Recorded 6-window walk-forward evidence on paper-7");
+    expect(refreshed.getByRole("button", { name: "Replace evidence and re-evaluate" })).toBeVisible();
   });
 
   it("requires a reason to revoke a live grant and displays its retained outcome", async () => {

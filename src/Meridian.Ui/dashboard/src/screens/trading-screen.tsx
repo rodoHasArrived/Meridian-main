@@ -11,6 +11,7 @@ import { ConfirmActionDialog } from "./trading-screen.confirm-dialog";
 import { cancelAllDisabledReason } from "./trading-screen.cancel-preview";
 import { PaperReconciliationPanel } from "./trading-screen.paper-reconciliation";
 import { PaperSessionTcaPanel } from "./trading-screen.paper-session-tca";
+import { WalkForwardEvidencePanel } from "./trading-screen.walk-forward-evidence-panel";
 import { MarkFreshnessCell } from "@/components/meridian/mark-freshness-cell";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
 import { Link, useLocation } from "react-router-dom";
@@ -1747,6 +1748,11 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                     </div>
                   )}
                 </div>
+                <WalkForwardEvidencePanel
+                  evaluation={promotionGate.evaluation}
+                  reevaluate={promotionGate.evaluateGateChecks}
+                  disabled={promotionGate.busy}
+                />
                 <div className="rounded-lg border border-border/60 p-3 text-xs">
                   <p className="font-semibold">Approval checklist</p>
                   <ul className="mt-2 space-y-2">
