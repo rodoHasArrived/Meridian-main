@@ -1197,8 +1197,8 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
     /// Settles the daily variation margin of an open futures position in <paramref name="accountId"/>
     /// at <paramref name="settlementPrice"/>: cash and realized P&amp;L move by
     /// (settlement − last settlement) × quantity × multiplier, and the settlement becomes the new
-    /// reference price, so the position's unrealized P&amp;L returns to zero at that price. Mirrors
-    /// <c>FuturePosition.SettleDaily</c>. Returns the cash moved; zero, and nothing changes, for a
+    /// reference price, so the position's unrealized P&amp;L returns to zero at that price.
+    /// Returns the cash moved; zero, and nothing changes, for a
     /// flat position, a notional-model position, or an account or symbol that is not held.
     /// </summary>
     public decimal ApplyVariationMarginSettlement(

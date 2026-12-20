@@ -323,7 +323,6 @@ internal sealed class OrderFillProcessor(
                     // ledger attribute the fill's P&L to the strategy and run that placed the order.
                     progress.TradeEvent ??= WithStrategyLineage(order, CreateTradeExecutedEvent(
                         fillIncrement,
-                        progress.CumulativeFilledQuantity,
                         progress.RealizedPnl,
                         progress.NewCash,
                         financialAccountId,
@@ -521,7 +520,6 @@ internal sealed class OrderFillProcessor(
 
     private static TradeExecutedEvent CreateTradeExecutedEvent(
         ExecutionReport fillIncrement,
-        decimal cumulativeFilledQuantity,
         decimal realizedPnl,
         decimal newCash,
         string? financialAccountId,
@@ -534,10 +532,11 @@ internal sealed class OrderFillProcessor(
                 $"Fill report '{fillIncrement.OrderId}' for '{fillIncrement.Symbol}' has no execution price.");
         }
 
-        var fillId = CreateDeterministicFillId(
-            fillIncrement,
-            cumulativeFilledQuantity,
-            financialAccountId);
+        // PaperSessionFillRecord is the one fill identity authority. Paper-session persistence
+        // derives the same id, so retries and restart replay share the accounting handoff's
+        // idempotency key. Cumulative quantity and account scope are not identity inputs:
+        // either would give one broker fill different ids across producer paths or retries.
+        var fillId = PaperSessionFillRecord.ComputeCanonicalFillId(fillIncrement);
 
         return new TradeExecutedEvent(
             fillId,
@@ -558,23 +557,5 @@ internal sealed class OrderFillProcessor(
             BrokerActivityId = string.IsNullOrWhiteSpace(fillIncrement.BrokerActivityId)
                 ? null : fillIncrement.BrokerActivityId.Trim()
         };
-    }
-
-    /// <summary>
-    /// Derives the canonical OMS fill identity without requiring an accounting publisher.
-    /// Paper-session persistence uses this same identity so retries and restart replay share
-    /// the accounting handoff's idempotency key.
-    /// </summary>
-    private static Guid CreateDeterministicFillId(
-        ExecutionReport fillIncrement,
-        decimal cumulativeFilledQuantity,
-        string? financialAccountId)
-    {
-        // PaperSessionFillRecord is the one canonical identity authority. Cumulative portfolio
-        // state and account scope are deliberately compatibility-only inputs here: including
-        // either would give the same broker fill different ids across producer paths or retries.
-        _ = cumulativeFilledQuantity;
-        _ = financialAccountId;
-        return PaperSessionFillRecord.ComputeCanonicalFillId(fillIncrement);
     }
 }
