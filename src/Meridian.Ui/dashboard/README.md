@@ -477,7 +477,8 @@ See `data-quality-watch.cross-provider-policy.test.tsx` for focused coverage.
 
 ## Posted journals and retained input quality
 
-Ledger Explorer offers **Download journal CSV** for the selected book period through the shared
+Ledger Explorer counts the posted journals matching the search and all posting lines in those journals.
+It offers **Download journal CSV (complete period)** for the selected book period through the shared
 `POST /api/ledger/periods/{periodId}/journal-export` route. The download preserves the server artifact;
 its complete-period scope is independent of the table's filters. A changed book or period aborts a
 pending download, and authorization or storage failures remain visible for retry.
