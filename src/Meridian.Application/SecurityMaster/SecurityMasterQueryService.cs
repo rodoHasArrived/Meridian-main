@@ -73,6 +73,10 @@ public sealed class SecurityMasterQueryService :
         return asOfProjection is null ? null : SecurityMasterMapping.ToDetail(asOfProjection);
     }
 
+    public Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
+        string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
+        => _store.FindTickerOwnersAsync(ticker, from, through, ct);
+
     public async Task<SecurityDetailDto?> GetByIdentifierAsync(SecurityIdentifierKind identifierKind, string identifierValue, string? provider, CancellationToken ct = default, DateTimeOffset? asOfUtc = null)
     {
         var asOf = asOfUtc ?? DateTimeOffset.UtcNow;

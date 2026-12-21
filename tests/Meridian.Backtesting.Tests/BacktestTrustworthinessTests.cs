@@ -309,6 +309,55 @@ public sealed class BacktestTrustworthinessTests : IDisposable
             item.Code == "universe" && item.Severity == BiasSeverity.Caution);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RecycledTicker_RefusesBeforeResolvingTicks_EvenWithInactiveOwner(bool strict)
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var day = new DateOnly(2024, 1, 2);
+        var end = new DateTimeOffset(2024, 1, 3, 0, 0, 0, TimeSpan.Zero);
+        WriteBars("SPY", day, day.AddDays(1), basePrice: 470m);
+        var identity = new DatedIdentityQuery(second, end)
+        {
+            Owners = [new(first, false), new(second, true)]
+        };
+        var trading = new RecordingTradingParametersQuery();
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_dataRoot, new StorageOptions()), trading, securityIdentityQueryService: identity);
+        var request = new BacktestRequest(From: day, To: day.AddDays(1), Symbols: ["SPY"],
+            DataRoot: _dataRoot, FailOnUnknownSymbols: strict);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => engine.RunAsync(request, new NoTradeStrategy()));
+
+        error.Message.Should().Contain("SPY").And.Contain(first.ToString()).And.Contain(second.ToString());
+        identity.Window.Should().Be(("SPY", end.AddDays(-1), end.AddDays(1).AddTicks(-1)));
+        identity.AsOfRequests.Should().BeEmpty();
+        trading.Requests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EndDateResolution_WithoutMatchingWindowEvidence_Refuses(bool noOwners)
+    {
+        var day = new DateOnly(2024, 1, 2);
+        var cutoff = new DateTimeOffset(2024, 1, 2, 0, 0, 0, TimeSpan.Zero);
+        WriteBars("SPY", day, day, basePrice: 470m);
+        var identity = new DatedIdentityQuery(Guid.NewGuid(), cutoff)
+        {
+            Owners = noOwners ? [] : [new(Guid.NewGuid(), true)]
+        };
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_dataRoot, new StorageOptions()), securityMasterQueryService: null,
+            securityIdentityQueryService: identity);
+        var request = new BacktestRequest(From: day, To: day, Symbols: ["SPY"], DataRoot: _dataRoot);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => engine.RunAsync(request, new NoTradeStrategy()));
+        error.Message.Should().Contain("SPY").And.Contain("ownership claim");
+    }
+
     [Fact]
     public async Task SeparateSecurityContracts_ResolveUniverseAndTradingParametersAtReplayCutoff()
     {
@@ -317,7 +366,7 @@ public sealed class BacktestTrustworthinessTests : IDisposable
         var cutoff = new DateTimeOffset(2024, 1, 3, 0, 0, 0, TimeSpan.Zero);
         var securityId = Guid.NewGuid();
         WriteBars("SPY", from, to, basePrice: 470m);
-        var identity = new DatedIdentityQuery(securityId, cutoff);
+        var identity = new DatedIdentityQuery(securityId, cutoff) { Owners = [new(securityId, true)] };
         var trading = new RecordingTradingParametersQuery();
         var catalog = new StorageCatalogService(_dataRoot, new StorageOptions());
         var engine = new BacktestEngine(
@@ -327,8 +376,8 @@ public sealed class BacktestTrustworthinessTests : IDisposable
 
         var result = await engine.RunAsync(request, new NoTradeStrategy());
 
-        identity.AsOfRequests.Should().Equal(new DateTimeOffset?[] { cutoff, cutoff },
-            "universe validation and tick-size identity lookup must both use the replay cutoff");
+        identity.AsOfRequests.Should().Equal(new DateTimeOffset?[] { cutoff },
+            "the tick query must reuse the preflight security rather than resolve the ticker twice");
         trading.Requests.Should().ContainSingle().Which.Should().Be((securityId, cutoff));
         result.BiasDisclosure!.SymbolsMissingFromSecurityMaster.Should().BeEmpty();
     }
@@ -423,6 +472,16 @@ public sealed class BacktestTrustworthinessTests : IDisposable
 
     private sealed class DatedIdentityQuery(Guid securityId, DateTimeOffset cutoff, string assetClass = "Equity") : ISecurityIdentityQueryService
     {
+        public IReadOnlyList<SecurityIdentityClaim>? Owners { get; init; }
+        public (string Symbol, DateTimeOffset From, DateTimeOffset Through) Window { get; private set; }
+
+        public Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
+            string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
+        {
+            Window = (ticker, from, through);
+            return Task.FromResult(Owners);
+        }
+
         public List<DateTimeOffset?> AsOfRequests { get; } = [];
 
         public Task<SecurityDetailDto?> GetByIdentifierAsync(
