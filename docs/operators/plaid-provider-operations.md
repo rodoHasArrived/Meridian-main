@@ -370,6 +370,24 @@ booked cash revisions and any publication receipt. The monitor never displays co
 
 For a held or interrupted run, follow the [financial sync recovery steps](verified-outcome-recovery.md#bank-activity-sync).
 
+### Reconciliation delivery
+
+The monitor counts waiting and failed deliveries separately from publication. A background worker
+checks retained receipts every 15 seconds, including during a provider outage. Each receipt identifies
+the account, currency and affected dates. A correction that moves an entry keeps both dates for review.
+The date count groups repeated changes to the same account, currency and day. Delivery never posts a journal.
+
+1. Allow an interrupted worker's two-minute lease to expire. Automatic recovery uses increasing delays
+   and stops after five claims. Refresh the monitor to check progress.
+2. For a failed delivery, inspect the indicated run ID. Confirm the account, currency, receipt and
+   failure code. Restore storage or worker availability and confirm the original account mapping.
+3. For **worker expired** or **delivery interrupted**, a manager can enter a reason and choose
+   **Retry delivery** for the indicated account. This queues the retained event and records the
+   operator and reason. It preserves the published cash, continuation position and receipt.
+4. For **invalid evidence**, retain the run and receipt IDs for investigation. Check the installed
+   worker version and the original publication. Keep reconciliation open pending investigation.
+   Another provider sync cannot repair that delivery.
+
 ### Cutover and recovery
 
 1. Back up connection metadata, retained transaction windows, key ring and the fund-account database together.

@@ -17,6 +17,7 @@ const instant = (when: string | null | undefined) => when ? formatTimestamp(when
 
 const runs: DenseDataTableColumn<FinancialRun>[] = [
   { id: "when", label: "Started", rowHeader: true, render: r => instant(r.startedAt) },
+  { id: "id", label: "Run ID", render: r => <span title={r.runId}>{r.runId.slice(0, 8)}</span> },
   { id: "status", label: "Run", render: r => label(r.status) },
   { id: "pages", label: "Pages", numeric: true, render: r => r.pageCount },
   { id: "rows", label: "Received", numeric: true, render: r => r.retrievalComplete ? r.counts.received : "Incomplete" },
@@ -76,6 +77,10 @@ export function FinancialSyncPanel({ services = financialSync }: { services?: ty
           <span>Last attempt {connection.lastAttempt ? label(connection.lastAttempt.status) : "None"}</span>
           <span>Next scheduled check {instant(connection.nextDueAt)}</span>
         </div>
+        {connection.delivery && <p role="status" className="text-sm tabular-nums">
+          Reconciliation delivery · {connection.delivery.outstanding} waiting · {connection.delivery.pendingReviewDates} account dates for review
+          {connection.delivery.exhausted > 0 && <strong className="ml-2 break-all">{connection.delivery.exhausted} failed. Inspect run {connection.delivery.suggestedRunId}.</strong>}
+        </p>}
         {connection.accessStatus !== "Linked" && <p role="status">Restore bank access in provider setup before syncing.</p>}
         <DenseDataTable columns={runs} rows={snapshot.runs} ariaLabel="Bank synchronization history"
           caption="Newest runs first. Select a run to inspect the source evidence."
@@ -99,6 +104,7 @@ function RunEvidence({ view, names, busy, services, apply }: {
 }) {
   const { run, controls, attempts, pages, exceptions, decisions, revisions } = view.detail;
   const [reason, setReason] = useState("");
+  const retry = view.retryableDelivery;
   const counts = run.counts;
   const open = exceptions.filter(issue => !issue.resolved);
   const actionable = view.canReview && open.some(i => view.excludableIssueIds.includes(i.issueId) || i.code === "balance-variance");
@@ -120,7 +126,11 @@ function RunEvidence({ view, names, busy, services, apply }: {
     {controls.length > 0 && <DenseDataTable ariaLabel="Balance controls by account and currency" columns={totals(names)} rows={controls}
       getRowId={c => c.accountId + c.currency} emptyText="No control totals available."
       caption="Variance equals the statement close less the expected close. Without a comparable window, flows cover retained booked activity. Missing balances remain unknown." />}
-    {(actionable || view.canRefetch) && <label className="block space-y-1">Review reason
+    {view.detail.failedDeliveries?.map(f => <p key={f.accountId + f.currency} role="status">
+      Delivery failed · {names[f.accountId] ?? f.accountId} · {f.currency} · {f.code.replaceAll("-", " ")} · Attempts {f.attempts}.
+      {f.code === "invalid-evidence" && " Request a review of the retained receipt before reconciliation."}
+    </p>)}
+    {(actionable || view.canRefetch || retry) && <label className="block space-y-1">Review reason
       <Input required maxLength={500} value={reason} disabled={busy} onChange={e => setReason(e.target.value)} />
       <span className="text-xs text-muted-foreground">Required for a decision or fresh retrieval. Omit credentials and personal data.</span>
     </label>}
@@ -137,6 +147,10 @@ function RunEvidence({ view, names, busy, services, apply }: {
     {view.canRefetch && <p>Fetch corrected rows only after the bank fixes the source. This starts a new attempt from the last publication and preserves prior evidence.</p>}
     <div className="flex flex-wrap gap-2">
       {view.canRetry && <Button size="sm" disabled={busy} onClick={() => void apply(signal => services.recover(run, false, signal))}>Retry run</Button>}
+      {retry && <Button size="sm" variant="outline" disabled={reasonMissing}
+        onClick={() => void apply(signal => services.recover(run, false, signal, undefined, {
+          accountId: retry.accountId, currency: retry.currency, cycle: retry.cycle, reason: reason.trim()
+        }))}>Retry delivery · {names[retry.accountId] ?? retry.accountId} {retry.currency}</Button>}
       {view.canRevalidate && <Button size="sm" disabled={busy} onClick={() => void apply(signal => services.recover(run, true, signal))}>Revalidate saved rows</Button>}
       {view.canRefetch && <Button size="sm" disabled={reasonMissing} variant="outline"
         onClick={() => void apply(signal => services.recover(run, false, signal, reason))}>Fetch corrected rows</Button>}

@@ -14,6 +14,7 @@ const run: FinancialRun = {
 };
 
 const connection: FinancialConnection = {
+  delivery: { outstanding: 3, exhausted: 1, pendingReviewDates: 2, suggestedRunId: "run" },
   itemId: "bank", connectionId: "operating", institution: "Synthetic Bank", accountIds: ["checking"],
   environment: "sandbox", accessStatus: "Linked", canSync: false, lastAttempt: run, lastSuccessfulAt: null, nextDueAt: null
 };
@@ -44,10 +45,30 @@ function fixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Bank activity sync", () => {
+  it("only retries delivery for the account and cycle shown by the server", async () => {
+    const { api, detail } = fixture();
+    const failure = { accountId: "checking", currency: "USD", code: "worker-expired", attempts: 5, cycle: 2 };
+    const published = { ...run, status: "Completed", receiptId: "receipt" };
+    api.runs.mockResolvedValue([published]);
+    api.detail.mockResolvedValue({ ...detail, canRefetch: false, canReview: false, canRevalidate: false,
+      retryableDelivery: failure, detail: { ...detail.detail, run: published, failedDeliveries: [failure] } });
+    render(<FinancialSyncPanel services={api} />);
+    const retry = await screen.findByRole("button", { name: /Retry delivery/ });
+    expect(retry).toBeDisabled();
+    expect(screen.getByText(/worker expired/)).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: /Review reason/ }), { target: { value: " Restored worker " } });
+    fireEvent.click(retry);
+    await waitFor(() => expect(api.recover).toHaveBeenCalledExactlyOnceWith(published, false, expect.any(AbortSignal), undefined,
+      { accountId: "checking", currency: "USD", cycle: 2, reason: "Restored worker" }));
+    expect(api.sync).not.toHaveBeenCalled();
+  });
+
   it("keeps exact decimals, shows separate outcomes and requires a reason for exclusions", async () => {
     const { api } = fixture();
     const { container } = render(<FinancialSyncPanel services={api} />);
     expect(await screen.findByText("98765432101234.99999999")).toBeInTheDocument();
+    expect(screen.getByText(/Reconciliation delivery/)).toHaveTextContent("3 waiting · 2 account dates for review");
+    expect(screen.getByText(/1 failed/)).toBeInTheDocument();
     expect(screen.getAllByText("Not available").length).toBeGreaterThanOrEqual(4);
     expect(screen.getByText("0")).toBeInTheDocument();
     expect(screen.getByText("Needs review")).toBeInTheDocument();
