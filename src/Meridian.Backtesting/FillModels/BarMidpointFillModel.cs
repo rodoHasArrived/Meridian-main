@@ -46,9 +46,6 @@ internal sealed class BarMidpointFillModel(
 
         var isBuy = order.Quantity > 0;
         var (trigger, price) = OrderFillRules.EvaluateBar(order, bar, conservatism);
-        if (trigger.Action.IsResting)
-            return BarTimeInForce.NoFillThisBar(order, trigger);
-
         if (price is not { } fillPrice)
         {
             return BarTimeInForce.NoFillThisBar(order, trigger);

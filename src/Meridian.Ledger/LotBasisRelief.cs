@@ -21,10 +21,12 @@ public static class LotBasisRelief
         if (pool is { Quantity: <= 0m } or { CostBasis: < 0m })
             throw new ArgumentOutOfRangeException(nameof(pool), "A basis pool requires positive quantity and non-negative basis.");
 
-        var quantity = slices.Sum(static slice => slice.Quantity);
+        var quantity = 0m;
         var target = 0m;
         if (pool is { } total)
         {
+            foreach (var slice in slices)
+                quantity += slice.Quantity;
             if (quantity > total.Quantity)
                 throw new ArgumentException("Relief cannot exceed its basis pool quantity.", nameof(pool));
             target = total.CostBasis * quantity / total.Quantity;
@@ -46,8 +48,10 @@ public static class LotBasisRelief
             }
             else
             {
+                // Keep the aggregate overflow check without a separate walk.
+                quantity += slice.Quantity;
                 var currentBasis = openBasis(slice.Lot);
-                basis = TradeAccounting.AllocateSlice(currentBasis, slice.Quantity, available);
+                basis = slice.ClosesLot ? currentBasis : TradeAccounting.AllocateSlice(currentBasis, slice.Quantity, available);
             }
             result[index] = new(slice.Lot, slice.Quantity, slice.ClosesLot, basis);
             allocated += basis;

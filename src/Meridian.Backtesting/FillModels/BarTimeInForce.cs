@@ -32,6 +32,10 @@ internal static class BarTimeInForce
     {
         var outcome = SimulatedOrderRules.AfterAttempt(Duration(order), order.RemainingQuantity,
             executed, attempted: !trigger.Action.IsResting, endedByModel: false);
+        // A resting order with no new trigger has no state to copy.
+        if (outcome.IsUnchanged && !trigger.NewlyTriggered)
+            return new OrderFillResult(order, fills, RemoveOrder: false);
+
         var updated = order with
         {
             FilledQuantity = order.FilledQuantity + executed,

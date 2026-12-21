@@ -39,6 +39,19 @@ let ``Paper prices distinguish touches and triggers across every subset of input
             | _ -> failwithf "Unexpected paper match for mask %d, side %A" mask side
 
 [<Fact>]
+let ``Triggered paper limits use the executable quote even outside a stale bar range`` () =
+    let prices =
+        { Bid = Nullable 90m; Ask = Nullable 110m; LastTrade = Nullable 100m
+          BarLow = Nullable 98m; BarHigh = Nullable 102m; BarClose = Nullable 99m }
+    for side, limit in [OrderSide.Buy, 110m; OrderSide.Sell, 90m] do
+        for alreadyTriggered in [true; false] do
+            let struct (result, triggered) =
+                PaperMatching.Evaluate(side, OrderType.StopLimit, Nullable limit, Nullable 100m, alreadyTriggered, prices)
+            Assert.True(triggered)
+            Assert.Equal<PaperExecution>(PaperExecution.Fill limit, result)
+            Assert.Equal(limit, prices.Clamp limit)
+
+[<Fact>]
 let ``Drawdown follows the first deepest percentage loss and its own recovery`` () =
     let check path expected =
         Assert.Equal<Drawdown>(expected, PerformanceStatistics.MaxDrawdown(100m, path))
