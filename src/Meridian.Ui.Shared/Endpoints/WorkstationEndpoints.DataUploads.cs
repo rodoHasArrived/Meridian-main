@@ -1,4 +1,5 @@
 using Meridian.Identity.Auth;
+using Meridian.Identity;
 using Meridian.Application.Composition;
 using System.Globalization;
 using System.Text;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Meridian.Contracts.Integrity;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -226,8 +228,50 @@ public static partial class WorkstationEndpoints
                 fileBytes = buffer.ToArray();
             }
 
-            var batchId = BankStatementCsvImportMapper.BuildBatchId(fileBytes, accountId, bankName, statementDate);
-            var parsed = BankStatementCsvImportMapper.Parse(fileBytes, accountId, batchId, statementDate);
+            var profileId = form["mappingProfileId"].FirstOrDefault();
+            var previewId = form["previewId"].FirstOrDefault();
+            var previewOnly = form.ContainsKey("previewOnly");
+            if (previewOnly && (form["previewOnly"].Count != 1 ||
+                !bool.TryParse(form["previewOnly"].FirstOrDefault(), out previewOnly)))
+                return MissingDataUploadPayload("previewOnly", "Choose true to preview or false to import reviewed rows.");
+
+            BankStatementCsvImportMappingResult parsed;
+            Guid batchId;
+            StatementMappingProfileCatalog? bankCatalog = null;
+            if (form.ContainsKey("previewOnly") || profileId is not null || previewId is not null)
+            {
+                bankCatalog = context.RequestServices.GetService<StatementMappingProfileCatalog>();
+                if (bankCatalog is null)
+                    return StatementConnectorsNotRegistered();
+                var owner = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                if (!account.IsActive || account.AccountId != accountId ||
+                    string.IsNullOrWhiteSpace(owner.TenantId) || string.IsNullOrWhiteSpace(owner.CompanyId) ||
+                    !IsStatementSourceBoundToAccount(bankName, account.AccountCode, account))
+                    return EndpointHelpers.Forbidden();
+                if (account.FundId.HasValue)
+                {
+                    if (await RequireStatementReconciliationReportAccountOwnershipAsync(accountId.ToString("D"), bankName,
+                        account.AccountCode, owner, context, account).ConfigureAwait(false) is not null)
+                        return EndpointHelpers.Forbidden();
+                }
+                else if (!EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance) &&
+                    !await EndpointAuthorization.HasScopedPermissionAsync(context, UserPermission.ManageDirectLending,
+                        AccessScopeKindDto.Account, accountId, context.RequestAborted).ConfigureAwait(false))
+                    return EndpointHelpers.Forbidden();
+                var review = await BankStatementCsvImportMapper.ReviewAsync(bankCatalog, fileBytes, account, bankName,
+                    statementDate, profileId, owner.TenantId, owner.CompanyId, context.RequestAborted).ConfigureAwait(false);
+                if (previewOnly)
+                    return Results.Json(review.Preview, jsonOptions);
+                if (string.IsNullOrWhiteSpace(previewId) || previewId != review.Preview.PreviewId)
+                    return Results.Problem("Preview the current bank file, mapping and account before importing.", statusCode: 409);
+                parsed = review.Mapping;
+                batchId = parsed.Lines[0].BatchId;
+            }
+            else
+            {
+                batchId = BankStatementCsvImportMapper.BuildBatchId(fileBytes, accountId, bankName, statementDate);
+                parsed = BankStatementCsvImportMapper.Parse(fileBytes, accountId, batchId, statementDate);
+            }
             if (parsed.Issues.Any(static issue => string.Equals(issue.Severity, "Error", StringComparison.OrdinalIgnoreCase)))
             {
                 return DataUploadValidationProblem(parsed.Issues);
@@ -267,6 +311,9 @@ public static partial class WorkstationEndpoints
                     context.RequestAborted)
                 .ConfigureAwait(false);
 
+            if (bankCatalog is not null && parsed.BankStatement is { } summary && parsed.Fingerprint is { } fingerprint)
+                await bankCatalog.RecordAcceptedFingerprintAsync(summary.ProfileId, fingerprint, context.RequestAborted,
+                    summary.ProfileDigest).ConfigureAwait(false);
             var response = new BankStatementImportResultDto(
                 UploadId: uploadId,
                 BatchId: batch.BatchId,

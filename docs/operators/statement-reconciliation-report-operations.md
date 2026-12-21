@@ -156,6 +156,34 @@ first start: they list duplicate ids, unrecognized settings and thresholds that 
 refuse. After that import, edits to the old file are ignored and reported as a note. Include
 `tolerance-profile-store.json` in the coordinated recovery set.
 
+## Review a bank statement CSV
+
+In **Accounting → Statement import**, select the bank account and reporting period.
+Choose **Bank statement CSV v1** for a UTF-8 statement with ISO dates and signed
+amounts. The required columns are `transaction_date`, `amount`, `currency`,
+`transaction_type` and `description`. Credits increase cash. For another layout,
+clone the profile. Set the encoding, delimiter, quote, culture, date formats and
+sign convention. Choose either a signed amount or separate debit and credit
+columns. Increase the profile version before changing a saved bank mapping.
+
+Map `transaction_id` only to a stable bank identifier. Repeated identical IDs count
+once and conflicting IDs block the file. Equal amounts with separate IDs or no
+ID remain separate entries. Map `line_sequence` when the file is out of posting
+order. Only the final sequence can supply a closing balance. Supply the statement
+date and revision when the bank issues corrections.
+
+Compare the received, accepted, duplicate and rejected counts, currency, inflows,
+outflows and closing balance to the bank's own figures. Resolve unexpected columns,
+signs and dates before committing. Preview again after changing a mapping, file,
+account or period. A preview alone creates no reconciliation run or journal.
+
+For multipart clients, `POST /api/workstation/data/uploads/bank-statements/import`
+with `previewOnly=true` and optional `mappingProfileId` returns sample lines,
+control totals and issues. Send the same file and account fields with
+`previewOnly=false` and the returned `previewId` to commit. A missing token,
+changed input or stale mapping requires another preview. Omitting all three
+review fields retains the original one-step CSV interface.
+
 ## Repair a partial CSV import
 
 In **Accounting → Statement import**, select the authorized fund account, verify the source

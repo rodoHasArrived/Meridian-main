@@ -296,6 +296,38 @@ function ProfileEditorSection({ viewModel }: { viewModel: StatementImportPanelVi
           </div>
         </div>
 
+        {draft.bank && <fieldset className="grid gap-3 md:grid-cols-2" disabled={readOnly}>
+          <legend className="font-medium">Bank CSV conventions</legend>
+          <p className="text-sm text-muted-foreground md:col-span-2">Increase the version when changing a saved mapping. Map a signed cash amount or separate debit and credit columns with positive values.</p>
+          <label className="space-y-1">Quote character
+            <Input value={draft.csvQuote} maxLength={1}
+              onChange={event => viewModel.updateProfileDraft({ csvQuote: event.target.value })} />
+          </label>
+          <label className="space-y-1">Mapping version
+            <Input type="number" min={1} step={1} value={draft.bank.version}
+              onChange={event => viewModel.updateProfileDraft({ bank: { ...draft.bank!, version: Number(event.target.value) } })} />
+          </label>
+          <label className="space-y-1">Number and date culture
+            <Input placeholder="Invariant" value={draft.culture}
+              onChange={event => viewModel.updateProfileDraft({ culture: event.target.value })} />
+          </label>
+          <label className="space-y-1">File encoding
+            <Select value={draft.bank.encoding}
+              onChange={event => viewModel.updateProfileDraft({ bank: { ...draft.bank!, encoding: event.target.value } })}>
+              <option value="utf-8">UTF-8</option>
+              <option value="utf-16le">UTF-16 LE</option>
+              <option value="utf-16be">UTF-16 BE</option>
+              <option value="iso-8859-1">Latin-1</option>
+            </Select>
+          </label>
+          <label className="space-y-1">Signed amounts
+            <Select value={draft.bank.signConvention}
+              onChange={event => viewModel.updateProfileDraft({ bank: { ...draft.bank!, signConvention: event.target.value } })}>
+              <option value="CreditPositive">Credits are positive</option>
+              <option value="DebitPositive">Debits are positive</option>
+            </Select>
+          </label>
+        </fieldset>}
         <fieldset className="flex flex-col gap-2 border-0 p-0">
           <legend className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
             Field mappings
