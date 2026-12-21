@@ -6010,6 +6010,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.CommitmentCancellation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.CreateLoanRequest"
     },
     {
@@ -6203,6 +6209,36 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.ExcessPaymentRuleNotes"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityAmountCorrection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityDraft"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityPreview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityPreviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityReference"
     },
     {
       "kind": "contract-set-member",
@@ -30844,6 +30880,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.CommitmentCancellation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.CreateLoanRequest"
     },
     {
@@ -31037,6 +31079,36 @@
       "label": "",
       "source": "contract-set:direct-lending-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.ExcessPaymentRuleNotes"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityAmountCorrection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityDraft"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityPreview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityPreviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityReference"
     },
     {
       "kind": "contract-set-member",
@@ -48311,6 +48383,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.DirectLending.DirectLendingTermsDto",
       "target": "contract:Meridian.Contracts.DirectLending.RateTypeKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.FacilityPreview",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityReference"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.FacilityPreviewRequest",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityDraft"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.FacilityReference",
+      "target": "contract:Meridian.Contracts.DirectLending.BorrowerInfoDto"
     },
     {
       "kind": "contract-reference",
@@ -91187,6 +91277,12 @@
       "label": "Meridian.Contracts.DirectLending.CollateralType"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.CommitmentCancellation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.CommitmentCancellation"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.DirectLending.CreateLoanRequest",
       "kind": "contract-type",
@@ -91383,6 +91479,36 @@
       "id": "contract:Meridian.Contracts.DirectLending.ExcessPaymentRuleNotes",
       "kind": "contract-type",
       "label": "Meridian.Contracts.DirectLending.ExcessPaymentRuleNotes"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.FacilityAmountCorrection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.FacilityAmountCorrection"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.FacilityDraft",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.FacilityDraft"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.FacilityPreview",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.FacilityPreview"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.DirectLending.FacilityPreviewRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.FacilityPreviewRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.FacilityReference",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.FacilityReference"
     },
     {
       "classification": "dto",
