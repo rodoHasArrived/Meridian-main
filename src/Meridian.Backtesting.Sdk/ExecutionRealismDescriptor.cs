@@ -60,6 +60,10 @@ public sealed record ExecutionRealismDescriptor(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceMixHash { get; init; }
 
+    /// <summary>Only present when replay retained its security and tick inputs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecurityInputsHash { get; init; }
+
     /// <summary>Null preserves the canonical fingerprint of descriptors retained before this option existed.</summary>
     public bool? ApplyStoredCorporateActions { get; init; }
 
@@ -128,6 +132,8 @@ public sealed record ExecutionRealismDescriptor(
             Append(builder, nameof(CorporateActionSnapshotHash), CorporateActionSnapshotHash);
         if (SourceMixHash is not null)
             Append(builder, nameof(SourceMixHash), SourceMixHash);
+        if (SecurityInputsHash is not null)
+            Append(builder, nameof(SecurityInputsHash), SecurityInputsHash);
 
         return builder.ToString();
     }

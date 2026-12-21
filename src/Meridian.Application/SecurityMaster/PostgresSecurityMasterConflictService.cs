@@ -555,6 +555,28 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await AcquireIdentifierConflictLockAsync(connection, transaction, ct).ConfigureAwait(false);
 
+        // Projection writes commit before this lock. An older scan queued behind a newer
+        // scan must not supersede its conflicts. Only a co-located PostgreSQL store can
+        // compare the submitted versions here. A rebuild retry reloads the current rows.
+        if (_store is PostgresSecurityMasterStore)
+        {
+            await using var check = connection.CreateCommand();
+            check.Transaction = transaction;
+            check.CommandText =
+                $"""
+                select exists (
+                    select 1
+                    from unnest(@ids::uuid[], @versions::bigint[]) expected(id, version)
+                    left join {Qualified("securities")} actual on actual.security_id = expected.id
+                    where actual.version is distinct from expected.version
+                );
+                """;
+            check.Parameters.AddWithValue("ids", projections.Select(static row => row.SecurityId).ToArray());
+            check.Parameters.AddWithValue("versions", projections.Select(static row => row.Version).ToArray());
+            if (await check.ExecuteScalarAsync(ct).ConfigureAwait(false) is true)
+                throw new InvalidOperationException("Security projections changed. Reload the current rows before retrying conflict detection.");
+        }
+
         var identifiers = projections.SelectMany(static projection => projection.Identifiers).ToArray();
         var excludedSecurityIds = projections.Select(static projection => projection.SecurityId).ToArray();
         var existingCandidates = await _store

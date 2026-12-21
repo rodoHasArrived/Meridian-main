@@ -269,6 +269,28 @@ Use this module when a backtesting contract must be shared across runtime and st
 
 ## API / contract notes
 
+- Native preflight captures `BacktestInputCoverage.SecurityInputs` once per symbol. Inspect the
+  owner window, selected security and stream version, canonical action lookup, unit, multiplier
+  and dated tick changes. A null tick ends the previous grid. A point-only adapter cannot prove
+  window coverage. Window ownership detects multiple owners but permits gaps. These lookups use
+  the current historical record, so later corrections can change a rerun.
+- Completed-run realism includes `SecurityInputsHash`. Compare it together with the price and
+  action evidence. An absent hash on an older run means the inputs cannot be compared. If the
+  durable run would exceed the snapshot limit, `OmittedSecurityInputs` retains the complete
+  digest and counts. Export the original detailed result when exact reconstruction is required.
+- For historical universe research, `POST /api/security-master/resolve/recorded` accepts
+  `recordedAsOfUtc`, optional `effectiveAsOfUtc` (defaults to the recorded cutoff) and 1–128
+  `identifiers` with `identifierKind`, `identifierValue` and optional `provider`. Provider scope
+  is exact. Results preserve request order and distinguish `NoMatch`, `Unique` and `Ambiguous`.
+  Retain the candidate IDs and versions with both instants. Only a unique match returns detail.
+  The effective instant tests identifier and alias validity. The detail comes from the highest
+  stream version recorded by the cutoff. For example, using a March cutoff for a January ticker
+  can return a name corrected in February. Use the valid-time terms reader separately to establish
+  which contractual terms applied in January. The PostgreSQL query uses one statement snapshot
+  and scans retained streams once per batch. Group lookups that share both cutoffs.
+  Backdated commits and alias changes preceding migration 038 limit historical reconstruction.
+  The endpoint requires Security Master view or modify permission and returns HTTP 503 when a
+  consistent reader is unavailable. It does not replace native replay preflight.
 - `BacktestInputCoverage.SourceMix` retains counts of replayed bars by effective symbol and observed
   source. `ToResolvedRealismDescriptor()` includes the optional `SourceMixHash` for completed-run
   identity. Canonical serialization omits this field when replay evidence is unavailable.

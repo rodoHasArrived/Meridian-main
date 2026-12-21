@@ -204,8 +204,9 @@ public sealed partial class BacktestEngine(
         // 1b. Pre-flight Security Master validation — resolve all universe symbols before the
         //     event loop begins so bad symbol lists surface immediately. Missing and inactive
         //     symbols feed the bias-disclosure report attached to the result.
+        var ownership = new Dictionary<string, (ReplayIdentityLookup Lookup, SecurityIdentityClaim? Owner)>(StringComparer.OrdinalIgnoreCase);
         var (missingSecurityMasterSymbols, inactiveSecurityMasterSymbols, lotConventions) =
-            await PreResolveUniverseAsync(universe, request, replayIdentityAsOf, resolvedIdentities, ct).ConfigureAwait(false);
+            await PreResolveUniverseAsync(universe, request, replayIdentityAsOf, resolvedIdentities, ownership, ct).ConfigureAwait(false);
 
         // 2. Resolve per-symbol tick sizes from Security Master (best-effort; missing symbols are silently skipped).
         var tickSizes = await ResolveTickSizesAsync(resolvedIdentities, replayIdentityAsOf, request.To, ct)
@@ -216,6 +217,31 @@ public sealed partial class BacktestEngine(
             ? await CanonicalBacktestActions.PrepareAsync(request, universe,
                 _securityIdentity ?? canonicalQueries as ISecurityIdentityQueryService, canonicalQueries, ct).ConfigureAwait(false)
             : null;
+
+        // Freeze what the fill and position models use before callbacks or replay.
+        // Ownership checks use today's record of the replay window. They do not
+        // establish that each security was continuously listed or known at the time.
+        var replayFrom = new DateTimeOffset(request.From.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        var replayThrough = new DateTimeOffset(request.To.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
+        var securityInputs = universe.OrderBy(symbol => symbol, StringComparer.OrdinalIgnoreCase).Select(symbol =>
+        {
+            var detail = resolvedIdentities.GetValueOrDefault(symbol);
+            var owner = ownership.GetValueOrDefault(symbol);
+            var canonical = canonicalActions?.Identities[symbol];
+            if (canonical is { } resolved && (detail?.SecurityId ?? owner.Owner?.SecurityId) is { } preflight
+                && resolved.SecurityId != preflight)
+                throw new InvalidOperationException($"Canonical and preflight owners differ for '{symbol}'. Split the replay or verify the identifier history.");
+            var (unit, multiplier) = lotConventions.TryGetValue(symbol, out var lot) ? lot : (SecurityLotUnitKind.Shares, 1m);
+            return new ReplaySecurityInput(symbol.ToUpperInvariant(), replayFrom, replayThrough, replayIdentityAsOf,
+                owner.Lookup, owner.Owner?.SecurityId, owner.Owner?.IsActive, detail?.SecurityId, detail?.Version,
+                detail?.Status, unit, multiplier, detail is null ? ReplayTickLookup.IdentityMissing : tickSizes.Lookup(symbol),
+                tickSizes.Window(symbol, replayFrom, replayThrough))
+            {
+                CanonicalSecurityId = canonical?.SecurityId,
+                CanonicalStreamVersion = canonical?.Version
+            };
+        }).ToArray();
+
         // Own the entire validated raw replay before strategy callbacks or opening journals.
         var replaySymbols = ResolveReplaySymbolOrder(universe, request.Symbols);
         if (workingSetEvidence is not null)
@@ -467,7 +493,7 @@ public sealed partial class BacktestEngine(
                 corporateActionsApplied: rawCanonical || portfolioActionAccounting ||
                     (request.AdjustForCorporateActions && corporateActionAdjustment is not null))
         };
-        return await AttachCoverageAsync(result, inputEvidence, ct).ConfigureAwait(false);
+        return await AttachCoverageAsync(result, inputEvidence, ct, securityInputs).ConfigureAwait(false);
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
@@ -1180,7 +1206,8 @@ public sealed partial class BacktestEngine(
     }
 
     private static async Task<BacktestResult> AttachCoverageAsync(
-        BacktestResult result, BacktestInputEvidence evidence, CancellationToken ct)
+        BacktestResult result, BacktestInputEvidence evidence, CancellationToken ct,
+        IReadOnlyList<ReplaySecurityInput>? securityInputs = null)
     {
         var request = result.Request;
         var requiredInstruments = result.Universe.Concat(request.Symbols ?? []).ToArray();
@@ -1191,6 +1218,13 @@ public sealed partial class BacktestEngine(
         var unknown = coverage.Instruments.Where(static item => item.Status == "Unknown")
             .Select(static item => item.Instrument).ToArray();
         var disclosures = new List<BiasDisclosureItem>();
+        if (securityInputs is { Count: > 0 })
+        {
+            coverage = coverage with { SecurityInputs = securityInputs };
+            if (securityInputs.Any(row => row.TickLookup == ReplayTickLookup.Failed || row.IdentityLookup == ReplayIdentityLookup.PointFailed))
+                disclosures.Add(new("backtest-security-input-failed", BiasSeverity.Warning, "Security Master lookup failed",
+                    "At least one identity or tick lookup failed. Review the retained per-symbol fallback evidence before comparing fills."));
+        }
         if (incomplete.Length > 0)
             disclosures.Add(new("backtest-data-incomplete", BiasSeverity.Warning, "Data incomplete",
                 $"Expected session coverage is below 100% for {string.Join(", ", incomplete)}."));
@@ -1571,6 +1605,7 @@ public sealed partial class BacktestEngine(
         BacktestRequest request,
         DateTimeOffset universeAsOf,
         Dictionary<string, SecurityDetailDto?> resolvedIdentities,
+        Dictionary<string, (ReplayIdentityLookup Lookup, SecurityIdentityClaim? Owner)> ownership,
         CancellationToken ct)
     {
         var definitions = new Dictionary<string, SecurityDetailDto>(StringComparer.OrdinalIgnoreCase);
@@ -1593,6 +1628,7 @@ public sealed partial class BacktestEngine(
                     $"Backtest aborted: ticker {symbol} has multiple Security Master owners during {request.From:yyyy-MM-dd} to {request.To:yyyy-MM-dd} UTC " +
                     $"({string.Join(", ", owners.Select(owner => owner.SecurityId))}). Split the replay by security or resolve the conflicting identifier windows.");
 
+            var lookup = owners is null ? ReplayIdentityLookup.PointOnly : ReplayIdentityLookup.WindowChecked;
             SecurityDetailDto? detail;
             try
             {
@@ -1601,6 +1637,7 @@ public sealed partial class BacktestEngine(
             }
             catch (Exception ex) when (ex is not OperationCanceledException && owners is null && !request.FailOnUnknownSymbols)
             {
+                lookup = ReplayIdentityLookup.PointFailed;
                 logger.LogWarning(ex, "Point lookup for {Symbol} failed during pre-flight.", symbol);
                 detail = null;
             }
@@ -1610,6 +1647,7 @@ public sealed partial class BacktestEngine(
                     $"Backtest aborted: ticker {symbol} resolved to {detail.SecurityId} without a matching ownership claim in the replay window. Check identifier validity dates.");
 
             // Coverage, lot conventions, positions and trading rules share one resolution.
+            ownership[symbol] = (lookup, owners?.SingleOrDefault());
             resolvedIdentities[symbol] = detail;
             if (detail is null)
             {
@@ -1691,12 +1729,13 @@ public sealed partial class BacktestEngine(
                     // Preserve the point-only adapter contract. It cannot establish a grid
                     // for earlier fills, even if it returns an older timestamp.
                     var point = await securityMasterQueryService.GetTradingParametersAsync(detail.SecurityId, asOfOffset, ct).ConfigureAwait(false);
-                    if (point is not null && point.AsOf <= asOfOffset)
-                        result.Add(symbol, detail.SecurityId, [point with { AsOf = asOfOffset }]);
+                    result.Add(symbol, detail.SecurityId,
+                        point is not null && point.AsOf <= asOfOffset ? [point] : [], asOfOffset);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                result.Failed(symbol);
                 logger.LogWarning(ex, "Failed to resolve tick size for symbol {Symbol}; using default", symbol);
             }
         }

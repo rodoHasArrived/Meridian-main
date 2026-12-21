@@ -24,6 +24,8 @@ namespace Meridian.Wpf.ViewModels;
 
 public sealed partial class SecurityMasterViewModel
 {
+    private bool _conflictListUnavailable;
+
     private void StartWorkflowPolling()
     {
         _workflowCts?.Cancel();
@@ -49,31 +51,66 @@ public sealed partial class SecurityMasterViewModel
         }, token);
     }
 
-    private async Task RefreshOperatorWorkflowAsync(CancellationToken ct = default)
+    private long _workflowRefresh;
+
+    internal async Task RefreshOperatorWorkflowAsync(CancellationToken ct = default)
     {
+        // Polling, the refresh command and completion of a local import can overlap.
+        // Only the latest request may publish the list or enable resolution actions.
+        if (ct.IsCancellationRequested)
+            return;
+        var request = Interlocked.Increment(ref _workflowRefresh);
+        bool IsCurrent() => request == Volatile.Read(ref _workflowRefresh) && !ct.IsCancellationRequested;
         try
         {
             var statusTask = _workflowClient.GetIngestStatusAsync(ct);
             var conflictsTask = _workflowClient.GetOpenConflictsAsync(ct);
-            await Task.WhenAll(statusTask, conflictsTask).ConfigureAwait(false);
+            try
+            {
+                await Task.WhenAll(statusTask, conflictsTask).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && statusTask.IsCompletedSuccessfully)
+            {
+                _loggingService.LogError("Failed to refresh Security Master conflict list", ex);
+                var retainedStatus = await statusTask.ConfigureAwait(false);
+                await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+                {
+                    if (!IsCurrent())
+                        return;
+                    _conflictListUnavailable = true;
+                    NotifyConflictWorkflowCommandsChanged();
+                    ApplyIngestStatus(retainedStatus);
+                    WorkflowStatusText += " Conflict list unavailable. Showing the last known list.";
+                });
+                return;
+            }
 
             var status = await statusTask.ConfigureAwait(false);
             var conflicts = (await conflictsTask.ConfigureAwait(false))
                 .OrderBy(conflict => conflict.DetectedAt)
                 .ToArray();
-            await PrimeConflictSecurityContextCacheAsync(conflicts, ct).ConfigureAwait(false);
-
-            var previousSelectedConflictId = SelectedConflict?.ConflictId;
-            var previousSelectedGroupSecurityId = SelectedConflictGroup?.SecurityId;
-            var preferredSecurityId = SelectedSecurity?.SecurityId;
-
+            if (!IsCurrent())
+                return;
+            var lookups = await LoadMissingConflictContextsAsync(conflicts, ct).ConfigureAwait(false);
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
             {
+                if (!IsCurrent())
+                    return;
+                foreach (var lookup in lookups)
+                {
+                    if (lookup.HasValue)
+                        _conflictSecurityContextCache.TryAdd(lookup.Value.Key, lookup.Value.Value);
+                }
+                var previousSelectedConflictId = SelectedConflict?.ConflictId;
+                var previousSelectedGroupSecurityId = SelectedConflictGroup?.SecurityId;
+                var preferredSecurityId = SelectedSecurity?.SecurityId;
+
                 _suppressConflictLaneSelectionSync = true;
                 _suppressConflictDrivenSelectionLoad = true;
 
                 try
                 {
+                    _conflictListUnavailable = false;
                     OpenConflictCount = conflicts.Length;
                     OpenConflicts.Clear();
                     foreach (var conflict in conflicts)
@@ -111,7 +148,7 @@ public sealed partial class SecurityMasterViewModel
                 NotifyConflictWorkflowCommandsChanged();
             });
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // Cancellation is expected when the view is torn down mid-operation; benign.
             _loggingService.LogDebug(
@@ -124,6 +161,10 @@ public sealed partial class SecurityMasterViewModel
 
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
             {
+                if (!IsCurrent())
+                    return;
+                _conflictListUnavailable = true;
+                NotifyConflictWorkflowCommandsChanged();
                 WorkflowStatusText = "Operator workflow polling surface is unavailable.";
                 WorkflowRetrievedAtText = "-";
             });
@@ -140,12 +181,30 @@ public sealed partial class SecurityMasterViewModel
             return;
         }
 
+        ApplyImportSummary(status);
+        if (status.OpenConflicts is null)
+            ImportSessionSummary += " Live conflict count unavailable.";
+        if (status.PendingRebuildConflictChecks is > 0)
+            ImportSessionSummary += $" {status.PendingRebuildConflictChecks} rebuild checks pending.";
+    }
+
+    private void ApplyImportSummary(SecurityMasterIngestStatusResponse status)
+    {
         WorkflowRetrievedAtText = FormatHelpers.FormatDisplayTimestamp(status.RetrievedAtUtc);
         if (status.IsImportActive && status.ActiveImport is not null)
         {
             WorkflowStatusText = $"Active ingest {status.ActiveImport.Processed}/{status.ActiveImport.Total} via {status.ActiveImport.FileExtension}.";
             ImportSessionSummary =
                 $"Active ingest: {status.ActiveImport.Processed}/{status.ActiveImport.Total} processed • {status.ActiveImport.Imported} imported • {status.ActiveImport.Skipped} skipped • {status.ActiveImport.Failed} failed.";
+            return;
+        }
+
+        if (status.LastInterrupted is { } interrupted
+            && (status.LastCompleted is null || interrupted.InterruptedAtUtc > status.LastCompleted.CompletedAtUtc))
+        {
+            WorkflowStatusText = $"Ingest interrupted {FormatHelpers.FormatDisplayTimestamp(interrupted.InterruptedAtUtc)}.";
+            ImportSessionSummary = $"{interrupted.Imported} confirmed imports. Verify {interrupted.Rows.Count(r => r.Outcome == SecurityMasterImportOutcome.Unconfirmed)} unconfirmed writes before any retry."
+                + (interrupted.NextUnattemptedSourceRow is { } next ? $" First unattempted source row {next}." : " All rows were attempted.");
             return;
         }
 
@@ -160,7 +219,14 @@ public sealed partial class SecurityMasterViewModel
         {
             WorkflowStatusText = $"Last ingest completed {FormatHelpers.FormatDisplayTimestamp(status.LastCompleted.CompletedAtUtc)}.";
             ImportSessionSummary =
-                $"Last ingest: {status.LastCompleted.Imported} imported • {status.LastCompleted.Skipped} skipped • {status.LastCompleted.Failed} failed • {status.LastCompleted.ConflictsDetected} conflicts.";
+                $"Last ingest: {status.LastCompleted.Imported} imported • {status.LastCompleted.Skipped} skipped • {status.LastCompleted.Failed} failed."
+                + (status.LastCompleted.ConflictComparisonAvailable switch
+                {
+                    true => $" {status.LastCompleted.ConflictsDetected} additional open conflicts.",
+                    false => " Refresh conflicts without resubmitting confirmed rows.",
+                    null => " Conflict comparison unavailable."
+                })
+                + (status.LastCompleted.UnconfirmedWrites > 0 ? $" Verify {status.LastCompleted.UnconfirmedWrites} unconfirmed writes." : "");
             return;
         }
 

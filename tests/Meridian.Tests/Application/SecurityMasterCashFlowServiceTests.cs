@@ -912,13 +912,15 @@ public sealed partial class SecurityMasterCashFlowServiceTests
         projection.Schedule.Select(static row => row.PrincipalAmount).Should().Equal(0m, 100_000m);
     }
 
-    [Fact]
-    public async Task CapturedReceiptOfMixedCurrencyLegs_RetainsTheRefusalAndReplaysIt()
+    [Theory]
+    [InlineData("USD")]
+    [InlineData("EUR")]
+    public async Task CapturedReceiptOfMixedCurrencyLegs_RetainsTheRefusalAndReplaysIt(string receiveCurrency)
     {
         var securityId = Guid.Parse("aaaaaaaa-1111-2222-3333-cccccccccccc");
         var service = BuildService(
             StoreWith(securityId, StructuredCashFlowSourceKind.CalculatedBullet),
-            SwapQueryWith(securityId, CrossCurrencySwapTerms(WholePeriodIssueDate(), payCurrency: "EUR")));
+            SwapQueryWith(securityId, CrossCurrencySwapTerms(WholePeriodIssueDate(), payCurrency: "EUR", receiveCurrency: receiveCurrency)));
 
         var receipt = await service.CaptureProjectionAsync(
             securityId, StructuredCashFlowScenario.Base, new Meridian.Contracts.FixedIncome.BondCalculationContext(DateTimeOffset.UtcNow));
@@ -931,7 +933,7 @@ public sealed partial class SecurityMasterCashFlowServiceTests
         replay.Schedule.Should().BeEmpty();
     }
 
-    private static JsonElement CrossCurrencySwapTerms(DateOnly effectiveDate, string payCurrency)
+    private static JsonElement CrossCurrencySwapTerms(DateOnly effectiveDate, string payCurrency, string receiveCurrency = "USD")
         => JsonSerializer.SerializeToElement(new
         {
             // Terms version 4 with a declared record unit, so the leg rates resolve and the walk reaches netting.
@@ -945,7 +947,7 @@ public sealed partial class SecurityMasterCashFlowServiceTests
             {
                 new
                 {
-                    legId = "receive-usd", legType = "Fixed", currency = "USD", direction = "Receive", fixedRate = 0.04m,
+                    legId = "receive-usd", legType = "Fixed", currency = receiveCurrency, direction = "Receive", fixedRate = 0.04m,
                     notional = 1_000_000m, paymentFrequency = "SemiAnnual", dayCount = "30/360", exchangesPrincipal = true
                 },
                 new

@@ -131,6 +131,27 @@ public sealed class SecurityVersionedTermsTests
     // ── (d) Reader parity ───────────────────────────────────────────────────────────────────────
 
     [Theory]
+    [InlineData("th-TH")]
+    [InlineData("ar-SA")]
+    public void CanonicalDates_AreGregorianEvenOnHostsWithOtherCalendars(string cultureName)
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
+            var terms = Json("""{"scheduleConventions":{"firstRegularDate":"2028-02-29","lastRegularDate":" 2030-01-01 "}}""");
+            var schedule = SecurityVersionedTerms.ReadScheduleConventions(terms, "scheduleConventions");
+
+            schedule.FirstRegularDate.Should().Be(new DateOnly(2028, 2, 29));
+            schedule.LastRegularDate.Should().Be(new DateOnly(2030, 1, 1));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("de-DE")]
     public void ReadScheduleConventions_MatchesTheMappingReaderItReplaces(string cultureName)

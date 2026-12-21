@@ -2728,7 +2728,25 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.SecurityMasterImportOutcome"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.SecurityMasterImportRowReceipt"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.SecurityMasterIngestStatusResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.SecurityMasterInterruptedImport"
     },
     {
       "kind": "contract-set-member",
@@ -18394,6 +18412,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.IRecordedIdentifierBatchReader"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ISecurityCashFlowReceiptStore"
     },
     {
@@ -18629,6 +18653,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.OfferCorporateActionTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.OmittedReplaySecurityInputs"
     },
     {
       "kind": "contract-set-member",
@@ -19102,6 +19132,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierBatch"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierBatchRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierCandidate"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierLookup"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.RedemptionCorporateActionTerms"
     },
     {
@@ -19115,6 +19181,30 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.RejectCorporateActionSourceProposalRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplayIdentityLookup"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityInput"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplayTickChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplayTickLookup"
     },
     {
       "kind": "contract-set-member",
@@ -21005,6 +21095,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsCoverage"
     },
     {
       "kind": "contract-set-member",
@@ -39670,6 +39766,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.IRecordedIdentifierBatchReader"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ISecurityCashFlowReceiptStore"
     },
     {
@@ -39905,6 +40007,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.OfferCorporateActionTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.OmittedReplaySecurityInputs"
     },
     {
       "kind": "contract-set-member",
@@ -40378,6 +40486,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierBatch"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierBatchRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierCandidate"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierLookup"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.RedemptionCorporateActionTerms"
     },
     {
@@ -40391,6 +40535,30 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.RejectCorporateActionSourceProposalRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplayIdentityLookup"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityInput"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplayTickChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplayTickLookup"
     },
     {
       "kind": "contract-set-member",
@@ -42281,6 +42449,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsCoverage"
     },
     {
       "kind": "contract-set-member",
@@ -45015,6 +45189,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.SecurityMasterImportRowReceipt",
+      "target": "contract:Meridian.Contracts.Api.SecurityMasterImportOutcome"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.SecurityMasterIngestStatusResponse",
       "target": "contract:Meridian.Contracts.Api.SecurityMasterActiveImportStatusResponse"
     },
@@ -45023,6 +45203,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.SecurityMasterIngestStatusResponse",
       "target": "contract:Meridian.Contracts.Api.SecurityMasterCompletedImportStatusResponse"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.SecurityMasterIngestStatusResponse",
+      "target": "contract:Meridian.Contracts.Api.SecurityMasterInterruptedImport"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.SecurityMasterInterruptedImport",
+      "target": "contract:Meridian.Contracts.Api.SecurityMasterImportRowReceipt"
     },
     {
       "kind": "contract-reference",
@@ -62103,6 +62295,48 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierBatch",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierBatchRequest",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierLookup"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierLookup",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentifierKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierResult",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierCandidate"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierResult",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierLookup"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierResult",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierResult",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityDetailDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.RedemptionCorporateActionTerms",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionTerms"
     },
@@ -62111,6 +62345,36 @@
       "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.ReferenceChangeCorporateActionTerms",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionTerms"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityInput",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplayIdentityLookup"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityInput",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplayTickChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityInput",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplayTickLookup"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityInput",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityLotUnitKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityInput",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityStatusDto"
     },
     {
       "kind": "contract-reference",
@@ -63676,6 +63940,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowProjectionDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsCoverage"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowProjectionDto",
       "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsPeriod"
     },
     {
@@ -64019,6 +64289,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.AccrualComparisonDto",
       "target": "contract:Meridian.Contracts.Workstation.AccrualComparisonIntervalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AccrualInputSnapshotDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.RateUnit"
     },
     {
       "kind": "contract-reference",
@@ -72977,6 +73253,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunReplayProvenanceDto",
       "target": "contract:Meridian.Contracts.Operations.MarketDataQualityWarningDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReplayProvenanceDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.OmittedReplaySecurityInputs"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReplayProvenanceDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityInput"
     },
     {
       "kind": "contract-reference",
@@ -90000,10 +90288,28 @@
       "label": "Meridian.Contracts.Api.SecurityMasterCompletedImportStatusResponse"
     },
     {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Api.SecurityMasterImportOutcome",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.SecurityMasterImportOutcome"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.SecurityMasterImportRowReceipt",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.SecurityMasterImportRowReceipt"
+    },
+    {
       "classification": "response",
       "id": "contract:Meridian.Contracts.Api.SecurityMasterIngestStatusResponse",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.SecurityMasterIngestStatusResponse"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.SecurityMasterInterruptedImport",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.SecurityMasterInterruptedImport"
     },
     {
       "classification": "result",
@@ -105667,6 +105973,12 @@
     },
     {
       "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.SecurityMaster.IRecordedIdentifierBatchReader",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.IRecordedIdentifierBatchReader"
+    },
+    {
+      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.SecurityMaster.ISecurityCashFlowReceiptStore",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.ISecurityCashFlowReceiptStore"
@@ -105904,6 +106216,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.OfferCorporateActionTerms",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.OfferCorporateActionTerms"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.OmittedReplaySecurityInputs",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.OmittedReplaySecurityInputs"
     },
     {
       "classification": "request",
@@ -106375,6 +106693,42 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierBatch",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.RecordedIdentifierBatch"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierBatchRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.RecordedIdentifierBatchRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierCandidate",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.RecordedIdentifierCandidate"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierLookup",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.RecordedIdentifierLookup"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.RecordedIdentifierResult"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.SecurityMaster.RecordedIdentifierStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.RecordedIdentifierStatus"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.SecurityMaster.RedemptionCorporateActionTerms",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.RedemptionCorporateActionTerms"
@@ -106390,6 +106744,30 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.RejectCorporateActionSourceProposalRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.RejectCorporateActionSourceProposalRequestDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.SecurityMaster.ReplayIdentityLookup",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.ReplayIdentityLookup"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.ReplaySecurityInput",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.ReplaySecurityInput"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.ReplayTickChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.ReplayTickChange"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.SecurityMaster.ReplayTickLookup",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.ReplayTickLookup"
     },
     {
       "classification": "request",
@@ -108280,6 +108658,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTerms",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.StructuredCashFlowTerms"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsCoverage",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsCoverage"
     },
     {
       "classification": "class",

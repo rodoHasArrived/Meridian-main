@@ -118,6 +118,91 @@ public sealed class BrokerageSyncActualCashActivitySourceTests
             row.ExternalTransactionId == "feb" && row.SecurityId == BondSecurityId && row.IncomeAmount == -125m);
     }
 
+    [Fact]
+    public async Task GetEvidenceAsync_FreshSnapshotAloneDoesNotProveHistoricalCoverage()
+    {
+        var missing = Guid.NewGuid().ToString("D");
+        var evidence = await CreateSource(Projection(isStale: false)).GetEvidenceAsync(
+            [Position(), Position() with { AccountId = "invalid" }, Position() with { AccountId = missing }],
+            PeriodStart, PeriodEnd);
+
+        evidence.Rows.Should().BeEmpty();
+        evidence.UnavailableAccounts.Keys.Should().BeEquivalentTo(new[] { "invalid", missing, Position().AccountId });
+    }
+
+    [Theory]
+    [InlineData("Covered", true, true)]
+    [InlineData("Incomplete", true, false)]
+    [InlineData("Covered", false, false)]
+    public async Task GetEvidenceAsync_MissingCashRequiresSameLinkedSyncAndCoveredWindow(string coverage, bool sameSync, bool usable)
+    {
+        var projection = Projection(isStale: false);
+        var source = new BrokerageSyncActualCashActivitySource((_, _) => Task.FromResult<FundAccountBrokerageSyncActivityDto?>(projection),
+            loadWindow: (account, start, end, _) => Task.FromResult(new BrokerageCashFlowSummaryDto(account, projection.Link.ProviderId,
+                projection.Link.ExternalAccountId, default, start, end, null, null, null, null, 1,
+                [new("row", "Coupon", "Income", 125m, "EUR", new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero), "UST10")],
+                [], SyncedAt: sameSync ? projection.SyncedAt : projection.SyncedAt.AddMinutes(1))
+            { LinkId = projection.Link.LinkId, Coverage = new(coverage, null, null, [], []) }));
+
+        var evidence = await source.GetEvidenceAsync([Position()], PeriodStart, PeriodEnd);
+
+        evidence.UnavailableAccounts.ContainsKey(Position().AccountId).Should().Be(!usable);
+        if (sameSync)
+            evidence.Rows.Should().ContainSingle(r => r.Currency == "EUR");
+        else
+            evidence.Rows.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("INT", "Other", false, "UST10", false)]
+    [InlineData("INT", "Fee", false, "UST10", false)]
+    [InlineData("INT", "Interest", false, null, false)]
+    [InlineData("INT", "Interest", false, "UST10", true)]
+    [InlineData("INT", "Other", true, "UST10", true)]
+    [InlineData("PrincipalPaydown", "Interest", false, "UST10", false)]
+    [InlineData("PrincipalPaydown", "Other", true, "UST10", true)]
+    [InlineData("unknown", "Interest", false, "UST10", false)]
+    public async Task CoveredWindow_DoesNotReclassifyContradictoryTypedActivityFromRawCode(
+        string code, string category, bool inferred, string? symbol, bool confirmed)
+    {
+        var projection = Projection(isStale: false);
+        var source = new BrokerageSyncActualCashActivitySource((_, _) => Task.FromResult<FundAccountBrokerageSyncActivityDto?>(projection),
+            loadWindow: (account, start, end, _) => Task.FromResult(new BrokerageCashFlowSummaryDto(account, projection.Link.ProviderId,
+                projection.Link.ExternalAccountId, default, start, end, null, null, null, null, 1,
+                [new BrokerageCashFlowEntryDto("row", code, category, 5000m, "USD", projection.SyncedAt, symbol)
+                    { CategoryInferredFromText = inferred }],
+                [], SyncedAt: projection.SyncedAt)
+            { LinkId = projection.Link.LinkId, Coverage = new("Covered", null, null, [], []) }));
+
+        var evidence = await source.GetEvidenceAsync([Position()], PeriodStart, PeriodEnd);
+        evidence.Rows.Should().HaveCount(confirmed ? 1 : 0);
+        evidence.UnavailableAccounts.ContainsKey(Position().AccountId).Should().Be(!confirmed);
+    }
+
+    [Fact]
+    public async Task ProjectionWithTypedFeeCannotClearInterestFromRawCode()
+    {
+        var row = Cash("row", "INT", 5000m, "2026-06-15", "UST10") with { CanonicalCategory = "Fee" };
+        var source = CreateSource(Projection(false, row));
+        var evidence = await source.GetEvidenceAsync([Position()], PeriodStart, PeriodEnd);
+        evidence.Rows.Should().BeEmpty();
+        evidence.UnavailableAccounts[Position().AccountId].Should().Contain("conflicting");
+    }
+
+    [Fact]
+    public async Task GetEvidenceAsync_StaleHistory_ReportsPositiveObservationsButNoNegativeEvidence()
+    {
+        var source = new BrokerageSyncActualCashActivitySource(
+            (_, _) => Task.FromResult<FundAccountBrokerageSyncActivityDto?>(Projection(isStale: true)),
+            (_, _) => Task.FromResult<IReadOnlyList<FundAccountBrokerageCashTransactionDto>>(
+                [Cash("receipt", "Coupon", 125.50m, "2026-06-15", "UST10")]));
+
+        var evidence = await source.GetEvidenceAsync([Position()], PeriodStart, PeriodEnd);
+
+        evidence.Rows.Should().ContainSingle(r => r.ExternalTransactionId == "receipt");
+        evidence.UnavailableAccounts[Position().AccountId].Should().Contain("stale");
+    }
+
     private static BrokerageSyncActualCashActivitySource CreateSource(FundAccountBrokerageSyncActivityDto projection) =>
         new((fundAccountId, _) => Task.FromResult(fundAccountId == FundAccountId ? projection : null));
 
