@@ -111,6 +111,8 @@ describe("errors and URL state", () => {
     expect(describeActivityError(new ApiError({ path: "/p", status: 400, detail: "State the net cash sign convention." }), "saveProfile"))
       .toMatchObject({ kind: "validation", detail: "State the net cash sign convention." });
     expect(describeActivityError(new ApiError({ path: "/p", status: 403 }), "retain").detail).toMatch(/Manage fund structure.*signed-in operator/);
+    expect(describeActivityError(new ApiError({ path: "/s", status: 404 }), "stages").detail).toMatch(/host does not offer/);
+    expect(describeActivityError(new ApiError({ path: "/s/1", status: 404 }), "loadStage").detail).toMatch(/no retained record with that id/);
     expect(describeActivityError(new Error("offline"), "stage")).toMatchObject({ kind: "unavailable", detail: "offline" });
   });
 

@@ -53,6 +53,10 @@ export function describeActivityError(error: unknown, action: ActivityAction): H
         tone: "danger"
       };
     }
+    // A listing has no id to miss: 404 means the host does not serve the feature.
+    if (error.status === 404 && (action === "profiles" || action === "stages" || action === "snapshots")) {
+      return { kind: "notFound", title, detail: "This host does not offer file exchange. Update or reconfigure the host to use it.", tone: "warning" };
+    }
     if (error.status === 404) return { kind: "notFound", title, detail: "There is no retained record with that id in this scope.", tone: "warning" };
     if (error.status === 409) return { kind: "conflict", title, detail, tone: "warning" };
     if (error.status === 400 || error.status === 413 || error.status === 422) return { kind: "validation", title, detail, tone: "danger" };

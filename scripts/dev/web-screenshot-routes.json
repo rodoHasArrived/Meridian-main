@@ -242,6 +242,21 @@
       ]
     },
     {
+      "id": "W02V",
+      "name": "web-portfolio-account-activity",
+      "path": "/portfolio/account-activity",
+      "docLabel": "Portfolio — Account Activity",
+      "waitForText": "1. Mapping profile",
+      "requiredApiRoutes": [
+        "/api/portfolio/activity-exchange/profiles",
+        "/api/portfolio/activity-exchange/stages"
+      ],
+      "waitForTexts": [
+        "2. Stage an activity file",
+        "june-activity.csv"
+      ]
+    },
+    {
       "id": "W02N",
       "name": "web-portfolio-nav",
       "chartTables": true,
