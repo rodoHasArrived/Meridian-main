@@ -2626,6 +2626,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeFile"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeOutcome"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.RoutePreviewCandidateDto"
     },
     {
@@ -44447,6 +44471,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.QuotesSnapshotResponse",
       "target": "contract:Meridian.Contracts.Api.QuotesSnapshotItem"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.RetentionScopeRequest",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeFile"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.RetentionScopeResponse",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeOutcome"
     },
     {
       "kind": "contract-reference",
@@ -87801,6 +87837,30 @@
       "id": "contract:Meridian.Contracts.Api.RateLimitInfo",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.RateLimitInfo"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.RetentionScopeFile",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.RetentionScopeFile"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.RetentionScopeOutcome",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.RetentionScopeOutcome"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Api.RetentionScopeRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.RetentionScopeRequest"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.Api.RetentionScopeResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.RetentionScopeResponse"
     },
     {
       "classification": "dto",
