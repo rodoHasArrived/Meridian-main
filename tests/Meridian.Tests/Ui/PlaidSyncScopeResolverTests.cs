@@ -4,7 +4,8 @@ using Meridian.Contracts.Plaid;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.PortfolioRecords.FundAccounts;
-using Meridian.Ui.Shared.Services;
+using Meridian.Application.Integrations;
+using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Http;
 using NSubstitute;
 using CoreConfigStore = Meridian.Application.UI.ConfigStore;
@@ -38,7 +39,7 @@ public sealed class PlaidSyncScopeResolverTests : IDisposable
             { ["ClientId"] = "synthetic", ["Secret"] = "synthetic" }, "sandbox", "institution",
                 null, null, null, null, null, new Dictionary<string, string> { ["credentialGeneration"] = generation }));
         PlaidSyncScopeResolver Resolver(params PlaidConnectionBinding[] bindings) =>
-            new(config, vault, new HttpContextAccessor(), service, PlaidOptions.Default, bindings);
+            new(config, vault, new HttpFinancialSyncCaller(new HttpContextAccessor()), service, PlaidOptions.Default, bindings);
         var resolver = Resolver(binding);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => resolver.ResolveAsync("item", false, default));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Resolver(binding, binding).ResolveAsync("item", true, default));
@@ -50,6 +51,15 @@ public sealed class PlaidSyncScopeResolverTests : IDisposable
         generation = "rotated";
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => resolver.RecheckAsync(access, true, default));
         await vault.DidNotReceive().ReadForProviderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void ExplicitOwnershipHost_RejectsUnboundLegacyItemsEvenBeforeTheFirstBinding()
+    {
+        var resolver = new PlaidSyncScopeResolver(new CoreConfigStore(Path.Combine(_root, "appsettings.json")),
+            Substitute.For<IScopedProviderCredentialStore>(), new HttpFinancialSyncCaller(new HttpContextAccessor()), null, PlaidOptions.Default, [], new(true));
+        resolver.Governed.Should().BeTrue();
+        Assert.Throws<UnauthorizedAccessException>(() => resolver.RequireBinding("legacy"));
     }
 
     public void Dispose() => Directory.Delete(_root, true);

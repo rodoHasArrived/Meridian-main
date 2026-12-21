@@ -20,6 +20,7 @@ public sealed partial class PlaidWorkstationService
         var fingerprint = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
         {
             scope.Key,
+            access.Accounts,
             request.SyncBalances,
             request.SyncTransactions,
             request.SyncInvestments,
@@ -29,6 +30,9 @@ public sealed partial class PlaidWorkstationService
             fingerprint, access.Version, access.Accounts);
         await _syncStore.VerifyAccountsAsync(command, ct).ConfigureAwait(false);
         await using var itemLease = await _repository.AcquireItemSyncLeaseAsync(scope.ItemId, ct).ConfigureAwait(false);
+        // Ownership may change while another item operation holds the file lease.
+        using (await _scopes.RecheckAsync(access, background, ct).ConfigureAwait(false))
+        { }
         var item = await _repository.GetItemAsync(scope.ItemId, ct).ConfigureAwait(false) ?? throw PlaidSyncScopeResolver.Denied();
         var token = access.AccessToken(item);
         var accounts = await _repository.ListAccountsAsync(scope.ItemId, ct).ConfigureAwait(false);
@@ -51,6 +55,7 @@ public sealed partial class PlaidWorkstationService
         var investments = 0;
         var identities = 0;
         FinancialSyncResult? transactions = null;
+        FinancialSyncRun? executed = null;
 
         async Task<IDisposable> Reauthorize(CancellationToken cancellation)
         {
@@ -85,6 +90,9 @@ public sealed partial class PlaidWorkstationService
             var orchestrator = new FinancialSyncOrchestrator(_syncStore, _fundAccountService, _client);
             var run = await orchestrator.ExecuteAsync(command, access.Credentials, token, Reauthorize,
                 request.SyncBalances ? ReadBalances : null, recovery, ct).ConfigureAwait(false);
+            if (run.IsReplay)
+                return await _syncStore.ReplayStreamResponseAsync(scope, run, request, ct).ConfigureAwait(false);
+            executed = run;
             transactions = new(run.RunId, run.Status, run.ReceiptId, run.Counts, run.Verification, run.FailureCode);
             outcomes["transactions"] = run.Status;
             if (run.Status != FinancialSyncStatus.Completed)
@@ -143,13 +151,16 @@ public sealed partial class PlaidWorkstationService
                 warnings.Add("Plaid identity observations are unavailable.");
             }
         }
-        return new(item.ItemId, balanceOutcomes.Count(o => o.Status == PlaidBalanceOutcomeStatusDto.Recorded),
+        var result = new PlaidSyncResult(item.ItemId, balanceOutcomes.Count(o => o.Status == PlaidBalanceOutcomeStatusDto.Recorded),
             transactions?.ReceiptId is null ? 0 : transactions.Counts.Posted, holdings, investments, identities, DateTimeOffset.UtcNow, warnings)
         {
             BalanceOutcomes = balanceOutcomes,
             TransactionSync = transactions,
             StreamOutcomes = outcomes
         };
+        if (executed is not null)
+            await _syncStore.RecordStreamResponseAsync(scope, executed, result, ct).ConfigureAwait(false);
+        return result;
     }
 
     private static bool IsIndependentReadFailure(Exception ex, CancellationToken ct) => !ct.IsCancellationRequested &&

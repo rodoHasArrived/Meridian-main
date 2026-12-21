@@ -7,7 +7,7 @@ public partial interface IFinancialSyncStore
 {
     Task<FinancialSyncRun> AssessAsync(FinancialSyncLease lease, FinancialImportPlan plan, CancellationToken ct);
     Task<IReadOnlySet<int>> ExclusionsAsync(FinancialSyncLease lease, CancellationToken ct);
-    Task<FinancialSyncRun> DecideAsync(FinancialSyncScope scope, Guid runId, long version, FinancialReviewDecision decision, CancellationToken ct);
+    Task<FinancialSyncRun> DecideAsync(FinancialMonitorScope access, Guid runId, long version, FinancialReviewDecision decision, CancellationToken ct);
 }
 
 public sealed partial class PostgresFundAccountStore
@@ -75,9 +75,10 @@ public sealed partial class PostgresFundAccountStore
         return exclusions;
     }
 
-    public async Task<FinancialSyncRun> DecideAsync(FinancialSyncScope scope, Guid runId, long version,
+    public async Task<FinancialSyncRun> DecideAsync(FinancialMonitorScope access, Guid runId, long version,
         FinancialReviewDecision decision, CancellationToken ct)
     {
+        var scope = access.Scope;
         RequireFinancialScope(scope);
         ArgumentException.ThrowIfNullOrWhiteSpace(decision.Actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(decision.Reason);
@@ -85,6 +86,7 @@ public sealed partial class PostgresFundAccountStore
             throw new ArgumentException("Use a short, single-line review reason.");
         await using var db = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await db.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await CheckFinancialAccessAsync(db, tx, access, ct).ConfigureAwait(false);
         await using var read = SyncCommand(db, tx, scope, $"""
             SELECT {RunFields} FROM {Qualified("financial_sync_run")} WHERE scope_key=@scope AND run_id=@run FOR UPDATE
             """, ("run", runId));

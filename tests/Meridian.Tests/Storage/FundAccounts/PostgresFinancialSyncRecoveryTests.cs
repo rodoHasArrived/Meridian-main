@@ -38,6 +38,10 @@ public sealed partial class PostgresFinancialSyncStoreTests
         var claim = results.Single(r => r is not null)!;
         await store.FinishTriggerAsync(scope, claim, false, default);
         (await Store().EnqueueVerifiedWebhookAsync(scope, "event", default)).Should().BeFalse();
+        (await Store().EnqueueVerifiedWebhookAsync(scope, "later-delivery", default)).Should().BeTrue();
+        var later = await Store().ClaimTriggerAsync(scope, 0, default);
+        later!.CommandId.Should().NotBe(claim.CommandId);
+        await store.FinishTriggerAsync(scope, later, false, default);
         var schedule = await Store().ClaimTriggerAsync(scope, 15, default);
         schedule.Should().NotBeNull();
         (await Store().ClaimTriggerAsync(scope, 15, default)).Should().BeNull();
@@ -62,5 +66,48 @@ public sealed partial class PostgresFinancialSyncStoreTests
         complete.Counts.Posted.Should().Be(2);
         await AssertPostedAsync(all, 1, -10);
         (await Store().GetBankStatementLinesAsync(all.Accounts[1].AccountId, null, null)).Single().Amount.Should().Be(5);
+    }
+
+    [FundAccountDatabaseFact]
+    public async Task Review_IsScopeAndVersionBoundAndRetainsAnAuditableIdempotentDecision()
+    {
+        var request = await MappedAsync("bank");
+        var store = Store();
+        var scope = request.Scope;
+        var run = await ExecuteAsync(request, [Page("start", added: [Row("payment", 35.045m)], removed: "unknown")]);
+        run.Status.Should().Be(FinancialSyncStatus.NeedsReview);
+        (await store.HealthAsync(new(scope, request.Accounts), default)).LastPublishedAt.Should().BeNull();
+        (await store.DetailAsync(new(scope with { CompanyId = "other" }, request.Accounts), run.RunId, default)).Should().BeNull();
+        (await store.DetailAsync(new(scope, request.Accounts), Guid.NewGuid(), default)).Should().BeNull();
+        var detail = await store.DetailAsync(new(scope, request.Accounts), run.RunId, default);
+        var issue = detail!.Exceptions.Single();
+        issue.Code.Should().Be("unknown-removal");
+        var decision = new FinancialReviewDecision(issue.IssueId, FinancialReviewAction.Exclude, "operator",
+            "Confirmed no corresponding historical transaction.", DateTimeOffset.UtcNow);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            store.DecideAsync(new(scope with { CompanyId = "other" }, request.Accounts), run.RunId, run.Version, decision, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.DecideAsync(new(scope, request.Accounts), run.RunId, run.Version - 1, decision, default));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            store.DecideAsync(new(scope, request.Accounts), run.RunId, run.Version, decision with { Reason = "   " }, default));
+        var reviewed = await store.DecideAsync(new(scope, request.Accounts), run.RunId, run.Version, decision, default);
+        var duplicate = await store.DecideAsync(new(scope, request.Accounts), run.RunId, run.Version, decision with { DecidedAt = DateTimeOffset.UtcNow }, default);
+        duplicate.Version.Should().Be(reviewed.Version);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.DecideAsync(new(scope, request.Accounts), run.RunId, reviewed.Version, decision with { Reason = "Replace the record." }, default));
+        await AssertPostedAsync(request, 0, 0);
+        var complete = await ExecuteAsync(request, [], new(reviewed.RunId, reviewed.Version, true));
+        complete.Counts.Excluded.Should().Be(1);
+        complete.Verification.Should().Be(FinancialVerification.Unavailable);
+        complete.ReceiptId.Should().NotBeNull();
+        (await store.HealthAsync(new(scope, request.Accounts), default)).LastPublishedAt.Should().NotBeNull();
+        detail = await store.DetailAsync(new(scope, request.Accounts), run.RunId, default);
+        detail!.Decisions.Single().Actor.Should().Be("operator");
+        detail.Exceptions.Single().Resolved.Should().BeTrue();
+        detail.Revisions.Single().CashMovement.Should().Be(-35.045m);
+        detail.Controls.Single().Outflows.Should().Be(35.045m);
+        detail.Attempts.Single().PageCount.Should().Be(1);
+        detail.Pages.Single().Received.Should().Be(2);
+        await AssertPostedAsync(request, 1, -35.045m);
     }
 }

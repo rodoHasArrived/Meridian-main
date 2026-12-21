@@ -23,7 +23,7 @@ public sealed record FinancialTransactionRevision(
     Guid LineId, DateOnly? PreviousDate, int SourceOrdinal);
 
 public sealed record FinancialRevisionSummary(Guid AccountId, int Revision, FinancialOperation Operation,
-    DateOnly? PreviousDate, DateOnly? BookingDate, string? Currency, decimal? CashMovement);
+    DateOnly? PreviousDate, DateOnly? BookingDate, string? Currency, [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? CashMovement);
 
 public sealed record FinancialSyncPage(
     FinancialSyncPageEvidence Evidence, IReadOnlyList<FinancialObservation> Records, [property: JsonIgnore] string NextCursor)

@@ -45,7 +45,7 @@ public static class FinancialSyncLifecycle
         (FinancialSyncStatus.Staged, FinancialSyncStatus.Validating) => true,
         (FinancialSyncStatus.Validating, FinancialSyncStatus.NeedsReview or FinancialSyncStatus.Publishing) => true,
         (FinancialSyncStatus.Publishing, FinancialSyncStatus.Completed) => true,
-        (FinancialSyncStatus.NeedsReview, FinancialSyncStatus.Validating) => true,
+        (FinancialSyncStatus.NeedsReview, FinancialSyncStatus.Validating or FinancialSyncStatus.Fetching) => true,
         (FinancialSyncStatus.Retryable or FinancialSyncStatus.Cancelled or FinancialSyncStatus.Blocked, FinancialSyncStatus.Fetching) => true,
         (FinancialSyncStatus.Requested or FinancialSyncStatus.Fetching or FinancialSyncStatus.Staged or
             FinancialSyncStatus.Validating or FinancialSyncStatus.Publishing,
@@ -67,7 +67,7 @@ public sealed record FinancialSyncCheckpoint(long Version, [property: JsonIgnore
 }
 
 public sealed record FinancialSyncAttempt(Guid RunId, int Number, long CheckpointVersion, DateTimeOffset StartedAt,
-    string? Outcome, int PageCount);
+    string? Outcome, int PageCount, string RequestedBy, string? RefetchReason);
 
 public sealed record FinancialSyncPageEvidence(int Attempt, int Ordinal, string? RequestId, int Received,
     bool HasMore, string Digest);
@@ -77,7 +77,11 @@ public sealed record FinancialSyncRun(
     Guid RunId, string ItemId, string ConnectionId, string Environment, string Stream,
     FinancialSyncStatus Status, DateTimeOffset StartedAt, DateTimeOffset UpdatedAt,
     int Attempt, int PageCount, bool RetrievalComplete, Guid? ReceiptId, string? FailureCode,
-    FinancialImportCounts Counts, FinancialVerification Verification, long Version);
+    FinancialImportCounts Counts, FinancialVerification Verification, long Version)
+{
+    [JsonIgnore]
+    public bool IsReplay { get; init; }
+}
 
 public sealed record FinancialSyncResult(Guid RunId, FinancialSyncStatus Status, Guid? ReceiptId,
     FinancialImportCounts Counts, FinancialVerification Verification, string? FailureCode);

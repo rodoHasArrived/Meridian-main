@@ -47,6 +47,32 @@ public sealed class FinancialTransactionRevisionPlannerTests
     }
 
     [Fact]
+    public void RepeatedPendingPredecessor_CannotBeReusedForASecondPostedSuccessor()
+    {
+        var pending = RowOf("p", 5, true);
+        var posted = RowOf("t", 5) with { PendingTransactionId = "p" };
+        var prior = FinancialTransactionRevisionPlanner.Plan(_request, [pending], []).Revisions;
+        foreach (var rows in new[] { new[] { pending, posted }, new[] { posted, pending } })
+        {
+            var next = FinancialTransactionRevisionPlanner.Plan(_request, rows, prior);
+            next.Counts.Duplicates.Should().Be(1);
+            next.Revisions.Should().ContainSingle(r => r.Observation.Operation == FinancialOperation.Superseded);
+            next.Revisions.Should().ContainSingle(r => r.Observation.IsPosted);
+            var replay = FinancialTransactionRevisionPlanner.Plan(_request, [pending], next.Revisions);
+            replay.Issues.Single().Code.Should().Be("superseded-pending");
+            foreach (var attempt in new[] { new[] { posted with { TransactionId = "u" } },
+                         new[] { pending, posted with { TransactionId = "u" } } })
+            {
+                var rejected = FinancialTransactionRevisionPlanner.Plan(_request, attempt, next.Revisions);
+                rejected.Revisions.Should().BeEmpty();
+                rejected.Issues.Should().Contain(i => i.Code == "ambiguous-pending-link");
+            }
+        }
+        Assert.Throws<InvalidDataException>(() => FinancialTransactionRevisionPlanner.Plan(
+            _request, [posted], [], new HashSet<int> { 1 }));
+    }
+
+    [Fact]
     public void ConflictingAndUnidentifiableActivity_IsNeverCollapsedByAmountAndDate()
     {
         var plan = FinancialTransactionRevisionPlanner.Plan(_request, [RowOf("t1", 1), RowOf("t2", 1),

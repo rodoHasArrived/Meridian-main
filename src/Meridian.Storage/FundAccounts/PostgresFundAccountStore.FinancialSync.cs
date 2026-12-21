@@ -57,12 +57,15 @@ public sealed partial class PostgresFundAccountStore
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadRun(scope, reader) : null;
     }
 
-    public async Task<IReadOnlyList<FinancialSyncRun>> ListAsync(FinancialSyncScope scope, int offset, int limit, CancellationToken ct)
+    public async Task<IReadOnlyList<FinancialSyncRun>> ListAsync(FinancialMonitorScope access, int offset, int limit, CancellationToken ct)
     {
-        RequireFinancialScope(scope);
+        RequireFinancialScope(access.Scope);
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
         await using var db = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var cmd = SyncCommand(db, null, scope, $"""
+        await using var tx = await db.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct).ConfigureAwait(false);
+        await CheckFinancialAccessAsync(db, tx, access, ct).ConfigureAwait(false);
+        var scope = access.Scope;
+        await using var cmd = SyncCommand(db, tx, scope, $"""
             SELECT {RunFields} FROM {Qualified("financial_sync_run")} WHERE scope_key=@scope
             ORDER BY started_at DESC, run_id DESC LIMIT @take OFFSET @skip
             """, ("take", Math.Clamp(limit, 1, 100)), ("skip", offset));
@@ -102,12 +105,17 @@ public sealed partial class PostgresFundAccountStore
         await using var db = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await db.BeginTransactionAsync(ct).ConfigureAwait(false);
         var checkpoint = await LockCheckpointAsync(db, tx, scope, ct).ConfigureAwait(false);
+        await ExtendFinancialAccessAsync(db, tx, request, ct).ConfigureAwait(false);
         var runs = Qualified("financial_sync_run");
         var leases = Qualified("financial_sync_lease");
         var attempts = Qualified("financial_sync_attempt");
         var worker = Guid.NewGuid();
         var id = recovery?.RunId ?? Guid.NewGuid();
         var revalidate = recovery?.Revalidate == true;
+        var refetch = recovery?.RefetchReason is not null;
+        if (refetch && (revalidate || string.IsNullOrWhiteSpace(recovery!.RefetchReason) ||
+            recovery.RefetchReason.Length > 500 || recovery.RefetchReason.Any(char.IsControl)))
+            throw new ArgumentException("A short, single-line reason is required to fetch corrected evidence.");
         var lookup = recovery is null ? "command_id=@id" : "run_id=@id";
         FinancialSyncRun? existing = null;
         await using (var find = SyncCommand(db, tx, scope, $"""
@@ -126,7 +134,7 @@ public sealed partial class PostgresFundAccountStore
                     return new(existing, null);
                 }
                 if (existing.Version != recovery.ExpectedVersion || existing.Status == FinancialSyncStatus.Completed ||
-                    revalidate != (existing.Status == FinancialSyncStatus.NeedsReview))
+                    (refetch || revalidate) != (existing.Status == FinancialSyncStatus.NeedsReview))
                     throw new InvalidOperationException("This recovery action is stale or unavailable.");
                 request = request with { CommandId = original.CommandId, Fingerprint = original.Fingerprint };
             }
@@ -160,6 +168,7 @@ public sealed partial class PostgresFundAccountStore
             : $"""
               UPDATE {runs} SET request=@request::jsonb,status=@status,attempt=@attempt,
                  page_count=CASE WHEN @reuse THEN page_count ELSE 0 END, retrieval_complete=@reuse,
+                 counts=jsonb_build_object(),verification='Unavailable',stream_response=NULL,
                  version=version+1,updated_at=clock_timestamp(),failure_code=NULL
               WHERE scope_key=@scope AND run_id=@id
               """;
@@ -179,25 +188,27 @@ public sealed partial class PostgresFundAccountStore
             """, ("id", id), ("worker", worker), ("duration", SyncLeaseDuration));
         var fence = (long)(await take.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
         var lease = new FinancialSyncLease(request, id, worker, fence, number, checkpoint);
-        if (!revalidate)
-            await AddAttemptAsync(db, tx, lease, ct).ConfigureAwait(false);
-        else
+        if (existing is not null)
         {
             await using var prior = SyncCommand(db, tx, scope, $"""
                 SELECT checkpoint_version FROM {attempts} WHERE run_id=@run AND attempt=@attempt
-                """, ("run", id), ("attempt", number));
+                """, ("run", id), ("attempt", existing.Attempt));
             if ((long?)await prior.ExecuteScalarAsync(ct).ConfigureAwait(false) != checkpoint.Version)
-                throw new InvalidOperationException("Staged evidence is out of date.");
+                throw new InvalidOperationException("A later publication superseded this attempt.");
         }
+        if (!revalidate)
+            await AddAttemptAsync(db, tx, lease, ct, recovery?.RefetchReason?.Trim()).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return new(run, lease);
     }
 
-    private async Task AddAttemptAsync(NpgsqlConnection db, NpgsqlTransaction tx, FinancialSyncLease lease, CancellationToken ct)
+    private async Task AddAttemptAsync(NpgsqlConnection db, NpgsqlTransaction tx, FinancialSyncLease lease, CancellationToken ct, string? reason = null)
     {
         await using var cmd = SyncCommand(db, tx, lease.Request.Scope, $"""
-            INSERT INTO {Qualified("financial_sync_attempt")}(run_id,attempt,checkpoint_version) VALUES (@run,@attempt,@version)
-            """, ("run", lease.RunId), ("attempt", lease.Attempt), ("version", lease.Checkpoint.Version));
+            INSERT INTO {Qualified("financial_sync_attempt")}(run_id,attempt,checkpoint_version,requested_by,refetch_reason)
+              VALUES (@run,@attempt,@version,@actor,@reason)
+            """, ("run", lease.RunId), ("attempt", lease.Attempt), ("version", lease.Checkpoint.Version),
+            ("actor", lease.Request.Actor), ("reason", reason));
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 }

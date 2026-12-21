@@ -1,3 +1,4 @@
+using Meridian.Application.Integrations;
 using System.Security.Cryptography;
 using System.Text;
 using Meridian.FinancialOperations.Banking;
@@ -119,10 +120,23 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         ArgumentNullException.ThrowIfNull(request);
         var governed = _scopes is null ? null : await _scopes.ForLinkAsync(
             request.Accounts.FirstOrDefault()?.MeridianAccountId, ct).ConfigureAwait(false);
-        if (governed is not null && (request.Accounts.Count != governed.Accounts.Count ||
-            request.Accounts.Any(link => !governed.Accounts.Any(b => b.ExternalAccountId == link.PlaidAccountId &&
-                b.AccountId == link.MeridianAccountId && b.EntityId == link.EntityId))))
-            throw PlaidSyncScopeResolver.Denied();
+        if (governed is not null)
+        {
+            if (request.Accounts.Count != governed.Accounts.Count ||
+                request.Accounts.Select(a => a.PlaidAccountId).Distinct(StringComparer.Ordinal).Count() != request.Accounts.Count)
+                throw PlaidSyncScopeResolver.Denied();
+            request = request with
+            {
+                Accounts = request.Accounts.Select(link =>
+                {
+                    var trusted = governed.Accounts.SingleOrDefault(b => b.ExternalAccountId == link.PlaidAccountId);
+                    if (trusted is null || (link.MeridianAccountId.HasValue && link.MeridianAccountId != trusted.AccountId) ||
+                        (link.EntityId.HasValue && link.EntityId != trusted.EntityId))
+                        throw PlaidSyncScopeResolver.Denied();
+                    return link with { MeridianAccountId = trusted.AccountId, EntityId = trusted.EntityId };
+                }).ToArray()
+            };
+        }
         var credentials = governed?.Credentials ?? await ResolveCredentialsAsync(ct).ConfigureAwait(false);
         var exchange = await _client.ExchangePublicTokenAsync(credentials, request.PublicToken, ct).ConfigureAwait(false);
         await using var lease = await _repository.AcquireItemSyncLeaseAsync(exchange.ItemId, ct).ConfigureAwait(false);
@@ -214,9 +228,18 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             try
             {
                 var access = await _scopes.ResolveAsync(item.ItemId, false, ct).ConfigureAwait(false);
-                if (item.Environment == access.Credentials.Environment &&
-                    (item.FinancialOwnerKey is null || item.FinancialOwnerKey == access.Binding.Scope.Key))
-                    visible.Add(item);
+                if (item.Environment != access.Credentials.Environment ||
+                    (item.FinancialOwnerKey is not null && item.FinancialOwnerKey != access.Binding.Scope.Key))
+                    continue;
+                var authority = new FinancialMonitorScope(access.Binding.Scope, access.Accounts);
+                var health = _syncStore is null ? null : await _syncStore.HealthAsync(authority, ct).ConfigureAwait(false);
+                var last = _syncStore is null ? null : (await _syncStore.ListAsync(authority, 0, 1, ct).ConfigureAwait(false)).FirstOrDefault();
+                visible.Add(item with
+                {
+                    LastSyncedAt = health?.LastPublishedAt,
+                    TransactionsSyncIncomplete = last?.Status != Meridian.Contracts.Integrations.FinancialSyncStatus.Completed ||
+                        last.ReceiptId is null || health?.InProgress == true
+                });
             }
             catch (UnauthorizedAccessException) { /* An inaccessible item is absent from discovery. */ }
         }

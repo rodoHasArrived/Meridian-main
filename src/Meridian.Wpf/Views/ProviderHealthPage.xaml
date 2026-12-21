@@ -72,6 +72,86 @@
                                                 AutomationProperties.AutomationId="ProviderPostureBadge" />
             </Grid>
 
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24" DataContext="{Binding FinancialSync}"
+                    AutomationProperties.Name="Bank activity sync" AutomationProperties.AutomationId="BankActivitySync">
+                <StackPanel>
+                    <TextBlock Text="Bank activity sync" Style="{StaticResource CardHeaderStyle}"/>
+                    <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,6" AutomationProperties.LiveSetting="Polite"/>
+                    <StackPanel IsEnabled="{Binding IsIdle}">
+                        <DockPanel Margin="0,4">
+                            <Button DockPanel.Dock="Right" Content="Show history" Command="{Binding ShowHistory}" Margin="6,0"
+                                    Style="{StaticResource SecondaryButtonStyle}"/>
+                            <Button DockPanel.Dock="Right" Content="Sync bank activity" Command="{Binding Sync}"
+                                    Visibility="{Binding Connection.CanSync, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}"
+                                    Style="{StaticResource SecondaryButtonStyle}"/>
+                            <ComboBox ItemsSource="{Binding Connections}" SelectedItem="{Binding Connection, Mode=TwoWay}"
+                                      AutomationProperties.Name="Bank connection">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock><Run Text="{Binding Institution, Mode=OneWay}"/> · <Run Text="{Binding ConnectionId, Mode=OneWay}"/> · <Run Text="{Binding Environment, Mode=OneWay}"/></TextBlock>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </DockPanel>
+                        <TextBlock Text="{Binding ConnectionSummary}" TextWrapping="Wrap" Margin="0,4"/>
+                        <DockPanel Margin="0,6">
+                            <Button DockPanel.Dock="Right" Content="Older runs" Command="{Binding Older}" Style="{StaticResource SecondaryButtonStyle}"/>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Page, StringFormat=Page {0}}" Margin="6,0" VerticalAlignment="Center"/>
+                            <Button DockPanel.Dock="Right" Content="Newer runs" Command="{Binding Newer}" Style="{StaticResource SecondaryButtonStyle}"/>
+                            <Button DockPanel.Dock="Right" Content="Inspect run" Command="{Binding Inspect}" Margin="6,0" Style="{StaticResource SecondaryButtonStyle}"/>
+                            <ComboBox ItemsSource="{Binding Runs}" SelectedItem="{Binding Run, Mode=TwoWay}" AutomationProperties.Name="Bank synchronization history">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock><Run Text="{Binding StartedAt, Mode=OneWay, StringFormat={}{0:u}}"/> · <Run Text="{Binding Status, Mode=OneWay}"/> · <Run Text="{Binding Verification, Mode=OneWay}"/> · <Run Text="{Binding RunId, Mode=OneWay}"/></TextBlock>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </DockPanel>
+                        <TextBlock Text="{Binding RunSummary}" TextWrapping="Wrap" Margin="0,6"/>
+                        <ItemsControl ItemsSource="{Binding ControlTotals}" AutomationProperties.Name="Balance controls by account and currency">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,4"/></DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Style="{StaticResource CardDescriptionStyle}" TextWrapping="Wrap"
+                                   Text="Variance is statement close less expected close. Without a comparable window, flows cover retained booked activity. A dash means unavailable."/>
+                        <ComboBox ItemsSource="{Binding Issues}" SelectedItem="{Binding Issue, Mode=TwoWay}" Margin="0,6"
+                                  AutomationProperties.Name="Open issues" IsEnabled="{Binding HasItems, RelativeSource={RelativeSource Self}}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock><Run Text="{Binding Code, Mode=OneWay}"/> · Source row <Run Text="{Binding SourceOrdinal, Mode=OneWay}"/> · <Run Text="{Binding AccountId, Mode=OneWay}"/></TextBlock>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <StackPanel Visibility="{Binding NeedsReason, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="Review reason · Required for a decision or fresh retrieval. Omit credentials and personal data." TextWrapping="Wrap"/>
+                            <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" MaxLength="500" AutomationProperties.Name="Review reason" Margin="0,4"/>
+                        </StackPanel>
+                        <TextBlock Text="Fetch corrected rows from the last publication after the bank fixes the source. Prior evidence is retained."
+                                   TextWrapping="Wrap" Visibility="{Binding View.CanRefetch, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}"/>
+                        <WrapPanel Margin="0,4">
+                            <Button Content="Retry run" Command="{Binding Retry}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4"
+                                    Visibility="{Binding View.CanRetry, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}"/>
+                            <Button Content="Revalidate saved rows" Command="{Binding Revalidate}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4"
+                                    Visibility="{Binding View.CanRevalidate, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}"/>
+                            <Button Content="Fetch corrected rows" Command="{Binding Refetch}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4"
+                                    Visibility="{Binding View.CanRefetch, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}"/>
+                            <Button Content="Exclude unknown removal" Command="{Binding Exclude}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4"
+                                    Visibility="{Binding MayExclude, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                            <Button Content="Acknowledge variance" Command="{Binding Acknowledge}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4"
+                                    Visibility="{Binding MayAcknowledge, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        </WrapPanel>
+                        <Expander Header="Audit details" AutomationProperties.Name="Bank synchronization evidence">
+                            <ListBox ItemsSource="{Binding Audit}" MaxHeight="240" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Run evidence">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Expander>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Provider Management Center -->
             <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24"
                     AutomationProperties.AutomationId="ProviderManagementCenter"

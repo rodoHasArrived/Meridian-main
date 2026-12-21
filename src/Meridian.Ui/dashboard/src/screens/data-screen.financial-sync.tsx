@@ -1,0 +1,152 @@
+import { useState } from "react";
+import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { TechnicalDetails } from "@/components/ui/technical-details";
+import { formatTimestamp } from "@/lib/format";
+import { financialSync, type FinancialControl, type FinancialRun, type FinancialRunView } from "@/lib/api/financial-sync.api";
+import { historySize, useFinancialSync, type SyncAction } from "./data-screen.financial-sync.view-model";
+
+const label = (status: string) => status === "NeedsReview" ? "Needs review" : status;
+const verification = (status: string) => status === "Unavailable" ? "Unverified" : status;
+const instant = (when: string | null | undefined) => when ? formatTimestamp(when) : "None recorded";
+
+const runs: DenseDataTableColumn<FinancialRun>[] = [
+  { id: "when", label: "Started", rowHeader: true, render: r => instant(r.startedAt) },
+  { id: "status", label: "Run", render: r => label(r.status) },
+  { id: "pages", label: "Pages", numeric: true, render: r => r.pageCount },
+  { id: "rows", label: "Received", numeric: true, render: r => r.retrievalComplete ? r.counts.received : "Incomplete" },
+  { id: "published", label: "Published", render: r => r.receiptId ? "Yes" : "No" },
+  { id: "check", label: "Balance check", render: r => verification(r.verification) }
+];
+
+const totals = (names: Record<string, string>): DenseDataTableColumn<FinancialControl>[] => [
+  { id: "account", label: "Bank account", rowHeader: true, render: c => names[c.accountId] || c.accountId },
+  { id: "currency", label: "Currency", render: c => c.currency },
+  { id: "dates", label: "Statement window", render: c => c.from && c.through ? c.from + " – " + c.through : "No comparable window" },
+  { id: "opening", label: "Opening", numeric: true, render: c => c.opening ?? "—" },
+  { id: "in", label: "Inflows", numeric: true, render: c => c.inflows },
+  { id: "out", label: "Outflows", numeric: true, render: c => c.outflows },
+  { id: "expected", label: "Expected close", numeric: true, render: c => c.expectedClosing ?? "—" },
+  { id: "observed", label: "Statement close", numeric: true, render: c => c.observedClosing ?? "—" },
+  { id: "difference", label: "Variance", numeric: true, render: c => c.variance ?? "—" },
+  { id: "check", label: "Balance check", render: c => verification(c.verification) }
+];
+
+export function FinancialSyncPanel({ services = financialSync }: { services?: typeof financialSync }) {
+  const { snapshot, status, load, apply } = useFinancialSync(services);
+  const busy = status.inFlight;
+  const connection = snapshot?.connection;
+  const itemId = connection?.itemId;
+  const offset = snapshot?.offset ?? 0;
+  const view = snapshot?.view;
+  return <section className="workspace-region min-w-0" aria-labelledby="bank-sync-title" aria-busy={busy}>
+    <CardHeader>
+      <CardTitle id="bank-sync-title">Bank activity sync</CardTitle>
+      <p className="text-sm text-muted-foreground">Review Plaid transactions, publication receipts and statement differences.</p>
+    </CardHeader>
+    <CardContent className="min-w-0 space-y-3 text-sm">
+      {busy && <p role="status">{status.message}</p>}
+      {status.phase === "failed" && <div role="alert" className="space-y-2">
+        <p>{status.message}</p>
+        <Button size="sm" variant="outline" onClick={() => void load()}>Reload activity</Button>
+      </div>}
+      {snapshot && !connection && <p role="status">No governed bank connections are visible for this company. Check provider setup and account access.</p>}
+      {snapshot && connection && <>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-0 grow space-y-1">Bank connection
+            <Select className="w-full" disabled={busy} value={itemId} onChange={e => void load({ itemId: e.target.value })}>
+              {snapshot.connections.map(c => <option key={c.itemId} value={c.itemId}>
+                {c.institution} · {c.connectionId} · {c.environment}
+              </option>)}
+            </Select>
+          </label>
+          {connection.canSync && <Button disabled={busy} size="sm"
+            onClick={() => void apply(signal => services.sync(connection.itemId, crypto.randomUUID(), signal), true)}>Sync bank activity</Button>}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 tabular-nums">
+          <Badge variant={connection.accessStatus === "Linked" ? "outline" : "warning"}>{connection.accessStatus}</Badge>
+          <span>Accounts {connection.accountIds.length}</span>
+          <span>Last publication {instant(connection.lastSuccessfulAt)}</span>
+          <span>Last attempt {connection.lastAttempt ? label(connection.lastAttempt.status) : "None"}</span>
+          <span>Next scheduled check {instant(connection.nextDueAt)}</span>
+        </div>
+        {connection.accessStatus !== "Linked" && <p role="status">Restore bank access in provider setup before syncing.</p>}
+        <DenseDataTable columns={runs} rows={snapshot.runs} ariaLabel="Bank synchronization history"
+          caption="Newest runs first. Select a run to inspect the source evidence."
+          getRowId={r => r.runId} selectedRowId={view?.detail.run.runId}
+          getRowSelectAriaLabel={r => "Inspect run " + r.runId} onRowSelect={r => { if (!busy) void load({ itemId, offset, runId: r.runId }); }}
+          emptyText="No synchronization runs recorded for this connection." />
+        {(offset > 0 || snapshot.hasMore) && <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" disabled={!offset || busy} onClick={() => void load({ itemId, offset: offset - historySize })}>Newer runs</Button>
+          <span>Page {offset / historySize + 1}</span>
+          <Button size="sm" variant="outline" disabled={!snapshot.hasMore || busy} onClick={() => void load({ itemId, offset: offset + historySize })}>Older runs</Button>
+        </div>}
+        {view && <RunEvidence key={view.detail.run.runId + "-" + view.detail.run.version} view={view} names={connection.accountNames ?? {}} busy={busy} services={services} apply={apply} />}
+      </>}
+    </CardContent>
+  </section>;
+}
+
+function RunEvidence({ view, names, busy, services, apply }: {
+  names: Record<string, string>;
+  view: FinancialRunView; busy: boolean; services: typeof financialSync; apply: (action: SyncAction) => Promise<void>;
+}) {
+  const { run, controls, attempts, pages, exceptions, decisions, revisions } = view.detail;
+  const [reason, setReason] = useState("");
+  const counts = run.counts;
+  const open = exceptions.filter(issue => !issue.resolved);
+  const actionable = view.canReview && open.some(i => view.excludableIssueIds.includes(i.issueId) || i.code === "balance-variance");
+  const reasonMissing = busy || !reason.trim();
+  return <div className="min-w-0 space-y-3 break-words rounded-md border border-border p-3">
+    <div className="flex flex-wrap items-center gap-2">
+      <h3 className="font-semibold">Selected run · {label(run.status)}</h3>
+      <Badge variant="outline">{run.retrievalComplete ? "Retrieval complete" : "Retrieval incomplete"}</Badge>
+      <Badge variant={run.receiptId ? "success" : "warning"}>{run.receiptId ? "Published" : "Unpublished"}</Badge>
+      <Badge variant={run.verification === "Verified" ? "success" : "warning"}>{verification(run.verification)}</Badge>
+    </div>
+    <p role="status">{view.guidance}</p>
+    {run.failureCode && <p>Failure · {run.failureCode.replaceAll("-", " ")}</p>}
+    <p className="tabular-nums">Updated {instant(run.updatedAt)} · Attempt {run.attempt} · Pages {run.pageCount}</p>
+    {run.retrievalComplete && <p className="tabular-nums">
+      Received {counts.received} · Accepted {counts.accepted} · Duplicates {counts.duplicates} · Quarantined {counts.quarantined} · Excluded {counts.excluded}
+      <br />Booked at bank {counts.posted} · Pending {counts.pending} · Removals {counts.removed}
+    </p>}
+    {controls.length > 0 && <DenseDataTable ariaLabel="Balance controls by account and currency" columns={totals(names)} rows={controls}
+      getRowId={c => c.accountId + c.currency} emptyText="No control totals available."
+      caption="Variance equals the statement close less the expected close. Without a comparable window, flows cover retained booked activity. A dash means unavailable." />}
+    {(actionable || view.canRefetch) && <label className="block space-y-1">Review reason
+      <Input required maxLength={500} value={reason} disabled={busy} onChange={e => setReason(e.target.value)} />
+      <span className="text-xs text-muted-foreground">Required for a decision or fresh retrieval. Omit credentials and personal data.</span>
+    </label>}
+    {open.length > 0 && <ul className="max-h-56 space-y-2 overflow-auto">
+      {open.map(i => <li key={i.issueId} className="flex flex-wrap items-center justify-between gap-2">
+        <span>{i.blocking ? "Blocks publication" : "Review"} · {i.code.replaceAll("-", " ")}
+          {i.sourceOrdinal > 0 && " · Source row " + i.sourceOrdinal}{i.accountId && " · " + (names[i.accountId] || i.accountId)}</span>
+        {view.canReview && view.excludableIssueIds.includes(i.issueId) && <Button variant="outline" size="sm" disabled={reasonMissing}
+          onClick={() => void apply(signal => services.decide(run, i.issueId, "Exclude", reason, signal))}>Exclude unknown removal</Button>}
+        {view.canReview && i.code === "balance-variance" && <Button variant="outline" size="sm" disabled={reasonMissing}
+          onClick={() => void apply(signal => services.decide(run, i.issueId, "AcknowledgeVariance", reason, signal))}>Acknowledge variance</Button>}
+      </li>)}
+    </ul>}
+    {view.canRefetch && <p>Fetch corrected rows only after the bank fixes the source. This starts a new attempt from the last publication and preserves prior evidence.</p>}
+    <div className="flex flex-wrap gap-2">
+      {view.canRetry && <Button size="sm" disabled={busy} onClick={() => void apply(signal => services.recover(run, false, signal))}>Retry run</Button>}
+      {view.canRevalidate && <Button size="sm" disabled={busy} onClick={() => void apply(signal => services.recover(run, true, signal))}>Revalidate saved rows</Button>}
+      {view.canRefetch && <Button size="sm" disabled={reasonMissing} variant="outline"
+        onClick={() => void apply(signal => services.recover(run, false, signal, reason))}>Fetch corrected rows</Button>}
+    </div>
+    <TechnicalDetails label="Audit details" contentClassName="max-h-80 space-y-2 overflow-auto tabular-nums">
+      <p>Run {run.runId} · Receipt {run.receiptId ?? "None"}</p>
+      {controls.map(c => <p key={c.accountId}>{names[c.accountId] || "Bank account"} · {c.accountId} · {c.currency}</p>)}
+      {attempts.map(a => <p key={a.number}>Attempt {a.number} · {a.outcome ?? "In progress"} · Checkpoint {a.checkpointVersion} · {a.requestedBy} {a.refetchReason}</p>)}
+      {pages.map(p => <p key={p.attempt + "-" + p.ordinal}>Attempt {p.attempt} · Page {p.ordinal} · Rows {p.received} · {p.hasMore ? "More expected" : "Final page"} · Request {p.requestId ?? "Unavailable"} · Digest {p.digest}</p>)}
+      {decisions.map(d => <p key={d.issueId}>{d.action} · {d.actor} · {instant(d.decidedAt)} · {d.reason}</p>)}
+      {exceptions.filter(i => i.resolved).map(i => <p key={i.issueId}>Prior issue · {i.code.replaceAll("-", " ")} · Row {i.sourceOrdinal}</p>)}
+      {revisions.map((r, index) => <p key={index}>Account {r.accountId} · Revision {r.revision} · {r.operation} · Previous date {r.previousDate ?? "—"} · Booking date {r.bookingDate ?? "—"} · Cash {r.cashMovement ?? "—"} {r.currency}</p>)}
+    </TechnicalDetails>
+  </div>;
+}

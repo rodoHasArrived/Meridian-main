@@ -9,6 +9,10 @@ create table if not exists __SCHEMA__.financial_sync_checkpoint (
     last_run_id uuid,
     last_success_at timestamptz
 );
+create table if not exists __SCHEMA__.financial_sync_account_scope (
+    scope_key text primary key references __SCHEMA__.financial_sync_checkpoint,
+    accounts jsonb not null check (jsonb_typeof(accounts) = 'array')
+);
 create table if not exists __SCHEMA__.financial_sync_run (
     run_id uuid primary key,
     scope_key text not null references __SCHEMA__.financial_sync_checkpoint,
@@ -22,6 +26,7 @@ create table if not exists __SCHEMA__.financial_sync_run (
     page_count integer not null default 0,
     retrieval_complete boolean not null default false,
     receipt_id uuid,
+    stream_response jsonb,
     failure_code text,
     counts jsonb not null default '{}',
     verification text not null default 'Unavailable',
@@ -44,6 +49,8 @@ create table if not exists __SCHEMA__.financial_sync_attempt (
     checkpoint_version bigint not null,
     started_at timestamptz not null default clock_timestamp(),
     outcome text,
+    requested_by text not null,
+    refetch_reason text,
     primary key(run_id, attempt)
 );
 create table if not exists __SCHEMA__.financial_sync_page (

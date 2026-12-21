@@ -1,3 +1,4 @@
+using Meridian.Application.Integrations;
 using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Plaid;
 using Meridian.Contracts.Tenancy;

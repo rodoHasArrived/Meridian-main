@@ -1,5 +1,6 @@
 using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Plaid;
 using Npgsql;
 
 namespace Meridian.Storage.FundAccounts;
@@ -8,6 +9,9 @@ public sealed record FinancialTrigger(Guid CommandId, int Claim, FinancialRecove
 
 public partial interface IFinancialSyncStore
 {
+    Task RecordStreamResponseAsync(FinancialSyncScope scope, FinancialSyncRun run, PlaidSyncResult result, CancellationToken ct);
+    Task<PlaidSyncResult> ReplayStreamResponseAsync(FinancialSyncScope scope, FinancialSyncRun run,
+        PlaidSyncRequest request, CancellationToken ct);
     Task<bool> HasBaselineAsync(FinancialSyncScope scope, CancellationToken ct);
     Task EstablishBaselineAsync(FinancialSyncRequest request, IReadOnlyList<FinancialTransactionRevision> baseline,
         string? verifiedCursor, string decision, string digest, CancellationToken ct);
@@ -18,6 +22,59 @@ public partial interface IFinancialSyncStore
 
 public sealed partial class PostgresFundAccountStore
 {
+    // This supplements the atomic cash receipt with independent stream outcomes. It never
+    // changes the run version, checkpoint or bank projection, and is reset only on a new attempt.
+    public async Task RecordStreamResponseAsync(FinancialSyncScope scope, FinancialSyncRun run,
+        PlaidSyncResult result, CancellationToken ct)
+    {
+        RequireFinancialScope(scope);
+        if (result.ItemId != scope.ItemId || result.TransactionSync?.RunId != run.RunId || result.TransactionSync.ReceiptId != run.ReceiptId)
+            throw new InvalidDataException("The response does not describe this synchronization.");
+        await using var db = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = SyncCommand(db, null, scope, $"""
+            UPDATE {Qualified("financial_sync_run")} SET stream_response=@response::jsonb
+              WHERE scope_key=@scope AND run_id=@run AND version=@version AND stream_response IS NULL
+            """, ("run", run.RunId), ("version", run.Version), ("response", Evidence(result)));
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<PlaidSyncResult> ReplayStreamResponseAsync(FinancialSyncScope scope, FinancialSyncRun run,
+        PlaidSyncRequest request, CancellationToken ct)
+    {
+        RequireFinancialScope(scope);
+        await using var db = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = SyncCommand(db, null, scope, $"""
+            SELECT r.stream_response::text,ARRAY(
+              SELECT s.account_id FROM jsonb_array_elements_text(c.evidence->'balances') AS b(id)
+              JOIN {Qualified("account_balance_snapshot")} s ON s.snapshot_id=b.id::uuid)
+            FROM {Qualified("financial_sync_run")} r LEFT JOIN {Qualified("financial_sync_receipt")} c USING(scope_key,run_id)
+            WHERE r.scope_key=@scope AND r.run_id=@run AND r.version=@version
+            """, ("run", run.RunId), ("version", run.Version));
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+            throw new InvalidOperationException("The synchronization changed during replay.");
+        if (!reader.IsDBNull(0))
+            return Decode<PlaidSyncResult>(reader.GetString(0));
+
+        // A crash may separate financial commit from recording the independent stream response.
+        // Report only durable evidence, and never repeat identity or investment operations.
+        var balances = reader.GetFieldValue<Guid[]>(1);
+        var outcomes = new Dictionary<string, FinancialSyncStatus> { ["transactions"] = run.Status };
+        if (request.SyncBalances)
+            outcomes["balances"] = FinancialSyncStatus.NeedsReview;
+        if (request.SyncIdentity)
+            outcomes["identity"] = FinancialSyncStatus.NeedsReview;
+        if (request.SyncInvestments)
+            outcomes["investments"] = FinancialSyncStatus.NeedsReview;
+        return new(scope.ItemId, balances.Length, run.ReceiptId.HasValue ? run.Counts.Posted : 0, 0, 0, 0, run.UpdatedAt,
+            ["Replayed retained transaction evidence. Check any independent streams without a recorded result."])
+        {
+            BalanceOutcomes = balances.Select(id => new PlaidBalanceOutcomeDto(id, PlaidBalanceOutcomeStatusDto.Recorded)).ToArray(),
+            TransactionSync = new(run.RunId, run.Status, run.ReceiptId, run.Counts, run.Verification, run.FailureCode),
+            StreamOutcomes = outcomes
+        };
+    }
+
     public async Task<bool> HasBaselineAsync(FinancialSyncScope scope, CancellationToken ct)
     {
         RequireFinancialScope(scope);
@@ -40,6 +97,7 @@ public sealed partial class PostgresFundAccountStore
         await using var db = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await db.BeginTransactionAsync(ct).ConfigureAwait(false);
         var checkpoint = await LockCheckpointAsync(db, tx, scope, ct).ConfigureAwait(false);
+        await ExtendFinancialAccessAsync(db, tx, request, ct).ConfigureAwait(false);
         await using var prior = SyncCommand(db, tx, scope, $"""
             SELECT evidence_digest FROM {Qualified("financial_sync_migration_receipt")} WHERE scope_key=@scope
             """);
@@ -102,6 +160,8 @@ public sealed partial class PostgresFundAccountStore
             WITH candidate AS (
               SELECT command_id FROM {triggers}
               WHERE scope_key=@scope AND due_at<=clock_timestamp() AND finished_at IS NULL
+                AND NOT EXISTS (SELECT FROM {Qualified("financial_sync_lease")} l WHERE l.scope_key=@scope AND l.expires_at>clock_timestamp())
+                AND NOT EXISTS (SELECT FROM {Qualified("financial_sync_run")} r WHERE r.scope_key=@scope AND r.status='NeedsReview')
               ORDER BY due_at,command_id LIMIT 1 FOR UPDATE SKIP LOCKED
             ), owned AS (
               UPDATE {triggers} t SET claims=claims+1,due_at=clock_timestamp()+interval '3 minutes'

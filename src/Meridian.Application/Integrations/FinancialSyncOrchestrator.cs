@@ -19,7 +19,7 @@ public sealed class FinancialSyncOrchestrator(IFinancialSyncStore store, IFundAc
     {
         var claim = await store.BeginAsync(request, recovery, ct).ConfigureAwait(false);
         if (claim.Lease is null)
-            return claim.Run;
+            return claim.Run with { IsReplay = true };
         var lease = claim.Lease;
         try
         {
@@ -45,7 +45,7 @@ public sealed class FinancialSyncOrchestrator(IFinancialSyncStore store, IFundAc
                     throw new InvalidDataException("The initial provider snapshot omits legacy bank activity.");
             }
             var exclusions = await store.ExclusionsAsync(lease, ct).ConfigureAwait(false);
-            var anchors = await ClosingEvidenceAsync(request.Accounts, ct).ConfigureAwait(false);
+            var anchors = await ClosingEvidenceAsync(request, ct).ConfigureAwait(false);
             var plan = FinancialImportControlService.Validate(request, lease.Attempt, pages, current, anchors, exclusions);
             var assessed = await store.AssessAsync(lease, plan, ct).ConfigureAwait(false);
             if (assessed.Status == FinancialSyncStatus.NeedsReview)
@@ -98,21 +98,15 @@ public sealed class FinancialSyncOrchestrator(IFinancialSyncStore store, IFundAc
     };
 
     private async Task<List<FinancialBalanceWindow>> ClosingEvidenceAsync(
-        IReadOnlyList<FinancialAccountBinding> targets, CancellationToken ct)
+        FinancialSyncRequest request, CancellationToken ct)
     {
         var windows = new List<FinancialBalanceWindow>();
-        foreach (var account in targets)
+        foreach (var account in request.Accounts)
         {
-            var lines = await accounts.GetBankStatementLinesAsync(account.AccountId, ct: ct).ConfigureAwait(false);
-            var dates = lines.Where(l => l.IsTransactionFeed != true && l.Currency == account.Currency &&
-                    l.StatementAsOfDate.HasValue)
-                .Select(l => l.StatementAsOfDate!.Value).Distinct().OrderDescending().Take(2).ToArray();
-            if (dates.Length < 2)
-                continue;
-            decimal? Balance(DateOnly date) => BankStatementClosingBalanceAuthority.SelectClosingBalance(
-                BankStatementClosingBalanceAuthority.ForStatementDate(lines, date), account.Currency, date);
-            if (Balance(dates[1]) is decimal opening && Balance(dates[0]) is decimal closing)
-                windows.Add(new(account.AccountId, account.Currency, dates[1], opening, dates[0], closing));
+            var statements = await store.StatementAnchorsAsync(request.Scope, account, ct).ConfigureAwait(false);
+            if (statements is [var closing, var opening])
+                windows.Add(new(account.AccountId, account.Currency, opening.Date, opening.Balance, closing.Date,
+                    closing.Balance, opening.BatchId, closing.BatchId));
         }
         return windows;
     }

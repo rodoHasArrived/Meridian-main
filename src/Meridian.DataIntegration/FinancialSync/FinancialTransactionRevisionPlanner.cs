@@ -26,11 +26,6 @@ public static class FinancialTransactionRevisionPlanner
         {
             var ordinal = index + 1;
             var row = rows[index];
-            if (exclusions?.Contains(ordinal) == true)
-            {
-                excluded++;
-                continue;
-            }
             if (row.IssueCode is not null || string.IsNullOrWhiteSpace(row.ExternalAccountId) || string.IsNullOrWhiteSpace(row.TransactionId))
             {
                 Reject(ordinal, row.IssueCode ?? "missing-identity", accounts.GetValueOrDefault(row.ExternalAccountId ?? "")?.AccountId);
@@ -42,6 +37,13 @@ public static class FinancialTransactionRevisionPlanner
                 continue;
             }
             var key = request.Scope.SourceKey(row.ExternalAccountId, row.TransactionId);
+            if (exclusions?.Contains(ordinal) == true)
+            {
+                if (row.Operation != FinancialOperation.Removed || prior.ContainsKey(key) || row.ProviderAmount is not null)
+                    throw new InvalidDataException("Only an unknown, amount-free removal can be excluded.");
+                excluded++;
+                continue;
+            }
             if (prior.TryGetValue(key, out var existing) && existing.AccountId != account.AccountId)
             {
                 Reject(ordinal, "changed-account", account.AccountId);
@@ -77,6 +79,8 @@ public static class FinancialTransactionRevisionPlanner
             unique.Add(key, (ordinal, row, account));
         }
 
+        var retainedSuccessors = current.Where(r => r.Observation.IsPosted && !string.IsNullOrWhiteSpace(r.Observation.PendingTransactionId))
+            .ToLookup(r => request.Scope.SourceKey(r.Observation.ExternalAccountId, r.Observation.PendingTransactionId!));
         var replacements = unique.Values.Where(r => r.Row.IsPosted && !string.IsNullOrWhiteSpace(r.Row.PendingTransactionId))
             .ToLookup(r => request.Scope.SourceKey(r.Row.ExternalAccountId, r.Row.PendingTransactionId!));
         foreach (var (key, (ordinal, row, account)) in unique.OrderBy(e => e.Value.Ordinal))
@@ -85,6 +89,11 @@ public static class FinancialTransactionRevisionPlanner
             if (conflicts.Contains(key))
             {
                 Reject(ordinal, "conflicting-source", account.AccountId);
+                continue;
+            }
+            if (row.Pending == true && (retainedSuccessors.Contains(key) || before?.Observation.Operation == FinancialOperation.Superseded))
+            {
+                Reject(ordinal, "superseded-pending", account.AccountId);
                 continue;
             }
             if (before is not null && (Equivalent(before.Observation, row) ||
@@ -105,6 +114,7 @@ public static class FinancialTransactionRevisionPlanner
                 var observed = unique.GetValueOrDefault(predecessor).Row;
                 var alreadyLinked = before?.Observation.PendingTransactionId == row.PendingTransactionId;
                 if (predecessor == key || replacements[predecessor].Count() != 1 ||
+                    retainedSuccessors[predecessor].Any(r => r.SourceKey != key) ||
                     (observed?.IsPosted == true || old?.Observation.IsPosted == true) ||
                     (!alreadyLinked && old?.Observation.Pending != true && observed?.Pending != true) ||
                     (old is not null && old.AccountId != account.AccountId))
@@ -112,7 +122,7 @@ public static class FinancialTransactionRevisionPlanner
                     Reject(ordinal, "ambiguous-pending-link", account.AccountId);
                     continue;
                 }
-                if (observed is null && old?.Observation.Pending == true)
+                if (old?.Observation.Pending == true && (observed is null || Equivalent(old.Observation, observed)))
                 {
                     var superseded = new FinancialObservation(row.ExternalAccountId, row.PendingTransactionId, FinancialOperation.Superseded);
                     changes.Add(new(predecessor, account.AccountId, old.Revision + 1, superseded, old.LineId,

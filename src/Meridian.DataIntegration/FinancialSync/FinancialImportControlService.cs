@@ -3,7 +3,7 @@ using Meridian.Contracts.Integrations;
 namespace Meridian.DataIntegration.FinancialSync;
 
 public sealed record FinancialBalanceWindow(Guid AccountId, string Currency, DateOnly OpeningDate,
-    decimal Opening, DateOnly ClosingDate, decimal Closing);
+    decimal Opening, DateOnly ClosingDate, decimal Closing, Guid? OpeningBatchId = null, Guid? ClosingBatchId = null);
 
 public static class FinancialImportControlService
 {
@@ -55,7 +55,7 @@ public static class FinancialImportControlService
             if (verification == FinancialVerification.Variance)
                 issues.Add(new(Guid.NewGuid(), 0, account.AccountId, "balance-variance", false, account.Currency));
             controls.Add(new(account.AccountId, account.Currency, window?.OpeningDate.AddDays(1), window?.ClosingDate,
-                window?.Opening, inflows, outflows, window?.Closing, expected, variance, verification));
+                window?.Opening, inflows, outflows, window?.Closing, expected, variance, verification, window?.OpeningBatchId, window?.ClosingBatchId));
         }
         var overall = controls.Any(t => t.Verification == FinancialVerification.Variance) ? FinancialVerification.Variance :
             controls.Count > 0 && controls.All(t => t.Verification == FinancialVerification.Verified)

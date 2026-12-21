@@ -22,9 +22,11 @@ public sealed record FinancialImportIssue(Guid IssueId, int SourceOrdinal, Guid?
 public sealed record FinancialReviewDecision(Guid IssueId, FinancialReviewAction Action,
     string Actor, string Reason, DateTimeOffset DecidedAt);
 
+[JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)]
 public sealed record FinancialControlTotal(Guid AccountId, string Currency, DateOnly? From, DateOnly? Through,
     decimal? Opening, decimal Inflows, decimal Outflows, decimal? ObservedClosing,
-    decimal? ExpectedClosing, decimal? Variance, FinancialVerification Verification);
+    decimal? ExpectedClosing, decimal? Variance, FinancialVerification Verification,
+    Guid? OpeningBatchId = null, Guid? ClosingBatchId = null);
 
 public sealed record FinancialImportPlan(
     IReadOnlyList<FinancialTransactionRevision> Revisions, FinancialImportCounts Counts,

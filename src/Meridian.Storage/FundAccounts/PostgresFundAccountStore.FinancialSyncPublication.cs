@@ -6,8 +6,11 @@ namespace Meridian.Storage.FundAccounts;
 
 public sealed record FinancialFeedDelivery(BankStatementBatchDto Batch, IReadOnlyList<BankStatementLineDto> Lines);
 
+public sealed record FinancialStatementAnchor(Guid BatchId, DateOnly Date, decimal Balance);
+
 public partial interface IFinancialSyncStore
 {
+    Task<IReadOnlyList<FinancialStatementAnchor>> StatementAnchorsAsync(FinancialSyncScope scope, FinancialAccountBinding account, CancellationToken ct);
     Task VerifyAccountsAsync(FinancialSyncRequest request, CancellationToken ct);
     Task<FinancialSyncRun> PublishAsync(FinancialSyncLease lease, FinancialImportPlan plan,
         IReadOnlyList<FinancialFeedDelivery> deliveries, IReadOnlyList<AccountBalanceSnapshotDto> balances, CancellationToken ct);
@@ -15,6 +18,44 @@ public partial interface IFinancialSyncStore
 
 public sealed partial class PostgresFundAccountStore
 {
+    public async Task<IReadOnlyList<FinancialStatementAnchor>> StatementAnchorsAsync(FinancialSyncScope scope,
+        FinancialAccountBinding account, CancellationToken ct)
+    {
+        RequireFinancialScope(scope);
+        await using var db = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await RequireAccountOwnerAsync(db, null, account.AccountId, ct).ConfigureAwait(false);
+        return await ReadAnchorsAsync(db, null, scope, account, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<FinancialStatementAnchor>> ReadAnchorsAsync(NpgsqlConnection db, NpgsqlTransaction? tx,
+        FinancialSyncScope scope, FinancialAccountBinding account, CancellationToken ct)
+    {
+        // Rank whole statements before looking at individual lines. Never substitute an earlier
+        // running balance, lower revision, older date or feed row for a missing terminal balance.
+        await using var cmd = SyncCommand(db, tx, scope, $"""
+            WITH ranked AS (
+              SELECT batch_id,statement_date,line_count,
+                dense_rank() OVER (ORDER BY statement_date DESC) AS recency,
+                rank() OVER (PARTITION BY statement_date ORDER BY statement_revision DESC) AS authority,
+                count(*) OVER (PARTITION BY statement_date,statement_revision) AS contenders
+              FROM {Qualified("bank_statement_batch")} WHERE account_id=@account AND NOT transaction_feed
+            )
+            SELECT b.batch_id,b.statement_date,(array_agg(l.running_balance ORDER BY l.line_sequence DESC))[1]
+            FROM ranked b JOIN {Qualified("bank_statement_line")} l ON l.batch_id=b.batch_id AND l.account_id=@account
+            WHERE b.recency<=2 AND b.authority=1 AND b.contenders=1
+            GROUP BY b.batch_id,b.statement_date,b.line_count
+            HAVING count(*)=b.line_count AND count(DISTINCT l.line_sequence)=b.line_count
+              AND min(l.line_sequence)>0 AND bool_and(l.currency=@currency)
+            ORDER BY b.statement_date DESC
+            """, ("account", account.AccountId), ("currency", account.Currency));
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var result = new List<FinancialStatementAnchor>(2);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            if (!reader.IsDBNull(2))
+                result.Add(new(reader.GetGuid(0), reader.GetFieldValue<DateOnly>(1), reader.GetDecimal(2)));
+        return result;
+    }
+
     public async Task VerifyAccountsAsync(FinancialSyncRequest request, CancellationToken ct)
     {
         RequireFinancialScope(request.Scope);
@@ -71,6 +112,15 @@ public sealed partial class PostgresFundAccountStore
 
         CheckProjection(lease, plan, deliveries, balances);
         await LockFinancialAccountsAsync(db, tx, lease.Request, ct).ConfigureAwait(false);
+        foreach (var control in plan.Controls.Where(c => c.Verification != FinancialVerification.Unavailable))
+        {
+            var target = lease.Request.Accounts.Single(a => a.AccountId == control.AccountId);
+            var anchors = await ReadAnchorsAsync(db, tx, scope, target, ct).ConfigureAwait(false);
+            if (anchors is not [var closing, var opening] || closing.BatchId != control.ClosingBatchId ||
+                opening.BatchId != control.OpeningBatchId || closing.Balance != control.ObservedClosing ||
+                opening.Balance != control.Opening || opening.Date.AddDays(1) != control.From || closing.Date != control.Through)
+                throw new InvalidOperationException("Statement evidence changed before publication.");
+        }
         await AppendRevisionsAsync(db, tx, scope, run.RunId, plan.Revisions, ct).ConfigureAwait(false);
         foreach (var delivery in deliveries.OrderBy(d => d.Batch.AccountId))
             await InsertBankStatementBatchAsync(db, tx, delivery.Batch, delivery.Lines, ct).ConfigureAwait(false);

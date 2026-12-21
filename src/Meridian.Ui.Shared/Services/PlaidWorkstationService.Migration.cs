@@ -1,3 +1,4 @@
+using Meridian.Application.Integrations;
 using System.Text.Json;
 using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Integrity;

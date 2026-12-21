@@ -75,6 +75,7 @@ public sealed class DataFeatureModule : IDesktopFeatureModule
         services.AddWorkspaceScoped<IDataWorkspaceShellPresentationService, DataWorkspaceShellPresentationService>();
         services.AddTransient<DataWorkspaceShellViewModel>();
         services.AddTransient<DataWorkspaceShellPage>();
+        services.AddSingleton<IWorkstationFinancialSyncApiClient, WorkstationFinancialSyncApiClient>();
         services.AddTransient<DataCalendarService>();
         services.TryAddSingleton<ProviderDataReadModelService>();
         services.AddTransient<ProviderDataProjectionViewModel>();

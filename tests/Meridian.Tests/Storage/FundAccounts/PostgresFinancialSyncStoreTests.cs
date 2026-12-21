@@ -76,6 +76,6 @@ public sealed partial class PostgresFinancialSyncStoreTests(FundAccountDatabaseF
         retry.Lease.Attempt.Should().Be(3);
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.BeginAsync(request, recovery, default));
         await new FundAccountMigrationRunner(fixture.Options).EnsureMigratedAsync();
-        (await store.ListAsync(request.Scope, 0, 10, default)).Should().ContainSingle();
+        (await store.ListAsync(new(request.Scope, request.Accounts), 0, 10, default)).Should().ContainSingle();
     }
 }

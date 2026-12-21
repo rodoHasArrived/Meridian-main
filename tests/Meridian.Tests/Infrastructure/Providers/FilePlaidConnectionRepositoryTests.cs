@@ -97,10 +97,10 @@ public sealed class FilePlaidConnectionRepositoryTests : IDisposable
         first.RootElement.GetProperty("itemId").GetString().Should().Be(item.ItemId);
         first.RootElement.GetProperty("window").GetProperty("pages")[0].GetProperty("requestId").GetString().Should().Be("request-id");
         (await Open().GetItemAsync(item.ItemId))!.TransactionsCursor.Should().Be("later");
-        var history = await Open().ReadCompletedWindowsAsync(item.ItemId);
+        var history = await Open().ReadCompletedWindowsAsync(item.ItemId, default);
         history.Select(w => w.NextCursor).Should().Equal("end", "later");
         await File.AppendAllTextAsync(Path.Combine(archive, previous + ".json"), " ");
-        await Assert.ThrowsAsync<InvalidDataException>(() => Open().ReadCompletedWindowsAsync(item.ItemId));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Open().ReadCompletedWindowsAsync(item.ItemId, default));
     }
 
     [Fact]

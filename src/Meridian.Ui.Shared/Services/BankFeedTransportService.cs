@@ -263,7 +263,7 @@ public sealed class BankFeedTransportService
         var command = new Guid(Sha256Digest.ComputeBytesUtf8(
             $"scheduled:{schedule.ScheduleId}:{schedule.PlaidItemId.Trim()}:{schedule.LastRunAtUtc?.UtcTicks ?? nowUtc.UtcTicks}")[..16]);
         var result = await _plaidIngestionService
-            .SyncItemAsync(new PlaidSyncRequest(schedule.PlaidItemId.Trim(), RequestedBy: schedule.RequestedBy)
+            .SyncItemAsync(new PlaidSyncRequest(schedule.PlaidItemId.Trim(), SyncInvestments: false, SyncIdentity: false, RequestedBy: schedule.RequestedBy)
             { CommandId = command }, ct).ConfigureAwait(false);
         if (result.TransactionSync is { } sync && (sync.Status != FinancialSyncStatus.Completed || sync.ReceiptId is null))
             return Failed(schedule, nowUtc, $"Financial synchronization {sync.RunId} is {sync.Status}.");

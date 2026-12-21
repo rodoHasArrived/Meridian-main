@@ -5,15 +5,19 @@ using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Plaid;
 using Meridian.DataIntegration.Credentials;
-using Meridian.Identity.Auth;
 using Meridian.Infrastructure.Adapters.Plaid;
 using Meridian.PortfolioRecords.FundAccounts;
-using Meridian.Ui.Shared.Endpoints;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using CoreConfigStore = Meridian.Application.UI.ConfigStore;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Application.Integrations;
+
+/// <summary>Authenticated operator context only. Host-driven work uses retained bindings.</summary>
+public interface IFinancialSyncCaller
+{
+    (string TenantId, string CompanyId, string Actor) RequireIdentity();
+    Task<bool> CanAccessAsync(Guid id, CancellationToken ct, bool mutation = false);
+}
 
 /// <summary>Host-administered ownership. Never bound from an HTTP request, including webhook payloads.</summary>
 public sealed record PlaidConnectionBinding(string TenantId, string CompanyId, string ConnectionId, string ExternalAccountId,
@@ -35,11 +39,13 @@ public sealed record PlaidConnectionBinding(string TenantId, string CompanyId, s
 }
 
 internal sealed class PlaidScopedAccess(PlaidConnectionBinding binding, ProviderCredentialScope credentialScope,
-    ProviderCredentialReadResult read, PlaidClientCredentials credentials, string actor, IReadOnlyList<FinancialAccountBinding> accounts)
+    ProviderCredentialReadResult read, PlaidClientCredentials credentials, string actor, IReadOnlyList<FinancialAccountBinding> accounts,
+    IReadOnlyDictionary<Guid, string> accountNames)
 {
     internal PlaidConnectionBinding Binding => binding;
     internal string Actor => actor;
     internal IReadOnlyList<FinancialAccountBinding> Accounts => accounts;
+    internal IReadOnlyDictionary<Guid, string> AccountNames => accountNames;
     internal ProviderCredentialScope CredentialScope => credentialScope;
     internal ProviderCredentialReadResult Read => read;
     internal PlaidClientCredentials Credentials => credentials;
@@ -60,10 +66,12 @@ internal sealed class PlaidScopedAccess(PlaidConnectionBinding binding, Provider
 
 /// <summary>Looks up retained authority on each use. A guarded connection never tries provider-wide credentials.</summary>
 public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCredentialStore vault,
-    IHttpContextAccessor http, IFundAccountService? accounts, PlaidOptions options, IReadOnlyList<PlaidConnectionBinding> bindings)
+    IFinancialSyncCaller callerContext, IFundAccountService? accounts, PlaidOptions options, IReadOnlyList<PlaidConnectionBinding> bindings,
+    ProviderCredentialOwnershipPolicy? policy = null)
 {
     internal IReadOnlyList<PlaidConnectionBinding> Bindings => bindings;
     internal bool Governed => bindings.Count != 0 ||
+        (policy ?? ProviderCredentialOwnershipPolicy.ForCurrentEnvironment()).ProhibitsLegacy("plaid") ||
         ProviderOwnershipRules.Evaluate(config.LoadRequired().ProviderConnections, "plaid").RequiresScopedOwnership;
 
     internal PlaidConnectionBinding RequireBinding(string itemId)
@@ -85,7 +93,7 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
         if (!Governed)
             return null;
 
-        var context = Caller();
+        var context = callerContext.RequireIdentity();
         var candidates = bindings.Where(b => b.TenantId == context.TenantId && b.CompanyId == context.CompanyId &&
             (!accountId.HasValue || b.Accounts.Values.Contains(accountId.Value))).ToArray();
         if (candidates.Length != 1)
@@ -122,10 +130,10 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
         var actor = "financial-sync-worker";
         if (!background)
         {
-            var caller = Caller();
+            var caller = callerContext.RequireIdentity();
             if (caller.TenantId != binding.TenantId || caller.CompanyId != binding.CompanyId)
                 throw Denied();
-            actor = caller.Actor!;
+            actor = caller.Actor;
         }
 
         var scope = ProviderRuntimeCredentialService.RequireScope(config.LoadRequired(), "plaid", binding.ConnectionId, binding.TenantId);
@@ -135,9 +143,10 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
             throw Denied();
 
         var targets = new List<FinancialAccountBinding>();
+        var names = new Dictionary<Guid, string>();
         foreach (var (external, id) in binding.Accounts.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            if (!background && !await CanAccessAsync(id, ct).ConfigureAwait(false))
+            if (!background && !await callerContext.CanAccessAsync(id, ct).ConfigureAwait(false))
                 throw Denied();
             var target = await accounts.GetAccountAsync(id, ct).ConfigureAwait(false);
             if (target?.AccountType != AccountTypeDto.Bank || !target.IsActive || target.AccountId != id ||
@@ -145,6 +154,7 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
                 string.IsNullOrWhiteSpace(external))
                 throw Denied();
             targets.Add(new(external, id, entity, target.BaseCurrency));
+            names[id] = target.DisplayName;
         }
 
         var read = await scoped.ReadScopedAsync("plaid", scope, ct).ConfigureAwait(false);
@@ -152,7 +162,7 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
             string.IsNullOrWhiteSpace(read.CredentialGeneration) || string.IsNullOrWhiteSpace(read.Get("ClientId")) ||
             string.IsNullOrWhiteSpace(read.Get("Secret")))
             throw Denied();
-        return new(binding, scope, read, new(read.Get("ClientId")!, read.Get("Secret")!, options.Environment), actor, targets);
+        return new(binding, scope, read, new(read.Get("ClientId")!, read.Get("Secret")!, options.Environment), actor, targets, names);
     }
 
     internal async Task SaveTokenAsync(PlaidScopedAccess access, string tokenKey, string token, CancellationToken ct)
@@ -164,28 +174,12 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
             request, access.CredentialScope, access.Read, ct).ConfigureAwait(false);
     }
 
-    private WorkstationTenantContext Caller()
+    internal async Task<bool> CanManageAsync(PlaidScopedAccess access, CancellationToken ct)
     {
-        var context = HttpContextWorkstationTenantContextAccessor.Resolve(http.HttpContext ?? throw Denied());
-        if (!context.HasTenantScope || string.IsNullOrWhiteSpace(context.CompanyId) || string.IsNullOrWhiteSpace(context.Actor))
-            throw Denied();
-        return context;
-    }
-
-    private async Task<bool> CanAccessAsync(Guid id, CancellationToken ct)
-    {
-        var context = http.HttpContext ?? throw Denied();
-        if (EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance))
-            return true;
-        var permissions = HttpMethods.IsGet(context.Request.Method)
-            ? new[] { UserPermission.ManageDirectLending, UserPermission.ManageCredentials, UserPermission.ViewTrades, UserPermission.ViewDirectLending }
-            : new[] { UserPermission.ManageDirectLending, UserPermission.ManageCredentials };
-        foreach (var permission in permissions)
-        {
-            if (await EndpointAuthorization.HasScopedPermissionAsync(context, permission, AccessScopeKindDto.Account, id, ct).ConfigureAwait(false))
-                return true;
-        }
-        return false;
+        foreach (var account in access.Accounts)
+            if (!await callerContext.CanAccessAsync(account.AccountId, ct, true).ConfigureAwait(false))
+                return false;
+        return true;
     }
 
     internal static UnauthorizedAccessException Denied() => new("The financial connection is unavailable in this scope.");

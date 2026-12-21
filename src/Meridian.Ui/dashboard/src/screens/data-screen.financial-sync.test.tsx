@@ -1,0 +1,120 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { axe } from "jest-axe";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api-errors";
+import { financialSync, type FinancialConnection, type FinancialRun, type FinancialRunView } from "@/lib/api/financial-sync.api";
+import { FinancialSyncPanel } from "./data-screen.financial-sync";
+
+const timestamp = "2026-01-08T19:00:00Z";
+const run: FinancialRun = {
+  runId: "run", itemId: "bank", connectionId: "operating", environment: "sandbox",
+  version: 7, startedAt: timestamp, updatedAt: timestamp, status: "NeedsReview",
+  retrievalComplete: true, receiptId: null, failureCode: null, verification: "Unavailable", attempt: 1, pageCount: 1,
+  counts: { received: 3, accepted: 2, quarantined: 1, excluded: 0, duplicates: 0, pending: 1, posted: 1, removed: 0 }
+};
+
+const connection: FinancialConnection = {
+  itemId: "bank", connectionId: "operating", institution: "Synthetic Bank", accountIds: ["checking"],
+  environment: "sandbox", accessStatus: "Linked", canSync: false, lastAttempt: run, lastSuccessfulAt: null, nextDueAt: null
+};
+
+function fixture() {
+  const detail: FinancialRunView = {
+    canRetry: false, canRevalidate: true, canReview: true, canRefetch: true, guidance: "Review missing evidence.",
+    excludableIssueIds: ["issue"], detail: {
+      run, attempts: [{ number: 1, requestedBy: "operator", refetchReason: null, checkpointVersion: 3, outcome: "Retrieved", pageCount: 1 }],
+      pages: [{ attempt: 1, ordinal: 1, requestId: "req-1", received: 3, hasMore: false, digest: "abc" }],
+      controls: [{ accountId: "checking", currency: "USD", from: null, through: null, opening: null, inflows: "98765432101234.99999999",
+        outflows: "0", expectedClosing: null, observedClosing: null, variance: null, verification: "Unavailable" }],
+      exceptions: [{ issueId: "issue", code: "unknown-removal", accountId: "checking", sourceOrdinal: 3, blocking: true, resolved: false }],
+      decisions: [], revisions: []
+    }
+  };
+  const api = {
+    connections: vi.fn<typeof financialSync.connections>().mockResolvedValue([connection]),
+    runs: vi.fn<typeof financialSync.runs>().mockResolvedValue([run]),
+    detail: vi.fn<typeof financialSync.detail>().mockResolvedValue(detail),
+    sync: vi.fn<typeof financialSync.sync>().mockResolvedValue({}),
+    recover: vi.fn<typeof financialSync.recover>().mockResolvedValue(detail),
+    decide: vi.fn<typeof financialSync.decide>().mockResolvedValue(detail)
+  };
+  return { detail, api };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Bank activity sync", () => {
+  it("keeps exact decimals, shows separate outcomes and requires a reason for exclusions", async () => {
+    const { api } = fixture();
+    const { container } = render(<FinancialSyncPanel services={api} />);
+    expect(await screen.findByText("98765432101234.99999999")).toBeInTheDocument();
+    expect(screen.getByText("Unpublished")).toBeInTheDocument();
+    expect(screen.getByText("Retrieval complete")).toBeInTheDocument();
+    expect(screen.queryByText("Retry run")).not.toBeInTheDocument();
+    const exclude = screen.getByRole("button", { name: "Exclude unknown removal" });
+    expect(exclude).toBeDisabled();
+    expect((await axe(container)).violations).toEqual([]);
+    fireEvent.change(screen.getByRole("textbox", { name: /Review reason/ }), { target: { value: "Checked history" } });
+    fireEvent.click(exclude);
+    await waitFor(() => expect(api.detail).toHaveBeenCalledTimes(2));
+    expect(api.decide).toHaveBeenCalledWith(run, "issue", "Exclude", "Checked history", expect.any(AbortSignal));
+    expect(api.sync).not.toHaveBeenCalled();
+  });
+
+  it("uses server permissions, rejects mismatched evidence and never shows stale actions", async () => {
+    const { api, detail } = fixture();
+    api.detail.mockResolvedValueOnce({ ...detail, canRevalidate: false, canReview: false, canRefetch: false });
+    api.runs.mockResolvedValueOnce(Array.from({ length: 11 }, (_, index) => ({ ...run, runId: index ? "r" + index : run.runId })));
+    render(<FinancialSyncPanel services={api} />);
+    await screen.findByText("Review missing evidence.");
+    expect(screen.queryByText("Exclude unknown removal")).not.toBeInTheDocument();
+    expect(screen.queryByText("Revalidate saved rows")).not.toBeInTheDocument();
+    api.detail.mockResolvedValueOnce({ ...detail, detail: { ...detail.detail, run: { ...run, itemId: "different" } } });
+    fireEvent.click(screen.getByText("Older runs"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
+    expect(api.runs).toHaveBeenLastCalledWith("bank", 10, 11, expect.any(AbortSignal));
+    expect(screen.queryByText("98765432101234.99999999")).not.toBeInTheDocument();
+  });
+
+  it("does not resubmit a stale review and reloads via GET only", async () => {
+    const { api } = fixture();
+    api.recover.mockRejectedValue(new ApiError({ path: "/synthetic", status: 409, detail: "private" }));
+    render(<FinancialSyncPanel services={api} />);
+    const button = await screen.findByText("Revalidate saved rows");
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("run or connection changed");
+    expect(screen.queryByText("private")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Reload activity"));
+    await screen.findByText("Revalidate saved rows");
+    expect(api.recover).toHaveBeenCalledExactlyOnceWith(run, true, expect.any(AbortSignal));
+  });
+
+  it("requires an explicit reason to start a fresh retrieval for corrected provider data", async () => {
+    const { api } = fixture();
+    const { unmount } = render(<FinancialSyncPanel services={api} />);
+    const refetch = await screen.findByText("Fetch corrected rows");
+    expect(refetch).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Provider fixed the date" } });
+    fireEvent.click(refetch);
+    await waitFor(() => expect(api.detail).toHaveBeenCalledTimes(2));
+    expect(api.recover).toHaveBeenCalledExactlyOnceWith(run, false, expect.any(AbortSignal), "Provider fixed the date");
+    unmount();
+  });
+
+  it("aborts evidence reads on navigation and does not substitute development or partial responses", async () => {
+    const { api } = fixture();
+    api.connections.mockImplementation(() => new Promise(() => {}));
+    const { unmount } = render(<FinancialSyncPanel services={api} />);
+    const signal = api.connections.mock.calls[0][0];
+    act(() => unmount());
+    expect(signal.aborted).toBe(true);
+    const fetch = vi.fn().mockResolvedValueOnce(new Response("[]", { status: 206 }))
+      .mockResolvedValueOnce(new Response("[]", { headers: { "x-meridian-dev-fixture": "true" } }));
+    vi.stubGlobal("fetch", fetch);
+    const active = new AbortController().signal;
+    await expect(financialSync.connections(active)).rejects.toThrow();
+    await expect(financialSync.runs("bank/a&b", 0, 11, active)).rejects.toThrow();
+    expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining("bank%2Fa%26b"), expect.objectContaining({ cache: "no-store" }));
+  });
+});
