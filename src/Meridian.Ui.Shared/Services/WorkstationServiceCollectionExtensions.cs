@@ -101,6 +101,12 @@ public static partial class WorkstationServiceCollectionExtensions
             ? CompositionConfiguration.Resolve(services)
             : new CompositionConfiguration(hostConfiguration);
         services.TryAddSingleton(configuration);
+        if (bool.TryParse(configuration["MERIDIAN_ECONOMIC_STUDIES_ENABLED"], out var enableStudies) && enableStudies)
+        {
+            services.AddDataProtection();
+            services.TryAddSingleton(sp => new EconomicStudyReceipts(ResolveWorkstationDataDirectory(sp),
+                sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
+        }
         if (configuration.HostConfiguration is { } authenticationConfiguration)
             services.TryAddSingleton(new AuthenticationConfiguration(authenticationConfiguration));
         if (configuration.UsesEnvironment)
