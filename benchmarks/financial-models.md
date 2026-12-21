@@ -116,6 +116,32 @@ frozen plan and separate selector validation. Pooled allocation depends on the
 quantity mix. The adjusted-bar calculation also took longer. Both complete
 replay intervals crossed zero, so these runs show no clear overall speedup.
 
+### Debug allocations and a second Release comparison
+
+The original Release build passed the allocation test. In Debug, European valuation
+and implied volatility together allocated 128 bytes per observation. Requesting the
+annualized ratios allocated another 32 bytes. [The correction](https://github.com/rodoHasArrived/Meridian-main/commit/1e8b856e5d685b31043bb2af1c4d253acfa9ea88)
+removes a reference tuple and two captured functions. The extended test now requires
+zero managed allocations after warmup for pricing, calibration, return updates and
+annualized ratios. It passes in both configurations.
+
+We repeated the four affected workloads with the same inputs. The original measurements
+above use [e9417ed3](https://github.com/rodoHasArrived/Meridian-main/commit/e9417ed3d33eb330c91cfc8423249256e5ef970a).
+The repeat replaced just the pricing and trading libraries in that build. All sample
+outputs matched byte for byte. The shorter workload list exposed slow initial chain
+batches in a pilot. Both versions therefore received five extra warmup batches before
+calibration. Six process pairs supplied 48 measured rounds for each comparison.
+
+| Workload | Time change vs. pre-initiative baseline | Middle 50% | Time change vs. e9417ed3 | Middle 50% |
+| --- | ---: | ---: | ---: | ---: |
+| SDK call price | +13.1% | +12.3% to +14.0% | −0.1% | −1.1% to +1.8% |
+| Implied volatility | −29.0% | −29.5% to −27.9% | −0.4% | −1.4% to +0.7% |
+| Synthetic chain, 42 quotes | −19.1% | −22.1% to −14.2% | +0.1% | −4.4% to +3.6% |
+| Sharpe and Sortino, 252 days | −27.2% | −29.2% to −26.6% | −0.1% | −1.1% to +1.5% |
+
+The correction preserved Release allocation counts. These paired samples show no clear
+change in Release throughput from the Debug fix.
+
 ### Numerical checks
 
 For eight SPY chains of 42 contracts each, the maximum absolute premium error
