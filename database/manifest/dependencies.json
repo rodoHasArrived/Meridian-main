@@ -16552,6 +16552,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankMovementCategoryCount"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankMovementClassification"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.BankReconciliationReview"
     },
     {
@@ -60335,6 +60347,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.BankActivityMatchEvidence",
       "target": "contract:Meridian.Contracts.Reconciliation.BankActivityAllocation"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BankActivityMatchEvidence",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankMovementClassification"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BankReconciliationReview",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankMovementCategoryCount"
     },
     {
       "kind": "contract-reference",
@@ -104176,6 +104200,18 @@
       "id": "contract:Meridian.Contracts.Reconciliation.BankActivityMatchEvidence",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.BankActivityMatchEvidence"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.BankMovementCategoryCount",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BankMovementCategoryCount"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.BankMovementClassification",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BankMovementClassification"
     },
     {
       "classification": "record",
