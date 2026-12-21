@@ -58,6 +58,9 @@ python3 -m unittest discover -s tests/scripts -p 'test_*.py'
 
 The `verify-workflows` lane of `scripts/ci.sh` discovers these suites through
 `build/scripts/ci/run-script-tests.py`; its quarantine register makes exclusions explicit.
+The same run then visits the suites kept beside their scripts in `build/scripts/tests`,
+`build/scripts/docs/tests` and `build/scripts/ai/tests`. A new `tests` directory under `build/`
+must be added to `ADDITIONAL_START_DIRS` in that runner; `test_run_script_tests.py` fails otherwise.
 By default, the runner uses at most two fresh module processes, starts the slower recovery suites first,
 and reports each module's result and duration. Modules retain their full tests and fixtures;
 process isolation keeps mocks, environment changes, and fixture summary files separate.
