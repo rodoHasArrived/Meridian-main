@@ -4779,3 +4779,10 @@ Earlier layouts leave the current arrangement intact.
 
 Run `npm run verify:personalization -- /tmp/personalization` against a local Vite server
 with PORT set to the Vite port. The script uses synthetic data and a fresh Chromium context.
+
+### Receipt dependencies
+
+In account oversight, `accounting-screen.native-funding.tsx` embeds the v4
+[receipt delay comparison](../../../docs/operators/account-oversight.md#compare-receipt-delays).
+The authenticated read takes only the scoped snapshot identity. The server owns timing, allocation,
+rounding, ranking and all currency arithmetic. The component resets with the selected forecast.

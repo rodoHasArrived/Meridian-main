@@ -3670,6 +3670,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.CurrencyReceiptStressDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.DirectLoanCovenantDto"
     },
     {
@@ -3929,6 +3935,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.ProjectionLineageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.ReceiptDeferralDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.ReceiptStressDto"
     },
     {
       "kind": "contract-set-member",
@@ -30904,6 +30922,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.CurrencyReceiptStressDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.DirectLoanCovenantDto"
     },
     {
@@ -31163,6 +31187,18 @@
       "label": "",
       "source": "contract-set:asset-operations-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.ProjectionLineageDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.ReceiptDeferralDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.ReceiptStressDto"
     },
     {
       "kind": "contract-set-member",
@@ -46497,6 +46533,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.CurrencyReceiptStressDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.CurrencyReceiptStressDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.ReceiptDeferralDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.AssetOperations.EconomicEventReferenceDto",
       "target": "contract:Meridian.Contracts.AssetOperations.RetainedEvidenceIdentityDto"
     },
@@ -46709,6 +46757,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.AssetOperations.ProjectionLineageDto",
       "target": "contract:Meridian.Contracts.AssetOperations.RetainedEvidenceIdentityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.ReceiptDeferralDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.ReceiptStressDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.AccountCashForecastScopeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.ReceiptStressDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.CurrencyReceiptStressDto"
     },
     {
       "kind": "contract-reference",
@@ -91231,6 +91297,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.CurrencyReceiptStressDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.CurrencyReceiptStressDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.AssetOperations.DirectLoanCovenantDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.AssetOperations.DirectLoanCovenantDto"
@@ -91492,6 +91564,18 @@
       "id": "contract:Meridian.Contracts.AssetOperations.ProjectionLineageDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.AssetOperations.ProjectionLineageDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.ReceiptDeferralDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.ReceiptDeferralDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.ReceiptStressDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.ReceiptStressDto"
     },
     {
       "classification": "request",
