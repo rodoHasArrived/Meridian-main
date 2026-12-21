@@ -545,6 +545,12 @@ Open owner decisions are in the blueprint's Open Questions:
 
 ## Important workflows
 
+`LiveMarketDataCache` replaces both sides of a quote together and guards the latest state by
+source time across handoffs. A complete withdrawal removes the midpoint. Cancelling the last
+print clears the trade and its provenance together. An unadmitted quote or amendment can
+invalidate an obsolete executable price and its evidence. Only a successfully admitted retry
+or newer publication can make that price available again.
+
 ### Execution preview and operational evidence
 
 The order journal's `to` boundary is exclusive, matching the summary's half-open UTC window and the browser's **Before date** filter.

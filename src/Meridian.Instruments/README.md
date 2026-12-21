@@ -219,6 +219,10 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 
 ## Important workflows
 
+Intraday indicators accumulate exact shares within the provider trade date when supplied.
+A current two-sided quote can supply a displayed midpoint. A withdrawal restores the last
+observed trade price. The midpoint never supplies a trade-bar close.
+
 Use this README to understand the module before editing source files. Update the registry when validation, roadmap links, diagrams, or ownership changes.
 
 The portfolio cash ladder reports its daily minimum balance, first breach, first recovery and

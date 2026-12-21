@@ -1997,6 +1997,12 @@ without endpoint or workstation orchestration. The larger cross-domain workflows
 
 ## Important workflows
 
+The time-series alignment service selects one revision per streaming window at one source
+resolution before aggregating. It uses corrected trades and decimal quantities, separates
+reporting facilities, and includes the correction chain in the retained observation identity. The
+original receipt orders simultaneous Alpaca prints. The exchange-local trade ID does not supply
+a global trade sequence. Quote snapshots use the start of the read as the capture time.
+
 Live endpoints expose decimal effective trade size alongside any exact source measurement.
 Quote snapshots retain separate venue identities and side availability. A complete withdrawal
 clears the symbol's quote availability while preserving the timestamp of that state change.

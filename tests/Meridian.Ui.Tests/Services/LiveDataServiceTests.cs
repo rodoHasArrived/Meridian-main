@@ -175,8 +175,8 @@ public sealed class LiveDataServiceTests
         quote.Symbol.Should().BeEmpty();
         quote.BidPrice.Should().Be(0);
         quote.AskPrice.Should().Be(0);
-        quote.Spread.Should().Be(0);
-        quote.MidPrice.Should().Be(0);
+        quote.Spread.Should().BeNull("an empty market has no measurable spread");
+        quote.MidPrice.Should().BeNull();
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public sealed class LiveDataServiceTests
     {
         var bbo = new BboQuote();
         bbo.Symbol.Should().BeEmpty();
-        bbo.SpreadBps.Should().Be(0);
+        bbo.SpreadBps.Should().BeNull("a relative spread requires a midpoint");
     }
 
     // ── DTO model tests: OrderFlowStats ──────────────────────────────
@@ -341,6 +341,25 @@ public sealed class LiveDataServiceTests
         trades[0].SequenceNumber.Should().Be(7);
         trades[0].Timestamp.Should().Be(new DateTime(2024, 1, 2, 15, 0, 0, DateTimeKind.Utc));
         trades[1].Exchange.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MapQuotes_MapsIndependentVenuesAndPreservesWithdrawal()
+    {
+        var response = ReadApiPayload<Meridian.Contracts.Api.QuotesResponse>("""
+            {"symbol":"PREF","timestamp":"2026-12-07T15:00:01Z","quote":
+              {"symbol":"PREF","timestamp":"2026-12-07T15:00:00Z","bidPrice":24.8,"askPrice":25.2,"midPrice":25,"spread":0.4,"origin":
+                {"feed":"stocks:live","sizeUnit":2,"bidExchange":{"id":1,"mic":"XASE"},"askExchange":{"id":12,"mic":"XNAS"}}}}
+            """);
+        var quote = LiveDataService.MapQuotes(response, 1).Single();
+        quote.BidExchange.Should().Be("XASE");
+        quote.AskExchange.Should().Be("XNAS");
+        quote.Origin!.Feed.Should().Be("stocks:live");
+        var update = response with { Quote = response.Quote! with { AskPrice = 0m, MidPrice = null, Spread = null } };
+        var withdrawn = LiveDataService.MapQuotes(update, 1).Single();
+        withdrawn.AskExchange.Should().BeEmpty();
+        withdrawn.Spread.Should().BeNull();
+        withdrawn.MidPrice.Should().BeNull();
     }
 
     [Fact]

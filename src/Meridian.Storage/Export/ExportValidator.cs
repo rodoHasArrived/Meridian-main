@@ -27,6 +27,7 @@ public sealed class ExportValidator
     private readonly ILogger _log = LoggingSetup.ForContext<ExportValidator>();
     private readonly string _dataRoot;
     private readonly JsonlStoragePolicy _storagePolicy;
+    private readonly DatePartition _partition;
     private readonly PreflightEngine<ExportPreflightContext> _engine;
 
     public ExportValidator(
@@ -44,6 +45,7 @@ public sealed class ExportValidator
 
         _dataRoot = storageOptions.RootPath;
         _storagePolicy = new JsonlStoragePolicy(storageOptions);
+        _partition = storageOptions.DatePartition;
         _engine = new PreflightEngine<ExportPreflightContext>(rules ?? ExportPreflightRules.DefaultRules);
     }
 
@@ -215,10 +217,28 @@ public sealed class ExportValidator
                                 request.EventTypes.Contains(
                                     candidate.Metadata!.EventType,
                                     StringComparer.OrdinalIgnoreCase))
-            .Where(candidate => !candidate.Metadata!.Date.HasValue ||
-                                (candidate.Metadata.Date.Value >= request.StartDate.Date &&
-                                 candidate.Metadata.Date.Value <= request.EndDate.Date))
+            .Where(candidate => OverlapsPartition(request, candidate.Metadata!.Date))
             .Select(static candidate => candidate.Path);
+    }
+
+    // A monthly path denotes an interval, not a single day. Only widen the scan
+    // for formats which enforce the requested UTC days on individual observations.
+    internal bool OverlapsPartition(ExportRequest request, DateTime? date, int paddingDays = 0)
+    {
+        if (date is not { } partition)
+            return true;
+        var first = partition.Date;
+        var last = first;
+        if (_partition == DatePartition.Monthly && (request.CustomProfile is { } custom
+            ? custom.Format is ExportFormat.Lean or ExportFormat.Sql ||
+                custom.Format == ExportFormat.Csv && string.Equals(custom.TargetTool, "PostgreSQL", StringComparison.OrdinalIgnoreCase)
+            : request.ProfileId is "quantconnect-lean" or "postgresql"))
+        {
+            first = new DateTime(first.Year, first.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+            last = first.AddDays(DateTime.DaysInMonth(first.Year, first.Month) - 1);
+        }
+        return (last - request.StartDate.Date).TotalDays >= -paddingDays &&
+            (first - request.EndDate.Date).TotalDays <= paddingDays;
     }
 
     private SourceMetadata? ParseSourceMetadata(string path)

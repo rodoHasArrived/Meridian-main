@@ -150,6 +150,14 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 
 ## Important workflows
 
+Native streaming observations are released at the later of source time and receipt time. Late
+revisions update the current eligible mark once without replaying earlier decisions or fills.
+A withdrawn quote or cancelled last print removes the associated strategy mark and input evidence.
+A run tied to a working set can read only the partitions verified before strategy initialization.
+A non-executable bar update cannot consume the next execution opportunity for a Day order.
+Only admitted windows contribute to replay session coverage. An early correction cannot backdate
+a price to a time before receipt of the original print.
+
 `BacktestEngine` notifies `IBacktestOrderTerminationObserver` when filled, cancelled, expired or
 rejected pending orders are retired, allowing the shared strategy to release pending intent.
 See the [shared SMA contract](../Meridian.Backtesting.Sdk/README.md#shared-sma-decision-contract).

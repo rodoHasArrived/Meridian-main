@@ -217,6 +217,64 @@ public sealed class AlpacaConnectionReadinessTests
     }
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Handoff_RequiresBothDerivedEquityChannelsForEveryRequiredTradeSymbol(bool corrected, bool cancelled)
+    {
+        await using var server = await LoopbackServer.StartAsync();
+        await using var client = CreateClient(server.Uri);
+        var first = client.SubscribeTrades(new("AAPL"));
+        var second = client.SubscribeTrades(new("MSFT"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var connecting = client.ConnectAsync(timeout.Token);
+        var connection = await server.AcceptAsync(timeout.Token);
+        await AuthenticateAsync(connection, timeout.Token);
+        AssertSymbols(await connection.ReadAsync(timeout.Token), "subscribe", "trades", "AAPL", "MSFT");
+        await AcknowledgeAsync(connection, timeout.Token, trades: ["AAPL", "MSFT"],
+            corrections: corrected ? ["AAPL", "MSFT"] : ["AAPL"], cancelErrors: cancelled ? ["AAPL", "MSFT"] : ["AAPL"]);
+        await connecting;
+        var proof = await client.WaitForSubscriptionsAsync([first, second], timeout.Token);
+        proof.Connected.Should().BeTrue();
+        proof.Authenticated.Should().BeTrue();
+        proof.Requested.Should().BeEquivalentTo(new[] { first, second });
+        proof.Acknowledged.Should().Contain(first);
+        proof.Acknowledged.Contains(second).Should().Be(corrected && cancelled);
+        proof.Covers([first, second]).Should().Be(corrected && cancelled);
+        proof.HistoricalCoverageRecovered.Should().BeFalse();
+        (await client.WaitForSubscriptionsAsync([first], timeout.Token)).Covers([first]).Should().BeTrue();
+
+        // These are state snapshots, including when no local command is pending.
+        await client.ReceiveForTestAsync("""
+            [{"T":"subscription","trades":["AAPL","MSFT"],"corrections":["AAPL"],"cancelErrors":["AAPL","MSFT"]}]
+            """);
+        var reduced = await client.WaitForSubscriptionsAsync([first, second], timeout.Token);
+        reduced.Acknowledged.Should().Equal(first);
+        reduced.Covers([first, second]).Should().BeFalse();
+        await client.ReceiveForTestAsync("""
+            {"T":"subscription","trades":["AAPL","MSFT"],"corrections":["AAPL","MSFT"],"cancelErrors":["AAPL","MSFT"]}
+            """);
+        (await client.WaitForSubscriptionsAsync([first, second], timeout.Token)).Covers([first, second]).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Handoff_AnOrdinaryAcknowledgmentWithoutLifecycleProofCannotVerifyTradeCoverage()
+    {
+        await using var server = await LoopbackServer.StartAsync();
+        await using var client = CreateClient(server.Uri);
+        var id = client.SubscribeTrades(new("PREF"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var connecting = client.ConnectAsync(timeout.Token);
+        var connection = await server.AcceptAsync(timeout.Token);
+        await AuthenticateAsync(connection, timeout.Token);
+        AssertSymbols(await connection.ReadAsync(timeout.Token), "subscribe", "trades", "PREF");
+        await connection.SendAsync("""{"T":"subscription","trades":["PREF"]}""", timeout.Token);
+        await connecting;
+        (await client.WaitForSubscriptionsAsync([id], timeout.Token)).Covers([id]).Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData("corrections")]
     [InlineData("cancelErrors")]
     public async Task Connect_AutomaticTradeChannelsCannotAddTradeCoverageToQuoteSubscription(string channel)

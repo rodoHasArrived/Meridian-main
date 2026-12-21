@@ -159,8 +159,86 @@ acknowledgments. Its financial messages produce integrity receipts with code 101
 until the transition commits. A denied, timed-out or disconnected request cannot close the
 switch successfully. The switch marker discloses the uncertain interval. Historical recovery
 requires separate evidence. A quiet but acknowledged market remains subscribed.
+Alpaca must also confirm each equity trade symbol on both automatic channels, `corrections` and
+`cancelErrors`. A later subscription snapshot can revoke this proof. Missing channel lists can
+keep a legacy connection open but cannot prove full coverage for a handoff.
 A malformed Alpaca financial element produces code 1011 with a safe reason and leaves other
 elements in the frame eligible. Control acknowledgments still undergo whole-frame validation.
+
+#### Read US equity market status
+
+Use `PolygonHistoricalDataProvider.GetEquityMarketStatusAsync` for the
+[provider's current state](https://massive.com/docs/rest/stocks/market-operations/market-status).
+The market may be `extended-hours` during any of three sessions. Use the nullable overnight
+flag to distinguish a reported overnight session. Receipt and server clocks are separate.
+An omitted flag stays unknown. A closed market carries no active trading date. Do not use this
+status as an exchange calendar, trading permission or proof of streaming coverage.
+
+#### Compare live minutes with retained history
+
+Call `HistoricalBackfillService.ReconcilePolygonMinutesAsync(storage, symbol, from, toExclusive)`
+with aligned, completed UTC minute boundaries in a single US equity trade date. Set
+`delayedFeed: true` only for a delayed subscription. The existing Polygon acquisition path reads
+the raw minute population for that session under its request budget. The comparison selects the
+requested half-open interval. A raw historical row can agree with the selected publication,
+match an earlier revision, or disagree. An integer historical volume cannot establish exact
+fractional agreement. The receipt reports which optional measurements were actually compared.
+
+Only complete, unadjusted and undelayed page evidence can distinguish no eligible activity from
+a missing capture. Every received row must be admitted or accounted for as an identical duplicate.
+An out-of-session response cannot establish that a minute was empty. Review a missing streaming minute against the original tape and target that
+minute for recovery. Reacquire incomplete history before concluding there was a gap. Retrieve
+the retained report with `StreamingMinuteReconciliation.ReadAsync(storage, receipt.Digest)`.
+It includes the acquisition, publication identities, discrepancy samples and per-minute recovery
+reasons. Reconciliation never overwrites observations, authorizes a trade, or automatically
+promotes a closing price.
+
+#### Research, execution and storage boundaries
+
+* A receipt-order backtest keeps prior decisions and fills. A correction can replace the latest
+  mark or retire it. A revision cannot generate another fill and an aggregate cannot consume a
+  Day order's first executable opportunity. Portfolio valuation and current strategy availability
+  remain distinct. Only an eligible fill model receives an order. An aggregate without a proven
+  feed and receipt, or one still marked partial, cannot establish backtest coverage.
+* Queue rejection of a withdrawal, correction or cancellation can retire an affected executable
+  price and its evidence. It cannot supply a new mark. On retry, the same native amendment is
+  still eligible for admission. A rejected or stale item cannot trigger a fill.
+* Snapshot capture time orders trade and session replacements in the workstation. BBO time and
+  comparable sequence numbers order quote availability independently. A cancellation may leave
+  an empty last trade or reveal an earlier one without moving the BBO.
+* For time-series alignment, select a single source resolution and a compatible price basis.
+  Compare the resulting series with at least one other provider. The observation retains its
+  source line and the correction chain. Exchange and reporting facility distinguish native IDs.
+  Original receipt order breaks Alpaca execution-time ties across exchange-local IDs.
+* PostgreSQL exports preserve the event text and checked line digest. Read numeric quantities in
+  `meridian_observation_measurements_v2`. The nullable exact fields establish whether extra
+  precision is supported. Reimporting an unchanged line is idempotent. A raw portable package
+  retains original and amendment events. The standalone PostgreSQL loader reads `observations.csv`
+  beside `create_tables.sql`. Lean exports a corrected trade projection. Both use inclusive
+  UTC dates from individual observations. Legacy offset-free ISO timestamps are interpreted as UTC.
+  A timestamp with no identifiable day fails the export. Lean stages one symbol and type in
+  temporary day files before deduplicating, so allow space for the uncompressed inputs.
+  Integer-only execution interfaces must decline unsupported quantities
+  to prevent silent rounding in fills.
+
+#### Read-only binary and KPI research
+
+[Massive's binary and KPI listings](https://massive.com/blog/binary-options-and-kpi-options-expand-massives-options-data)
+use existing options endpoints. `PolygonOptionsChainProvider.GetBinaryResearchContractAsync`
+requires a single exact native ticker. The separate observation validates the cash leg, contract
+right, encoded expiry and strike. Supported cash amounts are USD 100 for equity binaries and
+USD 1 for KPI binaries. The provider price is quoted per dollar of payout. KPI thresholds
+multiply the listing strike by its scale in the stated metric and period.
+
+`IndicativePayoutUsd` returns an unresolved result for ties, unsupported evidence, mismatched
+identity, or evidence unavailable at the cutoff. A KPI report can arrive early, but an outcome
+requires the expiry date to have arrived. An equity observation requires an official close instant
+on the expiration date, no later than the evidence became available. The caller supplies the
+retained document hash, close instant where applicable and reported observation. No automatic settlement feed, probability calibration, standard
+option pricing, exercise, position, accounting or order route is enabled. The standard resolver
+continues to decline nonstandard contracts. The [research fixtures](../../tests/Meridian.Tests/Infrastructure/Providers/StreamingObservationIntegrityTests.Research.cs)
+and [binary reference tests](../../tests/Meridian.Tests/Infrastructure/Providers/PolygonOptionsChainProviderTests.cs)
+are synthetic. Vendor access and settlement compatibility remain live-untested.
 
 ## 2. Historical (Backfill) Providers (`IHistoricalDataProvider`)
 

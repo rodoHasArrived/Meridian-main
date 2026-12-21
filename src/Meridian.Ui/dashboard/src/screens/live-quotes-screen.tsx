@@ -299,7 +299,11 @@ export function LiveQuotesScreen({ fundAccountId: fundAccountOverride }: { fundA
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Best bid / offer</CardTitle>
-              <CardDescription>Click bid or ask to seed the trade ticket</CardDescription>
+              <CardDescription>
+                {marketVm.bboPanels.some((side) => side.price > 0)
+                  ? "Select an available price to fill the trade ticket."
+                  : "No quote is available to fill the trade ticket."}
+              </CardDescription>
             </CardHeader>
             <CardContent>
               {!marketVm.quoteState.showData || marketVm.bboPanels.length === 0 ? (
@@ -627,7 +631,7 @@ interface BboPanelProps {
 }
 
 function BboPanel({ panel, icon, onSeed }: BboPanelProps) {
-  const toneClass = panel.tone === "positive"
+  const toneClass = !(panel.price > 0) ? "border-border bg-secondary/25 text-muted-foreground" : panel.tone === "positive"
     ? "border-positive/30 bg-positive/5 text-positive"
     : "border-danger/30 bg-danger/5 text-danger";
   const interactive = typeof onSeed === "function" && Number.isFinite(panel.price) && panel.price > 0;
@@ -812,7 +816,7 @@ function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
           Quick trade
         </CardTitle>
         <CardDescription>
-          Submit a paper or live order for {symbol}. Click the bid or ask above to seed the price.
+          Review the price and quantity before submitting a paper or live order for {symbol}.
         </CardDescription>
       </CardHeader>
       <CardContent>

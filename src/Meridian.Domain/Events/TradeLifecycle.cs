@@ -20,6 +20,35 @@ public sealed class TradeLifecycle
     private readonly Dictionary<Key, DateTimeOffset> _observed = [];
     private readonly HashSet<Key> _conflicts = [];
     private readonly Dictionary<Key, Key> _parents = new();
+    // A failed admission cannot authorize a new price or enter the redelivery set.
+    // Hold just the affected IDs and digests until the same change is admitted.
+    private Dictionary<Key, HashSet<string>>? _deferred;
+
+    internal bool Defer(string source, TradeAmendment change)
+    {
+        var digest = change.Identity();
+        if (_received.Contains(source + ":" + digest))
+            return false;
+        var key = new Key(source, change.Symbol, change.Feed, change.TradingDate, change.Venue, change.Tape, change.OriginalId);
+        _deferred ??= [];
+        Block(key);
+        if (change.CorrectedId is { } child)
+            Block(key with { Id = child });
+        return true;
+
+        void Block(Key target)
+        {
+            if (!_deferred.TryGetValue(target, out var ids))
+                _deferred[target] = ids = new(StringComparer.Ordinal);
+            ids.Add(digest);
+        }
+    }
+
+    private void Admit(Key key, string digest)
+    {
+        if (_deferred is not null && _deferred.TryGetValue(key, out var ids) && ids.Remove(digest) && ids.Count == 0)
+            _deferred.Remove(key);
+    }
     private readonly HashSet<string> _received = new(StringComparer.Ordinal);
 
     public bool Contains(string source, TradeAmendment change) => _received.Contains(source + ":" + change.Identity());
@@ -29,12 +58,14 @@ public sealed class TradeLifecycle
         var key = new Key(source, change.Symbol, change.Feed, change.TradingDate,
             change.Venue, change.Tape, change.OriginalId);
         var observed = received == default ? change.Timestamp : received;
-        if (!_received.Add(source + ":" + change.Identity()))
+        var digest = change.Identity();
+        if (!_received.Add(source + ":" + digest))
         {
             if (observed < _observed[key])
                 _observed[key] = observed;
             return false;
         }
+        Admit(key, digest);
         _observed[key] = observed;
         if (!_changes.TryAdd(key, change))
         {
@@ -47,14 +78,18 @@ public sealed class TradeLifecycle
         if (change.CorrectedId is { } corrected)
         {
             var target = key with { Id = corrected };
+            Admit(target, digest);
             if (!_parents.TryAdd(target, key) && _parents[target] != key)
                 _conflicts.Add(target);
         }
         return true;
     }
 
-    public TradeResolution Resolve(string source, Trade original)
+    public TradeResolution Resolve(string source, Trade original) => Resolve(source, original, out _);
+
+    internal TradeResolution Resolve(string source, Trade original, out bool deferred)
     {
+        deferred = false;
         if (original.Origin is not { TradeId: { } id } origin || original.Venue is null)
             return new(TradeDisposition.Active, original, null);
         var key = new Key(source, original.Symbol, origin.Feed, origin.TradingDate, original.Venue, origin.Tape, id);
@@ -65,8 +100,15 @@ public sealed class TradeLifecycle
         var current = original;
         DateTimeOffset knownAt = default;
         var traversed = 0;
-        while (_changes.TryGetValue(key, out var change))
+        while (true)
         {
+            if (_deferred?.ContainsKey(key) == true)
+            {
+                deferred = true;
+                return new(TradeDisposition.Unresolved, null, last);
+            }
+            if (!_changes.TryGetValue(key, out var change))
+                break;
             var identity = change.Identity();
             last = last is null ? identity : Sha256Digest.ComputeUtf8($"correction-chain:v1|{last}|{identity}");
             if (_observed[key] > knownAt)
@@ -152,6 +194,17 @@ public sealed class TradeMarkProjection
     private string? _source;
     public Trade? Current { get; private set; }
 
+    /// <summary>Withdraw only a mark affected by an unadmitted amendment. Never consume the retry.</summary>
+    public bool Defer(MarketEvent item)
+    {
+        if (item.Payload is not TradeAmendment change || !Select(change.TradingDate) ||
+            !_changes.Defer(item.Source, change) || _original is null || Current is null ||
+            _source != item.Source || _changes.Resolve(item.Source, _original).Effective is not null)
+            return false;
+        Current = null;
+        return true;
+    }
+
     /// <summary>True only on a new effective print, replacement or invalidation. An amendment never signals a fill.</summary>
     public bool Apply(MarketEvent item)
     {
@@ -177,8 +230,8 @@ public sealed class TradeMarkProjection
             trade.Origin is { TradeId: not null } origin && !Select(origin.TradingDate))
             return false;
 
-        var effective = _changes.Resolve(item.Source, trade).Effective;
-        if (effective is null)
+        var effective = _changes.Resolve(item.Source, trade, out var deferred).Effective;
+        if (effective is null && !deferred)
             return false;
         _source = item.Source;
         _original = trade;
