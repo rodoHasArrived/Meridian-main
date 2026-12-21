@@ -1924,6 +1924,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs](..
 | `/api/ledger/intercompany/proposals/{proposalId}/counterpart-candidates` | GET | `async (Guid proposalId, Guid targetBookId, HttpContext context) => …` | `Results.Json`; `Results.Conflict` | — | [L256](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs#L256) |
 | `/api/ledger/intercompany/proposals/{proposalId}/link` | POST | `async (Guid proposalId, LinkIntercompanyCounterpartRequest request, HttpContext context) => …` | `Results.Unauthorized`; `Results.Json`; `Results.Conflict` | — | [L279](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyOperationsEndpoints.cs#L279) |
 
+### LedgerEndpoints.AccountingConfiguration
+
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingConfiguration.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingConfiguration.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/portfolio/activity-exchange/stages/{stageId}/rows/{rowNumber}/journal-preview` | POST | `async (string stageId, int rowNumber, string fundProfileId, Guid? ledgerBookId, string? entityId, HttpContext context) => …` | `Results.NotFound`; `Results.Conflict`; `Results.Json`; `Results.BadRequest` | `WithName("PreviewAccountActivityJournal")` | [L245](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingConfiguration.cs#L245) |
+
 ### LedgerEndpoints.BasisReconciliation
 
 Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs](../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BasisReconciliation.cs)

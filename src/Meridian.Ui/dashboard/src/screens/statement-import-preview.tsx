@@ -50,9 +50,48 @@ export function StatementImportPreviewDetails({
           selectedKind={selectedKindSummary?.kind ?? null}
           onSelectKind={onSelectKind}
         />
+        {!preview.rows?.length && selectedKindSummary?.sampleRecords.map((record, index) =>
+          <StatementJournalPreview key={index} record={record} />)}
         <StatementIssueList preview={preview} />
       </CardContent>
     </Card>
+  );
+}
+
+export function StatementJournalPreview({ record }: {
+  record: StatementImportPreview["kindSummaries"][number]["sampleRecords"][number];
+}) {
+  const draft = record.journalPreview;
+  if (!draft) return null;
+  const cash = draft.cash;
+  return (
+    <section aria-label="Journal preview" className="space-y-2 rounded-md border p-3 text-sm">
+      <h3 className="font-semibold">{record.account} · {cash.sourceTransactionId} · Revision {cash.sourceRevision}</h3>
+      <p>{record.tradeDate} · {record.symbol} · {record.activityType} · Proposed {draft.classification} · {draft.ruleId}</p>
+      {draft.reviewReason && <p role="alert">Review required · {draft.reviewReason}</p>}
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs tabular-nums">
+          <caption className="sr-only">Source measurements and proposed journal lines</caption>
+          <thead><tr>
+            {["Source field", "Component", "Source amount", "Account", "Debit", "Credit"].map(label =>
+              <th key={label} scope="col" className="px-2 py-1">{label}</th>)}
+          </tr></thead>
+          <tbody>{[...draft.components, cash].map(part => {
+            const line = draft.journalLines.find(item => (item.economicComponentId ?? "cash") === part.componentId);
+            return <tr key={part.componentId} className="border-t border-border">
+              <th scope="row" className="px-2 py-1 font-mono">{part.sourceField}</th>
+              <td>{part.componentId.replace("component.", "")}</td>
+              <td>{part.amount == null ? "Missing" : `${part.amount} ${part.currency ?? ""}`}</td>
+              <td>{line?.accountPath}</td>
+              <td>{line?.side === "Debit" && line.amount}</td>
+              <td>{line?.side === "Credit" && line.amount}</td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
+      <p>Remaining cash difference · {draft.remainingCashDifference == null
+        ? VALUE_STATE_LABELS.unavailable : `${draft.remainingCashDifference} ${cash.currency}`}</p>
+    </section>
   );
 }
 

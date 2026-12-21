@@ -131,6 +131,8 @@ public sealed record StatementCanonicalRecord(
     public Guid? ProjectedCashFlowId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public BankStatementSourceRowDto? BankSource { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Ledger.ActivityJournalPreview? JournalPreview { get; init; }
 }
 
 /// <summary>

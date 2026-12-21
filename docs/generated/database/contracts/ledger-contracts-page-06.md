@@ -2,11 +2,19 @@
 
 # `ledger-contracts` data objects - page 6 of 9
 
-Objects 401-480 of 691. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 693. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_IntercompanyAgreementProposalChangesDto["IntercompanyAgreementProposalChangesDto"] {
+        +Guid AgreementId
+        +int? BaseAgreementVersion
+        +IReadOnlyList~IntercompanyAgreementFieldChangeDto~ Changes
+        +Guid ProposalId
+    }
+    class Meridian_Contracts_Ledger_IntercompanyAgreementTermsComparer["IntercompanyAgreementTermsComparer"] {
+    }
     class Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemActionDto["IntercompanyAgreementWorkItemActionDto"] {
     }
     class Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto["IntercompanyAgreementWorkItemDto"] {
@@ -547,18 +555,6 @@ classDiagram
         +string TemplateId
         +string Version
     }
-    class Meridian_Contracts_Ledger_JournalEntryTemplateLineDto["JournalEntryTemplateLineDto"] {
-        +string AccountPath
-        +decimal Amount
-        +string Currency
-        +string? Description
-        +string LineId
-        +AccountingTemplateLineSideDto Side
-    }
-    class Meridian_Contracts_Ledger_JournalFileAccountMappingDto["JournalFileAccountMappingDto"] {
-        +string AccountPath
-        +string ExternalAccount
-    }
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemStateDto
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemStateDto
@@ -611,5 +607,4 @@ classDiagram
     Meridian_Contracts_Ledger_JournalEntryLifecycleActionRequestDto --> Meridian_Contracts_Ledger_JournalEntryLifecycleActionDto
     Meridian_Contracts_Ledger_JournalEntryLifecycleActionResultDto --> Meridian_Contracts_Ledger_JournalEntryLifecycleTransitionDto
     Meridian_Contracts_Ledger_JournalEntryLifecycleTransitionDto --> Meridian_Contracts_Ledger_JournalEntryLifecycleActionDto
-    Meridian_Contracts_Ledger_JournalEntryTemplateDto --> Meridian_Contracts_Ledger_JournalEntryTemplateLineDto
 ```

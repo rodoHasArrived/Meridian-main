@@ -297,6 +297,27 @@ describe("StatementImportPanel", () => {
     expect(summary).toHaveTextContent("The bank changed its columns");
   });
 
+  it("shows missing and zero measurements separately and explains a blocked draft", () => {
+    const source = { sourceTransactionId: "TXN-1", sourceRevision: 2, currency: "USD" };
+    const record = { ...preview.kindSummaries[0]!.sampleRecords[0]!, journalPreview: {
+      classification: "bond-purchase", ruleId: "activity.bond-purchase.v1", reviewReason: "Check accrued interest",
+      cash: { ...source, sourceField: "netCash", componentId: "cash", amount: -100 },
+      components: [
+        { ...source, sourceField: "accruedInt", componentId: "component.accruedInterest", amount: null },
+        { ...source, sourceField: "ibCommission", componentId: "component.commission", amount: 0 }
+      ],
+      remainingCashDifference: null, journalLines: []
+    } };
+    renderWithRouter(<StatementImportPreviewDetails selectedKind="Transaction" onSelectKind={vi.fn()}
+      preview={{ ...preview, kindSummaries: [{ kind: "Transaction", recordCount: 1, sampleRecords: [record] }] }} />);
+    const section = screen.getByLabelText("Journal preview");
+    expect(section).toHaveTextContent("TXN-1 · Revision 2");
+    expect(section).toHaveTextContent("Check accrued interest");
+    expect(section).toHaveTextContent("Missing");
+    expect(section).toHaveTextContent("0 USD");
+    expect(section).toHaveTextContent("Remaining cash difference");
+  });
+
   it("renders the source controls, previews an uploaded file, and stays accessible", async () => {
     const user = userEvent.setup();
     const services = makeServices();

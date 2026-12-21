@@ -12622,6 +12622,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ActivityComponent"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ActivityJournalPreview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AllocationRuleBasisDto"
     },
     {
@@ -35410,6 +35422,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ActivityComponent"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.ActivityJournalPreview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.AllocationRuleBasisDto"
     },
     {
@@ -55797,6 +55821,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.ActivityJournalPreview",
+      "target": "contract:Meridian.Contracts.Ledger.ActivityComponent"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.ActivityJournalPreview",
+      "target": "contract:Meridian.Contracts.Ledger.GeneratedPostingLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.AllocationRuleDto",
       "target": "contract:Meridian.Contracts.Ledger.AllocationRuleBasisDto"
     },
@@ -72479,6 +72515,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementReconciliationReportWorkflowDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementReconciliationReportWorkflowStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementRecordPreviewDto",
+      "target": "contract:Meridian.Contracts.Ledger.ActivityJournalPreview"
     },
     {
       "kind": "contract-reference",
@@ -100246,6 +100288,18 @@
       "id": "contract:Meridian.Contracts.Ledger.ActivateLedgerBookControlsRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.ActivateLedgerBookControlsRequestDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Ledger.ActivityComponent",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.ActivityComponent"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Ledger.ActivityJournalPreview",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.ActivityJournalPreview"
     },
     {
       "classification": "enum",
