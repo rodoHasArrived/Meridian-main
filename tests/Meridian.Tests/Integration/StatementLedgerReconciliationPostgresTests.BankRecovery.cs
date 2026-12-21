@@ -82,13 +82,13 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         (await restarted.Runs.ListImportsAsync(ct)).Should().HaveCount(2);
     }
 
-    private sealed class FailAfterComparison : IStatementRunWorkflowFaultInjector
+    private sealed class FailAfterComparison(StatementRunWorkflowFaultPoint stop) : IStatementRunWorkflowFaultInjector
     {
         public string? InterruptedId { get; private set; }
 
         public Task OnPointAsync(StatementRunWorkflowFaultPoint point, string runId, CancellationToken ct = default)
         {
-            if (point == StatementRunWorkflowFaultPoint.CompletedCheckpointRetained && InterruptedId is null)
+            if (point == stop && InterruptedId is null)
             {
                 InterruptedId = runId;
                 throw new IOException("Interrupted between a completed comparison and its report handoff.");
@@ -98,7 +98,18 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
     }
 
     [ReportingDatabaseFact]
-    public async Task RecomparisonRecoversInterruptedSuccessorBeforeNewerEvidenceAndPreventsAnAlternateWorkflowFork()
+    public Task RecomparisonRecoversInterruptedSuccessorBeforeNewerEvidenceAndPreventsAnAlternateWorkflowFork() =>
+        VerifyInterruptedComparisonAsync(StatementRunWorkflowFaultPoint.CompletedCheckpointRetained);
+
+    [ReportingDatabaseFact]
+    public Task RecomparisonRecoversTheVerifiedArtifactBeforeTheMatchedCheckpointWhenBalancesChange() =>
+        VerifyInterruptedComparisonAsync(StatementRunWorkflowFaultPoint.MatchArtifactVerified);
+
+    [ReportingDatabaseFact]
+    public Task RecomparisonRecoversThePendingComparisonEvenBeforeTheMatchArtifactIsWritten() =>
+        VerifyInterruptedComparisonAsync(StatementRunWorkflowFaultPoint.PendingBankMatchRetained);
+
+    private static async Task VerifyInterruptedComparisonAsync(StatementRunWorkflowFaultPoint stop)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var ct = timeout.Token;
@@ -112,13 +123,26 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
             first.Workflow.FailureReason);
         var workflowId = first.Workflow.WorkflowId;
         await accounts.RecordBalanceSnapshotAsync(new(database.AccountId, PeriodEnd, "USD", 12344m, "correction"), ct);
-        var fault = new FailAfterComparison();
+        var fault = new FailAfterComparison(stop);
         var interrupted = database.CreateServices(faultInjector: fault);
         var failed = (await interrupted.Coordinator.ResumeAsync(workflowId, TenantId, CompanyId, ct))!;
         failed.Workflow.Status.Should().Be(StatementReconciliationReportWorkflowStatusDto.Failed);
         fault.InterruptedId.Should().NotBeNull();
-        var child = (await services.Runs.GetAsync(fault.InterruptedId!, ct))!;
-        child.Breaks.Should().ContainSingle();
+        var artifact = await services.Artifacts.GetAsync(fault.InterruptedId!, ct);
+        var recovery = new FileStatementRunRecoveryRepository(database.Root);
+        var pending = (await recovery.GetAsync(fault.InterruptedId!, ct))!;
+        if (stop == StatementRunWorkflowFaultPoint.PendingBankMatchRetained)
+            artifact.Should().BeNull();
+        else
+            artifact!.Breaks.Should().ContainSingle();
+        if (stop != StatementRunWorkflowFaultPoint.CompletedCheckpointRetained)
+        {
+            pending.Stage.Should().Be(StatementRunRecoveryStage.Imported);
+            pending.PendingBankMatch!.Breaks.Should().ContainSingle();
+            pending.PendingBankMatch.BankEvidenceDigest.Should().NotBeNullOrEmpty();
+            if (artifact is not null)
+                pending.PendingBankMatch.BankEvidenceDigest.Should().Be(artifact.BankEvidenceDigest);
+        }
 
         await accounts.RecordBalanceSnapshotAsync(new(database.AccountId, PeriodEnd, "USD", 12345.67m, "verified close"), ct);
         var restarted = database.CreateServices();
@@ -148,6 +172,10 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         latest.Workflow.Status.Should().Be(StatementReconciliationReportWorkflowStatusDto.AwaitingReconciliation);
         latest.Workflow.RecoveryAction.Should().Contain(fault.InterruptedId);
         (await restarted.Runs.ListImportsAsync(ct)).Should().HaveCount(3);
-        (await restarted.Runs.GetAsync(fault.InterruptedId!, ct))!.MatchArtifactSha256.Should().Be(child.MatchArtifactSha256);
+        var completed = (await recovery.GetAsync(fault.InterruptedId!, ct))!;
+        completed.Stage.Should().Be(StatementRunRecoveryStage.Completed);
+        completed.PendingBankMatch.Should().BeNull();
+        completed.MatchArtifact.Should().Be(pending.MatchArtifact);
+        (await restarted.Runs.GetAsync(fault.InterruptedId!, ct))!.MatchArtifactSha256.Should().Be(completed.MatchArtifact!.Sha256);
     }
 }

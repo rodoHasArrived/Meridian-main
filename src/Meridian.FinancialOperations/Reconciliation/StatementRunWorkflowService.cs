@@ -229,11 +229,22 @@ public sealed partial class StatementRunWorkflowService(
         StatementRunMatchArtifact matchArtifact;
         if (checkpoint.Stage < StatementRunRecoveryStage.Matched)
         {
-            var populations = captured ?? await ReadPopulationsAsync(imported.Import, ct).ConfigureAwait(false);
-            if (imported.Import.ExpectedBankStatementReceiptId is { } receipt &&
-                (receipt == Guid.Empty || populations.BankActivity?.ReceiptId != receipt))
-                throw new InvalidDataException("The published bank receipt could not be verified. Restore access to the same account and retry reconciliation.");
-            var expectedArtifact = BuildMatchArtifact(imported, imported.Import.ImportedBy, toleranceProfile, populations);
+            StatementRunMatchArtifact expectedArtifact;
+            if (checkpoint.PendingBankMatch is { } pending)
+            {
+                if (pending.BankEvidenceDigest is null || pending.BankStatementReceiptId is not { } pendingReceipt ||
+                    imported.Import.ExpectedBankStatementReceiptId != pendingReceipt)
+                    throw new InvalidDataException("The pending comparison belongs to another bank receipt.");
+                expectedArtifact = await LoadVerifiedMatchArtifactAsync(checkpoint, ct, pending).ConfigureAwait(false);
+            }
+            else
+            {
+                var populations = captured ?? await ReadPopulationsAsync(imported.Import, ct).ConfigureAwait(false);
+                if (imported.Import.ExpectedBankStatementReceiptId is { } receipt &&
+                    (receipt == Guid.Empty || populations.BankActivity?.ReceiptId != receipt))
+                    throw new InvalidDataException("The published bank receipt could not be verified. Restore access to the same account and retry reconciliation.");
+                expectedArtifact = BuildMatchArtifact(imported, imported.Import.ImportedBy, toleranceProfile, populations);
+            }
             var retainedArtifact = await _matchArtifactStore.GetAsync(runId, ct).ConfigureAwait(false);
             if (retainedArtifact is not null)
             {
@@ -281,6 +292,23 @@ public sealed partial class StatementRunWorkflowService(
             }
             else
             {
+                // Capture the exact comparison before publication. A crash on either
+                // side of SaveAsync must recover the same evidence even after a new
+                // journal posting or feed correction. Stage remains Imported.
+                if (imported.Import.ExpectedBankStatementReceiptId.HasValue && checkpoint.PendingBankMatch is null)
+                {
+                    checkpoint = checkpoint with
+                    {
+                        PendingBankMatch = expectedArtifact,
+                        MatchArtifact = new StatementRunStageArtifact(HashMatchArtifact(expectedArtifact),
+                            expectedArtifact.MatchCount + expectedArtifact.Breaks.Count),
+                        MatchCount = expectedArtifact.MatchCount,
+                        UpdatedAtUtc = DateTimeOffset.UtcNow
+                    };
+                    await _recoveryRepository.SaveAsync(checkpoint, ct).ConfigureAwait(false);
+                    await _faultInjector.OnPointAsync(
+                        StatementRunWorkflowFaultPoint.PendingBankMatchRetained, runId, ct).ConfigureAwait(false);
+                }
                 await _matchArtifactStore.SaveAsync(expectedArtifact, ct).ConfigureAwait(false);
                 matchArtifact = await _matchArtifactStore.GetAsync(runId, ct).ConfigureAwait(false)
                     ?? throw new InvalidDataException(
@@ -300,6 +328,7 @@ public sealed partial class StatementRunWorkflowService(
             checkpoint = checkpoint with
             {
                 Stage = StatementRunRecoveryStage.Matched,
+                PendingBankMatch = null,
                 Status = StatementRunRecoveryStatus.Running,
                 MatchArtifact = new StatementRunStageArtifact(
                     matchHash,
@@ -1481,7 +1510,8 @@ public enum StatementRunWorkflowFaultPoint
     BreaksCheckpointRetained,
     CaseProjectionVerified,
     CasesCheckpointRetained,
-    CompletedCheckpointRetained
+    CompletedCheckpointRetained,
+    PendingBankMatchRetained
 }
 
 /// <summary>

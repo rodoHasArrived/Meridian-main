@@ -200,6 +200,7 @@ public sealed record StatementBreakDto(
     IReadOnlyList<ReconciliationBreakMeasureDto>? Measures = null,
     string? Classification = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.Reconciliation.BankActivityMatchEvidence? BankActivity { get; init; }
 }
 
@@ -297,6 +298,7 @@ public sealed record StatementRunDto(
     string? Notes = null)
 {
     public StatementMatchingPreviewDto? MatchingPreview { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.Reconciliation.BankReconciliationReview? BankReview { get; init; }
 }
 
@@ -354,6 +356,7 @@ public sealed record StatementRunSummaryDto(
     int TransactionMatches,
     int OpenExceptionCount)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.Reconciliation.BankReconciliationReview? BankReview { get; init; }
 }
 

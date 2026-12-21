@@ -268,6 +268,9 @@ match. A bank account may use a different currency from its reporting book.
 4. Check the returned run ID. If the bank or journal evidence changed, the
    service saves a new comparison against the same receipt, with its own
    evidence and casework. Retrying with unchanged inputs reuses that run.
+   If publication stopped after the service saved a comparison, the first
+   resume completes that exact comparison. If the underlying activity changed
+   again during recovery, resume once more to compare the newer evidence.
    Selecting a historical run opens the latest comparison.
 5. Complete outstanding casework from both the current and earlier comparisons.
    Earlier obligations continue to block report publication. The workflow

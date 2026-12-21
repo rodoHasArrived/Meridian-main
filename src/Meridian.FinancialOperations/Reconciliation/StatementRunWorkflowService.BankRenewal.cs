@@ -63,7 +63,7 @@ public sealed partial class StatementRunWorkflowService
             // Once a match is checkpointed, finish its exact evidence and obligations
             // first. Later changes are considered on the next authorized resume.
             InternalReconciliationPopulations? populations = null;
-            if (progress is null || progress.Stage < StatementRunRecoveryStage.Matched)
+            if (progress is null || (progress.Stage < StatementRunRecoveryStage.Matched && progress.PendingBankMatch is null))
             {
                 populations = await ReadPopulationsAsync(bound, ct).ConfigureAwait(false);
                 if (populations.BankActivity is not { Current: true } bank || bank.ReceiptId != receipt ||
