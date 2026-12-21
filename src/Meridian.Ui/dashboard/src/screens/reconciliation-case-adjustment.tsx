@@ -8,6 +8,7 @@ import { prepareReconciliationAdjustment } from "@/lib/api/reconciliation-adjust
 import { describeApiError } from "@/lib/api-errors";
 import { parseExactDecimal } from "@/lib/exact-financial-value";
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { formatAccountingDate } from "./accounting-screen.formatting";
 import type { ReconciliationBreakQueueItem } from "@/types";
 import { caseMeasure, caseVarianceLabel, formatReconciliationValue, retainedMeasureResidual } from "./reconciliation-case-values";
 
@@ -48,6 +49,22 @@ export function CaseFinancialImpact({ item }: { item: ReconciliationBreakQueueIt
   </section>;
 }
 
+function BankProposalPreview({ proposal }: { proposal: NonNullable<ReconciliationBreakQueueItem["bankProposal"]> }) {
+  const amount = formatReconciliationValue(proposal.amount, proposal.currency);
+  return <section aria-label="Suggested bank journal" className="space-y-2 rounded border border-border p-3 text-sm">
+    <h4 className="font-semibold">{proposal.category} · {formatAccountingDate(proposal.accountingDate)}</h4>
+    <p>The statement and bank agree. The ledger has no matching cash entry.</p>
+    <dl className="grid gap-2 sm:grid-cols-2">
+      {(["Debit", "Credit"] as const).map(side => <div key={side}>
+        <dt className="font-medium tabular-nums">{side} {amount} {proposal.currency}</dt>
+        <dd>{side === proposal.cashSide ? proposal.cashAccountPath :
+          <ul>{proposal.offsetAccountPaths.map(path => <li key={path}>{path}</li>)}</ul>}</dd>
+      </div>)}
+    </dl>
+    <p>Compare the eligible offset accounts with the source. This preview creates no journal and leaves the case open.</p>
+  </section>;
+}
+
 export function CaseAdjustment({ item, onUpdated, disabled }: {
   item: ReconciliationBreakQueueItem;
   onUpdated: (item: ReconciliationBreakQueueItem) => void;
@@ -57,6 +74,9 @@ export function CaseAdjustment({ item, onUpdated, disabled }: {
   const [open, setOpen] = useState(false);
   if (hasAdjustment(item)) return <JournalReview item={item} />;
   if (!available) return null;
+  if (item.bankProposal) return <BankProposalPreview proposal={item.bankProposal} />;
+  if (item.statementEvidence?.match.bankActivity && available.disabledReason)
+    return <p className="text-sm">{available.disabledReason}</p>;
   const reason = available.disabledReason ?? (!item.fundProfileId || !item.ledgerBookId || item.version == null
     ? "A fund, ledger book and case version are required."
     : !parseExactDecimal(item.varianceExact)?.coefficient ? "No exact nonzero journal amount is available." : null);

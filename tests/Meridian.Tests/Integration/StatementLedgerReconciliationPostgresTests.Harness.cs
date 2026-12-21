@@ -167,7 +167,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
                 artifacts, faultInjector, caseworkCommitStore: new FileStatementCaseworkCommitStore(Root, new AtomicFileWriterAdapter()));
             var catalog = new StatementMappingProfileCatalog(new FileStatementMappingProfileStore(Root));
             var imports = new StatementImportService(new StatementConnectorRegistry(
-                [new Bai2StatementConnector(), new Camt053StatementConnector()]),
+                [new Bai2StatementConnector(), new Camt053StatementConnector(), new CsvStatementConnector(catalog)]),
                 catalog, runs, Root, publications: BankStore is null ? null :
                     new StatementPublicationCoordinator(BankStore, accounts, BankStore));
             var queue = new FileReconciliationBreakQueueRepository(Path.Combine(Root, "workstation"),
@@ -183,7 +183,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
             var coordinator = new StatementReconciliationReportWorkflowService(imports,
                 new ReportingStatementImportEvidenceRetainer(authority, Root), runs, Root,
                 authority, logger: null, queue, intake);
-            return new Services(journals, imports, runs, artifacts, feed, queue, operations, authority, coordinator);
+            return new Services(journals, imports, runs, artifacts, feed, queue, operations, authority, coordinator, intake);
         }
 
         public StatementReconciliationReportStartCommand Command() => new(
@@ -263,5 +263,6 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         FileReconciliationBreakQueueRepository Queue,
         OperationsContinuityWorkflowService Operations,
         PostgresStatementReconciliationReportAuthorityStore Authority,
-        StatementReconciliationReportWorkflowService Coordinator);
+        StatementReconciliationReportWorkflowService Coordinator,
+        StatementReconciliationIntakeAuthority Intake);
 }

@@ -22,6 +22,21 @@ const item: ReconciliationBreakQueueItem = {
 };
 
 describe("case adjusting journal", () => {
+  it("shows the bank proposal at exact native precision without using the aggregate variance", () => {
+    const proposal = {
+      fingerprint: "proposal", category: "Bank fee", rule: "bank-class-fee-v1", statementLineId: "line", bankLineId: "bank",
+      accountingDate: "2026-05-15", amount: "9007199254740992.123456", currency: "USD", cashSide: "Credit" as const,
+      cashAccountPath: "Assets:Cash", offsetAccountPaths: ["Expenses:Bank fees"], chartVersion: "v3"
+    };
+    render(<CaseAdjustment item={{ ...item, bankProposal: proposal, varianceExact: "0" }} onUpdated={vi.fn()} disabled={false} />);
+    const preview = screen.getByRole("region", { name: "Suggested bank journal" });
+    expect(preview).toHaveTextContent("Credit 9,007,199,254,740,992.123456 USD");
+    expect(preview).toHaveTextContent("Debit 9,007,199,254,740,992.123456 USD");
+    expect(preview).toHaveTextContent("Assets:Cash");
+    expect(preview).toHaveTextContent("Expenses:Bank fees");
+    expect(prepareReconciliationAdjustment).not.toHaveBeenCalled();
+  });
+
   it("prepares a linked draft without posting or serializing a rounded amount", async () => {
     const user = userEvent.setup();
     vi.mocked(getManualJournalEntryWorkbench).mockResolvedValue({

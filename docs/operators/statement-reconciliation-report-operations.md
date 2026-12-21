@@ -271,6 +271,27 @@ records. Generic rows, including those without a retained specific bank
 code, remain unclassified. A suggestion never books, approves or resolves an
 item. A classification review count is separate from the open break count.
 
+### Review a missing bank fee or interest entry
+
+Open an individual bank case in the reconciliation queue. Operators with
+casework and journal access can inspect a **Suggested bank journal** before
+deciding how to handle the break. The preview reads the verified statement
+run, original account, active chart and open primary period again. It makes
+no changes to the ledger or the case.
+
+The two lines use the statement booking date and exact amount in the book
+currency. A fee or interest expense credits cash and debits an expense.
+Interest income debits cash and credits revenue. The zero difference between
+the statement and the feed means they agree. It says nothing about whether
+the journal was recorded. The preview therefore requires an available ledger
+population, a missing entry and a unique matching bank transaction ID.
+
+Check the cash account and eligible offset accounts against the source.
+Split allocations, amount-only matches, conflicting ledger entries, unsupported
+types and foreign currency amounts require investigation. If evidence has
+changed, resume the report. If the chart is ambiguous, check the book's account
+setup. The free-form adjustment form cannot supply a bank journal.
+
 ### Resume a bank comparison after a correction
 
 1. Refresh the selected run after a payment changes, a journal is posted, or
