@@ -281,11 +281,11 @@ describe("dashboard design-system contract", () => {
     expect(bridge).toContain('import strategyIconUrl from "@/assets/icons/strategy-builder.svg"');
     expect(bridge).toContain("satisfies Record<WorkspaceKey, string>");
     expect(app).toContain('import { meridianBrandAssets } from "@/design-system/assets"');
-    expect(app).toContain('import { DesignSystemMasthead } from "@/design-system/primitives"');
+    expect(app).toContain('import { DesignSystemMasthead } from "@/design-system/masthead"');
     expect(app).toContain("<DesignSystemMasthead");
     expect(app).toContain("meridianBrandAssets.markLight");
     expect(nav).toContain('import { meridianWorkspaceIconAssets } from "@/design-system/assets"');
-    expect(nav).toContain('import { DesignSystemNavRail, designSystemNavRailClasses } from "@/design-system/primitives"');
+    expect(nav).toContain('import { DesignSystemNavRail, designSystemNavRailClasses } from "@/design-system/nav-rail"');
     expect(nav).toContain("meridianWorkspaceIconAssets[item.key]");
 
     expect(existsSync(resolveDashboardAsset("app.ico"))).toBe(true);
@@ -945,11 +945,12 @@ describe("dashboard design-system contract", () => {
 
     // The rail composes the design-system rail class contract; the shell masthead renders
     // the design-system masthead adapter directly, and the WorkstationTopbar live-adapter
-    // name keeps resolving through a delegating wrapper.
-    expect(nav).toContain('import { DesignSystemNavRail, designSystemNavRailClasses } from "@/design-system/primitives"');
+    // name keeps resolving through a delegating wrapper. Live consumers import the owning
+    // module: the primitives barrel is deprecated in the component registry (DS-01).
+    expect(nav).toContain('import { DesignSystemNavRail, designSystemNavRailClasses } from "@/design-system/nav-rail"');
     expect(nav).toContain("<DesignSystemNavRail");
     expect(nav).toContain("designSystemNavRailClasses.item");
-    expect(app).toContain('import { DesignSystemMasthead } from "@/design-system/primitives"');
+    expect(app).toContain('import { DesignSystemMasthead } from "@/design-system/masthead"');
     expect(app).toContain("<DesignSystemMasthead");
     expect(topbar).toContain("export function WorkstationTopbar");
     expect(topbar).toContain("return <DesignSystemMasthead {...props} />");

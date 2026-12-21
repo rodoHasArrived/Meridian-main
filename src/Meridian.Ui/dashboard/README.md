@@ -622,7 +622,8 @@ Trading order inspector, Market Data desk, Family Office, corporate-action inbox
 details. React owns SVG/HTML rendering and table/inspector selection; monetary aggregation and
 financial decisions remain shared-service responsibilities. The Options tab supports contract
 screening and arbitrary listed-option/equity baskets with dated imported broker assessments.
-Private-capital observations use the separate `private-capital-records.api.ts` consumer; the
+Private-capital observations use the separate `private-capital-records.api.ts` consumer owned by
+`src/features/private-capital-lifecycle/` with its panel, view-model and tests; the
 issuer-side `private-capital.api.ts` workflow retains its existing call/funding authority.
 Authoritative imports have explicit permissions, source evidence, preview/acceptance, correction
 history and replay identities. See `docs/operators/financial-visualizations.md` from the repo root
