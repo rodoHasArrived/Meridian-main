@@ -1,6 +1,7 @@
 using Meridian.Execution.PaperMatching;
 using Meridian.Execution.Sdk;
 using Meridian.FSharp.Ledger;
+using Meridian.FSharp.Pricing;
 using Meridian.FSharp.Trading;
 
 namespace Meridian.Tests.Performance;
@@ -85,6 +86,28 @@ public sealed class PricingAllocationTests
         // A 100 stop with 10 bps slippage and 5% final impact gives 105.105,
         // rounded to 105.10, plus the order minimum of 1.
         AssertNoAllocation(Evaluate, 212.20m);
+    }
+
+    [Fact]
+    public void EuropeanGreeksCalibrationAndStreamingMoments_AllocateNoManagedMemory()
+    {
+        decimal Evaluate(int count)
+        {
+            var total = 0m;
+            var moments = new ReturnMoments();
+            for (var i = 0; i < count; i++)
+            {
+                var kind = (i & 1) == 0 ? OptionKind.Call : OptionKind.Put;
+                var model = BlackScholes.European(new OptionSpec(kind, 100, 100, 0.05, 0.01, 0.2, 1));
+                var fit = BlackScholes.ImpliedVolatility(kind, model.Price, 100, 100, 0.05, 0.01, 1, 1e-9, 100);
+                moments.Add(model.Delta);
+                if (model.Gamma > 0 && model.Vega > 0 && fit.Volatility is double sigma && Math.Abs(sigma - 0.2) < 1e-7)
+                    total++;
+            }
+            return moments.SampleDeviation > 0 ? total : 0m;
+        }
+
+        AssertNoAllocation(Evaluate, 2m);
     }
 
     private static void AssertNoAllocation(Func<int, decimal> evaluate, decimal expectedPerPair)

@@ -10,6 +10,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
+using Meridian.FSharp.Trading;
 using Meridian.Platform.Scheduling;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.Lifecycle;
@@ -73,6 +74,7 @@ public sealed partial class BacktestEngine(
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(strategy);
+        request.OrderBookReplay?.Validate();
         if (!Enum.IsDefined(request.CorporateActionMode))
             throw new ArgumentOutOfRangeException(nameof(request), "Unknown corporate-action mode.");
         var rawCanonical = request.CorporateActionMode == BacktestCorporateActionMode.RawPricesWithCanonicalEvents;
@@ -308,7 +310,7 @@ public sealed partial class BacktestEngine(
         var sourceCounts = new Dictionary<string, long>(StringComparer.Ordinal);
         var totalDays = (request.To.ToDateTime(TimeOnly.MinValue) - request.From.ToDateTime(TimeOnly.MinValue)).Days + 1;
         var rollingState = new RollingMetricsState(portfolio.ComputeCurrentEquity());
-        var lastEventTimestamps = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
+        var dayAttempts = new HashSet<Guid>();
         var historicalPriceBases = new Dictionary<string, HistoricalPriceBasis>(StringComparer.OrdinalIgnoreCase);
 
         var projections = new Dictionary<string, StreamingMark>(StringComparer.OrdinalIgnoreCase);
@@ -316,6 +318,12 @@ public sealed partial class BacktestEngine(
         {
             ct.ThrowIfCancellationRequested();
             var evt = received;
+            // Admit the observation before it can update a mark or signal a new order.
+            // Reuse this one depth budget for every execution against the snapshot.
+            var depth = orderBookFillModel.Prepare(evt, request.OrderBookReplay);
+            if (depth is not null && (depth.Admission != BookAdmission.Admitted ||
+                !string.Equals(depth.Snapshot.Symbol, evt.EffectiveSymbol, StringComparison.OrdinalIgnoreCase)))
+                continue;
             if (!projections.TryGetValue(evt.EffectiveSymbol, out var projection))
                 projections[evt.EffectiveSymbol] = projection = new StreamingMark();
             var action = projection.Apply(ref evt);
@@ -342,7 +350,7 @@ public sealed partial class BacktestEngine(
             // Day boundary — close out the previous day and apply any gap-day asset events.
             if (evtDate > currentDay)
             {
-                AdvanceDays(currentDay, evtDate, portfolio, ctx, strategy, pendingOrders, allSnapshots, allCashFlows, assetEventsByDate, progress, request.From, totalDays, eventsProcessed, rollingState, stageTimer, delistingMonitor, allFills, logger, request.FillTiming, lastEventTimestamps, ct);
+                AdvanceDays(currentDay, evtDate, portfolio, ctx, strategy, pendingOrders, allSnapshots, allCashFlows, assetEventsByDate, progress, request.From, totalDays, eventsProcessed, rollingState, stageTimer, delistingMonitor, allFills, logger, request.FillTiming, dayAttempts, ct);
                 currentDay = evtDate;
             }
 
@@ -369,11 +377,6 @@ public sealed partial class BacktestEngine(
             delistingMonitor.RecordEvent(evt.EffectiveSymbol, evtDate);
             if (evt.Payload is AggregateBarPayload)
                 continue;
-            // A quote, a receipt, or another tick cannot expire a NextBar order
-            // before the simulator has had an eligible execution opportunity.
-            if (evt.Payload is HistoricalBar or LOBSnapshot)
-                lastEventTimestamps[evt.EffectiveSymbol] = evt.Timestamp;
-
             // Cancellations requested at an earlier day end take effect before this event can
             // fill anything.
             ApplyStrategyCancellations(ctx, pendingOrders, strategy);
@@ -386,7 +389,7 @@ public sealed partial class BacktestEngine(
             pendingOrders.AddRange(newOrders);
 
             // Try to fill pending orders against current event
-            ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, request.DefaultExecutionModel, request.FillTiming, request.MaxParticipationRate);
+            ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, dayAttempts, depth, request.DefaultExecutionModel, request.FillTiming, request.MaxParticipationRate, request.OrderBookReplay);
 
             // A cancellation requested while this event was being dispatched was decided on
             // seeing the event, so it cannot pre-empt the fills the event itself produced: an
@@ -396,11 +399,11 @@ public sealed partial class BacktestEngine(
         }
 
         // Final day-end for the last processed day and any remaining asset-event-only dates.
-        ProcessDayEnd(currentDay, portfolio, pendingOrders, ctx, strategy, allSnapshots, allCashFlows, delistingMonitor, allFills, logger, request.FillTiming, lastEventTimestamps, ct);
+        ProcessDayEnd(currentDay, portfolio, pendingOrders, ctx, strategy, allSnapshots, allCashFlows, delistingMonitor, allFills, logger, request.FillTiming, dayAttempts, ct);
         for (var date = currentDay.AddDays(1); date <= request.To; date = date.AddDays(1))
         {
             ApplyScheduledAssetEvents(date, assetEventsByDate, portfolio, ctx, pendingOrders);
-            ProcessDayEnd(date, portfolio, pendingOrders, ctx, strategy, allSnapshots, allCashFlows, delistingMonitor, allFills, logger, request.FillTiming, lastEventTimestamps, ct);
+            ProcessDayEnd(date, portfolio, pendingOrders, ctx, strategy, allSnapshots, allCashFlows, delistingMonitor, allFills, logger, request.FillTiming, dayAttempts, ct);
         }
 
         strategy.OnFinished(ctx);
@@ -838,17 +841,17 @@ public sealed partial class BacktestEngine(
         List<FillEvent> allFills,
         ILogger logger,
         FillTiming fillTiming,
-        IReadOnlyDictionary<string, DateTimeOffset> lastEventTimestamps,
+        HashSet<Guid> dayAttempts,
         CancellationToken ct)
     {
-        ProcessDayEnd(fromDay, portfolio, pendingOrders, ctx, strategy, snapshots, allCashFlows, delistingMonitor, allFills, logger, fillTiming, lastEventTimestamps, ct);
+        ProcessDayEnd(fromDay, portfolio, pendingOrders, ctx, strategy, snapshots, allCashFlows, delistingMonitor, allFills, logger, fillTiming, dayAttempts, ct);
 
         for (var date = fromDay.AddDays(1); date <= toDay; date = date.AddDays(1))
         {
             ApplyScheduledAssetEvents(date, assetEventsByDate, portfolio, ctx, pendingOrders);
 
             if (date < toDay)
-                ProcessDayEnd(date, portfolio, pendingOrders, ctx, strategy, snapshots, allCashFlows, delistingMonitor, allFills, logger, fillTiming, lastEventTimestamps, ct);
+                ProcessDayEnd(date, portfolio, pendingOrders, ctx, strategy, snapshots, allCashFlows, delistingMonitor, allFills, logger, fillTiming, dayAttempts, ct);
 
             var equity = portfolio.ComputeCurrentEquity();
             var daysElapsed = (date.ToDateTime(TimeOnly.MinValue) - requestFrom.ToDateTime(TimeOnly.MinValue)).Days;
@@ -962,16 +965,19 @@ public sealed partial class BacktestEngine(
         List<FillEvent> allFills,
         ILogger<BacktestEngine> logger,
         RollingMetricsState rollingState,
-        ExecutionModel requestDefault = ExecutionModel.Auto,
-        FillTiming fillTiming = FillTiming.NextBar,
-        decimal maxParticipationRate = 0m)
+        HashSet<Guid> dayAttempts,
+        SnapshotDepth? depth,
+        ExecutionModel requestDefault,
+        FillTiming fillTiming,
+        decimal maxParticipationRate,
+        OrderBookReplayPolicy? bookPolicy)
     {
         var filled = new List<Guid>();
         // With a participation cap, every working order in the symbol draws on one budget for
         // the bar, visited in price-time priority. Without one the historical newest-first walk
         // is kept unchanged.
         var budget = ParticipationBudget.ForEvent(evt, maxParticipationRate);
-        var visitOrder = budget is null
+        var visitOrder = budget is null && depth is null
             ? Enumerable.Range(0, pendingOrders.Count).Reverse().ToArray()
             : ParticipationBudget.PriorityOrder(pendingOrders, evt.EffectiveSymbol);
         foreach (var i in visitOrder)
@@ -987,9 +993,25 @@ public sealed partial class BacktestEngine(
                 continue;
 
             var model = SelectFillModel(order, evt, lobModel, barModel, marketImpactModel, requestDefault);
-            var result = budget is not null && model is IParticipationAwareFillModel participationAware
-                ? participationAware.TryFill(order, evt, budget.Remaining)
-                : model.TryFill(order, evt);
+            if (bookPolicy is not null && evt.Payload is HistoricalBar or LOBSnapshot)
+            {
+                // With explicit replay rules, only the selected model's observations
+                // count. A late receipt can still predate the order's exchange arrival.
+                if (model is OrderBookFillModel
+                    ? depth is null || !depth.CanAttempt(order.SubmittedAt, bookPolicy.MinimumLatency, fillTiming == FillTiming.SameBar)
+                    : depth is not null)
+                    continue;
+            }
+            if (fillTiming == FillTiming.NextBar && order.TimeInForce == TimeInForce.Day &&
+                evt.Payload is HistoricalBar or LOBSnapshot)
+                dayAttempts.Add(order.OrderId);
+
+            BookSweep? sweep = null;
+            var result = depth is not null && model is OrderBookFillModel book
+                ? book.TryFillShared(order, evt, depth, bookPolicy!.MinimumLatency, fillTiming == FillTiming.SameBar, out sweep)
+                : budget is not null && model is IParticipationAwareFillModel participationAware
+                    ? participationAware.TryFill(order, evt, budget.Remaining)
+                    : model.TryFill(order, evt);
             var acceptedFilledQuantity = 0L;
             var acceptedCommission = 0m;
             var acceptedNotional = 0m;
@@ -1012,8 +1034,9 @@ public sealed partial class BacktestEngine(
             }
 
             var reprice = false;
-            foreach (var candidate in candidates)
+            for (var sliceIndex = 0; sliceIndex < candidates.Count; sliceIndex++)
             {
+                var candidate = candidates[sliceIndex];
                 // The model prices fees cumulatively. Recompute after the first refusal
                 // so rejected slices never consume an order minimum or maximum.
                 var fill = reprice ? candidate with
@@ -1051,6 +1074,8 @@ public sealed partial class BacktestEngine(
                 };
                 rollingState.IncrementFills();
                 budget?.Consume(fill.FilledQuantity);
+                if (sweep is not null)
+                    depth!.Accept(sweep.Slices[sliceIndex]);
                 strategy.OnOrderFill(fill, ctx);
 
                 foreach (var contingentOrder in ContingentOrderManager.CreateContingentOrders(order, fill))
@@ -1100,7 +1125,7 @@ public sealed partial class BacktestEngine(
         List<FillEvent> allFills,
         ILogger logger,
         FillTiming fillTiming,
-        IReadOnlyDictionary<string, DateTimeOffset> lastEventTimestamps,
+        HashSet<Guid> dayAttempts,
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -1117,22 +1142,11 @@ public sealed partial class BacktestEngine(
             if (pendingOrders[i].TimeInForce != TimeInForce.Day)
                 continue;
 
-            // Under next-bar timing a Day order signalled on day N is intended for the next
-            // session, so it only expires at the end of the first day on which its symbol traded
-            // after submission — otherwise a Day order on daily bars could never fill at all.
-            if (fillTiming == FillTiming.NextBar)
-            {
-                var hadEligibleEventToday =
-                    lastEventTimestamps.TryGetValue(pendingOrders[i].Symbol, out var lastEventAt) &&
-                    DateOnly.FromDateTime(lastEventAt.UtcDateTime) == date &&
-                    lastEventAt > pendingOrders[i].SubmittedAt;
-
-                if (!hadEligibleEventToday)
-                    continue;
-            }
-
-            pendingOrders.RemoveAt(i);
+            // A daily signal survives until a later observation can actually attempt it.
+            if (fillTiming != FillTiming.NextBar || dayAttempts.Contains(pendingOrders[i].OrderId))
+                pendingOrders.RemoveAt(i);
         }
+        dayAttempts.Clear();
 
         var ts = new DateTimeOffset(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
         var snapshot = portfolio.TakeSnapshot(ts, date);

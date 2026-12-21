@@ -6,7 +6,7 @@ module_id: SRC-BACKTESTING-SDK
 path: src/Meridian.Backtesting.Sdk
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.Backtesting.Sdk
@@ -296,6 +296,10 @@ Use this module when a backtesting contract must be shared across runtime and st
 - `BacktestRequest.OrderBookQueueAheadFraction` configures queue-aware order-book replay. The
   default `0` preserves immediate visible-depth fills; positive values infer that a fraction of
   each executable level is queued ahead of the simulated order.
+- `BacktestRequest.OrderBookReplay` opts into shared L2 depth. The execution descriptor
+  records the policy version, maximum observation age, latency, levels and participation.
+  A null policy preserves legacy independent fills and the previous descriptor format.
+  See the [engine rules](../Meridian.Backtesting/README.md#shared-order-book-replay).
 - `BacktestRequest.MaxParticipationRate` applies to bar-midpoint and market-impact execution. The
   default `0` keeps backward-compatible full-bar fills; positive values cap the filled quantity to
   the configured fraction of traded bar volume and carry the remainder forward when partial fills

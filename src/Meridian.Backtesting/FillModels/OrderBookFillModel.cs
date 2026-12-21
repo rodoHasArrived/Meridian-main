@@ -72,22 +72,7 @@ internal sealed class OrderBookFillModel(
                 break;
 
             var signedQuantity = isBuy ? fillQuantity : -fillQuantity;
-            var commission = OrderCommission.CalculateIncrement(commissionModel, commissionOrder, signedQuantity, fillPrice);
-            commissionOrder = commissionOrder with
-            {
-                FilledQuantity = commissionOrder.FilledQuantity + signedQuantity,
-                CommissionCharged = commissionOrder.CommissionCharged + commission,
-                FilledNotional = commissionOrder.FilledNotional + Math.Abs(signedQuantity) * fillPrice
-            };
-            fills.Add(new FillEvent(
-                Guid.NewGuid(),
-                order.OrderId,
-                order.Symbol,
-                signedQuantity,
-                fillPrice,
-                commission,
-                evt.Timestamp,
-                order.AccountId, order.TargetLotId));
+            fills.Add(CreateFill(ref commissionOrder, signedQuantity, fillPrice, evt.Timestamp));
 
             remainingAbsolute -= fillQuantity;
         }
@@ -100,6 +85,59 @@ internal sealed class OrderBookFillModel(
         return BarTimeInForce.AfterAttempt(order, trigger, fills,
             commissionOrder.FilledQuantity - order.FilledQuantity,
             commissionOrder.CommissionCharged, commissionOrder.FilledNotional);
+    }
+
+    internal SnapshotDepth? Prepare(MarketEvent evt, OrderBookReplayPolicy? policy) =>
+        policy is not null && evt.Payload is LOBSnapshot book
+            ? SnapshotDepth.Prepare(book, evt.Timestamp, policy.MaximumAge, _queueAheadFraction,
+                policy.Participation, policy.MaximumLevels)
+            : null;
+
+    internal OrderFillResult TryFillShared(Order order, MarketEvent evt, SnapshotDepth depth, TimeSpan latency,
+        bool allowSameInstant, out BookSweep? plan)
+    {
+        plan = null;
+        if (order.IsComplete || order.HasEndedUnfilled())
+            return new OrderFillResult(order, [], RemoveOrder: true);
+        if (!ReferenceEquals(evt.Payload, depth.Snapshot)
+            || !string.Equals(depth.Snapshot.Symbol, order.Symbol, StringComparison.OrdinalIgnoreCase)
+            || !depth.CanAttempt(order.SubmittedAt, latency, allowSameInstant)
+            || depth.Statistics is not { } quote)
+            return new OrderFillResult(order, [], RemoveOrder: false);
+
+        var buy = order.Quantity > 0;
+        var trigger = OrderFillRules.EvaluateBook(order, buy ? quote.BestAsk : quote.BestBid);
+        if (trigger.Action.IsResting)
+            return BarTimeInForce.NoFillThisBar(order, trigger);
+
+        var tick = OrderFillRules.TickAt(order.Symbol, tickSizes, TickHistory, evt.Timestamp);
+        plan = depth.Plan(buy, order.RemainingQuantity, OrderFillRules.LimitOrMarket(order, trigger),
+            tick, BarTimeInForce.AllowsPartialFill(order));
+        if (plan.Filled == 0)
+            return BarTimeInForce.NoFillThisBar(order, trigger);
+
+        var fills = new FillEvent[plan.Slices.Length];
+        var updated = order;
+        for (var i = 0; i < fills.Length; i++)
+        {
+            var slice = plan.Slices[i];
+            fills[i] = CreateFill(ref updated, buy ? slice.Quantity : -slice.Quantity, slice.Price, evt.Timestamp);
+        }
+        return BarTimeInForce.AfterAttempt(order, trigger, fills, updated.FilledQuantity - order.FilledQuantity,
+            updated.CommissionCharged, updated.FilledNotional);
+    }
+
+    private FillEvent CreateFill(ref Order order, long signedQuantity, decimal price, DateTimeOffset at)
+    {
+        var commission = OrderCommission.CalculateIncrement(commissionModel, order, signedQuantity, price);
+        order = order with
+        {
+            FilledQuantity = order.FilledQuantity + signedQuantity,
+            CommissionCharged = order.CommissionCharged + commission,
+            FilledNotional = order.FilledNotional + Math.Abs(signedQuantity) * price
+        };
+        return new FillEvent(Guid.NewGuid(), order.OrderId, order.Symbol, signedQuantity, price,
+            commission, at, order.AccountId, order.TargetLotId);
     }
 
     // Stored snapshots are normally already best to worst. Preserve stable
