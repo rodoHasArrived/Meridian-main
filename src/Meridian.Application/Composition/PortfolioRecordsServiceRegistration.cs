@@ -35,6 +35,8 @@ internal static class PortfolioRecordsServiceRegistration
                 (IFinancialSyncStore)sp.GetRequiredService<IFundAccountStore>());
             services.TryAddSingleton<IStatementPublicationStore>(sp =>
                 (IStatementPublicationStore)sp.GetRequiredService<IFundAccountStore>());
+            services.TryAddSingleton<IBankReconciliationStore>(sp =>
+                (IBankReconciliationStore)sp.GetRequiredService<IFundAccountStore>());
             services.TryAddSingleton<StatementPublicationCoordinator>();
             services.TryAddSingleton<IStatementPublicationSink>(sp => sp.GetRequiredService<StatementPublicationCoordinator>());
             services.TryAddSingleton<PostgresFundAccountService>();

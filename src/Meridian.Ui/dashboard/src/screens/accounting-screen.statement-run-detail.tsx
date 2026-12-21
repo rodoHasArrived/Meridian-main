@@ -24,7 +24,8 @@ import { cn } from "@/lib/utils";
 import {
   getStatementRunBreaks,
   getStatementRunValidation,
-  reconcileStatementRun
+  reconcileStatementRun,
+  resumeBankComparison
 } from "@/lib/api/statement-run-detail.api";
 import {
   buildStatementRunBreaksViewModel,
@@ -42,6 +43,7 @@ import type {
 import type { ReconciliationRunDetailTabViewModel } from "@/screens/accounting-screen.view-model";
 
 export interface StatementRunDetailTabsProps {
+  bankReportWorkflowId?: string | null;
   panelId: string;
   runId: string | null;
   tabs: ReconciliationRunDetailTabViewModel[];
@@ -49,7 +51,7 @@ export interface StatementRunDetailTabsProps {
   onRunReconciled?: (runId: string) => void;
 }
 
-export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }: StatementRunDetailTabsProps) {
+export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled, bankReportWorkflowId }: StatementRunDetailTabsProps) {
   // Validation and breaks are only ever read for the run they were served for. The
   // selected run can change while a read is in flight, and a verdict from the previous
   // run must never decide whether this run's Reconcile action is enabled.
@@ -64,6 +66,7 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
   const breaks = loadedRunId === runId ? breaksState : null;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [recovery, setRecovery] = useState<{ id: string; message: string } | null>(null);
   const [reconcileInFlight, setReconcileInFlight] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [acknowledgement, setAcknowledgement] = useState<StatementRunReconcileAcknowledgement | null>(null);
@@ -131,6 +134,27 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
     [acknowledgement, forbidden, reconcileInFlight, runId, validationView.blocked]
   );
 
+  async function resumeReport() {
+    if (!runId || !bankReportWorkflowId || reconcileInFlight) return;
+    setReconcileInFlight(true);
+    setRecovery(null);
+    setError(null);
+    try {
+      const report = await resumeBankComparison(bankReportWorkflowId, runId);
+      if (currentRunId.current !== runId) return;
+      setRecovery({
+        id: report.statementRunId,
+        message: report.recoveryAction || `Statement report status is ${report.status}.`
+      });
+      onRunReconciled?.(report.statementRunId);
+      if (runId === report.statementRunId) await refresh();
+    } catch (reason) {
+      if (currentRunId.current === runId) setError(errorMessage(reason));
+    } finally {
+      setReconcileInFlight(false);
+    }
+  }
+
   async function runReconcile() {
     if (!runId || !reconcileAction.enabled) {
       return;
@@ -143,8 +167,8 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
       if (currentRunId.current === runId) {
         setAcknowledgement(result);
         await refresh();
+        if (currentRunId.current === runId) onRunReconciled?.(runId);
       }
-      onRunReconciled?.(runId);
     } catch (reason) {
       if (isForbidden(reason)) {
         setForbidden(true);
@@ -184,9 +208,18 @@ export function StatementRunDetailTabs({ panelId, runId, tabs, onRunReconciled }
           >
             {reconcileAction.label}
           </Button>
+          {bankReportWorkflowId && runId ? (
+            <Button size="sm" onClick={() => void resumeReport()} disabled={loading || reconcileInFlight}
+              title="Retain a new comparison if the evidence changed and check whether the report can be issued.">
+              Resume statement report
+            </Button>
+          ) : null}
         </div>
       </div>
 
+      {recovery?.id === runId ? (
+        <StatusBanner role="status" tone="info" title="Bank reconciliation" detail={recovery.message} />
+      ) : null}
       {reconcileAction.disabledReason && runId ? (
         <p className="text-xs text-muted-foreground">{reconcileAction.disabledReason}</p>
       ) : null}

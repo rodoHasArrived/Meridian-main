@@ -217,6 +217,67 @@ When local removal is configured, a failed publication or changed file stays in 
 Treat retained source bytes and the database backups containing them as sensitive
 financial records. Standalone in-memory sessions have no durable recovery history.
 
+## Reconcile bank activity to the ledger
+
+For an authorized bank statement with a publication receipt, open **Accounting**
+and select the statement run in **Reconciliation**. Check the receipt and the
+number of statement movements matched to the ledger. A second count shows how
+many of those matches the bank feed also confirms. One split counts as the
+number of statement movements it covers. The bank feed never adds cash to a
+journal or supplies a missing ledger entry.
+
+The comparison uses the exact account, tenant, company, currency, book and
+period. Only posted activity contributes. The matcher checks transaction IDs,
+then bank references, then the exact signed amount on an eligible booking or
+value date. The transaction profile controls the date allowance. A single
+statement movement may also match a unique set of two to four same-direction
+bank movements. More than 24 eligible split candidates requires review.
+Competing assignments, reused identifiers and conflicting amounts or dates
+remain open for investigation. Without a registered feed the statement can
+still be compared directly to journals.
+
+In a case, read **Bank activity at reconciliation** separately from the
+statement and ledger records. The bank difference equals the signed statement
+amount less the booked bank amount, in the original currency. Open **Bank and
+ledger identifiers** to trace statement batches and lines, feed receipts and
+revisions, and journal entry IDs. Fund Ledger shows this evidence in statement
+run and break details. Investigate unallocated bank movements even if the
+statement totals agree. Resolve the source discrepancy through the appropriate
+bank, import or journal workflow before completing casework.
+
+Use the statement booking date to determine which period contains a movement.
+A payment from outside the period cannot claim a movement through its value
+date. An FX conversion cannot make a different currency eligible for a bank
+match. A bank account may use a different currency from its reporting book.
+
+### Resume a bank comparison after a correction
+
+1. Refresh the selected run after a payment changes, a journal is posted, or
+   a report becomes unavailable. **Re-run matching** previews what would change.
+   The preview leaves the retained comparison and report history intact.
+2. Verify the payment, posted journal, statement and account binding. Restore
+   any missing evidence. An interrupted import can be retried with the same
+   reviewed file and operator. The retry verifies its original receipt and
+   continues the retained checkpoint. If the statement itself changed, review
+   the new statement revision through the import workflow.
+3. For a changed comparison, select **Resume statement report** in the browser
+   run detail or in **Match statement transactions** in Fund Ledger. The
+   action uses the same permissions as the [report resume route](#resume-and-retrieve-artifacts).
+   For an older import without a linked action, use the original report's
+   recorded resume route.
+4. Check the returned run ID. If the bank or journal evidence changed, the
+   service saves a new comparison against the same receipt, with its own
+   evidence and casework. Retrying with unchanged inputs reuses that run.
+   Selecting a historical run opens the latest comparison.
+5. Complete outstanding casework from both the current and earlier comparisons.
+   Earlier obligations continue to block report publication. The workflow
+   archives superseded reports and checks current evidence before allowing
+   another download. A missing ledger population or a superseded statement
+   cannot certify a report.
+
+For closing balances and coverage rules, see [bank activity and statement
+comparisons](./plaid-provider-operations.md).
+
 ## Repair a partial CSV import
 
 In **Accounting → Statement import**, select the authorized fund account, verify the source

@@ -122,6 +122,40 @@ public sealed class StatementActionsViewModelTests
     }
 
     [Fact]
+    public async Task BankReport_ResumesOnlyTheSelectedComparisonAndClearsOnRunChange()
+    {
+        var posts = 0;
+        string? refreshed = null;
+        using var api = new ApiClientService(new StubFactory(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                request.RequestUri!.AbsolutePath.Should().EndWith("/report-1/resume");
+                posts++;
+            }
+            return Task.FromResult(Json(new StatementReconciliationReportWorkflowDto(
+                WorkflowId: "report-1", StatementRunId: posts == 0 ? "first" : "second",
+                Status: StatementReconciliationReportWorkflowStatusDto.Completed)));
+        }));
+        var vm = new StatementActionsViewModel(new(api), (id, _) =>
+        {
+            refreshed = id;
+            return Task.CompletedTask;
+        }) { RunId = "first" };
+        vm.SetBankReport("report-1");
+        vm.CanResumeBankReport.Should().BeTrue();
+        await vm.ResumeBankReportCommand.ExecuteAsync(null);
+        posts.Should().Be(1);
+        refreshed.Should().Be("second");
+        vm.RunId.Should().Be("second");
+        vm.CanResumeBankReport.Should().BeFalse();
+        vm.RunId = "first";
+        vm.SetBankReport("report-1");
+        await vm.ResumeBankReportCommand.ExecuteAsync(null);
+        posts.Should().Be(1, "the earlier run must only navigate to its successor");
+    }
+
+    [Fact]
     public async Task Reconcile_ShowsReadOnlyPreviewWithoutClaimingTheRetainedRunChanged()
     {
         using var api = new ApiClientService(new StubFactory(_ => Task.FromResult(Json(new

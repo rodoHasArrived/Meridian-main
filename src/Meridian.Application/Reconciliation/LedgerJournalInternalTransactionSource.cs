@@ -289,7 +289,8 @@ public sealed class LedgerJournalInternalTransactionSource(
 
             var currencyGroups = cashLines
                 .GroupBy(line => ResolveCashCurrency(line, baseCurrency), StringComparer.OrdinalIgnoreCase)
-                .Select(group => (Currency: group.Key, NetAmount: group.Sum(SignedCashAmount)))
+                .Select(group => (Currency: group.Key, NetAmount: group.Sum(SignedCashAmount),
+                    Entries: group.Select(line => line.EntryId).Order().ToArray()))
                 .Where(static group => group.NetAmount != 0m)
                 .ToArray();
             if (currencyGroups.Length == 0)
@@ -305,7 +306,7 @@ public sealed class LedgerJournalInternalTransactionSource(
             var quantity = currencyGroups.Length == 1 ? ResolveQuantity(entry.Metadata) : 0m;
             var journalId = entry.JournalEntryId.ToString("D");
 
-            foreach (var (currency, netAmount) in currencyGroups)
+            foreach (var (currency, netAmount, entries) in currencyGroups)
             {
                 var transactionId = currencyGroups.Length == 1
                     ? $"internal-txn:{query.AccountLabel}:{journalId}"
@@ -323,6 +324,7 @@ public sealed class LedgerJournalInternalTransactionSource(
                     netAmount,
                     $"internal:journal:{journalId}")
                 {
+                    LedgerEntryIds = entries,
                     // The execution consumer also stamps fill audit tags on commission journals.
                     // Only its single-currency share movement can use the retained execution price.
                     Price = transactionType == "trade" && currencyGroups.Length == 1 && quantity != 0m

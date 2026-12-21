@@ -1,6 +1,8 @@
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Tenancy;
+using Meridian.Storage.FundAccounts;
 using Meridian.Storage.Ledger;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.PortfolioRecords.Accounts;
@@ -60,7 +62,8 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
     IInternalLedgerTransactionSource? ledgerTransactionSource = null,
     Func<IAccountQueryService?>? accountQueryResolver = null,
     ILedgerJournalStore? ledgerStore = null,
-    IFundProfileTenancyRegistry? tenancy = null)
+    IFundProfileTenancyRegistry? tenancy = null,
+    IBankReconciliationStore? bankStore = null)
     : IInternalReconciliationPopulationProvider
 {
     public async Task<InternalReconciliationPopulations> GetPopulationsAsync(
@@ -74,6 +77,7 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
             return InternalReconciliationPopulations.Empty;
         }
 
+        var readingBankEvidence = false;
         try
         {
             // Command discovery also builds this provider for help and configuration diagnostics.
@@ -108,13 +112,29 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
                 : context.StatementPeriodEnd;
 
             var cash = await ReadCashAsync(accountQueries, accountId, accountLabel, asOfCeiling, ct).ConfigureAwait(false);
-            var owner = await ResolvePositionOwnerAsync(context, account, ct).ConfigureAwait(false);
-            var positions = context.AccountingScope is not null && owner is null
+            var (owner, canReadPositions) = await ResolveBookOwnerAsync(context, account, ct).ConfigureAwait(false);
+            var positions = !canReadPositions
                 ? []
                 : await ReadPositionsAsync(positionSnapshots, account, context.FundAccountId, accountLabel, asOfCeiling, owner, ct).ConfigureAwait(false);
             var ledgerTransactions = await ReadLedgerTransactionsAsync(ledgerTransactionSource, account, context, accountLabel, ct).ConfigureAwait(false);
 
-            return new InternalReconciliationPopulations(positions, cash, ledgerTransactions);
+            StatementBankActivity? bank = null;
+            if (bankStore is not null && account.AccountType == AccountTypeDto.Bank &&
+                owner is not null && context.SourceFileHash is { Length: 64 } digest)
+            {
+                // An unavailable bank store must not turn a required comparison into a
+                // successful ledger-only match. The caller can retry the same retained import.
+                readingBankEvidence = true;
+                bank = await bankStore.ReadBankActivityAsync(
+                    StatementAccountScope.From(account, owner.TenantId, owner.CompanyId), digest,
+                    context.StatementPeriodStart, context.StatementPeriodEnd, context.ExpectedBankStatementReceiptId, ct).ConfigureAwait(false);
+            }
+            return new InternalReconciliationPopulations(positions, cash, ledgerTransactions) { BankActivity = bank };
+        }
+        catch (Exception ex) when (readingBankEvidence && ex is not OperationCanceledException)
+        {
+            logger?.LogWarning("Could not verify retained bank activity. Failure type {FailureType}.", ex.GetType().Name);
+            throw new InvalidDataException("Bank evidence could not be verified. Restore it and retry reconciliation.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -150,25 +170,27 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
         return account.FundId.HasValue && Guid.TryParse(scope.FundProfileId, out var fundId) && account.FundId.Value == fundId;
     }
 
-    private async Task<PositionSnapshotOwnerScope?> ResolvePositionOwnerAsync(
+    private async Task<(PositionSnapshotOwnerScope? Owner, bool CanReadPositions)> ResolveBookOwnerAsync(
         InternalReconciliationPopulationContext context, AccountSummaryDto account, CancellationToken ct)
     {
         if (context.AccountingScope is not { } scope || ledgerStore is null || tenancy is null || account.EntityId is null)
-            return null;
+            return (null, context.AccountingScope is null);
         var book = await ledgerStore.GetLedgerBookAsync(scope.LedgerBookId, ct).ConfigureAwait(false);
         var period = await ledgerStore.GetPeriodAsync(scope.AccountingPeriodId, ct).ConfigureAwait(false);
         if (book is null || period?.LedgerBookId != book.LedgerBookId ||
             !string.Equals(book.FundProfileId, scope.FundProfileId, StringComparison.OrdinalIgnoreCase) ||
             !((book.FundStructureNodeKind == FundStructureNodeKindDto.Fund && book.FundStructureNodeId == account.FundId)
                 || (book.FundStructureNodeKind == FundStructureNodeKindDto.Account && book.FundStructureNodeId == account.AccountId)
-                || (book.FundStructureNodeKind == FundStructureNodeKindDto.Entity && book.FundStructureNodeId == account.EntityId)) ||
-            !string.Equals(book.BaseCurrency, account.BaseCurrency, StringComparison.OrdinalIgnoreCase))
-            return null;
+                || (book.FundStructureNodeKind == FundStructureNodeKindDto.Entity && book.FundStructureNodeId == account.EntityId)))
+            return (null, false);
         var ownership = await tenancy.ResolveAsync(book.FundProfileId, ct).ConfigureAwait(false);
         if (ownership is null || string.IsNullOrWhiteSpace(ownership.TenantId) || string.IsNullOrWhiteSpace(ownership.CompanyId))
-            return null;
-        return new PositionSnapshotOwnerScope(ownership.TenantId.Trim(), ownership.CompanyId.Trim(),
-            book.FundProfileId, book.LedgerBookId, account.EntityId.Value.ToString("D"));
+            return (null, false);
+        // Bank accounts can settle in a currency different from their reporting book.
+        // Keep the stricter denomination requirement for the position snapshot lane.
+        return (new PositionSnapshotOwnerScope(ownership.TenantId.Trim(), ownership.CompanyId.Trim(),
+            book.FundProfileId, book.LedgerBookId, account.EntityId.Value.ToString("D")),
+            string.Equals(book.BaseCurrency, account.BaseCurrency, StringComparison.OrdinalIgnoreCase));
     }
 
     private static async Task<IReadOnlyList<InternalCashBalance>> ReadCashAsync(

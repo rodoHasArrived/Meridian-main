@@ -23,12 +23,32 @@ public sealed partial class StatementReconciliationReportWorkflowService
         var reconciliation = await _statementRuns
             .GetAsync(import.RunId, ct)
             .ConfigureAwait(false);
+        if (reconciliation is not null && OtherBankWorkflow(snapshot, reconciliation) is { } ownerGate)
+            return ownerGate;
         var queueGate = await EvaluateCanonicalQueueHandoffAsync(
                 import,
                 snapshot.Workflow.TenantId,
                 snapshot.Workflow.CompanyId,
                 ct)
             .ConfigureAwait(false);
+        if ((import.StatementPublication is not null || reconciliation?.BankReview is not null) &&
+            (reconciliation?.BankActivityCurrent != true || import.StatementPublication?.ReceiptId is null ||
+                reconciliation.BankStatementReceiptId != import.StatementPublication.ReceiptId))
+        {
+            return new CurrentReconciliationGate(false, reconciliation,
+                Math.Max(import.BreakCount, queueGate.OpenCaseCount), Math.Max(import.CaseCount, queueGate.BlockingCaseCount),
+                "Bank reconciliation is incomplete or has changed. Verify the authoritative statement, posted bank activity and ledger, then resume this workflow to retain a fresh comparison.");
+        }
+        // A new comparison cannot dispose of a break or case from a previous one.
+        foreach (var prior in snapshot.PriorBankComparisons)
+        {
+            var priorGate = await EvaluateCanonicalQueueHandoffAsync(prior, snapshot.Workflow.TenantId,
+                snapshot.Workflow.CompanyId, ct).ConfigureAwait(false);
+            if (!priorGate.IsSatisfied)
+                return new CurrentReconciliationGate(false, reconciliation,
+                    queueGate.OpenCaseCount + priorGate.OpenCaseCount, queueGate.BlockingCaseCount + priorGate.BlockingCaseCount,
+                    $"Complete casework from earlier bank comparison {prior.RunId}. {priorGate.RecoveryAction}");
+        }
         if (reconciliation is null)
         {
             var durableEvidenceVerified = await HasVerifiedCanonicalRunEvidenceAsync(
@@ -93,6 +113,49 @@ public sealed partial class StatementReconciliationReportWorkflowService
             string.Join(" ", recoveryActions));
     }
 
+    private static CurrentReconciliationGate? OtherBankWorkflow(WorkflowSnapshot snapshot,
+        Meridian.FinancialOperations.Reconciliation.StatementRunWorkflowResult comparison)
+    {
+        if (comparison.Import.BankReportWorkflowId is not { Length: > 0 } owner || owner == snapshot.Workflow.WorkflowId)
+            return null;
+        return new(false, comparison, comparison.Breaks.Count, comparison.Cases.Count,
+            $"This bank statement is already bound to report workflow {owner}. Resume that workflow to retain all comparison history.");
+    }
+
+    private async Task<WorkflowSnapshot> RetainBankSuccessorAsync(WorkflowLocation location,
+        WorkflowSnapshot snapshot, StatementImportCommitResultDto prior, StatementImportCommitResultDto successor,
+        CancellationToken ct)
+    {
+        if (successor.StatementPublication != prior.StatementPublication || successor.RunId == prior.RunId ||
+            snapshot.PriorBankComparisons.Any(run => run.RunId == successor.RunId) ||
+            successor.RetainedSourcePath != prior.RetainedSourcePath ||
+            successor.RetainedCanonicalPath != prior.RetainedCanonicalPath ||
+            snapshot.Workflow.RetainedArtifacts.Count != 0)
+            throw new InvalidDataException("A renewed comparison must retain the same bank authority and a new run.");
+        var next = snapshot with
+        {
+            ImportResult = successor,
+            PriorBankComparisons = [.. snapshot.PriorBankComparisons, prior],
+            Workflow = snapshot.Workflow with
+            {
+                StatementRunId = successor.RunId,
+                Status = StatementReconciliationReportWorkflowStatusDto.AwaitingReconciliation,
+                EvidenceVaultIdentity = null,
+                OperationsWorkflowId = null,
+                Version = snapshot.Workflow.Version + 1,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+                CompletedAtUtc = null,
+                FailureReason = null,
+                BreakCount = successor.BreakCount,
+                CaseCount = successor.CaseCount,
+                RecoveryAction = "Publish the new comparison and review the linked casework."
+            }
+        };
+        // This checkpoint clears the prior intake pointer. A retry publishes the exact
+        // successor's obligations before it can render a report or schedule another comparison.
+        return await RetainStatementEvidenceAsync(location, next, ct).ConfigureAwait(false);
+    }
+
     private Task<bool> HasVerifiedCanonicalRunEvidenceAsync(
         WorkflowSnapshot snapshot,
         CancellationToken ct)
@@ -105,7 +168,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
         }
 
         return retainer.HasVerifiedCanonicalRunEvidenceAsync(
-            import,
+            OriginalRunEvidence(snapshot, import),
             BuildEvidenceRetentionRequest(snapshot),
             ct);
     }

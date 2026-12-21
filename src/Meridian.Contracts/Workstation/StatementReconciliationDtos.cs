@@ -198,7 +198,10 @@ public sealed record StatementBreakDto(
     string? EscalationLabel = null,
     string? EscalationReason = null,
     IReadOnlyList<ReconciliationBreakMeasureDto>? Measures = null,
-    string? Classification = null);
+    string? Classification = null)
+{
+    public Meridian.Contracts.Reconciliation.BankActivityMatchEvidence? BankActivity { get; init; }
+}
 
 /// <summary>
 /// Operator case opened to investigate and close one or more statement reconciliation breaks.
@@ -294,6 +297,7 @@ public sealed record StatementRunDto(
     string? Notes = null)
 {
     public StatementMatchingPreviewDto? MatchingPreview { get; init; }
+    public Meridian.Contracts.Reconciliation.BankReconciliationReview? BankReview { get; init; }
 }
 
 /// <summary>Fresh matching against current ledger inputs. The retained run and dispositions are unchanged.</summary>
@@ -348,7 +352,10 @@ public sealed record StatementRunSummaryDto(
     int PositionMatches,
     int CashMatches,
     int TransactionMatches,
-    int OpenExceptionCount);
+    int OpenExceptionCount)
+{
+    public Meridian.Contracts.Reconciliation.BankReconciliationReview? BankReview { get; init; }
+}
 
 /// <summary>
 /// Validation envelope for a statement reconciliation run.

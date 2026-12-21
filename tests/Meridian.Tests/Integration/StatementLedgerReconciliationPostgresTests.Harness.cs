@@ -2,6 +2,7 @@ using System.Globalization;
 using Meridian.Storage.Archival;
 using FluentAssertions;
 using Meridian.Application.Reconciliation;
+using Meridian.Application.Integrations;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
@@ -88,6 +89,8 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         public string Root { get; }
         public BankStatementScenario Scenario { get; }
         public Guid AccountId { get; } = Guid.NewGuid();
+        public Guid EntityId { get; } = Guid.NewGuid();
+        public PostgresFundAccountStore? BankStore { get; private set; }
         public Guid FundId { get; } = Guid.NewGuid();
         public LedgerJournalStoreOptions LedgerOptions { get; }
         public FundAccountStoreOptions AccountOptions { get; }
@@ -99,7 +102,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         public StatementAccountingScope Scope => new(FundId.ToString("D"), Book.LedgerBookId, Period.PeriodId, PeriodEnd);
 
         public static async Task<ScenarioDatabase> CreateAsync(CancellationToken ct,
-            BankStatementScenario? scenario = null)
+            BankStatementScenario? scenario = null, bool bankEvidence = false)
         {
             var server = await PostgresTestServer.CreateAsync("MERIDIAN_REPORTING_CONNECTION_STRING", ct: ct);
             var database = new ScenarioDatabase(server, scenario ?? Bai2Scenario);
@@ -108,6 +111,8 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
                 await new LedgerMigrationRunner(database.LedgerOptions).EnsureMigratedAsync(ct);
                 await new FundAccountMigrationRunner(database.AccountOptions).EnsureMigratedAsync(ct);
                 await new ReportingMigrationRunner(database.ReportingOptions).EnsureMigratedAsync(ct);
+                if (bankEvidence)
+                    database.BankStore = CreateBankStore(database.AccountOptions);
                 await database.SeedScopeAsync(ct);
                 return database;
             }
@@ -120,11 +125,11 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
 
         private async Task SeedScopeAsync(CancellationToken ct)
         {
-            var accounts = new PostgresFundAccountService(new PostgresFundAccountStore(AccountOptions));
+            var accounts = new PostgresFundAccountService(BankStore ?? new PostgresFundAccountStore(AccountOptions));
             await accounts.CreateAccountAsync(new CreateAccountRequest(AccountId, AccountTypeDto.Bank,
                 Scenario.ExternalAccountId, "May operating account", Scenario.Currency,
                 new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero), "bank-operations",
-                FundId: FundId, Institution: Institution), ct);
+                FundId: FundId, EntityId: BankStore is null ? null : EntityId, Institution: Institution), ct);
             await new PostgresFundProfileTenancyRegistry(LedgerOptions)
                 .BindAsync(FundId.ToString("D"), TenantId, CompanyId, ct);
             var books = new PostgresLedgerBookService(new PostgresLedgerJournalStore(LedgerOptions));
@@ -141,30 +146,33 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
             { CreatedBy = "controller" }, ct);
         }
 
-        public Services CreateServices()
+        public Services CreateServices(IBankReconciliationStore? evidenceReader = null,
+            IStatementRunWorkflowFaultInjector? faultInjector = null)
         {
             var journals = new PostgresLedgerJournalStore(LedgerOptions,
                 postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities);
-            var accounts = new PostgresFundAccountService(new PostgresFundAccountStore(AccountOptions));
+            var accounts = new PostgresFundAccountService(BankStore ?? new PostgresFundAccountStore(AccountOptions));
             var tenancy = new PostgresFundProfileTenancyRegistry(LedgerOptions);
             var canonical = new JsonCanonicalStatementStore(Root, new AtomicFileWriterAdapter());
             var artifacts = new FileStatementRunMatchArtifactStore(Root, new AtomicFileWriterAdapter());
             var population = new RetainedInternalReconciliationPopulationProvider(accounts,
-                ledgerTransactionSource: new LedgerJournalInternalTransactionSource(journals));
+                ledgerTransactionSource: new LedgerJournalInternalTransactionSource(journals),
+                ledgerStore: BankStore is null ? null : journals, tenancy: tenancy, bankStore: evidenceReader ?? BankStore);
             var runs = new StatementRunWorkflowService(canonical,
                 new JsonReconciliationCaseStore(Root, new AtomicFileWriterAdapter()), new JsonReconciliationBreakStore(Root, new AtomicFileWriterAdapter()),
                 new CsvBrokerStatementService(canonical),
                 new StatementReconciliationContextAdapter(new StatementReconciliationService()),
                 population, IdentityReconciliationFxRateProvider.Instance,
                 new InMemoryStatementToleranceProfileProvider(), new FileStatementRunRecoveryRepository(Root),
-                artifacts, caseworkCommitStore: new FileStatementCaseworkCommitStore(Root, new AtomicFileWriterAdapter()));
+                artifacts, faultInjector, caseworkCommitStore: new FileStatementCaseworkCommitStore(Root, new AtomicFileWriterAdapter()));
             var catalog = new StatementMappingProfileCatalog(new FileStatementMappingProfileStore(Root));
             var imports = new StatementImportService(new StatementConnectorRegistry(
                 [new Bai2StatementConnector(), new Camt053StatementConnector()]),
-                catalog, runs, Root);
-            var feed = new ReconciliationApiService(runs, accounts, tenancy);
+                catalog, runs, Root, publications: BankStore is null ? null :
+                    new StatementPublicationCoordinator(BankStore, accounts, BankStore));
             var queue = new FileReconciliationBreakQueueRepository(Path.Combine(Root, "workstation"),
                 NullLogger<FileReconciliationBreakQueueRepository>.Instance);
+            var feed = new ReconciliationApiService(runs, accounts, tenancy, BankStore is null ? null : queue);
             var status = new OperationsStatusDerivationService();
             var operationsStore = new PostgresOperationsContinuityStore(LedgerOptions, journals, status);
             var operations = new OperationsContinuityWorkflowService(operationsStore, operationsStore, status,

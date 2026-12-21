@@ -2,7 +2,9 @@ using FluentAssertions;
 using Meridian.Application.Reconciliation;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Tenancy;
+using Meridian.Storage.FundAccounts;
 using Meridian.Storage.Ledger;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
@@ -23,6 +25,56 @@ namespace Meridian.Tests.Reconciliation;
 public sealed class RetainedInternalReconciliationPopulationProviderTests
 {
     private static readonly Guid AccountId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+
+    [Fact]
+    public async Task ForeignBankCurrencyStillUsesExactBookOwnerAndPublicationWithoutReadingMismatchedPositions()
+    {
+        var fund = Guid.NewGuid();
+        var entity = Guid.NewGuid();
+        var bookId = Guid.NewGuid();
+        var periodId = Guid.NewGuid();
+        var receipt = Guid.NewGuid();
+        var context = Context(AccountId.ToString("D")) with
+        {
+            AccountingScope = new(fund.ToString("D"), bookId, periodId, new(2026, 5, 31)),
+            SourceFileHash = new string('d', 64),
+            ExpectedBankStatementReceiptId = receipt
+        };
+        var account = Account("EXT-1", "run-1") with
+        {
+            FundId = fund,
+            EntityId = entity,
+            AccountType = AccountTypeDto.Bank,
+            BaseCurrency = "EUR"
+        };
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(AccountId, Arg.Any<CancellationToken>()).Returns(account);
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.GetLedgerBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(bookId,
+            fund.ToString("D"), fund, FundStructureNodeKindDto.Fund, "Book", "USD", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+        ledger.GetPeriodAsync(periodId, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(periodId,
+            bookId, 2026, 5, "May", new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), "Open", DateTimeOffset.UnixEpoch, null, 0));
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync(fund.ToString("D"), Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(fund.ToString("D"), "tenant-a", "company-a"));
+        var snapshots = Substitute.For<IPositionSnapshotStore>();
+        var bank = Substitute.For<IBankReconciliationStore>();
+        var evidence = new StatementBankActivity(AccountId, "EUR", context.SourceFileHash, receipt,
+            Guid.NewGuid(), 1, context.StatementPeriodEnd, true, false, [], []);
+        bank.ReadBankActivityAsync(StatementAccountScope.From(account, "tenant-a", "company-a"),
+            context.SourceFileHash, context.StatementPeriodStart, context.StatementPeriodEnd, receipt, Arg.Any<CancellationToken>())
+            .Returns(evidence);
+        var provider = new RetainedInternalReconciliationPopulationProvider(accounts, snapshots,
+            ledgerStore: ledger, tenancy: tenancy, bankStore: bank);
+        (await provider.GetPopulationsAsync(context)).BankActivity.Should().BeSameAs(evidence);
+        snapshots.ReceivedCalls().Should().BeEmpty();
+        bank.ClearReceivedCalls();
+        (await provider.GetPopulationsAsync(context with
+        {
+            AccountingScope = context.AccountingScope with { AccountingPeriodId = Guid.NewGuid() }
+        })).BankActivity.Should().BeNull();
+        bank.ReceivedCalls().Should().BeEmpty();
+    }
 
     [Fact]
     public async Task GovernedStatement_UsesExactOwnerHistoryAndNeverLegacyFallback()
