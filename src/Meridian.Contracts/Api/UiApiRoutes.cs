@@ -1097,6 +1097,9 @@ public static class UiApiRoutes
     public const string ReconciliationStatementReconciliationReportArtifact = "/api/workstation/reconciliation/statement-reconciliation-report/{workflowId}/artifacts/{artifactId}";
     public const string ReconciliationStatementFetchPreview = "/api/workstation/reconciliation/statement-imports/fetch-preview";
     public const string ReconciliationSourceCoverage = "/api/workstation/reconciliation/source-coverage";
+    public const string ReconciliationSourceCoverageExpectations = "/api/workstation/reconciliation/source-coverage/expectations";
+    public const string ReconciliationSourceCoverageAccept = "/api/workstation/reconciliation/source-coverage/accept";
+    public const string ReconciliationSourceCoverageBackfill = "/api/workstation/reconciliation/source-coverage/backfill";
     public const string ReconciliationStatementFetchSchedules = "/api/workstation/reconciliation/statement-fetch-schedules";
     public const string ReconciliationStatementFetchScheduleById = "/api/workstation/reconciliation/statement-fetch-schedules/{scheduleId}";
     public const string ReconciliationStatementFetchScheduleRun = "/api/workstation/reconciliation/statement-fetch-schedules/{scheduleId}/run";

@@ -20,8 +20,7 @@ public static partial class WorkstationEndpoints
 {
     private static void MapSourceCoverageEndpoints(RouteGroupBuilder group)
     {
-        var path = WorkstationSubroute(UiApiRoutes.ReconciliationSourceCoverage);
-        group.MapGet(path, async (HttpContext context, string fundProfileId, Guid ledgerBookId,
+        group.MapGet(WorkstationSubroute(UiApiRoutes.ReconciliationSourceCoverage), async (HttpContext context, string fundProfileId, Guid ledgerBookId,
             Guid fundAccountId, Guid periodId, string? snapshotId) =>
         {
             var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
@@ -40,7 +39,7 @@ public static partial class WorkstationEndpoints
             return snapshot == null ? Results.NotFound(new { scope, complete = false, canClose = false }) : Results.Ok(snapshot);
         }).WithName("ReadSourceCoverage").RequireAnyPermission(UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports);
 
-        group.MapPost(path + "/expectations", async (HttpContext context, string fundProfileId, Guid ledgerBookId,
+        group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationSourceCoverageExpectations), async (HttpContext context, string fundProfileId, Guid ledgerBookId,
             Guid periodId, ExpectedSource source) =>
         {
             var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
@@ -63,10 +62,10 @@ public static partial class WorkstationEndpoints
             }
         }).WithName("DeclareSourceCoverage").RequirePermission(UserPermission.ManageLedgerReports);
 
-        group.MapPost(path + "/accept", (HttpContext context, SourceCoverageAction action)
+        group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationSourceCoverageAccept), (HttpContext context, SourceCoverageAction action)
             => ApplyCoverageActionAsync(context, action, false))
             .WithName("AcceptSourceCoverageException").RequirePermission(UserPermission.ManageLedgerReports);
-        group.MapPost(path + "/backfill", (HttpContext context, SourceCoverageAction action)
+        group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationSourceCoverageBackfill), (HttpContext context, SourceCoverageAction action)
             => ApplyCoverageActionAsync(context, action, true))
             .WithName("BackfillSourceCoverage").RequirePermission(UserPermission.ManageLedgerReports);
     }

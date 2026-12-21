@@ -74,6 +74,29 @@ public sealed class StatementReconciliationIntakeAuthorityException(
 /// </summary>
 public sealed partial class StatementReconciliationIntakeAuthority : IStatementReconciliationIntakeAuthority
 {
+    /// <summary>
+    /// Adapts intake scope resolution for source coverage. A refused binding resolves to
+    /// <see langword="null"/> so coverage reports the source as unbound instead of failing.
+    /// </summary>
+    public static CoverageSourceScopeAuthorization CoverageSourceAuthorization(IStatementReconciliationIntakeAuthority intake)
+    {
+        ArgumentNullException.ThrowIfNull(intake);
+        return async (period, source, retainedWorkflow, ct) =>
+        {
+            try
+            {
+                return await intake.ResolveAccountingScopeAsync(new(period.TenantId, period.CompanyId,
+                    source.AccountId.ToString("D"), source.ExternalAccountId, source.Institution, period.PeriodStart,
+                    period.Scope.AsOfDate, period.Scope)
+                { AllowClosedPeriodForRetainedWorkflow = retainedWorkflow }, ct).ConfigureAwait(false);
+            }
+            catch (StatementReconciliationIntakeAuthorityException)
+            {
+                return null;
+            }
+        };
+    }
+
     private readonly IStatementRunRecoveryRepository? _runRecovery;
     private readonly IAccountQueryService? _accounts;
     private readonly IFundProfileTenancyRegistry? _tenancy;

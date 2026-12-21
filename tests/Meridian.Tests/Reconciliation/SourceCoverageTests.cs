@@ -75,7 +75,7 @@ public sealed class SourceCoverageTests
             var intake = Substitute.For<IStatementReconciliationIntakeAuthority>();
             intake.ResolveAccountingScopeAsync(Arg.Any<StatementReconciliationIntakeScopeRequest>(),
                 Arg.Any<CancellationToken>()).Returns(_expected.Period.Scope);
-            services.AddSingleton(intake);
+            services.AddSingleton(StatementReconciliationIntakeAuthority.CoverageSourceAuthorization(intake));
             services.AddSingleton<StatementCoverageService>();
             using var provider = services.BuildServiceProvider();
             var service = provider.GetRequiredService<StatementCoverageService>();

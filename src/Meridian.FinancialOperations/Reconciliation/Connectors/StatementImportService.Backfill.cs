@@ -31,17 +31,21 @@ public sealed partial class StatementImportService
         if (incoming.Count == 0 || parse.Records.Any(r => r.TradeDate < request.PeriodStart || r.TradeDate > request.PeriodEnd))
             throw new InvalidDataException("Backfill must contain activity in the requested window.");
         var reader = new StatementCanonicalEvidenceReader(dataRoot);
-        foreach (var retained in await workflow.ListImportsAsync(ct).ConfigureAwait(false))
-        {
-            if (!Guid.TryParse(retained.FundAccountId, out var account) || account != Guid.Parse(request.FundAccountId))
-                continue;
+        var accountImports = (await workflow.ListImportsAsync(ct).ConfigureAwait(false))
+            .Where(retained => Guid.TryParse(retained.FundAccountId, out var account) && account == Guid.Parse(request.FundAccountId))
+            .ToArray();
 
-            // An exact replay is handled by the compatible duplicate keys in CommitAsync.
-            if (retained.FundAccountId == request.FundAccountId && retained.AccountingScope == request.AccountingScope && retained.StatementPeriodStart == request.PeriodStart
+        // An exact replay is handled by the compatible duplicate keys in CommitAsync. Settle it before
+        // reading other retained imports so unrelated history cannot turn an idempotent replay into a failure.
+        if (accountImports.Any(retained => retained.FundAccountId == request.FundAccountId
+                && retained.AccountingScope == request.AccountingScope && retained.StatementPeriodStart == request.PeriodStart
                 && retained.StatementPeriodEnd == request.PeriodEnd
                 && string.Equals(retained.SourceFileHash, rawHash, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(retained.CanonicalArtifactHash, canonicalHash, StringComparison.OrdinalIgnoreCase))
-                continue;
+                && string.Equals(retained.CanonicalArtifactHash, canonicalHash, StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        foreach (var retained in accountImports)
+        {
             var prior = await reader.ReadImportAsync(retained, ct).ConfigureAwait(false);
             if (prior == null)
             {

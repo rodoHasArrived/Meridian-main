@@ -1610,6 +1610,8 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IAutomatedJournalScheduleStatusSource>(),
                 sp.GetService<IRecurringJournalQueueSource>(),
                 sp.GetService<IntercompanyBalanceScheduleService>()));
+        services.TryAddSingleton(sp => StatementReconciliationIntakeAuthority.CoverageSourceAuthorization(
+            sp.GetRequiredService<IStatementReconciliationIntakeAuthority>()));
         services.TryAddSingleton<StatementCoverageService>();
         services.TryAddSingleton<ISourceCoverageReader>(sp => sp.GetRequiredService<StatementCoverageService>());
         services.TryAddSingleton<ICloseReadinessSubjectSource, CloseReadinessSubjectSource>();

@@ -2,15 +2,22 @@ using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
-using Meridian.FinancialOperations.Reconciliation;
-using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.DataIntegration.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.Reconciliation;
+
+/// <summary>
+/// Resolves the accounting scope that owns an expected statement source. Returns <see langword="null"/>
+/// when statement intake authority refuses the binding. <paramref name="retainedWorkflow"/> allows an
+/// already-retained source to revalidate after the period closes.
+/// </summary>
+public delegate Task<StatementAccountingScope?> CoverageSourceScopeAuthorization(
+    CoveragePeriod period, ExpectedSource source, bool retainedWorkflow, CancellationToken ct);
 
 public sealed class StatementCoverageService(
     SourceCoverageStore store,
-    IStatementReconciliationIntakeAuthority intake,
+    CoverageSourceScopeAuthorization authorizeScope,
     IStatementRunWorkflowService runs,
     ICanonicalStatementStore canonical,
     IStatementRunMatchArtifactStore matches,
@@ -38,10 +45,8 @@ public sealed class StatementCoverageService(
 
     private static bool Same(string left, string right) => string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    private Task<StatementAccountingScope> AuthorizeAsync(CoveragePeriod period, ExpectedSource source, bool retained, CancellationToken ct)
-        => intake.ResolveAccountingScopeAsync(new(period.TenantId, period.CompanyId, source.AccountId.ToString("D"),
-            source.ExternalAccountId, source.Institution, period.PeriodStart, period.Scope.AsOfDate, period.Scope)
-        { AllowClosedPeriodForRetainedWorkflow = retained }, ct);
+    private Task<StatementAccountingScope?> AuthorizeAsync(CoveragePeriod period, ExpectedSource source, bool retained, CancellationToken ct)
+        => authorizeScope(period, source, retained, ct);
 
     private async Task<StatementFetchSchedule?> ScheduleAsync(CoveragePeriod period, ExpectedSource source, CancellationToken ct)
         => source.ScheduleId == null ? null : (await schedules.ListAsync(ct)).SingleOrDefault(s =>
@@ -69,17 +74,9 @@ public sealed class StatementCoverageService(
         {
             var source = item.Source;
             var schedule = await ScheduleAsync(period, source, ct);
-            bool bound;
-            try
-            {
-                bound = await AuthorizeAsync(period, source, true, ct) == period.Scope &&
-                    (source.ScheduleId == null || (schedule != null && schedule.ConnectorId == item.ConnectorId
-                        && schedule.MappingProfileId == item.MappingProfileId));
-            }
-            catch (StatementReconciliationIntakeAuthorityException)
-            {
-                bound = false;
-            }
+            var bound = await AuthorizeAsync(period, source, true, ct) == period.Scope &&
+                (source.ScheduleId == null || (schedule != null && schedule.ConnectorId == item.ConnectorId
+                    && schedule.MappingProfileId == item.MappingProfileId));
             var deliveries = new List<CoverageDelivery>();
             foreach (var import in imports.Where(i => i.AccountingScope == period.Scope &&
                 Guid.TryParse(i.FundAccountId, out var id) && id == source.AccountId &&
@@ -114,7 +111,7 @@ public sealed class StatementCoverageService(
         var match = await matches.GetAsync(import.ImportId, ct);
         var checkpoint = await recovery.GetAsync(import.ImportId, ct);
         var complete = retained?.Import == import && match != null && checkpoint != null
-            && StatementReconciliationIntakeAuthority.HasVerifiedCompletion(checkpoint, retained, match);
+            && checkpoint.VerifiesCompletion(retained, match);
         if (item.ConnectorId != null)
         {
             complete &= import.ImportedBy is "statement-fetch-scheduler" or "statement-coverage-backfill";
