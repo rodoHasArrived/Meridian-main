@@ -73,6 +73,8 @@ export function PortfolioAccountActivityScreen() {
   const [retention, setRetention] = useState<Load<AccountActivityStageRetention>>({ state: "idle" });
   const [downloadError, setDownloadError] = useState<HoldingsMigrationErrorView | null>(null);
   const openRequest = useRef<AbortController | null>(null);
+  /** The stage on screen. A retention result for any other stage arrived late and is dropped. */
+  const openStageId = useRef<string | null>(null);
 
   const updateUrl = useCallback((state: Partial<ActivityUrlState>) => {
     setSearch((current) => writeActivityUrlState(current, state), { replace: true });
@@ -89,12 +91,14 @@ export function PortfolioAccountActivityScreen() {
   }, []);
 
   const readRetention = useCallback(async (stageId: string, signal?: AbortSignal) => {
+    const current = () => !signal?.aborted && openStageId.current === stageId;
+    if (!current()) return;
     setRetention({ state: "loading" });
     try {
       const data = await getAccountActivityRetention(stageId, { signal });
-      if (!signal?.aborted) setRetention({ state: "ready", data });
+      if (current()) setRetention({ state: "ready", data });
     } catch (error) {
-      if (!signal?.aborted) setRetention({ state: "error", error: describeActivityError(error, "retention") });
+      if (current()) setRetention({ state: "error", error: describeActivityError(error, "retention") });
     }
   }, []);
 
@@ -103,6 +107,7 @@ export function PortfolioAccountActivityScreen() {
     openRequest.current?.abort();
     const controller = new AbortController();
     openRequest.current = controller;
+    openStageId.current = stageId;
     setStage({ state: "loading" });
     setRetention({ state: "idle" });
     setStageError(null);
@@ -153,6 +158,7 @@ export function PortfolioAccountActivityScreen() {
       openRequest.current?.abort();
       const controller = new AbortController();
       openRequest.current = controller;
+      openStageId.current = staged.stageId;
       setStage({ state: "ready", data: staged });
       setDownloadError(null);
       updateUrl({ stageId: staged.stageId });
@@ -251,7 +257,7 @@ export function PortfolioAccountActivityScreen() {
             view={view}
             retention={retention}
             onReload={() => void readRetention(currentStage.stageId)}
-            onRetained={(next) => setRetention({ state: "ready", data: next })}
+            onRetained={(next) => { if (openStageId.current === next.stageId) setRetention({ state: "ready", data: next }); }}
             onDownloadRegister={(format) => void download(() => downloadAccountActivityRegister(currentStage.sourceSystem, currentStage.accountId ?? "", format),
               `activity-register-${currentStage.accountId}.${format}`)}
           />
@@ -322,6 +328,7 @@ function StageReview({ stage, view, downloadError, onDownload }: {
           <Field label="Source system">{stage.sourceSystem}</Field>
           <Field label="New transactions">{formatCount(view.newRows)}</Field>
           <Field label="Corrections">{formatCount(view.corrections)}</Field>
+          <Field label="Higher revision, same content">{formatCount(view.acknowledged)}</Field>
           <Field label="Already retained, unchanged">{formatCount(view.unchanged)}</Field>
           <Field label="Excluded rows">{view.excludedLabel}</Field>
         </dl>
@@ -424,6 +431,7 @@ function RetentionSection({ stage, view, retention, onReload, onRetained, onDown
                 <dl className="grid gap-3 sm:grid-cols-3">
                   <Field label="New transactions">{formatCount(view.newRows)}</Field>
                   <Field label="Corrections">{formatCount(view.corrections)}</Field>
+                  <Field label="Higher revisions, same content">{formatCount(view.acknowledged)}</Field>
                   <Field label="Left out">{view.excludedLabel}</Field>
                 </dl>
                 <div className="flex flex-wrap gap-2">
@@ -447,6 +455,7 @@ function RetentionSection({ stage, view, retention, onReload, onRetained, onDown
             <dl className="grid gap-3 sm:grid-cols-3" aria-label="Retention receipt">
               <Field label="New transactions added">{formatCount(receipt.newTransactions)}</Field>
               <Field label="Corrections added">{formatCount(receipt.revisions)}</Field>
+              <Field label="Higher revisions, same content">{formatCount(receipt.acknowledgedRevisions)}</Field>
               <Field label="Unchanged">{formatCount(receipt.unchanged)}</Field>
               <Field label="Excluded">{formatCount(receipt.excluded)}</Field>
               <Field label="Retained">{`${formatTimestamp(receipt.retainedAtUtc)} by ${receipt.retainedBy}`}</Field>

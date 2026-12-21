@@ -151,7 +151,7 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
         return stage.Rows.Any(r => r.IsRetainable)
             ? new(stage.StageId, AccountActivityRetentionState.Open, "Nothing from this stage has been retained yet.", entries, null)
             : new(stage.StageId, AccountActivityRetentionState.NothingToRetain,
-                "The stage holds no new transaction or correction, so retaining it would append nothing.", entries, null);
+                "The stage holds no new transaction, correction or higher revision, so retaining it would append nothing.", entries, null);
     }
 
     /// <summary>
@@ -219,7 +219,10 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
         return new AccountActivityRetentionReceipt(stage.StageId, stage.StageHash, stage.SourceSystem, stage.AccountId, false,
             retainable.Count(r => r.Classification == ActivityRegisterClassification.New),
             retainable.Count(r => r.Classification == ActivityRegisterClassification.Revision),
-            unchanged, excluded, register.HeadHash, previous, entries.Count, actor, at);
+            unchanged, excluded, register.HeadHash, previous, entries.Count, actor, at)
+        {
+            AcknowledgedRevisions = retainable.Count(r => r.Classification == ActivityRegisterClassification.Unchanged)
+        };
     }
 
     /// <summary>Rows a retention does not append: unchanged observations, and rows excluded by a diagnostic.</summary>
@@ -238,8 +241,12 @@ public sealed class AccountActivityExchangeService(ConfigStore configuration, Ho
             return null;
         var (unchanged, excluded) = UnappendedCounts(stage);
         return new AccountActivityRetentionReceipt(stage.StageId, stage.StageHash, stage.SourceSystem, stage.AccountId!, true,
-            prior.Count(e => e.SupersedesContentHash is null), prior.Count(e => e.SupersedesContentHash is not null), unchanged, excluded,
-            prior[0].PreviousEntryHash, register.HeadHash, register.Entries.Count, prior[0].RetainedBy, prior[0].RetainedAtUtc);
+            prior.Count(e => e.Row.Classification == ActivityRegisterClassification.New),
+            prior.Count(e => e.Row.Classification == ActivityRegisterClassification.Revision), unchanged, excluded,
+            prior[0].PreviousEntryHash, register.HeadHash, register.Entries.Count, prior[0].RetainedBy, prior[0].RetainedAtUtc)
+        {
+            AcknowledgedRevisions = prior.Count(e => e.Row.Classification == ActivityRegisterClassification.Unchanged)
+        };
     }
 
     public Task<AccountActivityRegisterSnapshot> GetRegisterAsync(

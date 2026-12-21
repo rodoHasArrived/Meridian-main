@@ -20,6 +20,7 @@ import {
   type HoldingsStageSummary,
   type RetainedStageList
 } from "@/lib/api/account-activity.api";
+import { pluralizeCount } from "@/lib/format";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import { ErrorState, Field } from "@/screens/portfolio-exchange-shared";
 import {
@@ -58,6 +59,7 @@ export function RollForwardSection({ stage, registerEntries, query, onQueryChang
   const [report, setReport] = useState<AccountActivityRollForwardReport | null>(null);
   const [reportError, setReportError] = useState<HoldingsMigrationErrorView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const { openingStageId, closingStageId, cashDateBasis } = query;
   const activitySource = query.activitySource ?? "stage";
   const { stageId, sourceSystem } = stage;
@@ -70,7 +72,7 @@ export function RollForwardSection({ stage, registerEntries, query, onQueryChang
     return () => controller.abort();
   }, []);
 
-  const run = useCallback(async (signal?: AbortSignal) => {
+  const run = useCallback(async (signal: AbortSignal) => {
     if (!openingStageId || !closingStageId || !cashDateBasis) return;
     setBusy(true);
     setReportError(null);
@@ -79,11 +81,11 @@ export function RollForwardSection({ stage, registerEntries, query, onQueryChang
         openingStageId, closingStageId, cashDateBasis,
         ...(activitySource === "register" ? { activitySourceSystem: sourceSystem } : { activityStageId: stageId })
       }, { signal });
-      if (!signal?.aborted) setReport(data);
+      if (!signal.aborted) setReport(data);
     } catch (error) {
-      if (!signal?.aborted) setReportError(describeActivityError(error, "rollForward"));
+      if (!signal.aborted) setReportError(describeActivityError(error, "rollForward"));
     } finally {
-      if (!signal?.aborted) setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   }, [activitySource, cashDateBasis, closingStageId, openingStageId, sourceSystem, stageId]);
 
@@ -96,9 +98,10 @@ export function RollForwardSection({ stage, registerEntries, query, onQueryChang
     setReportError(null);
     void run(controller.signal);
     return () => controller.abort();
-  }, [run, registerRevision]);
+  }, [run, registerRevision, attempt]);
 
   const eligible = snapshots ? eligibleSnapshots(snapshots.stages, stage.accountId) : [];
+  const incomplete = snapshots !== null && (snapshots.truncated || snapshots.unreadable > 0);
   const view = report ? buildRollForwardView(report) : null;
   const picker = (id: "openingStageId" | "closingStageId", label: string) => {
     const value = query[id] ?? "";
@@ -125,12 +128,15 @@ export function RollForwardSection({ stage, registerEntries, query, onQueryChang
       <CardContent className="flex flex-col gap-3">
         {snapshotError ? <ErrorState error={snapshotError} /> : null}
         {snapshots && eligible.length < 2 ? (
-          <StatusBanner tone="info" title={`Account ${stage.accountId ?? "unknown"} has ${eligible.length === 0 ? "no" : "one"} ready holdings snapshot`}
-            detail="A roll-forward needs an opening and a closing snapshot of the same account. Stage each as a holdings file, then return here." />
+          <StatusBanner tone="info" title={`${eligible.length === 0 ? "No" : "One"} ready holdings snapshot of account ${stage.accountId ?? "unknown"}${incomplete ? ` among the ${snapshots.stages.length} stages listed` : ""}`}
+            detail={incomplete
+              ? "The listing is incomplete, so other snapshots may exist. Open an older one from its saved Holdings migration link to use it as the opening snapshot."
+              : "A roll-forward needs an opening and a closing snapshot of the same account. Stage each as a holdings file, then return here."} />
         ) : null}
         {snapshots ? (
           <p className="text-xs text-muted-foreground">
             Snapshots come from <Link className="underline" to={WORKSTATION_ROUTE_CATALOG.portfolioHoldingsMigration}>Holdings migration</Link>.
+            {snapshots.unreadable > 0 ? ` ${pluralizeCount(snapshots.unreadable, "retained stage")} could not be read.` : ""}
             {snapshots.truncated ? ` Only the ${snapshots.stages.length} most recent stages are offered.` : ""}
           </p>
         ) : null}
@@ -157,7 +163,7 @@ export function RollForwardSection({ stage, registerEntries, query, onQueryChang
         {reportError ? (
           <>
             <ErrorState error={reportError} />
-            {reportError.kind === "unavailable" ? <div><Button size="sm" variant="outline" onClick={() => void run()}>Try again</Button></div> : null}
+            {reportError.kind === "unavailable" ? <div><Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div> : null}
           </>
         ) : null}
         {report && view ? (

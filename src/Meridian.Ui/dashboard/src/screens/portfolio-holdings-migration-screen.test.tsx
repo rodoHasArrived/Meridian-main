@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import {
@@ -215,7 +215,7 @@ describe("PortfolioHoldingsMigrationScreen", () => {
     fireEvent.change(screen.getByLabelText("Destination stage id"), { target: { value: "stage-bbbb" } });
     fireEvent.click(screen.getByRole("button", { name: "Reconcile" }));
     const report = await screen.findByRole("region", { name: "Reconciliation report" });
-    expect(reconcileHoldingsMigration).toHaveBeenCalledWith({ sourceStageId: "stage-aaaa", destinationStageId: "stage-bbbb", destinationRunId: null });
+    expect(reconcileHoldingsMigration).toHaveBeenCalledWith({ sourceStageId: "stage-aaaa", destinationStageId: "stage-bbbb", destinationRunId: null }, expect.anything());
     expect(within(report).getByText("Breaks detected")).toBeInTheDocument();
     expect(within(report).getByRole("table", { name: "Monetary breaks" })).toHaveTextContent("-100.25 USD");
   });
@@ -228,5 +228,18 @@ describe("PortfolioHoldingsMigrationScreen", () => {
     expect(await screen.findByLabelText("Stage summary")).toBeInTheDocument();
     expect(getHoldingsMigrationStage).toHaveBeenCalledWith("stage-aaaa", expect.anything());
     expect(screen.getByRole("link", { name: "Check them in Account activity" })).toHaveAttribute("href", "/portfolio/account-activity?openingStageId=stage-aaaa");
+  });
+
+  it("keeps the opened stage when the one restored from the link answers late", async () => {
+    const other = stageFixture({ stageId: "stage-bbbb", sourceFileName: "newer.csv", accountId: "ACC-2" });
+    vi.mocked(listHoldingsMigrationStages).mockResolvedValue({ stages: [other], truncated: false, unreadable: 0 });
+    let finish: (stage: ReturnType<typeof stageFixture>) => void = () => undefined;
+    vi.mocked(getHoldingsMigrationStage).mockImplementation((id) => id === "stage-bbbb" ? Promise.resolve(other) : new Promise((resolve) => { finish = resolve; }));
+    renderScreen("?stageId=stage-aaaa");
+    fireEvent.click(await screen.findByRole("button", { name: /Open stage newer/ }));
+    const summary = await screen.findByLabelText("Stage summary");
+    await act(async () => finish(stageFixture()));
+    expect(within(summary).getByText("ACC-2")).toBeInTheDocument();
+    expect(screen.queryByText("ACC-1")).not.toBeInTheDocument();
   });
 });

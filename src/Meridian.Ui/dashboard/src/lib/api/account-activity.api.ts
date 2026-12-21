@@ -180,6 +180,8 @@ export interface AccountActivityRetentionReceipt {
   alreadyRetained: boolean;
   newTransactions: number;
   revisions: number;
+  /** Higher source revisions of unchanged content: recorded, but not corrections. */
+  acknowledgedRevisions: number;
   unchanged: number;
   excluded: number;
   headHash: string;

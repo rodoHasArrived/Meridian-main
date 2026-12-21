@@ -306,6 +306,7 @@ export function buildActivityStageView(stage: AccountActivityStage) {
   const count = (predicate: (row: StagedActivityRow) => boolean) => stage.rows.filter(predicate).length;
   const classified = (kind: StagedActivityRow["classification"]) => count((row) => row.disposition === "Accepted" && row.classification === kind);
   const retainable = count(isRetainable);
+  const acknowledged = count((row) => row.classification === "Unchanged" && isRetainable(row));
   const rejected = count((row) => row.disposition === "Rejected");
   const duplicates = count((row) => row.disposition === "Duplicate");
   const conflicts = classified("Conflict");
@@ -319,7 +320,9 @@ export function buildActivityStageView(stage: AccountActivityStage) {
     stagedLabel: `${formatTimestamp(stage.stagedAtUtc)} by ${stage.stagedBy}`,
     newRows: classified("New"),
     corrections: classified("Revision"),
-    unchanged: classified("Unchanged"),
+    /** Unchanged content under a higher source revision: retaining records the revision only. */
+    acknowledged,
+    unchanged: classified("Unchanged") - acknowledged,
     retainable,
     /** Rows rejections.csv carries: the operator must correct these at the source. */
     excluded: rejected + duplicates + conflicts + stale,
@@ -439,8 +442,9 @@ export function buildJournalView(preview: ActivityJournalPreview) {
 
 /** Why the fund's posting rules cannot be evaluated for this row; null when they can. Mirrors the server's own refusal. */
 export function journalEvaluationBlocker(row: StagedActivityRow, retentionState: string | null): string | null {
+  if (row.classification === "Unchanged") return "This transaction is already retained, so it cannot originate another journal.";
+  if (row.classification === "Revision") return "A correction adjusts the original journal. Only a new transaction can originate one.";
   if (row.journalPreview?.reviewReason || !row.journalPreview?.journalLines.length) return "Resolve the review reason and restage first.";
-  if (row.classification !== "New") return "Only a new transaction can originate a journal.";
   if (retentionState === "Retained") return "This stage is already retained. Posting rules can be evaluated only before retention.";
   if (retentionState === "Outdated") return "This preview is outdated. Restage the file first.";
   return null;

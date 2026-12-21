@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import * as api from "@/lib/api/account-activity.api";
@@ -156,5 +156,30 @@ describe("PortfolioAccountActivityScreen", () => {
     renderScreen();
     expect(await screen.findByText(/You cannot load the mapping profiles.*Manage fund structure/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stage file" })).toBeDisabled();
+  });
+
+  it("never shows a late retention of one stage on the stage opened after it", async () => {
+    const other = activityStage({ stageId: "d".repeat(32), sourceFileName: "january.csv", status: "Ready" });
+    const first = activityStage({ status: "Ready" });
+    mocked.listAccountActivityStages.mockResolvedValue({ stages: [first, other], truncated: false, unreadable: 0 });
+    mocked.getAccountActivityStage.mockImplementation(async (id) => (id === STAGE_ID ? first : other));
+    let finish: (receipt: ReturnType<typeof retentionReceipt>) => void = () => undefined;
+    mocked.retainAccountActivityStage.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    renderScreen(`?stageId=${STAGE_ID}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Review retention" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and retain" }));
+    fireEvent.click(screen.getByRole("button", { name: /Open stage january/ }));
+    expect(await screen.findByText(/Review january\.csv/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Review retention" })).toBeEnabled();
+    await act(async () => finish(retentionReceipt()));
+    expect(screen.queryByLabelText("Retention receipt")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review retention" })).toBeEnabled();
+  });
+
+  it("does not claim a snapshot is missing when the listing is incomplete", async () => {
+    mocked.listHoldingsMigrationStages.mockResolvedValue({ stages: [snapshot({ accountId: "OTHER" })], truncated: true, unreadable: 1 });
+    renderScreen(`?stageId=${STAGE_ID}`);
+    expect(await screen.findByText("No ready holdings snapshot of account ACCT-001 among the 1 stages listed")).toBeInTheDocument();
+    expect(screen.getByText(/1 retained stage could not be read/)).toBeInTheDocument();
   });
 });

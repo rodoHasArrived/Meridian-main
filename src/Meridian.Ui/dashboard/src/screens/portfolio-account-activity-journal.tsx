@@ -108,7 +108,11 @@ export function MeasuredJournalSection({ stage, retentionState }: { stage: Accou
         {error ? <ErrorState error={error} /> : null}
 
         {proposal.reviewReason ? (
-          <StatusBanner tone="warning" title="This row needs review before it can propose a journal" detail={proposal.reviewReason} />
+          <StatusBanner
+            tone={row.classification === "Unchanged" ? "info" : "warning"}
+            title={row.classification === "Unchanged" ? "No new journal for this transaction" : "This row needs review before it can propose a journal"}
+            detail={proposal.reviewReason}
+          />
         ) : (
           <DenseDataTable ariaLabel="Journal proposed by the file" caption={`${proposal.title}: proposed from the file's measurements`}
             rows={proposal.lines} getRowId={(line) => line.id} emptyText="The file proposes no journal lines." columns={lineColumns} />

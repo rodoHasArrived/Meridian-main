@@ -72,7 +72,7 @@ describe("stage review", () => {
       rows: [activityRow({ classification: "Conflict" }), activityRow({ classification: "Stale" }), activityRow({ classification: "Unchanged" }),
         activityRow({ classification: "Unchanged", supersedesContentHash: "x" }), activityRow({ classification: "Revision" })]
     }));
-    expect(view).toMatchObject({ retainable: 2, excluded: 2, corrections: 1, unchanged: 2 });
+    expect(view).toMatchObject({ retainable: 2, excluded: 2, corrections: 1, acknowledged: 1, unchanged: 1 });
   });
 });
 
@@ -98,7 +98,10 @@ describe("journal evaluation", () => {
     const row = activityRow({ journalPreview: journalPreview() });
     expect(journalEvaluationBlocker(row, "Open")).toBeNull();
     expect(journalEvaluationBlocker(row, "Retained")).toMatch(/before retention/);
-    expect(journalEvaluationBlocker({ ...row, classification: "Revision" }, "Open")).toMatch(/Only a new transaction/);
+    // The server clears the lines and states a reason for every row that is not new.
+    const cleared = journalPreview({ journalLines: [], reviewReason: "Already retained." });
+    expect(journalEvaluationBlocker({ ...row, classification: "Unchanged", journalPreview: cleared }, "Open")).toMatch(/already retained/);
+    expect(journalEvaluationBlocker({ ...row, classification: "Revision", journalPreview: cleared }, "Open")).toMatch(/Only a new transaction/);
     expect(journalEvaluationBlocker({ ...row, journalPreview: journalPreview({ reviewReason: "x" }) }, "Open")).toMatch(/Resolve/);
   });
 });

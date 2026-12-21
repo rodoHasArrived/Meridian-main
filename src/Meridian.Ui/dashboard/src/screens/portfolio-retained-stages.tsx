@@ -34,7 +34,7 @@ const STATUS = {
   Blocked: { status: "blocked", label: "Blocked" }
 } as const;
 
-function StageListCard<T extends StageHeader>({ title, description, load, reloadKey, openStageId, onOpen, dateColumn }: {
+function StageListCard<T extends StageHeader>({ title, description, load, reloadKey, openStageId, onOpen, busyReason = null, dateColumn }: {
   title: string;
   description: string;
   load: (options: ApiRequestOptions) => Promise<RetainedStageList<T>>;
@@ -42,6 +42,7 @@ function StageListCard<T extends StageHeader>({ title, description, load, reload
   reloadKey: string | null;
   openStageId: string | null;
   onOpen: (stageId: string) => void;
+  busyReason?: string | null;
   dateColumn: { label: string; render: (row: T) => string };
 }) {
   const [listing, setListing] = useState<Listing<T>>({ state: "loading" });
@@ -74,7 +75,7 @@ function StageListCard<T extends StageHeader>({ title, description, load, reload
       label: "",
       srLabel: "Open stage",
       render: (row) => (
-        <Button size="sm" variant="outline" disabled={row.stageId === openStageId} disabledReason="This stage is open below."
+        <Button size="sm" variant="outline" disabled={row.stageId === openStageId || Boolean(busyReason)} disabledReason={busyReason ?? "This stage is open below."}
           aria-label={`Open stage ${row.sourceFileName}, ${row.stageId.slice(0, 8)}`} onClick={() => onOpen(row.stageId)}>
           {row.stageId === openStageId ? "Open below" : "Open"}
         </Button>
@@ -118,6 +119,8 @@ interface StageListProps {
   reloadKey: string | null;
   openStageId: string | null;
   onOpen: (stageId: string) => void;
+  /** Set while work on the open stage must finish before another is opened. */
+  busyReason?: string | null;
 }
 
 const loadActivityStages = (options: ApiRequestOptions) => listAccountActivityStages(options);

@@ -366,6 +366,20 @@ public sealed class AccountActivityExchangeTests : IDisposable
     }
 
     [Fact]
+    public async Task RebuiltReceipt_MatchesTheOriginalForEveryKindOfRetainedRow()
+    {
+        var service = Services(out _);
+        await StageAndRetain(service, File("1,deposit,ACCT-001,2026-12-01,,,,,,,,1.00,USD,K-1,1", "1,deposit,ACCT-001,2026-12-01,,,,,,,,2.00,USD,K-2,1"));
+        // K-1 corrected, K-2 same content at a higher revision, K-3 new.
+        var stage = await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, "k.csv", Bytes(File(
+            "1,deposit,ACCT-001,2026-12-01,,,,,,,,1.50,USD,K-1,2", "1,deposit,ACCT-001,2026-12-01,,,,,,,,2.00,USD,K-2,2",
+            "1,deposit,ACCT-001,2026-12-01,,,,,,,,3.00,USD,K-3,1")));
+        var original = await service.RetainAsync(stage, new(stage.StageHash), "operator-a");
+        (original.NewTransactions, original.Revisions, original.AcknowledgedRevisions, original.Unchanged).Should().Be((1, 1, 1, 0));
+        (await service.GetRetentionAsync(stage)).Receipt.Should().BeEquivalentTo(original with { AlreadyRetained = true });
+    }
+
+    [Fact]
     public async Task StageListing_IsNewestFirstBoundedAndCountsDamagedRecords()
     {
         var service = Services(out _);
@@ -541,6 +555,8 @@ public sealed class AccountActivityExchangeTests : IDisposable
         await StageAndRetain(service, File("1,deposit,ACCT-001,2026-12-01,,,,,,,,100.00,USD,H-1,1"));
         var acknowledged = await StageAndRetain(service, File("1,deposit,ACCT-001,2026-12-01,,,,,,,,100.00,USD,H-1,3"));
         acknowledged.Rows.Single().Classification.Should().Be(ActivityRegisterClassification.Unchanged);
+        var receipt = (await service.GetRetentionAsync(acknowledged)).Receipt!;
+        (receipt.NewTransactions, receipt.Revisions, receipt.AcknowledgedRevisions).Should().Be((0, 0, 1), "no economic field changed, so this is not a correction");
 
         var outOfOrder = await service.StageAsync(Tenant, Company, "operator-a", AccountActivitySchema.CanonicalProfileId, "late.csv",
             Bytes(File("1,deposit,ACCT-001,2026-12-01,,,,,,,,120.00,USD,H-1,2")));
