@@ -166,15 +166,19 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
   const [scenarioId, setScenarioId] = useState("base");
   const [minimumCashInput, setMinimumCashInput] = useState("");
   const [appliedMinimumCash, setAppliedMinimumCash] = useState<number | undefined>(undefined);
-  const [selection, setSelection] = useState<{ requestKey: string; index: number; date?: string } | null>(null);
+  const [selection, setSelection] = useState<{ requestKey: string; index: number; date?: string; milestone?: string } | null>(null);
   const [evidenceSelection, setEvidenceSelection] = useState<{ requestKey: string; row: CashLadderDrillRow } | null>(null);
   const requestKey = JSON.stringify([fundAccountId, scenarioId, appliedMinimumCash]);
   const ladder = result?.requestKey === requestKey ? result.ladder : null;
   const status = result?.requestKey === requestKey ? result.status : "loading";
   const selectedBucket = selection?.requestKey === requestKey ? selection.index : null;
-  const setSelectedBucket = (index: number | null, date?: string) => {
-    setSelection(index === null ? null : { requestKey, index, date });
+  const flowCard = useRef<HTMLDivElement>(null);
+  const drillOrigin = useRef<HTMLAnchorElement | null>(null);
+  const setSelectedBucket = (index: number | null, date?: string, milestone?: string, origin?: HTMLAnchorElement) => {
+    drillOrigin.current = origin ?? null;
+    setSelection(index === null ? null : { requestKey, index, date, milestone });
     setEvidenceSelection(null);
+    if (origin) flowCard.current?.focus();
   };
   const minimumCashDirty = useRef(false);
 
@@ -551,27 +555,32 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
             </CardContent>
           </Card>
 
-          <div className="grid gap-4 xl:grid-cols-3">
-            <Card id="cash-ladder-contributing-flows" tabIndex={-1} className="xl:col-span-2">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+            <Card ref={flowCard} id="cash-ladder-contributing-flows" tabIndex={-1}
+              role="region" aria-label="Settlement evidence" className="min-w-0 xl:col-span-2 focus-visible:outline">
               <CardHeader className="pb-2">
-                <CardTitle>
+                <CardTitle aria-live="polite">
                   {selectedBucketLabel ? `Contributing flows · ${selectedBucketLabel}` : "Contributing flows"}
                 </CardTitle>
                 <CardDescription>
                   {selectedBucketLabel
-                    ? selectedDate ? "All flows on the minimum date, including offsetting receipts. Select a chart bar to see the full bucket."
+                    ? selectedDate ? `${selection?.milestone} · All settlements on this date, including offsets. Select a chart bar for the full bucket.`
                       : "Every flow in the selected bucket, traceable to its projection run and Security Master terms version."
                     : "Click a bar to drill into the instruments and capital activity behind that bucket."}
                 </CardDescription>
               </CardHeader>
               <CardContent>
+                {selectedDate && (
+                  <Button type="button" size="sm" variant="outline" className="mb-2"
+                    onClick={() => drillOrigin.current?.focus()}>Return to daily liquidity</Button>
+                )}
                 <DenseDataTable
                   columns={drillColumns((row) => setEvidenceSelection({ requestKey, row }))}
                   rows={drillRows}
                   getRowId={(row) => row.id}
                   emptyText={
                     selectedBucketLabel
-                      ? "No flows in the selected bucket."
+                      ? selectedDate ? "Settlement evidence unavailable for this date." : "No flows in the selected bucket."
                       : "Select a bucket in the chart to inspect its contributing flows."
                   }
                   ariaLabel="Cash ladder contributing flows"

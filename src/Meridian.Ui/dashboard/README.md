@@ -4779,3 +4779,23 @@ Earlier layouts leave the current arrangement intact.
 
 Run `npm run verify:personalization -- /tmp/personalization` against a local Vite server
 with PORT set to the Vite port. The script uses synthetic data and a fresh Chromium context.
+
+### Investigate a projected cash shortfall
+
+On Portfolio Cash Ladder, apply a scenario and minimum balance. Daily liquidity identifies the
+applied projection even while the next threshold is being edited. Projected shortfalls lists
+every interval below that threshold, in base currency. Opening comes before the first day's
+settlements. Each later observation nets all flows due that day, so the projection cannot
+establish intraday order. Equality ends a shortfall. Recovery can occur on the opening date
+and a later shortfall can follow. The earliest equal low wins. Peak gaps describe separate
+points in the same forecast and must never be summed as a funding instruction.
+
+Choose a start, low or recovery settlement date to inspect all that day's flows, including
+offsets. Inspect a retained projection where available. Return to daily liquidity moves focus
+back to the date. An opening observation has no settlement link. Changing the account,
+scenario or applied threshold clears the selection. No selection persists or initiates funding.
+
+The existing portfolio GET returns optional `liquidityEpisodes` in chronological order.
+Cash and gap values are decimal strings. An empty list means no breach, absent detail means
+unavailable (including older hosts), and absent recovery means below threshold at horizon end.
+Retained account snapshots keep their original shape. Existing projection blockers still apply.
