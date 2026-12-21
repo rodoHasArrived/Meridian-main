@@ -316,6 +316,30 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
     public async Task<PlaidWebhookEventDto> RecordWebhookAsync(PlaidWebhookEventDto webhook, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(webhook);
+        if (_scopes?.Governed == true)
+        {
+            var binding = _scopes.RequireBinding(webhook.ItemId);
+            if (webhook.WebhookType == "TRANSACTIONS")
+            {
+                if (_syncStore is null)
+                    throw new InvalidOperationException("Durable synchronization storage is unavailable.");
+                var queued = await _syncStore.EnqueueVerifiedWebhookAsync(binding.Scope, webhook.EventId, ct).ConfigureAwait(false);
+                return webhook with { Duplicate = !queued };
+            }
+            // Only loss of access can change a guarded item here. Reconnecting requires a trusted exchange.
+            if (webhook.WebhookType != "ITEM" || webhook.WebhookCode is not ("PENDING_EXPIRATION" or "USER_PERMISSION_REVOKED"
+                or "USER_ACCOUNT_REVOKED" or "ERROR" or "PENDING_DISCONNECT"))
+                return webhook;
+            await using var lease = await _repository.AcquireItemSyncLeaseAsync(binding.ItemId, ct).ConfigureAwait(false);
+            var item = await _repository.GetItemAsync(binding.ItemId, ct).ConfigureAwait(false);
+            if (item is null || item.Status != PlaidItemStatusDto.Linked)
+                return webhook with { Duplicate = true };
+            var status = webhook.WebhookCode.Contains("REVOKED", StringComparison.Ordinal)
+                ? PlaidItemStatusDto.Revoked : PlaidItemStatusDto.RequiresUpdate;
+            await _repository.UpdateItemStatusAsync(binding.ItemId, status, webhook.WebhookType, webhook.WebhookCode, null, ct)
+                .ConfigureAwait(false);
+            return webhook;
+        }
         var added = await _repository.TryAppendWebhookAsync(webhook, ct).ConfigureAwait(false);
         return webhook with { Duplicate = !added };
     }

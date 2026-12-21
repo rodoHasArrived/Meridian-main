@@ -35,6 +35,15 @@ public sealed class FinancialSyncOrchestrator(IFinancialSyncStore store, IFundAc
             }
             var pages = await store.ReadStagedAsync(lease, ct).ConfigureAwait(false);
             var current = await store.CurrentAsync(request.Scope, ct).ConfigureAwait(false);
+            if (lease.Checkpoint.Cursor is null && current.Count > 0)
+            {
+                // A controlled rebaseline cannot quietly strand a legacy booking outside provider coverage.
+                var observed = pages.SelectMany(p => p.Records)
+                    .Where(r => r.IssueCode is null && !string.IsNullOrWhiteSpace(r.ExternalAccountId) && !string.IsNullOrWhiteSpace(r.TransactionId))
+                    .Select(r => request.Scope.SourceKey(r.ExternalAccountId, r.TransactionId)).ToHashSet(StringComparer.Ordinal);
+                if (current.Any(r => r.Observation.IsPosted && !observed.Contains(r.SourceKey)))
+                    throw new InvalidDataException("The initial provider snapshot omits legacy bank activity.");
+            }
             var exclusions = await store.ExclusionsAsync(lease, ct).ConfigureAwait(false);
             var anchors = await ClosingEvidenceAsync(request.Accounts, ct).ConfigureAwait(false);
             var plan = FinancialImportControlService.Validate(request, lease.Attempt, pages, current, anchors, exclusions);

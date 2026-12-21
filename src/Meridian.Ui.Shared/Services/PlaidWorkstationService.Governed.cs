@@ -41,8 +41,8 @@ public sealed partial class PlaidWorkstationService
                 throw PlaidSyncScopeResolver.Denied();
             mapped.Add(links[0] with { EntityId = binding.EntityId, MeridianAccountId = binding.AccountId });
         }
-        if (request.SyncTransactions && (item.FinancialOwnerKey is null || item.TransactionsSyncIncomplete))
-            throw new InvalidOperationException("Review the legacy synchronization baseline before continuing.");
+        if (request.SyncTransactions)
+            item = await EnsureBaselineAsync(command, access, item, accounts, background, ct).ConfigureAwait(false);
 
         var warnings = new List<string>();
         var outcomes = new Dictionary<string, FinancialSyncStatus>();

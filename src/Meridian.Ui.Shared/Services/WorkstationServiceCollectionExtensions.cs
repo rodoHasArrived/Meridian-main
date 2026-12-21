@@ -584,6 +584,8 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<ILogger<PlaidWorkstationService>>(), sp.GetService<IFundAccountService>(), sp.GetService<Meridian.FinancialOperations.Banking.IBankingService>(),
             sp.GetRequiredService<PlaidSyncScopeResolver>(), sp.GetService<Meridian.Storage.FundAccounts.IFinancialSyncStore>()));
         services.TryAddSingleton<IPlaidIngestionService>(sp => sp.GetRequiredService<PlaidWorkstationService>());
+        if (hostConfiguration?.GetSection("Plaid:FinancialSync:Bindings").GetChildren().Any() == true)
+            services.AddHostedService<FinancialSyncRecoveryWorker>();
         services.TryAddSingleton<IPlaidTransferService>(sp => sp.GetRequiredService<PlaidWorkstationService>());
         services.TryAddSingleton(sp => new BankFeedTransportService(
             sp.GetRequiredService<IFundAccountService>(),

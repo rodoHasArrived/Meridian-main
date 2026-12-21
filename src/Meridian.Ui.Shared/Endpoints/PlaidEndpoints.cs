@@ -222,8 +222,15 @@ public static class PlaidEndpoints
                 webhookCode,
                 DateTimeOffset.UtcNow,
                 PayloadHash: Sha256Digest.ComputeUtf8(raw));
-            var result = await service.RecordWebhookAsync(webhook, context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(result, jsonOptions);
+            try
+            {
+                var result = await service.RecordWebhookAsync(webhook, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(result, jsonOptions);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
+            }
         })
         .WithName("RecordPlaidWebhook")
         .DeclareIndependentAuthentication(

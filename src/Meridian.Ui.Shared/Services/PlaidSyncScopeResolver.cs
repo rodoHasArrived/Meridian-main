@@ -17,7 +17,7 @@ namespace Meridian.Ui.Shared.Services;
 
 /// <summary>Host-administered ownership. Never bound from an HTTP request, including webhook payloads.</summary>
 public sealed record PlaidConnectionBinding(string TenantId, string CompanyId, string ConnectionId, string ExternalAccountId,
-    string Environment, string ItemId, IReadOnlyDictionary<string, Guid> Accounts, int IntervalMinutes = 0)
+    string Environment, string ItemId, IReadOnlyDictionary<string, Guid> Accounts, int IntervalMinutes = 0, bool AllowRebaseline = false)
 {
     public FinancialSyncScope Scope => new(TenantId, CompanyId, "plaid", ConnectionId, Environment, ItemId, "transactions");
 
@@ -27,7 +27,8 @@ public sealed record PlaidConnectionBinding(string TenantId, string CompanyId, s
                 Required(section, "ConnectionId"), Required(section, "ExternalAccountId"), Required(section, "Environment"),
                 Required(section, "ItemId"), section.GetSection("Accounts").GetChildren().ToDictionary(
                     a => Required(a, "ExternalAccountId"), a => Guid.Parse(Required(a, "AccountId")), StringComparer.Ordinal),
-                int.TryParse(section["IntervalMinutes"], out var minutes) ? minutes : 0)).ToArray();
+                int.TryParse(section["IntervalMinutes"], out var minutes) ? minutes : 0,
+                bool.TryParse(section["AllowRebaseline"], out var allow) && allow)).ToArray();
 
     private static string Required(IConfiguration section, string key) => !string.IsNullOrWhiteSpace(section[key])
         ? section[key]! : throw new InvalidDataException($"Incomplete financial synchronization configuration ({key}).");

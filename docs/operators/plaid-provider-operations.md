@@ -295,3 +295,56 @@ sync time/result, and sanitized error status.
 | Revoked/expired consent or rejected item sync | Restore consent through the provider connection flow, confirm the existing item/account mapping, then repeat sync and reconciliation checks. |
 | Stale balances or incomplete transaction evidence | Retain the sync error/cursor context and keep reconciliation blocked until a successful sync covers the required period. |
 | Transfer remains blocked | Read the specific readiness/approval failure. A sandbox connection or true configuration flag does not supply missing payment approval. |
+
+## Durable bank transaction sync
+
+Configure PostgreSQL for fund accounts and a shared persistent ASP.NET Core Data Protection key
+ring across workers. Keep old decryption keys when rotating. The file repository still owns
+links and consent. PostgreSQL owns transaction checkpoints after cutover. Use scoped
+[provider credentials](provider-credentials.md) and opt in per item using a server-side binding.
+The identifiers below are synthetic.
+
+```json
+{
+  "Plaid": {
+    "FinancialSync": {
+      "Bindings": [{
+        "TenantId": "tenant-a",
+        "CompanyId": "company-a",
+        "ConnectionId": "synthetic-plaid",
+        "Environment": "sandbox",
+        "ExternalAccountId": "synthetic-institution",
+        "ItemId": "synthetic-item",
+        "Accounts": [{
+          "ExternalAccountId": "synthetic-deposit",
+          "AccountId": "11111111-2222-3333-4444-555555555555"
+        }],
+        "IntervalMinutes": 0,
+        "AllowRebaseline": false
+      }]
+    }
+  }
+}
+```
+
+A zero interval disables periodic retrieval. Signed transaction callbacks enqueue deduplicated
+work for configured bindings. A positive interval enables scheduled reads. The worker reads
+the provider from the committed checkpoint, so delayed callbacks cannot restore older balances.
+Worker retries are bounded. Check failed runs and renew consent before retrying a blocked item.
+
+### Cutover and recovery
+
+1. Back up connection metadata, retained transaction windows, key ring and the fund-account database together.
+2. Verify each existing item, entity and bank account. Check the selected vault environment and tenant.
+3. Start synchronization. A complete digest chain starting at the first provider page must agree
+   with current Plaid feed activity before the worker adopts its cursor. The migration receipt
+   and baseline commit together. Repeating startup or a completed command leaves the receipt intact.
+4. When the retained cursor lacks coverage, review the statement history and provider retention
+   boundary. Only after that review, set `AllowRebaseline` on the affected binding to true and
+   restart the host. The provider is read from the beginning. Missing legacy bookings stop publication.
+   Remove that permission after cutover. Never attribute a CSV by bank name alone.
+5. Restore the matching database, file evidence and key ring together if rollback is required.
+   Do not resume a migrated stream from the old file cursor.
+
+The source feed creates no journals or transfers. An independent balance variance requires
+reconciliation. Synthetic tests cover recovery and publication. Live connectivity is untested.
