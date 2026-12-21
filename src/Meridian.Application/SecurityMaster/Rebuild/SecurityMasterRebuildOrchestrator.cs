@@ -146,6 +146,8 @@ public sealed class SecurityMasterRebuildOrchestrator
             var rebuiltRecords = new List<SecurityProjectionRecord>(events.Count);
             foreach (var @event in events)
             {
+                if (@event.GlobalSequence is not { } sequence || sequence <= cursor)
+                    throw new InvalidDataException($"Security Master replay did not advance beyond sequence {cursor}. Check the retained batch before retrying.");
                 var projectionSeed = await _store.GetProjectionAsync(@event.SecurityId, ct).ConfigureAwait(false);
                 var rebuilt = await _rebuilder.RebuildAsync(@event.SecurityId, projectionSeed, ct).ConfigureAwait(false);
                 if (rebuilt is not null)
@@ -153,7 +155,7 @@ public sealed class SecurityMasterRebuildOrchestrator
                     rebuiltRecords.Add(rebuilt);
                 }
 
-                cursor = Math.Max(cursor, @event.GlobalSequence ?? cursor);
+                cursor = sequence;
             }
 
             // A fresh floor check per persisted batch, before the batch's own connection opens.
@@ -227,6 +229,11 @@ public sealed class SecurityMasterRebuildOrchestrator
         var readbackWasPending = Interlocked.Exchange(ref _cacheReadbackPending, 1);
         foreach (var rebuilt in rebuiltRecords)
         {
+            ct.ThrowIfCancellationRequested();
+            // Scoped commits are independent. Even a cancelled or failed response may
+            // follow a durable write, so remember every attempted subject before I/O.
+            if (_conflictService is not null && _pendingConflictChecks.Add(rebuilt.SecurityId))
+                Volatile.Write(ref _pendingCount, _pendingConflictChecks.Count);
             await _store.UpsertProjectionAsync(rebuilt, ct).ConfigureAwait(false);
         }
         var persistedRecords = await ReadBackProjectionsAsync(rebuiltRecords, ct).ConfigureAwait(false);
@@ -304,7 +311,11 @@ public sealed class SecurityMasterRebuildOrchestrator
                 {
                     var current = await _store.GetProjectionAsync(id, ct).ConfigureAwait(false);
                     if (current is not null)
+                    {
+                        if (Volatile.Read(ref _cacheReadbackPending) != 0)
+                            _cache.Upsert(current);
                         records.Add(current);
+                    }
                     else
                     {
                         _pendingConflictChecks.Remove(id);

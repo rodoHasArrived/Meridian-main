@@ -335,6 +335,52 @@ public sealed class SecurityMasterRebuildOrchestratorTests
             Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(4L)]
+    [InlineData(5L)]
+    public async Task NonAdvancingReplayBatch_DoesNotSpinOrMoveCheckpoint(long? sequence)
+    {
+        var (orchestrator, conflicts, store) = CreateReplayScenario(Guid.NewGuid(), sequence);
+        var run = () => orchestrator.RebuildAsync();
+        await run.Should().ThrowAsync<InvalidDataException>().WithMessage("*sequence 5*");
+        store.ReceivedCalls().Should().NotContain(call => call.GetMethodInfo().Name == "PersistProjectionBatchAsync");
+        await conflicts.DidNotReceiveWithAnyArgs().RecordConflictsForProjectionsAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task ScopedWriteInterruptedWithoutPreload_RechecksOnlyAttemptedIdsAgainstDurableState()
+    {
+        var first = CreateProjection(Guid.NewGuid(), "First", 1);
+        var second = CreateProjection(Guid.NewGuid(), "Second", 1);
+        var third = CreateProjection(Guid.NewGuid(), "Unattempted", 1);
+        var events = Substitute.For<ISecurityMasterEventStore>();
+        var store = Substitute.For<ISecurityMasterStore>();
+        var cache = new SecurityMasterProjectionCache();
+        var conflicts = Substitute.For<ISecurityMasterConflictService>();
+        var rebuilder = new SecurityMasterAggregateRebuilder(events, Substitute.For<ISecurityMasterSnapshotStore>());
+        var projections = new SecurityMasterProjectionService(store, cache, rebuilder, NullLogger<SecurityMasterProjectionService>.Instance);
+        var orchestrator = new SecurityMasterRebuildOrchestrator(events, store, cache, rebuilder, projections,
+            new SecurityMasterOptions { PreloadProjectionCache = false }, NullLogger<SecurityMasterRebuildOrchestrator>.Instance, conflicts);
+        store.LoadAllAsync(Arg.Any<CancellationToken>()).Returns(new[] { first, second, third });
+        store.UpsertProjectionAsync(Arg.Is<SecurityProjectionRecord>(row => row.SecurityId == second.SecurityId), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("write acknowledgement lost")));
+        store.GetProjectionAsync(first.SecurityId, Arg.Any<CancellationToken>()).Returns(first);
+        store.GetProjectionAsync(second.SecurityId, Arg.Any<CancellationToken>()).Returns(second with { Version = 2 });
+
+        var scoped = () => orchestrator.RebuildAssetClassAsync("Equity");
+        await scoped.Should().ThrowAsync<IOException>();
+        orchestrator.PendingConflictChecks.Should().Be(2);
+
+        await orchestrator.RebuildAsync();
+        orchestrator.PendingConflictChecks.Should().Be(0);
+        cache.Get(second.SecurityId)!.Version.Should().Be(2);
+        await store.DidNotReceive().GetProjectionAsync(third.SecurityId, Arg.Any<CancellationToken>());
+        await conflicts.Received(1).RecordConflictsForProjectionsAsync(
+            Arg.Is<IReadOnlyList<SecurityProjectionRecord>>(rows => rows.Count == 2 &&
+                rows.Any(row => row.SecurityId == second.SecurityId && row.Version == 2)), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task CurrentCheckpoint_RetriesOutstandingConflictScanAgainstLatestCommittedVersionOnce()
     {
@@ -562,7 +608,7 @@ public sealed class SecurityMasterRebuildOrchestratorTests
     }
 
     /// <summary>One replayable event past the checkpoint, mirroring the recorded-conflicts scenario.</summary>
-    private static (SecurityMasterRebuildOrchestrator Orchestrator, ISecurityMasterConflictService ConflictService, ISecurityMasterStore Store) CreateReplayScenario(Guid securityId)
+    private static (SecurityMasterRebuildOrchestrator Orchestrator, ISecurityMasterConflictService ConflictService, ISecurityMasterStore Store) CreateReplayScenario(Guid securityId, long? sequence = 6)
     {
         var eventStore = Substitute.For<ISecurityMasterEventStore>();
         var store = Substitute.For<ISecurityMasterStore>();
@@ -582,7 +628,7 @@ public sealed class SecurityMasterRebuildOrchestratorTests
             .Returns(new[]
             {
                 new SecurityMasterEventEnvelope(
-                    6,
+                    sequence,
                     securityId,
                     3,
                     "TermsAmended",
