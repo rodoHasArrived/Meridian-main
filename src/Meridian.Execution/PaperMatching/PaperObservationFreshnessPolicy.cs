@@ -1,5 +1,6 @@
 using Meridian.Execution.Adapters;
 using Meridian.Execution.Interfaces;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Execution.PaperMatching;
 
@@ -60,26 +61,30 @@ public sealed class PaperObservationFreshnessPolicy
     /// <summary>
     /// Captures the matcher's observation for <paramref name="symbol"/> under this policy.
     /// </summary>
-    public PaperMarketObservation Capture(ILiveFeedAdapter? feed, string symbol)
+    public PaperMarketObservation Capture(ILiveFeedAdapter? feed, string symbol) =>
+        Capture(feed, symbol, out _);
+
+    /// <summary>Returns admission reasons for the same snapshot used by the matcher.
+    /// Discarded observations contribute neither prices nor evidence.</summary>
+    public PaperMarketObservation Capture(ILiveFeedAdapter? feed, string symbol, out TickWindow window)
     {
-        if (MaxAge is not { } window || feed is null || string.IsNullOrWhiteSpace(symbol))
+        if (feed is null || string.IsNullOrWhiteSpace(symbol))
         {
-            return PaperMarketObservation.Capture(feed, symbol);
+            window = default;
+            return default;
         }
 
-        // One coherent snapshot, filtered, then projected — never a second read of the feed.
         var snapshot = feed.GetSnapshot(symbol);
-        var asOf = _clock();
-        var quote = snapshot.Quote is { } q && IsCurrent(q.Timestamp, asOf, window) ? q : null;
-        var trade = snapshot.Trade is { } t && IsCurrent(t.Timestamp, asOf, window) ? t : null;
-
-        var hadTicks = snapshot.Quote is not null || snapshot.Trade is not null;
-        if (hadTicks && quote is null && trade is null)
-        {
+        window = PriceFreshness.Assess(snapshot.Quote?.Timestamp, snapshot.Trade?.Timestamp,
+            MaxAge.HasValue ? _clock() : default, MaxAge);
+        if (window.Stalled)
             return PaperMarketObservation.Stale;
-        }
 
-        return PaperMarketObservation.FromSnapshot(snapshot with { Quote = quote, Trade = trade });
+        return PaperMarketObservation.FromSnapshot(snapshot with
+        {
+            Quote = window.UseQuote ? snapshot.Quote : null,
+            Trade = window.UseTrade ? snapshot.Trade : null
+        });
     }
 
     /// <summary>
@@ -91,9 +96,4 @@ public sealed class PaperObservationFreshnessPolicy
            $"('{PaperTradingGatewayOptions.SectionKey}:{nameof(PaperTradingGatewayOptions.MaxObservationAgeSeconds)}'), " +
            "so the order was not filled at a price the market may have left. " +
            "Check the live feed subscription for this symbol or retry when quotes resume.";
-
-    // A timestamp far in the future is as untrustworthy as a stale one, so a bad clock cannot
-    // hold an observation live indefinitely (the same rule the pre-trade marks apply).
-    private static bool IsCurrent(DateTimeOffset timestamp, DateTimeOffset asOf, TimeSpan window)
-        => timestamp >= asOf - window && timestamp <= asOf + window;
 }

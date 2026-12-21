@@ -6,7 +6,7 @@ module_id: SRC-FSHARP-TRADING
 path: src/Meridian.FSharp.Trading
 status: active
 owner_lane: Execution and Fund Accounts
-last_reviewed: 2026-05-20
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.FSharp.Trading
@@ -23,6 +23,10 @@ This layer decides lifecycle transitions without broker, storage, or UI side eff
 
 - `Meridian.FSharp.Trading.fsproj` - F# trading project boundary.
 - `FillRules.fs` - stop triggers, executable order types, and bar prices before slippage and market impact.
+- `FillPricing.fs` - slippage and tick decisions for market, limit and newly activated stop prices.
+- `FillLiquidity.fs` - participation, queue-adjusted depth and bounded square-root impact slices.
+- `TransactionCosts.fs` - typed commission schedules, cash costs and implicit spread cost.
+- `PriceSelection.fs` - observation freshness, quote shape, price origin and fallback reason.
 - `SimulatedOrderRules.fs` - time in force, bracket sizing and one-cancels-the-other (OCO) reductions.
 - `PaperMatching.fs` - paper execution at the observed touch after trade-preferred stop activation.
 - `PaperPrices.fs` - quote, trade and bar fallbacks, midpoint and price envelope for paper execution.
@@ -35,7 +39,28 @@ This layer decides lifecycle transitions without broker, storage, or UI side eff
 
 ## Important workflows
 
-Use this module for lifecycle decisions that need deterministic scenario coverage.
+### Execution and valuation prices
+
+Pass the relevant order constraint to `FillPricing`. An observed buy at 100.03 with a
+100.03 limit on a 0.05 grid would round to 100.05. Replay rejects that candidate.
+Paper matching keeps the admitted observation and reports `Retained` with
+`LimitViolation`. Neither path rounds an inadmissible input into a trade.
+
+`PriceSelection.Touch` prefers the ask for a buy or the bid for a sell, then a trade,
+then a bar close. `Trigger` checks the trade and close first. `RiskQuote` can value
+an order at the higher of the touch and the supplied midpoint. It can also value
+one-sided books. Only a crossing quote is executable. A crossed or locked book
+is visible through `Shape` without changing the observed price.
+
+`PriceFreshness.Assess` takes a single as-of instant. Quote and trade ages use the
+same inclusive window in both time directions. A stalled tick feed also withholds
+the bar, while a bar-only feed remains available. Closing marks use a separate
+calendar-day policy in `Meridian.FSharp.Ledger`.
+
+The [pricing benchmarks](../../benchmarks/financial-pricing.md) pair synthetic
+fixtures with seeded properties and allocation checks.
+
+### Strategy lifecycle
 
 Start enters `WarmingUp`; `WarmupCompleted` enters `Running`. Only a running strategy can pause.
 Starting a paused strategy resumes its warmed state without repeating initialization. Stop enters
