@@ -91,8 +91,7 @@ public sealed class SecurityMasterBacktestAssetEventSource(
                 if (mapped.TargetSymbol is not null)
                 {
                     currentSymbol = mapped.DestinationSymbol;
-                    var successorId = action.AcquirerSecurityId ?? action.NewSecurityId ?? securityId;
-                    if (successorId != securityId)
+                    if (SuccessorId(action) is { } successorId && successorId != securityId)
                     {
                         pending.Enqueue((successorId, currentSymbol, action.ExDate));
                         break; // The source security has been absorbed; subsequent events belong to its successor.
@@ -159,8 +158,7 @@ public sealed class SecurityMasterBacktestAssetEventSource(
                     PositionFactor: action.SplitRatio.Value, Description: description);
             case CorporateActionEventTypes.MergerAbsorption:
             case CorporateActionEventTypes.SymbolChange:
-                var targetId = action.AcquirerSecurityId ?? action.NewSecurityId ??
-                    (type == CorporateActionEventTypes.SymbolChange ? action.SecurityId : (Guid?)null);
+                var targetId = SuccessorId(action);
                 if (targetId is null || master is null)
                     throw InvalidTerms(action, "a resolvable successor security is required");
                 var target = await master.GetByIdAsOfAsync(targetId.Value, at, ct).ConfigureAwait(false);
@@ -186,6 +184,10 @@ public sealed class SecurityMasterBacktestAssetEventSource(
         }
     }
 
+    private static Guid? SuccessorId(CorporateActionDto action) =>
+        action.AcquirerSecurityId ?? action.NewSecurityId ??
+        (CorporateActionEventTypes.Normalize(action.EventType) == CorporateActionEventTypes.SymbolChange ? action.SecurityId : null);
+
     private static string SuccessorTicker(CorporateActionDto action, SecurityDetailDto target, DateTimeOffset at)
     {
         var active = target.Identifiers.Where(id => id.Kind == SecurityIdentifierKind.Ticker &&
@@ -210,7 +212,7 @@ public sealed class SecurityMasterBacktestAssetEventSource(
             SourceReference: action.CorpActId.ToString("D"), ReviewStatus: action.LifecycleState, EffectiveDate: action.ExDate,
             SubjectType: "Security");
 
-    private static bool IsTransformation(string eventType) => eventType is
+    private static bool IsTransformation(string eventType) => CorporateActionEventTypes.Normalize(eventType) is
         CorporateActionEventTypes.StockSplit or CorporateActionEventTypes.ReverseStockSplit or
         CorporateActionEventTypes.MergerAbsorption or CorporateActionEventTypes.SymbolChange;
 }

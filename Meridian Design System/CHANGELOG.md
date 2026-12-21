@@ -6,6 +6,25 @@ Semver from here forward: **MAJOR** = breaking component API or token removal ·
 
 ## [Unreleased] — work after 4.3.0
 
+### Fixed — one text per mirrored guide, stale entry points (2026-12-21)
+
+- **`PATTERNS.md`** · **`guidelines/PATTERNS.md`** — one text in both copies. The root copy still
+  recommended retired exports (`Modal`, `DenseDataTable`, `FilteredDataTable`, `ExpandableDataTable`,
+  `Gauge`) and removed templates; the guidelines copy lacked the browser-workstation header, loaded-position
+  table, financial scanning aid and decision-chart evidence sections. The merged text carries the current
+  component names and all of those sections.
+- **`BRAND_GUIDELINES.md`** · **`ICONOGRAPHY.md`** and their `guidelines/` copies — one text each, on the
+  4.3.0 palette, with the Meridian Field paragraph and both the symbol and tile marks listed.
+- **`scripts/check_design_system_governance.py`** — new `mirror` rule: a guide present at the root and
+  under `guidelines/` must be byte-identical.
+- **`SKILL.md`** — no longer states the 3.1.0 census (224 exports, 7 + 21 templates); it routes to the
+  generated census and to the native workstations for production UI.
+- **`github.md`** — records this folder as the canonical line and lists what holds each native
+  consumer in step, replacing the open 2.0.0-versus-4.3.0 question.
+- Removed the frozen pre-restyle `src/Meridian.Ui/dashboard/src/styles/index.css` copy inside the
+  package, which no script read and the export already excluded; last tracked at `151dd36b`.
+- No public export, token, or generated runtime changed.
+
 ### Documentation — contributor and consumer refresh (2026-12-10)
 
 - Reorganized the package entry point and developer index around previewing,

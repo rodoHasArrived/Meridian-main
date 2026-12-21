@@ -51,3 +51,21 @@ export function investmentThesisCandidatesEndpoint(thesisId: string): string {
 export function investmentThesisConclusionsEndpoint(thesisId: string): string {
   return routeWithParam(UI_API_ROUTES.InvestmentThesisConclusions, "thesisId", thesisId);
 }
+
+/** The deployment drafts that concern a run: the wording its promotion cited, and drafts written from it. */
+export function workstationRunDeploymentDraftsEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.RunsDeploymentDrafts, "runId", runId);
+}
+
+/** One deployment draft as it reads against its source run now. */
+export function deploymentDraftEndpoint(draftId: string): string {
+  return routeWithParam(UI_API_ROUTES.DeploymentDraftById, "draftId", draftId);
+}
+
+export function deploymentDraftRevisionsEndpoint(draftId: string): string {
+  return routeWithParam(UI_API_ROUTES.DeploymentDraftRevisions, "draftId", draftId);
+}
+
+export function deploymentDraftWithdrawalsEndpoint(draftId: string): string {
+  return routeWithParam(UI_API_ROUTES.DeploymentDraftWithdrawals, "draftId", draftId);
+}
