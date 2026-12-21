@@ -125,7 +125,7 @@ public sealed class SecurityMasterViewModelTests
         {
             var backfillService = Substitute.For<ITradingParametersBackfillService>();
             backfillService.BackfillAllAsync("backfill-operator", Arg.Any<CancellationToken>())
-                .Returns(Task.CompletedTask);
+                .Returns(new TradingParametersBackfillReport([new(Guid.NewGuid(), "ABC", TradingParametersBackfillOutcome.Conflict)]));
             using var viewModel = CreateViewModel(
                 CreateNavigationService(),
                 new StubWorkstationSecurityMasterApiClient(),
@@ -144,6 +144,8 @@ public sealed class SecurityMasterViewModelTests
             viewModel.BackfillTradingParamsCommand.CanExecute(null).Should().BeTrue();
 
             await viewModel.BackfillTradingParamsCommand.ExecuteAsync(null);
+
+            viewModel.BackfillStatus.Should().Contain("0 applied").And.Contain("1 need review");
 
             // The strict mock's exact-actor setup doubles as the attribution assertion: the
             // operator who pressed the button, not the automation, reaches the service.

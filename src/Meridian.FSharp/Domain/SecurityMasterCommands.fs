@@ -52,6 +52,8 @@ module SecurityMaster =
         []
         @ requireNotBlank "display_name_required" "DisplayName" common.DisplayName
         @ requireNotBlank "currency_required" "Currency" common.Currency
+        @ require (common.RoundLotSize |> Option.forall (fun size -> size > 0))
+            (error "round_lot_invalid" "RoundLotSize must be positive.")
 
     let private validateProvenance (provenance: Provenance) =
         []
