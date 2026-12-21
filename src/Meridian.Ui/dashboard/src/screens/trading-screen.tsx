@@ -827,6 +827,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 <HeldExposurePanel symbol={orderTicket.controls.symbol.value} side={orderTicket.controls.side.value} quantity={orderTicket.controls.quantity.value} />
                 <BrokerOrderTermsPanel declaration={orderTicket.declaration} orderType={orderTicket.controls.type.value} sessionIntent={orderTicket.sessionIntent} />
                 <ServerOrderPreviewPanel
+                  journal={orderTicket.journalFeedback}
                   preview={orderTicket.serverPreview} error={orderTicket.serverPreviewError}
                   loading={orderTicket.serverPreviewLoading} expired={orderTicket.serverPreviewExpired}
                   sessionIntent={orderTicket.sessionIntent} onSessionIntent={orderTicket.setSessionIntent}

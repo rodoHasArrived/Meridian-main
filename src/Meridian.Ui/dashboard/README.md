@@ -846,8 +846,9 @@ The supported USD-equity order flow also requires a current shared-server previe
 acknowledgement before submission. Material changes and expiry invalidate the review.
 The browser repeats the client order ID and sends the reviewed revision in
 `X-Meridian-Preview-Revision`. The server rechecks the evidence and admission.
-An unconfirmed outcome holds the submitted account/client identity until Refresh checks finds a
-terminal retained journal outcome. Orders exposes that journal, notifications link to its evidence,
+An unconfirmed outcome holds the submitted account/client identity. **Check journal** shows
+progress, lookup failures and nonterminal status. Only a matching terminal outcome releases the
+hold and resets the draft. Orders exposes that journal, notifications link to its evidence,
 Settings Preferences holds account-scoped execution alerts, and Strategy shows retained run
 comparison. These surfaces consume shared services: unknown costs and incomplete comparison remain
 explicit, and agreement grants no promotion authority. See
