@@ -82,6 +82,9 @@ public sealed class SecurityFlatCodecGenerationTests
     [Theory]
     [MemberData(nameof(GeneratedClasses))]
     public void EveryDeclaredKeyOfAGeneratedClass_IsWrittenByExactlyOneRow(string assetClass)
+        => AssertWriterCoverage(assetClass);
+
+    internal static void AssertWriterCoverage(string assetClass)
     {
         // rateUnit and bondWorkflow are written by the snapshot wrapper after the class's own
         // document is stamped (bondWorkflow absent, not null, when undeclared), the declared-schedule

@@ -30,6 +30,28 @@ documentation. Five marked regions are generated from it; do not edit the code b
 | `flat-writer-dispatch` (the flat-writer arm) | `src/Meridian.FSharp/Interop.SecurityMaster.fs` |
 | `asset-class-names` (the `SecurityAssetClassNames` constant) | `src/Meridian.Contracts/SecurityMaster/SecurityAssetClassCatalog.cs` |
 
+### Check a declaration during development
+
+After adding a row, run this read-only diagnostic from the repository root. It starts from
+`SecurityAssetClassDeclarations.All`, so a class with no module or payload still gets a report.
+
+```bash
+dotnet test tests/Meridian.Tests -c Release --filter "FullyQualifiedName~SecurityAssetClassIntegrationTests" --logger "console;verbosity=detailed"
+```
+
+Each class reports the number of failed checks and names the missing contributions. The
+declaration-only `SyntheticNote` test pins 11 gaps. Several can have one cause, such as a missing
+module. A missing fixture blocks timing. With a fixture, the timer covers creation through the
+second serialization and byte comparison. It excludes build, migration checks and database I/O.
+The projection check uses the resulting record and the shipped DDL. Specialized writers still
+need their PostgreSQL tests.
+
+For a new family, record the first gap list and any newly discovered gaps on subsequent runs.
+Count each distinct missed component once. Measure development time from adding the declaration
+to the first passing round trip separately from the milliseconds printed by the test.
+
+### Regenerate and verify
+
 After you add the row and the class module (section 2), regenerate the regions and the flat codec:
 
 ```bash

@@ -1045,7 +1045,7 @@ public sealed partial class SecurityAssetTermsSchemaRoundTripTests
         return JsonDocument.Parse(snapshot.AssetSpecificTermsJson).RootElement.Clone();
     }
 
-    private static void AssertRoundTripIsByteStable(string assetClass, object payload)
+    internal static SecurityProjectionRecord AssertRoundTripIsByteStable(string assetClass, object payload)
     {
         var snapshot = CreateSnapshot(assetClass, payload);
         var firstPass = snapshot.AssetSpecificTermsJson;
@@ -1057,6 +1057,7 @@ public sealed partial class SecurityAssetTermsSchemaRoundTripTests
         secondPass.Should().Be(
             firstPass,
             $"the '{assetClass}' codec loop (serialize → deserialize → serialize) must be lossless");
+        return projection;
     }
 
     private static SecurityMasterSnapshotWrapper CreateSnapshot(string assetClass, object payload)

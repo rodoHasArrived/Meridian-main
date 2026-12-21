@@ -693,17 +693,24 @@ public sealed class SecurityTermsProjectionRegistryTests
 
         foreach (var descriptor in SecurityTermsProjectionRegistry.Descriptors)
         {
-            AssertTableDeclares(ddl, descriptor.TableName, SecurityTermsProjectionRegistry.ParentColumnNames(descriptor));
+            AssertProjectionTables(ddl, descriptor);
+        }
+    }
 
-            foreach (var child in descriptor.ChildTables)
-            {
-                AssertTableDeclares(ddl, child.TableName, SecurityTermsProjectionRegistry.ChildColumnNames(child));
-            }
+    internal static void AssertProjectionTables(
+        IReadOnlyDictionary<string, IReadOnlyCollection<string>> ddl,
+        SecurityTermsProjectionDescriptor descriptor)
+    {
+        AssertTableDeclares(ddl, descriptor.TableName, SecurityTermsProjectionRegistry.ParentColumnNames(descriptor));
 
-            foreach (var satellite in descriptor.Satellites)
-            {
-                AssertTableDeclares(ddl, satellite.TableName, SecurityTermsProjectionRegistry.SatelliteColumnNames(satellite));
-            }
+        foreach (var child in descriptor.ChildTables)
+        {
+            AssertTableDeclares(ddl, child.TableName, SecurityTermsProjectionRegistry.ChildColumnNames(child));
+        }
+
+        foreach (var satellite in descriptor.Satellites)
+        {
+            AssertTableDeclares(ddl, satellite.TableName, SecurityTermsProjectionRegistry.SatelliteColumnNames(satellite));
         }
     }
 
@@ -889,7 +896,7 @@ public sealed class SecurityTermsProjectionRegistryTests
     /// The column names each Security Master migration declares per created table, read from the
     /// scripts as they ship in the build output — the same files the migration runner applies.
     /// </summary>
-    private static IReadOnlyDictionary<string, IReadOnlyCollection<string>> ReadShippedMigrationDdl()
+    internal static IReadOnlyDictionary<string, IReadOnlyCollection<string>> ReadShippedMigrationDdl()
     {
         var tables = new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase);
 

@@ -21,9 +21,7 @@ public sealed class SecurityClassPlumbingGenerationTests
     public void TheCommittedRegion_IsWhatTheDeclarationGenerates(string regionId)
     {
         var region = SecurityClassPlumbingGenerator.GenerateAll().Single(r => r.Id == regionId);
-        var path = Path.Combine(FindRepositoryRoot(), region.TargetPath);
-        var lines = File.ReadAllText(path).ReplaceLineEndings("\n").Split('\n').ToList();
-        var (start, end) = FindRegion(lines, region);
+        var (path, lines, start, end) = ReadRegion(region);
 
         if (Environment.GetEnvironmentVariable("MERIDIAN_ACCEPT_GENERATED_CODEC") == "1")
         {
@@ -128,6 +126,15 @@ public sealed class SecurityClassPlumbingGenerationTests
         }
 
         return data;
+    }
+
+    internal static (string Path, List<string> Lines, int Start, int End) ReadRegion(SecurityClassPlumbingRegion region)
+    {
+        var path = Path.Combine(FindRepositoryRoot(), region.TargetPath);
+        var lines = File.ReadAllText(path).ReplaceLineEndings("\n").Split('\n').ToList();
+        var (start, end) = FindRegion(lines, region);
+
+        return (path, lines, start, end);
     }
 
     private static (int Start, int End) FindRegion(List<string> lines, SecurityClassPlumbingRegion region)
