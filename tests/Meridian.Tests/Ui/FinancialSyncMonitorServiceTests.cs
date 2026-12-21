@@ -33,6 +33,20 @@ public sealed class FinancialSyncMonitorServiceTests
     }
 
     [Fact]
+    public void DeliveryRecoveryIsIndependentOfProviderRetryAndNeverOverridesBadEvidence()
+    {
+        var failure = new FinancialDeliveryFailure(Guid.NewGuid(), "USD", 2, "delivery-interrupted", 5);
+        var detail = Detail(FinancialSyncStatus.Completed) with { FailedDeliveries = [failure] };
+        var manager = FinancialSyncMonitorService.Describe(detail, true, false, false);
+        manager.RetryableDelivery.Should().Be(failure);
+        manager.CanRetry.Should().BeFalse();
+        FinancialSyncMonitorService.Describe(detail, false, false).CanRetryDelivery.Should().BeFalse();
+        FinancialSyncMonitorService.Describe(detail, true, true).CanRetryDelivery.Should().BeFalse();
+        FinancialSyncMonitorService.Describe(detail with { FailedDeliveries = [failure with { Code = "invalid-evidence" }] },
+            true, false).CanRetryDelivery.Should().BeFalse();
+    }
+
+    [Fact]
     public void Manager_SeesOnlyApplicableRecoveryActionsAndNoWaiverForCash()
     {
         var detail = Detail(FinancialSyncStatus.NeedsReview);

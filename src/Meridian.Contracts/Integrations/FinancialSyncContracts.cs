@@ -89,4 +89,7 @@ public sealed record FinancialSyncResult(Guid RunId, FinancialSyncStatus Status,
 public sealed record FinancialRunDetail(
     FinancialSyncRun Run, IReadOnlyList<FinancialSyncAttempt> Attempts, IReadOnlyList<FinancialSyncPageEvidence> Pages,
     IReadOnlyList<FinancialImportIssue> Exceptions, IReadOnlyList<FinancialControlTotal> Controls,
-    IReadOnlyList<FinancialReviewDecision> Decisions, IReadOnlyList<FinancialRevisionSummary> Revisions);
+    IReadOnlyList<FinancialReviewDecision> Decisions, IReadOnlyList<FinancialRevisionSummary> Revisions)
+{
+    public IReadOnlyList<FinancialDeliveryFailure> FailedDeliveries { get; init; } = [];
+}
