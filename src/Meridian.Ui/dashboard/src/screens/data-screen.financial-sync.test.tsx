@@ -48,6 +48,9 @@ describe("Bank activity sync", () => {
     const { api } = fixture();
     const { container } = render(<FinancialSyncPanel services={api} />);
     expect(await screen.findByText("98765432101234.99999999")).toBeInTheDocument();
+    expect(screen.getAllByText("Not available").length).toBeGreaterThanOrEqual(4);
+    expect(screen.getByText("0")).toBeInTheDocument();
+    expect(screen.getByText("Needs review")).toBeInTheDocument();
     expect(screen.getByText("Unpublished")).toBeInTheDocument();
     expect(screen.getByText("Retrieval complete")).toBeInTheDocument();
     expect(screen.queryByText("Retry run")).not.toBeInTheDocument();

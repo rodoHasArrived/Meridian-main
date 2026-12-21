@@ -6,13 +6,14 @@ import { CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { TechnicalDetails } from "@/components/ui/technical-details";
-import { formatTimestamp } from "@/lib/format";
+import { formatEnumLabel } from "@/lib/display-labels";
+import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { financialSync, type FinancialControl, type FinancialRun, type FinancialRunView } from "@/lib/api/financial-sync.api";
 import { historySize, useFinancialSync, type SyncAction } from "./data-screen.financial-sync.view-model";
 
-const label = (status: string) => status === "NeedsReview" ? "Needs review" : status;
-const verification = (status: string) => status === "Unavailable" ? "Unverified" : status;
-const instant = (when: string | null | undefined) => when ? formatTimestamp(when) : "None recorded";
+const label = (status: string) => formatEnumLabel(status, VALUE_STATE_LABELS.unavailable);
+const verification = (status: string) => status === "Unavailable" ? "Unverified" : label(status);
+const instant = (when: string | null | undefined) => when ? formatTimestamp(when) : VALUE_STATE_LABELS.unavailable;
 
 const runs: DenseDataTableColumn<FinancialRun>[] = [
   { id: "when", label: "Started", rowHeader: true, render: r => instant(r.startedAt) },
@@ -23,16 +24,17 @@ const runs: DenseDataTableColumn<FinancialRun>[] = [
   { id: "check", label: "Balance check", render: r => verification(r.verification) }
 ];
 
-const totals = (names: Record<string, string>): DenseDataTableColumn<FinancialControl>[] => [
+type ControlColumn = DenseDataTableColumn<FinancialControl>;
+const totals = (names: Record<string, string>): ControlColumn[] => [
   { id: "account", label: "Bank account", rowHeader: true, render: c => names[c.accountId] || c.accountId },
   { id: "currency", label: "Currency", render: c => c.currency },
   { id: "dates", label: "Statement window", render: c => c.from && c.through ? c.from + " – " + c.through : "No comparable window" },
-  { id: "opening", label: "Opening", numeric: true, render: c => c.opening ?? "—" },
+  { id: "opening", label: "Opening", numeric: true, render: c => c.opening ?? VALUE_STATE_LABELS.unavailable },
   { id: "in", label: "Inflows", numeric: true, render: c => c.inflows },
   { id: "out", label: "Outflows", numeric: true, render: c => c.outflows },
-  { id: "expected", label: "Expected close", numeric: true, render: c => c.expectedClosing ?? "—" },
-  { id: "observed", label: "Statement close", numeric: true, render: c => c.observedClosing ?? "—" },
-  { id: "difference", label: "Variance", numeric: true, render: c => c.variance ?? "—" },
+  { id: "expected", label: "Expected close", numeric: true, render: c => c.expectedClosing ?? VALUE_STATE_LABELS.unavailable },
+  { id: "observed", label: "Statement close", numeric: true, render: c => c.observedClosing ?? VALUE_STATE_LABELS.unavailable },
+  { id: "difference", label: "Variance", numeric: true, render: c => c.variance ?? VALUE_STATE_LABELS.unavailable },
   { id: "check", label: "Balance check", render: c => verification(c.verification) }
 ];
 
@@ -117,7 +119,7 @@ function RunEvidence({ view, names, busy, services, apply }: {
     </p>}
     {controls.length > 0 && <DenseDataTable ariaLabel="Balance controls by account and currency" columns={totals(names)} rows={controls}
       getRowId={c => c.accountId + c.currency} emptyText="No control totals available."
-      caption="Variance equals the statement close less the expected close. Without a comparable window, flows cover retained booked activity. A dash means unavailable." />}
+      caption="Variance equals the statement close less the expected close. Without a comparable window, flows cover retained booked activity. Missing balances remain unknown." />}
     {(actionable || view.canRefetch) && <label className="block space-y-1">Review reason
       <Input required maxLength={500} value={reason} disabled={busy} onChange={e => setReason(e.target.value)} />
       <span className="text-xs text-muted-foreground">Required for a decision or fresh retrieval. Omit credentials and personal data.</span>
@@ -142,11 +144,11 @@ function RunEvidence({ view, names, busy, services, apply }: {
     <TechnicalDetails label="Audit details" contentClassName="max-h-80 space-y-2 overflow-auto tabular-nums">
       <p>Run {run.runId} · Receipt {run.receiptId ?? "None"}</p>
       {controls.map(c => <p key={c.accountId}>{names[c.accountId] || "Bank account"} · {c.accountId} · {c.currency}</p>)}
-      {attempts.map(a => <p key={a.number}>Attempt {a.number} · {a.outcome ?? "In progress"} · Checkpoint {a.checkpointVersion} · {a.requestedBy} {a.refetchReason}</p>)}
-      {pages.map(p => <p key={p.attempt + "-" + p.ordinal}>Attempt {p.attempt} · Page {p.ordinal} · Rows {p.received} · {p.hasMore ? "More expected" : "Final page"} · Request {p.requestId ?? "Unavailable"} · Digest {p.digest}</p>)}
-      {decisions.map(d => <p key={d.issueId}>{d.action} · {d.actor} · {instant(d.decidedAt)} · {d.reason}</p>)}
+      {attempts.map(a => <p key={a.number}>Attempt {a.number} · {a.outcome ? label(a.outcome) : "In progress"} · Checkpoint {a.checkpointVersion} · {a.requestedBy} {a.refetchReason}</p>)}
+      {pages.map(p => <p key={p.attempt + "-" + p.ordinal}>Attempt {p.attempt} · Page {p.ordinal} · Rows {p.received} · {p.hasMore ? "More expected" : "Final page"} · Request {p.requestId ?? VALUE_STATE_LABELS.unavailable} · Digest {p.digest}</p>)}
+      {decisions.map(d => <p key={d.issueId}>{label(d.action)} · {d.actor} · {instant(d.decidedAt)} · {d.reason}</p>)}
       {exceptions.filter(i => i.resolved).map(i => <p key={i.issueId}>Prior issue · {i.code.replaceAll("-", " ")} · Row {i.sourceOrdinal}</p>)}
-      {revisions.map((r, index) => <p key={index}>Account {r.accountId} · Revision {r.revision} · {r.operation} · Previous date {r.previousDate ?? "—"} · Booking date {r.bookingDate ?? "—"} · Cash {r.cashMovement ?? "—"} {r.currency}</p>)}
+      {revisions.map((r, index) => <p key={index}>Account {r.accountId} · Revision {r.revision} · {label(r.operation)} · Previous date {r.previousDate ?? VALUE_STATE_LABELS.unavailable} · Booking date {r.bookingDate ?? VALUE_STATE_LABELS.unavailable} · Cash {r.cashMovement ?? VALUE_STATE_LABELS.unavailable} {r.currency}</p>)}
     </TechnicalDetails>
   </div>;
 }
