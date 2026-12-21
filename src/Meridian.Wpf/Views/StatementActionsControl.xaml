@@ -111,6 +111,36 @@
                         </DataGrid.Columns>
                     </DataGrid>
                     <TextBlock Text="{Binding BankSummary}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    <Expander Header="Bank statement delivery history"
+                              Visibility="{Binding Account.SupportsBankPublication, Converter={StaticResource VisibleIf}}">
+                        <StackPanel>
+                            <WrapPanel>
+                                <Button Content="Refresh statements" Style="{StaticResource Action}" Command="{Binding LoadDeliveriesCommand}" />
+                                <Button Content="Older statements" Style="{StaticResource Action}" Command="{Binding OlderDeliveriesCommand}"
+                                        IsEnabled="{Binding HasOlderDeliveries}" />
+                            </WrapPanel>
+                            <DataGrid ItemsSource="{Binding Deliveries}" SelectedItem="{Binding Delivery}" IsReadOnly="True"
+                                      Style="{StaticResource OptionalGrid}" AutomationProperties.Name="Bank statement publications">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Statement" Binding="{Binding StatementDate, StringFormat=yyyy-MM-dd}" />
+                                    <DataGridTextColumn Header="Revision" Binding="{Binding Revision}" />
+                                    <DataGridTextColumn Header="Status" Binding="{Binding Status}" />
+                                    <DataGridTextColumn Header="Currency" Binding="{Binding Currency}" />
+                                    <DataGridTextColumn Header="Closing" Binding="{Binding ClosingBalance}" />
+                                    <DataGridTextColumn Header="Accepted" Binding="{Binding Counts.Accepted}" />
+                                    <DataGridTextColumn Header="Duplicates" Binding="{Binding Counts.Duplicates}" />
+                                    <DataGridTextColumn Header="Quarantined" Binding="{Binding Counts.Quarantined}" />
+                                    <DataGridTextColumn Header="Excluded" Binding="{Binding Counts.Excluded}" />
+                                    <DataGridTextColumn Header="Receipt" Binding="{Binding ReceiptId}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="Reason for retry" />
+                            <TextBox MaxLength="500" Text="{Binding RetryReason, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="Statement publication retry reason" />
+                            <Button Content="Retry publication" Style="{StaticResource Action}" Command="{Binding RetryPublicationCommand}"
+                                    IsEnabled="{Binding CanRetryPublication}" />
+                        </StackPanel>
+                    </Expander>
                     <DataGrid ItemsSource="{Binding Rows}" Style="{StaticResource OptionalGrid}" AutomationProperties.Name="Normalized statement rows">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Index" Binding="{Binding Row.NormalizedIndex}" IsReadOnly="True" />

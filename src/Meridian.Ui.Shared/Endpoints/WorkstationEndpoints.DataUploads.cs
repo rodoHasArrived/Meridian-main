@@ -1,5 +1,6 @@
 using Meridian.Identity.Auth;
-using Meridian.Identity;
+using Meridian.Application.Integrations;
+using Meridian.Contracts.Integrations;
 using Meridian.Application.Composition;
 using System.Globalization;
 using System.Text;
@@ -26,6 +27,7 @@ public static partial class WorkstationEndpoints
 
     private static void MapDataUploadEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
+        MapStatementPublicationEndpoints(group, jsonOptions);
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationDataUploadTemplates), () =>
         {
             return Results.Json(BuildDataUploadTemplateCatalog(), jsonOptions);
@@ -238,34 +240,26 @@ public static partial class WorkstationEndpoints
             BankStatementCsvImportMappingResult parsed;
             Guid batchId;
             StatementMappingProfileCatalog? bankCatalog = null;
-            if (form.ContainsKey("previewOnly") || profileId is not null || previewId is not null)
+            var requestedReview = form.ContainsKey("previewOnly") || profileId is not null || previewId is not null;
+            var publisher = context.RequestServices.GetService<StatementPublicationCoordinator>();
+            var owner = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (requestedReview || publisher is not null)
             {
                 bankCatalog = context.RequestServices.GetService<StatementMappingProfileCatalog>();
                 if (bankCatalog is null)
                     return StatementConnectorsNotRegistered();
-                var owner = HttpContextWorkstationTenantContextAccessor.Resolve(context);
-                if (!account.IsActive || account.AccountId != accountId ||
-                    string.IsNullOrWhiteSpace(owner.TenantId) || string.IsNullOrWhiteSpace(owner.CompanyId) ||
-                    !IsStatementSourceBoundToAccount(bankName, account.AccountCode, account))
-                    return EndpointHelpers.Forbidden();
-                if (account.FundId.HasValue)
-                {
-                    if (await RequireStatementReconciliationReportAccountOwnershipAsync(accountId.ToString("D"), bankName,
-                        account.AccountCode, owner, context, account).ConfigureAwait(false) is not null)
-                        return EndpointHelpers.Forbidden();
-                }
-                else if (!EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance) &&
-                    !await EndpointAuthorization.HasScopedPermissionAsync(context, UserPermission.ManageDirectLending,
-                        AccessScopeKindDto.Account, accountId, context.RequestAborted).ConfigureAwait(false))
+                if (account.AccountId != accountId ||
+                    !await MayPublishStatementAsync(context, owner, account, bankName).ConfigureAwait(false))
                     return EndpointHelpers.Forbidden();
                 var review = await BankStatementCsvImportMapper.ReviewAsync(bankCatalog, fileBytes, account, bankName,
                     statementDate, profileId, owner.TenantId, owner.CompanyId, context.RequestAborted).ConfigureAwait(false);
                 if (previewOnly)
                     return Results.Json(review.Preview, jsonOptions);
-                if (string.IsNullOrWhiteSpace(previewId) || previewId != review.Preview.PreviewId)
+                if (requestedReview && (string.IsNullOrWhiteSpace(previewId) || previewId != review.Preview.PreviewId) ||
+                    !requestedReview && review.Preview.Summary?.DriftDetected == true)
                     return Results.Problem("Preview the current bank file, mapping and account before importing.", statusCode: 409);
                 parsed = review.Mapping;
-                batchId = parsed.Lines[0].BatchId;
+                batchId = parsed.Lines.FirstOrDefault()?.BatchId ?? Guid.Empty;
             }
             else
             {
@@ -296,20 +290,47 @@ public static partial class WorkstationEndpoints
             var effectiveStatementDate = parsed.StatementDate!.Value;
             var notes = form["notes"].FirstOrDefault();
             var isBackfill = bool.TryParse(form["isBackfill"].FirstOrDefault(), out var parsedBackfill) && parsedBackfill;
-            var batch = await fundAccountService
-                .IngestBankStatementAsync(
-                    new IngestBankStatementRequest(
-                        batchId,
-                        accountId,
-                        effectiveStatementDate,
-                        bankName,
-                        BuildBankStatementImportNotes(notes, relativePath),
-                        parsed.Lines,
-                        currentUser,
-                        isBackfill,
-                        parsed.StatementRevision),
-                    context.RequestAborted)
-                .ConfigureAwait(false);
+            BankStatementBatchDto batch;
+            StatementPublicationRun? publication = null;
+            if (publisher is not null)
+            {
+                try
+                {
+                    var input = parsed.ToRequest(account, fileBytes, bankName, owner.TenantId, owner.CompanyId, currentUser, previewId);
+                    (batch, publication) = await publisher.ImportFileAsync(account, input, parsed.Source!, "Upload",
+                        context.RequestAborted).ConfigureAwait(false);
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    return EndpointHelpers.Forbidden();
+                }
+                catch (InvalidDataException)
+                {
+                    return MissingDataUploadPayload("file", "Statement controls failed. Correct the file and preview it again.");
+                }
+                catch (InvalidOperationException)
+                {
+                    return Results.Problem("Publication could not complete. Check the bank account's import history before retrying.",
+                        statusCode: 409);
+                }
+            }
+            else
+            {
+                batch = await fundAccountService
+                    .IngestBankStatementAsync(
+                        new IngestBankStatementRequest(
+                            batchId,
+                            accountId,
+                            effectiveStatementDate,
+                            bankName,
+                            BuildBankStatementImportNotes(notes, relativePath),
+                            parsed.Lines,
+                            currentUser,
+                            isBackfill,
+                            parsed.StatementRevision),
+                        context.RequestAborted)
+                    .ConfigureAwait(false);
+            }
 
             if (bankCatalog is not null && parsed.BankStatement is { } summary && parsed.Fingerprint is { } fingerprint)
                 await bankCatalog.RecordAcceptedFingerprintAsync(summary.ProfileId, fingerprint, context.RequestAborted,
@@ -329,7 +350,10 @@ public static partial class WorkstationEndpoints
                 LineCount: batch.LineCount,
                 Issues: parsed.Issues,
                 Status: "Imported",
-                NextAction: "Use the retained bank evidence in reconciliation; Meridian-owned ledger posting still requires approval.");
+                NextAction: "Use the retained bank evidence in reconciliation; Meridian-owned ledger posting still requires approval.")
+            {
+                StatementPublication = publication
+            };
 
             return Results.Json(response, jsonOptions);
         })

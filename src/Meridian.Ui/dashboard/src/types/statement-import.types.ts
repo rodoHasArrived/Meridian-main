@@ -44,6 +44,7 @@ export interface StatementImportAccount {
   accountId: string;
   accountCode: string;
   institution: string;
+  supportsBankPublication?: boolean;
 }
 
 export interface StatementImportPreview {

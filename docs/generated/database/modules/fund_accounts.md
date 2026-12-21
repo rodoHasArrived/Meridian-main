@@ -2,7 +2,7 @@
 
 # `fund_accounts` schema
 
-- Relations: 34
+- Relations: 37
 - Functions/procedures: 0
 - Triggers: 0
 - Row-level security policies: 0
@@ -148,6 +148,40 @@ erDiagram
         boolean transaction_feed
         jsonb feed_delivery
     }
+    fund_accounts_bank_statement_import {
+        uuid run_id PK
+        text scope_key
+        text tenant_id
+        text company_id
+        uuid account_id FK
+        uuid entity_id
+        text currency
+        date statement_date
+        integer statement_revision
+        text command_key
+        text source_digest
+        bytea source_bytes
+        text plan_digest
+        text normalized_plan
+        text profile_id
+        integer profile_version
+        text channel
+        jsonb counts
+        text status
+        text failure_code
+        bigint version
+        text created_by
+        timestamp_with_time_zone created_at
+        timestamp_with_time_zone updated_at
+    }
+    fund_accounts_bank_statement_import_event {
+        uuid run_id PK,FK
+        bigint version PK
+        text actor
+        text outcome
+        text reason
+        timestamp_with_time_zone recorded_at
+    }
     fund_accounts_bank_statement_line {
         uuid statement_line_id PK
         uuid batch_id FK
@@ -161,6 +195,18 @@ erDiagram
         text external_reference
         numeric_24_6_ running_balance
         integer line_sequence
+    }
+    fund_accounts_bank_statement_publication {
+        uuid receipt_id PK
+        uuid run_id FK
+        uuid batch_id FK
+        uuid account_id FK
+        date statement_date
+        integer statement_revision
+        text currency
+        uuid replaces_batch_id FK
+        numeric_24_6_ closing_balance
+        timestamp_with_time_zone published_at
     }
     fund_accounts_custodian_position_line {
         uuid position_line_id PK
@@ -387,7 +433,9 @@ erDiagram
     fund_accounts_account_definition ||--o{ fund_accounts_account_reconciliation_run : "account_reconciliation_run_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_account_sync_history : "account_sync_history_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_bank_statement_batch : "bank_statement_batch_account_id_fkey"
+    fund_accounts_account_definition ||--o{ fund_accounts_bank_statement_import : "bank_statement_import_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_bank_statement_line : "bank_statement_line_account_id_fkey"
+    fund_accounts_account_definition ||--o{ fund_accounts_bank_statement_publication : "bank_statement_publication_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_custodian_position_line : "custodian_position_line_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_custodian_statement_batch : "custodian_statement_batch_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_financial_activity_impact : "financial_activity_impact_account_id_fkey"
@@ -398,6 +446,10 @@ erDiagram
     fund_accounts_account_reconciliation_run ||--o{ fund_accounts_account_reconciliation_breaks : "account_reconciliation_breaks_reconciliation_run_id_fkey"
     fund_accounts_account_sync_history ||--o{ fund_accounts_account_sync_history : "account_sync_history_superseded_by_sync_history_id_fkey"
     fund_accounts_bank_statement_batch ||--o{ fund_accounts_bank_statement_line : "bank_statement_line_batch_id_fkey"
+    fund_accounts_bank_statement_batch ||--o{ fund_accounts_bank_statement_publication : "bank_statement_publication_batch_id_fkey"
+    fund_accounts_bank_statement_batch ||--o{ fund_accounts_bank_statement_publication : "bank_statement_publication_replaces_batch_id_fkey"
+    fund_accounts_bank_statement_import ||--o{ fund_accounts_bank_statement_import_event : "bank_statement_import_event_run_id_fkey"
+    fund_accounts_bank_statement_import ||--o{ fund_accounts_bank_statement_publication : "bank_statement_publication_run_id_fkey"
     fund_accounts_custodian_statement_batch ||--o{ fund_accounts_custodian_position_line : "custodian_position_line_batch_id_fkey"
     fund_accounts_financial_import_exception ||--o{ fund_accounts_financial_import_exception_decision : "financial_import_exception_decision_issue_id_fkey"
     fund_accounts_financial_source_transaction ||--o{ fund_accounts_financial_transaction_revision : "financial_transaction_revision_scope_key_source_key_fkey"
@@ -431,7 +483,10 @@ erDiagram
 | `account_reconciliation_run` | table | 11 | `reconciliation_run_id` | 1 | 2 | - |
 | `account_sync_history` | table | 19 | `sync_history_id` | 2 | 3 | - |
 | `bank_statement_batch` | table | 11 | `batch_id` | 1 | 1 | - |
+| `bank_statement_import` | table | 24 | `run_id` | 1 | 3 | Scoped source bytes, immutable normalized rows and row dispositions, with recovery state for a bank statement delivery. |
+| `bank_statement_import_event` | table | 6 | `run_id`, `version` | 1 | 1 | Append-only evidence for each staging, recovery, failure, conflict and successful publication transition. |
 | `bank_statement_line` | table | 12 | `statement_line_id` | 2 | 3 | - |
+| `bank_statement_publication` | table | 10 | `receipt_id` | 4 | 5 | Immutable link to one complete statement revision. The bank batch, its cash lines and reconciliation impacts commit together. |
 | `custodian_position_line` | table | 13 | `position_line_id` | 2 | 2 | - |
 | `custodian_statement_batch` | table | 11 | `batch_id` | 1 | 2 | - |
 | `financial_activity_delivery` | table | 11 | `receipt_id`, `account_id`, `currency`, `consumer` | 1 | 2 | Fenced worker claims, bounded retries and final reconciliation delivery results for published bank events. |

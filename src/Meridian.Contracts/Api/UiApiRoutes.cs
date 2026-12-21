@@ -908,6 +908,8 @@ public static class UiApiRoutes
     public const string WorkstationDataUploadWorkbook = "/api/workstation/data/uploads/templates/workbook";
     public const string WorkstationDataUploadWorkbookPreview = "/api/workstation/data/uploads/workbook/preview";
     public const string WorkstationBankStatementImport = "/api/workstation/data/uploads/bank-statements/import";
+    public const string WorkstationBankStatementPublications = "/api/workstation/data/uploads/bank-statements/{accountId:guid}/publications";
+    public const string WorkstationBankStatementRetry = "/api/workstation/data/uploads/bank-statements/{accountId:guid}/publications/{runId:guid}/retry";
     public const string WorkstationProviderIntegrationTemplates = "/api/workstation/provider-integrations/templates";
     public const string WorkstationProviderIntegrationTemplateById = "/api/workstation/provider-integrations/templates/{manifestId}";
     public const string WorkstationProviderIntegrationOpenApiImport = "/api/workstation/provider-integrations/import/openapi";
