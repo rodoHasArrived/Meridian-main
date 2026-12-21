@@ -2,7 +2,7 @@
 
 # `asset-operations-contracts` data objects - page 2 of 3
 
-Objects 81-160 of 162. References crossing pages remain available in the dependency manifest.
+Objects 81-160 of 163. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -346,6 +346,15 @@ classDiagram
         +decimal MinimumCash
         +DateOnly MinimumCashDate
     }
+    class Meridian_Contracts_AssetOperations_PortfolioCashLiquidityEpisodeDto["PortfolioCashLiquidityEpisodeDto"] {
+        +decimal AdditionalFundingRequired
+        +bool MinimumAtOpening
+        +decimal MinimumCash
+        +DateOnly MinimumCashDate
+        +DateOnly? RecoveryDate
+        +DateOnly StartDate
+        +bool StartsAtOpening
+    }
     class Meridian_Contracts_AssetOperations_PortfolioCashScenarioDto["PortfolioCashScenarioDto"] {
         +IReadOnlyList~string~ Assumptions
         +string Description
@@ -476,8 +485,6 @@ classDiagram
         +string SourceReference
         +string SourceSystem
     }
-    class Meridian_Contracts_AssetOperations_RetainedEvidenceIdentityValidator["RetainedEvidenceIdentityValidator"] {
-    }
     Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto --> Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationKindDto
     Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto --> Meridian_Contracts_AssetOperations_CorporateActionSuccessorRoleDto
     Meridian_Contracts_AssetOperations_CorporateActionEconomicsDto --> Meridian_Contracts_AssetOperations_CorporateActionSuccessorAllocationDto
@@ -512,6 +519,7 @@ classDiagram
     Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashLadderBucketDto
     Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashLadderContributionDto
     Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashLiquidityDto
+    Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashLiquidityEpisodeDto
     Meridian_Contracts_AssetOperations_PortfolioCashLadderDto --> Meridian_Contracts_AssetOperations_PortfolioCashScenarioDto
     Meridian_Contracts_AssetOperations_PositionEconomicStateDto --> Meridian_Contracts_AssetOperations_EconomicEventReferenceDto
     Meridian_Contracts_AssetOperations_PositionEconomicStateDto --> Meridian_Contracts_AssetOperations_ProjectionLineageDto
