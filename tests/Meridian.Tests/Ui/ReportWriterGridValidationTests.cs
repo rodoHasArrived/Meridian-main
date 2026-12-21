@@ -60,7 +60,7 @@ public sealed class ReportWriterGridValidationTests
     [Fact]
     public void BuildFallbackChecks_FailsTheColumnDictionary_WhenTheRetainedDictionaryDoesNotCoverEveryColumn()
     {
-        // Three of the five former copies reported this grid's dictionary as complete
+        // Four of the five former copies reported this grid's dictionary as complete
         // ("covers 3 of 3", Passed). The engine and the pack-delivery copy compared the retained
         // dictionary with the rendered columns, which is the rule kept.
         var grid = Grid(dataDictionary: [Field("fund"), Field("nav")]);
