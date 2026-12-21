@@ -466,7 +466,7 @@ rechecked. Conflicting sources, revoked evidence and changed batches require cor
 ## Compare assets with liabilities
 
 **Asset-liability analysis** (in the Portfolio cash ladder, below the risk tools) compares the account's
-accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v4`.
+accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v5`.
 
 - **Liability profile.** A JSON population with `profileId`, `name`, `version`, `source`, stated
   `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
@@ -527,6 +527,21 @@ accepted bond holdings with a liability profile you supply. The current methodol
   up/down and steepening rows are full revaluations of both sides with the bond model's continuously
   compounded zero-rate shift. These are economic measures, not book values, recognized liabilities,
   statutory surplus or regulatory capital.
+- **Settled cash.** Surplus and funding ratio count bonds only. When one sourced opening-cash row exists
+  for the currency, *surplus including cash* and *funding ratio including cash* add it at face value, and
+  nonzero cash adds a second coverage check. For example, bonds of 30 and cash of 90 against liabilities worth
+  100 show a bond-only surplus of −70 and a surplus including cash of 20. A missing row leaves these
+  measures unavailable. Rate scenarios and duration measures stay bond-only.
+- **Convexity.** Asset and liability effective convexity come from the full parallel up and down
+  revaluations. The *symmetric-shock surplus change* adds the surplus changes of both shocks: first-order
+  effects cancel, so a negative amount means the liabilities are more convex and a large move in
+  either direction costs surplus. The matching check supports immunization only together with a
+  dollar-duration match. It is not option-adjusted.
+- **Asset spread widening (optional).** `assetSpreadWideningBps` (above 0, at most 1000) reprices every
+  holding with a wider calibrated credit spread and leaves the liability basis unchanged. It shows
+  spread risk that duration and key-rate matching do not cover. A holding without a uniquely calibrated
+  quote spread leaves the scenario unavailable. If the liability basis itself carries credit
+  spread, the scenario overstates the surplus loss.
 - **Key-rate DV01 profile.** `keyRateTenorsYears` names up to 10 distinct whole-year vertices from the
   analysis start (default 1, 2, 5, 10, 20 and 30; an empty list skips the profile). Each vertex is bumped
   ±1bp with a triangular shape that falls to zero at the neighbouring vertices and stays flat beyond the
@@ -537,7 +552,8 @@ accepted bond holdings with a liability profile you supply. The current methodol
   its own yield, or one whose repricing is blocked, leaves that vertex unavailable rather than zero.
   A parallel DV01 match can hide offsetting vertex exposures, for example a 2- and 30-year barbell against
   a 10-year bullet liability.
-- **Immunization checks.** Present-value coverage, dollar-duration match within a tolerance, key-rate
+- **Immunization checks.** Present-value coverage (bonds alone, and including settled cash), dollar-duration
+  match within a tolerance, asset convexity at least covering liability convexity, key-rate
   match (every vertex's net DV01 within the same tolerance of the total liability DV01), surplus
   under each scenario, every interim payment funded, no embedded asset optionality and contractual
   liability amounts. Meeting every check does not eliminate credit, reinvestment, liquidity, basis or
@@ -546,8 +562,28 @@ accepted bond holdings with a liability profile you supply. The current methodol
 Each run is retained under its run ID with its request; retrying the same inputs returns the retained
 result and different inputs under the same ID are refused. Revise a liability projection as a new run:
 earlier runs keep their original projection. The comparison route reports which inputs changed
-(holdings, profile, discount basis, economic date) and per-currency measure differences without
-quantitative attribution. Nothing in this workflow trades, transfers cash, posts journals or changes
+(holdings, profile, discount basis, economic date) and per-currency measure differences.
+
+**Why the surplus changed.** Open the earlier run and compare it with the later one. For each currency the
+comparison splits the surplus change into effects that sum exactly to it (`alm-surplus-attribution-v1`):
+
+| Effect | Meaning |
+|---|---|
+| Holdings bought, sold or matured | Changed face at the earlier value per face; new holdings at their later value |
+| Revaluation of holdings kept | Price, curve, carry, coupons paid out and model changes together |
+| Settled cash | Change in the supplied opening cash; left out unless both runs have it |
+| Liabilities that fell due | Earlier flows due by the later start and absent from the later profile; confirm they were paid |
+| Revised liability flows | Added, removed, re-dated or re-estimated flows on the earlier discount basis |
+| Passage of time on liabilities | Discount unwinding to the later start on the earlier basis |
+| Liability discount basis | Replacing the earlier basis with the later one |
+
+Liability effects are applied in that order, and another order would split the same total differently. The
+calculation uses retained values and the earlier run's exact retained curve version; it reprices no holding.
+It is unavailable, with a reason, when the first run starts later than the second, a holding or flow has
+no value, the curve version is missing or altered, or it does not cover a later payment. Coupons and
+maturities lower asset value and appear as cash only if the later run's opening cash includes them.
+
+Nothing in this workflow trades, transfers cash, posts journals or changes
 mandates or limits.
 
 ### Find dedicated funding for a liability shortfall
