@@ -837,6 +837,15 @@ BARE_REF = re.compile(r"var\(\s*(--[a-zA-Z0-9-]+)\s*\)")
 # would read a stale stylesheet as the live workstation track.
 PACKAGE_TRACK = ["tokens/colors.css", "tokens/colors-dark.css", "tokens/theme.css"]
 WORKSTATION_TRACK = ["src/Meridian.Ui/dashboard/src/styles/index.css"]
+# Sheets the workstation always loads beside index.css and that declare layout tokens other
+# files consume: app.tsx imports app-shell.css (--shell-*), and ui-kit-primitives.css
+# (--dense-cell-*) ships with the dense-table primitives every workbench renders. Vite bundles
+# them into the one workstation stylesheet, so a bare var() naming one of their tokens resolves.
+# Call-site resolution reads them; the colour-chain checks above stay on index.css.
+WORKSTATION_GLOBAL_SHEETS = WORKSTATION_TRACK + [
+    "src/Meridian.Ui/dashboard/src/styles/app-shell.css",
+    "src/Meridian.Ui/dashboard/src/styles/ui-kit-primitives.css",
+]
 
 
 def tracks(root: Path) -> dict[str, list[Path]]:
@@ -907,7 +916,7 @@ def check_var_chains(root: Path) -> list[str]:
     for sheet in sorted((root / "tokens").glob("*.css")):
         package_tokens |= set(DECL_NAME.findall(blank_comments(sheet.read_text(encoding="utf-8"))))
     workstation_tokens: set[str] = set()
-    for f in tracks(root)["workstation"]:
+    for f in (root.parent / rel for rel in WORKSTATION_GLOBAL_SHEETS):
         if f.exists():
             workstation_tokens |= set(DECL_NAME.findall(blank_comments(f.read_text(encoding="utf-8"))))
     for track, base in call_sites(root):
