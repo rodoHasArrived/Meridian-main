@@ -1,5 +1,5 @@
 using System.Globalization;
-using MathNet.Numerics.Statistics;
+using Meridian.FSharp.Risk;
 using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.Workstation;
@@ -285,14 +285,8 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
         var count = observations.Count;
         var reading = count < 20 ? Tokens.ReadingUnavailable
             : count < 100 ? Tokens.ReadingSmallSample : Tokens.ReadingMeasured;
-        // Math.NET's in-place selection mutates its input. Keep the observations intact.
         var quantile = count < 20 ? (double?)null
-            : ArrayStatistics.QuantileCustomInplace(observations.ToArray(), 0.05, QuantileDefinition.R1);
-        if (quantile is { } result && !double.IsFinite(result))
-        {
-            quantile = null;
-            reading = Tokens.ReadingUnavailable;
-        }
+            : PortfolioRisk.Historical(observations, 0.95m).LowerReturnQuantile;
         return new StrategyRunPortfolioTailDto(reading, quantile, count, grid.Length - 1 - count, minDays, maxDays)
         {
             CurrencyExcludedCount = currencyExcluded

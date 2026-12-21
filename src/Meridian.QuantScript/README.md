@@ -6,7 +6,7 @@ module_id: SRC-QUANTSCRIPT
 path: src/Meridian.QuantScript
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.QuantScript
@@ -28,6 +28,13 @@ Security Master reads use Contracts-owned query interfaces. QuantScript does not
 - Script runtime, command, and strategy analytics support files.
 
 ## Important workflows
+
+Use `returns.CompareWith(benchmark)` for compounded returns, risk-adjusted ratios,
+drawdown duration and benchmark sensitivities. `returns.RollingComparison(benchmark, 20)`
+emits one trailing result per complete 20-observation window. Supply arithmetic
+returns with identical, strictly increasing dates. Neither method discards unmatched
+observations. Use `WithOrderBookReplay(policy)` to select the SDK's shared-depth
+simulation for a backtest.
 
 The historical trade API resolves retained trade corrections against the native print identity,
 including changes on an adjacent UTC day. `ScriptTrade.Size` is the effective decimal quantity.

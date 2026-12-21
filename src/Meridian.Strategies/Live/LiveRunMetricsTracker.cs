@@ -1,5 +1,6 @@
 using Meridian.Backtesting.Sdk;
 using Meridian.Ledger;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Strategies.Live;
 
@@ -24,10 +25,8 @@ internal sealed class LiveRunMetricsTracker
     private readonly List<CashFlowEntry> _currentDayCashFlows = [];
 
     private decimal _previousEquity;
-    private decimal _peakEquity;
-    private decimal _maxDrawdown;
-    /// <summary>Fraction of peak equity (0.15 = a 15% drawdown), matching <see cref="BacktestMetrics.MaxDrawdownPercent"/>.</summary>
-    private decimal _maxDrawdownFraction;
+    private DrawdownAccumulator _drawdown;
+    private ReturnMoments _dailyReturns;
     private decimal _totalCommissions;
 
     public LiveRunMetricsTracker(decimal initialEquity, DateTimeOffset startedAt)
@@ -35,7 +34,7 @@ internal sealed class LiveRunMetricsTracker
         _initialEquity = initialEquity;
         _startedAt = startedAt;
         _previousEquity = initialEquity;
-        _peakEquity = initialEquity;
+        _drawdown = new DrawdownAccumulator(initialEquity);
     }
 
     public long EventsProcessed { get; set; }
@@ -110,17 +109,8 @@ internal sealed class LiveRunMetricsTracker
         _hasNativeAccountObservation |= accountingEvidence is not null;
         var dailyReturn = _previousEquity > 0m ? (equity - _previousEquity) / _previousEquity : 0m;
 
-        if (equity > _peakEquity)
-        {
-            _peakEquity = equity;
-        }
-
-        var drawdown = _peakEquity - equity;
-        // Currency and percentage losses can reach their maxima in different episodes.
-        // A later $100 decline from $1,000 must not replace an earlier 50% decline from $100.
-        _maxDrawdown = Math.Max(_maxDrawdown, drawdown);
-        var drawdownFraction = _peakEquity > 0m ? drawdown / _peakEquity : 0m;
-        _maxDrawdownFraction = Math.Max(_maxDrawdownFraction, drawdownFraction);
+        _drawdown.Add(equity);
+        _dailyReturns.Add((double)dailyReturn);
 
         // Long and short exposure come from the account snapshots, the same way the backtest
         // engine sums them, so a long $100k / short $60k book reports $100k and -$60k (gross
@@ -179,29 +169,13 @@ internal sealed class LiveRunMetricsTracker
         var marginInterest = runAttributedMarginInterest ?? 0m;
         var totalReturn = _initialEquity > 0m ? netPnl / _initialEquity : 0m;
         var elapsed = endedAt - _startedAt;
-        // Same formulas as BacktestMetricsEngine (risk-free rate zero), so live and backtest runs
-        // emitting BacktestMetrics are comparable: geometric annualisation over calendar time,
-        // sample standard deviation for Sharpe, and downside deviation over losing days for Sortino.
+        // Live summaries retain their 252-session annualization and finite persisted ratios.
         var annualizedReturn = ComputeAnnualizedReturn(totalReturn, elapsed);
-        var dailyReturns = _snapshots.Select(static snapshot => (double)snapshot.DailyReturn).ToArray();
-        double sharpe = 0, sortino = 0;
-        if (dailyReturns.Length >= 2)
-        {
-            var mean = dailyReturns.Average();
-            var variance = dailyReturns.Sum(r => (r - mean) * (r - mean)) / (dailyReturns.Length - 1);
-            var stdDev = Math.Sqrt(variance);
-            sharpe = stdDev < 1e-10 ? 0 : mean / stdDev * Math.Sqrt(252.0);
-            var downside = dailyReturns.Where(static r => r < 0).ToArray();
-            // The backtest engine reports +Infinity with no losing day; live metrics are persisted
-            // and must stay finite, so that case is reported as zero.
-            if (downside.Length > 0)
-            {
-                var downsideDev = Math.Sqrt(downside.Average(static r => r * r));
-                sortino = downsideDev < 1e-10 ? 0 : mean / downsideDev * Math.Sqrt(252.0);
-            }
-        }
-
-        var calmar = _maxDrawdownFraction > 0m ? (double)(annualizedReturn / _maxDrawdownFraction) : 0;
+        var (sharpe, sortino) = _dailyReturns.AnnualizedRatios(252, true);
+        var drawdown = _drawdown.Current;
+        var recoveryDays = drawdown.RecoveryIndex < 0 ? 0
+            : _snapshots[drawdown.RecoveryIndex].Date.DayNumber - _snapshots[drawdown.TroughIndex].Date.DayNumber;
+        var calmar = drawdown.Fraction > 0m ? (double)(annualizedReturn / drawdown.Fraction) : 0;
 
         var metrics = new BacktestMetrics(
             InitialCapital: _initialEquity,
@@ -213,9 +187,9 @@ internal sealed class LiveRunMetricsTracker
             SharpeRatio: sharpe,
             SortinoRatio: sortino,
             CalmarRatio: calmar,
-            MaxDrawdown: _maxDrawdown,
-            MaxDrawdownPercent: _maxDrawdownFraction,
-            MaxDrawdownRecoveryDays: 0,
+            MaxDrawdown: drawdown.Amount,
+            MaxDrawdownPercent: drawdown.Fraction,
+            MaxDrawdownRecoveryDays: recoveryDays,
             ProfitFactor: double.NaN,
             WinRate: double.NaN,
             TotalTrades: 0,
@@ -252,7 +226,7 @@ internal sealed class LiveRunMetricsTracker
                 ResultKind: BacktestResultKinds.SummaryOnly,
                 CoverageWarnings:
                 [
-                    "Win-rate, profit-factor, drawdown-recovery, and XIRR require closed-trade accounting not yet tracked by the live engine.",
+                    "Win-rate, profit-factor, and XIRR require closed-trade accounting not yet tracked by the live engine.",
                     .. (_hasNativeAccountObservation
                         ? new[] { LiveRunCoverage.AccountObservationWarning }
                         : Array.Empty<string>()),

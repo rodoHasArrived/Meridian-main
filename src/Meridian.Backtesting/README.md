@@ -586,6 +586,39 @@ recording evidence keeps the result. Neither grants authority to trade.
 
 ## Execution realism and result trustworthiness
 
+### Shared order book replay
+
+Set `BacktestRequest.OrderBookReplay` to use one depth budget per snapshot. For example,
+a 50 ms arrival delay, one second of maximum age and half of the first ten price levels
+after the queue reserve can be expressed as follows.
+
+```csharp
+var replay = request with
+{
+    OrderBookReplay = new OrderBookReplayPolicy(
+        TimeSpan.FromMilliseconds(50), TimeSpan.FromSeconds(1), MaximumLevels: 10, Participation: 0.5m)
+};
+```
+
+Only normal, two-sided, unlocked and uncrossed snapshots within the time window reach
+the strategy. The observation must be at or after exchange arrival, and strictly after
+submission with next-bar timing. A late receipt of a pre-arrival observation cannot
+spend an immediate attempt or expire a next-bar Day order. For a valid book the engine
+aggregates equal prices before reserving queue depth and flooring participation.
+Eligible orders follow the bar participation priority rules. Only account-accepted
+slices reduce the remaining quantity. Two market buys for seven shares each can
+therefore receive seven and three from ten displayed shares. A new snapshot replaces
+the entire budget. Events contain no order identities from which to reconstruct an
+exchange queue. The policy does not change bar liquidity or create a valuation mark.
+
+### Research evidence
+
+The walk-forward optimizer compares training metrics only. Grid order resolves tied
+scores. Stitched test windows must follow their training windows in date order, with
+no overlaps, duplicate observations or simple returns below −100%. A total loss keeps
+the compounded value at zero. The stitched Sharpe retains its population-deviation
+and 365-day convention.
+
 - `SecurityMasterBacktestAssetEventSource` connects the existing provider ingest/proposal pipeline
   to native portfolio replay. `ApplyStoredCorporateActions` defaults to true when the host has
   Security Master query services, unless explicit compatibility mode is selected below. Only
@@ -727,8 +760,9 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   placement order. Four resting buys under a 2% cap on a 1,000-share bar therefore fill at most
   20 shares together. Before this, each order was capped on its own, so several resting orders
   could each take the whole cap; runs with more than one capped order in a symbol now report
-  fewer fills. Displayed order-book depth is not yet shared between orders on the order-book model. A capped
-  market (day) order's remainder expires at the session end (see the interop assessment §5c).
+  fewer fills. A capped market (day) order's remainder expires at the session end (see the
+  interop assessment §5c). For L2 execution each order sees the full snapshot by default.
+  Set `OrderBookReplay` to share displayed depth as described above.
 - `OrderRequest.TargetLotId` nominates the open lot a closing sell may relieve; the engine stamps
   it on every fill of the order. With `LotSelectionMethod.SpecificId` the nominated lot is
   relieved first. An account whose `FinancialAccountRules.RequireNominatedLot` is set refuses the

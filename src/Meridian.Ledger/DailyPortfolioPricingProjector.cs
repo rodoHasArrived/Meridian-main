@@ -1,3 +1,4 @@
+using Meridian.FSharp.Ledger;
 using static Meridian.Contracts.Ledger.LedgerCurrencyRounding;
 
 namespace Meridian.Ledger;
@@ -29,7 +30,10 @@ public static class DailyPortfolioPricingProjector
             .ToList();
         var journalLines = BuildJournalLines(input, lines);
 
-        return new DailyPortfolioPricingProjection(input, lines, journalLines);
+        var projection = new DailyPortfolioPricingProjection(input, lines, journalLines);
+        if (!projection.IsBalanced)
+            throw new InvalidOperationException("Daily valuation produced an unbalanced fair-value adjustment.");
+        return projection;
     }
 
     private static DailyPortfolioPricingLine BuildLine(DailyPortfolioPricingInput input, DailyPortfolioPriceMark mark)
@@ -41,12 +45,11 @@ public static class DailyPortfolioPricingProjector
         var marketValue = structuredNote
             ? RoundCurrency(StructuredNoteAccountingTemplate.ValueAtQuote(mark, mark.MarkPrice), input.BaseCurrency)
             : RoundCurrency(mark.Quantity * mark.MarkPrice);
-        var unrealizedGainOrLoss = marketValue - costBasis;
         var hasPriorCarryingValue = mark.PriorCarryingValue.HasValue;
         var priorCarryingValue = structuredNote
             ? RoundCurrency(mark.PriorCarryingValue ?? costBasis, input.BaseCurrency)
             : RoundCurrency(mark.PriorCarryingValue ?? costBasis);
-        var markAdjustment = marketValue - priorCarryingValue;
+        var changes = PortfolioValuation.Changes(marketValue, costBasis, priorCarryingValue);
 
         return new DailyPortfolioPricingLine(
             mark.Symbol,
@@ -55,10 +58,10 @@ public static class DailyPortfolioPricingProjector
             mark.MarkPrice,
             costBasis,
             marketValue,
-            unrealizedGainOrLoss,
+            changes.UnrealizedGain,
             priorCarryingValue,
             hasPriorCarryingValue,
-            markAdjustment,
+            changes.CarryingAdjustment,
             mark.PriceSource,
             mark.EvidenceReference,
             input.Policy.PolicyId,

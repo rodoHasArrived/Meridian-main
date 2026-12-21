@@ -27,6 +27,16 @@ This layer should express ledger calculations in functional form while keeping p
 - `TradeAccounting.fs` - signed fill allocation, lot basis and commission slices, and gross
   realized P&L. Backtests split commissions proportionally. Paper execution charges the
   closing leg on a reversal. Both supply amounts in the instrument's settlement units.
+- `PortfolioValuation.fs` prices a complete set of signed positions, separates currency
+  and price gains, and combines accrued interest, functional cash, liabilities and fees.
+  Supply every expected position with its own stable key. Use a missing price or FX
+  observation to withhold the entire NAV and return keyed failures. A supplied zero
+  price represents an approved write-down. FX is functional units per local unit.
+  Use one closing FX rate per currency across lots. Historical acquisition rates
+  can differ and are reflected in each lot's functional basis.
+- `CorporateActions.fs` applies split ratios, cash distributions and raw historical
+  adjustments. The host determines eligibility and effective dates. A split preserves
+  retained carrying basis. Only a split changes adjusted volume.
 - `ClosingMarks.fs` - compare independent raw closes and assess valuation dates, price
   positivity and confidence. The primary close stays authoritative. Disagreement or an
   unrepresentable difference lowers confidence. A future session always needs review.

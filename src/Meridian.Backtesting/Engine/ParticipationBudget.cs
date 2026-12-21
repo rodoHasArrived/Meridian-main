@@ -1,5 +1,6 @@
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Backtesting.Engine;
 
@@ -45,20 +46,12 @@ internal sealed class ParticipationBudget
                 indices.Add(i);
         }
 
-        return indices
-            .OrderBy(i => orders[i].Type is OrderType.Limit or OrderType.StopLimit ? 1 : 0)
-            .ThenBy(i => orders[i].Quantity > 0 ? 0 : 1)
-            .ThenBy(i => PricePriority(orders[i]))
-            .ThenBy(i => orders[i].SubmittedAt)
-            .ThenBy(i => i)
-            .ToArray();
+        if (indices.Count > 1)
+            indices.Sort((left, right) => OrderPriority.Compare(Priority(orders[left], left), Priority(orders[right], right)));
+
+        return indices;
     }
 
-    private static decimal PricePriority(Order order)
-    {
-        if (order.LimitPrice is not { } limit)
-            return 0m;
-
-        return order.Quantity > 0 ? -limit : limit;
-    }
+    private static OrderPriority Priority(Order order, int index) =>
+        new(order.Type is OrderType.Limit or OrderType.StopLimit, order.Quantity > 0, order.LimitPrice, order.SubmittedAt, index);
 }
