@@ -10,6 +10,8 @@ and evidence available to each author; they do not establish current delivery or
 
 ## Planning and Acceptance Records
 
+- [Which observations were compared? (2026-12-21)](reviews/observation-inputs/README.md) covers provider evidence, cross-domain journeys, product priorities and acceptance checks.
+
 - [Retained strategy run losses and evidence across the workstation (2026-12-13)](reviews/run-window-investigation-2026-12-13.md) covers the shared-window research comparison, financial interpretation and remaining product opportunities.
 - [Single-principal attestation policy proposal (2026-11-02)](history/single-principal-attestation-policy-proposal-2026-11-02.md) and [synthetic acceptance matrix](history/single-principal-attestation-acceptance-matrix-2026-11-02.md) are draft decision inputs for `W14-ATTEST-001`, registered by merged PR #3358. They compare eligibility and exclusions, preserve existing approval controls, and leave owner adoption and independent Security/Accounting review outstanding; they implement no exception or metric.
 - [Product Plans](plans/README.md#next-work-determinations) owns the latest prioritization pointer

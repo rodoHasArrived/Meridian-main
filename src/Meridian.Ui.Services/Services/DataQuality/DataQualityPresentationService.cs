@@ -75,7 +75,7 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
             ScopeText = $"{response.EventType} observations · {response.UtcDate:yyyy-MM-dd} (UTC date)",
             MethodText = string.Create(
                 CultureInfo.InvariantCulture,
-                $"Tolerances now: price {method.PriceTolerancePercent:0.###}%, quote {method.QuoteTolerancePercent:0.###}%, volume {method.VolumeTolerancePercent:0.###}% ({method.VolumeMode}) · compared within {method.ComparisonWindowSeconds}s · {method.Retention}"),
+                $"Tolerances now: price {method.PriceTolerancePercent:0.###}%, quote {method.QuoteTolerancePercent:0.###}%, volume {method.VolumeTolerancePercent:0.###}% ({method.VolumeMode}) · {method.ComparisonWindowSeconds}s monitor lookback · event times can differ · values without event times rounded to four places · {method.Retention}"),
             Providers = response.Providers.Select(provider => new DataQualityProviderComparisonItem
             {
                 Name = provider.Provider,
@@ -86,12 +86,14 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
             }).ToArray(),
             Disagreements = response.Disagreements.Select(row => new DataQualitySourceDisagreementItem
             {
-                ObservedAtText = row.ObservedAt.UtcDateTime.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture),
+                ObservedAtText = row.Inputs is { } trigger
+                    ? string.Create(CultureInfo.InvariantCulture, $"Trigger {row.ObservedAt.UtcDateTime:HH:mm:ss.FFFFFFF} UTC via {trigger.TriggerProvider}")
+                    : row.ObservedAt.UtcDateTime.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture),
                 Field = row.Field,
-                ValuesText = $"{row.Provider1} {row.Value1} vs {row.Provider2} {row.Value2}",
-                DifferenceText = row.RelativeDifferencePercent is { } relative
-                    ? string.Create(CultureInfo.InvariantCulture, $"{row.AbsoluteDifference:0.####} ({relative:0.####}%)")
-                    : string.Create(CultureInfo.InvariantCulture, $"{row.AbsoluteDifference:0.####} (relative difference not recorded)"),
+                ValuesText = row.Inputs is { } pair
+                    ? string.Create(CultureInfo.InvariantCulture, $"{row.Provider1} {pair.FirstValue} at {pair.FirstAt.UtcDateTime:O} vs {row.Provider2} {pair.SecondValue} at {pair.SecondAt.UtcDateTime:O} · {pair.SeparationMilliseconds} ms apart")
+                    : $"{row.Provider1} {row.Value1} vs {row.Provider2} {row.Value2}",
+                DifferenceText = FormatDifference(row),
                 ToleranceText = row.TolerancePercent is { } tolerance
                     ? string.Create(CultureInfo.InvariantCulture, $"tolerance {tolerance:0.###}%")
                     : "tolerance not recorded",
@@ -99,6 +101,20 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
                 Informational = row.Informational
             }).ToArray()
         };
+    }
+
+    private static string FormatDifference(SourceAgreementDisagreementResponse row)
+    {
+        if (row.Inputs is { } pair)
+        {
+            return row.RelativeDifferencePercent is { } percent
+                ? string.Create(CultureInfo.InvariantCulture, $"{pair.AbsoluteDifference} ({percent:0.######}%)")
+                : $"{pair.AbsoluteDifference} (relative difference not recorded)";
+        }
+
+        return row.RelativeDifferencePercent is { } relative
+            ? string.Create(CultureInfo.InvariantCulture, $"{row.AbsoluteDifference:0.####} ({relative:0.####}%)")
+            : string.Create(CultureInfo.InvariantCulture, $"{row.AbsoluteDifference:0.####} (relative difference not recorded)");
     }
 
     private static string SourceAgreementStatusText(string status) => status switch

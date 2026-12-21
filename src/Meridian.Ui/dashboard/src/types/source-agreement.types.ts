@@ -18,7 +18,19 @@ export interface SourceAgreementProvider {
   intervalsOverGapThreshold: number;
 }
 
+/** In provider order. Event instants can fall outside the trigger day. */
+export interface SourceAgreementInputs {
+  triggerProvider: string;
+  firstAt: string;
+  secondAt: string;
+  firstValue: string;
+  secondValue: string;
+  absoluteDifference: string;
+  separationMilliseconds: string;
+}
+
 export interface SourceAgreementDisagreement {
+  inputs?: SourceAgreementInputs | null;
   observedAt: string;
   field: string;
   provider1: string;

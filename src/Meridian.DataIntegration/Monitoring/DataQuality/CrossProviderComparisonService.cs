@@ -82,7 +82,7 @@ public sealed class CrossProviderComparisonService : IDisposable
         tracker.RecordEvent(provider, timestamp, price, volume, sequence);
 
         // Check for cross-provider discrepancies
-        CheckForDiscrepancies(tracker, timestamp);
+        CheckForDiscrepancies(tracker, timestamp, provider);
     }
 
     /// <summary>
@@ -104,7 +104,7 @@ public sealed class CrossProviderComparisonService : IDisposable
         var tracker = _providerData.GetOrAdd(key, _ => new ProviderDataTracker(symbol, "Quote"));
         tracker.RecordQuote(provider, timestamp, bidPrice, askPrice, bidSize, askSize);
 
-        CheckForQuoteDiscrepancies(tracker, timestamp);
+        CheckForQuoteDiscrepancies(tracker, timestamp, provider);
     }
 
     /// <summary>
@@ -217,7 +217,7 @@ public sealed class CrossProviderComparisonService : IDisposable
         );
     }
 
-    private void CheckForDiscrepancies(ProviderDataTracker tracker, DateTimeOffset timestamp)
+    private void CheckForDiscrepancies(ProviderDataTracker tracker, DateTimeOffset timestamp, string triggerProvider)
     {
         var recentData = tracker.GetRecentDataByProvider(TimeSpan.FromSeconds(_config.ComparisonWindowSeconds));
         if (recentData.Count < 2)
@@ -262,6 +262,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                             Severity: ClassifyDiscrepancySeverity(priceDiffPercent)
                         )
                         {
+                            Inputs = new ComparisonInputs(triggerProvider, latestP1.Timestamp, latestP2.Timestamp, latestP1.Price, latestP2.Price),
                             PolicyResolution = resolution,
                             RelativeDifferencePercent = priceDiffPercent
                         };
@@ -293,6 +294,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                         )
                         {
                             IsInformational = informational,
+                            Inputs = new ComparisonInputs(triggerProvider, latestP1.Timestamp, latestP2.Timestamp, latestP1.Volume, latestP2.Volume),
                             PolicyResolution = resolution,
                             RelativeDifferencePercent = volumeDiffPercent
                         };
@@ -305,7 +307,7 @@ public sealed class CrossProviderComparisonService : IDisposable
         }
     }
 
-    private void CheckForQuoteDiscrepancies(ProviderDataTracker tracker, DateTimeOffset timestamp)
+    private void CheckForQuoteDiscrepancies(ProviderDataTracker tracker, DateTimeOffset timestamp, string triggerProvider)
     {
         var recentQuotes = tracker.GetRecentQuotesByProvider(TimeSpan.FromSeconds(_config.ComparisonWindowSeconds));
         if (recentQuotes.Count < 2)
@@ -350,6 +352,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                             Severity: ClassifyDiscrepancySeverity(bidDiffPercent)
                         )
                         {
+                            Inputs = new ComparisonInputs(triggerProvider, q1.Timestamp, q2.Timestamp, q1.BidPrice, q2.BidPrice),
                             PolicyResolution = resolution,
                             RelativeDifferencePercent = bidDiffPercent
                         };
@@ -378,6 +381,7 @@ public sealed class CrossProviderComparisonService : IDisposable
                             Severity: ClassifyDiscrepancySeverity(askDiffPercent)
                         )
                         {
+                            Inputs = new ComparisonInputs(triggerProvider, q1.Timestamp, q2.Timestamp, q1.AskPrice, q2.AskPrice),
                             PolicyResolution = resolution,
                             RelativeDifferencePercent = askDiffPercent
                         };
