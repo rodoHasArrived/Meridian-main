@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Meridian.Ui.Services.DataQuality;
@@ -20,7 +22,9 @@ public partial class DataQualityPage : Page
     private readonly DataQualityViewModel _viewModel;
     private readonly NavigationService _navigationService;
     private InteractionMode _interactionMode = InteractionMode.None;
-    private string? _pendingGapId;
+    private DataQualityViewModel.RepairPlan? _pendingRepair;
+    private Button? _repairOrigin;
+    private CancellationTokenSource? _comparisonCts;
 
     public DataQualityPage(DataQualityViewModel viewModel, NavigationService navigationService)
     {
@@ -34,6 +38,7 @@ public partial class DataQualityPage : Page
         SizeChanged += (_, _) => RenderTrendChart(_viewModel.TrendPoints);
         _viewModel.TrendChartChanged += (_, _) => RenderTrendChart(_viewModel.TrendPoints);
         _viewModel.DrilldownChanged += (_, _) => ApplyDrilldownHeatmap();
+        _viewModel.EvidenceInvalidated += (_, _) => CloseInteractionPanel(restoreFocus: false);
     }
 
     private async void OnPageLoaded(object sender, RoutedEventArgs e)
@@ -58,7 +63,11 @@ public partial class DataQualityPage : Page
         }
     }
 
-    private void OnPageUnloaded(object sender, RoutedEventArgs e) => _viewModel.Stop();
+    private void OnPageUnloaded(object sender, RoutedEventArgs e)
+    {
+        _comparisonCts?.Cancel();
+        _viewModel.Stop();
+    }
 
     private void TimeWindow_Changed(object sender, SelectionChangedEventArgs e)
     {
@@ -70,29 +79,19 @@ public partial class DataQualityPage : Page
 
     private void RepairGap_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button button && button.Tag is string gapId)
+        if (sender is Button button && button.Tag is string gapId && !string.IsNullOrWhiteSpace(gapId))
         {
-            ShowConfirmationPanel("Repair Gap", "Start repair for this gap?", InteractionMode.ConfirmRepairGap, gapId);
+            ShowRepairPlan(button, _viewModel.ReviewGapRepairs(gapId));
         }
     }
 
     private void RepairAllGaps_Click(object sender, RoutedEventArgs e)
     {
-        if (_viewModel.Gaps.Count > 0)
-            ShowConfirmationPanel("Repair All Gaps", "Start repair for all listed gaps?", InteractionMode.ConfirmRepairAll);
+        if (sender is Button button)
+            ShowRepairPlan(button, _viewModel.ReviewGapRepairs());
     }
 
-    private async void CompareProviders_Click(object sender, RoutedEventArgs e)
-        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => CompareProviders_ClickCoreAsync(sender, e), nameof(CompareProviders_Click)).ConfigureAwait(true);
-
-    private async System.Threading.Tasks.Task CompareProviders_ClickCoreAsync(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button button && button.Tag is string symbol)
-        {
-            var comparison = await _viewModel.GetProviderComparisonAsync(symbol);
-            ShowProviderComparisonInspector(comparison);
-        }
-    }
+    private void StopGapRepairs_Click(object sender, RoutedEventArgs e) => _viewModel.StopGapRepairs();
 
     private async void CompareSelectedProvider_Click(object sender, RoutedEventArgs e)
         => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => CompareSelectedProvider_ClickCoreAsync(sender, e), nameof(CompareSelectedProvider_Click)).ConfigureAwait(true);
@@ -104,8 +103,27 @@ public partial class DataQualityPage : Page
             return;
         }
 
-        var comparison = await _viewModel.GetProviderComparisonAsync(selected.Symbol);
-        ShowProviderComparisonInspector(comparison);
+        _comparisonCts?.Cancel();
+        using var request = new CancellationTokenSource();
+        _comparisonCts = request;
+        try
+        {
+            var comparison = await _viewModel.GetProviderComparisonAsync(selected.Symbol, request.Token);
+            if (!request.IsCancellationRequested
+                && string.Equals(selected.Symbol, _viewModel.SelectedSymbolQuality?.Symbol, StringComparison.OrdinalIgnoreCase))
+            {
+                ShowProviderComparisonInspector(comparison);
+            }
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            // A new interaction or navigation superseded this inspection.
+        }
+        finally
+        {
+            if (ReferenceEquals(request, _comparisonCts))
+                _comparisonCts = null;
+        }
     }
 
     private void SymbolFilter_TextChanged(object sender, TextChangedEventArgs e)
@@ -120,21 +138,6 @@ public partial class DataQualityPage : Page
         else
         {
             _viewModel.ClearSymbolFilter();
-        }
-
-        SymbolQualityList.SelectedItem = null;
-        _viewModel.HideSymbolDrilldown();
-    }
-
-    private void SymbolQuality_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (SymbolQualityList.SelectedItem is SymbolQualityModel selected)
-        {
-            _viewModel.ShowSymbolDrilldown(selected);
-        }
-        else
-        {
-            _viewModel.HideSymbolDrilldown();
         }
     }
 
@@ -166,6 +169,8 @@ public partial class DataQualityPage : Page
 
     private async System.Threading.Tasks.Task AcknowledgeAll_ClickCoreAsync(object sender, RoutedEventArgs e)
         => await _viewModel.AcknowledgeAllAlertsAsync();
+
+    private void StopAcknowledgement_Click(object sender, RoutedEventArgs e) => _viewModel.CancelAcknowledgement();
 
     private void OnCommandBarCommandInvoked(object sender, WorkspaceCommandInvokedEventArgs e)
     {
@@ -204,16 +209,10 @@ public partial class DataQualityPage : Page
                 await _viewModel.RunQualityCheckAsync(path);
                 CloseInteractionPanel();
                 break;
-            case InteractionMode.ConfirmRepairGap:
-                if (!string.IsNullOrWhiteSpace(_pendingGapId))
-                {
-                    await _viewModel.RepairGapAsync(_pendingGapId);
-                }
+            case InteractionMode.ConfirmRepairs:
+                var reviewed = _pendingRepair;
                 CloseInteractionPanel();
-                break;
-            case InteractionMode.ConfirmRepairAll:
-                await _viewModel.RepairAllGapsAsync();
-                CloseInteractionPanel();
+                await _viewModel.RepairReviewedGapsAsync(reviewed);
                 break;
             default:
                 CloseInteractionPanel();
@@ -320,6 +319,7 @@ public partial class DataQualityPage : Page
 
     private void ShowQualityCheckPanel()
     {
+        CloseInteractionPanel(restoreFocus: false);
         _interactionMode = InteractionMode.RunQualityCheck;
         InteractionTitleText.Text = "Run quality check";
         InteractionBodyText.Text = "Enter a symbol or path to run quality checks without leaving this workspace.";
@@ -328,50 +328,75 @@ public partial class DataQualityPage : Page
         InteractionItemsList.Visibility = Visibility.Collapsed;
         InteractionPrimaryActionButton.Content = "Run";
         InteractionSecondaryActionButton.Content = "Cancel";
+        InteractionSecondaryActionButton.Visibility = Visibility.Visible;
         WorkspaceInteractionPanel.Visibility = Visibility.Visible;
     }
 
-    private void ShowConfirmationPanel(string title, string message, InteractionMode mode, string? gapId = null)
+    private void ShowRepairPlan(Button origin, DataQualityViewModel.RepairPlan? plan)
     {
-        _interactionMode = mode;
-        _pendingGapId = gapId;
-        InteractionTitleText.Text = title;
-        InteractionBodyText.Text = message;
+        CloseInteractionPanel(restoreFocus: false);
+        if (plan is null)
+            return;
+        _interactionMode = InteractionMode.ConfirmRepairs;
+        _pendingRepair = plan;
+        _repairOrigin = origin;
+        InteractionTitleText.Text = $"Review gap repairs · {plan.Targets.Count} eligible · {plan.ExcludedCount} excluded";
+        InteractionBodyText.Text = "Requests can consume provider quota and write historical data. Only the gaps below will be requested. A changed gap or an unconfirmed result stops the batch.";
         InteractionInputBox.Visibility = Visibility.Collapsed;
-        InteractionItemsList.Visibility = Visibility.Collapsed;
-        InteractionPrimaryActionButton.Content = "Confirm";
+        InteractionItemsList.ItemsSource = plan.Targets.Select(target =>
+            $"{target.Symbol} · {target.Provider} · {target.From.UtcDateTime:yyyy-MM-dd HH:mm:ss.FFFFFFF} to {target.To.UtcDateTime:yyyy-MM-dd HH:mm:ss.FFFFFFF} UTC\n" +
+            $"Gap {target.GapId} · Revision {target.DashboardVersion}").ToArray();
+        AutomationProperties.SetName(InteractionItemsList, "Reviewed gaps and dashboard revisions");
+        InteractionItemsList.Visibility = Visibility.Visible;
+        InteractionPrimaryActionButton.Content = $"Request repairs ({plan.Targets.Count})";
         InteractionSecondaryActionButton.Content = "Cancel";
+        InteractionSecondaryActionButton.Visibility = Visibility.Visible;
         WorkspaceInteractionPanel.Visibility = Visibility.Visible;
+        WorkspaceInteractionPanel.BringIntoView();
+        InteractionSecondaryActionButton.Focus();
     }
 
     private void ShowProviderComparisonInspector(DataQualityProviderComparisonPresentation comparison)
     {
+        _pendingRepair = null;
+        _repairOrigin = null;
+        AutomationProperties.SetName(InteractionItemsList, "Provider observations and recorded differences");
         _interactionMode = InteractionMode.ShowComparison;
-        var lines = comparison.Providers
-            .Select(p => $"{p.Name}: {p.ObservationsText}, {p.ObservedRangeText}, {p.IntervalsText}, last {p.FreshnessText}")
-            .Concat(comparison.Disagreements.Select(d =>
-                $"{d.ObservedAtText} · {d.Field} · {d.ValuesText} · difference {d.DifferenceText} · {d.ToleranceText} · {d.Severity}"))
+        var lines = comparison.Providers.Select(provider => provider.EvidenceText)
+            .Concat(comparison.Disagreements.Select(difference => difference.EvidenceText))
             .ToArray();
         InteractionTitleText.Text = $"Source agreement · {comparison.Symbol} · {comparison.StatusText}";
         InteractionBodyText.Text = string.Join(
             Environment.NewLine,
-            new[] { comparison.ScopeText, comparison.ExplanationText, comparison.MethodText }
+            new[] { comparison.ScopeText, comparison.ExplanationText, comparison.CoverageText, comparison.ComparedAtText, comparison.MethodText }
                 .Where(text => !string.IsNullOrWhiteSpace(text)));
         InteractionItemsList.ItemsSource = lines;
         InteractionInputBox.Visibility = Visibility.Collapsed;
         InteractionItemsList.Visibility = lines.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         InteractionPrimaryActionButton.Content = "Close";
-        InteractionSecondaryActionButton.Content = "Dismiss";
+        InteractionSecondaryActionButton.Visibility = Visibility.Collapsed;
         WorkspaceInteractionPanel.Visibility = Visibility.Visible;
+        WorkspaceInteractionPanel.BringIntoView();
+        InteractionPrimaryActionButton.Focus();
     }
 
-    private void CloseInteractionPanel()
+    private void CloseInteractionPanel(bool restoreFocus = true)
     {
+        _comparisonCts?.Cancel();
+        var returnToComparison = _interactionMode == InteractionMode.ShowComparison;
         _interactionMode = InteractionMode.None;
-        _pendingGapId = null;
+        _pendingRepair = null;
+        var repairOrigin = _repairOrigin;
+        _repairOrigin = null;
+        InteractionTitleText.Text = string.Empty;
+        InteractionBodyText.Text = string.Empty;
         InteractionInputBox.Text = string.Empty;
         InteractionItemsList.ItemsSource = null;
         WorkspaceInteractionPanel.Visibility = Visibility.Collapsed;
+        if (restoreFocus && returnToComparison)
+            CompareSelectedButton.Focus();
+        else if (restoreFocus && repairOrigin?.IsVisible == true)
+            repairOrigin.Focus();
     }
 
     private void OpenWorkflow(string pageTag)
@@ -389,8 +414,7 @@ public partial class DataQualityPage : Page
     {
         None,
         RunQualityCheck,
-        ConfirmRepairGap,
-        ConfirmRepairAll,
+        ConfirmRepairs,
         ShowComparison
     }
 }
