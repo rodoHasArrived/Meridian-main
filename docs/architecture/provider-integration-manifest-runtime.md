@@ -487,6 +487,13 @@ The transform library should be configuration-driven and intentionally constrain
 - Set constant values.
 - Apply conditional mapping from approved predicates.
 
+The implemented transform names are one table, `ProviderIntegrationFieldTransforms.Apply`, used by
+the manual CSV dry run, the REST dry run and quarantine replay: `trim`, `uppercase` /
+`trimUppercase`, `lowercase` / `trimLowercase`, `decimal` / `decimalParsing`, `boolean`, `json`,
+`signedAmount`, `date` / `dateParsing` / `isoDate`, and `enum` / `enumMapping` (names are not
+case-sensitive). A name outside the table, such as the `parseDecimal` in the sketch above, leaves the
+value unchanged and records no issue.
+
 Free-form script transforms should require an admin or developer role, be disabled for production by
 default, and run only through a separately reviewed execution sandbox if introduced later.
 

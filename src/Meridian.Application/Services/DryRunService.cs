@@ -263,7 +263,7 @@ public sealed class DryRunService
             File.Delete(testFile);
             section.AddCheck("Write Permission", true, "Writable", "");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             section.AddCheck("Write Permission", false,
                 $"Not writable: {ex.Message}",

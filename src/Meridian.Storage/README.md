@@ -2307,6 +2307,10 @@ dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "Category!=Integ
 
 Route durable writes through WAL or atomic file helpers. Avoid direct unguarded file writes for evidence-bearing data.
 
+Check a PostgreSQL schema, table or column name that is interpolated into SQL with
+`PostgresIdentifier.IsValid` or `PostgresIdentifier.Require`. Do not add a loop or regular expression
+for it; `PostgresIdentifierRatchetTests` fails on the known spellings in a new PostgreSQL source file.
+
 ## Related docs
 
 - `docs/architecture/module-map.md`

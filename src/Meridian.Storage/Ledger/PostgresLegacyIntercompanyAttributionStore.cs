@@ -1,6 +1,5 @@
 using System.Data;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Npgsql;
@@ -22,7 +21,7 @@ public sealed class PostgresLegacyIntercompanyAttributionStore : ILegacyIntercom
         _options = options;
         _tenants = tenants;
         _validator = validator;
-        if (!Regex.IsMatch(options.SchemaName, "^[a-zA-Z_][a-zA-Z0-9_]*$"))
+        if (!PostgresIdentifier.IsValid(options.SchemaName))
             throw new ArgumentException("Invalid ledger schema name.", nameof(options));
         _table = Qualified("legacy_intercompany_attributions");
     }
