@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Meridian.Contracts.Integrations;
 using Meridian.Contracts.FundStructure;
 
 namespace Meridian.Contracts.Plaid;
@@ -206,7 +207,10 @@ public sealed record PlaidTransactionDto(
     string? Category,
     string? PaymentChannel,
     bool Pending,
-    string? TransactionType);
+    string? TransactionType)
+{
+    public string? PendingTransactionId { get; init; }
+}
 
 public sealed record PlaidRemovedTransactionDto(string TransactionId, string PlaidAccountId);
 
@@ -219,6 +223,7 @@ public sealed record PlaidTransactionsSyncResult(
     string? RequestId)
 {
     public IReadOnlyList<PlaidRemovedTransactionDto> Removed { get; init; } = [];
+    public IReadOnlyList<FinancialObservation> InvalidRecords { get; init; } = [];
 }
 
 /// <summary>Complete provider update and its account bindings retained before fund-account ingestion.</summary>
@@ -269,7 +274,10 @@ public sealed record PlaidSyncRequest(
     bool SyncTransactions = true,
     bool SyncInvestments = true,
     bool SyncIdentity = true,
-    string RequestedBy = "plaid-sync");
+    string RequestedBy = "plaid-sync")
+{
+    public Guid? CommandId { get; init; }
+}
 
 public sealed record PlaidSyncResult(
     string ItemId,
@@ -283,6 +291,8 @@ public sealed record PlaidSyncResult(
 {
     /// <summary>Balance evidence outcomes for the item's mapped fund accounts, when requested.</summary>
     public IReadOnlyList<PlaidBalanceOutcomeDto> BalanceOutcomes { get; init; } = [];
+    public FinancialSyncResult? TransactionSync { get; init; }
+    public IReadOnlyDictionary<string, FinancialSyncStatus>? StreamOutcomes { get; init; }
 }
 
 /// <summary>The result of admitting a Plaid observation for a mapped fund account.</summary>
