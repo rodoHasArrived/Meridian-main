@@ -116,7 +116,7 @@ import { resolveWorkstationDataProvenance } from "@/app-shell.data-provenance-ba
 import { resolveShellFreshness } from "@/app-shell.trust-strip";
 import { WorkspaceSectionNav } from "@/components/meridian/workspace-section-nav";
 import { recordRecentPage, togglePinnedPage, useSavedPages } from "@/lib/recent-pages";
-import { DesignSystemMasthead } from "@/design-system/primitives";
+import { DesignSystemMasthead } from "@/design-system/masthead";
 import {
   WorkstationStatusBar,
   buildWorkstationStatusItems

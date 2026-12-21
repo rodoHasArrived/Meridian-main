@@ -1,8 +1,10 @@
 # F# Domain Library Integration Guide
 
-**Document Version:** 1.6.1
-**Last Updated:** 2026-01-30
+**Document Version:** 1.7.0
+**Last Updated:** 2026-12-21
 **Status:** Implemented
+**Owner:** Architecture Team
+**Reviewed:** 2026-12-21
 
 ---
 
@@ -15,9 +17,54 @@ kernels, and validation slices are documented in the [F# source README](../../sr
 The library and its tests target .NET 10; use the SDK selected by [`global.json`](../../global.json).
 The project tree below is an excerpt, not a complete inventory of the current library.
 
+## F# project family
+
+`Meridian.FSharp` is one of five F# projects. Each keeps its rules free of UI, broker and
+persistence side effects; C# services supply inputs and apply results. Read each project's
+README for its contracts and limits.
+
+| Project | Owns | Project references | Referenced by |
+| --- | --- | --- | --- |
+| [`Meridian.FSharp`](../../src/Meridian.FSharp/README.md) | Market-data domain types, validation and calculations; canonicalization; promotion policy; pre-trade risk rules and portfolio risk; operations rules for approvals, continuity, provider degradation, report-pack validation and trading readiness; and Security Master, direct-lending and cash-flow interop | `FSharp.Pricing`, `Contracts`, `Identity`, `Execution.Sdk`, `Backtesting.Sdk` | `Application`, `Strategies`, `Backtesting`, `Risk`, `FinancialOperations`, `DataIntegration`, `Ui.Shared`, `FSharp.DirectLending.Aggregates` |
+| [`Meridian.FSharp.Ledger`](../../src/Meridian.FSharp.Ledger/README.md) | Ledger types, posting and journal validation, period management, trade accounting, accruals, closing marks, corporate actions, fund economics, valuation, return measurement, and reconciliation matching, classification and case rules | none (only `FSharp.Core`) | `Ledger`, `Application`, `Strategies`, `Backtesting`, `Execution`, `Ui.Shared` |
+| [`Meridian.FSharp.Trading`](../../src/Meridian.FSharp.Trading/README.md) | Strategy lifecycle and order transitions, broker and simulated order rules, paper matching and fill pricing, price selection, promotion readiness, and backtest/research statistics | `FSharp.Pricing`, `Execution.Sdk` | `Strategies`, `Backtesting`, `Execution` |
+| [`Meridian.FSharp.DirectLending.Aggregates`](../../src/Meridian.FSharp.DirectLending.Aggregates/README.md) | Direct-lending contract and servicing aggregates and servicing schedules | `Contracts`, `FSharp` | `Application` |
+| [`Meridian.FSharp.Pricing`](../../src/Meridian.FSharp.Pricing/README.md) | Normal distribution, European Black–Scholes premium, sensitivities and implied volatility, American binomial tree, volatility surface, and fixed-income revaluation and curve discounting | `Contracts` | `FSharp`, `FSharp.Trading`, `Application`, `Instruments`, `Infrastructure`, `Backtesting.Sdk` |
+
+All five are exercised by `tests/Meridian.FSharp.Tests`. Pricing models also have independent
+verification tests in `tests/Meridian.Backtesting.Tests/IndependentVerification/`.
+
+```mermaid
+flowchart LR
+    PR["FSharp.Pricing"]
+    FS["FSharp"]
+    TR["FSharp.Trading"]
+    LG["FSharp.Ledger"]
+    DL["FSharp.DirectLending.Aggregates"]
+    FS --> PR
+    TR --> PR
+    DL --> FS
+    PR --> C["Contracts"]
+    FS --> C
+    DL --> C
+    TR --> ES["Execution.Sdk"]
+    FS --> ES
+```
+
+_Arrows point from a project to the project it references. C# references from `FSharp` to
+`Identity` and `Backtesting.Sdk` are omitted for readability; the table lists them._
+
+Pricing units matter when reading results. Volatility, rates and dividend yields are annualized
+fractions; theta is per year and vega and rho are per unit change. The synthetic options chain
+converts theta to a calendar day and vega to a percentage point. Use the American tree explicitly
+where early exercise matters; continuous dividend yield is an approximation and no discrete
+ex-date schedule is inferred. A missing curve point returns the first uncovered payment date
+rather than a present value. See the [pricing README](../../src/Meridian.FSharp.Pricing/README.md)
+for the full conventions.
+
 ## Project Structure
 
-```
+```text
 src/Meridian.FSharp/
 ├── Domain/
 │   ├── Sides.fs          # Side and AggressorSide types
@@ -458,6 +505,7 @@ current test routing. Omitting the project path can invoke unrelated solution te
 ### Test Coverage
 
 The F# test suite includes:
+
 - **Domain Tests**: Side/AggressorSide conversions, event creation, pattern matching
 - **Validation Tests**: Price/quantity/symbol validation, error accumulation, pipeline composition
 - **Calculation Tests**: Spread, imbalance, VWAP, TWAP, OHLCV bar creation
@@ -470,6 +518,7 @@ The F# test suite includes:
 ### From C# Validation to F# Validation
 
 **Before (C# with exceptions):**
+
 ```csharp
 public Trade ValidateTrade(Trade trade)
 {
@@ -482,6 +531,7 @@ public Trade ValidateTrade(Trade trade)
 ```
 
 **After (F# with Railway-Oriented Programming):**
+
 ```fsharp
 let validateTrade trade =
     let create sym price = { trade with Symbol = sym; Price = price }
@@ -493,6 +543,7 @@ let validateTrade trade =
 ### From C# Domain Models to F# Discriminated Unions
 
 **Before (C# with inheritance):**
+
 ```csharp
 public abstract class MarketEvent { }
 public class TradeEvent : MarketEvent { }
@@ -501,6 +552,7 @@ public class QuoteEvent : MarketEvent { }
 ```
 
 **After (F# with exhaustive pattern matching):**
+
 ```fsharp
 type MarketEvent =
     | Trade of TradeEvent
