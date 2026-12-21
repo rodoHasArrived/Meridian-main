@@ -186,6 +186,18 @@ let ``A representable midpoint survives an overflowing sum and unsafe adjustment
         FillPricing.Replay(true, PriceConstraint.Market, large, 0.4m))
 
 [<Fact>]
+let ``Disabled basis point charges preserve flat fees and reported spread precision`` () =
+    for rate in [0m; -1m] do
+        for multiplier in [1m; 1.00m] do
+            let costs = TransactionCosts.Paper(2m, 100m, Nullable 99m, multiplier,
+                                              CommissionRate.BasisPoints rate, 1m, Nullable(), 0.125m, rate, rate)
+            Assert.Equal(0m, costs.Commission)
+            Assert.Equal(0.13m, costs.Fees)
+            Assert.Equal(0m, costs.SlippageCost)
+            Assert.Equal(2m, costs.SpreadCost)
+            Assert.Equal(multiplier.Scale, costs.SpreadCost.Scale)
+
+[<Fact>]
 let ``Representable charges survive overflowing unscaled intermediates`` () =
     let costs = TransactionCosts.Paper(100m, Decimal.MaxValue, Nullable(), 0.01m,
                                       CommissionRate.BasisPoints 10000m, 0m, Nullable(), 0m, 100m, 10m)
