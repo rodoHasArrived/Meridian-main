@@ -212,6 +212,9 @@ policy outcome names and legacy cell kinds remain compatibility inputs.
 
 ## Important workflows
 
+The live strategy execution context requires a two-sided uncrossed BBO before exposing a
+midpoint. Empty and one-sided replacements do not keep an earlier midpoint available.
+
 ### Strategy-run order authority
 
 `LiveStrategyRunSession` submits each order under typed strategy-run authority: the run id and the

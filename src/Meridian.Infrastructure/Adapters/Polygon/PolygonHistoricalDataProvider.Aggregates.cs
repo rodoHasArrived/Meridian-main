@@ -20,7 +20,7 @@ public sealed partial class PolygonHistoricalDataProvider
     private readonly IDeclarativeConnectorEvidenceStore? _evidence;
     private readonly TimeProvider _clock;
     private static readonly TimeZoneInfo Eastern = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
-    private static readonly DateOnly OvernightStart = new(2026, 12, 7);
+    private static readonly DateOnly OvernightStart = UsEquityTradeDate.FirstOvernightDate;
 
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(
         string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
@@ -53,8 +53,13 @@ public sealed partial class PolygonHistoricalDataProvider
         string symbol, string interval, DateOnly? from, DateOnly? to, CancellationToken ct = default)
         => AcquireAggregatesAsync(symbol, interval, ParseInterval(interval), from, to, ct);
 
+    /// <summary>Raw minute prices are comparable to live publications. Never substitute adjusted history.</summary>
+    public Task<(IReadOnlyList<AdjustedHistoricalBar> Bars, HistoricalAcquisitionAttestation Attestation)> AcquireRawMinutesAsync(
+        string symbol, DateOnly tradingDate, CancellationToken ct = default) =>
+        AcquireAggregatesAsync(symbol, "1min", (1, "minute"), tradingDate, tradingDate, ct, adjusted: false);
+
     private async Task<(IReadOnlyList<AdjustedHistoricalBar> Bars, HistoricalAcquisitionAttestation Attestation)> AcquireAggregatesAsync(
-        string symbol, string interval, (int Size, string Unit) window, DateOnly? from, DateOnly? to, CancellationToken ct, string? fallback = null)
+        string symbol, string interval, (int Size, string Unit) window, DateOnly? from, DateOnly? to, CancellationToken ct, string? fallback = null, bool adjusted = true)
     {
         ThrowIfDisposed();
         ct.ThrowIfCancellationRequested();
@@ -64,7 +69,7 @@ public sealed partial class PolygonHistoricalDataProvider
 
         var canonical = NormalizeSymbol(symbol);
         var daily = window.Unit == "day";
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(_clock.GetUtcNow(), Eastern).Date);
+        var today = UsEquityTradeDate.Resolve(_clock.GetUtcNow());
         var end = to ?? today;
         var start = from ?? (daily ? end.AddYears(-2) : end.AddMonths(-1));
         if (start > end)
@@ -101,11 +106,10 @@ public sealed partial class PolygonHistoricalDataProvider
                 if (native is "." or ".." || native.Contains(':') || native.Length > 128)
                     throw new PolygonRejectedException("invalid-instrument", canonical);
                 var path = FormattableString.Invariant($"{window.Size}/{window.Unit}");
-                // Intraday date bounds are Eastern calendar days. Each ticker's first
-                // overnight session opens the evening before its logical start date.
-                var wireFrom = !daily && segment.From is { } first && first >= OvernightStart
-                    ? first.AddDays(-1) : segment.From;
-                var url = FormattableString.Invariant($"{BaseUrl}/v2/aggs/ticker/{Uri.EscapeDataString(native)}/range/{path}/{wireFrom:yyyy-MM-dd}/{segment.To:yyyy-MM-dd}?adjusted=true&sort=asc&limit=50000");
+                // Massive interprets the wire dates as trade dates. From 7 December
+                // 2026 each date already includes the prior evening's session.
+                var wireFrom = segment.From;
+                var url = FormattableString.Invariant($"{BaseUrl}/v2/aggs/ticker/{Uri.EscapeDataString(native)}/range/{path}/{wireFrom:yyyy-MM-dd}/{segment.To:yyyy-MM-dd}?adjusted={(adjusted ? "true" : "false")}&sort=asc&limit=50000");
                 var rows = await GetAllPagesAsync<PolygonAggregate>(url, canonical, "bars", ct, budget, (page, digest) =>
                 {
                     if (!SafeField(page.RequestId) || !SafeField(page.Ticker) || !SafeField(page.Status))
@@ -117,8 +121,9 @@ public sealed partial class PolygonHistoricalDataProvider
                     if (page.Status is not ("OK" or "DELAYED") || page.ResultsCount != (page.Results?.Count ?? 0)
                         || page.QueryCount is null or < 0 or > 50_000 || page.QueryCount < page.ResultsCount)
                         throw new PolygonRejectedException("invalid-status-or-count", canonical);
-                    if (page.Adjusted != true)
-                        throw new PolygonRejectedException(page.Adjusted is null ? "unknown-adjustment" : "unadjusted response to adjusted request", canonical);
+                    if (page.Adjusted != adjusted)
+                        throw new PolygonRejectedException(page.Adjusted is null ? "unknown-adjustment"
+                            : adjusted ? "unadjusted response to adjusted request" : "adjusted response to raw request", canonical);
                     if (page.QueryCount == 50_000 && page.NextUrl is null)
                         throw new PolygonRejectedException("base-aggregate-limit", canonical, "partial");
                 }).ConfigureAwait(false);
@@ -130,13 +135,9 @@ public sealed partial class PolygonHistoricalDataProvider
                         throw new PolygonRejectedException("invalid-timestamp", canonical);
                     var instant = DateTimeOffset.FromUnixTimeMilliseconds(row.Timestamp);
                     var local = TimeZoneInfo.ConvertTime(instant, Eastern);
-                    var date = DateOnly.FromDateTime(local.Date);
                     var time = local.TimeOfDay;
-                    var overnight = date >= OvernightStart.AddDays(-1) && time >= TimeSpan.FromHours(21);
-                    var session = overnight ? date.AddDays(1) : date;
-                    if (daily && (session >= OvernightStart
-                            ? !overnight || time != TimeSpan.FromHours(21)
-                            : time != TimeSpan.Zero)
+                    var session = UsEquityTradeDate.Resolve(instant);
+                    if (daily && instant != UsEquityTradeDate.StartUtc(session)
                         || !daily && (row.Timestamp % 60_000 != 0 || time.Minutes % Math.Min(duration.TotalMinutes, 60) != 0))
                         throw new PolygonRejectedException("invalid-window-start", canonical);
                     if (session < segment.From || session > segment.To)
@@ -160,11 +161,31 @@ public sealed partial class PolygonHistoricalDataProvider
                         duplicates++;
                         continue;
                     }
+                    if (!adjusted)
+                    {
+                        if (row.VWAP < 0 || row.NumberOfTrades < 0)
+                            throw new PolygonRejectedException("invalid-raw-measurement", canonical);
+                        bars.Add(new AdjustedHistoricalBar(canonical, session, row.Open, row.High, row.Low, row.Close,
+                            volume, Name, key, PriceBasis: HistoricalPriceBasis.Raw)
+                        {
+                            AggregateWindow = new(instant, interval, duration, ClassifySession(time, session), false)
+                            { Vwap = row.VWAP, TradeCount = row.NumberOfTrades }
+                        });
+                        continue;
+                    }
                     bars.Add(new AdjustedHistoricalBar(canonical, session, row.Open, row.High, row.Low, row.Close,
                         volume, Name, key, row.Open, row.High, row.Low, row.Close, volume,
                         PriceBasis: DeclaredDailyPriceBasis, AdjustedPriceBasis: DeclaredDailyPriceBasis)
                     {
-                        AggregateWindow = new(instant, interval, duration, daily ? "daily" : ClassifySession(time, session), false)
+                        AggregateWindow = daily && session >= OvernightStart
+                            ? new(instant, interval, TimeSpan.FromHours(23), "daily", false)
+                            {
+                                VolumeSession = "full",
+                                PriceSession = "regular",
+                                VwapSession = "regular",
+                                Vwap = row.VWAP
+                            }
+                            : new(instant, interval, duration, daily ? "daily" : ClassifySession(time, session), false)
                     });
                 }
             }

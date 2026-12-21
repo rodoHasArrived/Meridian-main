@@ -347,6 +347,12 @@ public static class FinancialArrangementObligations
                 own.Add(new(index, definition.StartDate, currency, ArrangementObligationComponent.Advance, "principal-advance",
                     ArrangementObligationCertainty.Contractual, advance.Value, "Advance:StartDate"));
             }
+            // Payment-in-kind: a curve-dependent capitalization changes the accreted balance, so every later
+            // interest payment and the principal repaid on or after it inherit that curve dependence.
+            var firstProjectedCapitalization = preview.CashFlows
+                .Where(l => l.Component == ArrangementCashFlowComponent.CapitalizedInterest && DependsOnCurve(definition, l, asOf))
+                .Select(l => (DateOnly?)l.Date)
+                .Min();
             foreach (var line in preview.CashFlows.Where(l => l.Component != ArrangementCashFlowComponent.CapitalizedInterest))
             {
                 var component = line.Component switch
@@ -361,7 +367,11 @@ public static class FinancialArrangementObligations
                     own.Clear();
                     break;
                 }
-                var certainty = line.Component == ArrangementCashFlowComponent.Interest && DependsOnCurve(definition, line, asOf)
+                var inheritsProjectedBalance = firstProjectedCapitalization is { } capitalized
+                    && (line.Component == ArrangementCashFlowComponent.Principal ? line.Date >= capitalized
+                        : line.Component == ArrangementCashFlowComponent.Interest && line.Date > capitalized);
+                var certainty = inheritsProjectedBalance
+                    || (line.Component == ArrangementCashFlowComponent.Interest && DependsOnCurve(definition, line, asOf))
                     ? ArrangementObligationCertainty.ProjectedFromCurve
                     : ArrangementObligationCertainty.Contractual;
                 own.Add(new(index, line.Date, currency, component.Value, line.ComponentId, certainty, line.Amount, line.RateBasis));
@@ -451,5 +461,8 @@ public static class FinancialArrangementObligations
         => (definition.Calls ?? []).Where(c => c is not null)
             .Select(c => FormattableString.Invariant(
                 $"Issuer call from {c.FirstCallDate:yyyy-MM-dd} at {c.CleanPricePercentOfPar}% of par: retained, not exercised. The ladder runs to scheduled maturity."))
+            .Concat((definition.Puts ?? []).Where(p => p is not null)
+                .Select(p => FormattableString.Invariant(
+                    $"Holder put from {p.FirstPutDate:yyyy-MM-dd} at {p.CleanPricePercentOfPar}% of par: retained, not exercised. The ladder runs to scheduled maturity.")))
             .ToArray();
 }

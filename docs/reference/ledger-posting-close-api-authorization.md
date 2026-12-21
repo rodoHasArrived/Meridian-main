@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** financial-operations
-**Reviewed:** 2026-12-14
+**Reviewed:** 2026-12-16
 
 This page lists who may call each ledger posting and period-close route, which scope filter
 applies, which rate limit applies, and which refusals appear in source. The route table is
@@ -38,7 +38,9 @@ permission column. Each was checked against source on 2026-12-14.
 | `POST /api/ledger/close-management/period-lock` | A hard close also needs the Controller role unless the request only prepares closing entries. **A blocked close returns `200`** with `IsLocked` false and the blockers in `Issues`. |
 | `POST /api/ledger/close-management/period-reopen` | Needs the Controller role. |
 | `POST /api/ledger/periods/{periodId}/close` | Soft close only. Any other close type returns `400` and points to the governed `period-lock` workflow. |
-| `POST /api/ledger/journal-automation/daily-mark-to-market-batch-lifecycle` | Per-draft blockers, including an approver who is also the preparer, return `200` with schedule state `Blocked`. |
+| `POST /api/ledger/journal-automation/daily-mark-to-market-batch-lifecycle` | Per-draft blockers, including an approver who is also the preparer, return `200` with `isComplete` false and the reasons in `blockers`. The response (`DailyValuationBatchLifecycleResultDto`) has no state field; the schedule is stored as `Blocked`. |
+| `POST /api/ledger/journal-entry-workbench/lifecycle-action` (`Validate`) and `POST /api/ledger/journal-file-import/preview` | The handlers check only ledger read, but the routes declare the three ledger write permissions. The mutation guard enforces the route declaration first, so a read-only caller gets `403`. |
+| Workbench `drafts`, `submit-approval` and `lifecycle-action` | Request bodies carry an `int` `Version` (on the draft for `drafts`), not `ExpectedVersion`; `period-lock` uses `ExpectedWorkflowVersion`. A stale version returns `409` `{error}` "Manual journal entry draft version is stale." |
 
 Two facts the generated table makes visible and that readers often miss:
 

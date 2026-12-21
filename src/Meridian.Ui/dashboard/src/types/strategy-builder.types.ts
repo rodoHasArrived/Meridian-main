@@ -1572,7 +1572,34 @@ export type StrategyBuilderDiscoveryMetric =
   | "MedianDollarVolume"
   | "TradedDayShare"
   | "LastClose"
-  | "TrailingDividendYield";
+  | "TrailingDividendYield"
+  | "ReportedFact";
+/** Shape of a reported period: fiscal year, fiscal quarter, or a balance at one date. */
+export type EdgarReportingPeriod = "Annual" | "Quarterly" | "Instant";
+
+/** Which issuer-reported EDGAR value a `ReportedFact` term reads. Nothing is converted or substituted. */
+export interface StrategyBuilderDiscoveryFact {
+  concept: string;
+  /** Reported unit, e.g. "USD" or "USD/shares"; the threshold is in this unit. */
+  unit: string;
+  period?: EdgarReportingPeriod;
+  taxonomy?: string;
+  /** Days the latest period may have ended before the screen date; 456 annual / 200 otherwise when omitted. */
+  maxPeriodAgeDays?: number | null;
+}
+
+/** The filing a reported value was read from. */
+export interface StrategyBuilderDiscoveryReportedEvidence {
+  cik: string;
+  datasetId: string;
+  form?: string | null;
+  accessionNumber?: string | null;
+  filedDate?: string | null;
+  periodStart?: string | null;
+  periodEnd: string;
+  fiscalYear?: number | null;
+  fiscalPeriod?: string | null;
+}
 export type StrategyBuilderDiscoveryPriceBasis = "AsTraded" | "Adjusted";
 export type StrategyBuilderDiscoveryComparison = "AtLeast" | "AtMost" | "Between";
 export type StrategyBuilderDiscoveryMissingPolicy = "Exclude" | "KeepAsUnverified";
@@ -1591,6 +1618,8 @@ export interface StrategyBuilderDiscoveryCriterion {
   window?: number;
   /** Required for currency-denominated metrics; other currencies are not converted. */
   currency?: string | null;
+  /** Required for `ReportedFact`, not allowed otherwise. */
+  fact?: StrategyBuilderDiscoveryFact | null;
 }
 
 export interface StrategyBuilderDiscoveryRankTerm {
@@ -1599,6 +1628,7 @@ export interface StrategyBuilderDiscoveryRankTerm {
   weight?: number;
   window?: number;
   currency?: string | null;
+  fact?: StrategyBuilderDiscoveryFact | null;
 }
 
 export interface StrategyBuilderDiscoveryRestrictions {
@@ -1630,6 +1660,8 @@ export interface StrategyBuilderDiscoveryMetricValue {
   unit: string;
   basis?: string | null;
   unavailable?: string | null;
+  fact?: StrategyBuilderDiscoveryFact | null;
+  reported?: StrategyBuilderDiscoveryReportedEvidence | null;
 }
 
 export interface StrategyBuilderDiscoveryCriterionResult {
@@ -1638,6 +1670,8 @@ export interface StrategyBuilderDiscoveryCriterionResult {
   outcome: StrategyBuilderDiscoveryOutcome;
   value?: number | null;
   reason?: string | null;
+  /** For reported values: the filing the compared value was read from. */
+  evidence?: string | null;
 }
 
 export interface StrategyBuilderDiscoveryContribution {

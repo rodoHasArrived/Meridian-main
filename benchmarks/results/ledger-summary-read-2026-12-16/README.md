@@ -110,3 +110,10 @@ journal order from zero, so each decimal total is accumulated in the same order 
 Raw reports: [before](before-report-github.md),
 [identity index and batch only](after-identity-index-and-batch-report-github.md),
 [after](after-report-github.md), [after rerun](after-rerun-report-github.md).
+
+## Correction (2026-12-20)
+
+The workload's synthetic security ids hashed to about ten distinct codes, so the absolute times
+above include dictionary collision cost that production ids do not incur. The before/after
+comparisons used the same fixture on both sides. See
+[ledger-summary-fixture-ids-2026-12-20](../ledger-summary-fixture-ids-2026-12-20/README.md).

@@ -375,8 +375,8 @@ public sealed class PolygonHistoricalPaginationTests
         var result = await provider.AcquireIntradayBarsAsync("AAPL", "5m", first, second);
 
         handler.Paths.Should().Equal(
-            "/v2/aggs/ticker/OLD/range/5/minute/2026-12-06/2026-12-07",
-            "/v2/aggs/ticker/AAPL/range/5/minute/2026-12-07/2026-12-08");
+            "/v2/aggs/ticker/OLD/range/5/minute/2026-12-07/2026-12-07",
+            "/v2/aggs/ticker/AAPL/range/5/minute/2026-12-08/2026-12-08");
         result.Bars.Select(b => b.SessionDate).Should().Equal(first, second);
         result.Bars.Select(b => b.AggregateWindow!.StartUtc).Should().Equal(
             new DateTimeOffset(2026, 12, 7, 2, 0, 0, TimeSpan.Zero),
@@ -397,9 +397,9 @@ public sealed class PolygonHistoricalPaginationTests
             var parts = path.Split('/');
             var from = DateOnly.ParseExact(parts[^2], "yyyy-MM-dd", CultureInfo.InvariantCulture);
             var to = DateOnly.ParseExact(parts[^1], "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            // One 21:00 EST observation per calendar day in the inclusive wire range.
+            // Each requested trade date starts on the previous evening at 21:00 EST.
             var results = Enumerable.Range(0, to.DayNumber - from.DayNumber + 1)
-                .Select(i => new DateTimeOffset(from.AddDays(i).ToDateTime(new TimeOnly(21, 0)), TimeSpan.FromHours(-5)))
+                .Select(i => new DateTimeOffset(from.AddDays(i - 1).ToDateTime(new TimeOnly(21, 0)), TimeSpan.FromHours(-5)))
                 .Select(t => Aggregate(t.ToUnixTimeMilliseconds())).ToArray();
             clock.Advance();
             return Task.FromResult(Page(results, ticker: parts[4]));

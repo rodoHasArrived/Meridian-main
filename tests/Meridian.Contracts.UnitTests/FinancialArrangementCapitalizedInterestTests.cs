@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Contracts.Calendars;
 using Meridian.Contracts.CashFlows.Arrangements;
 using Meridian.Contracts.SecurityMaster;
 using Xunit;
@@ -138,6 +139,12 @@ public sealed class FinancialArrangementCapitalizedInterestTests
                 "CapitalizedInterestRequiresBullet" },
             { "call right", note with { Calls = [new ArrangementCallProvision(Y1, 100m)] }, "CapitalizedInterestWithCallsUnsupported" },
             { "prepayment right", note with { Prepayment = new ArrangementPrepaymentTerms() }, "CapitalizedInterestWithPrepaymentUnsupported" },
+            { "holder put", note with { Puts = [new ArrangementPutProvision(Y1, 100m)] }, "CapitalizedInterestWithPutsUnsupported" },
+            { "reference-rate floor below a negative spread", new FinancialArrangementDefinition(
+                FinancialArrangementTemplates.FloatingRateLoan, "f", "USD", Start, Y1, 100_000m, 0, DayCountConvention.Actual360, ArrangementRateUnit.Percent,
+                new(ArrangementRepaymentKind.Bullet), Floating: new("SYNTH-SOFR", -1m, Floor: 0m, FloorCapBasis: ArrangementFloorCapBasis.ReferenceRate,
+                    Fixings: [new ArrangementRateFixing(Start, 4m, "feed")])) { CapitalizedInterest = new(100m) },
+                "CapitalizedInterestFloorRequired" },
             { "negative coupon", note with { FixedRate = -0.5m }, "CapitalizedInterestNegativeRateUnsupported" },
             { "negative revision", note with { RateRevisions = [new ArrangementRateRevision(Y2, -1m, "synthetic")] }, "CapitalizedInterestNegativeRateUnsupported" },
             { "floater without floor", new FinancialArrangementDefinition(
@@ -158,6 +165,47 @@ public sealed class FinancialArrangementCapitalizedInterestTests
         preview.CashFlows.Should().BeEmpty();
         preview.Capabilities.Single(c => c.Capability == FinancialArrangementCapitalizedInterest.CapabilityName)
             .Level.Should().Be(ArrangementSupportLevel.Unsupported);
+    }
+
+    [Fact]
+    public void Floating_pik_with_a_reference_rate_floor_and_nonnegative_spread_is_accepted()
+    {
+        // Reference floor 0% plus a 2% spread keeps the all-in rate at or above 2%.
+        // 200,000 × (4% fixing + 2% spread) × 90/360 = 3,000, fully capitalized; 203,000 repaid.
+        var definition = new FinancialArrangementDefinition(
+            FinancialArrangementTemplates.FloatingRateLoan, "Synthetic PIK floater", "USD", Start, new DateOnly(2026, 4, 1), 200_000m, 0,
+            DayCountConvention.Actual360, ArrangementRateUnit.Percent, new(ArrangementRepaymentKind.Bullet),
+            Floating: new("SYNTH-SOFR", 2m, Floor: 0m, FloorCapBasis: ArrangementFloorCapBasis.ReferenceRate,
+                Fixings: [new ArrangementRateFixing(Start, 4m, "synthetic-fixing-feed")]))
+        {
+            CapitalizedInterest = new(100m)
+        };
+
+        var preview = FinancialArrangementBuilder.Preview(new(definition));
+
+        preview.IsCalculated.Should().BeTrue(string.Join("; ", preview.Diagnostics.Select(d => d.Message)));
+        Amounts(preview, ArrangementCashFlowComponent.Principal).Should().Equal(203_000m);
+    }
+
+    [Fact]
+    public void A_final_payment_that_precedes_the_last_capitalization_is_refused()
+    {
+        // 2028-01-01 is a Saturday. Preceding moves the final payment to Friday 2027-12-31 while
+        // unadjusted accruals end on 2028-01-01, so the engine would repay 100,000 and then capitalize
+        // 100,000 × 10% × 365/365 = 10,000 (Actual/365) that is never repaid.
+        var definition = new FinancialArrangementDefinition(
+            FinancialArrangementTemplates.FixedRateBullet, "Synthetic PIK note", "USD", Y1, Y2, 100_000m, 12,
+            DayCountConvention.Actual365, ArrangementRateUnit.Percent, new(ArrangementRepaymentKind.Bullet), FixedRate: 10m,
+            Conventions: ScheduleConventionTerms.Empty with { PaymentCalendars = ["WEEKENDS"], BusinessDayConvention = "Preceding", AccrualAdjusted = false })
+        {
+            CapitalizedInterest = new(100m)
+        };
+
+        var preview = FinancialArrangementBuilder.Preview(new(definition), new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]));
+
+        preview.Diagnostics.Should().Contain(d => d.Code == "CapitalizedInterestAfterFinalRepayment");
+        preview.IsValid.Should().BeFalse();
+        preview.CashFlows.Should().BeEmpty();
     }
 
     [Fact]

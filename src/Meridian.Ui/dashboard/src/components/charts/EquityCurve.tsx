@@ -1,8 +1,9 @@
+import { seriesPattern } from "./series-pattern";
 // Meridian equity curve — line (with area fill) + benchmark overlay, value-axis labels,
 // gridlines, legend, crosshair readout, and an optional drawdown subpane. Mirrors the
 // performance charts in analytics / backtest reporting. Flex-fills its container and draws at its
 // measured pixel size, so axis text is never stretched (UX Phase F); the value axis sits on the left.
-import { AXIS_LABEL_STYLE, fitValueTicks, formatTimeTickLabel, selectTimeTickIndices, timeLabelSpanDays } from "./axis-ticks";
+import { AXIS_LABEL_STYLE, fitValueTicks, selectTimeTickIndices, timeTickFormatter } from "./axis-ticks";
 import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { ChartInteractionOverlay, isChartInteractive } from "./chart-interaction";
 import { useChartSize } from "./use-chart-size";
@@ -111,7 +112,7 @@ export function EquityCurve({
 
   const vTicks = fitValueTicks(min, max, valueTicks, eqB - eqT);
   const timeTickIndices = new Set(selectTimeTickIndices(Math.min(n, labels.length), plotR - plotL, timeTicks));
-  const spanDays = timeLabelSpanDays(labels.slice(0, n));
+  const timeLabel = timeTickFormatter(labels.slice(0, n), timeTickIndices);
   const axFont = { ...AXIS_LABEL_STYLE, fontSize: 12, fontWeight: 500 };
   const labelFont = AXIS_LABEL_STYLE;
 
@@ -126,25 +127,25 @@ export function EquityCurve({
         .join(" ")} L${x(n - 1).toFixed(1)},${yD(0).toFixed(1)} Z`
     : "";
 
-  const legendText = { fontFamily: AXIS_LABEL_STYLE.fontFamily, fontSize: 12, color: "var(--text-secondary, #535C65)" };
-
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+    <div className="financial-series">
       {showLegend && (
-        <div style={{ display: "flex", gap: 16, padding: "0 8px 8px", flexWrap: "wrap" }}>
+        <ul className="financial-series-key" aria-label="Series">
           {series.map((s, k) => (
-            <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 6, ...legendText }}>
-              <span style={{ width: 14, height: 0, borderTop: `2px ${s.dashed ? "dashed" : "solid"} ${s.color}` }} />
-              {s.label}
-            </span>
+            <li key={k}>
+              <svg aria-hidden="true" width="26" height="8">
+                <line x1="0" x2="26" y1="4" y2="4" stroke={s.color} strokeWidth="2" strokeDasharray={seriesPattern(s, k)} />
+              </svg>
+              <span className="min-w-0">{s.label}</span>
+            </li>
           ))}
           {drawdown && (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, ...legendText }}>
+            <li>
               <span style={{ width: 14, height: 8, background: DRAWDOWN, opacity: 0.25 }} />
               drawdown
-            </span>
+            </li>
           )}
-        </div>
+        </ul>
       )}
       <div ref={plotRef} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
       <ChartSvg
@@ -192,7 +193,7 @@ export function EquityCurve({
             <g key={"t" + i}>
               <line x1={x(i)} x2={x(i)} y1={eqT} y2={eqB} stroke={GRID} strokeWidth="0.8" opacity="0.55" />
               <text x={x(i)} y={H - 8} fill={AXIS} textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"} style={labelFont}>
-                {formatTimeTickLabel(lab, spanDays)}
+                {timeLabel(lab)}
               </text>
             </g>
           ) : null
@@ -206,11 +207,12 @@ export function EquityCurve({
         {series.map((s, k) => (
           <path
             key={k}
+            data-series={s.label}
             d={line(s.points)}
             fill="none"
             stroke={s.color}
             strokeWidth={k === 0 ? 2 : 1.5}
-            strokeDasharray={s.dashed ? "5 4" : undefined}
+            strokeDasharray={seriesPattern(s, k)} strokeLinejoin="round"
           />
         ))}
 
@@ -250,13 +252,13 @@ export function EquityCurve({
               opacity="0.8"
             />
             {series.map((s, k) => (
-              <circle key={k} cx={x(crosshairIndex)} cy={y(s.points[crosshairIndex])} r="4" fill={s.color} opacity="0.9" />
+              <circle key={k} cx={x(crosshairIndex)} cy={y(s.points[crosshairIndex])} r="4" fill={s.color} stroke={PLOT} strokeWidth="1.4" />
             ))}
-            <rect x={2} y={y(primary.points[crosshairIndex]) - 10} width={axisL - 6} height="20" fill={CROSSHAIR} rx="2" opacity="0.95" />
+            <rect x={2} y={y(primary.points[crosshairIndex]) - 10} width={axisL - 6} height="20" fill="hsl(var(--foreground))" rx="2" />
             <text
               x={(axisL - 2) / 2}
               y={y(primary.points[crosshairIndex]) + 5}
-              fill="#fff"
+              fill="hsl(var(--background))"
               textAnchor="middle"
               style={{ ...axFont, fontWeight: 600, fontSize: 13 }}
             >

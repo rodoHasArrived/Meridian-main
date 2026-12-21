@@ -65,13 +65,29 @@ public sealed class FinancialArrangementBreakEvenTests
     [Fact]
     public void Solved_coupon_recalculates_to_the_hand_computed_cash()
     {
-        // The exact break-even 0.06545436893… is reported to ten decimal places of a fraction (0.0654543689);
-        // the arrangement layer does not round coupons, so 100,000 × 0.0654543689 = 6,545.43689 in both years.
+        // The exact break-even is 0.06 + 0.011236 / 2.06 = 0.0654543689320388…, reported to sixteen decimal
+        // places of a fraction; 100,000 × 0.0654543689320388 = 6,545.43689320388 in both years.
         var result = Solve(Bullet(6m, upfrontFeePercent: 1m), Bullet(6m), ArrangementBreakEvenTerm.FixedRate);
         var preview = FinancialArrangementBuilder.Preview(new(result.SolvedDefinition!));
 
         preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Interest).Select(l => l.Amount)
-            .Should().Equal(6_545.43689m, 6_545.43689m);
+            .Should().HaveCount(2).And.OnlyContain(amount => Math.Abs(amount - 6_545.43689320388m) <= 0.00000001m);
+    }
+
+    [Fact]
+    public void A_billion_principal_solve_stays_within_the_cent_bound()
+    {
+        // The same 6%-with-1%-fee fixture scaled to 1,000,000,000. At ten decimals of a fraction the rounding
+        // alone moved discounted payments by about 0.059, above the 0.02 bound; the solve must refine instead.
+        var baseline = Bullet(6m, upfrontFeePercent: 1m) with { Principal = 1_000_000_000m };
+        var alternative = Bullet(6m) with { Principal = 1_000_000_000m };
+
+        var result = Solve(baseline, alternative, ArrangementBreakEvenTerm.FixedRate);
+
+        result.IsSolved.Should().BeTrue(string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        result.SolvedValue!.Value.Should().BeApproximately(6.5454368932m, 0.0000000001m);
+        Math.Abs(result.Residual!.Value).Should().BeLessThanOrEqualTo(result.Tolerance!.Value);
+        result.Diagnostics.Should().NotContain(d => d.Code == "BreakEvenResidualAboveTolerance");
     }
 
     [Fact]

@@ -45,10 +45,50 @@ public sealed class FinancialArrangementBreakEvenEndpointTests
         root.GetProperty("isHypothetical").GetBoolean().Should().BeTrue();
         root.GetProperty("term").GetString().Should().Be("UpfrontFee");
         root.GetProperty("unit").GetString().Should().Be("USD");
-        root.GetProperty("solvedValue").GetDecimal().Should().Be(916.70m);
+        root.GetProperty("solvedValue").GetString().Should().Be("916.70", "decimals are written as exact strings");
         var fee = root.GetProperty("solvedDefinition").GetProperty("fees")[0];
         fee.GetProperty("feeId").GetString().Should().Be("break-even-upfront-fee");
         fee.GetProperty("basis").GetString().Should().Be("FixedAmount");
+    }
+
+    [Fact]
+    public async Task Break_even_solved_definition_round_trips_exact_decimals_through_the_preview_route()
+    {
+        // 9,007,199,254,740,993 is above 2^53, so a JSON number would lose its last digit in a browser.
+        // The solved definition must come back as exact text and resubmit to the same definition hash.
+        await using var app = await CreateApp(UserPermission.ViewSecurityMaster);
+        using var client = app.GetTestClient();
+        string Large(decimal rate) => Bullet(rate).Replace("\"principal\":100000", "\"principal\":\"9007199254740993\"", StringComparison.Ordinal);
+        var request = $$"""{"baseline":{{Large(6m)}},"alternative":{{Large(5.5m)}},"term":"UpfrontFee","discountRate":6,"discountRateUnit":"Percent"}""";
+
+        var response = await client.PostAsync("/api/financial-arrangements/break-even", new StringContent(request, Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = body.RootElement;
+        root.GetProperty("isSolved").GetBoolean().Should().BeTrue();
+        var solved = root.GetProperty("solvedDefinition");
+        solved.GetProperty("principal").GetString().Should().Be("9007199254740993");
+        var hash = root.GetProperty("solvedDefinitionHash").GetString();
+
+        var preview = await client.PostAsync("/api/financial-arrangements/preview",
+            new StringContent($$"""{"definition":{{solved.GetRawText()}}}""", Encoding.UTF8, "application/json"));
+
+        preview.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var previewBody = JsonDocument.Parse(await preview.Content.ReadAsStringAsync());
+        previewBody.RootElement.GetProperty("definitionHash").GetString().Should().Be(hash);
+    }
+
+    [Fact]
+    public async Task Break_even_without_a_term_is_refused_rather_than_defaulting_to_the_fixed_rate()
+    {
+        await using var app = await CreateApp(UserPermission.ViewSecurityMaster);
+        using var client = app.GetTestClient();
+        var request = $$"""{"baseline":{{Bullet(6m)}},"alternative":{{Bullet(5m)}},"discountRate":6,"discountRateUnit":"Percent"}""";
+
+        var response = await client.PostAsync("/api/financial-arrangements/break-even", new StringContent(request, Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]

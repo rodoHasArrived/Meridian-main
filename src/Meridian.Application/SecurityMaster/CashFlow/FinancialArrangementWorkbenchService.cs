@@ -21,6 +21,8 @@ public interface IFinancialArrangementWorkbenchService
     Task<FinancialArrangementFixingInventory> FixingRequirementsAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     Task<FinancialArrangementPrepaymentScenario> PrepaymentScenarioAsync(ArrangementPrepaymentScenarioRequest request, CancellationToken ct = default);
     Task<FinancialArrangementBreakEven> BreakEvenAsync(FinancialArrangementBreakEvenRequest request, CancellationToken ct = default);
+    FinancialArrangementPutScenarios PutScenarios(ArrangementPutScenarioRequest request, CancellationToken ct = default);
+    Task<FinancialArrangementRateShiftGrid> RateShiftGridAsync(FinancialArrangementRateShiftRequest request, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -176,6 +178,33 @@ public sealed class FinancialArrangementWorkbenchService(
         ct.ThrowIfCancellationRequested();
         var result = FinancialArrangementBreakEvenSolver.Solve(request, calendars, curves);
         return issues.Count == 0 ? result : result with { Diagnostics = [.. issues, .. result.Diagnostics] };
+    }
+
+    /// <summary>
+    /// The to-maturity projection beside each hypothetical holder put, against installed calendars. Puts
+    /// are fixed-rate bullet terms, so no curve is resolved. Nothing is exercised, recorded or valued.
+    /// </summary>
+    public FinancialArrangementPutScenarios PutScenarios(ArrangementPutScenarioRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        return FinancialArrangementScenarios.PutScenarios(request, calendars);
+    }
+
+    /// <summary>
+    /// A floating arrangement under the engine's parallel reference-rate shifts, with pinned curves
+    /// resolved exactly as the preview resolves them. Nothing is recorded, hedged or posted.
+    /// </summary>
+    public async Task<FinancialArrangementRateShiftGrid> RateShiftGridAsync(FinancialArrangementRateShiftRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Definition);
+        ct.ThrowIfCancellationRequested();
+        var asOf = request.AsOfDate ?? request.Definition.StartDate;
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Definition.Currency, asOf, request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var grid = FinancialArrangementRateShifts.Grid(request, calendars, curves);
+        return issues.Count == 0 ? grid : grid with { Diagnostics = [.. issues, .. grid.Diagnostics] };
     }
 
     private async Task<(IReadOnlyList<CashFlowCurveSnapshot> Curves, IReadOnlyList<ArrangementDiagnostic> Issues)> ResolveCurvesAsync(

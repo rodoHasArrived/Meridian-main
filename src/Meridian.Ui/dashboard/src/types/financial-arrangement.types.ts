@@ -24,23 +24,33 @@ export interface FinancialArrangementTemplate {
   allowsPrepayment: boolean;
   /** Whether payment-in-kind (capitalized) interest is accepted, with bullet repayment only. */
   allowsCapitalizedInterest?: boolean;
+  /** Whether holder put rights are accepted. */
+  allowsPuts?: boolean;
   limitations: string[];
 }
 
 /** Bermudan issuer call from the first call date at a clean price in percent of par; never assumed exercised. */
 export interface ArrangementCallProvision { firstCallDate: string; cleanPricePercentOfPar: string | number }
+/** Bermudan holder put from the first put date at a clean price in percent of par; never assumed exercised. */
+export interface ArrangementPutProvision { firstPutDate: string; cleanPricePercentOfPar: string | number }
 export interface ArrangementFee { feeId: string; kind: ArrangementFeeKind; basis: ArrangementFeeBasis; amount: string | number }
 /** Voluntary prepayment right on scheduled payment dates; feeRate is on prepaid principal in the definition's rate unit. Never assumed exercised. */
 export interface ArrangementPrepaymentTerms { feeRate?: string | number | null; feeId?: string | null }
 export interface ArrangementCapitalizedInterestTerms { capitalizedSharePercent: string | number }
 export interface ArrangementRateFixing { resetDate: string; rate: string | number; source: string }
+/** What a stated floor and cap bound: reference plus spread, or the reference rate alone before the spread is added. */
+export type ArrangementFloorCapBasis = "AllInRate" | "ReferenceRate";
+/** A contractual spread effective from an accrual period start until the next step, in the definition's rate unit. */
+export interface ArrangementSpreadStep { effectiveDate: string; spread: string | number; reason: string }
 export interface ArrangementFloatingRateTerms {
   indexName: string;
   spread: string | number;
   floor?: string | number | null;
   cap?: string | number | null;
-  floorCapBasis?: "AllInRate" | "ReferenceRate";
+  floorCapBasis?: ArrangementFloorCapBasis;
   fixings?: ArrangementRateFixing[] | null;
+  /** Omitted when no step is stated, so earlier definitions keep their JSON and hash. */
+  spreadSteps?: ArrangementSpreadStep[];
 }
 
 export interface FinancialArrangementDefinition {
@@ -62,6 +72,8 @@ export interface FinancialArrangementDefinition {
   prepayment?: ArrangementPrepaymentTerms | null;
   /** Payment-in-kind: percent (above 0, at most 100) of each period's interest added to principal. Omitted when absent. */
   capitalizedInterest?: ArrangementCapitalizedInterestTerms | null;
+  /** Omitted when no put right is stated, so earlier definitions keep their hashes. */
+  puts?: ArrangementPutProvision[] | null;
   perspective?: ArrangementPerspective;
   schemaVersion?: number;
 }

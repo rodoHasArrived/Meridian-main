@@ -1,6 +1,6 @@
 # Financial Arrangement Builder
 
-**Status:** hypothetical calculations, call and prepayment scenarios, fixing requirements, account funding analysis and portable evidence. No posting authority.
+**Status:** hypothetical calculations, call, put and prepayment scenarios, a floating-rate shift grid, fixing requirements, account funding analysis and portable evidence. No posting authority.
 **Owner:** Security Master / Direct Lending (shared contractual cash-flow engine)
 **Reviewed:** 2026-12-16
 
@@ -22,7 +22,7 @@ authority.
 | --- | --- |
 | Template | `FinancialArrangementTemplates`: a bounded list of accepted rate kinds, repayments, fees and call rights, with stated limitations. |
 | Contract definition | `FinancialArrangementDefinition` (schema version 1): portable, hashable JSON. |
-| Economic components | Principal, fixed or floating interest (reference + spread, all-in floor/cap, observed fixings), repayment, fees, issuer calls, dated rate revisions. |
+| Economic components | Principal, fixed or floating interest (reference + spread with optional dated spread steps, a floor/cap on the all-in or the reference rate, observed fixings), repayment, fees, issuer calls, dated rate revisions. |
 | Calculation contract | The definition maps to one `ContractualCashFlowContract` stream (`main`). |
 | Contract revision | `ArrangementRateRevision` (effective date, rate, reason) → engine rate steps. |
 | Recorded revision history | `FinancialArrangementRevisions.Reconstruct`: recorded amendments applied in order, each with a recording date and an effective date; terms as known on any recording date and the revision that set each cash line. |
@@ -35,16 +35,16 @@ authority.
 
 ## Supported combinations
 
-| Template | Interest | Repayment | Fees | Calls | Prepayment right |
+| Template | Interest | Repayment | Fees | Calls and puts | Prepayment right |
 | --- | --- | --- | --- | --- | --- |
-| `fixed-rate-bullet` | Fixed, optional dated revisions | Bullet | Upfront, periodic fixed, exit | Bermudan issuer call from a first call date (retained, never assumed) | Optional; preserve only |
+| `fixed-rate-bullet` | Fixed, optional dated revisions | Bullet | Upfront, periodic fixed, exit | Bermudan issuer call and Bermudan holder put, each from a first date (retained, never assumed) | Optional; preserve only |
 | `fixed-rate-amortizing-loan` | Fixed, optional dated revisions | Equal principal, level payment, explicit schedule (residual is a disclosed balloon) | Upfront, periodic fixed, exit, annual on opening balance | — | Optional; preserve, or recast for equal principal and level payment |
 | `interest-only-then-amortizing-loan` | Fixed, optional dated revisions | N interest-only periods, then equal principal on the engine's payment dates | Upfront, periodic fixed, exit, annual on opening balance | — | Optional; preserve only |
-| `floating-rate-loan` | Reference + spread, all-in floor/cap, observed fixings with provenance, pinned forward curves | Bullet, equal principal, explicit schedule | Upfront, periodic fixed, exit | — | Optional; preserve, or recast for equal principal |
+| `floating-rate-loan` | Reference + spread, dated spread steps on accrual starts, floor/cap on the all-in rate or the reference rate (one stated basis), observed fixings with provenance, pinned forward curves | Bullet, equal principal, explicit schedule | Upfront, periodic fixed, exit | — | Optional; preserve, or recast for equal principal |
 
 Everything else is refused with a typed diagnostic (`Error` or `Unsupported`) rather than
-approximated: commitment fees (no drawdown model), a floor or cap on the reference rate alone, calls
-outside the bullet template, rate revisions on a floating arrangement, explicit repayments above the
+approximated: commitment fees (no drawdown model), separate bounds on both the reference and the all-in rate, a spread step inside an accrual period, calls
+and puts outside the bullet template, rate revisions on a floating arrangement, explicit repayments above the
 principal, and unknown templates.
 
 ## Methodology
@@ -56,7 +56,19 @@ principal, and unknown templates.
   (see the [projection page](contractual-cash-flow-projection.md) and [contractual schedule](contractual-schedule.md)).
   Accrual and payment adjustment are declared separately in `conventions`; a declared calendar that
   cannot be resolved blocks the calculation.
-- **Floors and caps** bound the all-in rate (reference plus spread), matching the engine.
+- **Floors and caps** have one stated `floorCapBasis`. `AllInRate` bounds reference plus spread (engine
+  `Floor`/`Cap`). `ReferenceRate` bounds the reference rate alone before the spread is added (engine
+  `ReferenceFloor`/`ReferenceCap`), as a benchmark floor in a loan agreement does. The order is fixed:
+  reference (observed fixing, or shifted forward-curve value), then reference bounds, then the spread in
+  force, then all-in bounds. With a 2% fixing, 1% spread and a 4% floor, the reference basis gives 5% and
+  the all-in basis gives 4%. A 0% reference floor turns a −0.5% fixing into 0%, so a 2% spread pays 2%.
+- **Spread steps.** `floating.spreadSteps` lists dated contractual spreads (for example a margin
+  step-up), each with a required `reason`. A step applies from its `effectiveDate` until the next step;
+  before the first step the base `spread` applies. Each date must be an accrual period start from the
+  engine's own schedule (`SpreadStepNotOnAccrualStart` otherwise), so no period is split between two
+  spreads without a stated split-accrual method. Steps are contractual terms, not amendments: an
+  amendment to a floating spread is still a new definition. Definitions and engine contracts that
+  state no reference bound or step serialize exactly as before, so retained hashes do not move.
 - **Missing fixings.** A reset on or before the as-of date needs an observed fixing; a later reset
   needs a pinned forward curve known at the as-of date and knowledge cutoff. Otherwise the
   calculation is blocked and no cash is shown; zero is never substituted. A "fixing" dated after the
@@ -157,6 +169,61 @@ is the lowest of the three.
 In the browser, enter a first call date and call price on the fixed-rate bullet template, preview, then
 choose **Project hypothetical calls**.
 
+## Holder puts and put scenarios
+
+The fixed-rate bullet template also accepts `puts`: holder (lender) rights to require redemption on
+each coupon payment date from `firstPutDate` at `cleanPricePercentOfPar`. The term is optional and
+omitted from JSON when absent, so definitions without puts keep their hashes. It maps onto the shared
+engine's existing `Put` exercise side, so no new pricing path was added. A put is never assumed: the
+ordinary preview still runs to maturity, the capability statement adds `PutOptionality: Partial`, and
+the obligation ladder lists each put as an excluded contingency.
+
+`POST /api/financial-arrangements/put-scenarios` returns the to-maturity case beside one hypothetical,
+whole-balance put per eligible date, through the same side-generic scenario code as calls. Eligibility,
+the 120-scenario bound, the `exerciseDates` filter, the present value, the effective annual rate and the
+refusal of periodic and exit fees (`PutScenarioFeeTreatmentUndetermined`) match call scenarios. The
+redeemed principal carries `rateBasis` `HypotheticalPutRedemption`. The put price's difference from par
+is a separate `RedemptionPremium` line (`HypotheticalPutPremium`); it is negative for a put below par.
+The response does not name a "best" put: nothing here models whether or when a holder would exercise.
+
+For a USD 100,000 three-year 6% annual 30/360 bullet puttable from year one at par, the base case pays
+USD 118,000. Put at year one, the holder receives USD 6,000 interest and USD 100,000 principal: USD
+106,000, a 6% effective annual rate over the 365-day year. Put at year two the holder receives USD
+112,000. At a 98% put price the year-one scenario carries a USD −2,000 redemption premium and totals
+USD 104,000. A bond with both a call and a put projects each side separately.
+
+## Floating-rate shift grid
+
+`POST /api/financial-arrangements/rate-shifts` runs a floating arrangement through every parallel shift
+the shared engine defines (−300, −200, −100, 0, +100, +200 and +300 basis points). The engine adds the
+shift to the pinned forward-curve value at each reset on or after the as-of date, then adds the spread
+in force on the reset date and applies the floor and cap on their stated basis (a reference-rate bound applies
+to the shifted reference before the spread). Observed fixings never move, and shifted reference rates are not
+truncated at zero; only the contractual floor bounds the rate. With a 0% reference floor on a 1% curve and a
+1% spread, −300 projects a 1% rate (the floor adds the full 2% the shift took below zero) where an all-in
+0% floor would project 0%. `Stress` is excluded because it needs an
+explicit rate path.
+
+When the definition states a floor or cap, each shift is also calculated by the engine with both bounds
+removed. Each period then reports `interest`, `unboundedInterest`, `boundEffect` (their difference) and
+`bound`: `Floor` when the floor raised interest, `Cap` when the cap lowered it, `None` otherwise. Floating
+templates have rate-independent principal, so periods and balances align across shifts. A period that
+does not align is refused with `RateShiftPeriodsMisaligned` rather than filled with zero. Without a
+pinned curve covering future resets, the base case is refused (`ForwardCurveMissing`,
+`BaseCaseNotCalculated`) and no shift is shown. Amounts are positive payments for either perspective.
+
+For USD 360,000 quarterly Actual/360 from 2026-01-01 to 2026-07-01 at reference plus 1%, the first
+reset is observed at 4%. That period's 90 days pay USD 4,500 under every shift. A 4% forward curve
+projects the 91-day second period at 1,000 × 91 × rate: USD 1,820 to 7,280 from −300 to +300. With
+an all-in floor of 4% and cap of 7%, that period pays USD 3,640 at −300, −200 and −100, and USD 6,370 at
++200 and +300. The floor adds USD 1,820 at −300 and USD 910 at −200. The cap removes USD 910 at +300. At
+−100 the rate sits exactly on the floor, so no effect is reported.
+
+The grid is a deterministic what-if over contractual terms. It is not a risk measure, volatility,
+probability, option value or fair value, and it creates no hedge. In the browser, a floating
+arrangement shows **Shift the projected reference rate**. Pin the forward curve with the reference
+index name as the role; without a pin the grid is refused.
+
 ## Voluntary prepayment
 
 A definition can state the borrower's right to prepay principal with an optional `prepayment` term:
@@ -215,7 +282,7 @@ mirrors the engine's reset selection.
 
 | Status | Meaning |
 | --- | --- |
-| `Observed` | A supplied fixing with provenance dated on or before the as-of date. Shows the all-in rate after the all-in floor and cap and which bound applied. |
+| `Observed` | A supplied fixing with provenance dated on or before the as-of date. Shows the all-in rate (reference after any reference bound, plus the spread in force on the reset date, after any all-in bound) and which bound applied: `ReferenceFloor`, `ReferenceCap`, `AllInFloor` or `AllInCap`. |
 | `MissingObservation` | The reset precedes the as-of date and no fixing exists. The preview is blocked (`HistoricalFixingMissing`). |
 | `ForwardCurveAvailable` | The reset is on or after the as-of date and the resolved pinned curve covers it without extrapolation. |
 | `ForwardCurveRequired` | No resolved curve covers the reset. The preview is blocked (`ForwardCurveMissing`). |
@@ -361,6 +428,8 @@ All routes require View Security Master or View Direct Lending and change nothin
 - `POST /api/financial-arrangements/evidence/export` — the same request as preview; returns the complete package as JSON bytes after successful calculation and reproduction.
 - `POST /api/financial-arrangements/call-scenarios` — `{ "definition": {...}, "asOfDate", "exerciseDates", "discountRate", "discountRateUnit" }`
 - `POST /api/financial-arrangements/fixing-requirements` — the same request as preview.
+- `POST /api/financial-arrangements/put-scenarios` — `{ "definition": {...}, "asOfDate", "knowledgeCutoff", "exerciseDates", "discountRate", "discountRateUnit" }`
+- `POST /api/financial-arrangements/rate-shifts` — `{ "definition": {...}, "asOfDate", "knowledgeCutoff", "curvePins" }`; floating templates only.
 - `POST /api/financial-arrangements/prepayment-scenario` — `{ "definition": {...}, "prepayments": [{ "date", "amount" }], "application": "PreserveInstallments" | "RecastInstallments", "asOfDate", "knowledgeCutoff", "discountRate", "discountRateUnit", "rateScenario", "curvePins" }`
 - `POST /api/financial-arrangements/break-even` — `{ "baseline": {...}, "alternative": {...}, "term": "FixedRate" | "FloatingSpread" | "UpfrontFee", "discountRate", "discountRateUnit", "knowledgeCutoff", "rateScenario", "curvePins" }`; returns the solved value in the alternative's unit, the three discounted totals, the residual and a solved hypothetical definition.
 - `POST /api/financial-arrangements/evidence/replay` — `{ "packageJson": "<original file text>" }`; returns `verified`, `packet`, `replay` and diagnostics. Monetary operands in this response are exact strings.
@@ -464,10 +533,15 @@ evidence packets.
 
 Supported on `fixed-rate-bullet` and on `floating-rate-loan` with bullet repayment. Refused rather
 than approximated: amortizing repayment (how capitalized amounts amortize is a separate term), call
-provisions (a call price in percent of par does not say whether par is original or accreted), a
-prepayment right (coverage of capitalized interest is unstated), a negative fixed rate or revision,
-and a floating PIK without an all-in floor of at least zero. A borrower PIK toggle is not
-represented. The `CapitalizedInterest` capability is stated only for PIK definitions and leaves PIK
+provisions and holder puts (a call or put price in percent of par does not say whether par is
+original or accreted), a prepayment right (coverage of capitalized interest is unstated), a negative
+fixed rate or revision, a floating PIK without a floor that keeps the all-in rate at or above zero
+(an all-in floor of at least zero, or a reference-rate floor plus the lowest stated spread of at
+least zero), and a resolved schedule whose final principal payment precedes a capitalization (for
+example `Preceding` with unadjusted accruals, `CapitalizedInterestAfterFinalRepayment`). A borrower
+PIK toggle is not represented. In the obligation ladder, principal repaid on or after a
+curve-dependent capitalization, and later interest on the accreted balance, are labelled
+`ProjectedFromCurve`. The `CapitalizedInterest` capability is stated only for PIK definitions and leaves PIK
 income recognition, accretion accounting and impairment undetermined.
 
 Worked example: USD 100,000 at 10% for three annual 30/360 periods with 50% PIK pays 5,000, 5,250
@@ -486,9 +560,13 @@ curves and PIK are exactly what a preview of the solved definition shows.
 
 Both arrangements must advance the same principal on the same start date in the same currency and
 from the same perspective; the discount rate and its unit are required. A rate or spread is
-searched between 0% and 100% by bisection and reported to ten decimal places of a fraction, in the
-alternative's own rate unit; an upfront fee is the start-date gap rounded to the cent. The solved
-definition is recalculated and its residual is reported against a bound of a cent per cash date.
+searched between 0% and 100% by bisection and reported to sixteen decimal places of a fraction, in
+the alternative's own rate unit; an upfront fee is the start-date gap rounded to the cent. The solved
+definition is recalculated and its residual is reported against a bound of a cent per cash date; a
+residual above the bound is a blocking `BreakEvenResidualAboveTolerance` error, so the result is not
+solved and its terms cannot be added to the comparison. The request's `term` is required; an omitted
+term is refused with 400 rather than defaulting. The response writes decimals as exact strings so the
+solved definition round-trips through the browser unchanged.
 A dearer alternative has no nonnegative fee, an alternative dearer even at 0% or unable to reach
 the baseline at 100% (for example under a binding cap) has no break-even in range, and a fixed
 alternative with dated rate revisions is refused because the rate to solve is ambiguous.
@@ -502,9 +580,10 @@ to the comparison when the analyst chooses to.
 
 ## Not supported
 
-Fair value, option value, exercise probability or optimization, call scenarios with periodic or exit fees, partial calls, puts, notice-period modeling, prepayment between payment dates, prepayment scenarios with periodic or exit fees, behavioural prepayment speeds on arrangements, risk and exposure, inclusion of the
+Fair value, option value, exercise probability or optimization, call and put scenarios with periodic or exit fees, partial calls or puts,
+puts on loan templates, non-parallel or explicit-path rate stresses, separate bounds on both the reference and the all-in rate, mid-period spread steps, spread steps on fixed-rate templates, notice-period modeling, prepayment between payment dates, prepayment scenarios with periodic or exit fees, behavioural prepayment speeds on arrangements, risk and exposure, inclusion of the
 arrangement obligation ladder in governed treasury or account cash forecasts, reporting-currency
-conversion of the ladder, accounting accrual or fee amortization, PIK toggles or PIK with amortization, calls or prepayment, break-even solves of more than one term, drawdowns and revolving balances, commitment
+conversion of the ladder, accounting accrual or fee amortization, PIK toggles or PIK with amortization, calls, puts or prepayment, break-even solves of more than one term, drawdowns and revolving balances, commitment
 fees, multi-currency or multi-leg arrangements, server persistence or lossless editing of imported
 drafts, document ingestion, and any
 transaction authority.
@@ -537,6 +616,14 @@ mixed directions and currencies, curve-projected versus observed-fixing interest
 curves, exclusion without a zero rate, past advances, unexercised calls and request bounds.
 `FinancialArrangementEndpointTests` covers both routes over HTTP, and
 `financial-arrangement-obligation-panel.test.tsx` covers the browser panel, including an accessibility check.
+`FinancialArrangementReferenceBoundsAndSpreadStepTests` (`Meridian.Contracts.UnitTests`) adds hand-worked
+reference-rate floors and caps against the all-in basis, a zero floor on a negative fixing, the engine
+mapping, the fixing inventory's bound labels, a quarterly spread step-up (USD 1,500, 1,500, 1,625, 1,625),
+the spread in force per observed reset, refused mid-period, unreasoned, duplicate and out-of-term steps,
+unchanged serialized bytes without the new terms, engine refusals on fixed streams and inverted
+reference collars, and the shift grid's reference-floor attribution.
+`FinancialArrangementFloatingTermsEndpointTests` (`Meridian.Tests`) posts both terms in the browser's
+string-decimal shape, and `financial-arrangement-builder.floating.test.ts` covers the browser mapping.
 `FinancialArrangementScenarioTests` (`Meridian.Contracts.UnitTests`) adds hand-worked call scenarios
 (base retention, year-one and year-two calls, borrower perspective, upfront fees, refused fees and
 dates, later as-of, unchanged definition) and fixing inventories (missing past fixing, observed
@@ -560,3 +647,12 @@ the route, PIK terms over HTTP and permissions, and `financial-arrangement-break
 covers the browser solver and PIK authoring.
 The [implementation assessment](../engineering/financial-arrangement-replay-assessment.md) records
 the reviewed baseline, ownership, opportunity portfolio, selected scope and executed validation.
+`FinancialArrangementPutAndRateShiftTests` (`Meridian.Contracts.UnitTests`) adds hand-worked put and
+shift fixtures. The put fixtures cover retention to maturity, unchanged JSON without puts, year-one and
+year-two puts, a below-par put, borrower signs, a call and a put on one bond, refusals and the ladder
+contingency. The shift fixtures cover every shift on an observed-plus-projected floater, the
+period-by-period floor and cap attribution, borrower parity, a missing curve, fully observed periods
+and fixed-rate refusal. `FinancialArrangementPutAndRateShiftEndpointTests` (`Meridian.Tests`) covers
+both routes over HTTP, permission refusal, and a refused curve recorded after the as-of date. The
+browser `financial-arrangement-sensitivity-panel.test.tsx` covers both panels, input refusals and an
+accessibility check.

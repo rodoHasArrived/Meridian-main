@@ -8,6 +8,9 @@ using Meridian.Execution.Margin;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Ledger;
+using CommissionAllocation = Meridian.FSharp.Ledger.CommissionAllocation;
+using FillAllocation = Meridian.FSharp.Ledger.FillAllocation;
+using TradeAccounting = Meridian.FSharp.Ledger.TradeAccounting;
 using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Execution.Services;
@@ -599,7 +602,8 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
             var hadPreviousExposure = previousPosition is not null &&
                 (previousPosition.Quantity != 0m || previousPosition.HasOwnerExposure);
             var currentInputs = Meridian.Contracts.Operations.MarketDataInputEvidenceTags.Freeze(report.MarketDataEvidence);
-            var closesExisting = quantityBefore != 0m && Math.Sign(quantityBefore) != Math.Sign(signedQty);
+            var allocation = TradeAccounting.AllocateFill(quantityBefore, signedQty, explicitCosts, CommissionAllocation.ClosingLegFirst);
+            var closesExisting = allocation.ClosingQuantity > 0m;
             var openingInputs = previousPosition?.OpeningMarketDataEvidence;
             var resultInputs = closesExisting
                 ? Meridian.Contracts.Operations.MarketDataInputEvidenceTags.Freeze(
@@ -607,8 +611,7 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
                     .Concat(currentInputs is { Count: > 0 } ? currentInputs : new Meridian.Contracts.Operations.MarketDataInputEvidence[] { new() }).ToArray())
                 : currentInputs;
             var purchasedAccruedBefore = previousPosition?.PurchasedAccruedInterest ?? 0m;
-            ApplyFillToAccount(account, report.Symbol, signedQty, fillPrice,
-                explicitCosts, report.Timestamp, report.OrderId,
+            ApplyFillToAccount(account, report.Symbol, allocation, fillPrice, report.Timestamp,
                 ownerAccountId, multiplier, faceValueSizing, lotUnit, economicMultiplier, variationMargin, capture,
                 _canonicalAccountingRequired ? PaperSessionFillRecord.ComputeCanonicalFillId(report) : null,
                 LedgerSecurityId(report), strictSecurityIdentity: report.SecurityId is { } stated && stated != Guid.Empty);
@@ -617,13 +620,10 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
 
             if (account.Positions.TryGetValue(report.Symbol, out var remainingPosition))
             {
-                var crossedIntoNewExposure = quantityBefore != 0m && remainingPosition.Quantity != 0m
-                    && Math.Sign(quantityBefore) != Math.Sign(remainingPosition.Quantity);
                 remainingPosition.RetainAccountingIdentity(report.AccountingSecurityId, report.AccountingRunId,
                     PaperSessionFillRecord.ComputeCanonicalFillId(report), report.Timestamp,
-                    opensNewHistory: !hadPreviousExposure || crossedIntoNewExposure);
-                if (!closesExisting || remainingPosition.Quantity != 0m
-                    && Math.Sign(quantityBefore) != Math.Sign(remainingPosition.Quantity))
+                    opensNewHistory: !hadPreviousExposure || allocation.IsReversal);
+                if (!closesExisting || allocation.IsReversal)
                 {
                     var priorInputs = quantityBefore != 0m && !closesExisting
                         && openingInputs is not { Count: > 0 }
@@ -997,11 +997,9 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
     private void ApplyFillToAccount(
         AccountState account,
         string symbol,
-        decimal signedQty,
+        in FillAllocation allocation,
         decimal price,
-        decimal commission,
         DateTimeOffset ts,
-        string orderId,
         string? ownerAccountId,
         decimal contractMultiplier,
         bool usesFaceValuePricing,
@@ -1082,49 +1080,32 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
 
         // Attribution runs before the position math so it records the fill regardless of
         // which branch below applies it, and never depends on the resulting quantity.
-        pos.AttributeFill(ownerAccountId, signedQty, contractMultiplier);
+        pos.AttributeFill(ownerAccountId, allocation.Execution, contractMultiplier);
         if (_canonicalAccountingRequired)
         {
             pos.MarkObservedAtUtc = ts.ToUniversalTime();
             pos.MarkSource = "ExecutionFill";
         }
 
-        // A fill that crosses through zero closes the existing side first, then opens
-        // the residual on the opposite side — the residual must not be dropped.
-        // Commission is charged once, on the closing leg.
+        // Close first on a reversal. The residual opens at the new lot's price.
         if (pos.UsesVariationMargin)
         {
-            ApplyVariationMarginFill(account, pos, symbol, signedQty, price, commission, ts, capture);
+            ApplyVariationMarginFill(account, pos, symbol, allocation, price, ts, capture);
         }
-        else if (signedQty > 0 && pos.Quantity < 0)
+        else
         {
-            var coverQty = Math.Min(signedQty, -pos.Quantity);
-            ApplyCoverShort(account, pos, symbol, coverQty, price, commission, ts, capture);
-
-            var residualQty = signedQty - coverQty;
-            if (residualQty > 0m)
-                ApplyBuy(account, pos, symbol, residualQty, price, 0m, ts, capture);
-        }
-        else if (signedQty > 0)
-        {
-            ApplyBuy(account, pos, symbol, signedQty, price, commission, ts, capture);
-        }
-        else if (signedQty < 0 && pos.Quantity > 0)
-        {
-            var closeQty = Math.Min(-signedQty, pos.Quantity);
-            ApplySellLong(account, pos, symbol, closeQty, price, commission, ts, capture);
-
-            var residualQty = -signedQty - closeQty;
-            if (residualQty > 0m)
-                ApplyShortSell(account, pos, symbol, residualQty, price, 0m, ts, capture);
-        }
-        else if (signedQty < 0)
-        {
-            ApplyShortSell(account, pos, symbol, -signedQty, price, commission, ts, capture);
+            if (allocation.CoverShort > 0m)
+                ApplyCoverShort(account, pos, symbol, allocation.CoverShort, price, allocation.ClosingCommission, ts, capture);
+            if (allocation.CloseLong > 0m)
+                ApplySellLong(account, pos, symbol, allocation.CloseLong, price, allocation.ClosingCommission, ts, capture);
+            if (allocation.OpenLong > 0m)
+                ApplyBuy(account, pos, symbol, allocation.OpenLong, price, allocation.OpeningCommission, ts, capture);
+            if (allocation.OpenShort > 0m)
+                ApplyShortSell(account, pos, symbol, allocation.OpenShort, price, allocation.OpeningCommission, ts, capture);
         }
 
-        if (commission > 0)
-            PostCommissionEntry(account, symbol, commission, ts);
+        if (allocation.Commission > 0)
+            PostCommissionEntry(account, symbol, allocation.Commission, ts);
 
         pos.MarketPrice = price;
 
@@ -1146,18 +1127,15 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
         AccountState account,
         PaperPosition pos,
         string symbol,
-        decimal signedQty,
+        in FillAllocation allocation,
         decimal price,
-        decimal commission,
         DateTimeOffset ts,
         FillAccountingCapture capture)
     {
-        var remaining = signedQty;
-
-        if (pos.Quantity != 0m && Math.Sign(signedQty) != Math.Sign(pos.Quantity))
+        var closeQty = allocation.ClosingQuantity;
+        if (closeQty > 0m)
         {
-            var closeQty = Math.Min(Math.Abs(signedQty), Math.Abs(pos.Quantity));
-            var signedClose = Math.Sign(pos.Quantity) * closeQty;
+            var signedClose = allocation.CloseLong - allocation.CoverShort;
             pos.ConsumeLots(closeQty, _lotSelectionMethod, isCoveringShort: pos.Quantity < 0m);
 
             var cashFlow = pos.Money(signedClose, price - pos.LastSettlementPrice);
@@ -1173,10 +1151,9 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
                 pos.CostBasis = 0m;
                 pos.LastSettlementPrice = 0m;
             }
-
-            remaining = signedQty + signedClose;
         }
 
+        var remaining = allocation.SignedOpening;
         if (remaining != 0m)
         {
             var heldQty = Math.Abs(pos.Quantity);
@@ -1190,15 +1167,15 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
             pos.Quantity = newQty;
         }
 
-        account.Cash -= commission;
+        account.Cash -= allocation.Commission;
     }
 
     /// <summary>
     /// Settles the daily variation margin of an open futures position in <paramref name="accountId"/>
     /// at <paramref name="settlementPrice"/>: cash and realized P&amp;L move by
     /// (settlement − last settlement) × quantity × multiplier, and the settlement becomes the new
-    /// reference price, so the position's unrealized P&amp;L returns to zero at that price. Mirrors
-    /// <c>FuturePosition.SettleDaily</c>. Returns the cash moved; zero, and nothing changes, for a
+    /// reference price, so the position's unrealized P&amp;L returns to zero at that price.
+    /// Returns the cash moved; zero, and nothing changes, for a
     /// flat position, a notional-model position, or an account or symbol that is not held.
     /// </summary>
     public decimal ApplyVariationMarginSettlement(
@@ -1317,16 +1294,15 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
         AccountState account,
         PaperPosition pos,
         string symbol,
-        decimal qty,
+        decimal coverQty,
         decimal price,
         decimal commission,
         DateTimeOffset ts,
         FillAccountingCapture capture)
     {
-        var coverQty = Math.Min(qty, Math.Abs(pos.Quantity));
         var proceedsRemoved = pos.ConsumeLots(coverQty, _lotSelectionMethod, isCoveringShort: true);
         var coverCost = pos.Money(coverQty, price);
-        var realised = proceedsRemoved - coverCost;
+        var realised = TradeAccounting.RealizedPnl(isShort: true, coverCost, proceedsRemoved);
 
         // Release proportional short margin collateral back to cash.
         var marginReleased = 0m;
@@ -1363,16 +1339,15 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
         AccountState account,
         PaperPosition pos,
         string symbol,
-        decimal qty,
+        decimal closeQty,
         decimal price,
         decimal commission,
         DateTimeOffset ts,
         FillAccountingCapture capture)
     {
-        var closeQty = Math.Min(qty, pos.Quantity);
         var costBasisRemoved = pos.ConsumeLots(closeQty, _lotSelectionMethod, isCoveringShort: false);
         var proceeds = pos.Money(closeQty, price);
-        var realised = proceeds - costBasisRemoved;
+        var realised = TradeAccounting.RealizedPnl(isShort: false, proceeds, costBasisRemoved);
 
         // For margin positions, proportionally repay the broker loan before crediting cash.
         var loanRepaid = 0m;

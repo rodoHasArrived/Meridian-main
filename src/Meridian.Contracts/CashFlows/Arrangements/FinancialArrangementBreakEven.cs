@@ -19,12 +19,13 @@ public enum ArrangementBreakEvenTerm
 /// <summary>
 /// Solve one term of <paramref name="Alternative"/> so its discounted payments equal those of
 /// <paramref name="Baseline"/> at one analytical discount rate. Both arrangements must fund the same
-/// principal on the same start date from the same perspective and currency.
+/// principal on the same start date from the same perspective and currency. <paramref name="Term"/> is
+/// required in JSON: an omitted term is refused rather than defaulting to the fixed rate.
 /// </summary>
 public sealed record FinancialArrangementBreakEvenRequest(
     FinancialArrangementDefinition Baseline,
     FinancialArrangementDefinition Alternative,
-    ArrangementBreakEvenTerm Term,
+    [property: JsonRequired] ArrangementBreakEvenTerm Term,
     decimal? DiscountRate,
     ArrangementRateUnit? DiscountRateUnit,
     DateTimeOffset? KnowledgeCutoff = null,
@@ -38,7 +39,7 @@ public sealed record FinancialArrangementBreakEvenRequest(
 /// </summary>
 /// <remarks>
 /// <para><c>StatedValue</c>: The alternative's own value of the solved term (zero for an additional upfront fee).</para>
-/// <para><c>Residual</c>: Achieved minus baseline discounted payments after re-calculating the solved definition; the reported precision of the solved value bounds it.</para>
+/// <para><c>Residual</c>: Achieved minus baseline discounted payments after re-calculating the solved definition. A residual above <c>Tolerance</c> is a blocking diagnostic, so the result is not solved.</para>
 /// </remarks>
 public sealed record FinancialArrangementBreakEven(
     ArrangementBreakEvenTerm Term,
@@ -78,8 +79,11 @@ public static class FinancialArrangementBreakEvenSolver
     /// <summary>Lowest and highest rate or spread searched, as fractions.</summary>
     public const decimal SearchLow = 0m, SearchHigh = 1m;
 
-    private const decimal Precision = 0.0000000001m;
-    private const int MaxIterations = 80;
+    // Bisection stops at 1e-16 of a fraction, so rate rounding moves discounted payments by far less than a cent
+    // even on very large principals; a residual above the bound still blocks the result.
+    private const decimal Precision = 0.0000000000000001m;
+    private const int SolvedDecimals = 16;
+    private const int MaxIterations = 120;
 
     public const string Methodology =
         "Break-even equates discounted payments: each payment on or after the common start date is discounted at one user-supplied "
@@ -249,7 +253,7 @@ public static class FinancialArrangementBreakEvenSolver
                 else
                     high = mid;
             }
-            var fractionSolved = decimal.Round((low + high) / 2m, 10, MidpointRounding.AwayFromZero);
+            var fractionSolved = decimal.Round((low + high) / 2m, SolvedDecimals, MidpointRounding.AwayFromZero);
             solved = fractionSolved * factor;
             solvedDefinition = WithFraction(fractionSolved);
         }
@@ -258,11 +262,12 @@ public static class FinancialArrangementBreakEvenSolver
         if (!Calculated(achieved, "Alternative"))
             return Refused(asOf, r, target, statedPv, stated, unit, evaluations);
         var residual = achieved.Pv!.Value - target;
-        // A solved fee is rounded to the cent and a solved rate to ten decimals; a cent per cash date bounds the residual.
+        // A solved fee is rounded to the cent and a solved rate to sixteen decimals of a fraction; a cent per cash date
+        // bounds the residual. A result outside the bound is blocking, so it is never offered as solved terms.
         var tolerance = 0.01m * Math.Max(1, achieved.Preview.CashFlows
             .Where(l => l.Component != ArrangementCashFlowComponent.CapitalizedInterest).Select(l => l.Date).Distinct().Count());
         if (Math.Abs(residual) > tolerance)
-            Add("BreakEvenResidualAboveTolerance", ArrangementDiagnosticSeverity.Warning, "term",
+            Add("BreakEvenResidualAboveTolerance", ArrangementDiagnosticSeverity.Error, "term",
                 $"The solved definition misses the baseline by {residual:N4}, more than the {tolerance:N2} bound of a cent per cash date; inspect the alternative for discontinuities.");
         Add("BreakEvenIsAnalytical", ArrangementDiagnosticSeverity.Info, "methodology",
             "The solved value equalizes discounted payments at the stated discount rate only; it is not a price, offer or fair value.");

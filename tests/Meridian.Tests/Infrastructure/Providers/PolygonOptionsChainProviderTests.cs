@@ -182,4 +182,74 @@ public sealed partial class PolygonOptionsChainProviderTests
             return response;
         }
     }
+
+    [Theory]
+    [InlineData(true, "C")]
+    [InlineData(false, "C")]
+    [InlineData(true, "P")]
+    [InlineData(false, "P")]
+    public async Task BinaryResearch_FixedCashAndKpiScale_NeverEnterStandardOptionChain(bool kpi, string right)
+    {
+        var row = Reference(right: right);
+        var ticker = Ticker(right: right, root: kpi ? "KACME" : "B1CME");
+        row["ticker"] = ticker;
+        row["type"] = "binary";
+        row["underlying_type"] = kpi ? "kpi" : "equity";
+        row["underlying_ticker"] = kpi ? "KACME" : "ACME";
+        row["exercise_style"] = "european";
+        row["primary_exchange"] = kpi ? "XCBO" : "XASE";
+        row["shares_per_contract"] = kpi ? 1 : 100;
+        row["additional_underlyings"] = new JsonArray(new JsonObject
+        { ["type"] = "currency", ["underlying"] = "USD", ["amount"] = kpi ? 1 : 100 });
+        if (kpi)
+        {
+            row["company_ticker"] = "ACME";
+            row["metric"] = "Revenue ($b)";
+            row["reporting_period"] = "2026Q4";
+            row["report_time"] = "PM";
+            row["scale"] = 1_000_000_000;
+        }
+        using var handler = Market(row, Snapshot(), single: true);
+        using var http = new HttpClient(handler);
+        var provider = Create(http);
+        var contract = await provider.GetBinaryResearchContractAsync(ticker);
+        contract.Threshold.Should().Be(kpi ? 100_000_000_000m : 100m);
+        contract.PremiumUsd(0.40m).Should().Be(kpi ? 0.40m : 40m);
+        var expiry = new DateTimeOffset(2026, 12, 18, 22, 0, 0, TimeSpan.Zero);
+        var direction = right == "C" ? 1m : -1m;
+        var evidence = new BinarySettlementEvidence(ticker, "ACME", kpi ? "Revenue ($b)" : null,
+            kpi ? "2026Q4" : null, Expiry, contract.Threshold + direction, expiry, new string('a', 64),
+            kpi ? null : expiry.AddHours(-1));
+        contract.IndicativePayoutUsd(evidence, expiry).Should().Be(kpi ? 1m : 100m);
+        contract.IndicativePayoutUsd(evidence with { ReportedValue = contract.Threshold - direction }, expiry).Should().Be(0m);
+        contract.IndicativePayoutUsd(evidence with { ReportedValue = contract.Threshold }, expiry).Should().BeNull();
+        contract.IndicativePayoutUsd(evidence, expiry.AddSeconds(-1)).Should().BeNull();
+        contract.IndicativePayoutUsd(evidence with { Metric = "wrong" }, expiry).Should().BeNull();
+        contract.IndicativePayoutUsd(evidence with { DocumentHash = "invalid" }, expiry).Should().BeNull();
+        contract.IndicativePayoutUsd(evidence with { OfficialEquityCloseAt = expiry.AddMinutes(1) }, expiry).Should().BeNull();
+        if (!kpi)
+        {
+            contract.IndicativePayoutUsd(evidence with { OfficialEquityCloseAt = null }, expiry).Should().BeNull();
+            contract.IndicativePayoutUsd(evidence with { OfficialEquityCloseAt = expiry.AddDays(-1) }, expiry).Should().BeNull();
+            contract.IndicativePayoutUsd(evidence with { AvailableAt = expiry.AddHours(-2) }, expiry).Should().BeNull();
+        }
+        var early = evidence with { AvailableAt = expiry.AddDays(-1) };
+        contract.IndicativePayoutUsd(early, expiry.AddDays(-1)).Should().BeNull();
+        if (kpi)
+            contract.IndicativePayoutUsd(early, expiry).Should().Be(1m);
+        else
+            contract.IndicativePayoutUsd(early, expiry).Should().BeNull();
+        var standard = () => provider.GetExpirationsAsync("ACME");
+        await standard.Should().ThrowAsync<OptionsDataUnavailableException>();
+
+        var invalid = () => provider.GetBinaryResearchContractAsync(ticker);
+        if (kpi)
+        {
+            row["underlying_ticker"] = "KOTHER";
+            await invalid.Should().ThrowAsync<OptionsDataUnavailableException>();
+            row["underlying_ticker"] = "KACME";
+        }
+        row["additional_underlyings"] = null;
+        await invalid.Should().ThrowAsync<OptionsDataUnavailableException>();
+    }
 }

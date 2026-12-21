@@ -44,32 +44,6 @@ public sealed class ImplementsAdrAttribute : Attribute
 }
 
 /// <summary>
-/// Marks a method or property as a documented contract that must be implemented.
-/// </summary>
-[AttributeUsage(AttributeTargets.Method | AttributeTargets.Property, AllowMultiple = false)]
-public sealed class DocumentedContractAttribute : Attribute
-{
-    /// <summary>
-    /// The contract name for documentation generation.
-    /// </summary>
-    public string ContractName { get; }
-
-    /// <summary>
-    /// Description of the contract requirements.
-    /// </summary>
-    public string? Requirements { get; set; }
-
-    /// <summary>
-    /// Creates a new DocumentedContractAttribute.
-    /// </summary>
-    /// <param name="contractName">The contract name.</param>
-    public DocumentedContractAttribute(string contractName)
-    {
-        ContractName = contractName ?? throw new ArgumentNullException(nameof(contractName));
-    }
-}
-
-/// <summary>
 /// Metadata extracted from ImplementsAdrAttribute for verification.
 /// </summary>
 public sealed record AdrImplementation(

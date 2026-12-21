@@ -161,6 +161,11 @@ public static partial class ContractualCashFlowEngine
             Require(!string.IsNullOrWhiteSpace(s.StreamId) && s.Principal >= 0 && s.PaymentMonths is >= 0 and <= 1200, "Stream identity, principal or cadence is invalid.");
             Require(Enum.IsDefined(s.DayCount) && s.DayCount != DayCountConvention.Unknown && Enum.IsDefined(s.Amortization) && Enum.IsDefined(s.Direction), "Unknown day count, amortization or direction.");
             Require(s.PikFraction is >= 0 and <= 1 && s.PrepaymentPenaltyRate >= 0 && (s.Floor is null || s.Cap is null || s.Floor <= s.Cap), "Invalid PIK, penalty, floor or cap.");
+            Require(s.ReferenceFloor is null && s.ReferenceCap is null && s.SpreadSteps is null || s.IndexName is not null,
+                "Reference-rate bounds and spread steps apply only to an indexed stream.");
+            Require(s.ReferenceFloor is null || s.ReferenceCap is null || s.ReferenceFloor <= s.ReferenceCap, "The reference-rate floor exceeds its cap.");
+            Require(s.SpreadSteps is null || s.SpreadSteps.Count is > 0 and <= 1200 && s.SpreadSteps.All(p => p is not null && p.EffectiveDate > contract.IssueDate && p.EffectiveDate < contract.MaturityDate),
+                "Spread steps must be strictly inside the term.");
             Require((s.OpeningBalance is null) == (s.OpeningBalanceDate is null) && s.OpeningBalance is not < 0, "Opening balance requires its evidence date.");
             Require(s.OpeningBalanceDate is null || s.OpeningBalanceDate <= request.ValuationDate, "Opening balance evidence is after valuation.");
             Require(s.OpeningBalanceDate is null || s.OpeningBalanceDate >= contract.IssueDate, "Opening balance evidence precedes origination.");
@@ -177,6 +182,7 @@ public static partial class ContractualCashFlowEngine
             Unique(s.RateSteps?.Select(p => p.EffectiveDate), "rate step");
             Unique(s.NotionalSchedule?.Select(p => p.EffectiveDate), "notional step");
             Unique(s.Resets?.Select(p => p.ResetDate), "reset");
+            Unique(s.SpreadSteps?.Select(p => p.EffectiveDate), "spread step");
             Unique(s.CouponAmounts?.Select(p => p.PaymentDate), "coupon amount");
         }
         var ids = contract.Streams.Select(s => s.StreamId).ToHashSet(StringComparer.Ordinal);

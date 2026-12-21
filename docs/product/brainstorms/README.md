@@ -65,6 +65,7 @@ This review is refreshed at the 2026-12-17 inspected revision. The source and ro
 | `CAP` | Fund capital architecture and development opportunities | 2026-12-11, updated 2026-12-14 | ranked list | Kept in place: [fund-capital-discovery.md](fund-capital-discovery.md) | — |
 | `CUR` | Current-state operator, evidence and close opportunities | 2026-12-17 | 4 | Open: cross-lane action handoff, close replay, Number Passport and reciprocal intercompany review | — |
 | `IDR` | Investment discovery and research origination | 2026-12-17 | 20 | Research hypotheses and existing workflow boundaries; [review](../reviews/investment-discovery-review-2026-12-17.md) | — |
+| `PAH` | Historical attribution and research continuity | 2026-12-18 | 3 | Browser date selection builds on the retained attribution comparison; evidence-linked financing and cross-surface continuity remain hypotheses | — |
 
 Related follow-up reviews: [Strategy/OMS governance review (2026-12-06)](../reviews/strategy-oms-governance-review-2026-12-06.md)
 re-checked the `SOG` ideas and added two missed gaps. [Recurring opportunity review (2026-12-03)](../reviews/recurring-opportunity-review-2026-12-03.md)
@@ -95,6 +96,12 @@ These ideas no longer need a backlog row. They are regression surfaces now.
 States: **Partial** means some of the proposal exists and the remaining gap is named. **Not
 started** means no matching code was found at the baseline. Effort: S = days, M = 1–2 weeks,
 L = 1+ month.
+
+| Origin | Opportunity | State at 2026-12-18 review | Effort | Smallest useful experiment |
+| --- | --- | --- | --- | --- |
+| `PAH-1` | Trace financing lines in a historical run comparison to retained contributing evidence | Proposed; comparison calculates lines, but a provenance drill-through was not established by this review. | M | Compare a synthetic month with a charge and an offset, and expose the existing selected evidence without a second selection algorithm. |
+| `PAH-2` | Carry a historical attribution question between browser and desktop | Proposed; desktop consumes the same service but its date selection and scoped handoff require investigation. | M | Reopen one authorized run and date without repeating an action; reject ambiguous scope. |
+| `PAH-3` | Distinguish an unavailable snapshot window from an observed flat result throughout research | Proposed cross-surface audit; the attribution service already rejects summary-only runs. | M | Test a summary-only run and a genuine zero in one neighboring consumer; retain distinct messages. |
 
 ### 1. Data trust into strategy and execution
 

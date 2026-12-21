@@ -117,6 +117,7 @@ public sealed partial class BacktestEngine(
 
         // A run bound to a sealed research working set reads only data the set sealed, unchanged.
         ResearchWorkingSetEvidence? workingSetEvidence = null;
+        IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null;
         if (request.ResearchWorkingSetId is { } workingSetId)
         {
             var decision = await FileResearchWorkingSetStore
@@ -125,6 +126,7 @@ public sealed partial class BacktestEngine(
             if (!decision.Permitted || decision.Manifest is null || decision.Verification is null)
                 throw new InvalidOperationException($"Research working set check failed: {decision.Reason}");
 
+            verifiedPartitions = decision.VerifiedPartitions;
             workingSetEvidence = new ResearchWorkingSetEvidence(
                 decision.Manifest.WorkingSetId,
                 decision.Manifest.Name,
@@ -235,7 +237,7 @@ public sealed partial class BacktestEngine(
         IReadOnlyList<IAsyncEnumerable<MarketEvent>> streams = [];
         if (rawCanonical)
         {
-            streams = await BuildSymbolStreamsAsync(replaySymbols, request with { AdjustForCorporateActions = false }, ct, inputEvidence: inputEvidence).ConfigureAwait(false);
+            streams = await BuildSymbolStreamsAsync(replaySymbols, request with { AdjustForCorporateActions = false }, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions).ConfigureAwait(false);
             await rawCapture.CaptureAsync(streams, symbolOrder, ct).ConfigureAwait(false);
             streams = [rawCapture.ReadAsync(ct)];
         }
@@ -296,7 +298,7 @@ public sealed partial class BacktestEngine(
         // action. Retain the original request and the captured events as run provenance.
         if (!rawCanonical)
             streams = await BuildSymbolStreamsAsync(replaySymbols,
-                portfolioActionAccounting ? request with { AdjustForCorporateActions = false } : request, ct, inputEvidence: inputEvidence).ConfigureAwait(false);
+                portfolioActionAccounting ? request with { AdjustForCorporateActions = false } : request, ct, inputEvidence: inputEvidence, verifiedPartitions: verifiedPartitions).ConfigureAwait(false);
 
         // 5. Replay loop — multi-symbol chronological merge
         stageTimer.Transition(BacktestStage.Replaying);
@@ -308,21 +310,30 @@ public sealed partial class BacktestEngine(
         var lastEventTimestamps = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
         var historicalPriceBases = new Dictionary<string, HistoricalPriceBasis>(StringComparer.OrdinalIgnoreCase);
 
-        await foreach (var evt in MultiSymbolMergeEnumerator.MergeAsync(streams, ct, symbolOrder))
+        var projections = new Dictionary<string, StreamingMark>(StringComparer.OrdinalIgnoreCase);
+        await foreach (var received in MultiSymbolMergeEnumerator.MergeAsync(streams, ct, symbolOrder))
         {
             ct.ThrowIfCancellationRequested();
+            var evt = received;
+            if (!projections.TryGetValue(evt.EffectiveSymbol, out var projection))
+                projections[evt.EffectiveSymbol] = projection = new StreamingMark();
+            var action = projection.Apply(ref evt);
+            // A retained publication without the evidence needed for admission must
+            // not advance the simulation clock, cover a session, or enter the source mix.
+            if (action is StreamAction.Ignore or StreamAction.EvidenceOnly)
+                continue;
 
             if (portfolioActionAccounting && resolvedAssetEvents is { Count: > 0 } &&
                 evt.Payload is HistoricalBar { PriceBasis: not HistoricalPriceBasis.Raw })
                 throw new InvalidOperationException("Corporate-action portfolio accounting requires explicitly raw historical bars with PriceBasis.Raw; adjusted or unknown price bases cannot establish the action's cash and position economics.");
 
-            if (evt.Payload is HistoricalBar historicalBar)
+            if (evt.Payload is HistoricalBar or AggregateBarPayload)
             {
-                if (historicalPriceBases.TryGetValue(evt.EffectiveSymbol, out var previousBasis) &&
-                    previousBasis != historicalBar.PriceBasis)
-                    throw new InvalidOperationException($"Historical replay for {evt.EffectiveSymbol} cannot mix {previousBasis} and {historicalBar.PriceBasis} price bases.");
+                var basis = evt.Payload is HistoricalBar historicalBar ? historicalBar.PriceBasis : HistoricalPriceBasis.Raw;
+                if (historicalPriceBases.TryGetValue(evt.EffectiveSymbol, out var previousBasis) && previousBasis != basis)
+                    throw new InvalidOperationException($"Historical replay for {evt.EffectiveSymbol} cannot mix {previousBasis} and {basis} price bases.");
 
-                historicalPriceBases[evt.EffectiveSymbol] = historicalBar.PriceBasis;
+                historicalPriceBases[evt.EffectiveSymbol] = basis;
             }
 
             var evtDate = DateOnly.FromDateTime(evt.Timestamp.UtcDateTime);
@@ -336,15 +347,31 @@ public sealed partial class BacktestEngine(
 
             ctx.CurrentTime = evt.Timestamp;
             ctx.CurrentDate = evtDate;
+            if (action is StreamAction.Cancel or StreamAction.Withdraw)
+            {
+                ctx.MarkUnavailable(evt.EffectiveSymbol);
+                inputEvidence.InvalidatePrice(evt.EffectiveSymbol);
+                if (action == StreamAction.Cancel)
+                    continue;
+            }
+            var reprice = action == StreamAction.Replace;
+            inputEvidence.Observe(evt, reprice);
+            if (UpdateLastPrice(portfolio, evt))
+                ctx.MarkAvailable(evt.EffectiveSymbol);
+            // A revision updates the mark at receipt. It cannot create another fill,
+            // a second strategy callback or an additional independent observation.
+            if (reprice)
+                continue;
             eventsProcessed++;
             var providerId = ProviderProvenanceLabels.PublicProviderId(evt.Source) ?? "unrecorded";
             sourceCounts[providerId] = sourceCounts.GetValueOrDefault(providerId) + 1;
             delistingMonitor.RecordEvent(evt.EffectiveSymbol, evtDate);
-            lastEventTimestamps[evt.EffectiveSymbol] = evt.Timestamp;
-            inputEvidence.Observe(evt);
-
-            // Update last known price from event
-            UpdateLastPrice(portfolio, evt);
+            if (evt.Payload is AggregateBarPayload)
+                continue;
+            // A quote, a receipt, or another tick cannot expire a NextBar order
+            // before the simulator has had an eligible execution opportunity.
+            if (evt.Payload is HistoricalBar or LOBSnapshot)
+                lastEventTimestamps[evt.EffectiveSymbol] = evt.Timestamp;
 
             // Cancellations requested at an earlier day end take effect before this event can
             // fill anything.
@@ -474,13 +501,18 @@ public sealed partial class BacktestEngine(
         BacktestRequest request,
         CancellationToken ct,
         Func<string, IReadOnlyDictionary<string, int>, CancellationToken, IAsyncEnumerable<MarketEvent>>? sourceFactory = null,
-        BacktestInputEvidence? inputEvidence = null)
+        BacktestInputEvidence? inputEvidence = null,
+        IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null)
     {
         // The replayer validates every source record but spools only the request window, so a short
         // backtest over a long history no longer sorts and merges events it would discard. The
         // date filter below stays, with the same UTC-date rule, for injected sources.
         sourceFactory ??= (root, symbols, token) =>
-            new JsonlReplayer(root, symbols, request.From, request.To).ReadEventsAsync(token);
+            new JsonlReplayer(root, symbols, request.From, request.To)
+            {
+                OrderByReceipt = true,
+                VerifiedPartitions = verifiedPartitions
+            }.ReadEventsAsync(token);
         var sourceSymbols = new Dictionary<string, Dictionary<string, int>>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         for (var rank = 0; rank < replaySymbols.Count; rank++)
@@ -488,7 +520,7 @@ public sealed partial class BacktestEngine(
             ct.ThrowIfCancellationRequested();
             var symbol = replaySymbols[rank];
             var symbolRoot = Path.GetFullPath(Path.Combine(request.DataRoot, symbol.ToUpperInvariant()));
-            if (!Directory.Exists(symbolRoot))
+            if (verifiedPartitions is not null || !Directory.Exists(symbolRoot))
                 symbolRoot = Path.GetFullPath(request.DataRoot); // flat or provider/date layout fallback
 
             if (!sourceSymbols.TryGetValue(symbolRoot, out var symbols))
@@ -881,17 +913,20 @@ public sealed partial class BacktestEngine(
         return set;
     }
 
-    private static void UpdateLastPrice(SimulatedPortfolio portfolio, MarketEvent evt)
+    private static bool UpdateLastPrice(SimulatedPortfolio portfolio, MarketEvent evt)
     {
         decimal? price = evt.Payload switch
         {
             Trade t => t.Price,
-            BboQuotePayload bbo => bbo.MidPrice ?? (bbo.BidPrice + bbo.AskPrice) / 2m,
+            BboQuotePayload { IsTwoSided: true } bbo => bbo.MidPrice ?? (bbo.BidPrice + bbo.AskPrice) / 2m,
+            AggregateBarPayload aggregate => aggregate.Close,
             HistoricalBar bar => bar.Close,
             _ => null
         };
-        if (price.HasValue && price.Value > 0)
-            portfolio.UpdateLastPrice(evt.EffectiveSymbol, price.Value);
+        if (price is not > 0m)
+            return false;
+        portfolio.UpdateLastPrice(evt.EffectiveSymbol, price.Value);
+        return true;
     }
 
     private static void DispatchEvent(IBacktestStrategy strategy, BacktestContext ctx, MarketEvent evt)
@@ -1005,49 +1040,11 @@ public sealed partial class BacktestEngine(
                     pendingOrders.Add(contingentOrder);
             }
 
-            // The fill model decides when an order stops working: an immediate-or-cancel or
-            // fill-or-kill order that takes what its first executable event offers is cancelled,
-            // not left to fill on a later one. An immediate order whose fills this account
-            // rejected has had its one attempt as well.
-            var cancelledByModel = result.RemoveOrder
-                && result.UpdatedOrder.HasEndedUnfilled();
-            var immediateAttemptSpent = result.Fills.Count > 0
-                && order.TimeInForce is TimeInForce.ImmediateOrCancel or TimeInForce.FillOrKill;
-            var stopsWorking = cancelledByModel || immediateAttemptSpent;
-
-            if (acceptedFilledQuantity == 0)
-            {
-                if (stopsWorking)
-                {
-                    filled.Add(order.OrderId);
-                    continue;
-                }
-
-                // Preserve trigger activation even when all generated fills were rejected.
-                pendingOrders[i] = result.WasTriggered
-                    ? order with { IsTriggered = true }
-                    : order;
-                continue;
-            }
-
-            var updatedOrder = order with
-            {
-                FilledQuantity = order.FilledQuantity + acceptedFilledQuantity,
-                CommissionCharged = order.CommissionCharged + acceptedCommission,
-                FilledNotional = order.FilledNotional + acceptedNotional,
-                Status = order.RemainingQuantity - Math.Abs(acceptedFilledQuantity) == 0
-                    ? OrderStatus.Filled
-                    : OrderStatus.PartiallyFilled,
-                IsTriggered = result.UpdatedOrder.IsTriggered
-            };
-
-            if (updatedOrder.IsComplete || stopsWorking)
-            {
+            var updatedOrder = BarTimeInForce.RemainingOrder(order, commissionOrder, result);
+            if (updatedOrder is null)
                 filled.Add(order.OrderId);
-                continue;
-            }
-
-            pendingOrders[i] = updatedOrder;
+            else
+                pendingOrders[i] = updatedOrder;
         }
 
         if (strategy is Meridian.Backtesting.Sdk.Strategies.IBacktestOrderTerminationObserver observer)

@@ -297,6 +297,11 @@ verified without wall-clock waits.
 
 ## Important workflows
 
+Canonical US equity venue attribution uses the retained exchange reference when available.
+FINRA reports and unresolved numeric IDs have no inferred execution MIC. A BBO has a single
+execution venue only when its reported sides agree. The Polygon rows in `config/venue-mapping.json`
+cover legacy numeric identities.
+
 Use this README to understand the module before editing source files. Update the registry when validation, roadmap links, diagrams, or ownership changes.
 
 Connection-health ping cancellation and linked-token disposal execute outside the operation-state

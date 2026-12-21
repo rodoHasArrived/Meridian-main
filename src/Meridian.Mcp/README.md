@@ -24,7 +24,9 @@ This layer should expose AI/tooling access without mixing MCP mechanics into UI 
 - `Meridian.Mcp.csproj` - minimal MCP host project.
 - `Tools/RepoEditTools.cs` - preview/apply wrappers for deterministic scoped repo edits.
 - `Tools/LedgerTools.cs`, `Tools/OperationsTools.cs`, `Tools/StrategyRunTools.cs`,
-  `Tools/PaperSessionTools.cs` and `Tools/WorkstationReads.cs` - the read-only host-API tools described below.
+  `Tools/PaperSessionTools.cs`, `Tools/PortfolioTools.cs`, `Tools/CapabilityTools.cs` and
+  `Tools/WorkstationReads.cs` - the read-only host-API tools described below.
+- `Tools/ToolFailureFilter.cs` - turns a refused or invalid tool call into a statement the caller can act on.
 - `Tools/AdrTools.cs`, `Tools/ConventionTools.cs`, `Tools/KnownErrorTools.cs`,
   `Tools/ProviderTools.cs` and `Tools/AuditTools.cs` - repository guidance and audit tools; see
   [Repository guidance and audit tools](#repository-guidance-and-audit-tools).
@@ -92,7 +94,7 @@ these tools do not read journal files directly or grant posting authority.
 
 Pick the tool by the question and by which ledger holds the answer. A **run** ledger belongs to one
 retained strategy run (backtest or paper) and is keyed by `runId`. The **posted** books are the
-governed accounting ledger, keyed by an accounting `periodId`. All twelve tools are read-only.
+governed accounting ledger, keyed by an accounting `periodId`. All thirteen tools are read-only.
 
 | Question | Tool | Required inputs |
 |---|---|---|

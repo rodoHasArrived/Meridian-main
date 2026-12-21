@@ -1,5 +1,5 @@
 {
-  "description": "Recorded-style Polygon stock feed session for GLD (SPDR Gold Shares ETF) on CBOE exchange (code 15). Covers CBOE venue mapping, Sell aggressor via condition code 29 (Seller-initiated), and IEX exchange (code 9) for quote. Verifies exchange codes not previously exercised in other fixtures.",
+  "description": "Recorded-style Polygon stock feed session for GLD (SPDR Gold Shares ETF) on IEX (code 15). Covers Sell aggressor via condition code 29 and a legacy quote without bx or ax.",
   "subscriptions": {
     "trades": [
       "GLD"
@@ -18,7 +18,7 @@
       "size": 300,
       "timestampMs": 1742740800050,
       "streamId": "77654321",
-      "venue": "CBOE",
+      "venue": "IEXG",
       "aggressor": "Sell",
       "rawConditions": [
         "29"
@@ -31,7 +31,7 @@
       "askPrice": 189.44,
       "askSize": 400,
       "timestampMs": 1742740800150,
-      "venue": "IEX"
+      "venue": null
     },
     "aggregates": [
       {

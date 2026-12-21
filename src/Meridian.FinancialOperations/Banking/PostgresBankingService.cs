@@ -1,7 +1,7 @@
 using Meridian.Contracts.Banking;
-using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.Banking;
+using static Meridian.FinancialOperations.Banking.PaymentCommandRules;
 
 namespace Meridian.FinancialOperations.Banking;
 
@@ -11,7 +11,6 @@ namespace Meridian.FinancialOperations.Banking;
 /// </summary>
 public sealed class PostgresBankingService : IBankingService
 {
-    private const int MaximumRemediationReasonLength = 1_000;
     private readonly IBankingStore _store;
     private readonly IBookOfRecordGuard? _bookOfRecord;
 
@@ -31,32 +30,7 @@ public sealed class PostgresBankingService : IBankingService
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (entityId == Guid.Empty)
-            throw new BankingException("Payment entity id is required.");
-
-        if (request.Amount <= 0m)
-            throw new BankingException("Payment amount must be positive.");
-
-        var currency = PaymentBankEvidenceFactory.NormalizeRequiredCurrency(request.Currency, "Payment");
-        var binding = PaymentBookOfRecordBinding.Resolve(request);
-
-        var pending = new PendingPaymentDto(
-            PendingPaymentId: Guid.NewGuid(),
-            EntityId: entityId,
-            Amount: request.Amount,
-            EffectiveDate: request.EffectiveDate,
-            ExternalRef: request.ExternalRef,
-            Notes: request.Notes,
-            Status: PaymentApprovalStatus.Pending,
-            ReviewedBy: null,
-            ReviewNotes: null,
-            InitiatedAt: DateTimeOffset.UtcNow,
-            ReviewedAt: null,
-            Currency: currency,
-            TenantId: binding.TenantId,
-            CompanyId: binding.CompanyId,
-            LedgerBookId: binding.LedgerBookId,
-            InitiatedBy: string.IsNullOrWhiteSpace(request.BoundInitiatedBy) ? null : request.BoundInitiatedBy.Trim());
+        var pending = CreatePending(entityId, request);
 
         await _store.UpsertPendingPaymentAsync(pending, ct);
         return pending;
@@ -122,48 +96,9 @@ public sealed class PostgresBankingService : IBankingService
         var current = await _store.GetPendingPaymentAsync(pendingPaymentId, ct).ConfigureAwait(false);
         if (current is null)
             return null;
-        if (current.Status != PaymentApprovalStatus.Pending)
-        {
-            throw new BankingConflictException(
-                $"Payment '{pendingPaymentId}' cannot be remediated after a review decision (current: {current.Status}).");
-        }
-
+        EnsurePendingForCurrencyRemediation(current);
         throw new BankingConflictException(
-            $"Payment '{pendingPaymentId}' already has retained currency '{current.Currency}'. Currency is immutable once set.");
-    }
-
-    private static void EnsureHumanOrigin(
-        Meridian.Contracts.Workstation.OperationsActionOriginDto actionOrigin,
-        string action)
-    {
-        if (!OperationsOriginGuard.IsHumanOperator(actionOrigin))
-        {
-            throw new BankingException(
-                OperationsOriginGuard.RefusalMessage(action),
-                OperationsOriginGuard.Refusal(action));
-        }
-    }
-
-    private static string NormalizeRemediationActor(string? actor)
-    {
-        if (string.IsNullOrWhiteSpace(actor))
-            throw new BankingException("Payment currency remediation requires the human operator identity.");
-        return actor.Trim();
-    }
-
-    private static string NormalizeRemediationReason(string? reason)
-    {
-        if (string.IsNullOrWhiteSpace(reason))
-            throw new BankingException("Payment currency remediation requires a reason.");
-
-        var normalized = reason.Trim();
-        if (normalized.Length > MaximumRemediationReasonLength)
-        {
-            throw new BankingException(
-                $"Payment currency remediation reason cannot exceed {MaximumRemediationReasonLength} characters.");
-        }
-
-        return normalized;
+            $"Payment '{pendingPaymentId}' changed while currency remediation was being recorded; retry against the retained payment intent.");
     }
 
     public async Task<PendingPaymentDto?> RejectPaymentAsync(
@@ -173,14 +108,13 @@ public sealed class PostgresBankingService : IBankingService
     {
         ArgumentNullException.ThrowIfNull(request);
         EnsureHumanOrigin(request.ActionOrigin, "reject payments");
-        if (string.IsNullOrWhiteSpace(request.Reason))
-            throw new BankingException("Rejection reason is required.");
+        var reason = NormalizeRejectionReason(request.Reason);
 
         var transitioned = await _store.TryTransitionPendingPaymentAsync(
             pendingPaymentId,
             PaymentApprovalStatus.Rejected,
             request.ReviewedBy,
-            request.Reason.Trim(),
+            reason,
             DateTimeOffset.UtcNow,
             ct).ConfigureAwait(false);
         if (transitioned is not null)
@@ -208,6 +142,7 @@ public sealed class PostgresBankingService : IBankingService
             return null;
         }
 
+        PaymentCommandRules.EnsureApprovedForEvidence(pending);
         var bankTx = PaymentBankEvidenceFactory.Create(pending, request);
         var write = await _store.RecordPaymentBankEvidenceAsync(bankTx, ct).ConfigureAwait(false);
         return write.Status switch
@@ -233,13 +168,7 @@ public sealed class PostgresBankingService : IBankingService
     {
         var all = await _store.GetAllPendingPaymentsAsync(ct);
 
-        IEnumerable<PendingPaymentDto> query = all
-            .Where(static p => p.Status == PaymentApprovalStatus.Pending);
-
-        if (entityId.HasValue)
-            query = query.Where(p => p.EntityId == entityId.Value);
-
-        return query.OrderByDescending(static p => p.InitiatedAt).ToArray();
+        return SelectPending(all, entityId);
     }
 
     // ── Bank transaction records ─────────────────────────────────────────────
@@ -328,6 +257,7 @@ public sealed class PostgresBankingService : IBankingService
         if (current is null)
             return null;
 
+        EnsurePendingForReview(current);
         if (targetStatus == PaymentApprovalStatus.Approved && current.Status == PaymentApprovalStatus.Pending)
             PaymentApproverSeparation.EnsureIndependent(current, approver);
 
@@ -349,6 +279,6 @@ public sealed class PostgresBankingService : IBankingService
         }
 
         throw new BankingConflictException(
-            $"Payment '{pendingPaymentId}' is not in Pending status (current: {current.Status}).");
+            $"Payment '{pendingPaymentId}' changed while the review decision was being recorded; retry against the retained payment intent.");
     }
 }

@@ -50,3 +50,22 @@ describe("shared-window comparison", () => {
     expect(screen.getByText(/between plotted dates/)).toBeVisible();
   });
 });
+
+it("switches baseline and keeps carry provenance and signed units in the plotted alternative", async () => {
+  const user = userEvent.setup();
+  const overlay = buildRunComparisonOverlay(["Alpha", "Beta"].map(label => ({
+    runId: label, label, error: null,
+    points: (label === "Alpha" ? [100, 200, 75] : [100, 100, 100]).map((totalEquity, i) => ({
+      date: `2025-03-0${i + 1}`, totalEquity, cash: 0, dailyReturn: 0, drawdownFromPeak: 0, drawdownFromPeakPercent: 0
+    })).filter((_, i) => label === "Alpha" || i !== 1)
+  })));
+  render(<RunComparisonOverlayCharts overlay={overlay} loading={false} />);
+  await user.click(screen.getByRole("button", { name: "Difference from baseline" }));
+  expect(screen.getByRole("table", { name: /Index points relative to Alpha/ })).toHaveTextContent("-100 · run carried from 2025-03-01");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Baseline" }), "Beta");
+  expect(screen.getByRole("table", { name: /Index points relative to Beta/ })).toHaveTextContent("100 · baseline carried from 2025-03-01");
+  expect(screen.getByRole("table", { name: /Drawdown percentage points relative to Beta/ })).toHaveTextContent("-62.5");
+  // The larger separation on March 2 uses carried equity and must not win.
+  await user.click(screen.getByRole("button", { name: "Inspect Alpha widest index gap on 2025-03-03" }));
+  expect(screen.getByRole("table", { name: /Run evidence on 2025-03-03/ })).toHaveTextContent("-25.00");
+});

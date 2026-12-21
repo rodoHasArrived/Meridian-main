@@ -825,6 +825,12 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   external-account scope before provider access.
 - `Banking/` - payment initiation, approval/rejection workflow, bank-side transaction records,
   deterministic transaction seeding, and PostgreSQL-backed banking persistence adapter.
+  `PaymentCommandRules` shares payment initiation, human-origin, rejection-reason and currency
+  remediation validation, plus pending-payment selection; atomic review and evidence writes remain
+  backend-owned.
+
+`ConfiguredLedgerAccountResolver` can be composed without accounting configuration, but refuses
+account resolution when its host has no authoritative configuration service.
 
 ## Important workflows
 
@@ -920,7 +926,7 @@ posting/approval/close gates; `IReconciliationBreakQueueRepository` and
 synchronization. The adapter and its casework handoff may attach retained evidence, but they do not
 post, approve, or close on an operator's behalf.
 
-The statement-run workflow reconciles each imported statement against Meridian's own book rather than against itself: `StatementRunWorkflowService` resolves internal positions, cash, and ledger transactions through `IInternalReconciliationPopulationProvider` (default: an empty book, so every row is a genuine unmatched break) and runs the shared `StatementMatchingEngine` across positions, cash, and transactions in exact / tolerance / candidate / unmatched tiers. Foreign-currency amounts normalize to the reporting base currency through a fail-closed `IReconciliationFxRateProvider` (identity-only by default, so cross-currency lines break unless a rate is configured); cash matching retains its original currency identity after conversion so distinct per-currency balances cannot cross-match. Both statement-only and internal-only records surface as breaks with a truthful tolerance-breached flag and engine-sourced confidence. A real `IFxRateProvider` implementation (`InMemoryFxRateProvider`, identity/inverse/triangulation with as-of selection) is available to the execution and ledger layers.
+The statement-run workflow reconciles each imported statement against Meridian's own book rather than against itself: `StatementRunWorkflowService` resolves internal positions, cash, and ledger transactions through `IInternalReconciliationPopulationProvider` (default: an empty book, so every row is a genuine unmatched break) and runs the shared `StatementMatchingEngine` across positions, cash, and transactions in exact / tolerance / candidate / unmatched tiers. Foreign-currency amounts normalize to the reporting base currency through a fail-closed `IReconciliationFxRateProvider` (identity-only by default, so cross-currency lines break unless a rate is configured); cash matching retains its original currency identity after conversion so distinct per-currency balances cannot cross-match. Both statement-only and internal-only records surface as breaks with a truthful tolerance-breached flag and engine-sourced confidence.
 Import services capture bounded raw and canonical bytes once, compute authoritative SHA-256 values
 from those snapshots, validate any caller-supplied hash only as an assertion, and parse the same
 captured bytes. Canonical CSV rendering uses reversible RFC-style quoting for commas, quotes, and
