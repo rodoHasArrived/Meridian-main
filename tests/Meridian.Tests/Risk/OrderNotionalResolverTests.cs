@@ -68,12 +68,13 @@ public sealed class OrderNotionalResolverTests
         var exposures = Substitute.For<IReadOnlyDictionary<string, SymbolExposure>>();
         var snapshot = Snapshot() with { SymbolExposures = exposures };
         var order = Order(OrderSide.Buy, 2m);
+        var contract = new OptionContractIdentity { Multiplier = "100" };
         var spread = order with
         {
             Legs =
             [
-                new OrderLeg { Symbol = "LEG-A", Side = OrderSide.Buy, RatioQuantity = 1m },
-                new OrderLeg { Symbol = "LEG-B", Side = OrderSide.Sell, RatioQuantity = 1m }
+                new OrderLeg { Symbol = "LEG-A", Side = OrderSide.Buy, RatioQuantity = 1m, OptionContract = contract },
+                new OrderLeg { Symbol = "LEG-B", Side = OrderSide.Sell, RatioQuantity = 1m, OptionContract = contract }
             ]
         };
 
