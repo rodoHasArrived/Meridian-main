@@ -30,7 +30,7 @@ def build(root: Path, projects: dict[str, str], rows: list[str]) -> None:
 
 class ModuleMapCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
