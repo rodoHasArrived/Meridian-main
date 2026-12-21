@@ -1739,6 +1739,11 @@ Core workstation host. Do not introduce a second listener or independent monitor
 
 ## Important workflows
 
+`HistoricalBackfillService.ReconcilePolygonMinutesAsync` compares a bounded equity session to
+unadjusted provider acquisition evidence and retains a digest-addressed report. It never promotes
+a disagreement to approved financial data. The monitoring path uses effective decimal volume and
+does not treat sparse sequences or exchange-local IDs as consecutive counters.
+
 The ingestion pipeline stamps an unstamped streaming aggregate once before WAL admission.
 `PersistentDedupLedger` reserves the window and content revision together, including the native
 publication token when present. An old window-only key cannot certify new content. Recovery uses

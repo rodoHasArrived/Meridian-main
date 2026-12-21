@@ -67,6 +67,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
     private long _connectionGeneration;
     private readonly object _controlSync = new();
     private PendingSubscription? _pendingSubscription;
+    private HashSet<string> _acknowledgedTradeLifecycle = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Deadline for Alpaca to acknowledge a subscription control command.
@@ -88,6 +89,8 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
         internal CancellationTokenSource Cancellation { get; } = cancellation;
         internal TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool Invalidated { get; set; }
+        internal HashSet<string> TradeLifecycleSymbols { get; } =
+            new(expected.GetValueOrDefault("trades") ?? [], StringComparer.OrdinalIgnoreCase);
     }
 
     // Content-based trade deduplication: sliding window keyed on (symbol, price, size, timestamp).
@@ -299,7 +302,11 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
         {
             // A new transport has no upstream subscriptions, even when the previous one did.
             _subscriptionsInitialized = false;
-            _sentSubscriptions.Clear();
+            lock (_controlSync)
+            {
+                _sentSubscriptions.Clear();
+                _acknowledgedTradeLifecycle.Clear();
+            }
             var initialReplay = true;
             while (true)
             {
@@ -416,12 +423,16 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
                 throw new InvalidOperationException("Alpaca transport is not ready.");
             await ApplySubscriptionChangesAsync(GetDesiredSubscriptions(), readDirectly: false, ct).ConfigureAwait(false);
             var requests = Subscriptions.GetAllSubscriptions();
-            var confirmed = requests.Where(s => _sentSubscriptions.TryGetValue(s.Kind, out var symbols) &&
-                symbols.Contains(s.Symbol)).Select(s => s.Id).ToHashSet();
-            var active = generation == Volatile.Read(ref _connectionGeneration) && _subscriptionsInitialized &&
-                GetConnectionDiagnosticsSnapshot().IsConnected;
-            return new(active, active, Options.Feed, requests.Select(s => s.Id).ToHashSet(), confirmed,
-                active && required.All(confirmed.Contains));
+            lock (_controlSync)
+            {
+                var confirmed = requests.Where(s => _sentSubscriptions.TryGetValue(s.Kind, out var symbols) &&
+                    symbols.Contains(s.Symbol) && (ProviderId != "alpaca" || s.Kind != "trades" ||
+                    _acknowledgedTradeLifecycle.Contains(s.Symbol))).Select(s => s.Id).ToHashSet();
+                var active = generation == _connectionGeneration && _subscriptionsInitialized &&
+                    GetConnectionDiagnosticsSnapshot().IsConnected;
+                return new(active, active, Options.Feed, requests.Select(s => s.Id).ToHashSet(), confirmed,
+                    active && required.All(confirmed.Contains));
+            }
         }
         finally
         {
@@ -515,6 +526,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
                 if (pending.Invalidated)
                     throw new OperationCanceledException("The Alpaca subscription transport ended.");
                 _sentSubscriptions = expected;
+                _acknowledgedTradeLifecycle = pending.TradeLifecycleSymbols;
             }
         }
         catch (Exception error)
@@ -571,7 +583,8 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
                 return;
             }
 
-            if (_pendingSubscription is not { } pending)
+            var pending = _pendingSubscription;
+            if (pending is null && !_subscriptionsInitialized)
                 return;
 
             var acknowledged = false;
@@ -585,7 +598,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
                 return;
 
             if (acknowledged)
-                pending.Completion.TrySetResult();
+                pending?.Completion.TrySetResult();
         }
     }
 
@@ -601,17 +614,40 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
         return IsMessageType(root, "error") ? CreateControlError(root) : null;
     }
 
-    private static bool ValidateSubscriptionAcknowledgment(JsonElement element, PendingSubscription pending,
+    private bool ValidateSubscriptionAcknowledgment(JsonElement element, PendingSubscription? pending,
         ref bool acknowledged)
     {
         if (!IsMessageType(element, "subscription"))
             return true;
-        if (!SubscriptionMatches(element, pending.Expected, pending.RequiredChannels))
+        var expected = pending?.Expected ?? _sentSubscriptions;
+        var required = pending?.RequiredChannels ?? expected.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!SubscriptionMatches(element, expected, required))
         {
-            pending.Completion.TrySetException(new InvalidOperationException(
-                "Alpaca acknowledged a different subscription state than requested."));
+            var error = new InvalidOperationException("Alpaca acknowledged a different subscription state than requested.");
+            if (pending?.Completion.TrySetException(error) != true)
+            {
+                // An unsolicited contradictory snapshot invalidates cached proof.
+                _subscriptionsInitialized = false;
+                if (pending is not null)
+                    pending.Invalidated = true;
+                ReportConnectionFailureAsync(error).ObserveException(Log, "Alpaca subscription state changed");
+            }
             return false;
         }
+        // Ordinary transports can accept legacy acknowledgments with omitted or
+        // partial derived channels. Only an explicit intersection on this transport
+        // proves that a handoff covers the entire lifecycle for a trade symbol.
+        var coverage = pending?.TradeLifecycleSymbols ??
+            new HashSet<string>(expected.GetValueOrDefault("trades") ?? [], StringComparer.OrdinalIgnoreCase);
+        foreach (var channel in new[] { "corrections", "cancelErrors" })
+        {
+            if (element.TryGetProperty(channel, out var list))
+                coverage.IntersectWith(list.EnumerateArray().Select(item => item.GetString()!));
+            else
+                coverage.Clear();
+        }
+        if (pending is null)
+            _acknowledgedTradeLifecycle = coverage;
         acknowledged = true;
         return true;
     }

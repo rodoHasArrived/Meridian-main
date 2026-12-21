@@ -120,7 +120,7 @@ public sealed partial class PortableDataPackager
 
         // Try different naming conventions from filename if we still don't have metadata
         // Pattern: SYMBOL.EventType.Date or SYMBOL_EventType_Date
-        var parts = baseName.Split('.', '_');
+        var parts = Policies.JsonlStoragePolicy.StripRevision(baseName).Split('.', '_');
 
         if (parts.Length >= 1 && info.Symbol == null)
         {
@@ -182,7 +182,7 @@ public sealed partial class PortableDataPackager
 
     private static bool IsKnownEventType(string value)
     {
-        var knownTypes = new[] { "Trade", "BboQuote", "Quote", "L2Snapshot", "OrderBook", "Bar", "Depth" };
+        var knownTypes = new[] { "Trade", "TradeAmendment", "HistoricalTrade", "BboQuote", "Quote", "L2Snapshot", "OrderBook", "Bar", "HistoricalBar", "AggregateBar", "Depth" };
         return knownTypes.Any(t => t.Equals(value, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -461,7 +461,8 @@ public sealed partial class PortableDataPackager
     {
         var entry = archive.CreateEntry(entryName, level);
         await using var stream = entry.Open();
-        await using var writer = new StreamWriter(stream, Encoding.UTF8);
+        // An initial BOM is not accepted by Rscript or by a Unix shebang.
+        await using var writer = new StreamWriter(stream, new UTF8Encoding(false));
         await writer.WriteAsync(content);
     }
 
@@ -541,7 +542,13 @@ public sealed partial class PortableDataPackager
             foreach (var target in options.ImportScriptTargets)
             {
                 var script = GenerateImportScript(manifest, target);
-                var scriptPath = $"{ScriptsDirectory}/import_{target.ToString().ToLowerInvariant()}.sql";
+                var extension = target switch
+                {
+                    ImportScriptTarget.R => "R",
+                    ImportScriptTarget.Python or ImportScriptTarget.Spark => "py",
+                    _ => "sql"
+                };
+                var scriptPath = $"{ScriptsDirectory}/import_{target.ToString().ToLowerInvariant()}.{extension}";
                 await AddFileToZipAsync(archive, scriptPath, script, level, ct);
                 supplementaryFiles.Add(new SupplementaryFileInfo
                 {

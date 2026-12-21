@@ -1614,6 +1614,13 @@ their existing behavior.
 
 ## Important workflows
 
+`StreamingMinuteReconciliation` records the matching revision, discrepancy class, supported
+field comparisons, page evidence and provider comparison. PostgreSQL exports preserve the
+original JSON and its checked digest with numeric measurements. Portable packages keep the raw
+tape. Lean exports resolve corrections and cancellations before writing trade quantities. Both
+Lean and PostgreSQL select UTC observation dates even for hourly, monthly and unpartitioned
+storage. The standalone PostgreSQL loader expects `observations.csv` beside `create_tables.sql`.
+
 A seal holds an exclusive lease over discovery and hashing. Writers share that lease while
 selecting an unsealed physical partition. A later observation goes to a numbered rotation.
 Verification includes all rotations of a carry-in date and returns the exact checked scope.

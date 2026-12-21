@@ -120,6 +120,21 @@ describe("watchlist-screen view model", () => {
     expect(rows[1].ariaLabel).toContain("Remove confirmation pending.");
   });
 
+  it("withdraws missing sides and excludes an empty book from coverage and spread sorting", () => {
+    const half = { ...quote, askPrice: 0, askSize: 0 };
+    const [bid] = buildWatchlistRows(symbols, {}, { AAPL: half });
+    expect(bid).toMatchObject({
+      hasQuote: true, bidLabel: "188.05 x 200", askLabel: WATCHLIST_EMPTY_VALUE,
+      spreadLabel: WATCHLIST_EMPTY_VALUE, spreadValue: null
+    });
+    const [empty] = buildWatchlistRows(symbols, {}, { AAPL: { ...half, bidPrice: 0, bidSize: 0 } });
+    expect(empty).toMatchObject({
+      hasQuote: false, bidLabel: WATCHLIST_EMPTY_VALUE, askLabel: WATCHLIST_EMPTY_VALUE,
+      quoteAgeLabel: "Empty market", quoteAgeMs: null, quoteStale: false, spreadValue: null
+    });
+    expect(buildWatchlistSelectedDetail(empty)?.description).toContain("withdrew both sides");
+  });
+
   it("derives live quote coverage, stale age, and price movement state", () => {
     const now = Date.parse("2026-05-09T01:00:00.000Z");
     const rows = buildWatchlistRows(symbols, {}, { AAPL: quote }, { AAPL: 187 }, now);
@@ -459,6 +474,26 @@ describe("watchlist-screen view model", () => {
     expect(result.current.rows).toHaveLength(symbols.length);
   });
 
+  it("keeps the last print withdrawn across late snapshots with the same book", async () => {
+    const cancelled = { ...quote, lastPrice: null, lastSize: null, lastTradeTimestamp: null };
+    const snapshot = { timestamp: "2026-05-09T01:00:05.0000002Z", count: 1, quotes: [cancelled] };
+    const channel = vi.spyOn(stream, "useQuotesStream").mockImplementation((subscribed) => subscribed.length
+      ? { healthy: true, snapshot } : { healthy: false, snapshot: null });
+    const api = createWatchlistApi();
+    api.getSymbols = vi.fn().mockResolvedValue([symbols[1]]);
+    api.getLiveQuotesSnapshot = vi.fn().mockResolvedValue({ timestamp: "2026-05-09T01:00:05.0000001Z", quotes: [quote] });
+    const { result, unmount } = renderHook(() => useWatchlistScreenViewModel(api));
+    try {
+      await waitFor(() => expect(result.current.rows[0]?.hasQuote).toBe(true));
+      await act(async () => result.current.refreshQuotes());
+      expect(result.current.rows[0].lastPriceValue).toBeNull();
+      expect(result.current.rows[0].bidLabel).toBe("188.05 x 200");
+    } finally {
+      unmount();
+      channel.mockRestore();
+    }
+  });
+
   it("ages silent stream observations without polling, rejects late HTTP and recovers through a stale filter", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     vi.setSystemTime(new Date(quote.timestamp));
@@ -467,7 +502,7 @@ describe("watchlist-screen view model", () => {
     const api = createWatchlistApi();
     api.getSymbols = vi.fn().mockResolvedValue([symbols[1]]);
     api.getLiveQuotesSnapshot = vi.fn().mockReturnValueOnce(pending.promise)
-      .mockImplementation(() => Promise.resolve({ quotes: [{ ...quote, timestamp: new Date().toISOString() }] }));
+      .mockImplementation(() => Promise.resolve({ timestamp: new Date().toISOString(), quotes: [{ ...quote, timestamp: new Date().toISOString() }] }));
     const { result, rerender, unmount } = renderHook(() => useWatchlistScreenViewModel(api));
     try {
       await act(async () => {});
@@ -540,7 +575,7 @@ describe("watchlist-screen view model", () => {
       ? { healthy: true, snapshot: symbol === "AAPL" ? frameA : frameB }
       : { healthy: false, snapshot: null });
     const first = deferred<{ quotes: QuotesSnapshotItem[] }>();
-    const replacement = deferred<{ quotes: QuotesSnapshotItem[] }>();
+    const replacement = deferred<{ timestamp?: string; quotes: QuotesSnapshotItem[] }>();
     const api = createWatchlistApi();
     api.getSymbols = vi.fn().mockResolvedValueOnce([symbols[1]]).mockResolvedValueOnce([symbols[0]]).mockResolvedValue([symbols[1]]);
     api.getLiveQuotesSnapshot = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(replacement.promise);
@@ -564,7 +599,7 @@ describe("watchlist-screen view model", () => {
       expect(result.current.quoteRefreshCommand.busy).toBe(true);
       expect(result.current.rows[0].hasQuote).toBe(true);
       await act(async () => {
-        replacement.resolve({ quotes: [{ ...quote, lastPrice: 204 }] });
+        replacement.resolve({ timestamp: "2026-05-09T01:00:05Z", quotes: [{ ...quote, lastPrice: 204 }] });
         await replacement.promise;
       });
       expect(result.current.quoteRefreshCommand.busy).toBe(false);

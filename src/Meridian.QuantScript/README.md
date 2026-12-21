@@ -29,6 +29,10 @@ Security Master reads use Contracts-owned query interfaces. QuantScript does not
 
 ## Important workflows
 
+The historical trade API resolves retained trade corrections against the native print identity,
+including changes on an adjacent UTC day. `ScriptTrade.Size` is the effective decimal quantity.
+`ExactSize` is nullable so the caller can identify legacy observations.
+
 Use this module for QuantScript execution, strategy scripting, and strategy analysis support.
 
 `PortfolioBuilder.MinimumVariance(...)` uses the shared Optimization owner. Its report exposes

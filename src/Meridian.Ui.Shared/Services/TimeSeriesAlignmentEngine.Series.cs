@@ -19,9 +19,10 @@ internal sealed partial class TimeSeriesAlignmentEngine
         foreach (var group in input.GroupBy(observation => observation.DuplicateKey, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
-            var records = group.OrderBy(record => record.Sequence).ThenBy(record => record.SourceId, StringComparer.Ordinal).ToArray();
+            var records = group.OrderBy(record => record.Sequence).ThenBy(record => record.Receipt)
+                .ThenBy(record => record.SourceId, StringComparer.Ordinal).ToArray();
             var first = records[0];
-            if (records.Skip(1).Any(record => (record with { SourceId = first.SourceId, Sequence = first.Sequence }) != first))
+            if (records.Skip(1).Any(record => (record with { SourceId = first.SourceId, Sequence = first.Sequence, Receipt = first.Receipt }) != first))
                 throw new InvalidDataException("Conflicting observations share a provider record identity. Review the archived duplicates.");
             observations.Add((first, records.Select(record => record.SourceId).Distinct().Order(StringComparer.Ordinal).ToArray()));
         }
@@ -31,7 +32,8 @@ internal sealed partial class TimeSeriesAlignmentEngine
         foreach (var group in observations.GroupBy(item => item.Record.Slot))
         {
             var ordered = group.OrderBy(item => item.Record.Timestamp)
-                .ThenBy(item => item.Record.Sequence).ThenBy(item => item.Record.SourceId, StringComparer.Ordinal).ToArray();
+                .ThenBy(item => item.Record.Sequence).ThenBy(item => item.Record.Receipt)
+                .ThenBy(item => item.Record.SourceId, StringComparer.Ordinal).ToArray();
             if (plan.InputKind == DatasetKind.AggregateBars)
             {
                 for (var i = 1; i < ordered.Length; i++)

@@ -286,6 +286,9 @@ internal sealed class SymbolIndicatorState
     private readonly List<Quote> _quotes = new();
     private readonly object _lock = new();
     private decimal _lastPrice;
+    private DateTimeOffset _lastTradeAt;
+    private BboQuotePayload? _quote;
+    private string? _quoteSource;
     private decimal _dayHigh = decimal.MinValue;
     private decimal _dayLow = decimal.MaxValue;
     private decimal _dayOpen;
@@ -303,7 +306,10 @@ internal sealed class SymbolIndicatorState
     {
         lock (_lock)
         {
-            var tradeDate = trade.Timestamp.UtcDateTime.Date;
+            var session = trade.SequenceSessionDate ?? trade.Origin?.TradingDate;
+            var tradeDate = session?.ToDateTime(TimeOnly.MinValue) ?? trade.Timestamp.UtcDateTime.Date;
+            if (session.HasValue && tradeDate < _currentDay)
+                return CalculateCurrentSnapshot();
 
             // Check for day rollover (handles both forward and backward time)
             if (tradeDate != _currentDay)
@@ -335,12 +341,16 @@ internal sealed class SymbolIndicatorState
             }
 
             // Update intraday stats
-            _lastPrice = trade.Price;
+            if (trade.Timestamp >= _lastTradeAt || !session.HasValue)
+            {
+                _lastPrice = trade.Price;
+                _lastTradeAt = trade.Timestamp;
+            }
             if (trade.Price > _dayHigh)
                 _dayHigh = trade.Price;
             if (trade.Price < _dayLow)
                 _dayLow = trade.Price;
-            _dayVolume += trade.Size;
+            _dayVolume += trade.ExactSize ?? trade.Size;
 
             return CalculateCurrentSnapshot();
         }
@@ -350,10 +360,14 @@ internal sealed class SymbolIndicatorState
     {
         lock (_lock)
         {
-            // Update mid-price
-            if (quote.BidPrice > 0 && quote.AskPrice > 0)
+            // A BBO may change the displayed mark. It never supplies a trade-bar close.
+            var latest = BboQuotePayload.FromUpdate(quote.Timestamp, quote.Symbol, quote.BidPrice, quote.BidSize,
+                quote.AskPrice, quote.AskSize, quote.SequenceNumber ?? 0, quote.StreamId, quote.Venue) with
+            { Origin = quote.Origin, IsProviderSequence = quote.SequenceNumber is > 0 };
+            if (_quote is null || latest.Supersedes(_quote, _quoteSource == quote.Source))
             {
-                _lastPrice = (quote.BidPrice + quote.AskPrice) / 2;
+                _quote = latest;
+                _quoteSource = quote.Source;
             }
 
             return CalculateCurrentSnapshot();
@@ -383,7 +397,7 @@ internal sealed class SymbolIndicatorState
             {
                 quotesWithCurrent.Add(new Quote
                 {
-                    Date = DateTime.UtcNow,
+                    Date = _currentDay,
                     Open = _dayOpen,
                     High = _dayHigh,
                     Low = _dayLow,
@@ -465,7 +479,8 @@ internal sealed class SymbolIndicatorState
             }
 
             // Add price info
-            indicators["LastPrice"] = _lastPrice;
+            indicators["LastPrice"] = _quote is { IsTwoSided: true, MidPrice: { } mid } && _quote.Timestamp >= _lastTradeAt
+                ? mid : _lastPrice;
             indicators["DayHigh"] = _dayHigh;
             indicators["DayLow"] = _dayLow;
             indicators["DayVolume"] = _dayVolume;
