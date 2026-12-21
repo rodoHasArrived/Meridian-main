@@ -173,12 +173,11 @@ public enum SetupUpgradeCheckStatus
 public enum SetupUpgradeReadinessStatus
 {
     /// <summary>
-    /// No blockers or attention items, but recovery evidence (such as a backup) is not established or
-    /// a check could not run. Meridian records no backup evidence of its own, so this is the best
-    /// posture it can report; it is not the same as "prepared".
+    /// All applicable technical checks passed. This assessment does not authenticate
+    /// backup or restore receipts, so recovery remains unverified.
     /// </summary>
     TechnicallyPossibleRecoveryUnverified,
-    /// <summary>No blockers, but at least one condition needs attention before upgrading.</summary>
+    /// <summary>At least one technical check is unverified or needs attention before upgrading.</summary>
     NeedsAttention,
     /// <summary>At least one condition would stop the host or put data at risk.</summary>
     Blocked

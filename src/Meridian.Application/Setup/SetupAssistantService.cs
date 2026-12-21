@@ -420,7 +420,7 @@ public sealed class SetupAssistantService
         }
 
         var dataRootExists = Directory.Exists(dataRoot);
-        var effectiveDataRoot = EffectiveDataRoot();
+        var effectiveDataRoot = EffectiveDataRoot(_services);
         var pendingRestart = effectiveDataRoot is not null
             && dataRoot != "(unreadable)"
             && !SetupDataRootService.SamePath(effectiveDataRoot, dataRoot);
@@ -465,11 +465,11 @@ public sealed class SetupAssistantService
     /// The directory the running host's storage was composed with, or <see langword="null"/>
     /// when the host does not register storage options (then only the saved setting is known).
     /// </summary>
-    private string? EffectiveDataRoot()
+    internal static string? EffectiveDataRoot(IServiceProvider services)
     {
         try
         {
-            var root = _services.GetService<StorageOptions>()?.RootPath;
+            var root = services.GetService<StorageOptions>()?.RootPath;
             return string.IsNullOrWhiteSpace(root) ? null : Path.GetFullPath(root);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -568,7 +568,7 @@ public sealed class SetupAssistantService
     /// operator's plan look reset before the change is in effect.
     /// </summary>
     internal string ProgressPath(string username) =>
-        Path.Combine(EffectiveDataRoot() ?? _configStore.GetDataRoot(), "workspaces", SafeSegment(username), "setup-assistant.json");
+        Path.Combine(EffectiveDataRoot(_services) ?? _configStore.GetDataRoot(), "workspaces", SafeSegment(username), "setup-assistant.json");
 
     private static string SafeSegment(string value) =>
         string.Concat(value.Trim().ToLowerInvariant().Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '-'));
