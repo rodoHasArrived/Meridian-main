@@ -158,8 +158,8 @@ public sealed class PaperTradingGatewayTests
         var fixture = new StubSecurityMaster(securityId, lotSize: 100m);
         identity.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "XYZ", null, Arg.Any<CancellationToken>())
             .Returns(await fixture.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "XYZ", null));
-        trading.GetTradingParametersAsync(securityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(call => fixture.GetTradingParametersAsync(securityId, call.Arg<DateTimeOffset>()));
+        trading.GetCurrentTradingParametersAsync(securityId, Arg.Any<CancellationToken>())
+            .Returns(_ => fixture.GetTradingParametersAsync(securityId, DateTimeOffset.UtcNow));
         await using var gateway = new PaperTradingGateway(
             NullLogger<PaperTradingGateway>.Instance, trading, securityIdentity: identity);
 
@@ -169,8 +169,8 @@ public sealed class PaperTradingGatewayTests
         result.Reason.Should().Contain("lot-size");
         await identity.Received(1).GetByIdentifierAsync(
             SecurityIdentifierKind.Ticker, "XYZ", null, Arg.Any<CancellationToken>());
-        await trading.Received(1).GetTradingParametersAsync(
-            securityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        await trading.Received(1).GetCurrentTradingParametersAsync(
+            securityId, Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -206,7 +206,7 @@ public sealed partial class BacktestEngine(
             await PreResolveUniverseAsync(universe, request, replayIdentityAsOf, resolvedIdentities, ct).ConfigureAwait(false);
 
         // 2. Resolve per-symbol tick sizes from Security Master (best-effort; missing symbols are silently skipped).
-        var tickSizes = await ResolveTickSizesAsync(universe, replayIdentityAsOf.UtcDateTime, ct)
+        var tickSizes = await ResolveTickSizesAsync(universe, replayIdentityAsOf, request.To, ct)
             .ConfigureAwait(false);
 
         var canonicalQueries = CanonicalCorporateActionQueries ?? securityMasterQueryService as ISecurityCorporateActionsQueryService;
@@ -265,9 +265,9 @@ public sealed partial class BacktestEngine(
         var ctx = new BacktestContext(portfolio, universe, ledger, request.DefaultBrokerageAccountId);
         var orderBookFillModel = new OrderBookFillModel(
             commissionModel,
-            tickSizes,
-            request.OrderBookQueueAheadFraction);
-        var barFillModel = new BarMidpointFillModel(commissionModel, request.SlippageBasisPoints, spreadAware: true, tickSizes: tickSizes, maxParticipationRate: request.MaxParticipationRate, conservatism: request.FillConservatism);
+            queueAheadFraction: request.OrderBookQueueAheadFraction)
+        { TickHistory = tickSizes };
+        var barFillModel = new BarMidpointFillModel(commissionModel, request.SlippageBasisPoints, spreadAware: true, maxParticipationRate: request.MaxParticipationRate, conservatism: request.FillConservatism) { TickHistory = tickSizes };
         var marketImpactFillModel = new MarketImpactFillModel(
             commissionModel,
             request.MarketImpactCoefficient,
@@ -1610,21 +1610,16 @@ public sealed partial class BacktestEngine(
         return result;
     }
 
-    /// <summary>
-    /// Resolves per-symbol tick sizes from the Security Master (best-effort).
-    /// Returns an empty dictionary when no Security Master is configured or when a symbol is not found.
-    /// </summary>
-    private async Task<IReadOnlyDictionary<string, decimal>> ResolveTickSizesAsync(
-        IReadOnlySet<string> universe,
-        DateTime asOf,
-        CancellationToken ct)
+    // Keep the engine's existing universe identity cutoff. Grid selection is independent
+    // and uses the market event time, including intraday changes on the last replay day.
+    private async Task<ReplayTickHistory> ResolveTickSizesAsync(
+        IReadOnlySet<string> universe, DateTimeOffset asOfOffset, DateOnly to, CancellationToken ct)
     {
+        var result = new ReplayTickHistory();
         if (securityMasterQueryService is null || _securityIdentity is null || universe.Count == 0)
-            return new Dictionary<string, decimal>();
+            return result;
 
-        var result = new Dictionary<string, decimal>(universe.Count, StringComparer.OrdinalIgnoreCase);
-        var asOfOffset = new DateTimeOffset(asOf, TimeSpan.Zero);
-
+        var through = new DateTimeOffset(to.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
         foreach (var symbol in universe)
         {
             ct.ThrowIfCancellationRequested();
@@ -1636,11 +1631,19 @@ public sealed partial class BacktestEngine(
                 if (detail is null)
                     continue;
 
-                var tradingParams = await securityMasterQueryService.GetTradingParametersAsync(
-                    detail.SecurityId, asOfOffset, ct);
-
-                if (tradingParams?.TickSize is { } tickSize && tickSize > 0m)
-                    result[symbol] = tickSize;
+                if (securityMasterQueryService is ISecurityTradingParameterHistory history)
+                {
+                    var rows = await history.GetTradingParameterHistoryAsync(detail.SecurityId, through, ct).ConfigureAwait(false);
+                    result.Add(symbol, detail.SecurityId, rows);
+                }
+                else
+                {
+                    // Preserve the point-only adapter contract. It cannot establish a grid
+                    // for earlier fills, even if it returns an older timestamp.
+                    var point = await securityMasterQueryService.GetTradingParametersAsync(detail.SecurityId, asOfOffset, ct).ConfigureAwait(false);
+                    if (point is not null && point.AsOf <= asOfOffset)
+                        result.Add(symbol, detail.SecurityId, [point with { AsOf = asOfOffset }]);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

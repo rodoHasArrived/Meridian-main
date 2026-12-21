@@ -385,6 +385,46 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
         result.ToResolvedRealismDescriptor().SourceMixHash.Should().Be(coverage.SourceMixHash).And.NotBeNull();
     }
 
+    [Fact]
+    public async Task RunAsync_LaterGridCannotRepriceAnEarlierBar()
+    {
+        var day = new DateOnly(2024, 1, 2);
+        WriteBarJsonl("SPY", day, day.AddDays(1), basePrice: 100.03m);
+        var ticks = new ChangingGrid();
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_dataRoot, new StorageOptions()),
+            securityMasterQueryService: ticks, securityIdentityQueryService: new ListingLookup());
+        var result = await engine.RunAsync(new BacktestRequest(
+            From: day, To: day.AddDays(1), DataRoot: _dataRoot, SlippageBasisPoints: 0m,
+            FillTiming: FillTiming.SameBar), new BuyFirstBarStrategy("SPY", quantity: 10));
+
+        ticks.Reads.Should().Be(1);
+        ticks.Through.Should().Be(new DateTimeOffset(2024, 1, 4, 0, 0, 0, TimeSpan.Zero).AddTicks(-1));
+        result.Fills.Should().ContainSingle().Which.FillPrice.Should().Be(100.04m);
+    }
+
+    private sealed class ChangingGrid : ISecurityTradingParametersQueryService, ISecurityTradingParameterHistory
+    {
+        public int Reads { get; private set; }
+        public DateTimeOffset Through { get; private set; }
+
+        public Task<TradingParametersDto?> GetTradingParametersAsync(Guid securityId, DateTimeOffset asOf, CancellationToken ct = default)
+            => throw new InvalidOperationException("A replay-capable reader should load history once.");
+
+        public Task<IReadOnlyList<TradingParametersDto>> GetTradingParameterHistoryAsync(
+            Guid securityId, DateTimeOffset through, CancellationToken ct = default)
+        {
+            Reads++;
+            Through = through;
+            var start = new DateTimeOffset(2024, 1, 2, 0, 0, 0, TimeSpan.Zero);
+            return Task.FromResult<IReadOnlyList<TradingParametersDto>>(
+            [
+                new(securityId, 1m, 0.02m, null, null, null, null, start),
+                new(securityId, 1m, 0.05m, null, null, null, null, start.AddDays(1))
+            ]);
+        }
+    }
+
     private sealed class ListingLookup : ISecurityIdentityQueryService
     {
         public Task<SecurityDetailDto?> GetByIdentifierAsync(SecurityIdentifierKind identifierKind, string identifierValue,

@@ -21,6 +21,8 @@ internal sealed class OrderBookFillModel(
     IReadOnlyDictionary<string, decimal>? tickSizes = null,
     decimal queueAheadFraction = 0m) : IFillModel
 {
+    internal ReplayTickHistory? TickHistory { get; init; }
+
     private readonly decimal _queueAheadFraction = Math.Clamp(queueAheadFraction, 0m, 1m);
 
     public OrderFillResult TryFill(Order order, MarketEvent evt)
@@ -74,7 +76,7 @@ internal sealed class OrderBookFillModel(
                 break;
 
             var signedQuantity = isBuy ? fillQuantity : -fillQuantity;
-            var fillPrice = OrderFillRules.SnapToTick(level.Price, order.Symbol, tickSizes);
+            var fillPrice = OrderFillRules.SnapToTick(level.Price, order.Symbol, tickSizes, TickHistory, evt.Timestamp);
             var commission = OrderCommission.CalculateIncrement(commissionModel, commissionOrder, signedQuantity, fillPrice);
             commissionOrder = commissionOrder with
             {

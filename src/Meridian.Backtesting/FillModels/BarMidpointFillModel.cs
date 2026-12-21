@@ -33,6 +33,8 @@ internal sealed class BarMidpointFillModel(
     decimal maxParticipationRate = 0m,
     FillConservatism conservatism = FillConservatism.Conservative) : IParticipationAwareFillModel
 {
+    internal ReplayTickHistory? TickHistory { get; init; }
+
     public OrderFillResult TryFill(Order order, MarketEvent evt) => TryFill(order, evt, long.MaxValue);
 
     public OrderFillResult TryFill(Order order, MarketEvent evt, long availableVolume)
@@ -54,7 +56,7 @@ internal sealed class BarMidpointFillModel(
         if (trigger.Action.IsMarket)
             fillPrice = OrderFillRules.ApplySlippage(fillPrice, ComputeEffectiveSlippage(bar, fillPrice), isBuy);
 
-        fillPrice = OrderFillRules.SnapToTick(fillPrice, order.Symbol, tickSizes);
+        fillPrice = OrderFillRules.SnapToTick(fillPrice, order.Symbol, tickSizes, TickHistory, evt.Timestamp);
 
         // Volume-constrained participation: cap fill at (bar.Volume * maxParticipationRate).
         // When the cap is active and partial fills are disabled, leave the order working.
