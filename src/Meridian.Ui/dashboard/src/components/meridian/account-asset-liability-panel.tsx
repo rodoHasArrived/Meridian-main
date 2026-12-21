@@ -11,6 +11,7 @@ import {
 } from "@/lib/api/asset-liability.api";
 import { describeApiError } from "@/lib/api-errors";
 import { bondDecimalText, DECIMAL_LITERAL } from "@/lib/bond-decimal-format";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import type {
   AlmBucketFrequency, AlmCurrencyLadder, AlmFundingStress, AlmFundingStressCurrency, AlmLiabilityDiscount, AlmLiabilityProfile, AlmOpeningLiquidity, AlmReinvestmentAssumption, AssetLiabilityAnalysisResult,
   AssetLiabilityRunComparison, AssetLiabilityRunSummary
@@ -21,7 +22,7 @@ type Api = {
   load?: typeof loadAccountAssetLiabilityRun; compare?: typeof compareAccountAssetLiabilityRuns;
 };
 
-const statusLabel = { Met: "Met", NotMet: "Not met", Unavailable: "Unavailable" } as const;
+const statusLabel = { Met: "Met", NotMet: "Not met", Unavailable: VALUE_STATE_LABELS.unavailable } as const;
 
 function fundingShortfall(ladder: AlmCurrencyLadder) {
   if (ladder.firstShortfallDate) {
@@ -75,8 +76,8 @@ function baseTiming(base?: AlmCurrencyLadder) {
 }
 
 function gapText(path?: AlmCurrencyLadder | AlmFundingStressCurrency) {
-  if (!path) return "Unavailable";
-  if (path.largestShortfall == null) return path.isComplete ? "None" : "Unavailable";
+  if (!path) return VALUE_STATE_LABELS.unavailable;
+  if (path.largestShortfall == null) return path.isComplete ? "None" : VALUE_STATE_LABELS.unavailable;
   return `${bondDecimalText(path.largestShortfall)}${path.isComplete ? "" : " (known only)"}`;
 }
 
@@ -313,11 +314,11 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
             <div>Base {gapText(row.base)}</div><div>Stress {gapText(row)}</div>
           </> },
           { id: "closing", label: "Closing liquidity", align: "right", className: "font-mono", render: (row) => <>
-            <div>Base {bondDecimalText(row.base?.closingLiquidity ?? null, "Unavailable")}</div>
-            <div>Stress {bondDecimalText(row.closingLiquidity, "Unavailable")}</div>
+            <div>Base {bondDecimalText(row.base?.closingLiquidity ?? null, VALUE_STATE_LABELS.unavailable)}</div>
+            <div>Stress {bondDecimalText(row.closingLiquidity, VALUE_STATE_LABELS.unavailable)}</div>
           </> },
           { id: "change", label: "Closing change", align: "right", className: "font-mono", render: (row) =>
-            row.base?.isComplete && row.isComplete ? bondDecimalText(row.closingLiquidityChange, "Unavailable") : "Unavailable" },
+            row.base?.isComplete && row.isComplete ? bondDecimalText(row.closingLiquidityChange, VALUE_STATE_LABELS.unavailable) : VALUE_STATE_LABELS.unavailable },
           { id: "moved", label: "Flows affected", render: (row) => `${row.liabilityFlowsStressed} liability · ${row.receiptsRemoved} receipts removed · ${row.receiptsPushedBeyondHorizon} past horizon` }
         ]}
       />{result.fundingStresses.flatMap((s) => s.notes.map((note) => `${s.definition.name}: ${note}`)).map((note, index) => <p key={index} className="text-xs text-muted-foreground">{note}</p>)}</div> : null}
