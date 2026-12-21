@@ -12,8 +12,12 @@
 
   <ItemGroup>
     <Compile Include="FillRules.fs" />
+    <Compile Include="FillPricing.fs" />
+    <Compile Include="FillLiquidity.fs" />
+    <Compile Include="TransactionCosts.fs" />
     <Compile Include="SimulatedOrderRules.fs" />
     <Compile Include="BrokerOrderRules.fs" />
+    <Compile Include="PriceSelection.fs" />
     <Compile Include="PaperPrices.fs" />
     <Compile Include="PaperMatching.fs" />
     <Compile Include="PerformanceStatistics.fs" />

@@ -6,7 +6,7 @@ module_id: SRC-BACKTESTING
 path: src/Meridian.Backtesting
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.Backtesting
@@ -55,7 +55,12 @@ while applying a fill may leave the portfolio partly updated, so it ends the run
 
 An annualised return too large for `decimal` (a 25% one-day gain compounds past it) is reported capped at 1e12 instead of aborting the metrics build. Walk-forward stitched out-of-sample total and annualised returns use the same cap.
 
-`MarketImpactFillModel` fills an all-or-none order completely or not at all; a limit order whose later slices cross the limit no longer returns a partial fill when partial fills are disallowed.
+Before posting a multi-slice all-or-none or fill-or-kill order, the engine checks the
+whole proposed sequence against the account. Each slice uses its own price and
+commission. A later refusal for insufficient cash, unsettled proceeds, a short sale
+or an exhausted nominated lot leaves every slice unbooked. Partial orders retain
+only the accepted quantity and charges. A rejected slice cannot consume the
+commission minimum for a later one.
 
 XIRR is computed from investor-boundary flows only (initial capital out, terminal equity in); internal trade, commission and dividend flows are already inside equity. A loss of 100% or more reports an annualised return of -100% instead of aborting the metrics build.
 
@@ -120,7 +125,7 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 - `Engine/` - `BacktestEngine`, the multi-symbol merge, contingent orders, delisting and universe
   discovery.
 - `FillModels/` - bar-midpoint, market-impact and order-book models apply the shared F# rules
-  for triggers and time in force. The engine reconciles only admitted fills, creates child
+  for triggers, execution prices, liquidity and time in force. The engine reconciles only admitted fills, creates child
   identifiers and applies the sibling changes returned by `SimulatedOrderRules`.
 - `Portfolio/` - `SimulatedPortfolio` and commission models. One F# fill allocation supplies
   opening and closing quantities to both lot accounting and journal evidence. Reversals
@@ -747,12 +752,19 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   alone covered it, so backtests with order-book execution and multi-level FOK orders now report
   fills they previously did not. A resting order with `AllowPartialFills = false` still fills only
   from a single level.
-- `Meridian.FSharp.Trading.FillRules` decides when stops trigger, which order type executes,
-  and the reference price for both bar models. `FillModels/OrderFillRules` supplies SDK order
-  data and bar or best-quote observations and handles slippage and tick rounding.
-  `BarTimeInForce` holds the time-in-force
-  outcomes for all three models. Each model keeps what is its own: slippage (spread-aware on the
-  bar-midpoint model, flat on market impact), impact slicing, volume caps and book-depth walking.
+- `Meridian.FSharp.Trading.FillRules` determines stop activation and bar reference prices.
+  `FillPricing` applies fixed or volatility-adjusted slippage to market prices and checks
+  positive prices and order bounds both before and after rounding. Replay uses the tick
+  effective at the attempt and rounds ties to even. The activation bar of a conservative
+  stop-market cannot improve on its stop. Without a tick, impact prices use four decimal
+  places and the other models retain their original precision.
+- `FillLiquidity` sizes participation and impact slices and discounts queue depth. Book
+  preflight and execution apply the same price and quantity checks. `BarTimeInForce`
+  reconciles trigger state and accepted fills. A declined price consumes no commission,
+  participation budget or position quantity.
+- `TransactionCosts.ReplayCommission` retains full precision for per-unit and percentage
+  schedules. The model supplies the cumulative order quantity and weighted average,
+  including the percent-of-par conversion for face-value instruments.
 - `MeridianNativeBacktestStudioEngine` stamps native engine output through
   `CanonicalBacktestResultNormalizer.FromNative`, matching the metadata contract used by
   QuantConnect Lean imports.

@@ -6,7 +6,7 @@ module_id: SRC-FSHARP-LEDGER
 path: src/Meridian.FSharp.Ledger
 status: active
 owner_lane: Accounting and Ledger
-last_reviewed: 2026-11-10
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.FSharp.Ledger
@@ -27,6 +27,9 @@ This layer should express ledger calculations in functional form while keeping p
 - `TradeAccounting.fs` - signed fill allocation, lot basis and commission slices, and gross
   realized P&L. Backtests split commissions proportionally. Paper execution charges the
   closing leg on a reversal. Both supply amounts in the instrument's settlement units.
+- `ClosingMarks.fs` - compare independent raw closes and assess valuation dates, price
+  positivity and confidence. The primary close stays authoritative. Disagreement or an
+  unrepresentable difference lowers confidence. A future session always needs review.
 - `AccrualTypes.fs` - direct-lending accrual entry validation and deterministic period summaries.
 - `ReconciliationCaseWorkflow.fs` - pure transition legality and provider-ledger tolerance checks for reconciliation cases.
 - `ReturnMeasurement.fs` - W10-PERF-001 return kernels: time-weighted (sub-periods break at external flows; a flow date without a valuation falls back to a labeled `LinkedModifiedDietz` approximation), single-period Modified Dietz, and money-weighted XIRR (Actual/365) that finds every root and returns `ReviewRequired` with candidates when there are none or several. Mixed currency blocks a figure, unposted inputs make it `ProForma`, and translation is explicit at each item's as-of rate. Pure; callers filter inputs to scope and period.
@@ -35,6 +38,13 @@ This layer should express ledger calculations in functional form while keeping p
 ## Important workflows
 
 Use this module for ledger calculations and deterministic reconciliation rules that support reconciliation and governed reporting. Keep repositories, hash persistence, provider clients, endpoint handlers, and UI composition in C# layers.
+
+`WaterfallMarkPriceSource.SelectAsync` reports the first available tier and how many
+tiers were consulted. `CrossCheckedMarkPriceSource` supplies an independent raw close
+from the same symbol and session when available. It compares against the primary
+before rounding any evidence for display. `ValuationFreshnessPolicy` applies its
+configured age limit and minimum confidence to the selected mark. Missing dates,
+future dates and unknown confidence cannot authorize a valuation.
 
 ## API contract notes
 

@@ -55,6 +55,16 @@ public sealed class ValidatedOrder
             failures.Add(new(nameof(OrderRequest.Symbol), "REQUIRED", "Symbol must not be blank."));
         if (!Enum.IsDefined(snapshot.Side))
             failures.Add(new(nameof(OrderRequest.Side), "UNDEFINED_ENUM", "Order side is not defined."));
+        if (snapshot.Legs is { } orderLegs)
+        {
+            for (var i = 0; i < orderLegs.Count; i++)
+            {
+                if (orderLegs[i] is not { } leg)
+                    failures.Add(new($"Legs[{i}]", "REQUIRED", "Order leg is required."));
+                else if (!Enum.IsDefined(leg.Side))
+                    failures.Add(new($"Legs[{i}].Side", "UNDEFINED_ENUM", "Order leg side is not defined."));
+            }
+        }
         if (!Enum.IsDefined(snapshot.Type))
             failures.Add(new(nameof(OrderRequest.Type), "UNDEFINED_ENUM", "Order type is not defined."));
         if (!Enum.IsDefined(snapshot.TimeInForce))

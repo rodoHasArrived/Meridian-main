@@ -43,25 +43,35 @@ public readonly record struct PaperMarketObservation
     /// <summary>The observation of a symbol whose tick feed has stalled.</summary>
     public static PaperMarketObservation Stale => new() { IsStale = true };
 
-    internal PaperPrices Prices => new(BidPrice, AskPrice, LastTradePrice, BarLow, BarHigh, BarClose);
+    private PaperPrices Observed => new(BidPrice, AskPrice, LastTradePrice, BarLow, BarHigh, BarClose);
+
+    internal PaperPrices Prices
+    {
+        get
+        {
+            if (IsStale)
+                return default;
+            return Observed;
+        }
+    }
 
     /// <summary>True when at least one usable observed price is present.</summary>
-    public bool HasAnyObservation => Prices.HasAnyObservation;
+    public bool HasAnyObservation => !IsStale && Observed.HasAnyObservation;
 
     /// <summary>
     /// Lower bound of the observed price envelope: the minimum across every observed
     /// price component present (bid, last trade, bar low/close).
     /// </summary>
-    public decimal? EnvelopeLow => Prices.EnvelopeLow;
+    public decimal? EnvelopeLow => IsStale ? null : Observed.EnvelopeLow;
 
     /// <summary>
     /// Upper bound of the observed price envelope: the maximum across every observed
     /// price component present (ask, last trade, bar high/close).
     /// </summary>
-    public decimal? EnvelopeHigh => Prices.EnvelopeHigh;
+    public decimal? EnvelopeHigh => IsStale ? null : Observed.EnvelopeHigh;
 
     /// <summary>Quote midpoint when both sides of the book have been observed.</summary>
-    public decimal? MidPrice => Prices.MidPrice;
+    public decimal? MidPrice => IsStale ? null : Observed.MidPrice;
 
     /// <summary>
     /// The price a stop on <paramref name="side"/> triggers against: the last trade, then the
@@ -76,6 +86,8 @@ public readonly record struct PaperMarketObservation
     /// approving an already-triggered stop, or refusing one that is still resting.
     /// </para>
     /// </summary>
+    public decimal? ResolveStopTriggerPrice(OrderSide side) => IsStale ? null : Observed.Trigger(side);
+
     /// <summary>
     /// The price an order on <paramref name="side"/> would trade against: the side it crosses,
     /// then the last trade, then the bar close. <see langword="null"/> when nothing is observed.
@@ -87,9 +99,18 @@ public readonly record struct PaperMarketObservation
     /// with no quote or print — refuses as unmeasurable an order the engine would happily evaluate.
     /// </para>
     /// </summary>
-    public decimal? ResolveAggressiveReferencePrice(OrderSide side) => Prices.Touch(side);
+    public decimal? ResolveAggressiveReferencePrice(OrderSide side) => IsStale ? null : Observed.Touch(side);
 
-    public decimal? ResolveStopTriggerPrice(OrderSide side) => Prices.Trigger(side);
+    /// <summary>Explains the aggressive price using the same normalized inputs as matching.</summary>
+    public SelectedPrice ExplainTouch(OrderSide side) =>
+        IsStale ? PriceSelection.Stalled : Observed.SelectTouch(side);
+
+    /// <summary>Explains which field supplies the stop reference, independently of the fill price.</summary>
+    public SelectedPrice ExplainTrigger(OrderSide side) =>
+        IsStale ? PriceSelection.Stalled : Observed.SelectTrigger(side);
+
+    /// <summary>Classifies the admitted quote without changing paper-match/1 precedence.</summary>
+    public QuoteShape DescribeQuote() => IsStale ? QuoteShape.Missing : PriceSelection.Shape(BidPrice, AskPrice);
 
     /// <summary>
     /// Captures the current observation for <paramref name="symbol"/> from a live feed

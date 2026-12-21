@@ -273,7 +273,8 @@ public sealed partial class BacktestEngine(
             request.MarketImpactCoefficient,
             request.SlippageBasisPoints,
             maxParticipationRate: request.MaxParticipationRate,
-            conservatism: request.FillConservatism);
+            conservatism: request.FillConservatism)
+        { TickHistory = tickSizes };
         var delistingMonitor = new DelistingMonitor(request.DelistingPolicy, request.DelistingHaircutPercent, request.DelistingGraceDays);
 
         var pendingOrders = new List<Order>();
@@ -994,23 +995,39 @@ public sealed partial class BacktestEngine(
             var acceptedNotional = 0m;
             var commissionOrder = order;
 
-            foreach (var candidate in result.Fills)
+            var candidates = result.Fills;
+            var allOrNone = candidates.Count > 1 && !BarTimeInForce.AllowsPartialFill(order);
+            if (allOrNone)
             {
-                // A preceding model slice may have been refused by the account. Its fee was
-                // never booked, so only accepted executions may consume a per-order minimum
-                // or maximum. Re-price this candidate before checking available cash.
-                var fill = candidate with
+                try
+                {
+                    portfolio.ValidateFullFill(candidates);
+                }
+                catch (FillRejectedException ex)
+                {
+                    logger.LogWarning(ex, "All slices rejected for order {OrderId} on {Symbol}.", order.OrderId, order.Symbol);
+                    // Preserve the attempt for time-in-force and trigger handling below.
+                    candidates = [];
+                }
+            }
+
+            var reprice = false;
+            foreach (var candidate in candidates)
+            {
+                // The model prices fees cumulatively. Recompute after the first refusal
+                // so rejected slices never consume an order minimum or maximum.
+                var fill = reprice ? candidate with
                 {
                     Commission = OrderCommission.CalculateIncrement(commissionModel, commissionOrder,
-                        candidate.FilledQuantity, candidate.FillPrice),
-                    TargetLotId = candidate.TargetLotId ?? order.TargetLotId
-                };
+                        candidate.FilledQuantity, candidate.FillPrice)
+                } : candidate;
                 try
                 {
                     portfolio.ProcessFill(fill);
                 }
-                catch (FillRejectedException ex)
+                catch (FillRejectedException ex) when (!allOrNone)
                 {
+                    reprice = true;
                     // The account refused the fill before changing any state (short selling or
                     // margin disabled, or a fill raw-price replay cannot represent). Discard it
                     // rather than ending the run. Other failures may leave the portfolio partly

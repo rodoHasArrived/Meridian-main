@@ -4,6 +4,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Execution.Adapters;
 using Meridian.Execution.PaperMatching;
 using Meridian.Execution.Sdk;
+using Meridian.FSharp.Trading;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using ExecutionGateway = Meridian.Execution.PaperTradingGateway;
@@ -28,6 +29,103 @@ public sealed class PaperObservationFreshnessTests
 
     private static PaperObservationFreshnessPolicy Policy(TimeSpan? maxAge = null) =>
         new(maxAge ?? Window, () => Now);
+
+    [Fact]
+    public async Task InvalidSide_CannotTurnARealQuoteIntoAScaffoldFill()
+    {
+        var cache = new LiveMarketDataCache();
+        cache.RecordQuote("SPY", QuoteAt(Now, 99m, 100m));
+        await using var gateway = new ExecutionGateway(NullLogger<ExecutionGateway>.Instance,
+            securityMaster: null, options: new PaperTradingGatewayOptions { AllowScaffoldMarketFills = true },
+            liveFeed: cache);
+        var order = new OrderRequest { Symbol = "SPY", Quantity = 1m, Type = OrderType.Market, Side = (OrderSide)99 };
+
+        var validation = await gateway.ValidateOrderAsync(order, CancellationToken.None);
+        validation.IsValid.Should().BeFalse();
+        validation.Reason.Should().Contain("side");
+        Func<Task> submit = () => gateway.SubmitOrderAsync(order);
+        await submit.Should().ThrowAsync<InvalidOperationException>().WithMessage(validation.Reason!);
+    }
+
+    [Fact]
+    public void StaleFlag_BlocksEveryPriceEvenWhenValuesAreSupplied()
+    {
+        var stale = PaperMarketObservation.Stale with { AskPrice = 101m, BidPrice = 99m, LastTradePrice = 100m };
+
+        stale.HasAnyObservation.Should().BeFalse();
+        stale.DescribeQuote().Should().Be(QuoteShape.Missing);
+        stale.EnvelopeLow.Should().BeNull();
+        stale.EnvelopeHigh.Should().BeNull();
+        stale.MidPrice.Should().BeNull();
+        stale.ResolveAggressiveReferencePrice(OrderSide.Buy).Should().BeNull();
+        stale.ResolveStopTriggerPrice(OrderSide.Sell).Should().BeNull();
+        stale.ExplainTouch(OrderSide.Buy).Reason.Should().Be(SelectionReason.StalledFeed);
+        PaperOrderMatchingPolicy.Evaluate(OrderSide.Buy, OrderType.Market, null, null, false, stale)
+            .FillPrice.Should().BeNull();
+    }
+
+    [Fact]
+    public void Selection_ExplainsFallbackFromTheCapturedSnapshotOnly()
+    {
+        var cache = new LiveMarketDataCache();
+        cache.RecordQuote("SPY", QuoteAt(Now.AddSeconds(-6), 98m, 99m));
+        cache.RecordTrade("SPY", TradeAt(Now.AddSeconds(-5), 100m));
+        var clockReads = 0;
+        var policy = new PaperObservationFreshnessPolicy(Window, () => { clockReads++; return Now; });
+
+        var observation = policy.Capture(cache, "SPY", out var window);
+        cache.RecordQuote("SPY", QuoteAt(Now, 130m, 131m));
+
+        window.Quote.Should().Be(TickStatus.Expired);
+        window.Trade.Should().Be(TickStatus.Current);
+        clockReads.Should().Be(1);
+        observation.MarketDataEvidence.Should().ContainSingle().Which.ObservedAt.Should().Be(Now.AddSeconds(-5));
+        var touch = observation.ExplainTouch(OrderSide.Buy);
+        touch.Reason.Should().Be(SelectionReason.MissingTouch);
+        touch.Origin.Should().Be(PriceOrigin.LastTrade);
+        touch.Price.Should().Be(100m);
+        observation.ExplainTrigger(OrderSide.Buy).Reason.Should().Be(SelectionReason.Preferred);
+        PaperOrderMatchingPolicy.Evaluate(OrderSide.Buy, OrderType.Market, null, null, false, observation)
+            .FillPrice.Should().Be(touch.Price);
+    }
+
+    [Fact]
+    public void Selection_DistinguishesMissingFutureAndExpiredWithoutLeakingBarEvidence()
+    {
+        var cache = new LiveMarketDataCache();
+        var none = Policy().Capture(cache, "SPY", out var empty);
+        empty.Quote.Should().Be(TickStatus.Missing);
+        none.ExplainTouch(OrderSide.Buy).Reason.Should().Be(SelectionReason.NoObservation);
+
+        cache.RecordQuote("SPY", QuoteAt(Now.AddTicks(-Window.Ticks - 1), 99m, 100m));
+        cache.RecordTrade("SPY", TradeAt(Now.AddTicks(Window.Ticks + 1), 100m));
+        cache.RecordBar("SPY", new HistoricalBar("SPY", new DateOnly(2026, 2, 27), 95m, 97m, 94m, 96m, 1_000));
+        var stale = Policy().Capture(cache, "SPY", out var window);
+
+        window.Trade.Should().Be(TickStatus.Future);
+        window.Quote.Should().Be(TickStatus.Expired);
+        window.Stalled.Should().BeTrue();
+        stale.MarketDataEvidence.Should().BeNullOrEmpty();
+        stale.ExplainTouch(OrderSide.Sell).Reason.Should().Be(SelectionReason.StalledFeed);
+        stale.ExplainTrigger(OrderSide.Buy).Price.Should().BeNull();
+    }
+
+    [Fact]
+    public void Disabled_ExplainsCrossedQuoteAndTradeWithoutConsultingClock()
+    {
+        var cache = new LiveMarketDataCache();
+        cache.RecordQuote("SPY", QuoteAt(Now, 102m, 101m));
+        cache.RecordTrade("SPY", TradeAt(Now.AddHours(-1), 95m));
+        var policy = new PaperObservationFreshnessPolicy(null, () => throw new InvalidOperationException());
+
+        var observation = policy.Capture(cache, "SPY", out var window);
+
+        window.Quote.Should().Be(TickStatus.Unfiltered);
+        observation.DescribeQuote().Should().Be(QuoteShape.Crossed);
+        observation.ExplainTouch(OrderSide.Sell).Origin.Should().Be(PriceOrigin.Bid);
+        observation.ExplainTouch(OrderSide.Buy).Price.Should().Be(101m);
+        observation.ExplainTrigger(OrderSide.Sell).Origin.Should().Be(PriceOrigin.LastTrade);
+    }
 
     [Fact]
     public void Disabled_CapturesTheCacheAsItIs_HoweverOld()
