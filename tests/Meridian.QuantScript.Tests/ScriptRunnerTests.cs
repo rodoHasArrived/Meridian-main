@@ -173,6 +173,38 @@ public sealed class ScriptRunnerTests
     }
 
     [Fact]
+    public async Task RunAsync_IsolatedWorker_MinimizesExpectedShortfallFromDocumentedExample()
+    {
+        // Exercise the actual operator example, imported types, worker sidecar, native runtime,
+        // original-decimal verification and output transport. No provider or account is contacted.
+        var runner = BuildRunner(runTimeoutSeconds: 30);
+        var source = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Examples", "expected-shortfall.csx"));
+        var result = await runner.RunAsync(source, NoParams);
+
+        result.Success.Should().BeTrue("{0}", Describe(result));
+        result.ConsoleOutput.Should().Contain("Status:Optimal");
+        result.ConsoleOutput.Should().Contain("ES fraction:0.0333333333");
+        result.ConsoleOutput.Should().Contain("Allocation A:0.3333333333");
+        result.ConsoleOutput.Should().Contain("Allocation B:0.6666666667");
+        result.ConsoleOutput.Should().Contain("Evidence:Synthetic:synthetic-two-regimes:1");
+        result.ConsoleOutput.Should().Contain($"Solver:HiGHS:{Meridian.Optimization.Solvers.HighsOptimizationBackend.PackageVersion}");
+    }
+
+    [Fact]
+    public async Task RunAsync_IsolatedWorker_InfeasibleExpectedShortfallDoesNotPrintAllocation()
+    {
+        var runner = BuildRunner(runTimeoutSeconds: 30);
+        var source = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Examples", "expected-shortfall.csx"));
+        source = source.Replace("0.5m, evidence);", "0.5m, evidence) { MaximumExpectedShortfall = 0.01m };");
+        var result = await runner.RunAsync(source, NoParams);
+
+        result.Success.Should().BeTrue("{0}", Describe(result));
+        result.ConsoleOutput.Should().Contain("Status:Infeasible");
+        result.ConsoleOutput.Should().NotContain("Allocation ");
+        result.ConsoleOutput.Should().Contain("no recommendation");
+    }
+
+    [Fact]
     public async Task RunAsync_PrintMetricCall_AppearsInMetrics()
     {
         var runner = BuildRunner();

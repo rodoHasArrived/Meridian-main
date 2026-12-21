@@ -628,7 +628,7 @@ modules:
     layer: Strategy Analytics
     status: active
     owner_lane: Strategy Analytics
-    purpose: QuantScript scripting and strategy analytics tooling for strategy development and analysis.
+    purpose: QuantScript scripting and strategy analytics tooling, isolated execution, and governed financial optimization including source-attributed scenario expected-shortfall allocation.
     readme: src/Meridian.QuantScript/README.md
     roadmap_items:
       - W3-CONT-001
@@ -641,7 +641,7 @@ modules:
     diagrams:
       - DIA-ASSURANCE-LOOP
     todos: []
-    last_reviewed: 2026-05-20
+    last_reviewed: 2026-12-20
 
   - id: SRC-OPTIMIZATION
     path: src/Meridian.Optimization
@@ -649,19 +649,19 @@ modules:
     layer: Strategy Analytics
     status: active
     owner_lane: Strategy Analytics
-    purpose: Governed HiGHS optimization (LP, MIP, convex QP) with explicit outcomes, finite feasibility/objective verification, Math.NET covariance admission, minimum-variance portfolios and cash-flow matching.
+    purpose: Governed HiGHS optimization (LP, MIP, convex QP) with explicit outcomes, finite feasibility/objective verification, Math.NET covariance admission, minimum-variance and probability-weighted expected-shortfall portfolios, cash-flow matching and tax-lot relief; continuous dual checks and original-decimal currency verification preserve analytical authority boundaries.
     readme: src/Meridian.Optimization/README.md
     roadmap_items:
       - W6-BTSTUDIO-001
     stage_gates:
       - ResearchContinuity
     validation:
-      - dotnet test tests/Meridian.QuantScript.Tests/Meridian.QuantScript.Tests.csproj --filter "FullyQualifiedName~Optimization"
+      - dotnet test tests/Meridian.QuantScript.Tests/Meridian.QuantScript.Tests.csproj --filter "FullyQualifiedName~Optimization|FullyQualifiedName~ExpectedShortfall"
       - dotnet test tests/Meridian.Optimization.Tests/Meridian.Optimization.Tests.csproj
     diagrams:
       - DIA-ASSURANCE-LOOP
     todos: []
-    last_reviewed: 2026-12-10
+    last_reviewed: 2026-12-20
 
   - id: SRC-MCP
     path: src/Meridian.Mcp

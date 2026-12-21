@@ -124,7 +124,7 @@
   <ItemGroup Label="Technical Analysis">
     <PackageVersion Include="Skender.Stock.Indicators" Version="2.7.4" />
     <!-- HiGHS LP/MIP/convex-QP solver (MIT). Official ERGO-Code wrapper + native runtimes; upstream commit
-         f3f113d230429a8c0014b12ab0dd1a3847e58c55. Provenance: src/Meridian.Optimization/THIRD-PARTY-NOTICES.md -->
+         ae2dc9ee986af5687dc9c0bf2759f3d5e8b558da. Provenance: src/Meridian.Optimization/THIRD-PARTY-NOTICES.md -->
     <PackageVersion Include="Highs.Native" Version="1.16.1" />
     <!-- Managed symmetric eigendecomposition for scale-aware covariance admission (MIT).
          Reviewed v5.0.0 / 4435308e1b0efcb40dc483140059a4e3a2204044; no native provider. -->
