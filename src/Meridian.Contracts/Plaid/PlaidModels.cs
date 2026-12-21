@@ -167,7 +167,11 @@ public sealed record PlaidItemDto(
     string? LastWebhookType,
     string? LastWebhookCode,
     string? LastError,
-    bool TransactionsSyncIncomplete = false);
+    bool TransactionsSyncIncomplete = false)
+{
+    // Retained in the connection repository. Workstation responses strip this marker and credential fields.
+    public string? FinancialOwnerKey { get; init; }
+}
 
 public sealed record PlaidAccountDto(
     string PlaidAccountId,

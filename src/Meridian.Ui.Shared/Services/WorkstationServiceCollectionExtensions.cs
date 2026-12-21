@@ -570,10 +570,17 @@ public static partial class WorkstationServiceCollectionExtensions
             new FilePlaidConnectionRepository(ResolveWorkstationDataDirectory(sp), sp.GetRequiredService<IAtomicFileWriter>()));
         services.TryAddSingleton<IPlaidClient>(sp =>
             new PlaidHttpClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(PlaidHttpClient))));
+        services.TryAddSingleton(sp => new PlaidSyncScopeResolver(
+            sp.GetRequiredService<Meridian.Application.UI.ConfigStore>(),
+            sp.GetRequiredService<Meridian.DataIntegration.Credentials.IProviderCredentialStore>(),
+            sp.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>(),
+            sp.GetService<IFundAccountService>(), sp.GetRequiredService<PlaidOptions>(),
+            PlaidConnectionBinding.Read(hostConfiguration ?? sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build())));
         services.TryAddSingleton(sp => new PlaidWorkstationService(
             sp.GetRequiredService<IPlaidClient>(), sp.GetRequiredService<IPlaidConnectionRepository>(),
             sp.GetRequiredService<LegacyProviderRuntimeCredentialStore>(), sp.GetRequiredService<PlaidOptions>(),
-            sp.GetRequiredService<ILogger<PlaidWorkstationService>>(), sp.GetService<IFundAccountService>(), sp.GetService<Meridian.FinancialOperations.Banking.IBankingService>()));
+            sp.GetRequiredService<ILogger<PlaidWorkstationService>>(), sp.GetService<IFundAccountService>(), sp.GetService<Meridian.FinancialOperations.Banking.IBankingService>(),
+            sp.GetRequiredService<PlaidSyncScopeResolver>()));
         services.TryAddSingleton<IPlaidIngestionService>(sp => sp.GetRequiredService<PlaidWorkstationService>());
         services.TryAddSingleton<IPlaidTransferService>(sp => sp.GetRequiredService<PlaidWorkstationService>());
         services.TryAddSingleton(sp => new BankFeedTransportService(

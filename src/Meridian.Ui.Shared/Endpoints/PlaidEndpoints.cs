@@ -27,7 +27,7 @@ public static class PlaidEndpoints
             }
 
             var items = await service.ListItemsAsync(context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(items, jsonOptions);
+            return Results.Json(items.Select(PublicItem), jsonOptions);
         })
         .WithName("ListPlaidItems").RequireAnyPermission(UserPermission.ManageCredentials, UserPermission.ViewTrades, UserPermission.ViewDirectLending)
         .Produces<IReadOnlyList<PlaidItemDto>>(StatusCodes.Status200OK);
@@ -67,6 +67,10 @@ public static class PlaidEndpoints
                     .ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
@@ -91,6 +95,10 @@ public static class PlaidEndpoints
                 var result = await service.CreateLinkTokenAsync(trusted, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
@@ -114,7 +122,11 @@ public static class PlaidEndpoints
             try
             {
                 var result = await service.ExchangePublicTokenAsync(trusted, context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions, statusCode: StatusCodes.Status201Created);
+                return Results.Json(result with { Item = PublicItem(result.Item) }, jsonOptions, statusCode: StatusCodes.Status201Created);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
             }
             catch (InvalidOperationException ex)
             {
@@ -150,6 +162,10 @@ public static class PlaidEndpoints
             {
                 return Results.Problem("Plaid synchronization could not finish. Check the item status and retry the read.",
                     statusCode: StatusCodes.Status502BadGateway);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
             }
             catch (InvalidOperationException ex)
             {
@@ -289,4 +305,6 @@ public static class PlaidEndpoints
         var hash = Sha256Digest.ComputeUtf8(payload);
         return $"{itemId}:{webhookType}:{webhookCode}:{hash[..16]}";
     }
+    private static PlaidItemDto PublicItem(PlaidItemDto item) =>
+        item with { AccessTokenKey = string.Empty, TransactionsCursor = null, FinancialOwnerKey = null, LastError = null };
 }
