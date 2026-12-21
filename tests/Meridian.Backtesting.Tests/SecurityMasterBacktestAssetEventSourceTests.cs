@@ -211,6 +211,100 @@ public sealed class SecurityMasterBacktestAssetEventSourceTests
         : new SecurityMasterBacktestAssetEventSource(query, query, query);
 
     [Fact]
+    public async Task BothPaths_ReplayTheSameDistributionsAndSuccessorHoldings()
+    {
+        await WithRawReplayAsync(async root =>
+        {
+            var query = new Queries();
+            var original = query.Add("ABC");
+            var successor = query.Add("XYZ");
+            query.Actions[original] =
+            [
+                Action(original, "ReturnOfCapital", From.AddDays(1), cash: 9m) with
+                {
+                    Payload = JsonSerializer.SerializeToElement(new { capitalReturnPerShare = 1.5m })
+                },
+                Action(original, "Merger", From.AddDays(2)) with { AcquirerSecurityId = successor, ExchangeRatio = 2m }
+            ];
+            query.Actions[successor] = [Action(successor, "Dividend", Through, cash: 1m)];
+            var request = Request(root) with { AdjustForCorporateActions = false };
+            var automatic = await Engine(root, Source(query, false)).RunAsync(request, new BuyAndHold());
+            var populated = await Engine(root, Source(query, true)).RunAsync(
+                request with { PopulateAssetEventsFromSecurityMaster = true }, new BuyAndHold());
+
+            populated.CashFlows.OfType<AssetEventCashFlow>().Should()
+                .BeEquivalentTo(automatic.CashFlows.OfType<AssetEventCashFlow>(), options => options.WithStrictOrdering());
+            populated.Snapshots[^1].Positions["XYZ"].Quantity.Should().Be(20);
+            populated.Snapshots[^1].Cash.Should().Be(99_035m);
+            populated.Metrics.FinalEquity.Should().Be(automatic.Metrics.FinalEquity);
+        }, includeSuccessor: true);
+    }
+
+    [Theory]
+    [InlineData("Dividend", "EUR", "USD distribution")]
+    [InlineData("ReturnOfCapital", null, "USD distribution")]
+    [InlineData("MergerAbsorption", "USD", "resolvable successor")]
+    [InlineData("StockSplit", "USD", "positive split ratio")]
+    [InlineData("SpinOff", "USD", "not supported")]
+    public async Task BothPaths_RejectTheSameInvalidOrUnsupportedAction(string type, string? currency, string reason)
+    {
+        await WithRawReplayAsync(async root =>
+        {
+            var query = new Queries();
+            var security = query.Add("ABC");
+            query.Actions[security] = [Action(security, type, From, cash: 1m) with { Currency = currency }];
+            var request = Request(root) with { AdjustForCorporateActions = false };
+            var automatic = () => Engine(root, Source(query, false)).RunAsync(request, new BuyAndHold());
+            var populated = () => Engine(root, Source(query, true)).RunAsync(
+                request with { PopulateAssetEventsFromSecurityMaster = true }, new BuyAndHold());
+
+            var failure = await automatic.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{reason}*");
+            var other = await populated.Should().ThrowAsync<InvalidOperationException>();
+            other.Which.Message.Should().Be(failure.Which.Message);
+        });
+    }
+
+    [Fact]
+    public async Task BothSources_RejectAmbiguousSuccessorTickers()
+    {
+        var query = new Queries();
+        var security = query.Add("ABC");
+        var successor = query.Add("XYZ");
+        query.Actions[security] = [Action(security, "Merger", From) with { AcquirerSecurityId = successor, ExchangeRatio = 1m }];
+        query.Details[successor] = query.Details[successor] with
+        {
+            Identifiers = [.. query.Details[successor].Identifiers,
+                new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "OTHER", true, DateTimeOffset.MinValue)]
+        };
+
+        var automatic = new SecurityMasterBacktestAssetEventSource(query, query);
+        var populated = Source(query, true);
+        Func<Task> load = () => automatic.LoadAsync(["ABC"], From, Through);
+        Func<Task> get = () => populated.GetAssetEventsAsync(["ABC"], From, Through);
+        await load.Should().ThrowAsync<InvalidOperationException>().WithMessage("*ambiguous tickers*");
+        await get.Should().ThrowAsync<InvalidOperationException>().WithMessage("*ambiguous tickers*");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BothSources_RejectSameDaySplitAndMergerAlias(bool resolverPath)
+    {
+        var query = new Queries();
+        var security = query.Add("ABC");
+        var successor = query.Add("XYZ");
+        query.Actions[security] =
+        [
+            Action(security, "StockSplit", Through, ratio: 2m),
+            Action(security, "Merger", Through) with { AcquirerSecurityId = successor, ExchangeRatio = 1m }
+        ];
+
+        var load = () => Source(query, resolverPath).GetAssetEventsAsync(["ABC"], From, Through);
+
+        await load.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Multiple same-day*ABC*");
+    }
+
+    [Fact]
     public async Task LoadAsync_ConsumesOnlyConfirmedEffectiveRevisions_AndDeduplicatesEconomics()
     {
         var query = new Queries();
@@ -516,21 +610,24 @@ public sealed class SecurityMasterBacktestAssetEventSourceTests
         "ABC", AssetEventType.Dividend, CashPerShare: cash);
 
     private static async Task WithRawReplayAsync(Func<string, Task> exercise,
-        HistoricalPriceBasis priceBasis = HistoricalPriceBasis.Raw, bool? legacyAdjusted = null)
+        HistoricalPriceBasis priceBasis = HistoricalPriceBasis.Raw, bool? legacyAdjusted = null, bool includeSuccessor = false)
     {
         var root = Path.Combine(Path.GetTempPath(), $"meridian-population-merge-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(Path.Combine(root, "ABC"));
         try
         {
-            var events = Enumerable.Range(0, 4).Select(index =>
+            foreach (var symbol in includeSuccessor ? new[] { "ABC", "XYZ" } : new[] { "ABC" })
             {
-                var date = From.AddDays(index);
-                var at = new DateTimeOffset(date.ToDateTime(new TimeOnly(16, 0)), TimeSpan.Zero);
-                var bar = new HistoricalBar("ABC", date, 100m, 100m, 100m, 100m, 10_000, "synthetic",
-                    IsAdjusted: legacyAdjusted, PriceBasis: priceBasis);
-                return JsonSerializer.Serialize(MarketEvent.HistoricalBar(at, "ABC", bar, "synthetic"), MarketDataJsonContext.HighPerformanceOptions);
-            });
-            await File.WriteAllLinesAsync(Path.Combine(root, "ABC", "ABC_bars_2024-01-02.jsonl"), events);
+                Directory.CreateDirectory(Path.Combine(root, symbol));
+                var events = Enumerable.Range(0, 4).Select(index =>
+                {
+                    var date = From.AddDays(index);
+                    var at = new DateTimeOffset(date.ToDateTime(new TimeOnly(16, 0)), TimeSpan.Zero);
+                    var bar = new HistoricalBar(symbol, date, 100m, 100m, 100m, 100m, 10_000, "synthetic",
+                        IsAdjusted: legacyAdjusted, PriceBasis: priceBasis);
+                    return JsonSerializer.Serialize(MarketEvent.HistoricalBar(at, symbol, bar, "synthetic"), MarketDataJsonContext.HighPerformanceOptions);
+                });
+                await File.WriteAllLinesAsync(Path.Combine(root, symbol, $"{symbol}_bars_2024-01-02.jsonl"), events);
+            }
             await exercise(root);
         }
         finally { Directory.Delete(root, true); }
