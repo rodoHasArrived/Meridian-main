@@ -115,15 +115,45 @@ public sealed class FinancialSyncMonitorViewModel : BindableBase
         : string.Empty;
 
     public string RunSummary => View?.Detail.Run is { } r
-        ? $"{r.Status} · {(r.RetrievalComplete ? "Retrieval complete" : "Retrieval incomplete")} · {(r.ReceiptId.HasValue ? "Published" : "Unpublished")} · Balance check {r.Verification}\n" +
+        ? $"{r.Status} · {(r.RetrievalComplete ? "Retrieval complete" : "Retrieval incomplete")} · {(r.ReceiptId.HasValue ? "Published" : "Unpublished")} · At import {r.Verification}\n" +
           $"Updated {When(r.UpdatedAt)} · Attempt {r.Attempt} · Pages {r.PageCount} · {r.FailureCode}\n" +
           (r.RetrievalComplete ? $"Received {r.Counts.Received} · Accepted {r.Counts.Accepted} · Duplicates {r.Counts.Duplicates} · Quarantined {r.Counts.Quarantined} · Excluded {r.Counts.Excluded}\n" +
               $"Booked at bank {r.Counts.Posted} · Pending {r.Counts.Pending} · Removals {r.Counts.Removed}" : string.Empty)
         : string.Empty;
 
-    public IEnumerable<string> ControlTotals => View?.Detail.Controls.Select(c =>
+    public IEnumerable<string> ControlTotals => View?.Detail.Controls.Select(DescribeControl) ?? [];
+
+    private string DescribeControl(FinancialControlTotal c) =>
         $"{Connection?.AccountNames.GetValueOrDefault(c.AccountId)} · {c.AccountId} · {c.Currency} · {c.Verification} · {Date(c.From)} – {Date(c.Through)}\n" +
-        $"Opening {Amount(c.Opening)} · Inflows {Amount(c.Inflows)} · Outflows {Amount(c.Outflows)} · Expected {Amount(c.ExpectedClosing)} · Statement {Amount(c.ObservedClosing)} · Variance {Amount(c.Variance)}") ?? [];
+        $"Opening {Amount(c.Opening)} · Inflows {Amount(c.Inflows)} · Outflows {Amount(c.Outflows)} · Expected {Amount(c.ExpectedClosing)} · Statement {Amount(c.ObservedClosing)} · Variance {Amount(c.Variance)}";
+
+    public IEnumerable<string> CurrentBalances
+    {
+        get
+        {
+            if (View?.Detail is not { } detail)
+                yield break;
+            if (detail.BalanceRefreshPending)
+                yield return "Bank evidence changed. Refresh shortly for updated comparisons.";
+            foreach (var item in detail.BalanceAssessments)
+            {
+                var reason = item.Reason switch
+                {
+                    FinancialBalanceReason.MissingClosing => "Missing closing statement",
+                    FinancialBalanceReason.MissingOpening => "Missing opening statement",
+                    FinancialBalanceReason.MissingTerminalBalance => "Missing booked close",
+                    FinancialBalanceReason.ConflictingStatements => "Conflicting statement revisions",
+                    FinancialBalanceReason.IncompleteStatement => "Incomplete statement",
+                    FinancialBalanceReason.ExcludedActivity => "Excluded bank activity",
+                    FinancialBalanceReason.InvalidActivity => "Invalid bank activity",
+                    FinancialBalanceReason.MissingCoverage => "No booked activity in this window",
+                    _ => "Compared"
+                };
+                yield return $"{DescribeControl(item.Control)}\n{reason} · {item.MovementCount} booked movements · " +
+                    $"Statement revisions {item.OpeningRevision?.ToString() ?? "—"} to {item.ClosingRevision?.ToString() ?? "—"} · {When(item.RecordedAt)}";
+            }
+        }
+    }
 
     public IEnumerable<string> Audit
     {
@@ -132,6 +162,10 @@ public sealed class FinancialSyncMonitorViewModel : BindableBase
             if (View?.Detail is not { } d)
                 yield break;
             yield return $"Run {d.Run.RunId} · Receipt {d.Run.ReceiptId?.ToString() ?? "None"}";
+            foreach (var check in d.BalanceAssessments)
+                yield return $"Assessment {check.AssessmentId} · Previous {check.PreviousAssessmentId?.ToString() ?? "None"} · " +
+                    $"Opening batch {check.Control.OpeningBatchId} · Closing batch {check.Control.ClosingBatchId} · " +
+                    $"Checkpoint {check.CheckpointVersion} · Feed receipt {check.FeedReceiptId} · Evidence {check.EvidenceDigest}";
             foreach (var f in d.FailedDeliveries)
                 yield return $"Delivery failed · {f.AccountId} · {f.Currency} · {f.Code} · Attempts {f.Attempts}";
             foreach (var a in d.Attempts)
@@ -212,7 +246,17 @@ public sealed class FinancialSyncMonitorViewModel : BindableBase
             var run = id.HasValue ? runs.Single(r => r.RunId == id) : runs.FirstOrDefault();
             var view = run is null ? null : Require(await _api.DetailAsync(run.ItemId, run.RunId, token));
             if (view is not null && (view.Detail.Run.RunId != run!.RunId || view.Detail.Run.ItemId != run.ItemId ||
-                view.Detail.Run.ConnectionId != run.ConnectionId || view.Detail.Run.Version < run.Version))
+                view.Detail.Run.ConnectionId != run.ConnectionId || view.Detail.Run.Version < run.Version ||
+                view.Detail.BalanceAssessments.Any(a => a.AssessmentId == Guid.Empty || a.FeedReceiptId == Guid.Empty ||
+                    a.CheckpointVersion < 1 || a.MovementCount < 0 || !connection!.AccountIds.Contains(a.Control.AccountId) ||
+                    !Enum.IsDefined(a.Reason) || !Enum.IsDefined(a.Control.Verification) ||
+                    (a.Control.Verification == FinancialVerification.Unavailable
+                        ? a.Reason == FinancialBalanceReason.Compared || a.Control.Variance.HasValue || a.Control.ExpectedClosing.HasValue
+                        : a.Reason != FinancialBalanceReason.Compared || !a.Control.Variance.HasValue ||
+                          (a.Control.Verification == FinancialVerification.Verified) != (a.Control.Variance == 0) ||
+                          !a.Control.Opening.HasValue || !a.Control.ObservedClosing.HasValue || !a.Control.ExpectedClosing.HasValue ||
+                          !a.Control.From.HasValue || !a.Control.Through.HasValue ||
+                          !a.Control.OpeningBatchId.HasValue || !a.Control.ClosingBatchId.HasValue))))
                 throw new InvalidDataException();
             token.ThrowIfCancellationRequested();
             Connections = connections;

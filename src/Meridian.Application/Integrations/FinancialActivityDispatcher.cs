@@ -31,6 +31,9 @@ public sealed class FinancialActivityDispatcher(IServiceProvider services, ILogg
                     using var tenant = FundScopeTenantAuthority.Enter(binding.TenantId, "retained financial activity");
                     var access = await scopes.DeliveryScopeAsync(binding.ItemId, stoppingToken).ConfigureAwait(false);
                     await DrainAsync(store, access, stoppingToken).ConfigureAwait(false);
+                    // Statements can arrive without a new provider event. The store checks the
+                    // account watermark before loading revisions or writing any assessment.
+                    await store.ReassessBalancesAsync(access, "financial-balance-dispatcher", stoppingToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
                 catch (Exception error)
