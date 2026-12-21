@@ -33,7 +33,7 @@ public readonly struct TrendStatistics
 /// <summary>
 /// Exposes symbol quality, gaps, alerts, anomalies, and issue drilldowns for desktop review.
 /// </summary>
-public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActionBarProvider, Meridian.Wpf.Contracts.IPageRefreshTarget
+public sealed partial class DataQualityViewModel : BindableBase, IDisposable, IPageActionBarProvider, Meridian.Wpf.Contracts.IPageRefreshTarget
 {
     private static readonly string[] s_anomalyTypeNames =
     {
@@ -47,7 +47,16 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
     private readonly WpfServices.LoggingService _loggingService;
     private readonly WpfServices.NotificationService _notificationService;
     private readonly DataQualityRefreshCoordinator _refreshCoordinator;
+    private readonly WpfServices.DesktopAuthenticationSession? _authenticationSession;
+    private long _activation;
+    private volatile bool _stopped;
+    private readonly object _refreshGate = new();
     private CancellationTokenSource? _refreshCts;
+    private CancellationTokenSource? _acknowledgementCts;
+    private HashSet<string>? _confirmedDuringRefresh;
+    private ApiEndpointConfiguration? _dashboardEndpoint;
+    private bool _alertsUnavailable = true;
+    private string[] _visibleAlertIds = [];
     private double _lastOverallScore;
     /// <summary>
     /// Score from the previous snapshot; -1 means no prior reading yet.
@@ -72,6 +81,7 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
     public IReadOnlyList<TrendPoint> TrendPoints { get; private set; } = Array.Empty<TrendPoint>();
     public event EventHandler? TrendChartChanged;
     public event EventHandler? DrilldownChanged;
+    public event EventHandler? EvidenceInvalidated;
 
     private string _lastUpdateText = "Last updated: --";
     public string LastUpdateText { get => _lastUpdateText; private set => SetProperty(ref _lastUpdateText, value); }
@@ -137,10 +147,22 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
     public string P95Text { get => _p95Text; private set => SetProperty(ref _p95Text, value); }
     private string _p99Text = "--";
     public string P99Text { get => _p99Text; private set => SetProperty(ref _p99Text, value); }
-    private bool _hasNoGaps = true;
-    public bool HasNoGaps { get => _hasNoGaps; private set => SetProperty(ref _hasNoGaps, value); }
-    private bool _hasNoAlerts = true;
+    private string _gapScopeText = "Waiting for gap evidence.";
+    public string GapScopeText { get => _gapScopeText; private set => SetProperty(ref _gapScopeText, value); }
+    private bool _hasNoAlerts;
     public bool HasNoAlerts { get => _hasNoAlerts; private set => SetProperty(ref _hasNoAlerts, value); }
+    private AlertModel? _selectedAlert;
+    public AlertModel? SelectedAlert { get => _selectedAlert; set => SetProperty(ref _selectedAlert, value); }
+    private string _acknowledgementStatus = string.Empty;
+    public string AcknowledgementStatus { get => _acknowledgementStatus; private set => SetProperty(ref _acknowledgementStatus, value); }
+    public bool IsAcknowledging => _acknowledgementCts is not null;
+    public bool CanAcknowledgeAlerts => !IsAcknowledging && !_alertsUnavailable && _visibleAlertIds.Length > 0
+        && _dashboardEndpoint is not null && _dashboardEndpoint == _apiClient.Configuration;
+    public string AcknowledgeVisibleText => $"Acknowledge visible ({_visibleAlertIds.Length})";
+    public string AlertScopeText => _alertsUnavailable
+        ? "Current alerts unavailable. Any listed alerts are from the last read. Refresh before acknowledging."
+        : $"{_severityFilter} · {Alerts.Count} visible · {_allAlerts.Count - Alerts.Count} hidden · Recent alerts across all symbols. " +
+          "Acknowledging marks the matching alerts as seen. It does not resolve their causes.";
     private bool _hasNoAnomalies = true;
     public bool HasNoAnomalies { get => _hasNoAnomalies; private set => SetProperty(ref _hasNoAnomalies, value); }
     private bool _hasNoSymbols = true;
@@ -224,18 +246,18 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
     public ObservableCollection<ActionEntry> Actions { get; } = new();
 
     public DataQualityViewModel(
-        WpfServices.StatusService statusService,
         WpfServices.LoggingService loggingService,
         WpfServices.NotificationService notificationService,
         IDataQualityApiClient apiClient,
         IDataQualityPresentationService presentationService,
-        IRefreshScheduler? refreshScheduler = null)
+        IRefreshScheduler? refreshScheduler = null,
+        WpfServices.DesktopAuthenticationSession? authenticationSession = null)
     {
         _loggingService = loggingService;
         _notificationService = notificationService;
-        ApiClientService.Instance.Configure(statusService.BaseUrl);
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
         _presentationService = presentationService ?? throw new ArgumentNullException(nameof(presentationService));
+        _authenticationSession = authenticationSession;
         _refreshCoordinator = new DataQualityRefreshCoordinator(refreshScheduler ?? new PeriodicRefreshScheduler(), RefreshDataAsync, ex => _loggingService.LogError("Failed to refresh data quality", ex));
         SymbolQualityTable = BuildSymbolQualityTable(FilteredSymbols);
         UpdateTrendState();
@@ -243,25 +265,86 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
 
     public Task StartAsync(CancellationToken ct = default)
     {
+        _stopped = false;
+        if (_authenticationSession is not null)
+        {
+            _authenticationSession.SignedOut -= OnSignedOut;
+            _authenticationSession.SignedOut += OnSignedOut;
+        }
+        _apiClient.ServiceUrlChanged -= OnServiceUrlChanged;
+        _apiClient.ServiceUrlChanged += OnServiceUrlChanged;
+        InvalidateStaleDashboard();
+
         // Populate action bar.
         Actions.Clear();
-        Actions.Add(new ActionEntry("Export Report", new RelayCommand(() => _notificationService.NotifyInfo("Export", "Report export started")), "\uE8A5", "Export quality report"));
+        Actions.Add(new ActionEntry("Refresh quality", RefreshCommand, "\uE72C", "Read the current dashboard and recent alerts"));
 
         return _refreshCoordinator.StartAsync(TimeSpan.FromSeconds(30), ct);
     }
 
     public void Stop()
     {
+        if (_stopped)
+            return;
+        _stopped = true;
+        _activation++;
+        if (_authenticationSession is not null)
+            _authenticationSession.SignedOut -= OnSignedOut;
+        _apiClient.ServiceUrlChanged -= OnServiceUrlChanged;
         _refreshCoordinator.Stop();
-        _refreshCts?.Cancel();
-        _refreshCts?.Dispose();
-        _refreshCts = null;
+        var batch = _acknowledgementCts;
+        _acknowledgementCts = null;
+        batch?.Cancel();
+        lock (_refreshGate)
+            _refreshCts?.Cancel();
+        ClearDashboard("Refresh data quality for this session.");
+        RaisePropertyChanged(nameof(IsAcknowledging));
+    }
+
+    // The shell hides behind the sign-in dialog before it unloads the page.
+    private void OnSignedOut(object? sender, EventArgs args)
+        => _ = WpfServices.AsyncHandlerGuard.RunAsync(
+            () => RunOnUiThreadAsync(Stop, CancellationToken.None), nameof(OnSignedOut));
+
+    private void OnServiceUrlChanged(object? sender, ServiceUrlChangedEventArgs args)
+        => _ = WpfServices.AsyncHandlerGuard.RunAsync(
+            () => RunOnUiThreadAsync(InvalidateStaleDashboard, CancellationToken.None), nameof(OnServiceUrlChanged));
+
+    private void InvalidateStaleDashboard()
+    {
+        if (_dashboardEndpoint is null || _dashboardEndpoint == _apiClient.Configuration)
+            return;
+
+        ClearDashboard("Connection changed. Refresh data quality.");
+    }
+
+    private void ClearDashboard(string message)
+    {
+        _dashboardEndpoint = null;
+        ResetGapRepairs();
+        CancelAcknowledgement();
+        _allAlerts.Clear();
+        ApplySnapshot(new DataQualityPresentationSnapshot
+        {
+            AlertsUnavailable = true,
+            StatusText = message,
+            ScoreTone = DataQualityVisualTones.Muted
+        }, []);
+        _previousQualityScore = -1;
+        AcknowledgementStatus = string.Empty;
+        EvidenceInvalidated?.Invoke(this, EventArgs.Empty);
     }
 
     public async Task RefreshAsync(CancellationToken ct = default)
     {
-        await _refreshCoordinator.RefreshAsync(ct).ConfigureAwait(false);
-        _notificationService.ShowNotification("Refreshed", "Data quality metrics have been refreshed.", NotificationType.Info);
+        var activation = _activation;
+        await _refreshCoordinator.RefreshAsync(ct).ConfigureAwait(true);
+        if (ct.IsCancellationRequested || _stopped || activation != _activation)
+            return;
+        if (_alertsUnavailable)
+            _notificationService.ShowNotification("Recent alerts unavailable", AlertScopeText, NotificationType.Warning);
+        else
+            _notificationService.ShowNotification("Refreshed", "Recent quality alerts have been refreshed.", NotificationType.Info);
     }
 
     public void SetTimeRange(string timeRange)
@@ -273,13 +356,12 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
 
     public void ApplySymbolFilter(string query)
     {
+        var selectedSymbol = SelectedSymbolQuality?.Symbol;
         _symbolFilter = (query ?? string.Empty).Trim();
         ReplaceCollection(FilteredSymbols, SymbolQuality.Where(s => string.IsNullOrWhiteSpace(_symbolFilter) || s.Symbol.Contains(_symbolFilter, StringComparison.OrdinalIgnoreCase)));
         HasNoSymbols = FilteredSymbols.Count == 0;
-        if (SelectedSymbolQuality is not null && !FilteredSymbols.Any(symbol => string.Equals(symbol.Symbol, SelectedSymbolQuality.Symbol, StringComparison.OrdinalIgnoreCase)))
-        {
-            SelectedSymbolQuality = null;
-        }
+        SelectedSymbolQuality = selectedSymbol is null ? null : FilteredSymbols.FirstOrDefault(
+            symbol => string.Equals(symbol.Symbol, selectedSymbol, StringComparison.OrdinalIgnoreCase));
 
         UpdateSymbolFilterState();
     }
@@ -288,9 +370,18 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
 
     public void ApplyAlertFilter(string severity)
     {
+        var selectedId = SelectedAlert?.Id;
         _severityFilter = string.IsNullOrWhiteSpace(severity) ? "All" : severity;
         ReplaceCollection(Alerts, _allAlerts.Where(a => _severityFilter == "All" || a.Severity.Equals(_severityFilter, StringComparison.OrdinalIgnoreCase)));
-        HasNoAlerts = Alerts.Count == 0;
+        SelectedAlert = string.IsNullOrWhiteSpace(selectedId) ? null : Alerts.FirstOrDefault(alert => alert.Id == selectedId);
+        _visibleAlertIds = Alerts.Where(alert => alert.HasAlertId).Select(alert => alert.Id).Distinct(StringComparer.Ordinal).ToArray();
+        HasNoAlerts = !_alertsUnavailable && Alerts.Count == 0;
+        UnacknowledgedText = _alertsUnavailable ? "--" : _allAlerts.Count.ToString();
+        AlertCountBadgeText = UnacknowledgedText;
+        IsAlertCountBadgeVisible = !_alertsUnavailable && _allAlerts.Count > 0;
+        RaisePropertyChanged(nameof(AlertScopeText));
+        RaisePropertyChanged(nameof(AcknowledgeVisibleText));
+        RaisePropertyChanged(nameof(CanAcknowledgeAlerts));
     }
 
     public void ApplyAnomalyFilter(string type)
@@ -353,132 +444,104 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
             "No monitored symbols",
             "Add symbols from the workspace before running quality checks.");
 
-    public async Task AcknowledgeAlertAsync(string alertId, CancellationToken ct = default)
+    public Task AcknowledgeAlertAsync(string alertId, CancellationToken ct = default)
+        => CanAcknowledgeAlerts && _visibleAlertIds.Contains(alertId, StringComparer.Ordinal)
+            ? AcknowledgeAlertsAsync([alertId], "Selected alert", ct)
+            : Task.CompletedTask;
+
+    public Task AcknowledgeAllAlertsAsync(CancellationToken ct = default)
+        // Applying another filter or receiving a refresh replaces this array, never the running batch.
+        => CanAcknowledgeAlerts
+            ? AcknowledgeAlertsAsync(_visibleAlertIds, $"{_severityFilter} filter", ct)
+            : Task.CompletedTask;
+
+    public void CancelAcknowledgement() => _acknowledgementCts?.Cancel();
+
+    private async Task AcknowledgeAlertsAsync(string[] ids, string scope, CancellationToken ct)
     {
+        if (_dashboardEndpoint is not { } endpoint)
+            return;
+
+        using var batch = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _acknowledgementCts = batch;
+        RaisePropertyChanged(nameof(IsAcknowledging));
+        RaisePropertyChanged(nameof(CanAcknowledgeAlerts));
+
+        var confirmed = new HashSet<string>(StringComparer.Ordinal);
+        var attempted = 0;
         try
         {
-            // Resume on the UI thread: the continuation mutates collections bound to the view.
-            if (await _apiClient.AcknowledgeAnomalyAsync(alertId, ct).ConfigureAwait(true))
+            foreach (var id in ids)
             {
-                _allAlerts.RemoveAll(a => a.Id == alertId);
+                if (batch.IsCancellationRequested || endpoint != _apiClient.Configuration)
+                    break;
+
+                attempted++;
+                AcknowledgementStatus = $"{scope} · Acknowledging {attempted} of {ids.Length}";
+                try
+                {
+                    // Resume on the UI thread that owns the alert list.
+                    if (await _apiClient.AcknowledgeAnomalyAsync(endpoint, id, batch.Token).ConfigureAwait(true))
+                        confirmed.Add(id);
+                }
+                catch (OperationCanceledException) when (batch.IsCancellationRequested)
+                {
+                    // An interrupted request may already have reached the host. Keep it unconfirmed.
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _loggingService.LogError("Failed to acknowledge alert", ex);
+                }
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_acknowledgementCts, batch))
+                FinishAcknowledgement();
+        }
+
+        ct.ThrowIfCancellationRequested();
+
+        void FinishAcknowledgement()
+        {
+            _acknowledgementCts = null;
+            var connectionChanged = endpoint != _apiClient.Configuration;
+            if (connectionChanged)
+            {
+                InvalidateStaleDashboard();
+            }
+            else if (confirmed.Count > 0)
+            {
+                // A late read may contain both acknowledged IDs and genuinely new alerts.
+                lock (_refreshGate)
+                    _confirmedDuringRefresh?.UnionWith(confirmed);
+                _allAlerts.RemoveAll(alert => confirmed.Contains(alert.Id));
                 ApplyAlertFilter(_severityFilter);
-                return;
             }
 
-            _notificationService.ShowNotification("Acknowledge Failed", "Failed to acknowledge alert.", NotificationType.Warning);
+            var unconfirmed = attempted - confirmed.Count;
+            AcknowledgementStatus = (connectionChanged ? "Previous connection · " : string.Empty) +
+                $"{scope} · Confirmed {confirmed.Count} · Unconfirmed {unconfirmed} · Not attempted {ids.Length - attempted}." +
+                (batch.IsCancellationRequested ? " Stopped." : string.Empty) +
+                (connectionChanged ? " Verify the original service before retrying."
+                    : unconfirmed > 0 ? " Refresh to check unconfirmed alerts before retrying." : string.Empty);
+            RaisePropertyChanged(nameof(IsAcknowledging));
+            RaisePropertyChanged(nameof(CanAcknowledgeAlerts));
         }
-        catch (Exception ex)
-        {
-            _loggingService.LogError("Failed to acknowledge alert", ex);
-            _notificationService.ShowNotification("Acknowledge Failed", "An error occurred while acknowledging the alert.", NotificationType.Error);
-        }
-    }
-
-    public async Task AcknowledgeAllAlertsAsync(CancellationToken ct = default)
-    {
-        // Only alerts the server actually acknowledged are removed. Clearing the whole list hid
-        // alerts whose acknowledgement failed, and they then never resurfaced as unacknowledged.
-        // ConfigureAwait(true) keeps the continuation on the UI thread that owns the bound lists.
-        var acknowledged = new HashSet<string>(StringComparer.Ordinal);
-        var failed = 0;
-        foreach (var alert in _allAlerts.ToList())
-        {
-            try
-            {
-                if (await _apiClient.AcknowledgeAnomalyAsync(alert.Id, ct).ConfigureAwait(true))
-                    acknowledged.Add(alert.Id);
-                else
-                    failed++;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                _loggingService.LogError("Failed to acknowledge alert", ex);
-            }
-        }
-
-        _allAlerts.RemoveAll(a => acknowledged.Contains(a.Id));
-        ApplyAlertFilter(_severityFilter);
-
-        if (failed == 0)
-        {
-            _notificationService.ShowNotification("All Alerts Acknowledged", "All alerts have been acknowledged.", NotificationType.Success);
-        }
-        else
-        {
-            _notificationService.ShowNotification(
-                "Some Alerts Not Acknowledged",
-                $"{acknowledged.Count} alert(s) acknowledged; {failed} could not be acknowledged and remain listed.",
-                NotificationType.Warning);
-        }
-    }
-
-    public async Task<bool> RepairGapAsync(string gapId, CancellationToken ct = default)
-    {
-        try
-        {
-            var gap = Gaps.FirstOrDefault(g => g.GapId == gapId);
-            if (gap is null || !gap.CanRepair)
-            {
-                _notificationService.ShowNotification(
-                    "Repair Unavailable",
-                    gap?.DisabledReason ?? "The selected gap is no longer available.",
-                    NotificationType.Warning);
-                return false;
-            }
-
-            var response = await _apiClient.RepairGapAsync(
-                gap.Symbol,
-                new QualityGapRemediationRequest(gap.GapId, gap.DashboardVersion),
-                ct).ConfigureAwait(true); // continuation removes from the bound Gaps collection
-            if (response?.Status == "Completed")
-            {
-                Gaps.Remove(gap);
-
-                HasNoGaps = Gaps.Count == 0;
-                _notificationService.ShowNotification("Gap Repaired", response.Message, NotificationType.Success);
-                return true;
-            }
-
-            _notificationService.ShowNotification("Repair Failed", "Failed to initiate gap repair.", NotificationType.Warning);
-            return false;
-        }
-        catch (Exception ex)
-        {
-            _loggingService.LogError("Failed to repair gap", ex);
-            _notificationService.ShowNotification("Repair Failed", "An error occurred while initiating gap repair.", NotificationType.Error);
-            return false;
-        }
-    }
-
-    public async Task<bool> RepairAllGapsAsync(CancellationToken ct = default)
-    {
-        var repairable = Gaps.Where(static gap => gap.CanRepair).ToArray();
-        if (repairable.Length == 0)
-        {
-            _notificationService.ShowNotification("Repair Unavailable", "No remediable gaps are available.", NotificationType.Warning);
-            return false;
-        }
-
-        var repaired = 0;
-        foreach (var gap in repairable)
-        {
-            if (await RepairGapAsync(gap.GapId, ct).ConfigureAwait(true))
-                repaired++;
-        }
-
-        return repaired == repairable.Length;
     }
 
     public async Task RunQualityCheckAsync(string path, CancellationToken ct = default)
     {
+        var activation = _activation;
+        var endpoint = _apiClient.Configuration;
+        if (_stopped || ct.IsCancellationRequested)
+            return;
         try
         {
             var result = await _apiClient.RunQualityCheckAsync(path, ct).ConfigureAwait(true);
+            if (activation != _activation || ct.IsCancellationRequested || endpoint != _apiClient.Configuration)
+                return;
             if (result?.Success == true)
             {
                 _notificationService.ShowNotification("Quality Check Complete", "Quality check completed successfully.", NotificationType.Success);
@@ -491,6 +554,8 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
         }
         catch (Exception ex)
         {
+            if (activation != _activation || ct.IsCancellationRequested || endpoint != _apiClient.Configuration)
+                return;
             _loggingService.LogError("Failed to run quality check", ex);
             _notificationService.ShowNotification("Quality Check Failed", "An error occurred while running the quality check.", NotificationType.Error);
         }
@@ -590,26 +655,67 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
 
     private async Task RefreshDataAsync(CancellationToken ct = default)
     {
-        _refreshCts?.Cancel();
-        _refreshCts?.Dispose();
-        _refreshCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var activation = _activation;
+        if (_stopped || ct.IsCancellationRequested)
+            return;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var refreshToken = request.Token;
+        var confirmedDuringRefresh = new HashSet<string>(StringComparer.Ordinal);
+        lock (_refreshGate)
+        {
+            if (_stopped || activation != _activation || refreshToken.IsCancellationRequested)
+                return;
+            _refreshCts?.Cancel();
+            _refreshCts = request;
+            _confirmedDuringRefresh = confirmedDuringRefresh;
+        }
 
         try
         {
-            var refreshToken = _refreshCts.Token;
+            // Capture the host before the read and check it on the UI thread before installing
+            // any rows. A switch away and back also advances the endpoint generation.
+            var endpoint = _apiClient.Configuration;
             var snapshot = await _presentationService.GetSnapshotAsync(_timeRange, refreshToken).ConfigureAwait(false);
-            await RunOnUiThreadAsync(() => ApplySnapshot(snapshot), refreshToken).ConfigureAwait(false);
+            await RunOnUiThreadAsync(() =>
+            {
+                refreshToken.ThrowIfCancellationRequested();
+                InvalidateStaleDashboard();
+                if (endpoint != _apiClient.Configuration)
+                    return;
+                _dashboardEndpoint = endpoint;
+                ApplySnapshot(snapshot, confirmedDuringRefresh);
+            }, refreshToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (_refreshCts.IsCancellationRequested || ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (refreshToken.IsCancellationRequested)
         {
         }
         catch (Exception ex)
         {
             _loggingService.LogError("Failed to refresh data quality", ex);
+            await RunOnUiThreadAsync(() =>
+            {
+                if (refreshToken.IsCancellationRequested)
+                    return;
+                InvalidateStaleDashboard();
+                _alertsUnavailable = true;
+                GapScopeText = "Gap refresh failed. Previously reported gaps may be stale.";
+                ApplyAlertFilter(_severityFilter);
+            }, refreshToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_refreshGate)
+            {
+                if (ReferenceEquals(_refreshCts, request))
+                {
+                    _refreshCts = null;
+                    _confirmedDuringRefresh = null;
+                }
+            }
         }
     }
 
-    private void ApplySnapshot(DataQualityPresentationSnapshot snapshot)
+    private void ApplySnapshot(DataQualityPresentationSnapshot snapshot, HashSet<string> confirmedDuringRefresh)
     {
         // Track the previous score before overwriting it so we can detect drops.
         var prevScore = _previousQualityScore < 0 ? snapshot.OverallScore : _lastOverallScore;
@@ -630,10 +736,7 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
         GapsCountBrush = ToneToBrush(snapshot.GapsTone);
         ErrorsCountText = snapshot.ErrorsCountText;
         ErrorsCountBrush = ToneToBrush(snapshot.ErrorsTone);
-        UnacknowledgedText = snapshot.UnacknowledgedText;
         TotalActiveAlertsText = snapshot.TotalActiveAlertsText;
-        AlertCountBadgeText = snapshot.AlertCountBadgeText;
-        IsAlertCountBadgeVisible = snapshot.IsAlertCountBadgeVisible;
         CrossedMarketCount = snapshot.CrossedMarketCount;
         StaleDataCount = snapshot.StaleDataCount;
         InvalidPriceCount = snapshot.InvalidPriceCount;
@@ -667,29 +770,45 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
             Presentation = symbol
         }));
 
-        ReplaceCollection(Gaps, snapshot.Gaps.Select(gap => new GapModel
+        ReplaceCollection(Gaps, snapshot.Gaps.Select(gap =>
         {
-            GapId = gap.GapId,
-            Symbol = gap.Symbol,
-            Description = gap.Description,
-            Duration = gap.Duration,
-            DashboardVersion = gap.DashboardVersion,
-            Provider = gap.Provider,
-            CanRepair = gap.CanRepair,
-            DisabledReason = gap.DisabledReason
+            var target = gap.RepairTarget;
+            return ApplyBackfillReceipt(new GapModel
+            {
+                GapId = gap.GapId,
+                Symbol = gap.Symbol,
+                Description = gap.Description,
+                Duration = gap.Duration,
+                DashboardVersion = gap.DashboardVersion,
+                Provider = gap.Provider,
+                RepairTarget = target,
+                CanRepair = target is not null,
+                DisabledReason = gap.DisabledReason ?? (target is null ? "Refresh for the provider, interval and dashboard revision." : null)
+            });
         }));
-        HasNoGaps = Gaps.Count == 0;
+        if (Gaps.Count > 0 || (snapshot.IsAvailable && !snapshot.IsPartial))
+            _completedBackfills.IntersectWith(Gaps.Select(row => row.RepairTarget).OfType<QualityGapRepairTarget>());
+        GapScopeText = Gaps.Count > 0
+            ? "Reported gaps. A completed backfill still requires coverage verification."
+            : snapshot.IsAvailable && !snapshot.IsPartial
+                ? "No open gaps reported in this snapshot."
+                : "Gap evidence is incomplete. Refresh before concluding that coverage is complete.";
 
-        _allAlerts.Clear();
-        _allAlerts.AddRange(snapshot.Alerts.Select(alert => new AlertModel
+        _alertsUnavailable = snapshot.AlertsUnavailable;
+        if (!_alertsUnavailable)
         {
-            Id = alert.Id,
-            Symbol = alert.Symbol,
-            AlertType = alert.AlertType,
-            Message = alert.Message,
-            Severity = alert.Severity,
-            SeverityBrush = ToneToBrush(alert.SeverityTone)
-        }));
+            _allAlerts.Clear();
+            _allAlerts.AddRange(snapshot.Alerts.Where(alert => !confirmedDuringRefresh.Contains(alert.Id)).Select(alert => new AlertModel
+            {
+                Id = alert.Id,
+                Symbol = alert.Symbol,
+                AlertType = alert.AlertType,
+                Message = alert.Message,
+                Severity = alert.Severity,
+                SeverityBrush = ToneToBrush(alert.SeverityTone)
+            }));
+        }
+        ApplyAlertFilter(_severityFilter);
 
         _allAnomalies.Clear();
         _allAnomalies.AddRange(snapshot.Anomalies.Select(anomaly => new AnomalyModel
@@ -702,7 +821,6 @@ public sealed class DataQualityViewModel : BindableBase, IDisposable, IPageActio
         }));
 
         ApplySymbolFilter(_symbolFilter);
-        ApplyAlertFilter(_severityFilter);
         ApplyAnomalyFilter(_anomalyTypeFilter);
         UpdateTrendState();
 

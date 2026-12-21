@@ -15,6 +15,13 @@ The workstation checks `StrategyRunStore.UsesHistory` before attesting complete 
 coverage. A different journal instance or data root cannot authorize automatic disposition.
 Retain the operational history and its independent strategy checkpoint together.
 
+`CrossStrategyExposureReport` keeps the historical gross and net fields for existing
+consumers. Workstation displays should use `GrossCostExposure` and `NetCostExposure`,
+which carry the basis, exact amount, currency and coverage. These are costs at the
+calculation time. Market marks and their freshness are separate. Only a scoped host
+read at `GET /api/portfolio/exposure?includePositions=true` can attach the positions
+used in that calculation. The obsolete unscoped method cannot supply this evidence.
+
 [DecisionStudyCalculator](DecisionAnalysis/DecisionStudy.cs) evaluates standalone or combined
 data, portfolio, carry, loan and institutional scenarios. The [example](../../docs/examples/decision-studies/README.md)
 describes caller-supplied inputs and the limits of the advisory results.

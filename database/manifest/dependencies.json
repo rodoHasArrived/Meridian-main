@@ -43929,6 +43929,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.BackfillResultDto",
+      "target": "contract:Meridian.Contracts.Backfill.SymbolValidationSignal"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.BboResponse",
       "target": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin"
     },
