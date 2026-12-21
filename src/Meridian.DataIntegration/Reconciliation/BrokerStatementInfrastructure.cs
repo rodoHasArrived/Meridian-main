@@ -476,6 +476,8 @@ public sealed class CsvBrokerStatementService(ICanonicalStatementStore store) : 
             CanonicalArtifactHash = canonicalArtifactHash,
             DuplicateKey = duplicateKey,
             ExecutedMappingFingerprint = StatementExecutedMappingEvidence.Capture(normalizedRequest, "canonical-csv-parser-v1"),
+            ExpectedBankStatementReceiptId = normalizedRequest.ExpectedBankStatementReceiptId,
+            BankReportWorkflowId = normalizedRequest.BankReportWorkflowId,
             AccountingScope = normalizedRequest.AccountingScope
         };
         if (!await store.TrySaveImportWithSourceAsync(import, rows,

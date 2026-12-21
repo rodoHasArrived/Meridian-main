@@ -56,6 +56,12 @@ public sealed record StatementRunMatchArtifact(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? MatchGroupAllocations { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BankEvidenceDigest { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? BankStatementReceiptId { get; init; }
 }
 
 /// <summary>

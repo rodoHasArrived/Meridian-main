@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.Api.Quality;
 
 namespace Meridian.Ui.Services.DataQuality;
@@ -10,6 +11,8 @@ namespace Meridian.Ui.Services.DataQuality;
 public sealed class DataQualityPresentationSnapshot
 {
     public bool IsAvailable { get; init; }
+    /// <summary>The host did not supply a recent alert list. This differs from a confirmed empty list.</summary>
+    public bool AlertsUnavailable { get; init; }
     public bool IsPartial { get; init; }
     public string DashboardVersion { get; init; } = string.Empty;
     public double OverallScore { get; init; }
@@ -82,8 +85,28 @@ public sealed class DataQualityGapPresentation
     public string Duration { get; init; } = string.Empty;
     public string DashboardVersion { get; init; } = string.Empty;
     public string? Provider { get; init; }
+    public DateTimeOffset From { get; init; }
+    public DateTimeOffset To { get; init; }
     public bool CanRepair { get; init; }
     public string? DisabledReason { get; init; }
+
+    public QualityGapRepairTarget? RepairTarget => CanRepair && !string.IsNullOrWhiteSpace(Provider) &&
+        !string.IsNullOrWhiteSpace(GapId) && !string.IsNullOrWhiteSpace(Symbol) &&
+        !string.IsNullOrWhiteSpace(DashboardVersion) && From != default && To >= From
+        ? new(GapId, Symbol, Provider, DashboardVersion, From, To) : null;
+}
+
+/// <summary>The reviewed gap interval is distinct from the provider's day-based acquisition window.</summary>
+public sealed record QualityGapRepairTarget(
+    string GapId, string Symbol, string Provider, string DashboardVersion, DateTimeOffset From, DateTimeOffset To)
+{
+    public bool ConfirmedBy(ApiResponse<QualityGapRemediationResponse>? response) =>
+        response is { Success: true, StatusCode: 200, Data: { Status: "Completed" } result } &&
+        result.GapId == GapId && result.DashboardVersion == DashboardVersion &&
+        string.Equals(result.Symbol, Symbol, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(result.Provider, Provider, StringComparison.OrdinalIgnoreCase) &&
+        result.GapStart == From && result.GapEnd == To &&
+        !string.IsNullOrWhiteSpace(result.IdempotencyKey);
 }
 
 /// <summary>
@@ -124,6 +147,8 @@ public sealed class DataQualityProviderComparisonPresentation
     public string StatusText { get; init; } = "Unavailable";
     public string ExplanationText { get; init; } = string.Empty;
     public string ScopeText { get; init; } = string.Empty;
+    public string CoverageText { get; init; } = string.Empty;
+    public string ComparedAtText { get; init; } = string.Empty;
     public string MethodText { get; init; } = string.Empty;
     public IReadOnlyList<DataQualityProviderComparisonItem> Providers { get; init; } = Array.Empty<DataQualityProviderComparisonItem>();
     public IReadOnlyList<DataQualitySourceDisagreementItem> Disagreements { get; init; } = Array.Empty<DataQualitySourceDisagreementItem>();
@@ -139,6 +164,7 @@ public sealed class DataQualityProviderComparisonItem
     public string ObservedRangeText { get; init; } = "--";
     public string IntervalsText { get; init; } = "--";
     public string FreshnessText { get; init; } = "--";
+    public string EvidenceText => $"{Name} · {ObservationsText} · {ObservedRangeText} · {IntervalsText} · last seen {FreshnessText}";
 }
 
 /// <summary>
@@ -153,6 +179,7 @@ public sealed class DataQualitySourceDisagreementItem
     public string ToleranceText { get; init; } = string.Empty;
     public string Severity { get; init; } = string.Empty;
     public bool Informational { get; init; }
+    public string EvidenceText => $"{ObservedAtText} · {Field} · {Severity} · {ValuesText} · absolute difference {DifferenceText} · {ToleranceText}";
 }
 
 /// <summary>

@@ -41,6 +41,8 @@ public sealed record StatementImportCommitRequest(
     /// optional for legacy reconciliation-report callers that do not enter the governed close lane.
     /// </summary>
     public StatementAccountingScope? AccountingScope { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ReportWorkflowId { get; init; }
     public string? ReviewId { get; init; }
     public string? RetryReviewId { get; init; }
     public string? QuarantineToken { get; init; }
@@ -448,6 +450,11 @@ public sealed partial class StatementImportService(
         var retainedImportIds = (await workflow.ListImportsAsync(ct).ConfigureAwait(false))
             .Select(static import => import.ImportId)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var matchRequest = runRequest.ToStatementRunRequest() with
+        {
+            ExpectedBankStatementReceiptId = publication?.ReceiptId,
+            BankReportWorkflowId = publication?.ReceiptId is not null ? request.ReportWorkflowId : null
+        };
         if (compatibleDuplicateKeys.FirstOrDefault(retainedImportIds.Contains) is { } retainedRunId)
         {
             return await DuplicateResultAsync(retainedRunId).ConfigureAwait(false);
@@ -456,7 +463,7 @@ public sealed partial class StatementImportService(
         StatementRunWorkflowResult result;
         try
         {
-            result = await workflow.CreateAsync(runRequest.ToStatementRunRequest(), ct).ConfigureAwait(false);
+            result = await workflow.CreateAsync(matchRequest, ct).ConfigureAwait(false);
         }
         catch (StatementAlreadyImportedException ex)
         {
@@ -512,6 +519,12 @@ public sealed partial class StatementImportService(
             var retained = await workflow.GetAsync(existingRunId, ct).ConfigureAwait(false)
                 ?? throw new InvalidDataException(
                     $"Statement import '{existingRunId}' was reported as a duplicate, but its retained reconciliation authority could not be loaded.");
+            // A crash after retaining the canonical rows can leave a published receipt
+            // without a completed comparison. Resume through the original checkpoint and
+            // request fingerprint. A completed run always reuses its immutable evidence.
+            if (publication?.ReceiptId is not null && retained.MatchArtifactSha256 is null &&
+                string.Equals(existingRunId, matchRequest.DuplicateKey, StringComparison.OrdinalIgnoreCase))
+                retained = await workflow.CreateAsync(matchRequest, ct).ConfigureAwait(false);
             var retainedBreakIds = retained.Breaks
                 .Select(static item => item.BreakId)
                 .Where(static value => !string.IsNullOrWhiteSpace(value))
@@ -1063,7 +1076,7 @@ public sealed partial class StatementImportService(
     private static string ToRelativeRetainedPath(string uploadId, string fileName)
         => string.Join('/', "reconciliation", "statement-connector-imports", uploadId, fileName);
 
-    private static IReadOnlyList<StatementImportReconciliationCaseLinkDto> BuildReconciliationCaseLinks(
+    internal static IReadOnlyList<StatementImportReconciliationCaseLinkDto> BuildReconciliationCaseLinks(
         string runId,
         IReadOnlyList<ReconciliationCase> cases)
         => cases

@@ -343,9 +343,13 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                 "The canonical reconciliation queue did not retain the exact statement accounting scope.");
         }
 
-        await ObservePublishedRunAsync(import, statementRun.Import, accountingScope,
-                queueScope, sourceInstitution, retainedItems, ct)
-            .ConfigureAwait(false);
+        // An obsolete bank comparison can retain its cases but cannot clear earlier cases.
+        if ((import.StatementPublication is null && statementRun.BankEvidenceDigest is null) ||
+            (statementRun.BankActivityCurrent == true && statementRun.BankStatementReceiptId is { } receipt &&
+             receipt == import.StatementPublication?.ReceiptId))
+            await ObservePublishedRunAsync(import, statementRun.Import, accountingScope,
+                    queueScope, sourceInstitution, retainedItems, ct)
+                .ConfigureAwait(false);
 
         return new StatementReconciliationIntakeReceipt(
             accountingScope,

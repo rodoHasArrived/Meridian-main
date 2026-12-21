@@ -162,6 +162,25 @@ public sealed class BackfillEndpointTests : IDisposable, IClassFixture<EndpointT
         doc.RootElement.ValueKind.Should().Be(JsonValueKind.Array);
     }
 
+    [Fact]
+    public async Task GetProviders_SelectableRoutesIncludeConfiguredFallbackAndRespectReadAccess()
+    {
+        const string adapters = "/api/backfill/providers";
+        const string routes = adapters + "?includeRoutes=true";
+        using var reader = _fixture.CreatePermittedClient(UserPermission.ViewHistoricalData);
+        var individual = await reader.GetFromJsonAsync<Meridian.Contracts.Api.BackfillProviderInfo[]>(adapters);
+        var choices = await reader.GetFromJsonAsync<Meridian.Contracts.Api.BackfillProviderInfo[]>(routes);
+
+        individual.Should().NotBeNullOrEmpty().And.NotContain(provider => provider.Name == "composite");
+        var composite = choices.Should().ContainSingle(provider => provider.Name == "composite").Which;
+        composite.SupportedGranularities.Should().Contain("Daily");
+        choices!.Select(provider => provider.Name).Should().Contain(individual!.Select(provider => provider.Name));
+
+        using var restricted = _fixture.CreatePermittedClient(UserPermission.ViewDiagnostics);
+        using var response = await restricted.GetAsync(routes);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     #endregion
 
     #region GET /api/backfill/status

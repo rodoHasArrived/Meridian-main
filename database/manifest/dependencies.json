@@ -11194,6 +11194,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.BankStatementMovement"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.BookedBankActivity"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Integrations.EndpointDefinitionDto"
     },
     {
@@ -11897,6 +11909,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Integrations.StatementAccountScope"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.StatementBankActivity"
     },
     {
       "kind": "contract-set-member",
@@ -16481,6 +16499,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.PrivateCapital.PrivateCapitalVehicle"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankActivityAllocation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankActivityMatchEvidence"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankReconciliationReview"
     },
     {
       "kind": "contract-set-member",
@@ -44055,6 +44091,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.BackfillResultDto",
+      "target": "contract:Meridian.Contracts.Backfill.SymbolValidationSignal"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.BboResponse",
       "target": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin"
     },
@@ -54537,6 +54579,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.StatementBankActivity",
+      "target": "contract:Meridian.Contracts.Integrations.BankStatementMovement"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.StatementBankActivity",
+      "target": "contract:Meridian.Contracts.Integrations.BookedBankActivity"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Integrations.StatementPublicationPlan",
       "target": "contract:Meridian.Contracts.Integrations.FinancialImportCounts"
     },
@@ -60021,6 +60075,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BankActivityMatchEvidence",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankActivityAllocation"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashQueueDto",
       "target": "contract:Meridian.Contracts.Reconciliation.BrokerStatementCashReviewDto"
     },
@@ -60071,6 +60131,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.RetainedStatementCaseEvidence",
       "target": "contract:Meridian.Contracts.Reconciliation.RetainedStatementMatchEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.RetainedStatementMatchEvidence",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankActivityMatchEvidence"
     },
     {
       "kind": "contract-reference",
@@ -71788,6 +71854,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementBreakDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankActivityMatchEvidence"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementBreakDto",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationBreakMeasureDto"
     },
     {
@@ -72088,6 +72160,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementRunDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankReconciliationReview"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementRunDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementBreakDto"
     },
     {
@@ -72143,6 +72221,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementRunDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementValidationIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementRunSummaryDto",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankReconciliationReview"
     },
     {
       "kind": "contract-reference",
@@ -98382,6 +98466,18 @@
       "label": "Meridian.Contracts.FxSpot.FxSpotReferenceDto"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.BankStatementMovement",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.BankStatementMovement"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.BookedBankActivity",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.BookedBankActivity"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Integrations.EndpointDefinitionDto",
       "kind": "contract-type",
@@ -99088,6 +99184,12 @@
       "id": "contract:Meridian.Contracts.Integrations.StatementAccountScope",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Integrations.StatementAccountScope"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.StatementBankActivity",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.StatementBankActivity"
     },
     {
       "classification": "record",
@@ -103672,6 +103774,24 @@
       "id": "contract:Meridian.Contracts.PrivateCapital.PrivateCapitalVehicle",
       "kind": "contract-type",
       "label": "Meridian.Contracts.PrivateCapital.PrivateCapitalVehicle"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.BankActivityAllocation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BankActivityAllocation"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.BankActivityMatchEvidence",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BankActivityMatchEvidence"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.BankReconciliationReview",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BankReconciliationReview"
     },
     {
       "classification": "dto",

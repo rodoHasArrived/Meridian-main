@@ -59,6 +59,24 @@ public sealed class StatementActionsApiClient(ApiClientService api)
             "runId", run.RunId.ToString("D")), new RetryStatementPublicationRequest(run.Version, reason), ct)
             .ConfigureAwait(false));
 
+    internal async Task<StatementReconciliationReportWorkflowDto> ResumeBankReportAsync(
+        string workflowId, string selectedRunId, CancellationToken ct)
+    {
+        StatementReconciliationReportWorkflowDto Verify(StatementReconciliationReportWorkflowDto response) =>
+            response.WorkflowId == workflowId && !string.IsNullOrWhiteSpace(response.StatementRunId)
+                ? response
+                : throw new InvalidOperationException("The statement workflow could not be verified. Refresh statements.");
+
+        var latest = Verify(await ReadAsync<StatementReconciliationReportWorkflowDto>(
+            UiApiRoutes.WithParam(UiApiRoutes.ReconciliationStatementReconciliationReportById, "workflowId", workflowId), ct)
+            .ConfigureAwait(false));
+        if (latest.StatementRunId != selectedRunId)
+            return latest;
+        return Verify(Require(await api.PostWithResponseAsync<StatementReconciliationReportWorkflowDto>(
+            UiApiRoutes.WithParam(UiApiRoutes.ReconciliationStatementReconciliationReportResume, "workflowId", workflowId),
+            new { }, ct).ConfigureAwait(false)));
+    }
+
     internal async Task<StatementRunDto> ReconcileAsync(string runId, CancellationToken ct) =>
         Require(await api.PostWithResponseAsync<StatementRunDto>(UiApiRoutes.WithParam(
             UiApiRoutes.ReconciliationStatementRunReconcile, "runId", runId),
