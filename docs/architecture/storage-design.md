@@ -1529,7 +1529,9 @@ record CompactionResult(
 ### 6. Orphan Detection & Cleanup
 
 **Implemented today.** `FileMaintenanceService.FindOrphansAsync` nominates data files beneath the
-root whose path has a `DELETED_` or `_temp` segment (quarantine excluded). The `Cleanup`
+root whose path has a `DELETED_` or `_temp` segment (quarantine excluded). Discovery does not
+descend into fixed-path record stores, so ledger, strategy and reporting records are never
+nominated. The `Cleanup`
 maintenance task (`DeleteOrphans`, enabled by the `WeeklyFullMaintenance` preset) handles them:
 
 - **Guarded host (an assessor is composed, as `MaintenanceFeatureRegistration` does).**
@@ -1542,8 +1544,10 @@ maintenance task (`DeleteOrphans`, enabled by the `WeeklyFullMaintenance` preset
   preserved and logged with the reason. Eligible files go through the same intent receipt,
   writer lock, revalidation, content-hash binding and outcome receipt as retention, labelled
   `OrphanCleanup`. A dry run deletes nothing and writes no receipt.
-- **Legacy constructor (no assessor).** Unchanged age-only deletion. The admin retention route
-  refuses such a service. Hosts should not compose it.
+- **Legacy constructor (no assessor).** Orphan deletion is limited to aged `.tmp` scratch files
+  in the root or its `_temp` area; no partition or record is deleted by name and age alone.
+  Retention is refused. The admin retention route refuses such a service. Hosts should not
+  compose it.
 - **Preview.** `GET /api/storage/lifecycle/orphan-preview` reports the decision for each candidate
   without changing anything. A run reassesses every candidate itself; a past preview is never
   execution authority.

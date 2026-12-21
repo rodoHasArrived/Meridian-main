@@ -306,7 +306,8 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
         if (_options.NamingConvention == FileNamingConvention.ByDate)
             return MatchesDate(parts[0]);
 
-        var name = StripExtensions(Path.GetFileNameWithoutExtension(parts[^1]));
+        // A late-publication rotation (.revision-NNNNNN) keeps the economic partition.
+        var name = StripRevision(StripExtensions(Path.GetFileNameWithoutExtension(parts[^1])));
         if (!name.StartsWith(_filePrefix, StringComparison.Ordinal))
             return false;
         var stem = name[_filePrefix.Length..];
