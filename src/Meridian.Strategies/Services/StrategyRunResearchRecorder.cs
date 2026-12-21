@@ -56,9 +56,16 @@ public sealed class StrategyRunResearchRecorder(
         const string Engine = "MeridianNative";
 
         var executionRealism = descriptor.ExecutionRealism;
-        if (result.EngineMetadata?.InputCoverage?.SourceMixHash is { } sourceMixHash)
+        var coverage = result.EngineMetadata?.InputCoverage;
+        var sourceMixHash = coverage?.SourceMixHash;
+        var securityInputsHash = coverage?.SecurityInputsHash;
+        if (sourceMixHash is not null || securityInputsHash is not null)
         {
-            executionRealism = (executionRealism ?? result.ToResolvedRealismDescriptor()) with { SourceMixHash = sourceMixHash };
+            executionRealism = (executionRealism ?? result.ToResolvedRealismDescriptor()) with
+            {
+                SourceMixHash = sourceMixHash ?? executionRealism?.SourceMixHash,
+                SecurityInputsHash = securityInputsHash ?? executionRealism?.SecurityInputsHash
+            };
         }
 
         var entry = StrategyRunEntry.Start(

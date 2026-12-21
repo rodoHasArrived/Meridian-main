@@ -398,9 +398,43 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
             From: day, To: day.AddDays(1), DataRoot: _dataRoot, SlippageBasisPoints: 0m,
             FillTiming: FillTiming.SameBar), new BuyFirstBarStrategy("SPY", quantity: 10));
 
+        var coverage = result.EngineMetadata!.InputCoverage!;
+        var input = coverage.SecurityInputs.Should().ContainSingle().Subject;
+        input.Symbol.Should().Be("SPY");
+        input.StreamVersion.Should().Be(1);
+        input.IdentityLookup.Should().Be(ReplayIdentityLookup.PointOnly);
+        input.TickLookup.Should().Be(ReplayTickLookup.History);
+        input.TickChanges.Select(t => t.TickSize).Should().Equal(.02m, .05m);
+        input.Through.Should().Be(ticks.Through);
+        result.ToResolvedRealismDescriptor().SecurityInputsHash.Should().Be(coverage.SecurityInputsHash).And.NotBeNull();
         ticks.Reads.Should().Be(1);
         ticks.Through.Should().Be(new DateTimeOffset(2024, 1, 4, 0, 0, 0, TimeSpan.Zero).AddTicks(-1));
         result.Fills.Should().ContainSingle().Which.FillPrice.Should().Be(100.04m);
+    }
+
+    [Fact]
+    public async Task FailedTickLookup_RetainsAnExplicitFallbackAndWarning()
+    {
+        var day = new DateOnly(2024, 1, 2);
+        WriteBarJsonl("SPY", day, day.AddDays(1), basePrice: 100.03m);
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_dataRoot, new StorageOptions()),
+            securityMasterQueryService: new FailedGrid(), securityIdentityQueryService: new ListingLookup());
+
+        var result = await engine.RunAsync(new BacktestRequest(
+            From: day, To: day.AddDays(1), DataRoot: _dataRoot, SlippageBasisPoints: 0m,
+            FillTiming: FillTiming.SameBar), new BuyFirstBarStrategy("SPY", quantity: 10));
+
+        var evidence = result.EngineMetadata!.InputCoverage!.SecurityInputs!.Single();
+        evidence.TickLookup.Should().Be(ReplayTickLookup.Failed);
+        evidence.TickChanges.Should().BeEmpty();
+        result.BiasDisclosure!.Items.Should().Contain(row => row.Code == "backtest-security-input-failed");
+    }
+
+    private sealed class FailedGrid : ISecurityTradingParametersQueryService
+    {
+        public Task<TradingParametersDto?> GetTradingParametersAsync(Guid id, DateTimeOffset at, CancellationToken ct = default)
+            => throw new IOException("Synthetic unavailable history");
     }
 
     private sealed class ChangingGrid : ISecurityTradingParametersQueryService, ISecurityTradingParameterHistory
