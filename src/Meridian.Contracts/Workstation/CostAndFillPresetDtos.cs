@@ -4,7 +4,9 @@ namespace Meridian.Contracts.Workstation;
 /// Cost and fill settings carried by a preset version. Enum-valued settings are their names
 /// (<c>PerShare</c>, <c>NextBar</c>, <c>Conservative</c>, ...) so this contract does not depend on the
 /// backtesting SDK. Commission rate is dollars per share for <c>PerShare</c>, basis points of notional
-/// for <c>Percentage</c>, and unused for <c>Free</c>; a null maximum means uncapped.
+/// for <c>Percentage</c>, and unused for <c>Free</c> and <c>BrokerSchedule</c>; a null maximum means
+/// uncapped. <c>BrokerSchedule</c> names a host broker fee schedule by <c>CommissionScheduleId</c> and
+/// pins its exact <c>CommissionScheduleVersion</c>; both are null for every other commission kind.
 /// </summary>
 public sealed record CostAndFillSettingsDto(
     string CommissionKind,
@@ -15,7 +17,9 @@ public sealed record CostAndFillSettingsDto(
     decimal MarketImpactCoefficient,
     decimal MaxParticipationRate,
     string FillTiming,
-    string FillConservatism);
+    string FillConservatism,
+    string? CommissionScheduleId = null,
+    string? CommissionScheduleVersion = null);
 
 /// <summary>One immutable version of a preset. Runs record the version they used.</summary>
 public sealed record CostAndFillPresetVersionDto(
@@ -72,3 +76,21 @@ public sealed record CostAndFillPresetReferenceDto(
     string PresetId,
     string Name,
     int Version);
+
+/// <summary>
+/// A broker fee schedule the host can price commissions with, for choosing a <c>BrokerSchedule</c>
+/// preset. <see cref="NativeBacktestReady"/> is false, with <see cref="NativeBacktestRefusal"/>, for
+/// schedules the native engine cannot apply (for example crypto-only schedules); those still price
+/// one-off quotes.
+/// </summary>
+public sealed record BrokerFeeScheduleSummaryDto(
+    string Id,
+    string Version,
+    string DisplayName,
+    bool NativeBacktestReady,
+    string? NativeBacktestRefusal,
+    string UpstreamRepository,
+    string? UpstreamPath,
+    string? UpstreamCommit,
+    string License,
+    bool ModifiedByMeridian);
