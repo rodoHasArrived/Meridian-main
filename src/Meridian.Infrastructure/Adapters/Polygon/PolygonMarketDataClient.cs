@@ -7,6 +7,7 @@ using Meridian.Core.Config;
 using Meridian.Core.Logging;
 using Meridian.Core.Monitoring;
 using Meridian.Contracts.Domain;
+using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Events;
 using Meridian.Domain.Models;
@@ -47,12 +48,19 @@ namespace Meridian.Infrastructure.Adapters.Polygon;
     EnvironmentVariables = new[] { "POLYGON_API_KEY", "POLYGON__APIKEY" },
     DisplayName = "API Key",
     Description = "Polygon.io streaming API key")]
-public sealed class PolygonMarketDataClient : WebSocketProviderBase
+public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISubscriptionReadiness
 {
-    private static readonly TimeZoneInfo UsEasternTimeZone = ResolveUsEasternTimeZone();
+    private PolygonExchangeDirectory _directory = PolygonExchangeDirectory.Offline;
+    private DateTimeOffset _refreshAfter;
+    private string FeedIdentity => $"{Feed}:{(UseDelayed ? "delayed" : "live")}";
 
     private readonly IMarketEventPublisher _publisher;
     private readonly TradeDataCollector _tradeCollector;
+    private Func<bool>? _canPublish;
+
+    void ISubscriptionReadiness.BindPublicationGate(Func<bool> canPublish) =>
+        _canPublish = canPublish ?? throw new ArgumentNullException(nameof(canPublish));
+
     private readonly QuoteCollector _quoteCollector;
     private readonly PolygonOptions _options;
     private readonly ProviderValidationProfile _validationProfile;
@@ -83,6 +91,11 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
         _tradeCollector = tradeCollector ?? throw new ArgumentNullException(nameof(tradeCollector));
         _quoteCollector = quoteCollector ?? throw new ArgumentNullException(nameof(quoteCollector));
         _options = options ?? new PolygonOptions();
+        ConnectionDiagnosticsChanged += state =>
+        {
+            if (!state.IsConnected && !Connected)
+                _acknowledgments.Reject();
+        };
         _validationProfile = validationProfile ?? ProviderValidationProfile.Default;
         _validationProfile.Validate();
         Log.Information("Applying provider validation profile {Provider} {@ValidationProfile}", "polygon", _validationProfile);
@@ -198,6 +211,25 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
     /// </remarks>
     protected override async Task AuthenticateAsync(CancellationToken ct)
     {
+        if (Feed == PolygonFeeds.Stocks && _refreshAfter <= DateTimeOffset.UtcNow)
+        {
+            // Reference acquisition uses the existing bounded REST transport. A missing entitlement
+            // must not stop real-time acquisition, nor attribute unknown IDs to an execution venue.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                using var provider = new PolygonHistoricalDataProvider(_options.ApiKey);
+                _directory = await provider.LoadExchangesAsync(timeout.Token).ConfigureAwait(false);
+                _refreshAfter = DateTimeOffset.UtcNow.AddDays(1);
+            }
+            catch (Exception error) when (!ct.IsCancellationRequested)
+            {
+                _refreshAfter = DateTimeOffset.UtcNow.AddMinutes(15);
+                Log.Warning("Polygon exchange directory unavailable ({Reason}), retaining previous reference", error.GetType().Name);
+            }
+        }
+
         // Step 1 – read the initial connection confirmation from Polygon
         var connectedMsg = await ReadOneMessageAsync(ct).ConfigureAwait(false);
         if (connectedMsg != null)
@@ -240,6 +272,8 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
             try
             {
                 using var doc = JsonDocument.Parse(authResponse);
+                if (doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.EnumerateArray().Any(IsNegativeStatus))
+                    throw new ConnectionException("Polygon authentication rejected.", provider: "Polygon");
                 if (doc.RootElement.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var elem in doc.RootElement.EnumerateArray())
@@ -253,6 +287,7 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
 
                             if (status == "auth_success")
                             {
+                                _acknowledgments.Begin();
                                 Log.Information("Polygon authentication successful");
                                 return;
                             }
@@ -292,11 +327,12 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
     {
         var tradeSyms = Subscriptions.GetSymbolsByKind("trades");
         var quoteSyms = Subscriptions.GetSymbolsByKind("quotes");
-        var aggregateSyms = Subscriptions.GetSymbolsByKind("aggregates");
+        var aggregateSyms = SubscribedAggregateSymbols;
 
         if (tradeSyms.Length > 0)
         {
             var channels = string.Join(",", tradeSyms.Select(s => $"T.{s}"));
+            _acknowledgments.Request(channels);
             await SendAsync(
                 JsonSerializer.Serialize(new { action = "subscribe", @params = channels }), ct)
                 .ConfigureAwait(false);
@@ -306,20 +342,22 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
         if (quoteSyms.Length > 0)
         {
             var channels = string.Join(",", quoteSyms.Select(s => $"Q.{s}"));
+            _acknowledgments.Request(channels);
             await SendAsync(
                 JsonSerializer.Serialize(new { action = "subscribe", @params = channels }), ct)
                 .ConfigureAwait(false);
             Log.Information("Re-subscribed to {Count} quote channels", quoteSyms.Length);
         }
 
-        if (aggregateSyms.Length > 0)
+        if (aggregateSyms.Count > 0)
         {
             var channels = string.Join(",",
                 aggregateSyms.SelectMany(s => new[] { $"A.{s}", $"AM.{s}" }));
+            _acknowledgments.Request(channels);
             await SendAsync(
                 JsonSerializer.Serialize(new { action = "subscribe", @params = channels }), ct)
                 .ConfigureAwait(false);
-            Log.Information("Re-subscribed to {Count} aggregate channels", aggregateSyms.Length);
+            Log.Information("Re-subscribed to {Count} aggregate channels", aggregateSyms.Count);
         }
     }
 
@@ -412,7 +450,9 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
 
         if (Connected && isNewSymbol)
         {
-            SendSubscribeAsync($"T.{symbol}")
+            var channels = _options.SubscribeAggregates && !Subscriptions.HasSubscription(symbol, "aggregates")
+                ? $"T.{symbol},A.{symbol},AM.{symbol}" : $"T.{symbol}";
+            SendSubscribeAsync(channels)
                 .ObserveException(Log, $"Polygon subscribe trades for {symbol}");
         }
 
@@ -431,7 +471,9 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
             Log.Debug("Unsubscribed from Polygon trades for {Symbol}", subscription.Symbol);
             if (Connected)
             {
-                SendUnsubscribeAsync($"T.{subscription.Symbol}")
+                var channels = _options.SubscribeAggregates && !WantsAggregates(subscription.Symbol)
+                    ? $"T.{subscription.Symbol},A.{subscription.Symbol},AM.{subscription.Symbol}" : $"T.{subscription.Symbol}";
+                SendUnsubscribeAsync(channels)
                     .ObserveException(Log, $"Polygon unsubscribe trades for {subscription.Symbol}");
             }
         }
@@ -454,7 +496,7 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
         }
 
         var symbol = cfg.Symbol.Trim().ToUpperInvariant();
-        var isNewSymbol = !Subscriptions.HasSubscription(symbol, "aggregates");
+        var isNewSymbol = !WantsAggregates(symbol);
         var id = Subscriptions.Subscribe(symbol, "aggregates");
         if (id == -1)
             return -1;
@@ -480,7 +522,7 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
         if (subscription == null)
             return;
 
-        if (!Subscriptions.HasSubscription(subscription.Symbol, "aggregates"))
+        if (!WantsAggregates(subscription.Symbol))
         {
             Log.Debug("Unsubscribed from Polygon aggregates for {Symbol}", subscription.Symbol);
             if (Connected)
@@ -501,7 +543,9 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
     public IReadOnlyList<string> SubscribedQuoteSymbols => Subscriptions.GetSymbolsByKind("quotes");
 
     /// <summary>Gets the list of currently subscribed aggregate symbols.</summary>
-    public IReadOnlyList<string> SubscribedAggregateSymbols => Subscriptions.GetSymbolsByKind("aggregates");
+    public IReadOnlyList<string> SubscribedAggregateSymbols => Subscriptions.GetSymbolsByKind("aggregates")
+        .Concat(_options.SubscribeAggregates ? SubscribedTradeSymbols : [])
+        .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
 
 
@@ -552,24 +596,27 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
     {
         try
         {
+            _acknowledgments.Request(channel);
             await SendAsync(
                 JsonSerializer.Serialize(new { action = "subscribe", @params = channel }),
-                CancellationToken.None).ConfigureAwait(false);
+                ct).ConfigureAwait(false);
             Log.Debug("Sent subscribe request for {Channel}", channel);
         }
         catch (Exception ex)
         {
+            _acknowledgments.Reject();
             Log.Warning(ex, "Failed to send subscribe message for {Channel}", channel);
         }
     }
 
     private async Task SendUnsubscribeAsync(string channel, CancellationToken ct = default)
     {
+        _acknowledgments.Remove(channel);
         try
         {
             await SendAsync(
                 JsonSerializer.Serialize(new { action = "unsubscribe", @params = channel }),
-                CancellationToken.None).ConfigureAwait(false);
+                ct).ConfigureAwait(false);
             Log.Debug("Sent unsubscribe request for {Channel}", channel);
         }
         catch (Exception ex)
@@ -595,12 +642,23 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
                 return;
             }
 
+            var admitted = _canPublish?.Invoke() != false;
+            // A negative status takes precedence over any successes in the same frame.
+            if (doc.RootElement.EnumerateArray().Any(IsNegativeStatus))
+                _acknowledgments.Reject();
             foreach (var elem in doc.RootElement.EnumerateArray())
             {
-                if (!elem.TryGetProperty("ev", out var evProp))
+                if (elem.ValueKind != JsonValueKind.Object || !elem.TryGetProperty("ev", out var evProp) || evProp.ValueKind != JsonValueKind.String)
                     continue;
 
                 var eventType = evProp.GetString();
+                if (eventType is "T" or "Q" or "A" or "AM" && (!admitted || _canPublish?.Invoke() == false))
+                {
+                    _tradeCollector.RecordUncommitted(MarketDataSources.Polygon,
+                        elem.TryGetProperty("sym", out var ticker) && ticker.ValueKind == JsonValueKind.String ? ticker.GetString() : null,
+                        elem.GetRawText());
+                    continue;
+                }
                 switch (eventType)
                 {
                     case "T":
@@ -646,11 +704,15 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
                 return;
 
             var price = elem.TryGetProperty("p", out var priceProp) ? priceProp.GetDecimal() : 0m;
-            var size = elem.TryGetProperty("s", out var sizeProp) ? sizeProp.GetInt64() : 0L;
+            var size = elem.GetProperty("s").GetInt64();
+            var exact = PolygonObservations.Exact(elem, "ds");
             if (!TryReadSourceTimestamp(elem, "t", symbol, out var tradeTimestamp))
                 return;
             var tradeId = elem.TryGetProperty("i", out var idProp) ? idProp.GetString() : null;
-            var exchange = elem.TryGetProperty("x", out var xProp) ? xProp.GetInt32() : 0;
+            var exchange = _directory.Resolve(PolygonObservations.Code(elem, "x"), Feed);
+            var trf = PolygonObservations.Code(elem, "trfi");
+            var session = Feed == PolygonFeeds.Stocks ? UsEquityTradeDate.Resolve(tradeTimestamp)
+                : UsEquityTradeDate.CalendarDate(tradeTimestamp);
 
             if (price <= 0)
             {
@@ -658,7 +720,7 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
                 return;
             }
 
-            if (size <= 0)
+            if (size < 0 || (exact ?? size) <= 0)
             {
                 Log.Debug("Skipping Polygon trade for {Symbol} with invalid size {Size}", symbol, size);
                 return;
@@ -690,7 +752,7 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
                 Aggressor: aggressor,
                 SequenceNumber: seq,
                 StreamId: tradeId ?? "POLYGON",
-                Venue: MapExchangeCode(exchange),
+                Venue: trf.HasValue ? "FINRA_TRF" : PolygonExchangeDirectory.Label(exchange),
                 RawConditions: rawConditions,
                 Source: MarketDataSources.Polygon,
                 // Polygon's "q" is unique and increasing per ticker but not dense, so a
@@ -699,10 +761,13 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
                 // the symbol-owned POLYGON stream while the published StreamId still retains i.
                 SequenceIsContiguous: false,
                 SequenceStreamId: MarketDataSources.Polygon,
-                // Polygon resets q per U.S. equities session. Midnight UTC can still be the
-                // prior Eastern trading date, so the adapter — which owns provider semantics —
-                // stamps the America/New_York market date into the continuity key.
-                SequenceSessionDate: ResolveUsEquitiesSessionDate(tradeTimestamp));
+                SequenceSessionDate: session)
+            {
+                ExactSize = exact,
+                Origin = new(FeedIdentity, session, tradeId,
+                    PolygonObservations.Code(elem, "z")?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    exchange, trf, PolygonObservations.Time(elem, "pt"), PolygonObservations.Time(elem, "trft"))
+            };
 
             var issues = ProviderDataQualityValidator.ValidateTrade(ProviderId, trade, profile: _validationProfile);
             if (HasBlockingIssues(issues))
@@ -719,34 +784,9 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
         }
     }
 
-    private static DateOnly ResolveUsEquitiesSessionDate(DateTimeOffset timestamp) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(timestamp, UsEasternTimeZone).DateTime);
-
-    private static TimeZoneInfo ResolveUsEasternTimeZone()
-    {
-        foreach (var timeZoneId in new[] { "America/New_York", "Eastern Standard Time" })
-        {
-            try
-            {
-                return TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            }
-            catch (TimeZoneNotFoundException)
-            {
-                // Try the platform's alternate IANA/Windows identifier below.
-            }
-            catch (InvalidTimeZoneException)
-            {
-                // Treat a broken installation like a missing identifier and try the alternate.
-            }
-        }
-
-        throw new TimeZoneNotFoundException(
-            "Neither America/New_York nor Eastern Standard Time is available for Polygon session scoping.");
-    }
-
     /// <summary>
     /// Processes a quote message from Polygon.
-    /// Quote format: { "ev":"Q", "sym":"AAPL", "bp":150.20, "bs":100, "ap":150.25, "as":200, "t":1234567890000, "x":4 }
+    /// Quote format: { "ev":"Q", "sym":"AAPL", "bp":150.20, "bs":100, "ap":150.25, "as":200, "t":1234567890000, "bx":11, "ax":12 }
     /// </summary>
     private void ProcessQuote(JsonElement elem)
     {
@@ -765,13 +805,17 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
             var askSize = elem.TryGetProperty("as", out var asProp) ? asProp.GetInt64() : 0L;
             if (!TryReadSourceTimestamp(elem, "t", symbol, out var quoteTimestamp))
                 return;
-            var exchange = elem.TryGetProperty("x", out var xProp) ? xProp.GetInt32() : 0;
-
-            if (bidPrice <= 0 && askPrice <= 0)
-            {
-                Log.Debug("Skipping Polygon quote for {Symbol} with no valid prices", symbol);
-                return;
-            }
+            // Missing price/size pairs explicitly withdraw that side. A partial pair
+            // is malformed and cannot erase a known good book.
+            if (elem.TryGetProperty("bp", out _) != elem.TryGetProperty("bs", out _) ||
+                elem.TryGetProperty("ap", out _) != elem.TryGetProperty("as", out _) ||
+                bidPrice == 0 && bidSize != 0 || askPrice == 0 && askSize != 0)
+                throw new JsonException("Incomplete Polygon quote side.");
+            var bid = _directory.Resolve(PolygonObservations.Code(elem, "bx"), Feed);
+            var ask = _directory.Resolve(PolygonObservations.Code(elem, "ax"), Feed);
+            var unit = Feed != PolygonFeeds.Stocks ? QuoteSizeUnit.Unknown
+                : UsEquityTradeDate.CalendarDate(quoteTimestamp) < new DateOnly(2025, 11, 3)
+                    ? QuoteSizeUnit.RoundLots : QuoteSizeUnit.Shares;
 
             // Preserve Polygon's own quote sequence ("q") when supplied; null keeps the
             // collector's local-counter fallback honest about its origin.
@@ -787,8 +831,12 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
                 AskSize: askSize,
                 SequenceNumber: quoteSeq,
                 StreamId: "POLYGON",
-                Venue: MapExchangeCode(exchange),
-                Source: MarketDataSources.Polygon);
+                Venue: bid is not null && bid == ask ? PolygonExchangeDirectory.Label(bid) : null,
+                Source: MarketDataSources.Polygon)
+            {
+                Origin = new(FeedIdentity, unit, bid, ask, PolygonObservations.Time(elem, "pt"),
+                    PolygonObservations.Code(elem, "c"), PolygonObservations.Codes(elem, "i"), PolygonObservations.Code(elem, "z"))
+            };
 
             var issues = ProviderDataQualityValidator.ValidateQuote(ProviderId, quote, profile: _validationProfile);
             if (HasBlockingIssues(issues))
@@ -817,14 +865,14 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
             if (string.IsNullOrEmpty(symbol))
                 return;
 
-            if (!Subscriptions.HasSubscription(symbol, "aggregates"))
+            if (!WantsAggregates(symbol))
                 return;
 
             var open = elem.TryGetProperty("o", out var oProp) ? oProp.GetDecimal() : 0m;
             var high = elem.TryGetProperty("h", out var hProp) ? hProp.GetDecimal() : 0m;
             var low = elem.TryGetProperty("l", out var lProp) ? lProp.GetDecimal() : 0m;
             var close = elem.TryGetProperty("c", out var cProp) ? cProp.GetDecimal() : 0m;
-            var volume = elem.TryGetProperty("v", out var vProp) ? vProp.GetInt64() : 0L;
+            var volume = elem.GetProperty("v").GetInt64();
 
             if (open <= 0 || high <= 0 || low <= 0 || close <= 0)
             {
@@ -839,15 +887,19 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
                 return;
             }
 
-            var vwap = elem.TryGetProperty("vw", out var vwProp) ? vwProp.GetDecimal() : 0m;
+            var hasVwap = elem.TryGetProperty("vw", out var vwProp);
+            var vwap = hasVwap ? vwProp.GetDecimal() : 0m;
             if (!TryReadSourceTimestamp(elem, "s", symbol, out var startTime) ||
                 !TryReadSourceTimestamp(elem, "e", symbol, out var endTime))
                 return;
-            var tradeCount = elem.TryGetProperty("n", out var nProp) ? nProp.GetInt32() : 0;
+            var hasCount = elem.TryGetProperty("n", out var nProp);
+            var tradeCount = hasCount ? nProp.GetInt32() : 0;
+            var interval = timeframe == Domain.Models.AggregateTimeframe.Minute ? TimeSpan.FromMinutes(1) : TimeSpan.FromSeconds(1);
+            if (startTime.UtcTicks % interval.Ticks != 0 || endTime - startTime != interval)
+                throw new JsonException("Misaligned aggregate window.");
 
             // Polygon aggregate messages carry no provider sequence; do not fabricate one.
-            // The bar's identity is its (symbol, timeframe, window) — the dedup ledger keys
-            // aggregates on exactly that, so a 0 sequence stays honest and replay-stable.
+            // A changed publication for the same window carries a different content revision.
             var aggregateBar = new AggregateBar(
                 Symbol: symbol,
                 StartTime: startTime,
@@ -861,7 +913,17 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
                 TradeCount: tradeCount,
                 Timeframe: timeframe,
                 Source: MarketDataSources.Polygon,
-                SequenceNumber: 0);
+                SequenceNumber: 0)
+            {
+                VwapUnavailable = !hasVwap,
+                TradeCountUnavailable = !hasCount,
+                ExactVolume = PolygonObservations.Exact(elem, "dv"),
+                ExactAccumulatedVolume = PolygonObservations.Exact(elem, "dav"),
+                AccumulatedVolume = elem.TryGetProperty("av", out var accumulated) ? accumulated.GetInt64() : null,
+                Feed = FeedIdentity
+            };
+            if (aggregateBar.AccumulatedVolume < 0 || vwap < 0 || tradeCount < 0 || endTime <= startTime)
+                throw new JsonException("Invalid aggregate window or quantity.");
 
             var issues = ProviderDataQualityValidator.ValidateAggregate(ProviderId, aggregateBar, profile: _validationProfile);
             if (HasBlockingIssues(issues))
@@ -879,7 +941,9 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
         }
         catch (Exception ex)
         {
-            Log.Warning(ex, "Failed to process Polygon aggregate message");
+            _tradeCollector.RejectObservation(MarketDataSources.Polygon, "aggregate",
+                elem.TryGetProperty("sym", out var rejected) && rejected.ValueKind == JsonValueKind.String ? rejected.GetString() : null);
+            Log.Warning("Rejected Polygon aggregate ({Reason})", ex.GetType().Name);
         }
     }
 
@@ -915,20 +979,27 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
         => Log.Warning("Rejected Polygon {MessageType} for {Symbol} due to provider data quality issues: {Issues}",
             messageType, symbol, string.Join("; ", issues.Select(issue => $"{issue.FieldPath}: {issue.Message}")));
 
+    private static bool IsNegativeStatus(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object &&
+        element.TryGetProperty("ev", out var type) && type.ValueKind == JsonValueKind.String && type.ValueEquals("status") &&
+        (!element.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.String ||
+         status.GetString() is "error" or "auth_failed" or "not_authorized" or "max_connections");
+
     private void ProcessStatus(JsonElement elem)
     {
-        var status = elem.TryGetProperty("status", out var statusProp) ? statusProp.GetString() : null;
-        var message = elem.TryGetProperty("message", out var msgProp) ? msgProp.GetString() : null;
+        var status = elem.TryGetProperty("status", out var statusProp) && statusProp.ValueKind == JsonValueKind.String ? statusProp.GetString() : null;
+        var message = elem.TryGetProperty("message", out var msgProp) && msgProp.ValueKind == JsonValueKind.String ? msgProp.GetString() : null;
 
         if (status == "error" || status == "auth_failed")
         {
+            _acknowledgments.Reject();
             Log.Error("Polygon server error: {Status} - {Message}", status, RuntimeDiagnosticRedactor.SanitizeText(message));
             return;
         }
 
-        if (status == "success" && message?.Contains("subscribed") == true)
+        if (status == "success" && message?.StartsWith("subscribed to:", StringComparison.OrdinalIgnoreCase) == true)
         {
-            Log.Information("Polygon subscription confirmed: {Message}", message);
+            _acknowledgments.Confirm(message["subscribed to:".Length..]);
             return;
         }
 
@@ -936,32 +1007,6 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
     }
 
 
-
-    /// <summary>
-    /// Maps Polygon exchange codes to exchange names.
-    /// </summary>
-    private static string MapExchangeCode(int code) => code switch
-    {
-        1 => "NYSE",
-        2 => "AMEX",
-        3 => "ARCA",
-        4 => "NASDAQ",
-        5 => "NASDAQ_BX",
-        6 => "NASDAQ_PSX",
-        7 => "BATS_Y",
-        8 => "BATS",
-        9 => "IEX",
-        10 => "EDGX",
-        11 => "EDGA",
-        12 => "CHX",
-        13 => "NSX",
-        14 => "FINRA_ADF",
-        15 => "CBOE",
-        16 => "MEMX",
-        17 => "MIAX",
-        19 => "LTSE",
-        _ => $"EX_{code}"
-    };
 
     /// <summary>
     /// Maps Polygon CTA/UTP trade condition codes to aggressor side.
@@ -991,5 +1036,7 @@ public sealed class PolygonMarketDataClient : WebSocketProviderBase
     /// Injects a raw WebSocket message for unit testing without a live connection.
     /// </summary>
     internal void ProcessTestMessage(string message) => ProcessMessage(message);
+
+    internal ChannelAcknowledgments SubscriptionAcknowledgments => _acknowledgments;
 
 }

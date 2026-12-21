@@ -1807,6 +1807,10 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             ? evt.StampTraceContext(traceContext.ParentContext)
             : evt;
 
+        // Capture arrival once, before any WAL or sink retry. Never invent a source sequence.
+        if (tracedEvent.ReceivedAtUtc == default && AggregateRevision.IsStreaming(tracedEvent))
+            tracedEvent = tracedEvent.StampReceiveTime();
+
         // The publish timestamp feeds per-event processing latency once the batch completes.
         return new TracedMarketEvent(tracedEvent, traceContext, PublishedTimestamp: Stopwatch.GetTimestamp());
     }

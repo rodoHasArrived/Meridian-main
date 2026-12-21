@@ -48,9 +48,14 @@ namespace Meridian.Infrastructure.Adapters.Alpaca;
     EnvironmentVariables = new[] { "ALPACA_SECRET_KEY", "APCA_API_SECRET_KEY", "ALPACA__SECRETKEY" },
     DisplayName = "API Secret Key",
     Description = "Alpaca API secret key from https://app.alpaca.markets/brokerage/papers")]
-public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
+public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream, ISubscriptionReadiness
 {
     private readonly TradeDataCollector _tradeCollector;
+    private Func<bool>? _canPublish;
+
+    void ISubscriptionReadiness.BindPublicationGate(Func<bool> canPublish) =>
+        _canPublish = canPublish ?? throw new ArgumentNullException(nameof(canPublish));
+
     private readonly QuoteCollector _quoteCollector;
     protected readonly AlpacaOptions Options;
     private readonly ProviderValidationProfile _validationProfile;
@@ -90,8 +95,8 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
     // under high load. Using a bounded HashSet avoids double-counting duplicates without the
     // overhead of the sequence-based PersistentDedupLedger (which won't catch trades that arrive
     // with the same content but different assigned sequence numbers).
-    private readonly HashSet<(string symbol, long tradeId, string? venue, decimal price, long size, DateTimeOffset ts)> _recentTrades = new();
-    private readonly Queue<(string symbol, long tradeId, string? venue, decimal price, long size, DateTimeOffset ts)> _recentTradeOrder = new();
+    private readonly HashSet<(string symbol, long tradeId, string? venue, string? tape, decimal price, long size, DateTimeOffset ts)> _recentTrades = new();
+    private readonly Queue<(string symbol, long tradeId, string? venue, string? tape, decimal price, long size, DateTimeOffset ts)> _recentTradeOrder = new();
     private const int MaxDedupWindowSize = 2048;
 
     public AlpacaMarketDataClient(TradeDataCollector tradeCollector, QuoteCollector quoteCollector, AlpacaOptions opt, ProviderValidationProfile? validationProfile = null)
@@ -259,16 +264,16 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
         try
         {
             using var doc = JsonDocument.Parse(message);
+            var admitted = _canPublish?.Invoke() != false;
             HandleControlMessages(doc.RootElement);
             if (doc.RootElement.ValueKind == JsonValueKind.Array)
             {
                 foreach (var element in doc.RootElement.EnumerateArray())
-                    if (element.ValueKind == JsonValueKind.Object)
-                        HandleMessage(element);
+                    AdmitElement(element, admitted);
             }
             else if (doc.RootElement.ValueKind == JsonValueKind.Object)
             {
-                HandleMessage(doc.RootElement);
+                AdmitElement(doc.RootElement, admitted);
             }
         }
         catch (JsonException ex)
@@ -348,8 +353,7 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
     /// <inheritdoc/>
     public override void UnsubscribeMarketDepth(int subscriptionId) => Unsubscribe(subscriptionId);
 
-    protected virtual string BuildSubscriptionPayload() => BuildSubscriptionMessage(
-        Options.SubscribeQuotes, Subscriptions.GetSymbolsByKind("trades"), Subscriptions.GetSymbolsByKind("quotes"));
+    protected virtual string BuildSubscriptionPayload() => BuildSubscriptionChange("subscribe", GetDesiredSubscriptions());
 
     protected int Subscribe(SymbolConfig cfg, string kind)
     {
@@ -384,12 +388,45 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
     private Dictionary<string, HashSet<string>> GetDesiredSubscriptions()
     {
         lock (_subscriptionSync)
-            return Subscriptions.GetAllSubscriptions()
+        {
+            var desired = Subscriptions.GetAllSubscriptions()
                 .Where(subscription => subscription.Kind != "quotes" || Options.SubscribeQuotes)
                 .GroupBy(subscription => subscription.Kind, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key,
                     group => group.Select(subscription => subscription.Symbol).ToHashSet(StringComparer.OrdinalIgnoreCase),
                     StringComparer.OrdinalIgnoreCase);
+            if (Options.SubscribeBars && ProviderId == "alpaca" && desired.TryGetValue("trades", out var symbols))
+            {
+                desired["bars"] = symbols;
+                desired["updatedBars"] = symbols;
+                desired["dailyBars"] = symbols;
+            }
+            return desired;
+        }
+    }
+
+    public async Task<SubscriptionReadiness> WaitForSubscriptionsAsync(IReadOnlyCollection<int> required, CancellationToken ct)
+    {
+        // Live updates and initial replay share the same gate and acknowledgment validator.
+        var generation = Volatile.Read(ref _connectionGeneration);
+        await _subscriptionGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_subscriptionsInitialized || !GetConnectionDiagnosticsSnapshot().IsConnected)
+                throw new InvalidOperationException("Alpaca transport is not ready.");
+            await ApplySubscriptionChangesAsync(GetDesiredSubscriptions(), readDirectly: false, ct).ConfigureAwait(false);
+            var requests = Subscriptions.GetAllSubscriptions();
+            var confirmed = requests.Where(s => _sentSubscriptions.TryGetValue(s.Kind, out var symbols) &&
+                symbols.Contains(s.Symbol)).Select(s => s.Id).ToHashSet();
+            var active = generation == Volatile.Read(ref _connectionGeneration) && _subscriptionsInitialized &&
+                GetConnectionDiagnosticsSnapshot().IsConnected;
+            return new(active, active, Options.Feed, requests.Select(s => s.Id).ToHashSet(), confirmed,
+                active && required.All(confirmed.Contains));
+        }
+        finally
+        {
+            _subscriptionGate.Release();
+        }
     }
 
     private async Task ReconcileSubscriptionsAsync(CancellationToken ct)
@@ -737,6 +774,18 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
         if (!el.TryGetProperty("T", out var tProp))
             return;
         var t = tProp.GetString();
+        if (ProviderId == "alpaca" && t is "c" or "x")
+        {
+            HandleAmendment(el, t);
+            return;
+        }
+        if (ProviderId == "alpaca" && t is "b" or "u" or "d")
+        {
+            if (Options.SubscribeBars)
+                HandleBar(el, t);
+            return;
+        }
+
         if (t == "t")
         {
             var sym = el.TryGetProperty("S", out var sProp) ? sProp.GetString() : null;
@@ -758,26 +807,6 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
                 return;
             }
 
-            // Content-based deduplication: Alpaca's WebSocket is known to re-deliver identical
-            // trade messages during reconnections. Deduplicate on (symbol, trade id, venue, price,
-            // size, exchange timestamp) using a bounded sliding window so we don't double-count
-            // phantom trades. A re-delivered message repeats every field, while the trade id and
-            // venue keep distinct prints at the same price, size, and timestamp from collapsing.
-            var dedupKey = (sym!, tradeId, venue, price, size, dto);
-            lock (_recentTrades)
-            {
-                if (!_recentTrades.Add(dedupKey))
-                {
-                    Log.Debug("Alpaca duplicate trade suppressed: {Symbol} @ {Price} x {Size} at {Timestamp}",
-                        sym, price, size, dto);
-                    return;
-                }
-                _recentTradeOrder.Enqueue(dedupKey);
-                // Evict oldest entries when the window is full to bound memory usage.
-                while (_recentTradeOrder.Count > MaxDedupWindowSize)
-                    _recentTrades.Remove(_recentTradeOrder.Dequeue());
-            }
-
             var update = new MarketTradeUpdate(
                 Timestamp: dto,
                 Symbol: sym!,
@@ -788,8 +817,8 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
                 StreamId: "ALPACA",
                 Venue: venue ?? "ALPACA",
                 Source: MarketDataSources.Alpaca,
-                // Alpaca's "i" is an exchange-assigned trade id: unique and increasing but
-                // not dense, so jumps are normal interleaving rather than data loss.
+                // Preserve i for existing consumers. The lifecycle collector uses it as
+                // an exchange-scoped identity, never as a dense ordering guarantee.
                 SequenceIsContiguous: false,
                 RawConditions: el.TryGetProperty("c", out var cProp) && cProp.ValueKind == JsonValueKind.Array
                     ? cProp.EnumerateArray()
@@ -798,7 +827,12 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
                             .Select(c => c!)
                             .ToArray()
                     : null
-            );
+            )
+            {
+                Origin = ProviderId == "alpaca" ? new(Options.Feed, UsEquityTradeDate.CalendarDate(dto),
+                    tradeId > 0 ? tradeId.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+                    el.TryGetProperty("z", out var tape) ? tape.GetString() : null) : null
+            };
 
             var issues = ProviderDataQualityValidator.ValidateTrade(ProviderId, update, profile: _validationProfile);
             if (HasBlockingIssues(issues))
@@ -807,7 +841,28 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
                 return;
             }
 
-            _tradeCollector.OnTrade(update);
+            // Content-based deduplication: Alpaca's WebSocket is known to re-deliver identical
+            // trade messages during reconnections. Deduplicate on (symbol, trade id, venue, price,
+            // size, exchange timestamp) using a bounded sliding window so we don't double-count
+            // phantom trades. A re-delivered message repeats every field, while the trade id and
+            // venue keep distinct prints at the same price, size, and timestamp from collapsing.
+            var dedupKey = (sym!, tradeId, venue, update.Origin?.Tape, price, size, dto);
+            lock (_recentTrades)
+            {
+                if (_recentTrades.Contains(dedupKey))
+                {
+                    Log.Debug("Alpaca duplicate trade suppressed: {Symbol} @ {Price} x {Size} at {Timestamp}",
+                        sym, price, size, dto);
+                    return;
+                }
+                if (!_tradeCollector.TryOnTrade(update))
+                    return;
+                _recentTrades.Add(dedupKey);
+                _recentTradeOrder.Enqueue(dedupKey);
+                // Evict oldest entries when the window is full to bound memory usage.
+                while (_recentTradeOrder.Count > MaxDedupWindowSize)
+                    _recentTrades.Remove(_recentTradeOrder.Dequeue());
+            }
         }
 
         // Handle Alpaca quotes ("T":"q") - BBO updates
@@ -842,7 +897,14 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
                 StreamId: "ALPACA",
                 Venue: "ALPACA",
                 Source: MarketDataSources.Alpaca
-            );
+            )
+            {
+                Origin = ProviderId == "alpaca" ? new QuoteOrigin(Options.Feed, QuoteSizeUnit.RoundLots, null, null, null, null, null, null)
+                {
+                    BidExchangeCode = el.TryGetProperty("bx", out var bidVenue) ? bidVenue.GetString() : null,
+                    AskExchangeCode = el.TryGetProperty("ax", out var askVenue) ? askVenue.GetString() : null
+                } : null
+            };
 
             var issues = ProviderDataQualityValidator.ValidateQuote(ProviderId, quoteUpdate, profile: _validationProfile);
             if (HasBlockingIssues(issues))

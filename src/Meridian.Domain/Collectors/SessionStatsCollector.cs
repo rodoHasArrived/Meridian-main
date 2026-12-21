@@ -6,8 +6,8 @@ namespace Meridian.Domain.Collectors;
 
 /// <summary>
 /// Maintains per-symbol intraday session statistics (open / high / low / last / volume / VWAP)
-/// from observed trades. Resets a symbol's state automatically when a trade arrives whose UTC
-/// calendar date differs from the date of the previously-stored session.
+/// from observed trades. Resets a symbol's state automatically when a trade arrives for a new
+/// provider trading date (UTC date when the provider supplies no convention).
 /// </summary>
 /// <remarks>
 /// The collector is intentionally narrow: it accepts trades and exposes a snapshot. It does
@@ -23,7 +23,7 @@ public sealed class SessionStatsCollector
     /// Records a trade against the per-symbol session state. Negative or zero prices are ignored
     /// because they cannot meaningfully participate in open / high / low / VWAP arithmetic.
     /// </summary>
-    public void OnTrade(string symbol, decimal price, long size, DateTimeOffset timestamp)
+    public void OnTrade(string symbol, decimal price, decimal size, DateTimeOffset timestamp, DateOnly? tradeDate = null)
     {
         if (string.IsNullOrWhiteSpace(symbol))
             return;
@@ -31,7 +31,7 @@ public sealed class SessionStatsCollector
             return;
 
         var key = new SymbolId(symbol);
-        var sessionDate = DateOnly.FromDateTime(timestamp.UtcDateTime);
+        var sessionDate = tradeDate ?? DateOnly.FromDateTime(timestamp.UtcDateTime);
         var box = _stats.GetOrAdd(key, _ => new SessionStateBox(symbol));
         box.Apply(symbol, sessionDate, price, size, timestamp);
     }
@@ -70,6 +70,13 @@ public sealed class SessionStatsCollector
         return _stats.TryRemove(new SymbolId(symbol), out _);
     }
 
+    internal void Replace(SymbolId symbol, SessionStats restored, decimal notional)
+    {
+        if (_stats.TryGetValue(symbol, out var existing) && existing.ToSnapshot().SessionDate > restored.SessionDate)
+            return;
+        _stats[symbol] = new SessionStateBox(restored, notional);
+    }
+
     private sealed class SessionStateBox
     {
         private readonly object _sync = new();
@@ -79,9 +86,9 @@ public sealed class SessionStatsCollector
         private decimal _high;
         private decimal _low;
         private decimal _last;
-        private long _volume;
+        private decimal _volume;
         private decimal _vwapNumerator;
-        private long _vwapDenominator;
+        private decimal _vwapDenominator;
         private long _tradeCount;
         private DateTimeOffset _firstTradeAt;
         private DateTimeOffset _lastTradeAt;
@@ -92,10 +99,27 @@ public sealed class SessionStatsCollector
             _symbol = symbol;
         }
 
-        public void Apply(string symbol, DateOnly sessionDate, decimal price, long size, DateTimeOffset timestamp)
+        public SessionStateBox(SessionStats restored, decimal notional) : this(restored.Symbol)
+        {
+            _sessionDate = restored.SessionDate;
+            _open = restored.Open;
+            _last = restored.Last;
+            _high = restored.High;
+            _low = restored.Low;
+            _tradeCount = restored.TradeCount;
+            _firstTradeAt = restored.FirstTradeAt;
+            _lastTradeAt = restored.LastTradeAt;
+            _vwapNumerator = notional;
+            _vwapDenominator = _volume = restored.Volume;
+            _hasTrade = true;
+        }
+
+        public void Apply(string symbol, DateOnly sessionDate, decimal price, decimal size, DateTimeOffset timestamp)
         {
             lock (_sync)
             {
+                if (_hasTrade && sessionDate < _sessionDate)
+                    return;
                 if (!_hasTrade || sessionDate != _sessionDate)
                 {
                     _symbol = symbol;
