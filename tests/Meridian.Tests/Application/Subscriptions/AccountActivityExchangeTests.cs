@@ -29,6 +29,112 @@ public sealed class AccountActivityExchangeTests : IDisposable
 
     private static string File(params string[] rows) => string.Join('\n', new[] { Header }.Concat(rows)) + "\n";
 
+    private const string MeasuredHeader = Header + ",principal,accrued_interest,interest,commission,withholding_tax,other_fees\n";
+    private const string Bond = "1,buy,ACCT-001,2026-12-02,,ISIN,EXAMPLE,100,,1000,5,-1017,USD,B-1,1,1000,12,,3,0,2";
+    private const string Loan = "1,loan_repayment,ACCT-001,2026-12-02,,,,,,,1,107,EUR,L-1,1,100,,10,0,2,1";
+
+    [Fact]
+    public async Task CustomActivityProfile_PreservesSourceColumnAndNormalizesOutflowOnce()
+    {
+        var service = Services(out _);
+        var legacy = LegacyProfile();
+        var columns = new Dictionary<string, string>(legacy.Columns)
+        {
+            ["principal"] = "Kapital",
+            ["accrued_interest"] = "Stueckzins",
+            ["commission"] = "Provision"
+        };
+        var profile = await service.SaveProfileAsync(Tenant, Company, legacy with { Columns = columns }, "operator-a");
+        var csv = "Art;Depot;Datum;Valuta;ISIN;Stueck;Kurs;Brutto;Gebuehr;Betrag;Waehrung;Buchung;Kapital;Stueckzins;Provision\n"
+            + "KAUF;DEPOT-9;02.12.2026;04.12.2026;US0000000001;100;;1000;5;1017,50;EUR;B-1;1000;12,50;5";
+        var stage = await service.StageAsync(Tenant, Company, "operator-a", profile.Profile.ProfileId, "buy.csv", Bytes(csv));
+        var draft = stage.Rows.Single().JournalPreview!;
+        draft.ReviewReason.Should().BeNull();
+        draft.Cash.SourceField.Should().Be("Betrag");
+        draft.Cash.Amount.Should().Be(-1017.50m);
+        draft.Components.Single(c => c.SourceField == "Stueckzins").Amount.Should().Be(12.50m);
+        draft.JournalLines.Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void MeasuredActivity_RejectsFractionalYenEvenWhenTheCashTotalBalances()
+    {
+        var row = Bond.Replace("USD", "JPY").Replace(",3,0,2", ",3.5,0,1.5");
+        var stage = Stage(MeasuredHeader + row);
+        stage.Diagnostics.Should().Contain(d => d.Code == "ComponentReview");
+        stage.Rows.Single().JournalPreview!.JournalLines.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MeasuredActivity_RoundTripsTwoBalancedDraftsThroughCsvAndExcel()
+    {
+        var stage = Stage(MeasuredHeader + Bond + "\n" + Loan);
+        stage.Diagnostics.Should().BeEmpty();
+        var export = AccountActivityCsvWriter.FromStage(stage);
+        var workbook = ExchangeWorkbookWriter.FromCanonicalCsv(export, AccountActivitySchema.WorkbookLayout);
+        var excel = AccountActivityStager.Stage(workbook, "activity.xlsx", AccountActivityProfiles.CanonicalRecord,
+            AccountActivityRegisterSnapshot.Empty, Tenant, Company, "operator", DateTimeOffset.UnixEpoch);
+        foreach (var result in new[] { stage, Stage(export.Csv), excel })
+        {
+            result.Status.Should().Be(ActivityStageStatus.Ready);
+            result.Rows.Select(r => r.ContentHash).Should().Equal(stage.Rows.Select(r => r.ContentHash));
+            result.Rows.Select(r => r.JournalPreview!.Classification).Should().Equal("bond-purchase", "loan-repayment");
+            foreach (var row in result.Rows)
+            {
+                var draft = row.JournalPreview!;
+                draft.RemainingCashDifference.Should().Be(0);
+                draft.JournalLines.Should().HaveCount(5);
+                draft.JournalLines.Sum(l => l.Side == Meridian.Contracts.Ledger.AccountingTemplateLineSideDto.Debit
+                    ? l.Amount : -l.Amount).Should().Be(0);
+                draft.JournalLines.Should().OnlyContain(l => l.Currency == row.Currency);
+                foreach (var line in draft.JournalLines)
+                {
+                    var source = line.LineId == "cash" ? draft.Cash : draft.Components.Single(c => c.ComponentId == line.EconomicComponentId);
+                    line.Description.Should().Be(source.SourceField);
+                    line.Amount.Should().Be(Math.Abs(source.Amount!.Value));
+                    source.SourceTransactionId.Should().Be(row.SourceTransactionId);
+                    source.SourceRevision.Should().Be(1);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void MissingInterestAndUnexplainedCashBlockLinesButExplicitZeroIsMeasured()
+    {
+        var zero = Bond.Replace(",12,,", ",0,,").Replace("-1017", "-1005");
+        var missing = Stage(MeasuredHeader + zero.Replace(",0,,3", ",,,3")).Rows.Single().JournalPreview!;
+        missing.Components.Single(c => c.SourceField == "accrued_interest").Amount.Should().BeNull();
+        missing.JournalLines.Should().BeEmpty();
+        var valid = Stage(MeasuredHeader + zero).Rows.Single().JournalPreview!;
+        valid.Components.Single(c => c.SourceField == "accrued_interest").Amount.Should().Be(0);
+        valid.JournalLines.Should().HaveCount(4);
+        var mismatch = Stage(MeasuredHeader + Bond.Replace("-1017", "-1018"));
+        mismatch.Status.Should().Be(ActivityStageStatus.Blocked);
+        mismatch.Rows.Single().JournalPreview!.RemainingCashDifference.Should().Be(-1);
+        mismatch.Rows.Single().JournalPreview!.JournalLines.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MeasuredReplayAndReallocationCannotProduceAnotherOriginatingDraft()
+    {
+        var service = Services(out _);
+        Task<AccountActivityStage> Import(string row) => service.StageAsync(Tenant, Company, "operator-a",
+            AccountActivitySchema.CanonicalProfileId, "a.csv", Bytes(MeasuredHeader + row));
+        var first = await Import(Bond);
+        await service.RetainAsync(first, new(first.StageHash), "operator-a");
+        (await Import(Bond)).Rows.Single().JournalPreview!.JournalLines.Should().BeEmpty();
+        var changed = Bond.Replace(",3,0,2", ",4,0,1");
+        (await Import(changed)).Rows.Single().Classification.Should().Be(ActivityRegisterClassification.Conflict);
+        var next = await Import(changed.Replace("B-1,1", "B-1,2"));
+        next.Rows.Single().JournalPreview!.ReviewReason.Should().Contain("Adjustment");
+        next.Rows.Single().JournalPreview!.JournalLines.Should().BeEmpty();
+        await service.RetainAsync(next, new(next.StageHash), "operator-a");
+        var register = await service.GetRegisterAsync(Tenant, Company, "meridian", "ACCT-001");
+        register.Entries.Select(e => e.Row.JournalPreview!.Components.Single(c => c.SourceField == "commission").Amount)
+            .Should().Equal(3m, 4m);
+    }
+
     [Fact]
     public void FixtureA_KeepsQuantityPriceGrossFeesAndCashDistinct()
     {
