@@ -272,7 +272,22 @@ public sealed record AccrualInputSnapshotDto(
     int? PaymentFrequencyPerYear,
     decimal? PriorFactor,
     decimal? CurrentFactor,
-    string SourceHash);
+    string SourceHash)
+{
+    /// <summary>Null on snapshots retained before versioned input identity.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InputVersion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? SecurityVersion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? PositionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? PositionVersion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RateUnit? CouponRateUnit { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Currency { get; init; }
+}
 
 /// <summary>
 /// Result of a Security Master accrual calculation.

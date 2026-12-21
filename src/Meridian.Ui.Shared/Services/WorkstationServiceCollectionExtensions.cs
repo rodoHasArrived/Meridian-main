@@ -1281,9 +1281,11 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IAssetOperationsQueryService>(),
                 sp.GetService<ISecurityActualCashActivitySource>()
                     ?? (sp.GetService<BrokeragePortfolioSyncService>() is { } brokerageSync
-                        ? new BrokerageSyncActualCashActivitySource(brokerageSync.GetActivityForActiveLinkAsync, brokerageSync.GetCashTransactionHistoryAsync)
+                        ? new BrokerageSyncActualCashActivitySource(brokerageSync.GetActivityForActiveLinkAsync, loadWindow: brokerageSync.GetCashFlowAsync)
                         : null),
-                sp.GetService<ISecurityTermsValidTimeReader>()));
+                sp.GetService<ISecurityTermsValidTimeReader>(),
+                sp.GetService<Meridian.Contracts.FixedIncome.IBondWorkflowService>(),
+                sp.GetService<IAccountBondHoldingsSource>()));
         services.TryAddSingleton<FileAccountingConfigurationStore>(sp =>
             new FileAccountingConfigurationStore(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "accounting-configuration.json")));
