@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Lifecycle;
+using Meridian.Storage.Maintenance;
 using Meridian.Storage.Policies;
 
 namespace Meridian.Storage.Services;
@@ -205,7 +206,7 @@ public sealed partial class FileMaintenanceService
         { RecoveryCopies = recoveryCopies, BytesBefore = bytesBefore, BytesAfter = bytesAfter, Deferred = deferred };
     }
 
-    private static async Task<bool> CreateRequiredBackupsAsync(
+    private async Task<bool> CreateRequiredBackupsAsync(
         IEnumerable<string> paths, bool required, string? backupPath, string operation,
         List<string> recoveryCopies, List<string> errors, CancellationToken ct,
         IDictionary<string, string>? backupsBySource = null)
@@ -226,8 +227,11 @@ public sealed partial class FileMaintenanceService
                     string backupFile;
                     if (!string.IsNullOrWhiteSpace(backupPath))
                     {
-                        var directory = Path.Combine(backupPath, operationId);
+                        var root = MaintenanceBackupPath.Resolve(_paths.RootPath, backupPath)!;
+                        var directory = Path.Combine(root, operationId);
+                        _paths.EnsurePath(directory);
                         Directory.CreateDirectory(directory);
+                        _paths.EnsurePath(directory);
                         var pathDigest = Sha256Digest.ComputeUtf8(Path.GetFullPath(source));
                         backupFile = Path.Combine(directory, $"{Path.GetFileName(source)}.{pathDigest}.bak");
                     }

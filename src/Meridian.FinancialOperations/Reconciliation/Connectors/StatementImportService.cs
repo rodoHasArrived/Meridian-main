@@ -110,7 +110,8 @@ public sealed partial class StatementImportService(
     StatementMappingProfileCatalog catalog,
     IStatementRunWorkflowService workflow,
     string dataRoot,
-    StatementIngressLimits? ingressLimits = null) : IStatementImportCommitService
+    StatementIngressLimits? ingressLimits = null,
+    IStatementPublicationSink? publications = null) : IStatementImportCommitService
 {
     private readonly StatementIngressLimits _ingressLimits = ingressLimits ?? StatementIngressLimits.Default;
 
@@ -301,7 +302,9 @@ public sealed partial class StatementImportService(
         EnsureSelectedStatementPeriod(request, parse);
         if (parse.BankStatement is not null && string.IsNullOrWhiteSpace(request.ReviewId))
             throw new InvalidDataException("Preview the bank mapping and account before importing.");
-        parse = await ApplyReviewedDispositionsAsync(request, parse, ct).ConfigureAwait(false);
+        var reviewedSource = parse;
+        var excluded = new Dictionary<int, string>();
+        parse = await ApplyReviewedDispositionsAsync(request, parse, ct, excluded).ConfigureAwait(false);
         if (parse.Records.Count == 0)
             throw new InvalidDataException("At least one canonical row must remain included in the import.");
 
@@ -392,6 +395,10 @@ public sealed partial class StatementImportService(
         else
             await RetainSelectedEvidenceAsync(canonicalEvidencePath, canonicalEvidenceBytes, ct).ConfigureAwait(false);
 
+        // The bank store owns its own transaction. Replaying this step after an interruption
+        // returns the same receipt before the reconciliation workflow resumes.
+        var publication = publications is null ? null : await publications.RetainAsync(
+            request with { Document = capturedDocument }, reviewedSource, excluded, [], ct).ConfigureAwait(false);
         var runRequest = new StatementRunCreateRequest(
             Broker: sourceKind,
             SourceInstitution: request.SourceInstitution.Trim(),
@@ -496,6 +503,7 @@ public sealed partial class StatementImportService(
                 .Select(static item => item.Route)
                 .ToArray(),
             ReconciliationCaseLinks = caseLinks,
+            StatementPublication = publication,
             RetainedCanonicalEvidencePath = relativeCanonicalEvidence
         };
 
@@ -534,6 +542,7 @@ public sealed partial class StatementImportService(
                     .Select(static item => item.Route)
                     .ToArray(),
                 ReconciliationCaseLinks = retainedCaseLinks,
+                StatementPublication = publication,
                 RetainedCanonicalEvidencePath = relativeCanonicalEvidence
             };
         }

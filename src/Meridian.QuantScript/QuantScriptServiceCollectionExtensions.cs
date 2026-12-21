@@ -48,6 +48,8 @@ public static class QuantScriptServiceCollectionExtensions
         IServiceCollection services,
         OptionsBuilder<QuantScriptOptions> options)
     {
+        options.Validate(static value => !value.TrustedLocalExecution,
+            "The Quant Lab service requires sandboxed execution.");
         options.Validate(
             static value => QuantScriptOptions.GetIsolationValidationFailure(value) is null,
             "QuantScript isolation, admission, and host-RPC limits are invalid.");

@@ -627,6 +627,7 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
         MaintenanceExecution execution,
         CancellationToken ct)
     {
+        MaintenanceBackupPath.Resolve(_storageOptions.RootPath, options.BackupPath);
         return taskType switch
         {
             MaintenanceTaskType.HealthCheck => await RunHealthCheckAsync(options, targetPaths, execution, ct),
@@ -1220,6 +1221,7 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
         string[]? targetPaths = null,
         CancellationToken ct = default)
     {
+        MaintenanceBackupPath.Resolve(_storageOptions.RootPath, options?.BackupPath);
         var execution = new MaintenanceExecution
         {
             TaskType = taskType,
@@ -1306,6 +1308,7 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
 
     public async Task<MaintenanceExecution> TriggerScheduleAsync(string scheduleId, CancellationToken ct = default)
     {
+        MaintenanceBackupPath.Resolve(_storageOptions.RootPath, _scheduleManager.GetSchedule(scheduleId)?.Options.BackupPath);
         if (!_outstandingScheduleExecutions.TryAdd(scheduleId, string.Empty))
         {
             throw new InvalidOperationException(

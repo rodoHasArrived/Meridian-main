@@ -208,7 +208,11 @@ public sealed record StatementImportPreviewDto(
     public string? RowsRoute { get; init; }
 }
 
-public sealed record StatementImportAccountDto(Guid AccountId, string AccountCode, string Institution);
+public sealed record StatementImportAccountDto(Guid AccountId, string AccountCode, string Institution)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SupportsBankPublication { get; init; }
+}
 
 public sealed record StatementImportCommitResultDto(
     string RunId,
@@ -233,6 +237,8 @@ public sealed record StatementImportCommitResultDto(
     public IReadOnlyList<StatementImportReconciliationCaseLinkDto> ReconciliationCaseLinks { get; init; } = [];
     public IReadOnlyList<string> NextActions { get; init; } = [];
     public string? RetainedCanonicalEvidencePath { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Integrations.StatementPublicationRun? StatementPublication { get; init; }
     public string? StatementReconciliationReportWorkflowId { get; init; }
     public string? StatementReconciliationReportStatusRoute { get; init; }
     public Guid? OperationsWorkflowId { get; init; }

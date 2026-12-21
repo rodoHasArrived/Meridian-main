@@ -1891,6 +1891,24 @@
       "sha256": "23bb3ca2c0869fa1cabc498f84cd98caaab5e905f6226f3e0455c850fb3d0d76"
     },
     {
+      "filename": "019_bank_statement_publication.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/019_bank_statement_publication.sql",
+      "schema": "fund_accounts",
+      "sha256": "3b15e40cf0354caa54383ae98a43f8bdfb1553f0cf4a330da2326ee5182164fb"
+    },
+    {
+      "filename": "020_bank_balance_reassessment.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/020_bank_balance_reassessment.sql",
+      "schema": "fund_accounts",
+      "sha256": "99c9595ffeb6fc0c653b7fac0d33b72674e7b1b56ea7a1bd465ab2f1212c2a42"
+    },
+    {
       "filename": "001_banking.sql",
       "immutable": true,
       "migration_set_id": "banking",
@@ -2099,7 +2117,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "5dd9d9c5108410cac1aa923903410d90ddc60d2b241fbdf6e20f355a66558322",
+  "fingerprint": "29151b86e27aa0eb783c497fa6f0f71959d8539fc3c713796c7c5659c198c800",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2407,7 +2425,7 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 233,
+    "files": 235,
     "migration_sets": 13,
     "waivers": 67,
     "warnings": 0

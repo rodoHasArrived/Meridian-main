@@ -184,16 +184,14 @@ public static class PlaidEndpoints
             // Read the raw bytes rather than a bound JsonElement: the signature covers exactly
             // what Plaid sent, and re-serializing a parsed document would verify a different
             // byte sequence than the one that was signed.
-            context.Request.EnableBuffering();
-            using var bodyBuffer = new MemoryStream();
-            await context.Request.Body.CopyToAsync(bodyBuffer, context.RequestAborted).ConfigureAwait(false);
-            var rawBody = bodyBuffer.ToArray();
+            // DeclareIndependentAuthentication supplies the bounded, unmodified request bytes.
+            var rawBody = context.Features.Get<EndpointIndependentAuthenticationMetadata.RequestBody>()!.Bytes;
 
             var delivery = context.Request.Headers["Plaid-Verification"].ToString();
             var verification = PlaidWebhookVerifier.Verify(
                 options,
                 delivery,
-                rawBody,
+                rawBody.Span,
                 DateTimeOffset.UtcNow);
             if (verification != PlaidWebhookVerifier.VerificationOutcome.Verified)
             {
@@ -205,7 +203,8 @@ public static class PlaidEndpoints
             JsonElement body;
             try
             {
-                body = JsonDocument.Parse(rawBody).RootElement.Clone();
+                using var document = JsonDocument.Parse(rawBody);
+                body = document.RootElement.Clone();
             }
             catch (JsonException)
             {
@@ -221,7 +220,7 @@ public static class PlaidEndpoints
                 webhookType,
                 webhookCode,
                 DateTimeOffset.UtcNow,
-                PayloadHash: Sha256Digest.Compute(rawBody));
+                PayloadHash: Sha256Digest.Compute(rawBody.Span));
             try
             {
                 var result = await service.RecordWebhookAsync(webhook, context.RequestAborted).ConfigureAwait(false);

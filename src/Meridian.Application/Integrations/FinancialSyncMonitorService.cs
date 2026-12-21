@@ -74,11 +74,21 @@ public sealed class FinancialSyncMonitorService(PlaidSyncScopeResolver scopes, I
             ("ownership-changed", _, _) => "Check the connection owner, credentials and bank account mappings.",
             (_, FinancialSyncStatus.NeedsReview, _) => "Review the affected source rows. Correct mappings before revalidation.",
             (_, FinancialSyncStatus.Completed, FinancialVerification.Variance) => "Published with a difference. Reconcile the bank account.",
-            (_, FinancialSyncStatus.Completed, FinancialVerification.Verified) => "Published and verified against independent balances.",
+            (_, FinancialSyncStatus.Completed, FinancialVerification.Verified) => "The original import agreed with the balances available at publication.",
             (_, FinancialSyncStatus.Completed, _) => "Published. Comparable opening and closing balances are unavailable.",
             _ when inProgress => "Synchronization is in progress. Refresh to check its status.",
             _ => "Publication did not complete. Review the failure before retrying."
         };
+        var balanceWarning = detail.BalanceAssessments.Any(a => a.Control.Verification == FinancialVerification.Variance)
+            ? "A current statement comparison shows a difference. Reconcile the affected bank account."
+            : detail.BalanceRefreshPending ? "Bank evidence changed. Refresh shortly for current comparisons."
+            : detail.BalanceAssessments.Any(a => a.Control.Verification == FinancialVerification.Unavailable)
+                ? "Current balances are unverified. Check the statement windows and bank activity."
+                : null;
+        if (balanceWarning is not null)
+            guidance = completed ? balanceWarning : $"{balanceWarning} {guidance}";
+        else if (completed && detail.BalanceAssessments.Count > 0)
+            guidance = "Current statement comparisons agree with booked activity.";
         var held = manage && checkpointCurrent && review && !inProgress;
         var canReview = manage && !inProgress && detail.Exceptions.Any(e => !e.Resolved &&
             ((held && e.Blocking) || (completed && e.Code == "balance-variance")));

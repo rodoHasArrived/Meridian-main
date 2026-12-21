@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Workstation;
 using Meridian.Ui.Services;
 using Meridian.Wpf.Services;
@@ -13,6 +14,41 @@ namespace Meridian.Wpf.Tests.ViewModels;
 
 public sealed class StatementActionsViewModelTests
 {
+    [Fact]
+    public async Task BankRecovery_BindsAccountVersionAndReasonAndClearsSession()
+    {
+        var account = new StatementImportAccountDto(Guid.NewGuid(), "BANK", "Synthetic") { SupportsBankPublication = true };
+        var delivery = new StatementPublicationRun(Guid.NewGuid(), account.AccountId, new(2026, 1, 31), 1,
+            "USD", "Upload", "bank-csv-v1", 1, "digest", StatementPublicationStatus.Retryable, 2,
+            new(1, 1), DateTimeOffset.UtcNow);
+        RetryStatementPublicationRequest? sent = null;
+        using var api = new ApiClientService(new StubFactory(async request =>
+        {
+            request.RequestUri!.AbsolutePath.Should().Contain(account.AccountId.ToString("D"));
+            if (request.Method == HttpMethod.Get)
+                return Json(new[] { delivery });
+            request.RequestUri.AbsolutePath.Should().EndWith($"/{delivery.RunId:D}/retry");
+            sent = await request.Content!.ReadFromJsonAsync<RetryStatementPublicationRequest>();
+            delivery = delivery with
+            {
+                Status = StatementPublicationStatus.Published, ReceiptId = Guid.NewGuid(), BatchId = Guid.NewGuid(), Version = 3
+            };
+            return Json(delivery);
+        }));
+        var vm = new StatementActionsViewModel(new(api), (_, _) => Task.CompletedTask) { Account = account };
+        await vm.LoadDeliveriesCommand.ExecuteAsync(null);
+        vm.Delivery = vm.Deliveries.Single();
+        vm.CanRetryPublication.Should().BeFalse();
+        vm.RetryReason = "  Recovered storage  ";
+        vm.CanRetryPublication.Should().BeTrue();
+        await vm.RetryPublicationCommand.ExecuteAsync(null);
+        sent.Should().Be(new RetryStatementPublicationRequest(2, "Recovered storage"));
+        vm.Deliveries.Single().Status.Should().Be(StatementPublicationStatus.Published);
+        vm.ResetSession();
+        vm.Deliveries.Should().BeEmpty();
+        vm.RetryReason.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task ManualMatch_SubmitsWholeVersionedCasesAndShowsRetainedGroup()
     {

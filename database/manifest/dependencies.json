@@ -11248,6 +11248,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialBalanceAssessment"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialBalanceControl"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialBalanceReason"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Integrations.FinancialControlTotal"
     },
     {
@@ -11867,6 +11885,54 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Integrations.RawIngestionPayloadDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.RetryStatementPublicationRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.StatementAccountScope"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.StatementPublicationPlan"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.StatementPublicationRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.StatementPublicationRun"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.StatementPublicationStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.StatementPublicationValidation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.StatementSourceOutcome"
     },
     {
       "kind": "contract-set-member",
@@ -53619,6 +53685,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.FinancialBalanceAssessment",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialBalanceReason"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.FinancialBalanceAssessment",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialControlTotal"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Integrations.FinancialControlTotal",
       "target": "contract:Meridian.Contracts.Integrations.FinancialVerification"
     },
@@ -53669,6 +53747,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Integrations.FinancialRevisionSummary",
       "target": "contract:Meridian.Contracts.Integrations.FinancialOperation"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.FinancialRunDetail",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialBalanceAssessment"
     },
     {
       "kind": "contract-reference",
@@ -54449,6 +54533,48 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Integrations.RawIngestionPayloadDto",
       "target": "contract:Meridian.Contracts.Integrations.ProviderIntegrationReplayModeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.StatementPublicationPlan",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialImportCounts"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.StatementPublicationPlan",
+      "target": "contract:Meridian.Contracts.Integrations.StatementAccountScope"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.StatementPublicationPlan",
+      "target": "contract:Meridian.Contracts.Integrations.StatementPublicationRow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.StatementPublicationRow",
+      "target": "contract:Meridian.Contracts.FundStructure.BankStatementLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.StatementPublicationRow",
+      "target": "contract:Meridian.Contracts.Integrations.StatementSourceOutcome"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.StatementPublicationRun",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialImportCounts"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.StatementPublicationRun",
+      "target": "contract:Meridian.Contracts.Integrations.StatementPublicationStatus"
     },
     {
       "kind": "contract-reference",
@@ -63988,6 +64114,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BankStatementImportResultDto",
+      "target": "contract:Meridian.Contracts.Integrations.StatementPublicationRun"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BankStatementImportResultDto",
       "target": "contract:Meridian.Contracts.Workstation.DataUploadValidationIssueDto"
     },
     {
@@ -71692,6 +71824,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementImportCommitResultDto",
+      "target": "contract:Meridian.Contracts.Integrations.StatementPublicationRun"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementImportCommitResultDto",
       "target": "contract:Meridian.Contracts.Workstation.EvidenceVaultIdentityDto"
     },
     {
@@ -75048,6 +75186,68 @@
       "target": "database:fund_accounts.bank_statement_batch.statement_revision"
     },
     {
+      "constraint": "bank_statement_import_account_id_fkey",
+      "kind": "foreign-key",
+      "label": "account_id",
+      "source": "database:fund_accounts.bank_statement_import",
+      "target": "database:fund_accounts.account_definition"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_import_account_id_fkey on fund_accounts.bank_statement_import",
+      "target": "database:fund_accounts.account_definition.account_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_import_account_id_fkey on fund_accounts.bank_statement_import",
+      "target": "database:fund_accounts.account_definition_pkey"
+    },
+    {
+      "constraint": "bank_statement_import_event_run_id_fkey",
+      "kind": "foreign-key",
+      "label": "run_id",
+      "source": "database:fund_accounts.bank_statement_import_event",
+      "target": "database:fund_accounts.bank_statement_import"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_import_event_run_id_fkey on fund_accounts.bank_statement_import_event",
+      "target": "database:fund_accounts.bank_statement_import.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_import_event_run_id_fkey on fund_accounts.bank_statement_import_event",
+      "target": "database:fund_accounts.bank_statement_import_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_import_profile_version_check on fund_accounts.bank_statement_import",
+      "target": "database:fund_accounts.bank_statement_import.profile_version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_import_statement_revision_check on fund_accounts.bank_statement_import",
+      "target": "database:fund_accounts.bank_statement_import.statement_revision"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_import_status_check on fund_accounts.bank_statement_import",
+      "target": "database:fund_accounts.bank_statement_import.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_import_version_check on fund_accounts.bank_statement_import",
+      "target": "database:fund_accounts.bank_statement_import.version"
+    },
+    {
       "constraint": "bank_statement_line_account_id_fkey",
       "kind": "foreign-key",
       "label": "account_id",
@@ -75090,6 +75290,88 @@
       "label": "",
       "source": "database:fund_accounts.bank_statement_line_line_sequence_check on fund_accounts.bank_statement_line",
       "target": "database:fund_accounts.bank_statement_line.line_sequence"
+    },
+    {
+      "constraint": "bank_statement_publication_account_id_fkey",
+      "kind": "foreign-key",
+      "label": "account_id",
+      "source": "database:fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.account_definition"
+    },
+    {
+      "constraint": "bank_statement_publication_batch_id_fkey",
+      "kind": "foreign-key",
+      "label": "batch_id",
+      "source": "database:fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.bank_statement_batch"
+    },
+    {
+      "constraint": "bank_statement_publication_replaces_batch_id_fkey",
+      "kind": "foreign-key",
+      "label": "replaces_batch_id",
+      "source": "database:fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.bank_statement_batch"
+    },
+    {
+      "constraint": "bank_statement_publication_run_id_fkey",
+      "kind": "foreign-key",
+      "label": "run_id",
+      "source": "database:fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.bank_statement_import"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_publication_account_id_fkey on fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.account_definition.account_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_publication_account_id_fkey on fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.account_definition_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_publication_batch_id_fkey on fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.bank_statement_batch.batch_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_publication_batch_id_fkey on fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.bank_statement_batch_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_publication_replaces_batch_id_fkey on fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.bank_statement_batch.batch_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_publication_replaces_batch_id_fkey on fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.bank_statement_batch_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_publication_run_id_fkey on fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.bank_statement_import.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_publication_run_id_fkey on fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.bank_statement_import_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.bank_statement_publication_statement_revision_check on fund_accounts.bank_statement_publication",
+      "target": "database:fund_accounts.bank_statement_publication.statement_revision"
     },
     {
       "kind": "normal",
@@ -75251,6 +75533,138 @@
       "label": "",
       "source": "database:fund_accounts.financial_activity_impact_source_version_check on fund_accounts.financial_activity_impact",
       "target": "database:fund_accounts.financial_activity_impact.source_version"
+    },
+    {
+      "constraint": "financial_balance_assessment_account_id_fkey",
+      "kind": "foreign-key",
+      "label": "account_id",
+      "source": "database:fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.account_definition"
+    },
+    {
+      "constraint": "financial_balance_assessment_previous_assessment_id_fkey",
+      "kind": "foreign-key",
+      "label": "previous_assessment_id",
+      "source": "database:fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.financial_balance_assessment"
+    },
+    {
+      "constraint": "financial_balance_assessment_scope_key_fkey",
+      "kind": "foreign-key",
+      "label": "scope_key",
+      "source": "database:fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.financial_sync_checkpoint"
+    },
+    {
+      "constraint": "financial_balance_assessment_feed_receipt_id_fkey",
+      "kind": "foreign-key",
+      "label": "feed_receipt_id",
+      "source": "database:fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.financial_sync_receipt"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_assessment_account_id_fkey on fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.account_definition.account_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_assessment_account_id_fkey on fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.account_definition_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_assessment_checkpoint_version_check on fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.financial_balance_assessment.checkpoint_version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_assessment_feed_receipt_id_fkey on fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.financial_sync_receipt.receipt_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_assessment_feed_receipt_id_fkey on fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.financial_sync_receipt_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_assessment_previous_assessment_id_fkey on fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.financial_balance_assessment.assessment_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_assessment_previous_assessment_id_fkey on fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.financial_balance_assessment_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_assessment_scope_key_fkey on fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.financial_sync_checkpoint.scope_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_assessment_scope_key_fkey on fund_accounts.financial_balance_assessment",
+      "target": "database:fund_accounts.financial_sync_checkpoint_pkey"
+    },
+    {
+      "constraint": "financial_balance_refresh_account_id_fkey",
+      "kind": "foreign-key",
+      "label": "account_id",
+      "source": "database:fund_accounts.financial_balance_refresh",
+      "target": "database:fund_accounts.account_definition"
+    },
+    {
+      "constraint": "financial_balance_refresh_scope_key_fkey",
+      "kind": "foreign-key",
+      "label": "scope_key",
+      "source": "database:fund_accounts.financial_balance_refresh",
+      "target": "database:fund_accounts.financial_sync_checkpoint"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_refresh_account_id_fkey on fund_accounts.financial_balance_refresh",
+      "target": "database:fund_accounts.account_definition.account_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_refresh_account_id_fkey on fund_accounts.financial_balance_refresh",
+      "target": "database:fund_accounts.account_definition_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_refresh_assessment_ids_check on fund_accounts.financial_balance_refresh",
+      "target": "database:fund_accounts.financial_balance_refresh.assessment_ids"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_refresh_checkpoint_version_check on fund_accounts.financial_balance_refresh",
+      "target": "database:fund_accounts.financial_balance_refresh.checkpoint_version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_refresh_scope_key_fkey on fund_accounts.financial_balance_refresh",
+      "target": "database:fund_accounts.financial_sync_checkpoint.scope_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_balance_refresh_scope_key_fkey on fund_accounts.financial_balance_refresh",
+      "target": "database:fund_accounts.financial_sync_checkpoint_pkey"
     },
     {
       "constraint": "financial_import_exception_run_id_version_fkey",
@@ -84679,7 +85093,25 @@
       "kind": "contains",
       "label": "",
       "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.bank_statement_import"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.bank_statement_import_event"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
       "target": "database:fund_accounts.bank_statement_line"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.bank_statement_publication"
     },
     {
       "kind": "contains",
@@ -84704,6 +85136,18 @@
       "label": "",
       "source": "schema:fund_accounts",
       "target": "database:fund_accounts.financial_activity_impact"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_balance_assessment"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_balance_refresh"
     },
     {
       "kind": "contains",
@@ -97993,6 +98437,24 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialBalanceAssessment",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialBalanceAssessment"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialBalanceControl",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialBalanceControl"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialBalanceReason",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialBalanceReason"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Integrations.FinancialControlTotal",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Integrations.FinancialControlTotal"
@@ -98614,6 +99076,54 @@
       "id": "contract:Meridian.Contracts.Integrations.RawIngestionPayloadDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Integrations.RawIngestionPayloadDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Integrations.RetryStatementPublicationRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.RetryStatementPublicationRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.StatementAccountScope",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.StatementAccountScope"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.StatementPublicationPlan",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.StatementPublicationPlan"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.StatementPublicationRow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.StatementPublicationRow"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.StatementPublicationRun",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.StatementPublicationRun"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Integrations.StatementPublicationStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.StatementPublicationStatus"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Integrations.StatementPublicationValidation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.StatementPublicationValidation"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Integrations.StatementSourceOutcome",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.StatementSourceOutcome"
     },
     {
       "classification": "dto",
@@ -117784,6 +118294,78 @@
       "label": "fund_accounts.bank_statement_batch_statement_revision_check on fund_accounts.bank_statement_batch"
     },
     {
+      "id": "database:fund_accounts.bank_statement_import",
+      "kind": "database-table",
+      "label": "fund_accounts.bank_statement_import",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import.profile_version",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_import.profile_version"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import.run_id",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_import.run_id"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import.statement_revision",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_import.statement_revision"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import.status",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_import.status"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import.version",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_import.version"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import_account_id_fkey on fund_accounts.bank_statement_import",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_import_account_id_fkey on fund_accounts.bank_statement_import"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import_event",
+      "kind": "database-table",
+      "label": "fund_accounts.bank_statement_import_event",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import_event_run_id_fkey on fund_accounts.bank_statement_import_event",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_import_event_run_id_fkey on fund_accounts.bank_statement_import_event"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_import_pkey"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import_profile_version_check on fund_accounts.bank_statement_import",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_import_profile_version_check on fund_accounts.bank_statement_import"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import_statement_revision_check on fund_accounts.bank_statement_import",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_import_statement_revision_check on fund_accounts.bank_statement_import"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import_status_check on fund_accounts.bank_statement_import",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_import_status_check on fund_accounts.bank_statement_import"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_import_version_check on fund_accounts.bank_statement_import",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_import_version_check on fund_accounts.bank_statement_import"
+    },
+    {
       "id": "database:fund_accounts.bank_statement_line",
       "kind": "database-table",
       "label": "fund_accounts.bank_statement_line",
@@ -117808,6 +118390,42 @@
       "id": "database:fund_accounts.bank_statement_line_line_sequence_check on fund_accounts.bank_statement_line",
       "kind": "database-object",
       "label": "fund_accounts.bank_statement_line_line_sequence_check on fund_accounts.bank_statement_line"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_publication",
+      "kind": "database-table",
+      "label": "fund_accounts.bank_statement_publication",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_publication.statement_revision",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_publication.statement_revision"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_publication_account_id_fkey on fund_accounts.bank_statement_publication",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_publication_account_id_fkey on fund_accounts.bank_statement_publication"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_publication_batch_id_fkey on fund_accounts.bank_statement_publication",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_publication_batch_id_fkey on fund_accounts.bank_statement_publication"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_publication_replaces_batch_id_fkey on fund_accounts.bank_statement_publication",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_publication_replaces_batch_id_fkey on fund_accounts.bank_statement_publication"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_publication_run_id_fkey on fund_accounts.bank_statement_publication",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_publication_run_id_fkey on fund_accounts.bank_statement_publication"
+    },
+    {
+      "id": "database:fund_accounts.bank_statement_publication_statement_revision_check on fund_accounts.bank_statement_publication",
+      "kind": "database-object",
+      "label": "fund_accounts.bank_statement_publication_statement_revision_check on fund_accounts.bank_statement_publication"
     },
     {
       "id": "database:fund_accounts.ck_fund_account_legacy_import_receipt_source_hash on fund_accounts.fund_account_legacy_import_receipt",
@@ -117932,6 +118550,88 @@
       "id": "database:fund_accounts.financial_activity_impact_source_version_check on fund_accounts.financial_activity_impact",
       "kind": "database-object",
       "label": "fund_accounts.financial_activity_impact_source_version_check on fund_accounts.financial_activity_impact"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_assessment",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_balance_assessment",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_assessment.assessment_id",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_assessment.assessment_id"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_assessment.checkpoint_version",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_assessment.checkpoint_version"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_assessment_account_id_fkey on fund_accounts.financial_balance_assessment",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_assessment_account_id_fkey on fund_accounts.financial_balance_assessment"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_assessment_checkpoint_version_check on fund_accounts.financial_balance_assessment",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_assessment_checkpoint_version_check on fund_accounts.financial_balance_assessment"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_assessment_feed_receipt_id_fkey on fund_accounts.financial_balance_assessment",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_assessment_feed_receipt_id_fkey on fund_accounts.financial_balance_assessment"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_assessment_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_assessment_pkey"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_assessment_previous_assessment_id_fkey on fund_accounts.financial_balance_assessment",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_assessment_previous_assessment_id_fkey on fund_accounts.financial_balance_assessment"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_assessment_scope_key_fkey on fund_accounts.financial_balance_assessment",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_assessment_scope_key_fkey on fund_accounts.financial_balance_assessment"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_refresh",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_balance_refresh",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_refresh.assessment_ids",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_refresh.assessment_ids"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_refresh.checkpoint_version",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_refresh.checkpoint_version"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_refresh_account_id_fkey on fund_accounts.financial_balance_refresh",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_refresh_account_id_fkey on fund_accounts.financial_balance_refresh"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_refresh_assessment_ids_check on fund_accounts.financial_balance_refresh",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_refresh_assessment_ids_check on fund_accounts.financial_balance_refresh"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_refresh_checkpoint_version_check on fund_accounts.financial_balance_refresh",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_refresh_checkpoint_version_check on fund_accounts.financial_balance_refresh"
+    },
+    {
+      "id": "database:fund_accounts.financial_balance_refresh_scope_key_fkey on fund_accounts.financial_balance_refresh",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_balance_refresh_scope_key_fkey on fund_accounts.financial_balance_refresh"
     },
     {
       "id": "database:fund_accounts.financial_import_exception",
