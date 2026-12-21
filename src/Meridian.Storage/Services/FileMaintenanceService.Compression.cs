@@ -4,6 +4,8 @@ using System.IO.Compression;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Lifecycle;
+using Meridian.Storage.Policies;
 
 namespace Meridian.Storage.Services;
 
@@ -20,9 +22,25 @@ public sealed partial class FileMaintenanceService
             ? options.Paths : [_options.RootPath];
         foreach (var path in paths)
         {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                _paths.EnsurePath(path);
+                if (!MarketDataRetentionScope.IsEligibleDirectory(_options, path))
+                {
+                    errors.Add($"Refusing compression through a protected record store or system directory: {path}");
+                    continue;
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                errors.Add($"Invalid or inaccessible compression target: {ex.Message}");
+                continue;
+            }
+
             if (Directory.Exists(path))
             {
-                foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                foreach (var file in MarketDataMaintenanceFiles.Enumerate(_options, path))
                 {
                     if (file.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
                         files.Add(Path.GetFullPath(file));
@@ -34,6 +52,44 @@ public sealed partial class FileMaintenanceService
                 files.Add(Path.GetFullPath(path));
             else
                 errors.Add($"Compression target is not a readable directory or plain .jsonl file: {path}");
+        }
+
+        // Retrieval depends on the exact paths in transition evidence. Compressing an
+        // archived partition in place would leave the archive at an unrecorded location.
+        var referenced = new HashSet<string>(files.Comparer);
+        var transitions = new MarketDataTierTransitionLog(_options.RootPath);
+        ResearchWorkingSetSealedPartitionSnapshot seals;
+        try
+        {
+            seals = await _seals.ReadFreshAsync(ct).ConfigureAwait(false);
+            if (!seals.IsComplete)
+                throw new InvalidDataException("Research working-set evidence is incomplete.");
+            _paths.EnsurePath(transitions.LogPath);
+            foreach (var receipt in await transitions.ReadAllAsync(ct).ConfigureAwait(false))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (receipt.Outcome == MarketDataTierTransitionOutcome.Failed)
+                    continue;
+
+                KeepReference(receipt.SourceRelativePath);
+                KeepReference(receipt.TargetRelativePath);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
+            or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            errors.Add($"Compression refused because tier transition or research evidence could not be checked: {ex.Message}");
+            return new FileCompressionResult(files.Count, 0, errors, options.DryRun);
+        }
+
+        void KeepReference(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                throw new InvalidDataException("A successful tier transition has an incomplete path.");
+
+            var fullPath = Path.GetFullPath(transitions.ResolvePath(path));
+            if (files.Contains(fullPath))
+                referenced.Add(fullPath);
         }
 
         // A crash between deleting a compressed source and its sidecar leaves x.jsonl.sha256
@@ -51,11 +107,12 @@ public sealed partial class FileMaintenanceService
             }
             try
             {
+                _paths.EnsurePath(sidecar);
                 File.Delete(sidecar);
                 // Best effort: the orphan is already deleted; nothing later depends on it.
                 await AtomicFileWriter.SyncDirectoryAsync(Path.GetDirectoryName(sidecar)!, CancellationToken.None);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 errors.Add($"Could not remove orphaned checksum {sidecar}: {ex.Message}");
             }
@@ -70,6 +127,13 @@ public sealed partial class FileMaintenanceService
             ct.ThrowIfCancellationRequested();
             try
             {
+                if (referenced.Contains(file))
+                {
+                    deferred.Add($"{file}: a retained tier transition refers to this path");
+                    continue;
+                }
+                EnsureUnsealed(seals, file);
+                EnsureUnsealed(seals, file + ".gz");
                 if (options.OnlyClosedPeriods && PartitionPeriodEnd(file) is { } periodEnd && periodEnd > DateTimeOffset.UtcNow)
                 {
                     deferred.Add($"{file}: partition period is still open for appends");
@@ -242,10 +306,15 @@ public sealed partial class FileMaintenanceService
 
     private async Task<bool> RecompressAsync(string filePath, CancellationToken ct, string? requiredBackup = null)
     {
-        if (!filePath.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
+        if (!filePath.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase)
+            || !MarketDataRetentionScope.IsEligible(_options, filePath))
             return false;
         var outputPath = filePath + ".gz";
         var outputSidecar = outputPath + ".sha256";
+        _paths.EnsurePath(filePath);
+        _paths.EnsurePath(filePath + ".sha256");
+        _paths.EnsurePath(outputPath);
+        _paths.EnsurePath(outputSidecar);
         if (File.Exists(outputSidecar) && !File.Exists(outputPath))
             throw new IOException($"Refusing to replace existing compression checksum without its archive: {outputSidecar}");
 
@@ -313,6 +382,7 @@ public sealed partial class FileMaintenanceService
                 // Strict: the source is deleted below. A retry repeats this verified resume.
                 await AtomicFileWriter.SyncDirectoryOrThrowAsync(Path.GetDirectoryName(outputPath)!, CancellationToken.None);
                 CompressionCheckpoint?.Invoke(CompressionPublicationStage.PublicationSynced);
+                await using var resume = await EnterUnsealedAsync([filePath, outputPath], ct).ConfigureAwait(false);
                 if (!File.Exists(outputSidecar))
                     await WriteChecksumSidecarAsync(outputPath, ct);
                 RequireUnchangedSource(filePath, sourceStamp);
@@ -333,6 +403,7 @@ public sealed partial class FileMaintenanceService
                     await VerifyCompressedSourceAsync(filePath, source, staged, sourceChecksum, ct);
                 CompressionCheckpoint?.Invoke(CompressionPublicationStage.StagedVerified);
                 ct.ThrowIfCancellationRequested();
+                await using var publication = await EnterUnsealedAsync([filePath, outputPath], ct).ConfigureAwait(false);
                 RequireUnchangedSource(filePath, sourceStamp);
                 File.Move(stagedPath, outputPath, overwrite: false);
                 CompressionCheckpoint?.Invoke(CompressionPublicationStage.Published);
@@ -340,26 +411,24 @@ public sealed partial class FileMaintenanceService
                 // throw both copies remain, and a retry takes the verified resume path above.
                 await AtomicFileWriter.SyncDirectoryOrThrowAsync(Path.GetDirectoryName(outputPath)!, CancellationToken.None);
                 CompressionCheckpoint?.Invoke(CompressionPublicationStage.PublicationSynced);
+
+                // Every archive gets integrity evidence before the source and sidecar are retired.
+                await WriteChecksumSidecarAsync(outputPath, ct);
+                if (SourceStamp(filePath) != sourceStamp)
+                {
+                    // Appended after verification: the archive we just published is incomplete.
+                    File.Delete(outputSidecar);
+                    File.Delete(outputPath);
+                    await AtomicFileWriter.SyncDirectoryAsync(Path.GetDirectoryName(outputPath)!, CancellationToken.None);
+                    throw new IOException($"Source changed during compression; kept the source and withdrew the archive: {filePath}");
+                }
+                await CompleteCompressionCleanupAsync(filePath);
+                return true;
             }
             finally
             {
                 File.Delete(stagedPath);
             }
-            // Every archive gets integrity evidence before the source (and any sidecar of its
-            // own) is removed; health checks verify a file only against its own sidecar, so an
-            // archive without one would pass a later truncation as healthy.
-            await WriteChecksumSidecarAsync(outputPath, ct);
-            if (SourceStamp(filePath) != sourceStamp)
-            {
-                // Appended after verification: the archive we just published is incomplete.
-                File.Delete(outputSidecar);
-                File.Delete(outputPath);
-                // Best effort: the withdrawal has committed, and the IOException below is the one to report.
-                await AtomicFileWriter.SyncDirectoryAsync(Path.GetDirectoryName(outputPath)!, CancellationToken.None);
-                throw new IOException($"Source changed during compression; kept the source and withdrew the archive: {filePath}");
-            }
-            await CompleteCompressionCleanupAsync(filePath);
-            return true;
         }
     }
 
@@ -412,6 +481,8 @@ public sealed partial class FileMaintenanceService
     {
         // JsonlArchiveFiles makes this recoverable overlap one logical input to all replay
         // readers. Do not move deletion before durable publication: that would risk data loss.
+        _paths.EnsurePath(filePath);
+        _paths.EnsurePath(filePath + ".sha256");
         File.Delete(filePath);
         CompressionCheckpoint?.Invoke(CompressionPublicationStage.SourceDeleted);
         var staleSidecar = filePath + ".sha256";
@@ -449,7 +520,7 @@ public sealed record FileCompressionResult(
     IReadOnlyList<string>? PlannedActions = null)
 {
     public IReadOnlyList<string> RecoveryCopies { get; init; } = [];
-    /// <summary>Files left plain because they may still receive appends; informational, never a failure.</summary>
+    /// <summary>Files left plain for active appends or retained tier references.</summary>
     public IReadOnlyList<string> Deferred { get; init; } = [];
     public long BytesBefore { get; init; }
     public long BytesAfter { get; init; }

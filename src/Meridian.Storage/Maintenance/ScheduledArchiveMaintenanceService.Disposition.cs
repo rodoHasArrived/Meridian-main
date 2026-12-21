@@ -14,14 +14,14 @@ public sealed partial class ScheduledArchiveMaintenanceService
 
     /// <summary>
     /// True when retention enforcement consults preservation holds and retained dependents before
-    /// deleting, revalidates each file, and retains receipts. False means the age-only legacy sweep.
+    /// deleting, revalidates each file, and retains receipts. Without a guard the operation is unavailable.
     /// </summary>
     public bool IsRetentionDispositionGuarded => _retentionSweep is not null;
 
     /// <summary>
     /// Creates the service with a disposition assessor, so retention enforcement preserves held and
-    /// depended-on market data and retains a receipt for every disposal. Without one (the other
-    /// constructor) retention keeps its age-only behaviour.
+    /// depended-on market data and retains a receipt for every disposal. Without an assessor
+    /// the service refuses retention while keeping other maintenance available.
     /// </summary>
     public ScheduledArchiveMaintenanceService(
         ILogger<ScheduledArchiveMaintenanceService> logger,

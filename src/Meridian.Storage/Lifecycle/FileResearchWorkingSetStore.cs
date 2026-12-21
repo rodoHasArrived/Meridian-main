@@ -81,11 +81,13 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
         var sets = new List<ResearchWorkingSetManifest>();
         var problems = new List<ResearchWorkingSetProblem>();
         ct.ThrowIfCancellationRequested();
-        if (!LifecycleEvidencePath.Exists(Path.GetDirectoryName(_directory)!, directory: true) ||
-            !LifecycleEvidencePath.Exists(_directory, directory: true))
-            return new ResearchWorkingSetListing(sets, problems);
+        var manifests = LifecycleEvidencePath.Exists(_root, directory: true) &&
+            LifecycleEvidencePath.Exists(Path.GetDirectoryName(_directory)!, directory: true) &&
+            LifecycleEvidencePath.Exists(_directory, directory: true)
+            ? Directory.EnumerateFileSystemEntries(_directory, "*.json")
+            : Enumerable.Empty<string>();
 
-        foreach (var path in Directory.EnumerateFileSystemEntries(_directory, "*.json").Order(StringComparer.Ordinal))
+        foreach (var path in manifests.Order(StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             var fileName = Path.GetFileName(path);
@@ -104,6 +106,19 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
             }
         }
 
+        if (problems.Count == 0)
+        {
+            try
+            {
+                await MarketDataEvidenceContinuity.VerifyAsync(_root, MarketDataEvidenceContinuity.WorkingSets,
+                    sets.Count == 0 ? null : MarketDataEvidenceContinuity.ManifestDigest(sets), ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                problems.Add(new ResearchWorkingSetProblem(MarketDataEvidenceContinuity.WorkingSets, ex.Message));
+            }
+        }
+
         return new ResearchWorkingSetListing(
             sets.OrderByDescending(static set => set.SealedAtUtc).ThenBy(static set => set.WorkingSetId, StringComparer.Ordinal).ToArray(),
             problems);
@@ -113,14 +128,12 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
     {
         if (!IsWellFormedId(workingSetId))
             return null;
-        var path = PathFor(workingSetId);
-        if (!File.Exists(path))
-            return null;
-
-        var manifest = await ReadManifestAsync(path, ct).ConfigureAwait(false);
-        if (!string.Equals(manifest.WorkingSetId, workingSetId, StringComparison.Ordinal))
-            throw new InvalidDataException("The manifest's working-set id does not match its file name.");
-        return manifest;
+        // A retired seal's earlier active manifest still has a valid individual hash. Use
+        // the verified listing for all authoritative reads, including verification and replay.
+        var listing = await ListAsync(ct).ConfigureAwait(false);
+        if (!listing.IsComplete)
+            throw new InvalidDataException($"The working-set register is incomplete. {listing.Problems[0].Problem}");
+        return listing.WorkingSets.FirstOrDefault(set => set.WorkingSetId == workingSetId);
     }
 
     public async Task<ResearchWorkingSetManifest> SealAsync(
@@ -154,6 +167,9 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
 
         var eventTypes = Normalize(request.EventTypes, upper: false);
         var layout = new ResearchWorkingSetLayout(_options.NamingConvention, _options.DatePartition);
+        // A sweep must see the seal or the seal must see the sweep's final inventory.
+        // Lock order: market-data evidence first, then the research-partition seal (writers take only the latter).
+        await using var evidence = await MarketDataEvidenceLock.AcquireAsync(_root, ct).ConfigureAwait(false);
         await using var seal = await ResearchWorkingSetSealedPartitions.AcquireAsync(_root, true, ct).ConfigureAwait(false);
         var selection = Select(_root, layout, symbols, request.From, request.To, eventTypes);
         if (selection.Files.Count == 0)
@@ -244,7 +260,11 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         var retireReason = RequireBoundedText(reason, MaxTextLength, "A reason is required.", nameof(reason));
+        ct.ThrowIfCancellationRequested();
+        if (!IsWellFormedId(workingSetId))
+            return null;
 
+        await using var evidence = await MarketDataEvidenceLock.AcquireAsync(_root, ct).ConfigureAwait(false);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -708,9 +728,16 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
 
     private async Task WriteManifestAsync(ResearchWorkingSetManifest manifest, CancellationToken ct)
     {
+        var listing = await ListAsync(ct).ConfigureAwait(false);
+        if (!listing.IsComplete)
+            throw new InvalidDataException("Restore incomplete working-set evidence before changing the manifest register.");
+
         Directory.CreateDirectory(_directory);
         var json = JsonSerializer.Serialize(manifest, ResearchWorkingSetJsonContext.Default.ResearchWorkingSetManifest);
-        await AtomicFileWriter.WriteAsync(PathFor(manifest.WorkingSetId), json, ct).ConfigureAwait(false);
+        var updated = listing.WorkingSets.Where(set => set.WorkingSetId != manifest.WorkingSetId).Append(manifest);
+        await MarketDataEvidenceContinuity.SaveAsync(_root, MarketDataEvidenceContinuity.WorkingSets,
+            MarketDataEvidenceContinuity.ManifestDigest(updated), ct).ConfigureAwait(false);
+        await AtomicFileWriter.WriteAsync(PathFor(manifest.WorkingSetId), json, CancellationToken.None).ConfigureAwait(false);
     }
 
     private string PathFor(string workingSetId) => Path.Combine(_directory, $"{workingSetId}.json");

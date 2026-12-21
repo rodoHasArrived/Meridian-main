@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Operations;
+using Meridian.Core.IO;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Lifecycle;
 
 namespace Meridian.Storage.Operations;
 
@@ -25,6 +27,8 @@ public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistorySto
 
     private const string ChainHeadSchema = "meridian.operational-case-history.head.v1";
 
+    private readonly string _root;
+    private readonly RootedPathGuard _paths;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _lockAcquisitionTimeout;
@@ -52,7 +56,9 @@ public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistorySto
                 "The process-lock acquisition timeout must be positive.");
         }
         _chainHeadWriter = chainHeadWriter ?? AtomicFileWriter.WriteAsync;
-        HistoryPath = Path.Combine(Path.GetFullPath(dataRoot), "operations", "case-history.jsonl");
+        _paths = new RootedPathGuard(dataRoot);
+        _root = _paths.RootPath;
+        HistoryPath = Path.Combine(_root, "operations", "case-history.jsonl");
     }
 
     /// <summary>The append-only JSONL file used by this store.</summary>
@@ -68,12 +74,21 @@ public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistorySto
     {
         var snapshot = SnapshotRequest(request);
         ValidateRequest(snapshot);
+        EnsureSafePaths();
 
+        // Only strategy cases publish dependencies on retained market data. Serializing their
+        // publication with disposal must precede this store's in-process and file locks.
+        await using var evidence = snapshot.CaseType == MarketDataEvidenceContinuity.StrategyCaseType
+            ? await MarketDataEvidenceLock.AcquireAsync(_root, cancellationToken).ConfigureAwait(false)
+            : null;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             await using var processLock = await AcquireProcessLockAsync(cancellationToken).ConfigureAwait(false);
             var records = await LoadAndValidateAsync(cancellationToken).ConfigureAwait(false);
+
+            if (evidence is not null)
+                await VerifyStrategyCheckpointAsync(records, cancellationToken).ConfigureAwait(false);
 
             var retainedEvent = records.FirstOrDefault(record =>
                 string.Equals(record.HistoryEventId, snapshot.HistoryEventId, StringComparison.Ordinal));
@@ -116,8 +131,9 @@ public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistorySto
             var json = JsonSerializer.Serialize(
                 record,
                 OperationsContractsJsonContext.Default.OperationalCaseHistoryRecord);
+            EnsureSafePaths();
             await AtomicFileWriter.AppendLinesAsync(HistoryPath, [json], cancellationToken).ConfigureAwait(false);
-            await RepairChainHeadAfterCommitAsync(record).ConfigureAwait(false);
+            await RepairChainHeadAfterCommitAsync(record, checkpointStrategy: evidence is not null).ConfigureAwait(false);
             return record;
         }
         finally
@@ -140,11 +156,31 @@ public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistorySto
                 "AfterSequence cannot be negative.");
         }
 
+        EnsureSafePaths();
+        var includeStrategies = string.IsNullOrWhiteSpace(query.CaseType) ||
+            query.CaseType == MarketDataEvidenceContinuity.StrategyCaseType;
+        if (includeStrategies && !LifecycleEvidencePath.Exists(Path.GetDirectoryName(HistoryPath)!, directory: true))
+        {
+            // A preview must never recreate the directory of a missing strategy journal.
+            await VerifyStrategyCheckpointAsync([], cancellationToken).ConfigureAwait(false);
+            return [];
+        }
+
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await using var processLock = await AcquireProcessLockAsync(cancellationToken).ConfigureAwait(false);
-            var records = await LoadAndValidateAsync(cancellationToken).ConfigureAwait(false);
+            // Restores may omit the lock file. For a read-only scan consume the atomic snapshot
+            // without creating it. Rejoin the writer lock if a publisher appeared during the read.
+            var unlocked = query.CaseType == MarketDataEvidenceContinuity.StrategyCaseType &&
+                !LifecycleEvidencePath.Exists(LockPath, directory: false)
+                ? await LoadAndValidateAsync(cancellationToken).ConfigureAwait(false)
+                : null;
+            await using var processLock = unlocked is null || LifecycleEvidencePath.Exists(LockPath, directory: false)
+                ? await AcquireProcessLockAsync(cancellationToken).ConfigureAwait(false)
+                : null;
+            var records = processLock is null ? unlocked! : await LoadAndValidateAsync(cancellationToken).ConfigureAwait(false);
+            if (includeStrategies)
+                await VerifyStrategyCheckpointAsync(records, cancellationToken).ConfigureAwait(false);
             return records
                 .Where(record =>
                     (string.IsNullOrWhiteSpace(query.CaseId) ||
@@ -162,7 +198,8 @@ public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistorySto
 
     private async Task<List<OperationalCaseHistoryRecord>> LoadAndValidateAsync(CancellationToken ct)
     {
-        if (!File.Exists(HistoryPath))
+        EnsureSafePaths();
+        if (!LifecycleEvidencePath.Exists(HistoryPath, directory: false))
         {
             await ValidateChainHeadAsync([], ct).ConfigureAwait(false);
             return [];
@@ -375,7 +412,8 @@ public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistorySto
         IReadOnlyList<OperationalCaseHistoryRecord> records,
         CancellationToken ct)
     {
-        if (!File.Exists(ChainHeadPath))
+        EnsureSafePaths();
+        if (!LifecycleEvidencePath.Exists(ChainHeadPath, directory: false))
         {
             return;
         }
@@ -424,17 +462,26 @@ public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistorySto
         }
     }
 
-    private async Task RepairChainHeadAfterCommitAsync(OperationalCaseHistoryRecord committedRecord)
+    // Compare against the verified full chain before projecting AfterSequence. The latest strategy
+    // record commits to every predecessor, even when another case type is now at the global head.
+    private Task VerifyStrategyCheckpointAsync(IReadOnlyList<OperationalCaseHistoryRecord> records, CancellationToken ct)
+    {
+        var latest = records.LastOrDefault(static record => record.CaseType == MarketDataEvidenceContinuity.StrategyCaseType);
+        return MarketDataEvidenceContinuity.VerifyAsync(_root, MarketDataEvidenceContinuity.StrategyRuns,
+            latest?.RecordHashSha256 ?? MarketDataEvidenceContinuity.NoStrategyRuns, ct);
+    }
+
+    private async Task RepairChainHeadAfterCommitAsync(OperationalCaseHistoryRecord committedRecord, bool checkpointStrategy = false)
     {
         try
         {
-            await WriteChainHeadAsync(committedRecord, CancellationToken.None).ConfigureAwait(false);
+            await WriteChainHeadAsync(committedRecord, checkpointStrategy, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception firstFailure)
         {
             try
             {
-                await WriteChainHeadAsync(committedRecord, CancellationToken.None).ConfigureAwait(false);
+                await WriteChainHeadAsync(committedRecord, checkpointStrategy, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception repairFailure)
             {
@@ -446,14 +493,21 @@ public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistorySto
         }
     }
 
-    private Task WriteChainHeadAsync(OperationalCaseHistoryRecord record, CancellationToken ct)
+    private async Task WriteChainHeadAsync(OperationalCaseHistoryRecord record, bool checkpointStrategy, CancellationToken ct)
     {
+        if (checkpointStrategy)
+        {
+            await MarketDataEvidenceContinuity.SaveAsync(_root, MarketDataEvidenceContinuity.StrategyRuns,
+                record.RecordHashSha256, ct).ConfigureAwait(false);
+        }
+
         var content = string.Join(
             '\n',
             ChainHeadSchema,
             record.Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture),
             record.RecordHashSha256);
-        return _chainHeadWriter(ChainHeadPath, content, ct);
+        EnsureSafePaths();
+        await _chainHeadWriter(ChainHeadPath, content, ct).ConfigureAwait(false);
     }
 
     private void ValidateStoredRecord(
@@ -913,14 +967,31 @@ public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistorySto
         }
     }
 
+    private void EnsureSafePaths()
+    {
+        try
+        {
+            // Checking each descendant checks the root and operations directory as well.
+            _paths.EnsurePath(HistoryPath);
+            _paths.EnsurePath(ChainHeadPath);
+            _paths.EnsurePath(LockPath);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidDataException("Operational case history crosses a link or lies outside the storage root.", ex);
+        }
+    }
+
     private async Task<FileStream> AcquireProcessLockAsync(CancellationToken ct)
     {
+        EnsureSafePaths();
         Directory.CreateDirectory(Path.GetDirectoryName(HistoryPath)!);
         var stopwatch = Stopwatch.StartNew();
 
         while (true)
         {
             ct.ThrowIfCancellationRequested();
+            EnsureSafePaths();
             try
             {
                 return new FileStream(

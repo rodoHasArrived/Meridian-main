@@ -295,6 +295,9 @@ public static partial class WorkstationEndpoints
                     static item => item.Key,
                     static item => (object?)item.Value,
                     StringComparer.OrdinalIgnoreCase);
+            var storage = context.RequestServices.GetService<Meridian.Storage.StorageOptions>();
+            using var readLease = storage is null ? null
+                : await Meridian.Storage.Lifecycle.MarketDataEvidenceLock.AcquireReadLeaseAsync(storage.RootPath, ct).ConfigureAwait(false);
             var result = await runner.RunAsync(preview.Compiled.Source, parameters, ct).ConfigureAwait(false);
             var metrics = result.Metrics.ToDictionary(
                 static item => item.Key,

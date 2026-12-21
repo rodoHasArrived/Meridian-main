@@ -157,6 +157,7 @@ public static class UiApiRoutes
     public const string ProviderRoutingConnectionInstitution = "/api/provider-routing/connections/{connectionId}/institution";
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
     public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
+    public const string PortfolioBrokerFinancingCapacity = "/api/portfolio/broker-financing-capacity";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
     public const string ProviderRoutingPreview = "/api/provider-routing/preview";
 
@@ -267,6 +268,8 @@ public static class UiApiRoutes
     public const string StorageCapacityForecast = "/api/storage/capacity-forecast";
     public const string StorageLifecycleHolds = "/api/storage/lifecycle/holds";
     public const string StorageLifecycleHoldRelease = "/api/storage/lifecycle/holds/{holdId}/release";
+    public const string StorageLifecycleScopePreview = "/api/storage/lifecycle/scope/preview";
+    public const string StorageLifecycleScopeExecute = "/api/storage/lifecycle/scope/execute";
     public const string StorageLifecycleDispositionPreview = "/api/storage/lifecycle/disposition-preview";
     public const string StorageLifecycleOrphanPreview = "/api/storage/lifecycle/orphan-preview";
     public const string StorageLifecycleDispositionReceipts = "/api/storage/lifecycle/disposition-receipts";
@@ -1120,6 +1123,7 @@ public static class UiApiRoutes
     public const string ReconciliationCashTransferCases = "/api/workstation/reconciliation/cash-transfers/cases";
     public const string ReconciliationOpenCases = "/api/workstation/reconciliation/cases";
     public const string DirectLendingPortfolioSummary = "/api/loans/portfolio";
+    public const string DirectLendingFacilityPreview = "/api/loans/{loanId:guid}/facility/preview";
     public const string DirectLendingProjectionPreview = "/api/loans/{loanId:guid}/projections/preview";
     /// <summary>Read-only view of a loan's projected obligations beside the retained receipts attributed to them.</summary>
     public const string DirectLendingObligations = "/api/loans/{loanId:guid}/obligations";

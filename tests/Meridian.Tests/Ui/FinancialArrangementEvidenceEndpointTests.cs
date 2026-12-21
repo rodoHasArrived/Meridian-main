@@ -113,6 +113,75 @@ public sealed class FinancialArrangementEvidenceEndpointTests
         disconnectedCurves.ReceivedCalls().Should().BeEmpty("a restored analysis must not obtain today's curve or write an imported curve");
     }
 
+    [Fact]
+    public async Task FloatingPrepaymentScenario_ExportedWithEvidence_ReplaysOnHostWithoutItsCurve()
+    {
+        var curves = CurveStore();
+        var request = FloatingRequest();
+        var prepayable = request with { Definition = request.Definition with { Prepayment = new ArrangementPrepaymentTerms() } };
+        var body = JsonSerializer.SerializeToNode(prepayable, Json)!.AsObject();
+        body["scenarios"] = new JsonObject
+        {
+            ["prepayment"] = new JsonObject
+            {
+                ["prepayments"] = new JsonArray(new JsonObject { ["date"] = "2026-04-01", ["amount"] = "50000" }),
+                ["application"] = "PreserveInstallments"
+            }
+        };
+        string package;
+        await using (var firstHost = await CreateApp(UserPermission.ViewDirectLending, curves))
+        {
+            using var client = firstHost.GetTestClient();
+            using var response = await client.PostAsJsonAsync(ExportRoute, body, Json);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            package = await response.Content.ReadAsStringAsync();
+        }
+        var disconnectedCurves = Substitute.For<ISecurityCurveStore>();
+        await using var secondHost = await CreateApp(UserPermission.ViewSecurityMaster, disconnectedCurves);
+        using var secondClient = secondHost.GetTestClient();
+
+        using var replayResponse = await secondClient.PostAsJsonAsync(ReplayRoute, new { packageJson = package }, Json);
+
+        replayResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var result = JsonDocument.Parse(await replayResponse.Content.ReadAsStringAsync());
+        result.RootElement.GetProperty("verified").GetBoolean().Should().BeTrue();
+        var packet = result.RootElement.GetProperty("packet");
+        packet.GetProperty("schemaVersion").GetInt32().Should().Be(FinancialArrangementEvidence.ScenarioSchemaVersion);
+        var scenario = packet.GetProperty("scenarios").GetProperty("prepayment");
+        scenario.GetProperty("isConfirmedPrepayment").GetBoolean().Should().BeFalse();
+        // Q1: 100,000 × 5% × 90/360 = 1,250, then 50,000 prepaid. Q2: 50,000 × 5% × 91/360 = 631.94444444.
+        var prepaidInterest = scenario.GetProperty("prepaid").GetProperty("cashFlows").EnumerateArray()
+            .Where(line => line.GetProperty("component").GetString() == "Interest")
+            .Select(line => Money(line.GetProperty("amount"))).ToArray();
+        prepaidInterest.Should().Equal(1_250m, 631.94444444m);
+        Money(scenario.GetProperty("prepaid").GetProperty("totals").GetProperty("totalPayments")).Should().Be(101_881.94444444m);
+        Money(scenario.GetProperty("contractual").GetProperty("totals").GetProperty("totalPayments")).Should().Be(102_513.88888889m);
+        disconnectedCurves.ReceivedCalls().Should().BeEmpty("the scenario reuses the packet's retained curve snapshot");
+    }
+
+    [Fact]
+    public async Task Export_ScenarioThatCannotBeCalculated_IsRefusedWithoutAPartialPackage()
+    {
+        var definition = Bullet() with { Prepayment = new ArrangementPrepaymentTerms() };
+        var body = JsonSerializer.SerializeToNode(new FinancialArrangementPreviewRequest(definition), Json)!.AsObject();
+        // 150,000 exceeds the 100,000 outstanding after the first scheduled payment: refused, never clipped.
+        body["scenarios"] = new JsonObject
+        {
+            ["prepayment"] = new JsonObject
+            {
+                ["prepayments"] = new JsonArray(new JsonObject { ["date"] = "2027-01-01", ["amount"] = "150000" }),
+                ["application"] = "PreserveInstallments"
+            }
+        };
+        await using var host = await CreateApp(UserPermission.ViewSecurityMaster, Substitute.For<ISecurityCurveStore>());
+        using var client = host.GetTestClient();
+
+        using var response = await client.PostAsJsonAsync(ExportRoute, body, Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("contentHash");
+    }
+
     [Theory]
     [InlineData("future")]
     [InlineData("currency")]

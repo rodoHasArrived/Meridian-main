@@ -285,6 +285,47 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
     internal static string StripMergeSuffix(string fileName)
         => Regex.Replace(fileName, @"\.merged-[0-9a-fA-F]{32}$", string.Empty);
 
+    // Search accepts partial metadata from older layouts. A disposal decision needs an
+    // exact date token and unambiguous symbol, including after a naming-policy change.
+    internal bool MatchesRetentionLayout(string[] parts, ParsedPathMetadata metadata)
+    {
+        if (_options.NamingConvention is FileNamingConvention.BySymbol or FileNamingConvention.ByType
+            && (!IsEventName(metadata.EventType) || IsEventName(metadata.Symbol)))
+            return false;
+
+        if (metadata.Date is not { } stamp || _options.NamingConvention == FileNamingConvention.Canonical)
+            return true;
+
+        var expected = FormatDate(stamp.UtcDateTime);
+        // Legacy writers also used yyyyMMdd and yyyyMMdd_HH. Neither format
+        // changes the covered day. A month alone cannot stand in for a day.
+        bool MatchesDate(string? token) => token == expected ||
+            (_options.DatePartition is DatePartition.Daily or DatePartition.Hourly
+                && token == expected.Replace("-", "", StringComparison.Ordinal));
+
+        if (_options.NamingConvention == FileNamingConvention.ByDate)
+            return MatchesDate(parts[0]);
+
+        // A late-publication rotation (.revision-NNNNNN) keeps the economic partition.
+        var name = StripRevision(StripExtensions(Path.GetFileNameWithoutExtension(parts[^1])));
+        if (!name.StartsWith(_filePrefix, StringComparison.Ordinal))
+            return false;
+        var stem = name[_filePrefix.Length..];
+        if (_options.NamingConvention != FileNamingConvention.Flat)
+            return MatchesDate(stem);
+
+        var tokens = stem.Split('_');
+        var date = _options.DatePartition == DatePartition.Hourly && tokens.Length >= 4
+            ? $"{tokens[2]}_{tokens[3]}" : tokens.ElementAtOrDefault(2);
+        return MatchesDate(date) && IsEventName(metadata.EventType);
+    }
+
+    private static bool IsEventName(string value) =>
+        MarketDataRetentionScope.ClassifyMarketDataType(value) is not null
+        || (Enum.TryParse<MarketEventType>(value, true, out var type)
+            && type != MarketEventType.Unknown && Enum.IsDefined(type)
+            && string.Equals(type.ToString(), value, StringComparison.OrdinalIgnoreCase));
+
     // Flat: {root}/{prefix}{symbol}_{type}_{date}[_{source}].ext
     private ParsedPathMetadata? ParseFlatPath(string fileName)
     {
