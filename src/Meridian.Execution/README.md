@@ -11,6 +11,23 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Execution
 
+The order manager validates account identity and supplies local amendment limits to
+`Meridian.FSharp.Trading.BrokerOrderRules`. It applies the returned transition and retains
+control of recovery, durable writes and publication. The fill processor books only the
+increase in accepted cumulative quantity, even when an acknowledgement or modification
+carries the fill. Cumulative averages are converted to incremental prices against the
+latest accepted state. Overlapping acknowledgements and replays reserve exposure until
+the portfolio handoff, with the original report identifying retries.
+
+Paper matching uses the same F# stop activation rule as backtesting, with its own
+observed price and liquidity conventions.
+The C# feed adapter retains evidence and filters stale observations. F# `PaperPrices` selects
+the touch, trade-preferred trigger and envelope from the available quote, trade and bar.
+
+Paper accounting uses `Meridian.FSharp.Ledger.TradeAccounting` for closing and residual
+quantities, including variation-margin fills. Paper reversals charge the entire fee on
+the closing leg. Settlement, owner attribution, financing and posting remain in C#.
+
 Paper matching retains the source/quality snapshot alongside the coherent quote, trade and bar
 observation. A filled report freezes those inputs before the cache can advance; freshness filtering
 excludes discarded inputs. Range assessments retain their observation window, calculation time and

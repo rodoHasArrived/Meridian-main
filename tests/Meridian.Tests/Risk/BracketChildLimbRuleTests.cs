@@ -24,6 +24,26 @@ public sealed class BracketChildLimbRuleTests
 {
     private const decimal Reference = 100m;
 
+    [Fact]
+    public async Task DefinitiveFailures_StopBeforeTheNextMarketLookup()
+    {
+        var rule = new BracketChildLimbRule(new TriggerOnlyProvider(), () => new FatFingerThresholds(null, 10m),
+            NullLogger<BracketChildLimbRule>.Instance);
+
+        var inverted = await rule.EvaluateAsync(Bracket(takeProfit: 110m, stopLoss: 120m));
+        inverted.Code.Should().Be(BracketChildLimbRule.InvertedCode);
+        var crossed = await rule.EvaluateAsync(Bracket(takeProfit: 130m, stopLoss: 120m));
+        crossed.Code.Should().Be(BracketChildLimbRule.StopTriggerCode);
+        crossed.ObservedValue.Should().Be(20m);
+    }
+
+    private sealed class TriggerOnlyProvider : IPortfolioExposureProvider
+    {
+        public PortfolioExposureSnapshot GetSnapshot() => throw new InvalidOperationException();
+        public decimal? TryGetTriggerReferencePrice(string symbol, OrderSide side) => 100m;
+        public decimal? TryGetTouchPrice(string symbol, OrderSide side) => throw new InvalidOperationException();
+    }
+
     private static OrderRequest Bracket(
         OrderSide side = OrderSide.Buy,
         decimal? takeProfit = null,

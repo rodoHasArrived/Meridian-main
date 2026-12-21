@@ -35,15 +35,8 @@ internal sealed class OrderBookFillModel(
         var isBuy = order.Quantity > 0;
         var trigger = OrderFillRules.EvaluateBook(order, lob);
         if (trigger.Action.IsResting)
-        {
-            return new OrderFillResult(
-                order with { IsTriggered = trigger.IsTriggered },
-                [],
-                RemoveOrder: false,
-                WasTriggered: trigger.NewlyTriggered);
-        }
+            return BarTimeInForce.NoFillThisBar(order, trigger);
 
-        var remainingSigned = order.RemainingSignedQuantity;
         var remainingAbsolute = order.RemainingQuantity;
 
         var levels = isBuy
@@ -54,11 +47,7 @@ internal sealed class OrderBookFillModel(
         if (order.TimeInForce == TimeInForce.FillOrKill &&
             SumQueueAdjustedQuantity(executableLevels, _queueAheadFraction) < remainingAbsolute)
         {
-            return new OrderFillResult(
-                order with { Status = OrderStatus.Cancelled, IsTriggered = trigger.IsTriggered },
-                [],
-                RemoveOrder: true,
-                WasTriggered: trigger.NewlyTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
         // A fill-or-kill order that got past the depth check above is covered by the executable
@@ -108,30 +97,12 @@ internal sealed class OrderBookFillModel(
 
         if (fills.Count == 0)
         {
-            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
-        var totalFilled = fills.Sum(static fill => fill.FilledQuantity);
-        var updatedOrder = order with
-        {
-            FilledQuantity = order.FilledQuantity + totalFilled,
-            CommissionCharged = commissionOrder.CommissionCharged,
-            FilledNotional = commissionOrder.FilledNotional,
-            Status = remainingAbsolute == 0 ? OrderStatus.Filled : OrderStatus.PartiallyFilled,
-            IsTriggered = trigger.IsTriggered
-        };
-
-        var removeOrder = updatedOrder.IsComplete || order.TimeInForce == TimeInForce.ImmediateOrCancel;
-        if (order.TimeInForce == TimeInForce.ImmediateOrCancel && !updatedOrder.IsComplete)
-        {
-            updatedOrder = updatedOrder with { Status = OrderStatus.Cancelled };
-        }
-
-        return new OrderFillResult(
-            updatedOrder,
-            fills,
-            removeOrder,
-            WasTriggered: trigger.NewlyTriggered);
+        return BarTimeInForce.AfterAttempt(order, trigger, fills,
+            commissionOrder.FilledQuantity - order.FilledQuantity,
+            commissionOrder.CommissionCharged, commissionOrder.FilledNotional);
     }
 
     private static long SumQueueAdjustedQuantity(
