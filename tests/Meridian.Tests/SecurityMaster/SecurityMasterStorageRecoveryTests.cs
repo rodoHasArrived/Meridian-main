@@ -33,7 +33,10 @@ public sealed class SecurityMasterStorageRecoveryTests(SecurityMasterDatabaseFix
             Schema = fixture.Options.Schema,
             ConnectionString = new NpgsqlConnectionStringBuilder(fixture.Options.ConnectionString)
             {
-                ApplicationName = $"storage-{security:N}", Pooling = true, MinPoolSize = 0, MaxPoolSize = Writers
+                ApplicationName = $"storage-{security:N}",
+                Pooling = true,
+                MinPoolSize = 0,
+                MaxPoolSize = Writers
             }.ConnectionString
         };
         var store = new PostgresSecurityMasterStore(options);
