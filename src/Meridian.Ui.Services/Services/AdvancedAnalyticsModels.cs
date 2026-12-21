@@ -92,68 +92,25 @@ public sealed class GapRepairDetail
 
 
 /// <summary>
-/// Selects a symbol, date, providers, and event type for a consistency comparison.
+/// Selects a symbol, UTC date and event type for a source agreement read.
 /// </summary>
 public sealed class CrossProviderComparisonOptions
 {
     public string Symbol { get; set; } = string.Empty;
     public DateOnly Date { get; set; }
+    /// <summary>Legacy subset requests are rejected because the host compares all recorded providers.</summary>
     public List<string>? Providers { get; set; }
-    public string EventType { get; set; } = "trades";
+    public string EventType { get; set; } = "Trade";
 }
 
 /// <summary>
-/// Reports comparison success, consistency scores, provider pairs, and discrepancies.
+/// Retains the shared evidence. An absent response differs from a host reporting no observations.
 /// </summary>
 public sealed class CrossProviderComparisonResult
 {
-    public bool Success { get; set; }
-    public string? Error { get; set; }
-    public DateTime ComparisonTime { get; set; }
-    public double OverallConsistencyScore { get; set; }
-    public List<string> ProvidersCompared { get; set; } = new();
-    public List<ProviderComparison> Comparisons { get; set; } = new();
-    public List<DataDiscrepancy> Discrepancies { get; set; } = new();
-}
-
-/// <summary>
-/// Carries API consistency scores, compared providers, and observed discrepancies.
-/// </summary>
-public sealed class CrossProviderComparisonResponse
-{
-    public DateTime ComparisonTime { get; set; }
-    public double OverallConsistencyScore { get; set; }
-    public List<string>? ProvidersCompared { get; set; }
-    public List<ProviderComparison>? Comparisons { get; set; }
-    public List<DataDiscrepancy>? Discrepancies { get; set; }
-}
-
-/// <summary>
-/// Summarizes matching, mismatching, and provider-exclusive records for a provider pair.
-/// </summary>
-public sealed class ProviderComparison
-{
-    public string Provider1 { get; set; } = string.Empty;
-    public string Provider2 { get; set; } = string.Empty;
-    public double ConsistencyScore { get; set; }
-    public long RecordsMatched { get; set; }
-    public long RecordsMismatched { get; set; }
-    public long RecordsOnlyIn1 { get; set; }
-    public long RecordsOnlyIn2 { get; set; }
-}
-
-/// <summary>
-/// Captures differing provider values at a timestamp and the measured difference.
-/// </summary>
-public sealed class DataDiscrepancy
-{
-    public DateTime Timestamp { get; set; }
-    public string DiscrepancyType { get; set; } = string.Empty;
-    public string Provider1 { get; set; } = string.Empty;
-    public string Provider2 { get; set; } = string.Empty;
-    public string? Value1 { get; set; }
-    public string? Value2 { get; set; }
-    public double Difference { get; set; }
+    public bool Success => Agreement is not null;
+    public string? Error { get; init; }
+    public SourceAgreementResponse? Agreement { get; init; }
 }
 
 

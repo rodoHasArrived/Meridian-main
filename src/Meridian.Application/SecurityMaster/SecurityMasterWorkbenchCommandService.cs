@@ -85,7 +85,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         ISecurityMasterChangeOutbox? changeOutbox = null,
         ISecurityMasterCreateValidator? createValidator = null)
     {
-        _changeOutbox = changeOutbox;
+        _changeOutbox = changeOutbox ?? (eventStore as PostgresSecurityMasterEventStore)?.ChangeOutbox;
         _createValidator = createValidator;
         _impactPreview = impactPreview;
         _impactScope = impactScope;
@@ -555,58 +555,6 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             isDeviation,
             request.Reason,
             currentVersion);
-    }
-
-    /// <summary>
-    /// Review P4: the restatement routing a publish computed is persisted on the change record of the
-    /// economic event this publish produced (the canonical merge), instead of only being returned and
-    /// logged. A publish that changed no canonical term produced no event and therefore no change
-    /// record; best-effort, because the publish itself already committed.
-    /// </summary>
-    private async Task TryPersistRestatementDecisionAsync(
-        PublishSecurityMasterRevisionRequest request, long versionBeforePublish, SecurityMasterRestatementDecision restatement)
-    {
-        if (_changeOutbox is null)
-            return;
-
-        try
-        {
-            var versionAfterPublish = await GetCurrentVersionAsync(request.SecurityId, CancellationToken.None).ConfigureAwait(false);
-            if (versionAfterPublish <= versionBeforePublish)
-                return;
-
-            using var buffer = new MemoryStream();
-            using (var writer = new System.Text.Json.Utf8JsonWriter(buffer))
-            {
-                writer.WriteStartObject();
-                writer.WriteString("revisionId", request.RevisionId);
-                writer.WriteBoolean("restatementRequired", restatement.RestatementRequired);
-                // ADR-034: the valid-time window the routing used, so the persisted decision says which
-                // periods it covered.
-                if (restatement.GovernedFrom is { } governedFrom)
-                    writer.WriteString("governedFrom", governedFrom.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
-                if (restatement.GovernedUntil is { } governedUntil)
-                    writer.WriteString("governedUntil", governedUntil.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
-                writer.WriteStartArray("candidateReportIds");
-                foreach (var candidate in restatement.Candidates)
-                    writer.WriteStringValue(candidate.ReportId);
-                writer.WriteEndArray();
-                writer.WriteEndObject();
-            }
-
-            await _changeOutbox.RecordRestatementDecisionAsync(
-                    request.SecurityId,
-                    versionAfterPublish,
-                    System.Text.Encoding.UTF8.GetString(buffer.ToArray()),
-                    CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex,
-                "Persisting the restatement decision of revision {RevisionId} for {SecurityId} failed; the publish committed and the decision was returned to the caller.",
-                request.RevisionId, request.SecurityId);
-        }
     }
 
     /// <summary>Justification marker the canonical-merge handler reads to close the adopted conflict.</summary>
@@ -1094,6 +1042,11 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
 
                 await ValidatePublicationImpactAsync(request, ct).ConfigureAwait(false);
 
+                // The routing and Published transition share the workbench transaction.
+                // A failure leaves the approval retryable, including after a previously
+                // committed canonical merge on the non-preview path.
+                await PersistRestatementDecisionAsync(request, canonicalMerge, restatement, ct).ConfigureAwait(false);
+
                 await _revisions.TransitionAsync(
                     request.RevisionId,
                     SecurityMasterRevisionStateDto.Approved,
@@ -1110,8 +1063,6 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         _logger.LogInformation(
             "Published Security Master revision {RevisionId} for {SecurityId} by {Actor} ({HandlerCount} handlers, restatementRequired={RestatementRequired})",
             request.RevisionId, request.SecurityId, request.Actor, _handlers.Count, restatement.RestatementRequired);
-
-        await TryPersistRestatementDecisionAsync(request, currentVersion, restatement).ConfigureAwait(false);
 
         return new SecurityMasterPublishResultDto(
             request.SecurityId,

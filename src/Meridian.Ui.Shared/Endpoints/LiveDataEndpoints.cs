@@ -78,6 +78,7 @@ public static class LiveDataEndpoints
 
             var sessionStats = ctx.RequestServices.GetService<SessionStatsCollector>();
 
+            var capturedAt = DateTimeOffset.UtcNow;
             QuoteDataResponse? quoteDto = null;
             if (quoteCollector.TryGet(symbol, out var bbo) && bbo is not null)
             {
@@ -100,7 +101,7 @@ public static class LiveDataEndpoints
             var response = new QuotesResponse(
                 Symbol: symbol,
                 Quote: quoteDto,
-                Timestamp: DateTimeOffset.UtcNow);
+                Timestamp: capturedAt);
 
             return Results.Json(response, jsonOptions);
         })
@@ -439,6 +440,9 @@ public static class LiveDataEndpoints
 
         var tradeCollector = services.GetService<TradeDataCollector>();
         var sessionStats = services.GetService<SessionStatsCollector>();
+        // Date the snapshot before reading any symbol. A slow, older HTTP poll
+        // must not overrule a later stream snapshot just because it finished last.
+        var capturedAt = DateTimeOffset.UtcNow;
         var snapshot = quoteCollector.Snapshot();
 
         HashSet<string>? filter = null;
@@ -489,13 +493,13 @@ public static class LiveDataEndpoints
                 StreamId: bbo.StreamId,
                 Venue: bbo.Venue,
                 Session: ToSessionDto(sessionStats?.TryGet(bbo.Symbol)),
-                    Origin: bbo.Origin));
+                Origin: bbo.Origin));
         }
 
         items.Sort(static (a, b) => string.Compare(a.Symbol, b.Symbol, StringComparison.OrdinalIgnoreCase));
 
         return new QuotesSnapshotResponse(
-            Timestamp: DateTimeOffset.UtcNow,
+            Timestamp: capturedAt,
             Count: items.Count,
             Quotes: items);
     }

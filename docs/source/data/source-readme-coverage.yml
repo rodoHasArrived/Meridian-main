@@ -114,6 +114,11 @@ modules:
     readme: src/Meridian.FSharp.Ledger/README.md
     status: covered
     last_reviewed: 2026-05-20
+  - module_id: SRC-FSHARP-PRICING
+    path: src/Meridian.FSharp.Pricing
+    readme: src/Meridian.FSharp.Pricing/README.md
+    status: covered
+    last_reviewed: 2026-12-21
   - module_id: SRC-FSHARP-TRADING
     path: src/Meridian.FSharp.Trading
     readme: src/Meridian.FSharp.Trading/README.md

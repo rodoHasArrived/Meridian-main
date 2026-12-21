@@ -367,6 +367,21 @@ describe("accounting-screen reconciliation view model", () => {
     expect(state.tabs.every((tab) => tab.disabled)).toBe(true);
   });
 
+  it("warns when a retained bank match is stale even without open exceptions", () => {
+    const state = buildReconciliationStatementRunsViewState({
+      statementRuns: [{
+        runId: "bank", importId: "bank", startedAtUtc: "2026-05-01T00:00:00Z", completedAtUtc: "",
+        status: "ReviewRequired", positionMatches: 0, cashMatches: 1, transactionMatches: 2, openExceptionCount: 0,
+        bankReview: { receiptId: "receipt", digest: "proof", current: false, matchedMovements: 2, reportWorkflowId: "report-1",
+          corroboratedMovements: 1, unallocatedFeedMovements: 0, cashMatches: 1 }
+      }],
+      fallbackQueue: [], selectedRunId: "bank", loading: false, error: null
+    });
+    expect(state.tabs[0].description).toContain("Resume the statement report");
+    expect(state.bankReportWorkflowId).toBe("report-1");
+    expect(state.tabs[0].description).toContain("2 matched to the ledger, 1 also confirmed by the bank");
+  });
+
   it("orders statement runs by the latest retained service timestamp", () => {
     const state = buildReconciliationStatementRunsViewState({
       statementRuns: [

@@ -19,9 +19,8 @@ public sealed class DirectLendingPrepaidInterestConsumptionTests
     public async Task InMemoryAccruals_ConsumePrepaidInterestDayByDay_AndReplay()
     {
         // 900,000 at 8% Act/360 accrues 200 a day. Paying 500 when nothing is owed puts the whole
-        // payment through the PrepaidInterest rule. The in-memory lane posts accruals unrounded
-        // (the F# aggregate rounds to cents), so consumption is checked against the amount this
-        // lane posted each day; DirectLendingPrepaidInterestConsumptionTests.fs pins the F# lane.
+        // payment through the PrepaidInterest rule. Both services use the aggregate's
+        // cent-rounded accrual; consumption is checked against each day's posted amount.
         var service = new InMemoryDirectLendingService();
         var created = await service.CreateLoanAsync(new CreateLoanRequest(
             null, "Prepaid Interest Loan", new BorrowerInfoDto(Guid.NewGuid(), "Borrower", null), Origination, Terms()));

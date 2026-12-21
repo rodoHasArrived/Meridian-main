@@ -1,5 +1,31 @@
 classDiagram
     %% asset-operations-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_AssetOperations_RetainAssetPositionValuationRequest["RetainAssetPositionValuationRequest"] {
+        +string ExpectedCalculationId
+        +AssetPositionMarketValuationRequest Valuation
+    }
+    class Meridian_Contracts_AssetOperations_RetainedAssetPositionValuationDto["RetainedAssetPositionValuationDto"] {
+        +string CalculationId
+        +string ContentHashSha256
+        +string DocumentId
+        +AssetPositionMarketValuationDto Result
+        +DateTimeOffset RetainedAt
+        +string VaultId
+    }
+    class Meridian_Contracts_AssetOperations_RetainedEvidenceIdentityDto["RetainedEvidenceIdentityDto"] {
+        +string ContentHashSha256
+        +DateOnly EffectiveDate
+        +string EvidenceId
+        +string EvidenceUri
+        +long EvidenceVersion
+        +DateTimeOffset RetainedAtUtc
+        +string RetainedBy
+        +DateTimeOffset ReviewedAtUtc
+        +string ReviewedBy
+        +string ReviewStatus
+        +string SourceReference
+        +string SourceSystem
+    }
     class Meridian_Contracts_AssetOperations_RetainedEvidenceIdentityValidator["RetainedEvidenceIdentityValidator"] {
     }
     class Meridian_Contracts_AssetOperations_StructuredCreditFactorPointDto["StructuredCreditFactorPointDto"] {

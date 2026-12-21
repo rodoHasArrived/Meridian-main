@@ -79,7 +79,8 @@
                     Margin="0,0,0,24"
                     Visibility="Collapsed">
                 <StackPanel>
-                    <TextBlock x:Name="InteractionTitleText" Style="{StaticResource CardHeaderStyle}" />
+                    <TextBlock x:Name="InteractionTitleText" Style="{StaticResource CardHeaderStyle}"
+                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                     <TextBlock x:Name="InteractionBodyText"
                                Margin="0,8,0,0"
                                Foreground="{StaticResource ConsoleTextSecondaryBrush}"
@@ -91,18 +92,18 @@
                              BorderThickness="1"
                              Padding="8,6"
                              Visibility="Collapsed" />
-                    <ItemsControl x:Name="InteractionItemsList"
-                                  Margin="0,12,0,0"
-                                  Visibility="Collapsed">
-                        <ItemsControl.ItemTemplate>
+                    <ListView x:Name="InteractionItemsList" Margin="0,12,0,0" MaxHeight="280"
+                              AutomationProperties.Name="Provider observations and recorded differences"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                              Visibility="Collapsed">
+                        <ListView.ItemTemplate>
                             <DataTemplate>
                                 <TextBlock Text="{Binding}"
                                            Margin="0,0,0,6"
-                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
                                            TextWrapping="Wrap" />
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        </ListView.ItemTemplate>
+                    </ListView>
                     <WrapPanel Margin="0,14,0,0">
                         <Button x:Name="InteractionPrimaryActionButton"
                                 Style="{StaticResource SecondaryButtonStyle}"
@@ -174,7 +175,7 @@
                 <Border Grid.Column="4" Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <TextBlock Text="Active Alerts" Style="{StaticResource CardHeaderStyle}" />
+                            <TextBlock Text="Recent Alerts" Style="{StaticResource CardHeaderStyle}" />
                             <Border x:Name="AlertCountBadge" Background="{StaticResource ErrorColorBrush}"
                                     CornerRadius="999" Padding="8,3" Margin="8,0,0,0" Visibility="{Binding IsAlertCountBadgeVisible, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <TextBlock x:Name="AlertCountText" Text="{Binding AlertCountBadgeText}" FontSize="11" Foreground="White" FontWeight="SemiBold" />
@@ -195,7 +196,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="Total Active" Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                                <TextBlock Text="Composite anomalies" TextWrapping="Wrap" Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
                                 <TextBlock x:Name="TotalActiveAlertsText" Grid.Column="1" Text="{Binding TotalActiveAlertsText}" FontWeight="Bold" />
                             </Grid>
                         </StackPanel>
@@ -389,8 +390,10 @@
                                      Foreground="{DynamicResource ConsoleTextBrush}"
                                      BorderThickness="1" Padding="8,4"
                                      ToolTip="Filter symbols" />
-                            <Button Grid.Column="2"
-                                    Content="Compare Selected"
+                            <Button Grid.Column="2" x:Name="CompareSelectedButton"
+                                    Content="Compare trades"
+                                    ToolTip="Compare streamed trades for the selected symbol today (UTC). Advanced Analytics also supports quotes and other dates."
+                                    AutomationProperties.Name="Compare selected symbol trades for today UTC"
                                     Click="CompareSelectedProvider_Click"
                                     IsEnabled="{Binding CanCompareSelectedSymbol}"
                                     Style="{StaticResource GhostButtonStyle}"
@@ -456,6 +459,7 @@
                             </StackPanel>
 
                             <ComboBox x:Name="SeverityFilterCombo" Grid.Column="1" SelectedIndex="0"
+                                      AutomationProperties.Name="Filter recent alerts by severity"
                                       SelectionChanged="SeverityFilter_Changed" MinWidth="120"
                                       Background="{DynamicResource ConsoleBackgroundMediumBrush}"
                                       Foreground="{DynamicResource ConsoleTextBrush}" BorderThickness="1" Padding="8,4">
@@ -467,7 +471,12 @@
                             </ComboBox>
                         </Grid>
 
-                        <ListView x:Name="AlertsList" MaxHeight="400" ItemsSource="{Binding Alerts}">
+                        <TextBlock Text="{Binding AlertScopeText}" Margin="0,0,0,6" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource ConsoleTextSecondaryBrush}" />
+                        <ListView x:Name="AlertsList" MaxHeight="400" ItemsSource="{Binding Alerts}"
+                                  SelectedItem="{Binding SelectedAlert, Mode=TwoWay}"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  AutomationProperties.Name="Unacknowledged alerts matching the severity filter">
                             <ListView.ItemTemplate>
                                 <DataTemplate>
                                     <Border Padding="8,12">
@@ -482,24 +491,28 @@
                                                     Background="{Binding SeverityBrush}" Margin="0,0,12,0" />
 
                                             <StackPanel Grid.Column="1" Margin="0,0,12,0">
-                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <WrapPanel Margin="0,0,0,4">
                                                     <TextBlock Text="{Binding Symbol}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding Severity}" Margin="8,0,0,0" />
                                                     <Border Background="{StaticResource ConsoleBackgroundLightBrush}"
                                                             CornerRadius="4" Padding="6,2" Margin="8,0,0,0">
                                                         <TextBlock Text="{Binding AlertType}" FontSize="11" />
                                                     </Border>
-                                                </StackPanel>
+                                                </WrapPanel>
                                                 <TextBlock Text="{Binding Message}" TextWrapping="Wrap"
                                                            Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
                                             </StackPanel>
 
-                                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                            <StackPanel Grid.Column="2" VerticalAlignment="Center"
+                                                        IsEnabled="{Binding DataContext.CanAcknowledgeAlerts, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}">
                                                 <Button Click="AcknowledgeAlert_Click" Tag="{Binding Id}"
-                                                        Padding="8,4" ToolTip="Acknowledge alert"
+                                                        IsEnabled="{Binding HasAlertId}"
+                                                        AutomationProperties.Name="{Binding AcknowledgeName}"
+                                                        Padding="8,4" ToolTip="{Binding AcknowledgeName}" ToolTipService.ShowOnDisabled="True"
                                                         Background="{DynamicResource ConsoleBackgroundMediumBrush}"
                                                         Foreground="{DynamicResource ConsoleTextBrush}"
                                                         BorderThickness="0">
-                                                    <TextBlock Text="Ack" FontSize="11" />
+                                                    <TextBlock Text="Acknowledge" />
                                                 </Button>
                                             </StackPanel>
                                         </Grid>
@@ -508,15 +521,23 @@
                             </ListView.ItemTemplate>
                         </ListView>
 
-                        <TextBlock x:Name="NoAlertsText" Text="No alerts to display"
+                        <TextBlock x:Name="NoAlertsText" Text="No recent unacknowledged alerts match the filter."
+                                   TextWrapping="Wrap"
                                    Foreground="{StaticResource ConsoleTextMutedBrush}"
                                    FontStyle="Italic" HorizontalAlignment="Center" Visibility="{Binding HasNoAlerts, Converter={StaticResource BoolToVisibilityConverter}}" />
 
-                        <Button Content="Acknowledge All" Click="AcknowledgeAll_Click"
-                                HorizontalAlignment="Stretch" Margin="0,12,0,0"
-                                Background="{DynamicResource ConsoleBackgroundMediumBrush}"
-                                Foreground="{DynamicResource ConsoleTextBrush}"
-                                BorderThickness="0" Padding="12,6" />
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Content="{Binding AcknowledgeVisibleText}" Click="AcknowledgeAll_Click"
+                                    IsEnabled="{Binding CanAcknowledgeAlerts}" Margin="0,0,8,0"
+                                    AutomationProperties.AutomationId="DataQualityAcknowledgeVisible"
+                                    Style="{StaticResource SecondaryButtonStyle}" />
+                            <Button Content="Stop" Click="StopAcknowledgement_Click"
+                                    AutomationProperties.Name="Stop acknowledging alerts"
+                                    Visibility="{Binding IsAcknowledging, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Style="{StaticResource GhostButtonStyle}" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding AcknowledgementStatus}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource ConsoleTextBrush}" />
                     </StackPanel>
                 </Border>
             </Grid>
@@ -725,10 +746,19 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="Gap Analysis" Style="{StaticResource CardHeaderStyle}"/>
-                        <Button Grid.Column="1" Content="Repair All" Click="RepairAllGaps_Click"
+                        <Button Grid.Column="1" Content="Review repairs" Click="RepairAllGaps_Click"
+                                Visibility="{Binding IsRepairingGaps, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"
+                                Style="{StaticResource GhostButtonStyle}" FontSize="12"/>
+                        <Button Grid.Column="1" Content="Stop remaining repairs" Click="StopGapRepairs_Click"
+                                Visibility="{Binding IsRepairingGaps, Converter={StaticResource BoolToVisibilityConverter}}"
                                 Style="{StaticResource GhostButtonStyle}" FontSize="12"/>
                     </Grid>
 
+                    <TextBlock Text="{Binding GapScopeText}" TextWrapping="Wrap"
+                               Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                    <TextBlock Text="{Binding GapRepairStatus}" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite"
+                               Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
                     <ItemsControl x:Name="GapsControl" ItemsSource="{Binding Gaps}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -747,9 +777,13 @@
                                                    Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                                    VerticalAlignment="Center"/>
 
-                                        <TextBlock Grid.Column="1" Text="{Binding Description}"
-                                                   Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap"
+                                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}"/>
+                                            <TextBlock Text="{Binding DisabledReason}" TextWrapping="Wrap"
+                                                       Visibility="{Binding CanRepair, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"
+                                                       Foreground="{StaticResource ConsoleTextPrimaryBrush}"/>
+                                        </StackPanel>
 
                                         <Border Grid.Column="2" Background="{StaticResource ConsoleAccentOrangeAlpha10Brush}"
                                                 CornerRadius="8" Padding="8,3" Margin="8,0"
@@ -759,9 +793,12 @@
                                                        FontSize="11" FontWeight="SemiBold"/>
                                         </Border>
 
-                                        <Button Grid.Column="3" Content="Repair" Tag="{Binding GapId}"
+                                        <Button Grid.Column="3" Content="Review repair" Tag="{Binding GapId}"
+                                                AutomationProperties.Name="{Binding Symbol, StringFormat='Review repair for {0}'}"
                                                 Click="RepairGap_Click"
+                                                Visibility="{Binding DataContext.IsRepairingGaps, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Invert}"
                                                 IsEnabled="{Binding CanRepair}"
+                                                ToolTipService.ShowOnDisabled="True"
                                                 ToolTip="{Binding DisabledReason}"
                                                 Style="{StaticResource SecondaryButtonStyle}"
                                                 FontSize="12" Padding="12,4"/>
@@ -771,8 +808,6 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <TextBlock x:Name="NoGapsText" Text="No data gaps detected."
-                               Foreground="{StaticResource SuccessColorBrush}" Visibility="{Binding HasNoGaps, Converter={StaticResource BoolToVisibilityConverter}}"/>
                 </StackPanel>
             </Border>
 

@@ -63,6 +63,8 @@ original print. The active Alpaca session indexes executions in timestamp and ar
 updates volume and notional by the effective difference, and retains unmatched changes for a later
 original. `QuoteCollector` accepts one-sided and empty replacements. An older quote from a delayed
 backup cannot undo a newer withdrawal.
+`TradeMarkProjection.Defer` blocks the affected trade identity on refused execution admission.
+It records no new effective price and permits the same amendment to be admitted on retry.
 
 Use this module for domain behavior that should remain stable across providers, storage, execution, and UI projections.
 

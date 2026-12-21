@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Integrity;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
@@ -26,12 +27,18 @@ public sealed partial class JsonlMarketDataStore
     /// Strict, bounded archive read for deterministic transforms. An incomplete read fails
     /// the transformation rather than substituting gaps for unreadable records.
     /// </summary>
+    public IAsyncEnumerable<RetainedMarketEvent> ReadAlignmentEventsAsync(
+        IReadOnlySet<string> symbols, IReadOnlySet<MarketEventType> eventTypes, StorageOptions storageOptions,
+        DateTimeOffset from, DateTimeOffset toExclusive, CancellationToken ct = default) =>
+        ReadAlignmentEventsAsync(symbols, eventTypes, storageOptions, from, toExclusive, null, ct);
+
     public async IAsyncEnumerable<RetainedMarketEvent> ReadAlignmentEventsAsync(
         IReadOnlySet<string> symbols,
         IReadOnlySet<MarketEventType> eventTypes,
         StorageOptions storageOptions,
         DateTimeOffset from,
         DateTimeOffset toExclusive,
+        AggregateTimeframe? streamingResolution,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         if (!Directory.Exists(_root))
@@ -40,8 +47,11 @@ public sealed partial class JsonlMarketDataStore
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         var readToken = timeout.Token;
-        var files = FindAlignmentArchives(symbols, storageOptions, from, toExclusive, readToken);
-        var budget = new AlignmentReadBudget();
+        var files = FindAlignmentArchives(symbols, eventTypes, storageOptions, from, toExclusive, readToken);
+        // A and AM share a physical partition. Keep the admitted dataset bounded, while
+        // allowing a full 23-hour session of seconds to be scanned one line at a time.
+        var budget = new AlignmentReadBudget(streamingResolution is null ? MaxAlignmentArchiveChars : 8 * MaxAlignmentArchiveChars);
+        var selectedChars = 0;
         var totalEvents = 0;
         foreach (var file in files)
         {
@@ -96,7 +106,12 @@ public sealed partial class JsonlMarketDataStore
                 // Include event timestamps near the edges for local dates and daily session labels.
                 if (evt.Timestamp < from || evt.Timestamp >= toExclusive)
                     continue;
-                if (++totalEvents > MaxAlignmentCandidateEvents)
+                if (streamingResolution is { } resolution && evt.Source == Contracts.Domain.MarketDataSources.Polygon &&
+                    AggregateRevision.IsStreaming(evt) && evt.Payload is AggregateBarPayload { Feed: not null } aggregate &&
+                    aggregate.Timeframe != resolution)
+                    continue;
+                selectedChars += line.Length;
+                if (selectedChars > MaxAlignmentArchiveChars || ++totalEvents > MaxAlignmentCandidateEvents)
                     throw new InvalidDataException("The alignment input record limit was exceeded. Shorten the date range.");
 
                 var digest = Sha256Digest.ComputeUtf8(line);
@@ -107,8 +122,8 @@ public sealed partial class JsonlMarketDataStore
     }
 
     private string[] FindAlignmentArchives(
-        IReadOnlySet<string> symbols, StorageOptions storageOptions, DateTimeOffset from,
-        DateTimeOffset toExclusive, CancellationToken ct)
+        IReadOnlySet<string> symbols, IReadOnlySet<MarketEventType> eventTypes, StorageOptions storageOptions,
+        DateTimeOffset from, DateTimeOffset toExclusive, CancellationToken ct)
     {
         var pathIdentities = symbols.SelectMany(symbol => new[]
         {
@@ -136,7 +151,7 @@ public sealed partial class JsonlMarketDataStore
 
             var relativePath = Path.GetRelativePath(_root, file);
             if (!pathIdentities.Any(identity => ContainsPathIdentity(Path.DirectorySeparatorChar + relativePath, identity))
-                || !MayCoverAlignmentRange(file, symbols, partitionPolicy, storageOptions, from, toExclusive))
+                || !MayCoverAlignmentRange(file, symbols, eventTypes, partitionPolicy, storageOptions, from, toExclusive))
                 continue;
 
             var logicalPath = JsonlArchiveFiles.LogicalPath(file);
@@ -170,17 +185,20 @@ public sealed partial class JsonlMarketDataStore
     }
 
     private static bool MayCoverAlignmentRange(string file, IReadOnlySet<string> symbols,
-        JsonlStoragePolicy policy, StorageOptions options, DateTimeOffset from, DateTimeOffset toExclusive)
+        IReadOnlySet<MarketEventType> eventTypes, JsonlStoragePolicy policy, StorageOptions options, DateTimeOffset from, DateTimeOffset toExclusive)
     {
         var partition = policy.TryParsePath(Path.GetRelativePath(options.RootPath, file));
         // Keep archived layouts that cannot be identified under the current configuration.
         if (partition?.Date is not { } start || !symbols.Contains(partition.Symbol)
-            || !Enum.TryParse<MarketEventType>(partition.EventType, ignoreCase: true, out _))
+            || !Enum.TryParse<MarketEventType>(partition.EventType, ignoreCase: true, out var type) || !Enum.IsDefined(type))
             return true;
+        if (!eventTypes.Contains(type))
+            return false;
         if (start.Year == 9999)
             return start < toExclusive;
 
-        var end = options.NamingConvention == FileNamingConvention.Canonical
+        var end = options.NamingConvention == FileNamingConvention.Canonical || start.Day != 1 ||
+            file.Contains(start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StringComparison.Ordinal)
             ? start.AddDays(1)
             : options.DatePartition switch
             {
@@ -205,8 +223,9 @@ public sealed partial class JsonlMarketDataStore
                Enum.TryParse(element.GetString(), ignoreCase: true, out type) && Enum.IsDefined(type);
     }
 
-    private sealed class AlignmentReadBudget
+    private sealed class AlignmentReadBudget(int maximum)
     {
+        public int Maximum { get; } = maximum;
         public int DecodedChars { get; set; }
     }
 
@@ -219,7 +238,7 @@ public sealed partial class JsonlMarketDataStore
         while ((read = await reader.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) != 0)
         {
             budget.DecodedChars += read;
-            if (budget.DecodedChars > MaxAlignmentArchiveChars)
+            if (budget.DecodedChars > budget.Maximum)
                 throw new InvalidDataException("The alignment archive read limit was exceeded. Shorten the date range.");
 
             var start = 0;

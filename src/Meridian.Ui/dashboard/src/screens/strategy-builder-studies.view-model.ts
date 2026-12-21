@@ -226,7 +226,7 @@ export function createWalkForwardForm(): WalkForwardForm {
 
 const DAY_MS = 86_400_000;
 
-function dayNumber(date: string): number {
+export function dayNumber(date: string): number {
   return Math.round(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
 }
 

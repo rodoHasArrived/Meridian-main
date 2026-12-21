@@ -1,4 +1,5 @@
 using Meridian.Contracts.SecurityMaster;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Backtesting.Portfolio;
 
@@ -20,11 +21,10 @@ public sealed class PerShareCommissionModel(
     decimal minimumPerOrder = 1.00m,
     decimal maximumPerOrder = decimal.MaxValue) : ICommissionModel
 {
-    public decimal Calculate(string symbol, long quantity, decimal fillPrice)
-    {
-        var raw = Math.Abs(quantity) * perShare;
-        return Math.Min(Math.Max(raw, minimumPerOrder), maximumPerOrder);
-    }
+    private readonly CommissionRate _rate = CommissionRate.NewPerUnit(perShare);
+
+    public decimal Calculate(string symbol, long quantity, decimal fillPrice) =>
+        TransactionCosts.ReplayCommission(quantity, fillPrice, _rate, minimumPerOrder, maximumPerOrder);
 }
 
 /// <summary>Percentage-of-notional commission model.</summary>
@@ -32,12 +32,10 @@ public sealed class PercentageCommissionModel(
     decimal basisPoints = 5m,          // 5 bps = 0.05%
     decimal minimumPerOrder = 1.00m) : ICommissionModel
 {
-    public decimal Calculate(string symbol, long quantity, decimal fillPrice)
-    {
-        var notional = Math.Abs(quantity) * fillPrice;
-        var raw = notional * (basisPoints / 10_000m);
-        return Math.Max(raw, minimumPerOrder);
-    }
+    private readonly CommissionRate _rate = CommissionRate.NewBasisPoints(basisPoints);
+
+    public decimal Calculate(string symbol, long quantity, decimal fillPrice) =>
+        TransactionCosts.ReplayCommission(quantity, fillPrice, _rate, minimumPerOrder, decimal.MaxValue);
 }
 
 /// <summary>Allocates per-order fees incrementally, including fills at different prices.</summary>

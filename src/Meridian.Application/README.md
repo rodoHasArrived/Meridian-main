@@ -11,12 +11,26 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+`BackfillCoordinator.DescribeRequestProviders` projects the tenant's selectable
+historical routes from the service that validates requests. The adapter catalog
+stays separate. A composite route can combine several adapters and their
+intervals. Listing a route does not verify credentials, quota or availability.
+
+Direct-lending in-memory terms validation, terms versions and projection runs reuse the durable
+command support's validation and terms-hash owners. Commitment and servicing command amounts
+follow the stored currency scale in both paths; persistence and lifecycle handling remain separate.
+Fee, write-off, collateral, status, PIK and amortization command retries use the retained request
+evidence to prevent a second effect; conflicting command-ID reuse is rejected.
+Local workflow collection reads snapshot under the mutation lock and honor cancellation; full
+rebuilds replay retained events before advancing the local checkpoint.
+
 Cross-source historical reconciliation requires a known common price basis before comparing
 prices or volumes. Missing basis evidence and raw/adjusted mismatches block closure while
 retaining each original observation. Equal numbers alone cannot certify comparable prices.
 Focused coverage: `CrossSourceBackfillReconciliationServiceTests`, `CrossProviderSimulationTests`.
 
-The JSONL pipeline and scheduled retention resolve the same disposition assessor. Maintenance
+The JSONL pipeline, scheduled retention and `MarketDataScopedRetention` resolve the same
+disposition assessor. The scoped singleton keeps only bounded, short-lived approvals. Maintenance
 requires working-set and strategy-history coverage. A host missing the workstation source preserves
 candidates. A pipeline without maintenance services does not start automatic removal.
 See [market-data disposal](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
@@ -1525,6 +1539,10 @@ Core workstation host. Do not introduce a second listener or independent monitor
   backfill accessibility implementation, in-memory/PostgreSQL service implementations, and
   composition wiring. Local JSON and in-memory fund-structure state
   stores live in `Meridian.Storage.FundStructure` instead of Application.
+  `FundStructureCommandRules` shares legal-entity normalization, lifecycle-event ordering,
+  node-kind resolution, and operating-parent updates between the two command services.
+  `FundStructureProjectionContractTests` also exercises legal-entity command behavior against
+  both services, using a store double for the PostgreSQL service.
   `FundStructureProjector` owns the pure organization graph, compatibility fund graph,
   advisory, fund operating, and accounting views for both implementations. Services capture
   copied structure collections before asynchronous reads, resolve visible accounts and shared
@@ -1726,6 +1744,11 @@ Core workstation host. Do not introduce a second listener or independent monitor
   credential-gated data providers resolvable in composition slices.
 
 ## Important workflows
+
+`HistoricalBackfillService.ReconcilePolygonMinutesAsync` compares a bounded equity session to
+unadjusted provider acquisition evidence and retains a digest-addressed report. It never promotes
+a disagreement to approved financial data. The monitoring path uses effective decimal volume and
+does not treat sparse sequences or exchange-local IDs as consecutive counters.
 
 The ingestion pipeline stamps an unstamped streaming aggregate once before WAL admission.
 `PersistentDedupLedger` reserves the window and content revision together, including the native
@@ -2065,7 +2088,31 @@ direct-lending and amortization gates are ungated when no verifier is registered
 - **Help text.** `HelpCommand` cites only repository paths that exist, which `HelpCommandTests.HelpText_CitedRepositoryPaths_AllExist` enforces.
 - **OAuth refresh start-up.** If `OAuthTokenRefreshService`'s first initialization fails (vault unavailable, transient I/O), the background loop retries with capped exponential backoff (30 s, doubling to 15 min) instead of exiting. Before, tokens stopped refreshing until the process restarted.
 - **Daily accruals (in-memory service).** Interest and commitment fee are rounded to cents, half away from zero, and the fee runs on the undrawn commitment, exactly as the F# servicing aggregate (Postgres path) posts them. Previously the in-memory lane kept unrounded amounts. `DirectLendingAccrualParityTests` pins both lanes together across day counts and a leap-year boundary.
+  A retry with the same command identity and accrual date returns the retained accrual entry; a
+  different request using that identity is rejected without another accrual.
 - **Manual payment breakdowns (in-memory service).** `DirectLendingServiceSupport.ResolveMixedPayment` applies the same owed-balance cap as the F# servicing aggregate, so both service implementations allocate identically. Excess is reported as `UnappliedAmount` (see `PRD-115` for term-driven handling).
+- **Direct lending missing resources.** Nullable terms, servicing, lifecycle, and journal-posting
+  service methods return `null` when the requested loan or journal is absent in either backend;
+  validation and conflict errors still throw. The durable command service retains its structured
+  `NotFound` result. Reconciliation retains its exception-based missing-loan contract.
+- **Loan amendment dates.** An amendment request has no business effective date, so new amendment
+  events retain a null effective date and their actual recorded timestamp in both backends. Previously
+  recorded events are not rewritten; the origination date is not inferred as an amendment date.
+- **Loan principal allocation.** Local servicing and event rebuilds use the same earliest-drawdown-first
+  lot reduction; the durable aggregate also orders drawdown lots by drawdown date.
+- **Loan payment retries.** Drawdown, principal-payment, and mixed-payment command retries match
+  their retained request before applying effects again. Mixed-payment events now retain the requested
+  breakdown and external reference. Unapplied-cash application events retain the requested breakdown
+  separately from the resulting allocation; older events without this request evidence fail closed
+  on retry. The durable command API reports a detected retry conflict in its structured result;
+  the combined service facade raises `DirectLendingCommandException` for that conflict.
+- **Loan contract retries.** Activation and terms-amendment retries with the same command identity
+  and retained request return current contract state; a different request under that identity conflicts.
+- **Rate-reset retries.** New events retain the requested spread separately from the resolved spread;
+  older events without the requested value cannot prove retry identity and fail closed.
+- **Daily loan accrual.** Both backends use the F# servicing aggregate, including effective-rate
+  floors and caps, PIK and prepaid-interest consumption. Local history rebuild uses the same event
+  rebuilder as PostgreSQL.
 
 ## Security Master governance controls (2026-11)
 

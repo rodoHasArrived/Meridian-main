@@ -24,6 +24,25 @@ public sealed class EndpointAuthorizationCoverageTests : EndpointIntegrationTest
     {
     }
 
+    [Fact]
+    public void IndependentAuthentication_AlwaysLimitsBodyAndRequestRate()
+    {
+        var routes = Fixture.Services.GetServices<EndpointDataSource>()
+            .SelectMany(source => source.Endpoints)
+            .Where(endpoint => endpoint.Metadata.GetMetadata<Meridian.Ui.Shared.Endpoints.EndpointIndependentAuthenticationMetadata>() is not null)
+            .ToList();
+        routes.Should().NotBeEmpty();
+        foreach (var route in routes)
+        {
+            var size = route.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>();
+            size.Should().NotBeNull();
+            size!.MaxRequestBodySize.Should().Be(65536);
+            var limiter = route.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>();
+            limiter.Should().NotBeNull();
+            limiter!.PolicyName.Should().Be(Meridian.Ui.Shared.Endpoints.UiEndpoints.IndependentRateLimitPolicy);
+        }
+    }
+
     private static readonly string[] MutatingMethods = ["POST", "PUT", "PATCH", "DELETE"];
 
     /// <summary>

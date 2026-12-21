@@ -95,6 +95,65 @@ public sealed class TimeSeriesAlignmentEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task MixedStreamingResolutions_SelectOneMinuteRevisionAndKeepExactQuantity()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var bar = new AggregateBarPayload("AAPL", at, at.AddMinutes(1), 25, 26, 24, 25, 2, 25, 2,
+            AggregateTimeframe.Minute, "POLYGON", 0)
+        { Feed = "stocks:live", ExactVolume = 2.5m };
+        var second = bar with { EndTime = at.AddSeconds(1), Timeframe = AggregateTimeframe.Second, ExactVolume = 0.25m };
+        var changed = bar with { Close = 25.10m, ExactVolume = 4.500001m, Volume = 4 };
+        var receipt = at.AddMinutes(1);
+        foreach (var payload in new[] { second, bar, changed, bar })
+        {
+            await WriteAsync(new MarketEvent(payload.EndTime, "AAPL", MarketEventType.AggregateBar, payload,
+                Source: "POLYGON", ReceivedAtUtc: receipt));
+            receipt = receipt.AddSeconds(1);
+        }
+        var comparison = bar with { Source = "ALPACA", Feed = "sip", ExactVolume = null };
+        await WriteAsync(new MarketEvent(comparison.EndTime, "AAPL", MarketEventType.AggregateBar,
+            comparison, Source: "ALPACA", ReceivedAtUtc: receipt));
+
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var request = new TimeSeriesAlignmentRequest(["AAPL"], day, day,
+            Interval: "Minute5", Timezone: "America/New_York", InputKind: "AggregateBars");
+        var result = await PostAsync<TimeSeriesAlignmentExecution>(client, UiApiRoutes.AlignmentCreate, request);
+        var observed = result.Rows.Single(row => row.Provider == "POLYGON" && row.ValueStatus == "Observed");
+        result.Rows.Single(row => row.Provider == "ALPACA" && row.ValueStatus == "Observed").Volume.Should().Be(2m);
+        observed.Volume.Should().Be(4.500001m);
+        observed.Close.Should().Be(25.10m);
+        observed.SourceIds.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ReportingFacilities_WithSameNativeId_AreSeparatePrints()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        foreach (var facility in new[] { 12, 13 })
+        {
+            var trade = new HistoricalTrade("AAPL", at, "FINRA_TRF", 25, 1, "7", Source: "POLYGON", ExactSize: 0.75m)
+            {
+                Origin = new("stocks", day, "7", "A", new ExchangeReference(4, "stocks", "FINRA", null, null, "TRF", null), facility)
+            };
+            await WriteAsync(new MarketEvent(at, "AAPL", MarketEventType.HistoricalTrade, trade, Source: "POLYGON"));
+        }
+        var comparison = new HistoricalTrade("AAPL", at, "N", 25, 2, "7", Source: "ALPACA");
+        await WriteAsync(new MarketEvent(at, "AAPL", MarketEventType.HistoricalTrade, comparison, Source: "ALPACA"));
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var request = new TimeSeriesAlignmentRequest(["AAPL"], day, day,
+            Interval: "Minute5", Timezone: "America/New_York", InputKind: "HistoricalTrades");
+        var result = await PostAsync<TimeSeriesAlignmentExecution>(client, UiApiRoutes.AlignmentCreate, request);
+        var observed = result.Rows.Single(row => row.Provider == "POLYGON" && row.ValueStatus == "Observed");
+        result.Rows.Single(row => row.Provider == "ALPACA" && row.ValueStatus == "Observed").Volume.Should().Be(2m);
+        observed.Volume.Should().Be(1.5m);
+        observed.SourceIds.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task CorporateActionBasis_LabelsUnverifiedDifferencesAndRejectsMixedSeries()
     {
         var day = new DateOnly(2024, 7, 1);
@@ -249,5 +308,71 @@ public sealed class TimeSeriesAlignmentEndpointsTests : IDisposable
     {
         if (Directory.Exists(_root))
             Directory.Delete(_root, recursive: true);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LiveAlpacaTies_KeepOriginalReceiptOrderAcrossCorrectionAndRedelivery(bool sameWallClock)
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        MarketEvent Print(string venue, long id, decimal price, int order)
+        {
+            var trade = new Trade(at, "AAPL", price, 1000, AggressorSide.Unknown, id, "ALPACA", venue)
+            { Origin = new("sip", day, id.ToString(System.Globalization.CultureInfo.InvariantCulture), "A") };
+            return MarketEvent.Trade(at, "AAPL", trade, "ALPACA") with
+            {
+                ReceivedAtUtc = at.AddMilliseconds(sameWallClock ? 1 : order),
+                ReceivedAtMonotonic = order
+            };
+        }
+        // The archive may enumerate rotations in a different order from reception.
+        await WriteAsync(Print("V", 2, 26, 2));
+        await WriteAsync(Print("N", 123, 25, 3));
+        await WriteAsync(Print("N", 123, 25, 1));
+        await WriteAsync(MarketEvent.Trade(at, "AAPL",
+            new Trade(at, "AAPL", 25, 1000, AggressorSide.Unknown, 3, "POLYGON", "XASE"), "POLYGON"));
+        var correction = new TradeAmendment(at.AddSeconds(1), "AAPL", "sip", day, "N", "A",
+            "123", 25, 1000, null, "correction", "127", 24.75m, 800);
+        await WriteAsync(new MarketEvent(correction.Timestamp, "AAPL", MarketEventType.TradeAmendment,
+            correction, Source: "ALPACA", ReceivedAtUtc: at.AddSeconds(2)));
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var request = new TimeSeriesAlignmentRequest(["AAPL"], day, day,
+            Interval: "Minute5", Timezone: "America/New_York", InputKind: "LiveTrades");
+        var result = await PostAsync<TimeSeriesAlignmentExecution>(client, UiApiRoutes.AlignmentCreate, request);
+        var bar = result.Rows.Single(row => row.Provider == "ALPACA" && row.ValueStatus == "Observed");
+        bar.Open.Should().Be(24.75m);
+        bar.Close.Should().Be(26m);
+        bar.Volume.Should().Be(1800m);
+        result.Summary.Series.Single(series => series.Provider == "ALPACA").DuplicateRecords.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task LiveNativeIdentities_SeparateTapesAndFacilities_DeduplicateRedeliveryAndRejectMixedFeeds()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var origin = new TradeOrigin("stocks:live", day, "7", "A",
+            new ExchangeReference(4, "stocks", "FINRA", null, null, "TRF", null), 12);
+        var trade = new Trade(at, "AAPL", 25m, 1, AggressorSide.Unknown, 0, "7", "FINRA_TRF")
+        { Origin = origin, ExactSize = .75m };
+        foreach (var evidence in new[] { origin, origin, origin with { Tape = "B" }, origin with { ReportingFacilityId = 13 } })
+            await WriteAsync(MarketEvent.Trade(at, "AAPL", trade with { Origin = evidence }, "POLYGON"));
+        await WriteAsync(MarketEvent.Trade(at, "AAPL",
+            new Trade(at, "AAPL", 25m, 2, AggressorSide.Unknown, 7, "ALPACA", "N"), "ALPACA"));
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var request = new TimeSeriesAlignmentRequest(["AAPL"], day, day,
+            Interval: "Minute5", Timezone: "America/New_York", InputKind: "LiveTrades");
+        var result = await PostAsync<TimeSeriesAlignmentExecution>(client, UiApiRoutes.AlignmentCreate, request);
+        result.Rows.Single(row => row.Provider == "POLYGON" && row.ValueStatus == "Observed").Volume.Should().Be(2.25m);
+        result.Summary.Series.Single(series => series.Provider == "POLYGON").DuplicateRecords.Should().Be(1);
+
+        await WriteAsync(MarketEvent.Trade(at, "AAPL",
+            trade with { Origin = origin with { Feed = "stocks:delayed" } }, "POLYGON"));
+        using var ambiguous = await client.PostAsJsonAsync(UiApiRoutes.AlignmentPreview, request);
+        ambiguous.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
     }
 }

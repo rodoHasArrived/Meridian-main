@@ -163,6 +163,8 @@ public sealed record TradingParametersDto(
     public bool? IsShortable { get; init; }
     public bool? IsEasyToBorrow { get; init; }
     public bool? IsFractionable { get; init; }
+    /// <summary>Shares per quoted round lot. Never an order quantity constraint.</summary>
+    public int? RoundLotSize { get; init; }
     public decimal? MinimumOrderSize { get; init; }
     public decimal? MinimumTradeIncrement { get; init; }
     public decimal? PriceIncrement { get; init; }

@@ -825,6 +825,12 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   external-account scope before provider access.
 - `Banking/` - payment initiation, approval/rejection workflow, bank-side transaction records,
   deterministic transaction seeding, and PostgreSQL-backed banking persistence adapter.
+  `PaymentCommandRules` shares payment initiation, human-origin, rejection-reason and currency
+  remediation validation, plus pending-payment selection; atomic review and evidence writes remain
+  backend-owned.
+
+`ConfiguredLedgerAccountResolver` can be composed without accounting configuration, but refuses
+account resolution when its host has no authoritative configuration service.
 
 ## Important workflows
 

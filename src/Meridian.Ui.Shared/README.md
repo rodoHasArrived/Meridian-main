@@ -11,6 +11,29 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+Submitting C# at `/api/quant/run` requires a separate `ExecuteResearchCode` grant.
+See [QuantScript isolation](../Meridian.QuantScript/README.md#isolated-execution-boundary).
+Independently authenticated callbacks, grant exchanges and shutdown requests accept at most
+64 KiB and 60 attempts per client IP and endpoint per minute. Larger bodies receive HTTP 413
+and excess requests receive HTTP 429.
+
+Maintenance `BackupPath` is relative to `<dataRoot>/backups`. An absolute path must remain
+inside that directory. Omit the option to retain adjacent recovery copies. Update any schedules
+using other paths before running them. Package imports use the storage root by default and accept
+custom destinations only under `imports/`. Package entries must use `data/`, `metadata/`,
+`scripts/`, `README.md` or `manifest.json`.
+
+`GET /api/backfill/providers?includeRoutes=true` uses the existing historical
+read or backfill permission to list routes for the authenticated tenant, including
+multi-source fallback when configured. Omitting the flag lists individual adapters
+as before. Preview and execution retain their own authorization checks.
+
+The portfolio exposure GET accepts `includePositions=true` to return positions from
+the same authorized read as the cost summary. Each contribution uses its own absolute
+quantity, cost and contract multiplier. The host withholds comparable monetary totals
+when contribution details, multipliers or a single recognized cost currency are missing.
+The existing trade-read permission and account filtering apply before calculation.
+
 The broker cash endpoints authorize a statement run and use Financial Operations for
 comparison and retention. Brokerage sync supplies the verified, scoped raw delivery.
 The statement-run broker cash routes require reconciliation visibility and account-scoped
@@ -159,6 +182,38 @@ through the same scope and permissions and returns its read-only per-payment-dat
 The scope comes from the authenticated workstation tenant/company through
 `WorkstationImpactScopeAccessor`; refusals surface as typed `Impact*` problem responses. Receipts
 are stored under the workstation data directory, separated by scope.
+
+## Scoped retention and released report verification
+
+Both retention requests require an authenticated operator with `ManageStorage` and a host
+with configured retention days. Sign in to the same host for both steps. An API key or
+anonymous operator cannot perform these actions.
+
+1. Send `POST /api/storage/lifecycle/scope/preview` with the host's absolute `rootPath` and
+   1–2,000 JSONL or gzip JSONL files. Each entry in `files` supplies `relativePath` with forward
+   slashes, `sizeBytes`, `sha256`, `symbol` and the desktop policy's `dataType` (`Tick`, `Bar`,
+   `Quote` or `Depth`). A mismatch with the host's partition identity blocks that file.
+   Review each decision. Only an entirely eligible selection
+   receives a single-use `previewToken`, valid for up to ten minutes.
+2. After confirming permanent deletion, send the same ordered selection and token to
+   `POST /api/storage/lifecycle/scope/execute`. The host rechecks policy, holds, dependencies
+   and file integrity. Inspect each outcome and any `warning` even on HTTP 200. HTTP 400
+   indicates invalid input, 401 a missing session, 403 denied access, 409 a selection requiring a fresh preview
+   and 503 an unavailable host check.
+
+After an interruption or missing reply, check `GET /api/storage/lifecycle/disposition-receipts`
+with `ViewDiagnostics` or `ManageStorage`. Match `receiptId` against the latest 50 receipts
+and check `interruptedReceiptIds` across the full history. An intent alone cannot prove
+deletion. Reconcile the listed files with storage and an independent backup before requesting
+a new preview. Do not replay the old request.
+
+`POST /api/fund-structure/reporting/runs/{runId}/verify-package` requires access to the
+released revision in the caller's tenant and company plus `DeliverReporting` or
+`AdminMaintenance`. Check `verified` even on HTTP 200. Verification stops at the first
+missing or corrupt blob or inconsistent evidence. Vault reads are audited. A pass verifies
+the release receipt, manifest and artifact bytes. The response contains no report content
+and leaves provider licensing and financial reconstruction unassessed. HTTP 404 can indicate
+an inaccessible run, 409 an unreleased run and 503 unavailable verification or audit storage.
 
 ## Trading and Portfolio evidence
 
@@ -1996,6 +2051,12 @@ without endpoint or workstation orchestration. The larger cross-domain workflows
 - Project metadata - UI shared dependencies and build settings.
 
 ## Important workflows
+
+The time-series alignment service selects one revision per streaming window at one source
+resolution before aggregating. It uses corrected trades and decimal quantities, separates
+reporting facilities, and includes the correction chain in the retained observation identity. The
+original receipt orders simultaneous Alpaca prints. The exchange-local trade ID does not supply
+a global trade sequence. Quote snapshots use the start of the read as the capture time.
 
 Live endpoints expose decimal effective trade size alongside any exact source measurement.
 Quote snapshots retain separate venue identities and side availability. A complete withdrawal

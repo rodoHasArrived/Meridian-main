@@ -2,7 +2,7 @@ import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { LedgerBook } from "@/types";
 import type {
-  CashForecastImpact, AccountCashForecastRequest, AccountCashForecastSnapshot, AccountCashReconciliationCase, AccountFundingPreview,
+  ReceiptStress, CashForecastImpact, AccountCashForecastRequest, AccountCashForecastSnapshot, AccountCashReconciliationCase, AccountFundingPreview,
   AccountCashReconciliationRequest, AccountCashReconciliationRun, ApproveClosePriceSetRequest,
   ClosePriceSet, CreateClosePriceSetRequest, OversightContext, OversightScope
 } from "@/types/account-oversight";
@@ -398,5 +398,56 @@ export async function investigateCashForecast(scope: OversightScope, snapshotId:
     if (row.periods.some(period => period.ledgerBookId !== scope.ledgerBookId)) fail("Accounting period belongs to another book.");
   }
   exactDecimals(value);
+  return value;
+}
+
+function validateLiquidity(value: unknown) {
+  record(value, "Funding comparison");
+  amount(value.minimumCash, "Minimum cash");
+  amount(value.additionalFundingRequired, "Funding requirement");
+  date(value.minimumCashDate, "Minimum date");
+  if (typeof value.minimumAtOpening !== "boolean") fail("Opening status missing.");
+  if (value.firstBreachDate !== null) date(value.firstBreachDate, "First breach");
+  if (value.firstRecoveryDate !== null) date(value.firstRecoveryDate, "Recovery");
+}
+
+export async function stressReceipts(scope: OversightScope, snapshot: AccountCashForecastSnapshot,
+  options: ApiRequestOptions = {}): Promise<ReceiptStress> {
+  const route = path(UI_API_ROUTES.LedgerAccountReceiptStress, scope, { snapshotId: snapshot.snapshotId });
+  const value = await apiGetJson<ReceiptStress>(route, authoritative(options));
+  scopeMatches(value.scope, scope, "bookId", true);
+  const input = snapshot.inputs;
+  if (value.method !== "native-receipt-deferral-v1" || value.snapshotId !== snapshot.snapshotId
+    || value.scope.tenantId !== input.scope.tenantId || value.scope.companyId !== input.scope.companyId
+    || value.recordedAtUtc !== input.recordedAtUtc || value.through !== input.periodEnd)
+    fail("Receipt analysis does not match the retained forecast.");
+  const currencies = new Set(snapshot.currencyLadders?.map(row => row.baseCurrency));
+  const pending = new Map(snapshot.residuals?.filter(row => row.includedInForecast && /^\d/.test(row.remainingAmount)
+    && /[1-9]/.test(row.remainingAmount)).map(row => [row.expectedFlowId, row]));
+  array(value.currencies, "Receipt currencies");
+  if (!value.currencies.length || !snapshot.residuals) fail("Native receipt evidence unavailable.");
+  for (const item of value.currencies) {
+    if (!currencies.delete(item.currency)) fail("Unexpected receipt currency.");
+    amount(item.reserve, "Reserve");
+    amount(item.jointIncrease, "Joint increase");
+    amount(item.baselineAtJointMinimum, "Baseline cash");
+    amount(item.withheldAtJointMinimum, "Deferred cash");
+    if (typeof item.jointOnlyIncrease !== "boolean") fail("Joint comparison missing.");
+    validateLiquidity(item.baseline);
+    validateLiquidity(item.joint);
+    array(item.receipts, "Receipts");
+    for (const row of item.receipts) {
+      const residual = pending.get(row.expectedFlowId);
+      if (!residual || residual.currency !== item.currency || row.receiptDate !== (residual.revisedReceiptDate ?? residual.originalReceiptDate)
+        || !input.flows.some(flow => flow.status === 0 && flow.flowId === row.expectedFlowId && flow.versionId === row.versionId
+          && flow.currency === item.currency)) fail("Unmatched receipt evidence.");
+      pending.delete(row.expectedFlowId);
+      date(row.receiptDate, "Receipt date");
+      amount(row.amount, "Receipt amount");
+      amount(row.increase, "Incremental requirement");
+      validateLiquidity(row.deferred);
+    }
+  }
+  if (currencies.size || pending.size) fail("Incomplete receipt comparison.");
   return value;
 }

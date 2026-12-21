@@ -2,7 +2,7 @@
 
 **Status:** active guidance
 **Owner:** Accounting and Ledger
-**Reviewed:** 2026-11-25
+**Reviewed:** 2026-12-21
 
 ## Purpose and Scope
 
@@ -89,6 +89,61 @@ Retain the batch link, source/evidence applicability, frozen roster/base version
 draft, workflow, impact and approval receipt. Record the actual partial/published outcomes and source
 gaps for Accounting and Ledger. Store sanitized acceptance evidence through the normal deployment
 process; a local mocked browser test or source documentation is not production acceptance.
+
+## Identity and dated cash flows
+
+Run the EDGAR dry run before importing. Resolve contradictory ticker, CIK or class and series
+claims with the issuer data steward. Check the existing issuer link before retrying. When a
+ticker is reused, compare each dated window separately. The close of a current assignment must
+leave earlier uses unchanged. No historical ownership is rewritten by the rollout.
+
+A valid-time structured projection can report `TermsCoverage`. A positive
+`RowsBeforeFirstValidFrom` counts rows whose selection date predates the earliest retained
+period. The calculation used the earliest available terms for those rows. Obtain prior evidence
+before treating those projections as historical facts. A missing field on an older result means
+coverage was unreported. Investigate blocked accrual gaps or overlaps, incompatible currency or
+principal history and changes to maturity before re-running. Never add amounts across currencies
+without an explicit conversion. For dated principal relief, check the factor effective on the
+event date. A newer reported factor cannot establish earlier outstanding principal.
+
+## Governed publication and recovery
+
+Coordinate deployment of all reviewed-write producers and Security Master change outbox claimants
+using the same PostgreSQL authority. Drain old claimants before enabling new writers. Old claimants
+can route a pending row prematurely. Do not roll a claimant back while pending decisions remain.
+There is no table migration or retroactive attachment of decisions.
+
+A governed canonical event can carry an approved revision ID. Its outbox row waits with
+`pendingRevisionId` until publication records the reviewed decision on that exact security and
+stream version. An overlay or a genuine no-op has no new canonical change to route. The recorded
+decision conveys the review outcome. Accounting still controls the close and any restatement.
+
+For a stuck publication, compare the approved revision, event metadata and change row. Re-enter
+the existing publication workflow for the same revision after resolving the cause. If there is no
+unique matching event, the row is already claimed without a decision, or the decisions disagree,
+escalate to the publication and accounting owners with the retained evidence. Keep newer revisions
+separate. A retry cannot reapply an approved edit after another writer restored its original value. Never clear the pending marker by hand or attach the decision to today's stream head.
+
+## Coupon cash reconciliation
+
+The shared workstation reconciliation preview can establish interest for a long fixed-rate bullet
+bond with continuous economics from accrual start through payment, an unchanged face, an accepted
+account holding on the calendar day before payment and a matching bond workflow schedule. An
+identifier-only change can leave the economics unchanged. Retain each contributing version. The account, security, denomination, direction, dates and face must agree.
+Multiple holdings lines must sum to the expected face. Separate positions cannot share a claim.
+
+| Review signal | What to check |
+| --- | --- |
+| `SM_COUPON_SCHEDULE_UNAVAILABLE` | Confirm terms version, schedule model, cutoff, date range, unadjusted face and absence of forecasts or detached coupons. |
+| `SM_COUPON_ENTITLEMENT_UNVERIFIED` | Inspect the dated custodian batch, face and exact security ID. A closing position alone cannot prove ownership on the payment date. |
+| `SM_ACTUAL_CASH_UNAVAILABLE` | Check the covered account interval, synchronization evidence and classification. A raw code such as INT cannot override a conflicting typed activity. |
+| `SM_ACTUAL_CASH_CURRENCY_MISMATCH` | Verify the reported denomination. The preview does not convert currencies. |
+| `SM_PRINCIPAL_CASH_UNVERIFIED` | Inspect the separate redemption or paydown. Matching coupon income does not validate principal. |
+
+Retain the security version, dated schedule, custody batch and cash coverage with the reconciliation.
+Version 2 accrual input snapshots identify the position and calculation inputs. Compare like versions
+and investigate differences before relying on prior results. The preview does not post a journal,
+reopen a period, forecast a floating-rate reset or prove a detached entitlement.
 
 ## Related References
 

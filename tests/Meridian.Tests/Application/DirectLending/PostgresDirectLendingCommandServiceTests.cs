@@ -17,6 +17,94 @@ namespace Meridian.Tests.Application.DirectLending;
 
 public sealed partial class PostgresDirectLendingCommandServiceTests
 {
+    [Fact]
+    public async Task PrincipalRetry_CommittedBeforeStateLoad_ReturnsRetainedState()
+    {
+        var loanId = Guid.NewGuid();
+        var commandId = Guid.NewGuid();
+        var date = new DateOnly(2026, 3, 24);
+        var request = new ApplyPrincipalPaymentRequest(500_000m, date, "wire");
+        var servicing = BuildServicing(loanId) with
+        {
+            Balances = BuildServicing(loanId).Balances with { PrincipalOutstanding = 0m }
+        };
+        var state = new PersistedDirectLendingState(loanId, 8, BuildContract(loanId), servicing);
+        var history = new[]
+        {
+            new LoanEventLineageDto(Guid.NewGuid(), 8, "loan.principal-payment-applied", 1, date,
+                DateTimeOffset.UtcNow, """{"requestedAmount":500000,"effectiveDate":"2026-03-24","externalRef":"wire"}""",
+                null, null, commandId, "test", false)
+        };
+        var query = Substitute.For<IDirectLendingQueryService>();
+        var loaded = false;
+        query.LoadAggregateAsync(loanId, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            loaded = true;
+            return state;
+        });
+        query.GetHistoryAsync(loanId, Arg.Any<CancellationToken>())
+            .Returns(_ => loaded ? history : Array.Empty<LoanEventLineageDto>());
+        var service = new PostgresDirectLendingCommandService(
+            Substitute.For<IDirectLendingStateStore>(), Substitute.For<IDirectLendingOperationsStore>(), query,
+            new LoanAccountingProjector(BuildLedgerJournalStore(), new AccountingPolicyService(), BuildSecurityMasterQueryService()),
+            new DirectLendingOptions());
+
+        var result = await service.ApplyPrincipalPaymentAsync(loanId, request,
+            new DirectLendingCommandMetadataDto(commandId, null, null, "test", false));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.Balances.PrincipalOutstanding.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task RefundRetry_CommittedBeforeDuplicateCheck_ReturnsRetainedState()
+    {
+        var loanId = Guid.NewGuid();
+        var commandId = Guid.NewGuid();
+        var date = new DateOnly(2026, 3, 24);
+        var request = new RefundUnappliedCashRequest(1m, date, "refund");
+        var initial = BuildServicing(loanId);
+        initial = initial with { Balances = initial.Balances with { UnappliedCash = 1m } };
+        var committed = initial with { Balances = initial.Balances with { UnappliedCash = 0m } };
+        var originalState = new PersistedDirectLendingState(loanId, 7, BuildContract(loanId), initial);
+        var committedState = new PersistedDirectLendingState(loanId, 8, BuildContract(loanId), committed);
+        var eventId = Guid.NewGuid();
+        var history = new[]
+        {
+            new LoanEventLineageDto(eventId, 8, "loan.unapplied-cash-refunded", 1, date, DateTimeOffset.UtcNow,
+                """{"amount":1,"effectiveDate":"2026-03-24","externalRef":"refund"}""",
+                null, null, commandId, "test", false)
+        };
+        var query = Substitute.For<IDirectLendingQueryService>();
+        var completed = false;
+        query.LoadAggregateAsync(loanId, Arg.Any<CancellationToken>()).Returns(_ => completed ? committedState : originalState);
+        query.GetHistoryAsync(loanId, Arg.Any<CancellationToken>())
+            .Returns(_ => completed ? history : Array.Empty<LoanEventLineageDto>());
+        var operations = Substitute.For<IDirectLendingOperationsStore>();
+        operations.GetCashTransactionsAsync(loanId, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            completed = true;
+            return new[]
+            {
+                new CashTransactionDto(Guid.NewGuid(), loanId, "UnappliedCashRefund", date, date, date, 1m,
+                    CurrencyCode.USD, "refund", eventId, DateTimeOffset.UtcNow, false)
+            };
+        });
+        var stateStore = Substitute.For<IDirectLendingStateStore>();
+        var service = new PostgresDirectLendingCommandService(
+            stateStore, operations, query,
+            new LoanAccountingProjector(BuildLedgerJournalStore(), new AccountingPolicyService(), BuildSecurityMasterQueryService()),
+            new DirectLendingOptions());
+
+        var result = await service.RefundUnappliedCashAsync(loanId, request,
+            new DirectLendingCommandMetadataDto(commandId, null, null, "test", false));
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.Balances.UnappliedCash.Should().Be(0m);
+        await stateStore.DidNotReceiveWithAnyArgs().SaveAsync(default, default, default, default!, default!,
+            default!, default, default, default!, default!, default, default, default, default);
+    }
+
     [Theory]
     [InlineData("loan.drawdown-booked", "{\"amount\":1000}")]
     [InlineData("loan.daily-accrual-posted", "{\"interestAmount\":10}")]
@@ -481,10 +569,11 @@ public sealed partial class PostgresDirectLendingCommandServiceTests
     }
 
     [Theory]
-    [InlineData("loan.unapplied-cash-applied", 100, true)]
-    [InlineData("loan.mixed-payment-applied", 100, false)]
-    [InlineData("loan.unapplied-cash-applied", 200, false)]
-    public async Task ApplyUnappliedCashAsync_RetryOfACommittedCommand_ReturnsTheCommittedStateWithoutSaving(string recordedEventType, int recordedAmount, bool isReplay)
+    [InlineData("loan.unapplied-cash-applied", 100, true, true)]
+    [InlineData("loan.unapplied-cash-applied", 100, false, false)]
+    [InlineData("loan.mixed-payment-applied", 100, true, false)]
+    [InlineData("loan.unapplied-cash-applied", 200, true, false)]
+    public async Task ApplyUnappliedCashAsync_RetryOfACommittedCommand_ReturnsTheCommittedStateWithoutSaving(string recordedEventType, int recordedAmount, bool hasRequestedBreakdown, bool isReplay)
     {
         // PRD-115: the retry carries the same command id. Recomputing it would report a second,
         // unsaved application (or a payload the store refuses as a conflict).
@@ -496,10 +585,11 @@ public sealed partial class PostgresDirectLendingCommandServiceTests
         var queryService = Substitute.For<IDirectLendingQueryService>();
         queryService.LoadAggregateAsync(loanId, Arg.Any<CancellationToken>())
             .Returns(new PersistedDirectLendingState(loanId, 7, BuildContract(loanId), servicing));
+        var requestedBreakdown = hasRequestedBreakdown ? ""","requestedBreakdown":null""" : "";
         queryService.GetHistoryAsync(loanId, Arg.Any<CancellationToken>()).Returns(
         [
             new LoanEventLineageDto(Guid.NewGuid(), 7, recordedEventType, 3, new DateOnly(2026, 4, 1), DateTimeOffset.UtcNow,
-                $$"""{"loanId":"{{loanId}}","amount":{{recordedAmount}},"appliedAmount":{{recordedAmount}},"effectiveDate":"2026-04-01","externalRef":null}""",
+                $$"""{"loanId":"{{loanId}}","amount":{{recordedAmount}},"appliedAmount":{{recordedAmount}},"effectiveDate":"2026-04-01","externalRef":null{{requestedBreakdown}}}""",
                 null, null, commandId, "meridian.wpf", false)
         ]);
         var service = new PostgresDirectLendingCommandService(

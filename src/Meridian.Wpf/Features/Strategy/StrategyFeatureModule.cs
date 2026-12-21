@@ -44,7 +44,7 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
         ArgumentNullException.ThrowIfNull(services);
 
         RegisterStrategyWorkspaceServices(services);
-        services.AddSingleton<AdvancedAnalyticsServiceBase>(_ => new AdvancedAnalyticsServiceBase());
+        services.AddSingleton<AdvancedAnalyticsServiceBase>();
         services.AddSingleton<WpfServices.RunMatService>(_ => WpfServices.RunMatService.Instance);
         services.AddTransient<RunMatViewModel>();
         services.AddTransient(sp => new StrategyRunBrowserViewModel(
@@ -80,6 +80,7 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
             var resolvedDataRoot = configService.ConfiguredDataRoot;
             return Microsoft.Extensions.Options.Options.Create(new Meridian.QuantScript.QuantScriptOptions
             {
+                TrustedLocalExecution = true,
                 DefaultDataRoot = resolvedDataRoot,
                 ScriptsDirectory = Path.Combine(AppContext.BaseDirectory, "scripts")
             });

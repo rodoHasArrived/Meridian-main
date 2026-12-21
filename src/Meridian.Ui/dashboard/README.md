@@ -1748,6 +1748,11 @@ checked-in baseline that may only shrink: `npm run ratchets` reports the counts,
 `src/design-system/design-system-ratchets.test.ts` fails on any growth and on progress that has
 not been recorded.
 
+The `rawScreenInputs`, `rawScreenTextareas`, `rawScreenButtons`, and `rawScreenTables`
+ratchets count native opening tags per production screen file, including controls that may
+need to remain native (such as checkboxes). They are a review inventory, not proof that each
+occurrence can be replaced safely. The existing `rawSelects` ratchet also covers screen files.
+
 - **Status.** `StatusBadge` from `@/design-system/status` has five tones (ready, review, action,
   blocked, info), the same set WPF uses. `SeverityBadge` and `DesignSystemStatus` are aliases of
   it. Labels of one or two words are tracked caps; longer labels render in sentence case. Product
@@ -4799,3 +4804,10 @@ The existing portfolio GET returns optional `liquidityEpisodes` in chronological
 Cash and gap values are decimal strings. An empty list means no breach, absent detail means
 unavailable (including older hosts), and absent recovery means below threshold at horizon end.
 Retained account snapshots keep their original shape. Existing projection blockers still apply.
+
+### Receipt dependencies
+
+In account oversight, `accounting-screen.native-funding.tsx` embeds the v4
+[receipt delay comparison](../../../docs/operators/account-oversight.md#compare-receipt-delays).
+The authenticated read takes only the scoped snapshot identity. The server owns timing, allocation,
+rounding, ranking and all currency arithmetic. The component resets with the selected forecast.

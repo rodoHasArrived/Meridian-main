@@ -6,10 +6,14 @@ module_id: SRC-BACKTESTING
 path: src/Meridian.Backtesting
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.Backtesting
+
+Strategy Builder protects the first read through evidence publication with a shared reader
+lease. Its membership index detects lost records across restarts. Keep the Builder research
+directory and its independent lifecycle index together when restoring the data root.
 
 ### Retained-run portfolio study: empirical interval tail
 
@@ -55,7 +59,12 @@ while applying a fill may leave the portfolio partly updated, so it ends the run
 
 An annualised return too large for `decimal` (a 25% one-day gain compounds past it) is reported capped at 1e12 instead of aborting the metrics build. Walk-forward stitched out-of-sample total and annualised returns use the same cap.
 
-`MarketImpactFillModel` fills an all-or-none order completely or not at all; a limit order whose later slices cross the limit no longer returns a partial fill when partial fills are disallowed.
+Before posting a multi-slice all-or-none or fill-or-kill order, the engine checks the
+whole proposed sequence against the account. Each slice uses its own price and
+commission. A later refusal for insufficient cash, unsettled proceeds, a short sale
+or an exhausted nominated lot leaves every slice unbooked. Partial orders retain
+only the accepted quantity and charges. A rejected slice cannot consume the
+commission minimum for a later one.
 
 XIRR is computed from investor-boundary flows only (initial capital out, terminal equity in); internal trade, commission and dividend flows are already inside equity. A loss of 100% or more reports an annualised return of -100% instead of aborting the metrics build.
 
@@ -120,7 +129,7 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 - `Engine/` - `BacktestEngine`, the multi-symbol merge, contingent orders, delisting and universe
   discovery.
 - `FillModels/` - bar-midpoint, market-impact and order-book models apply the shared F# rules
-  for triggers and time in force. The engine reconciles only admitted fills, creates child
+  for triggers, execution prices, liquidity and time in force. The engine reconciles only admitted fills, creates child
   identifiers and applies the sibling changes returned by `SimulatedOrderRules`.
 - `Portfolio/` - `SimulatedPortfolio` and commission models. One F# fill allocation supplies
   opening and closing quantities to both lot accounting and journal evidence. Reversals
@@ -149,6 +158,14 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   `docs/integrations/external-engine-interop.md`.
 
 ## Important workflows
+
+Native streaming observations are released at the later of source time and receipt time. Late
+revisions update the current eligible mark once without replaying earlier decisions or fills.
+A withdrawn quote or cancelled last print removes the associated strategy mark and input evidence.
+A run tied to a working set can read only the partitions verified before strategy initialization.
+A non-executable bar update cannot consume the next execution opportunity for a Day order.
+Only admitted windows contribute to replay session coverage. An early correction cannot backdate
+a price to a time before receipt of the original print.
 
 `BacktestEngine` notifies `IBacktestOrderTerminationObserver` when filled, cancelled, expired or
 rejected pending orders are retired, allowing the shared strategy to release pending intent.
@@ -569,6 +586,39 @@ recording evidence keeps the result. Neither grants authority to trade.
 
 ## Execution realism and result trustworthiness
 
+### Shared order book replay
+
+Set `BacktestRequest.OrderBookReplay` to use one depth budget per snapshot. For example,
+a 50 ms arrival delay, one second of maximum age and half of the first ten price levels
+after the queue reserve can be expressed as follows.
+
+```csharp
+var replay = request with
+{
+    OrderBookReplay = new OrderBookReplayPolicy(
+        TimeSpan.FromMilliseconds(50), TimeSpan.FromSeconds(1), MaximumLevels: 10, Participation: 0.5m)
+};
+```
+
+Only normal, two-sided, unlocked and uncrossed snapshots within the time window reach
+the strategy. The observation must be at or after exchange arrival, and strictly after
+submission with next-bar timing. A late receipt of a pre-arrival observation cannot
+spend an immediate attempt or expire a next-bar Day order. For a valid book the engine
+aggregates equal prices before reserving queue depth and flooring participation.
+Eligible orders follow the bar participation priority rules. Only account-accepted
+slices reduce the remaining quantity. Two market buys for seven shares each can
+therefore receive seven and three from ten displayed shares. A new snapshot replaces
+the entire budget. Events contain no order identities from which to reconstruct an
+exchange queue. The policy does not change bar liquidity or create a valuation mark.
+
+### Research evidence
+
+The walk-forward optimizer compares training metrics only. Grid order resolves tied
+scores. Stitched test windows must follow their training windows in date order, with
+no overlaps, duplicate observations or simple returns below −100%. A total loss keeps
+the compounded value at zero. The stitched Sharpe retains its population-deviation
+and 365-day convention.
+
 - `SecurityMasterBacktestAssetEventSource` connects the existing provider ingest/proposal pipeline
   to native portfolio replay. `ApplyStoredCorporateActions` defaults to true when the host has
   Security Master query services, unless explicit compatibility mode is selected below. Only
@@ -710,8 +760,9 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   placement order. Four resting buys under a 2% cap on a 1,000-share bar therefore fill at most
   20 shares together. Before this, each order was capped on its own, so several resting orders
   could each take the whole cap; runs with more than one capped order in a symbol now report
-  fewer fills. Displayed order-book depth is not yet shared between orders on the order-book model. A capped
-  market (day) order's remainder expires at the session end (see the interop assessment §5c).
+  fewer fills. A capped market (day) order's remainder expires at the session end (see the
+  interop assessment §5c). For L2 execution each order sees the full snapshot by default.
+  Set `OrderBookReplay` to share displayed depth as described above.
 - `OrderRequest.TargetLotId` nominates the open lot a closing sell may relieve; the engine stamps
   it on every fill of the order. With `LotSelectionMethod.SpecificId` the nominated lot is
   relieved first. An account whose `FinancialAccountRules.RequireNominatedLot` is set refuses the
@@ -739,12 +790,19 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   alone covered it, so backtests with order-book execution and multi-level FOK orders now report
   fills they previously did not. A resting order with `AllowPartialFills = false` still fills only
   from a single level.
-- `Meridian.FSharp.Trading.FillRules` decides when stops trigger, which order type executes,
-  and the reference price for both bar models. `FillModels/OrderFillRules` supplies SDK order
-  data and bar or best-quote observations and handles slippage and tick rounding.
-  `BarTimeInForce` holds the time-in-force
-  outcomes for all three models. Each model keeps what is its own: slippage (spread-aware on the
-  bar-midpoint model, flat on market impact), impact slicing, volume caps and book-depth walking.
+- `Meridian.FSharp.Trading.FillRules` determines stop activation and bar reference prices.
+  `FillPricing` applies fixed or volatility-adjusted slippage to market prices and checks
+  positive prices and order bounds both before and after rounding. Replay uses the tick
+  effective at the attempt and rounds ties to even. The activation bar of a conservative
+  stop-market cannot improve on its stop. Without a tick, impact prices use four decimal
+  places and the other models retain their original precision.
+- `FillLiquidity` sizes participation and impact slices and discounts queue depth. Book
+  preflight and execution apply the same price and quantity checks. `BarTimeInForce`
+  reconciles trigger state and accepted fills. A declined price consumes no commission,
+  participation budget or position quantity.
+- `TransactionCosts.ReplayCommission` retains full precision for per-unit and percentage
+  schedules. The model supplies the cumulative order quantity and weighted average,
+  including the percent-of-par conversion for face-value instruments.
 - `MeridianNativeBacktestStudioEngine` stamps native engine output through
   `CanonicalBacktestResultNormalizer.FromNative`, matching the metadata contract used by
   QuantConnect Lean imports.
@@ -789,6 +847,7 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 <!-- source-roadmap-traceability:begin module=SRC-BACKTESTING -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W3-CONT-001` | Research to paper continuity |
 | `W5-MASSET-001` | Multi-asset operational coverage proof lane |
 | `W6-BTSTUDIO-001` | Backtesting studio evidence loop |

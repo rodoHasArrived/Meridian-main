@@ -2,7 +2,6 @@ using Meridian.Storage.Archival;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using System.Threading.RateLimiting;
 using Meridian.Contracts.Api;
 using Meridian.Core.IO;
 using Meridian.Identity.Auth;
@@ -1016,6 +1015,28 @@ public sealed partial class PlaidWorkstationServiceTests
         (await fixture.Repository.ListItemsAsync()).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Webhook_RejectsOversizedRequestsAndLimitsRepeatedAttempts()
+    {
+        await using var app = await CreateEndpointAppAsync(await PlaidFixture.CreateAsync(), false);
+        using var client = app.GetTestClient();
+        using var oversized = new ByteArrayContent(new byte[65537]);
+        var response = await client.PostAsync(UiApiRoutes.PlaidWebhook, oversized);
+        response.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+        using var streamed = new HttpRequestMessage(HttpMethod.Post, UiApiRoutes.PlaidWebhook)
+        {
+            Content = new ByteArrayContent(new byte[65537])
+        };
+        streamed.Headers.TransferEncodingChunked = true;
+        (await client.SendAsync(streamed)).StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+        for (int i = 2; i < 60; i++)
+        {
+            using var attempt = await client.PostAsync(UiApiRoutes.PlaidWebhook, new StringContent("{}"));
+            attempt.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+        (await client.PostAsync(UiApiRoutes.PlaidWebhook, new StringContent("{}"))).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
     private static async Task<WebApplication> CreateEndpointAppAsync(
         PlaidFixture fixture, bool includeActor, IPlaidIngestionService? ingestionService = null)
     {
@@ -1024,8 +1045,7 @@ public sealed partial class PlaidWorkstationServiceTests
         builder.Services.AddSingleton<IPlaidIngestionService>(ingestionService ?? fixture.Service);
         builder.Services.AddSingleton<IPlaidTransferService>(fixture.Service);
         builder.Services.AddSingleton(PlaidOptions.Default);
-        builder.Services.AddRateLimiter(options => options.AddPolicy(UiEndpoints.MutationRateLimitPolicy,
-            _ => RateLimitPartition.GetNoLimiter<string>("test")));
+        builder.Services.AddMutationRateLimiter(forceEnable: true);
         var app = builder.Build();
         app.Use(async (context, next) =>
         {

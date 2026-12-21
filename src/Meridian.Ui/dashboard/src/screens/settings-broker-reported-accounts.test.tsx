@@ -29,6 +29,18 @@ describe("broker-reported accounts", () => {
     expect(screen.queryByRole("group", { name: "Broker report for account PA-9" })).not.toBeInTheDocument();
   });
 
+  it("shows settled cash and margin figures the broker reported, and not reported for the ones it left out", async () => {
+    const load = vi.fn().mockResolvedValue([state({ settledCash: 31250.75, initialMargin: 90000, regTBuyingPower: 320000 })]);
+    render(<BrokerReportedAccounts {...props} api={{ load }} />);
+
+    const report = await screen.findByRole("group", { name: "Broker report for account PA-1" });
+    expect(within(report).getByText("Settled cash").nextSibling).toHaveTextContent("31,250.75");
+    expect(within(report).getByText("Initial margin").nextSibling).toHaveTextContent("90,000");
+    expect(within(report).getByText("Reg T buying power").nextSibling).toHaveTextContent("320,000");
+    expect(within(report).getByText("Unsettled cash").nextSibling).toHaveTextContent("Not reported");
+    expect(within(report).getByText("SMA").nextSibling).toHaveTextContent("Not reported");
+  });
+
   it("says not reported for what the broker left out, never no or zero", async () => {
     const load = vi.fn().mockResolvedValue([state({
       providerId: "ibkr", tradingBlocked: null, accountBlocked: null, transfersBlocked: null, shortingEnabled: null,

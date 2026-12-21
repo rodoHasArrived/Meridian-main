@@ -57,9 +57,13 @@ internal static class OrderNotionalResolver
             var total = 0m;
             foreach (var leg in request.Legs!)
             {
+                // Legacy requests can reach risk without a ValidatedOrder.
+                if (leg is null)
+                    return null;
+
                 // A combination's buy leg and sell leg cross different sides of the book.
                 var live = sideAwarePriceLookup?.Invoke(leg.Symbol, leg.Side) ?? referencePriceLookup?.Invoke(leg.Symbol);
-                var value = OrderValuation.MeasureLeg(request, leg, live, snapshot.GetSymbolExposure(leg.Symbol).ReferencePrice);
+                var value = OrderValuation.MeasureLeg(request, leg, live, FallbackPrice(snapshot, leg.Symbol, live));
                 if (value is null)
                     return null;
                 total += value.Value;
@@ -69,8 +73,14 @@ internal static class OrderNotionalResolver
         }
 
         var quote = sideAwarePriceLookup?.Invoke(request.Symbol, request.Side) ?? referencePriceLookup?.Invoke(request.Symbol);
-        return OrderValuation.Measure(request, basis, quote, snapshot.GetSymbolExposure(request.Symbol).ReferencePrice);
+        return OrderValuation.Measure(request, basis, quote, FallbackPrice(snapshot, request.Symbol, quote));
     }
+
+    // A positive live mark satisfies every valuation basis. Leave invalid-mark
+    // handling to the sizing rules, which differ for contracts and cash orders.
+    private static decimal FallbackPrice(PortfolioExposureSnapshot snapshot, string symbol, decimal? live) =>
+        live is > 0m ? 0m :
+        snapshot.SymbolExposures.TryGetValue(symbol, out var exposure) ? exposure.ReferencePrice : 0m;
 
     internal static bool IsOccOptionSymbol(string symbol) => OrderValuation.IsOccOptionSymbol(symbol);
 

@@ -2,6 +2,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.Storage.FundAccounts;
 using static Meridian.Contracts.Text.TextPrimitives;
+using static Meridian.PortfolioRecords.FundAccounts.AccountOperationRules;
 
 namespace Meridian.PortfolioRecords.FundAccounts;
 
@@ -212,7 +213,10 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
             FundAccountStatementValidation.FeedReceipt(request));
 
         await _store.InsertBankStatementBatchAsync(batch, FundAccountStatementValidation.RetainAuthority(request), ct).ConfigureAwait(false);
-        return batch;
+        if (batch.FeedDelivery is null)
+            return batch;
+        return await _store.GetBankStatementBatchAsync(request.AccountId, request.BatchId, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The retained bank feed delivery is unavailable after ingestion.");
     }
 
     public async Task<IReadOnlyList<CustodianPositionLineDto>> GetCustodianPositionsAsync(
@@ -368,40 +372,7 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
 
         var capability = RequireText(request.Capability, nameof(request.Capability));
         await RequireAccountAsync(request.AccountId, ct).ConfigureAwait(false);
-        var now = DateTimeOffset.UtcNow;
-        var attemptedAt = request.AttemptedAt ?? now;
-        var completedAt = request.CompletedAt ?? (request.Status == AccountSyncStatusDto.Pending ? null : now);
-        var correlationId = NormalizeOptional(request.CorrelationId);
-        var failureKind = request.Status == AccountSyncStatusDto.Failed && request.FailureKind == AccountSyncFailureKindDto.None
-            ? AccountSyncFailureKindDto.Unknown
-            : request.Status == AccountSyncStatusDto.Failed
-                ? request.FailureKind
-                : AccountSyncFailureKindDto.None;
-        var warnings = (request.Warnings ?? Array.Empty<string>())
-            .Where(static w => !string.IsNullOrWhiteSpace(w))
-            .Select(static w => w.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-        var entry = new AccountSyncHistoryEntryDto(
-            Guid.NewGuid(),
-            request.AccountId,
-            capability,
-            request.Status,
-            request.ProviderLinkStatus,
-            NormalizeOptional(request.ProviderId),
-            NormalizeOptional(request.ExternalAccountId),
-            attemptedAt,
-            completedAt,
-            request.FreshUntil,
-            failureKind,
-            NormalizeOptional(request.FailureMessage),
-            correlationId,
-            NormalizeOptional(request.RequestedBy),
-            NormalizeOptional(request.RawEvidencePath),
-            NormalizeOptional(request.ProjectionEvidencePath),
-            Math.Max(0, request.SecurityMissingCount),
-            warnings);
+        var entry = AccountOperationRules.CreateSyncHistory(request, capability, DateTimeOffset.UtcNow);
 
         return await _store.UpsertSyncHistoryAsync(entry, ct).ConfigureAwait(false);
     }
@@ -441,7 +412,7 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
             .OrderByDescending(e => e.CompletedAt ?? e.AttemptedAt)
             .FirstOrDefault();
 
-        return BuildReadinessSnapshot(account, latestSync, latestMargin, lastSuccessfulSync, openBreakCount, now);
+        return AccountReadinessAssembler.BuildReadinessSnapshot(account, latestSync, latestMargin, lastSuccessfulSync, openBreakCount, now);
     }
 
     // ── Margin snapshots ──────────────────────────────────────────────────────
@@ -455,21 +426,6 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
         var currency = RequireText(request.Currency, nameof(request.Currency)).ToUpperInvariant();
         await RequireAccountAsync(request.AccountId, ct).ConfigureAwait(false);
         var correlationId = NormalizeOptional(request.CorrelationId);
-        var requirements = (request.Requirements ?? Array.Empty<MarginRequirementDto>())
-            .Select(static r => r with
-            {
-                SecurityId = NormalizeOptional(r.SecurityId),
-                Symbol = NormalizeOptional(r.Symbol),
-                CollateralClass = NormalizeOptional(r.CollateralClass),
-                EvidencePath = NormalizeOptional(r.EvidencePath)
-            })
-            .ToArray();
-        var warnings = (request.Warnings ?? Array.Empty<string>())
-            .Where(static w => !string.IsNullOrWhiteSpace(w))
-            .Select(static w => w.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
         // Resolve ID: re-use if same (accountId, correlationId) so upsert on (account_id, effective_at) works correctly
         Guid snapshotId = Guid.NewGuid();
         if (!string.IsNullOrWhiteSpace(correlationId))
@@ -488,42 +444,12 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
             }
         }
 
-        var snapshot = new MarginSnapshotDto(
-            snapshotId,
-            request.AccountId,
-            request.EffectiveAt,
-            request.RecordedAt ?? DateTimeOffset.UtcNow,
-            currency,
-            request.MarginType,
-            request.MarginCallStatus,
-            request.InitialMargin,
-            request.MaintenanceMargin,
-            request.ExcessLiquidity,
-            request.BuyingPower,
-            request.SpecialMemorandumAccount,
-            request.LoanBalance,
-            request.DebitBalance,
-            request.CreditBalance,
-            request.CollateralValue,
-            request.MarginableSecuritiesValue,
-            request.NonMarginableSecuritiesValue,
-            request.MarginUtilization,
-            Math.Max(0, request.MissingRequirementCount),
-            Math.Max(0, request.MissingCollateralClassificationCount),
-            Math.Max(0, request.ConcentrationLimitBreachCount),
-            request.IsLiveAccount,
-            request.ApprovedForLiveMargin,
-            requirements,
-            warnings,
-            NormalizeOptional(request.ProviderId),
-            NormalizeOptional(request.ExternalAccountId),
-            request.FreshUntil,
-            NormalizeOptional(request.AgreementEvidencePath),
-            NormalizeOptional(request.SnapshotEvidencePath),
-            correlationId);
+        var snapshot = AccountOperationRules.CreateMarginSnapshot(request, currency, snapshotId, DateTimeOffset.UtcNow);
 
-        await _store.UpsertMarginSnapshotAsync(snapshot, ct).ConfigureAwait(false);
-        return snapshot;
+        // The store resolves correlated identity atomically: a concurrent first delivery with the
+        // same correlation converges on the snapshot ID that was retained.
+        var retainedId = await _store.UpsertMarginSnapshotAsync(snapshot, ct).ConfigureAwait(false);
+        return retainedId == snapshot.MarginSnapshotId ? snapshot : snapshot with { MarginSnapshotId = retainedId };
     }
 
     public Task<IReadOnlyList<MarginSnapshotDto>> GetMarginSnapshotsAsync(
@@ -609,356 +535,9 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
-    private static void EnsureAllowed(
-        AccountSummaryDto summary, string operation,
-        bool isBackfill = false, bool allowSuspended = false)
-    {
-        if (summary.OperationalStatus == AccountOperationalStatusDto.Closed && !isBackfill)
-            throw new AccountStatusPolicyException(summary.OperationalStatus, operation, isBackfill);
-
-        if (summary.OperationalStatus == AccountOperationalStatusDto.Suspended && !allowSuspended)
-            throw new AccountStatusPolicyException(summary.OperationalStatus, operation, isBackfill);
-    }
-
     private async Task<AccountSummaryDto> RequireAccountAsync(Guid accountId, CancellationToken ct)
         => await _store.GetAccountAsync(accountId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Account {accountId} not found.");
-
-    private static AccountReadinessSnapshotDto BuildReadinessSnapshot(
-        AccountSummaryDto account,
-        AccountSyncHistoryEntryDto? latestSync,
-        MarginSnapshotDto? latestMargin,
-        AccountSyncHistoryEntryDto? lastSuccessfulSync,
-        int openBreakCount,
-        DateTimeOffset now)
-    {
-        var providerLinkStatus = latestSync?.ProviderLinkStatus ?? InferProviderLinkStatus(account);
-        var issues = AccountReadinessChecks.BuildStatusIssues(account, latestSync).ToList();
-
-        if (providerLinkStatus == AccountProviderLinkStatusDto.NotLinked)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.provider_link.missing",
-                AccountReadinessSeverityDto.Critical,
-                "Provider link missing",
-                "Account is not linked to a provider, custodian, bank, or broker identity.",
-                account.AccountId,
-                Capability: latestSync?.Capability,
-                SuggestedAction: "Link the Meridian account to the external provider account before accepting sync readiness."));
-        }
-        else if (providerLinkStatus is AccountProviderLinkStatusDto.Unauthorized
-                 or AccountProviderLinkStatusDto.Revoked
-                 or AccountProviderLinkStatusDto.Expired
-                 or AccountProviderLinkStatusDto.Unsupported)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.provider_link.unavailable",
-                AccountReadinessSeverityDto.Critical,
-                "Provider link unavailable",
-                $"Provider link status is {providerLinkStatus}.",
-                account.AccountId,
-                latestSync?.ProviderId,
-                latestSync?.ExternalAccountId,
-                latestSync?.Capability,
-                "Repair or verify the provider link before running account sync.",
-                ResolveEvidenceLink(latestSync)));
-        }
-
-        if (latestSync is null)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.sync.never_run",
-                AccountReadinessSeverityDto.Warning,
-                "Account sync has not run",
-                "No durable account sync history exists for this account.",
-                account.AccountId,
-                SuggestedAction: "Run the account sync or import account evidence before using account data for downstream workflows."));
-        }
-        else
-        {
-            if (latestSync.Status == AccountSyncStatusDto.Failed)
-            {
-                issues.Add(new AccountReadinessIssueDto(
-                    "account.sync.failed",
-                    AccountReadinessSeverityDto.Critical,
-                    "Latest account sync failed",
-                    latestSync.FailureMessage ?? $"Latest {latestSync.Capability} sync failed with {latestSync.FailureKind}.",
-                    account.AccountId,
-                    latestSync.ProviderId,
-                    latestSync.ExternalAccountId,
-                    latestSync.Capability,
-                    "Review provider connectivity, credentials, and the sync evidence before retrying.",
-                    ResolveEvidenceLink(latestSync)));
-            }
-
-            if (latestSync.FreshUntil is { } freshUntil && freshUntil < now)
-            {
-                issues.Add(new AccountReadinessIssueDto(
-                    "account.sync.stale",
-                    AccountReadinessSeverityDto.Warning,
-                    "Account sync is stale",
-                    $"Latest {latestSync.Capability} sync was fresh until {freshUntil:O}.",
-                    account.AccountId,
-                    latestSync.ProviderId,
-                    latestSync.ExternalAccountId,
-                    latestSync.Capability,
-                    "Run account sync again before relying on balances, positions, activity, or margin state.",
-                    ResolveEvidenceLink(latestSync)));
-            }
-
-            if (latestSync.SecurityMissingCount > 0)
-            {
-                issues.Add(new AccountReadinessIssueDto(
-                    "account.security_master.coverage_missing",
-                    AccountReadinessSeverityDto.Warning,
-                    "Security Master coverage gap",
-                    $"{latestSync.SecurityMissingCount} synced position(s) are missing Security Master coverage.",
-                    account.AccountId,
-                    latestSync.ProviderId,
-                    latestSync.ExternalAccountId,
-                    latestSync.Capability,
-                    "Map missing securities before posting security-linked activity or accepting reconciliation.",
-                    ResolveEvidenceLink(latestSync)));
-            }
-        }
-
-        if (RequiresMarginReadiness(account, latestSync, latestMargin))
-            AddMarginReadinessIssues(account, latestSync, latestMargin, now, issues);
-
-        if (string.IsNullOrWhiteSpace(account.LedgerReference))
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.ledger_mapping.missing",
-                AccountReadinessSeverityDto.Critical,
-                "Ledger mapping missing",
-                "Account does not have a ledger reference.",
-                account.AccountId,
-                latestSync?.ProviderId,
-                latestSync?.ExternalAccountId,
-                latestSync?.Capability,
-                "Map the account to a ledger reference before posting account activity."));
-        }
-
-        if (openBreakCount > 0)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.reconciliation.breaks_open",
-                AccountReadinessSeverityDto.Warning,
-                "Unresolved reconciliation breaks",
-                $"{openBreakCount} account reconciliation break(s) remain open.",
-                account.AccountId,
-                latestSync?.ProviderId,
-                latestSync?.ExternalAccountId,
-                latestSync?.Capability,
-                "Review and resolve reconciliation breaks before accepting account readiness."));
-        }
-
-        return new AccountReadinessSnapshotDto(
-            account.AccountId,
-            now,
-            providerLinkStatus,
-            latestSync?.Status,
-            lastSuccessfulSync?.CompletedAt ?? lastSuccessfulSync?.AttemptedAt,
-            latestSync?.FreshUntil,
-            IsReady: issues.Count == 0,
-            Issues: issues);
-    }
-
-    private static bool RequiresMarginReadiness(
-        AccountSummaryDto account,
-        AccountSyncHistoryEntryDto? latestSync,
-        MarginSnapshotDto? latestMargin)
-        => account.AccountType == AccountTypeDto.Margin
-           || latestMargin is not null
-           || string.Equals(latestSync?.Capability, "margin-sync", StringComparison.OrdinalIgnoreCase)
-           || string.Equals(latestSync?.Capability, "brokerage-margin", StringComparison.OrdinalIgnoreCase);
-
-    private static void AddMarginReadinessIssues(
-        AccountSummaryDto account,
-        AccountSyncHistoryEntryDto? latestSync,
-        MarginSnapshotDto? latestMargin,
-        DateTimeOffset now,
-        List<AccountReadinessIssueDto> issues)
-    {
-        if (latestMargin is null)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.snapshot.missing",
-                AccountReadinessSeverityDto.Critical,
-                "Margin snapshot missing",
-                "Margin account does not have an effective-dated margin snapshot.",
-                account.AccountId,
-                latestSync?.ProviderId,
-                latestSync?.ExternalAccountId,
-                latestSync?.Capability,
-                "Import or sync margin requirements before accepting account readiness.",
-                ResolveEvidenceLink(latestSync)));
-            return;
-        }
-
-        var evidenceLink = ResolveMarginEvidenceLink(latestMargin) ?? ResolveEvidenceLink(latestSync);
-
-        if (latestMargin.MarginType == MarginModelTypeDto.Unsupported)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.model.unsupported",
-                AccountReadinessSeverityDto.Critical,
-                "Unsupported margin model",
-                "Latest margin snapshot uses an unsupported margin model.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Map the provider margin model to a supported Reg T, portfolio margin, or house margin policy.",
-                evidenceLink));
-        }
-
-        if (latestMargin.FreshUntil is { } freshUntil && freshUntil < now)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.snapshot.stale",
-                AccountReadinessSeverityDto.Warning,
-                "Margin snapshot is stale",
-                $"Latest margin snapshot was fresh until {freshUntil:O}.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Refresh margin state before relying on buying power, excess liquidity, or margin-call status.",
-                evidenceLink));
-        }
-
-        if (latestMargin.MissingRequirementCount > 0
-            || (latestMargin.Requirements.Count == 0 && latestMargin.MaintenanceMargin.GetValueOrDefault() > 0m))
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.requirements.missing",
-                AccountReadinessSeverityDto.Critical,
-                "Margin requirement data missing",
-                latestMargin.MissingRequirementCount > 0
-                    ? $"{latestMargin.MissingRequirementCount} position-level margin requirement(s) are missing."
-                    : "Account-level maintenance margin exists without position-level margin requirements.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Sync or import provider position-level margin requirements before accepting readiness.",
-                evidenceLink));
-        }
-
-        if (latestMargin.ExcessLiquidity is < 0m)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.excess_liquidity.negative",
-                AccountReadinessSeverityDto.Critical,
-                "Negative excess liquidity",
-                $"Excess liquidity is {latestMargin.ExcessLiquidity.Value} {latestMargin.Currency}.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Review margin utilization and provider margin-call state before trading.",
-                evidenceLink));
-        }
-
-        if (latestMargin.MarginCallStatus is MarginCallStatusDto.Active or MarginCallStatusDto.Potential)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                latestMargin.MarginCallStatus == MarginCallStatusDto.Active
-                    ? "account.margin.call.active"
-                    : "account.margin.call.potential",
-                latestMargin.MarginCallStatus == MarginCallStatusDto.Active
-                    ? AccountReadinessSeverityDto.Critical
-                    : AccountReadinessSeverityDto.Warning,
-                latestMargin.MarginCallStatus == MarginCallStatusDto.Active
-                    ? "Margin call active"
-                    : "Potential margin call",
-                $"Latest margin snapshot reports {latestMargin.MarginCallStatus} margin-call status.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Resolve or approve the margin exception before accepting account readiness.",
-                evidenceLink));
-        }
-
-        if (latestMargin.MissingCollateralClassificationCount > 0)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.collateral_classification.missing",
-                AccountReadinessSeverityDto.Warning,
-                "Collateral classification missing",
-                $"{latestMargin.MissingCollateralClassificationCount} collateral or position classification(s) are missing.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Classify collateral eligibility and haircuts before relying on margin availability.",
-                evidenceLink));
-        }
-
-        if (latestMargin.ConcentrationLimitBreachCount > 0)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.concentration_limit.breached",
-                AccountReadinessSeverityDto.Warning,
-                $"{latestMargin.ConcentrationLimitBreachCount} concentration limit breach(es)",
-                "Latest margin snapshot reports concentration-limit pressure.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Review concentration limits and margin exception approval before accepting readiness.",
-                evidenceLink));
-        }
-
-        if (latestMargin.IsLiveAccount && !latestMargin.ApprovedForLiveMargin)
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.live_approval.missing",
-                AccountReadinessSeverityDto.Critical,
-                "Live margin approval missing",
-                "Live margin account has not been explicitly approved for governed live-account use.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Capture governance approval before using this live margin account for trading or posting.",
-                evidenceLink));
-        }
-
-        if (!string.IsNullOrWhiteSpace(latestSync?.ProviderId)
-            && !string.IsNullOrWhiteSpace(latestMargin.ProviderId)
-            && !string.Equals(latestSync.ProviderId, latestMargin.ProviderId, StringComparison.OrdinalIgnoreCase))
-        {
-            issues.Add(new AccountReadinessIssueDto(
-                "account.margin.provider_mismatch",
-                AccountReadinessSeverityDto.Warning,
-                "Margin provider mismatch",
-                $"Latest sync provider is {latestSync.ProviderId}, but latest margin snapshot provider is {latestMargin.ProviderId}.",
-                account.AccountId,
-                latestMargin.ProviderId,
-                latestMargin.ExternalAccountId,
-                "margin",
-                "Verify provider account mapping before accepting margin readiness.",
-                evidenceLink));
-        }
-    }
-
-    private static AccountProviderLinkStatusDto InferProviderLinkStatus(AccountSummaryDto account)
-    {
-        if (!string.IsNullOrWhiteSpace(account.Institution))
-            return AccountProviderLinkStatusDto.Linked;
-        if (account.AccountType == AccountTypeDto.Bank && !string.IsNullOrWhiteSpace(account.BankDetails?.BankName))
-            return AccountProviderLinkStatusDto.Linked;
-        return AccountProviderLinkStatusDto.NotLinked;
-    }
-
-    private static string? ResolveEvidenceLink(AccountSyncHistoryEntryDto? latestSync)
-        => NormalizeOptional(latestSync?.RawEvidencePath) ?? NormalizeOptional(latestSync?.ProjectionEvidencePath);
-
-    private static string? ResolveMarginEvidenceLink(MarginSnapshotDto? latestMargin)
-        => NormalizeOptional(latestMargin?.SnapshotEvidencePath) ?? NormalizeOptional(latestMargin?.AgreementEvidencePath);
 
     private static string RequireText(string? value, string parameterName)
     {

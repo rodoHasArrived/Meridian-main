@@ -2,6 +2,7 @@ using FluentAssertions;
 using Meridian.Contracts.Banking;
 using Meridian.FinancialOperations.Banking;
 using Meridian.Storage.Banking;
+using Meridian.Tests.FinancialOperations.Banking;
 using Meridian.TestSupport;
 using Npgsql;
 using Xunit;
@@ -25,6 +26,13 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
         {
             await _server.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    [BankingDatabaseFact]
+    public async Task PaymentLifecycle_MatchesSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_contract", CancellationToken.None);
+        await BankingServiceContractTests.AssertPaymentContractAsync(service);
     }
 
     [BankingDatabaseFact]
@@ -284,6 +292,15 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
             "checker", "independent approval", DateTimeOffset.UtcNow, cts.Token);
         checker!.Status.Should().Be(PaymentApprovalStatus.Approved);
         checker.InitiatedBy.Should().Be("Maker");
+    }
+
+    [BankingDatabaseFact]
+    public async Task ConcurrentEvidenceIdentityConflict_RetainsOneCanonicalResult()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var (_, service) = await CreateServiceAsync("banking_conflicting_evidence", cts.Token);
+        await Meridian.Tests.FinancialOperations.Banking.BankingServiceContractTests
+            .AssertConcurrentEvidenceIdentityConflictAsync(service);
     }
 
     [BankingDatabaseFact]

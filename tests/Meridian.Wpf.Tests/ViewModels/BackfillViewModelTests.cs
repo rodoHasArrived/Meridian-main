@@ -231,13 +231,15 @@ public sealed class BackfillViewModelTests
             "Updated",
             "Error");
 
-        section.GapItemsTable.Title.Should().Be("Backfill gap analysis");
+        section.GapItemsTable.Title.Should().Be("Backfill request preview");
         section.GapItemsTable.Rows.Should().BeSameAs(section.GapItems);
         section.GapItemsTable.Columns.Select(static column => column.Header).Should().ContainInOrder(
             "Symbol",
-            "Coverage",
-            "Gap Days",
-            "Coverage %");
+            "Est. bars",
+            "Files",
+            "Dates from file names");
+        section.GapItemsTable.Columns.Select(static column => column.Header).Should().NotContain("Gap Days",
+            "a file date range and one day's availability cannot establish how many sessions are missing");
     }
 
     [Fact]

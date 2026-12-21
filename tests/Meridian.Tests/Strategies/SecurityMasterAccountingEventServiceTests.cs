@@ -542,7 +542,8 @@ public sealed class SecurityMasterAccountingEventServiceTests
     {
         var service = new SecurityMasterAccountingEventService();
 
-        var result = service.Generate(CreateRequest());
+        // A successful lookup returning no rows is evidence of a missing receipt.
+        var result = service.Generate(CreateRequest(actualActivity: []));
 
         result.ExpectedEvents.Should().Contain(item => item.EventKind == ExpectedAccountingEventKindDto.ReceiveCashInterest);
         result.Issues.Should().Contain(issue =>
@@ -855,6 +856,8 @@ public sealed class SecurityMasterAccountingEventServiceTests
 
         result.ExpectedEvents.Count(item =>
             item.EventKind == ExpectedAccountingEventKindDto.RecognizePrincipalPaydown).Should().Be(2);
+        result.ExpectedEvents.Where(item => item.EventKind == ExpectedAccountingEventKindDto.RecognizePrincipalPaydown)
+            .Select(item => item.InputSnapshot.PositionVersion).Should().Equal(7L, 8L);
         projector.Requests.Select(static request => request.PositionVersion).Should().Equal(7, 8);
         projector.Requests.Select(static request => request.ExpectedPositionVersion).Should().Equal(7, 8);
     }
@@ -1050,6 +1053,144 @@ public sealed class SecurityMasterAccountingEventServiceTests
         service.Generate(request with { PeriodStart = request.PeriodEnd, PeriodEnd = request.PeriodEnd.AddMonths(1) })
             .Issues.Should().BeEmpty();
         service.Generate(request with { PeriodEnd = request.PeriodEnd.AddMonths(1) }).Issues.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(1, "EUR")]
+    [InlineData(8, "EUR")]
+    [InlineData(1, "")]
+    public void Generate_EqualNominalAmounts_InDifferentOrUnknownCurrencies_DoNotReconcile(int count, string currency)
+    {
+        var request = CreateRequest();
+        var positions = Enumerable.Range(0, count).Select(i => request.Positions.Single() with { AccountId = $"a{i}" }).ToArray();
+        var rows = positions.SelectMany(p => Enumerable.Repeat(new SecurityActualCashActivity(
+            "broker", "observed", p.AccountId, BondSecurityId, "BOND1", 1500m, 0m, 1500m, new DateOnly(2026, 1, 31),
+            "Income")
+        { Currency = currency }, 2)).ToArray();
+        var result = new SecurityMasterAccountingEventService().Generate(request with { Positions = positions, ActualActivity = rows });
+
+        result.Issues.Should().HaveCount(count).And.OnlyContain(i =>
+            i.Code == "SM_ACTUAL_CASH_CURRENCY_MISMATCH" && i.ActualAmount == null);
+    }
+
+    [Fact]
+    public void Generate_StalePartialPayment_IsInconclusive()
+    {
+        var result = new SecurityMasterAccountingEventService().Generate(CreateRequest() with
+        {
+            ActualActivity = [new("broker", "retained", "acct-1", BondSecurityId, "BOND1",
+                1500m, 0m, 1500m, new DateOnly(2026, 1, 31), "Income") { Currency = "USD" }],
+            UnavailableCashAccounts = new Dictionary<string, string> { ["acct-1"] = "Stale" }
+        });
+
+        result.Issues.Should().ContainSingle(i => i.Code == "SM_ACTUAL_CASH_UNAVAILABLE" && i.ActualAmount == 1500m);
+        result.Issues.Should().NotContain(i => i.Code == "ACCRUAL_AMOUNT_MISMATCH");
+    }
+
+    [Fact]
+    public void Generate_FactorHash_BindsObservationDateAndSourceIdentity()
+    {
+        var service = new SecurityMasterAccountingEventService();
+        var factor = new SecurityFactorObservation(BondSecurityId, new DateOnly(2026, 1, 15), 1m, .98m,
+            "custodian", "receipt-a", "checksum-a");
+        string Hash(SecurityFactorObservation row) => service.Generate(CreateRequest(factorSchedule: [row])).ExpectedEvents
+            .Single(e => e.EventKind == ExpectedAccountingEventKindDto.RecognizePrincipalPaydown).InputSnapshot.SourceHash;
+
+        new[] { Hash(factor), Hash(factor with { AsOfDate = factor.AsOfDate.AddDays(1) }),
+            Hash(factor with { SourceContentHash = "checksum-b" }), Hash(factor with { EvidenceLink = "receipt-b" }) }
+            .Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public void Generate_NoCashSource_MakesNoAssertionThatPaymentIsMissing()
+    {
+        var result = new SecurityMasterAccountingEventService().Generate(CreateRequest());
+
+        var issue = result.Issues.Should().ContainSingle().Subject;
+        issue.Code.Should().Be("SM_ACTUAL_CASH_UNAVAILABLE");
+        issue.ExpectedAmount.Should().Be(3_000m);
+        issue.ActualAmount.Should().BeNull();
+    }
+
+    [Fact]
+    public void Generate_IncompleteAccounts_KeepPositiveEvidenceAndOnlyReportMissingForCoveredAccounts()
+    {
+        var request = CreateRequest();
+        var position = request.Positions.Single();
+        var unavailable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ACCT-1"] = "No link",
+            ["acct-3"] = "Stale"
+        };
+        var result = new SecurityMasterAccountingEventService().Generate(request with
+        {
+            Positions = [position, position with { AccountId = "acct-2" }, position with { AccountId = "acct-3" }],
+            UnavailableCashAccounts = unavailable,
+            ActualActivity = [new("broker", "retained", "acct-3", BondSecurityId, "BOND1",
+                3_000m, 0m, 3_000m, new DateOnly(2026, 1, 31), "Income")]
+        });
+
+        result.Issues.Should().HaveCount(2);
+        result.Issues.Should().ContainSingle(i => i.Code == "SM_ACTUAL_CASH_UNAVAILABLE"
+            && i.AccountId == "acct-1" && i.Reason.Contains("No link"));
+        result.Issues.Should().ContainSingle(i => i.Code == "ACCRUAL_ACTUAL_EVENT_MISSING" && i.AccountId == "acct-2");
+    }
+
+    [Theory]
+    [InlineData("guess")]
+    [InlineData("ACT/ACT ICMA")]
+    [InlineData("BUS/252")]
+    public void Generate_UnknownOrContextDependentDayCount_RefusesDefaultAccrual(string dayCount)
+    {
+        var security = CreateFixedCouponSecurity("Bond");
+        security = security with { FixedIncomeTerms = security.FixedIncomeTerms! with { DayCountConvention = dayCount } };
+        var result = new SecurityMasterAccountingEventService().Generate(CreateRequest(security));
+
+        result.Issues.Should().ContainSingle(i => i.Code == "SM_DAY_COUNT_UNSUPPORTED");
+        result.ExpectedEvents.Should().BeEmpty();
+        result.JournalPreviews.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Generate_AccrualInputIdentity_IsCultureIndependentAndSensitiveToTermsAndVersions()
+    {
+        var service = new SecurityMasterAccountingEventService();
+        var security = CreateFixedCouponSecurity("Bond") with { SourceVersion = 8 };
+        var terms = security.FixedIncomeTerms!;
+        var position = CreateRequest().Positions.Single();
+        AccrualInputSnapshotDto Snapshot(SecurityMasterAccountingSecurity s, SecurityMasterAccountingPosition? p = null)
+            => service.Generate(CreateRequest(s, p)).ExpectedEvents
+                .Single(e => e.EventKind == ExpectedAccountingEventKindDto.AccrueInterestIncome).InputSnapshot;
+        var baseline = Snapshot(security);
+        baseline.InputVersion.Should().Be("security-accounting-input-v2");
+        baseline.SecurityVersion.Should().Be(8);
+        baseline.CouponRateUnit.Should().Be(RateUnit.Fraction);
+        baseline.PositionId.Should().Be(BondPositionId);
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            foreach (var culture in new[] { "fr-FR", "th-TH" })
+            {
+                System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(culture);
+                Snapshot(security).SourceHash.Should().Be(baseline.SourceHash);
+            }
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = previous;
+        }
+
+        var changes = new[]
+        {
+            Snapshot(security with { Currency = "EUR" }),
+            Snapshot(security with { SourceVersion = 9 }),
+            Snapshot(security with { FixedIncomeTerms = terms with { CouponRateUnit = RateUnit.Percent } }),
+            Snapshot(security with { FixedIncomeTerms = terms with { MaturityDate = new DateOnly(2030, 1, 2) } }),
+            Snapshot(security with { FixedIncomeTerms = terms with { CouponRate = 0.060000000001m } }),
+            Snapshot(security, position with { PositionVersion = 2 }),
+            Snapshot(security, position with { PositionId = Guid.NewGuid() })
+        };
+        changes.Select(s => s.SourceHash).Append(baseline.SourceHash).Should().OnlyHaveUniqueItems();
     }
 
     private static SecurityMasterAccountingSecurity CreateFixedCouponSecurity(string assetClass)

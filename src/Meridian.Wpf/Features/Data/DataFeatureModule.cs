@@ -75,6 +75,7 @@ public sealed class DataFeatureModule : IDesktopFeatureModule
         services.AddWorkspaceScoped<IDataWorkspaceShellPresentationService, DataWorkspaceShellPresentationService>();
         services.AddTransient<DataWorkspaceShellViewModel>();
         services.AddTransient<DataWorkspaceShellPage>();
+        services.AddSingleton<IWorkstationFinancialSyncApiClient, WorkstationFinancialSyncApiClient>();
         services.AddTransient<DataCalendarService>();
         services.TryAddSingleton<ProviderDataReadModelService>();
         services.AddTransient<ProviderDataProjectionViewModel>();
@@ -93,7 +94,15 @@ public sealed class DataFeatureModule : IDesktopFeatureModule
         services.AddSingleton<ActivityFeedService>(_ => ActivityFeedService.Instance);
         services.AddSingleton<CommandPaletteService>(_ => CommandPaletteService.Instance);
         services.AddSingleton<SymbolManagementService>(_ => SymbolManagementService.Instance);
-        services.AddSingleton<BackfillService>(_ => BackfillService.Instance);
+        services.AddSingleton<BackfillService>(sp =>
+        {
+            var session = sp.GetRequiredService<DesktopAuthenticationSession>();
+            return new BackfillService(sp.GetRequiredService<BackfillApiService>(),
+                sp.GetRequiredService<BackfillCheckpointService>(),
+                () => session.TryGetAuthenticatedActor(out var actor)
+                    ? (session.CurrentUser?.CompanyId, actor, session.IsAnonymousDevelopmentSession)
+                    : null);
+        });
         services.AddSingleton<IDataQualityApiClient, DataQualityApiClient>();
         services.AddSingleton<IDataQualityPresentationService, DataQualityPresentationService>();
         services.AddTransient<IDataQualityRefreshService, DataQualityRefreshService>();

@@ -75,6 +75,10 @@ public sealed partial class PostgresAssetOperationsProjectionStore
             union all
             select (payload -> 'projectionLineage')::text
             from {Qualified("position_economic_state_projections")}
+            where projection_run_id = @projection_run_id
+            union all
+            select payload::text
+            from {Qualified("position_projection_lineages")}
             where projection_run_id = @projection_run_id;
             """;
         command.Parameters.AddWithValue("projection_run_id", lineage.ProjectionRunId);

@@ -2,6 +2,7 @@ using Meridian.Backtesting.Portfolio;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Backtesting.FillModels;
 
@@ -25,9 +26,9 @@ internal sealed class MarketImpactFillModel(
     /// price to zero or below and corrupts cash and P&amp;L. Half the base price is already far
     /// beyond any realistic single-bar impact, so the cap only guards degenerate inputs.
     /// </summary>
-    internal const decimal MaxImpactFraction = 0.5m;
+    internal static decimal MaxImpactFraction => FillLiquidity.MaxImpactFraction;
 
-    private readonly decimal _maxParticipationRate = Math.Clamp(maxParticipationRate, 0m, 1m);
+    internal ReplayTickHistory? TickHistory { get; init; }
 
     public OrderFillResult TryFill(Order order, MarketEvent evt) => TryFill(order, evt, long.MaxValue);
 
@@ -41,81 +42,28 @@ internal sealed class MarketImpactFillModel(
             return new OrderFillResult(order, [], RemoveOrder: true);
 
         var isBuy = order.Quantity > 0;
-        var (trigger, price) = OrderFillRules.EvaluateBar(order, bar, conservatism);
-        if (trigger.Action.IsResting)
+        var (trigger, price, bound) = OrderFillRules.EvaluateBar(order, bar, conservatism, slippageBasisPoints);
+        if (price is not { } baseFillPrice || bar.Volume <= 0)
             return BarTimeInForce.NoFillThisBar(order, trigger);
 
-        if (price is not { } baseFillPrice)
-        {
+        var quantity = FillLiquidity.BarQuantity(order.RemainingQuantity, bar.Volume,
+            availableVolume, maxParticipationRate, BarTimeInForce.AllowsPartialFill(order));
+        if (quantity == 0)
             return BarTimeInForce.NoFillThisBar(order, trigger);
-        }
 
-        if (trigger.Action.IsMarket)
-            baseFillPrice = OrderFillRules.ApplySlippage(baseFillPrice, slippageBasisPoints, isBuy);
-
-        // A zero-volume bar has no traded liquidity to fill against. Treating it as volume 1
-        // turned any order into a huge participation rate (and unbounded impact), so leave the
-        // order working until a bar with volume arrives — the same outcome the participation cap
-        // already produces for such bars.
-        if (bar.Volume <= 0)
-        {
-            return BarTimeInForce.NoFillThisBar(order, trigger);
-        }
-
-        var remainingAbsolute = order.RemainingQuantity;
-        var fillableAbsolute = Math.Min(ComputeFillableQuantity(remainingAbsolute, bar.Volume), Math.Max(availableVolume, 0L));
-
-        if (fillableAbsolute == 0)
-        {
-            return BarTimeInForce.NoFillThisBar(order, trigger);
-        }
-
-        if (fillableAbsolute < remainingAbsolute && !BarTimeInForce.AllowsPartialFill(order))
-        {
-            return BarTimeInForce.NoFillThisBar(order, trigger);
-        }
-
-        // Calculate participation rate and market impact
-        var participationRate = (decimal)fillableAbsolute / bar.Volume;
-        var impactFraction = Math.Min(
-            MaxImpactFraction,
-            impactCoefficient * (decimal)Math.Sqrt((double)participationRate));
-
-        // Determine number of partial fills based on order size vs. bar volume
-        var numFills = participationRate > 0.05m
-            ? Math.Min(maxPartialFills, (int)Math.Ceiling(participationRate * 10m))
-            : 1;
-        numFills = Math.Max(numFills, 1);
-
+        var tick = TickHistory?.TickAt(order.Symbol, evt.Timestamp) ?? 0m;
+        var plan = FillLiquidity.PlanImpact(quantity, bar.Volume, impactCoefficient, maxPartialFills);
         var fills = new List<FillEvent>();
         var commissionOrder = order;
-        var perSliceQuantity = fillableAbsolute / numFills;
-        var remainder = fillableAbsolute % numFills;
-
-        for (var i = 0; i < numFills; i++)
+        for (var i = 0; i < plan.Slices; i++)
         {
-            var sliceQty = perSliceQuantity + (i < remainder ? 1 : 0);
+            var sliceQty = plan.QuantityAt(i);
             if (sliceQty == 0)
+                break;
+
+            if (plan.PriceAt(i, isBuy, baseFillPrice, bound, tick).ExecutablePrice is not { } fillPrice)
                 continue;
 
-            // Impact increases with each slice (cumulative participation)
-            var cumulativeParticipation = (decimal)(i + 1) / numFills;
-            var sliceImpact = impactFraction * cumulativeParticipation;
-
-            var fillPrice = isBuy
-                ? baseFillPrice * (1m + sliceImpact)
-                : baseFillPrice * (1m - sliceImpact);
-
-            // Ensure limit orders don't exceed limit price
-            if (trigger.Action.IsLimit)
-            {
-                if (isBuy && fillPrice > order.LimitPrice!.Value)
-                    continue;
-                if (!isBuy && fillPrice < order.LimitPrice!.Value)
-                    continue;
-            }
-
-            fillPrice = Math.Round(fillPrice, 4);
             var signedQuantity = isBuy ? sliceQty : -sliceQty;
             var commission = OrderCommission.CalculateIncrement(commissionModel, commissionOrder, signedQuantity, fillPrice);
             commissionOrder = commissionOrder with
@@ -129,10 +77,10 @@ internal sealed class MarketImpactFillModel(
                 order.OrderId,
                 order.Symbol,
                 signedQuantity,
-                Math.Round(fillPrice, 4),
+                fillPrice,
                 commission,
                 evt.Timestamp,
-                order.AccountId));
+                order.AccountId, order.TargetLotId));
         }
 
         if (fills.Count == 0)
@@ -153,16 +101,5 @@ internal sealed class MarketImpactFillModel(
 
         return BarTimeInForce.AfterAttempt(order, trigger, fills, totalFilled,
             commissionOrder.CommissionCharged, commissionOrder.FilledNotional);
-    }
-
-    private long ComputeFillableQuantity(long remainingAbsolute, long barVolume)
-    {
-        if (_maxParticipationRate <= 0m)
-            return remainingAbsolute;
-        if (barVolume <= 0)
-            return 0L;
-
-        var barVolumeCap = (long)(barVolume * _maxParticipationRate);
-        return Math.Min(remainingAbsolute, Math.Max(0L, barVolumeCap));
     }
 }

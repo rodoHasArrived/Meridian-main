@@ -1,7 +1,9 @@
+using Meridian.Storage.Lifecycle;
+
 namespace Meridian.Storage.Policies;
 
 /// <summary>
-/// Decides which files under the shared data root market-data retention may delete.
+/// Excludes other owners' records from market-data maintenance and retention.
 /// </summary>
 /// <remarks>
 /// The data root holds market data (laid out by symbol, date, type, source or asset class, so its
@@ -83,4 +85,37 @@ public static class MarketDataRetentionScope
             && topLevel[0] is not '_' and not '.'
             && !ProtectedTopLevelDirectories.Contains(topLevel);
     }
+
+    /// <summary>
+    /// Check both the physical path and the path inside the configured tier. A tier named
+    /// "hot" must not turn hot/portfolios into market data, and configuring portfolios itself
+    /// as a tier must not turn an owned snapshot into an unprotected file.
+    /// </summary>
+    public static bool IsEligible(StorageOptions options, string filePath)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!IsEligible(options.RootPath, filePath))
+            return false;
+
+        if (options.Tiering?.Tiers is not { Count: > 0 })
+            return true;
+
+        var location = MarketDataStorageLocation.Resolve(options, filePath);
+        return location.TierName is null
+            || IsEligible(options.RootPath, Path.Combine(options.RootPath, location.TierRelativePath));
+    }
+
+    /// <summary>Legacy and current event names used by the desktop retention guardrails.</summary>
+    public static string? ClassifyMarketDataType(string? type) => type?.ToLowerInvariant() switch
+    {
+        "trade" or "trades" or "tick" or "ticks" or "historicaltrade" or "optiontrade" => "Tick",
+        "bar" or "bars" or "ohlc" or "historicalbar" or "aggregatebar" => "Bar",
+        "quote" or "quotes" or "bbo" or "bboquote" or "historicalquote" or "optionquote" => "Quote",
+        "depth" or "l2" or "l2snapshot" => "Depth",
+        _ => null
+    };
+
+    // Test a child to distinguish a protected directory from a flat file at the root.
+    internal static bool IsEligibleDirectory(StorageOptions options, string directory)
+        => IsEligible(options, Path.Combine(directory, "_"));
 }

@@ -289,8 +289,12 @@ public sealed partial class BrokeragePortfolioSyncService
             if (!await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false))
                 continue;
 
-            states.Add(projection.AccountState ?? BrokerReportedAccountState.NotReported(
-                projection.FundAccountId, projection.Link, projection.SyncedAt));
+            var state = projection.AccountState ?? BrokerReportedAccountState.NotReported(
+                projection.FundAccountId, projection.Link, projection.SyncedAt);
+            // A view retained before the environment was recorded on the state still has it on its link.
+            states.Add(state.Environment is null && !string.IsNullOrWhiteSpace(projection.Link.Environment)
+                ? state with { Environment = projection.Link.Environment.Trim() }
+                : state);
         }
 
         return states
@@ -316,7 +320,10 @@ public sealed partial class BrokeragePortfolioSyncService
             || !await IsForActiveLinkAsync(projection, ct).ConfigureAwait(false))
             return null;
 
-        return projection.AccountState;
+        // A view retained before the environment was recorded on the state still has it on its link.
+        return projection.AccountState is { Environment: null } state && !string.IsNullOrWhiteSpace(projection.Link.Environment)
+            ? state with { Environment = projection.Link.Environment.Trim() }
+            : projection.AccountState;
     }
 
 }
@@ -337,7 +344,10 @@ public static class BrokerReportedAccountState
             TransfersBlocked: null, ShortingEnabled: null, OptionsApprovedLevel: null, OptionsTradingLevel: null,
             Restrictions: [], Currency: null, Cash: null, Equity: null, BuyingPower: null, MarginDebit: null,
             MaintenanceMargin: null, ExcessLiquidity: null, IsComplete: false, CompletenessIssues: [])
-        { LinkId = link.LinkId };
+        { LinkId = link.LinkId, Environment = StatedEnvironment(link) };
+
+    private static string? StatedEnvironment(WorkstationBrokerageAccountLinkDto link)
+        => string.IsNullOrWhiteSpace(link.Environment) ? null : link.Environment.Trim();
 
     public static BrokerReportedAccountStateDto From(
         Guid fundAccountId,
@@ -389,6 +399,20 @@ public static class BrokerReportedAccountState
             ExcessLiquidity: account.ExcessLiquidity,
             IsComplete: portfolio.IsComplete,
             CompletenessIssues: issues)
-        { LinkId = link.LinkId };
+        {
+            LinkId = link.LinkId,
+            Environment = StatedEnvironment(link),
+            // These carry no gap flag of their own. Without a denomination none of them can be
+            // attributed to a currency, so they are withheld with it.
+            SettledCash = Denominated(account.SettledCash),
+            UnsettledCash = Denominated(account.UnsettledCash),
+            InitialMargin = Denominated(account.InitialMargin),
+            RegTBuyingPower = Denominated(account.RegTBuyingPower),
+            SpecialMemorandumAccount = Denominated(account.SpecialMemorandumAccount),
+            LongMarketValue = Denominated(account.LongMarketValue),
+            ShortMarketValue = Denominated(account.ShortMarketValue)
+        };
+
+        decimal? Denominated(decimal? amount) => account.ReportedCurrency is null ? null : amount;
     }
 }

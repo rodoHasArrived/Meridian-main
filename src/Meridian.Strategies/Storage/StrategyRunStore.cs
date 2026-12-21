@@ -61,6 +61,10 @@ public sealed class StrategyRunStore : IStrategyRepository
         _ledgerArchive = ledgerArchive;
     }
 
+    /// <summary>Checks host composition without exposing the history writer to consumers.</summary>
+    public bool UsesHistory(IOperationalCaseHistoryStore history) =>
+        history is not null && ReferenceEquals(history, _historyStore);
+
     /// <inheritdoc/>
     public async Task RecordRunAsync(StrategyRunEntry entry, CancellationToken ct = default)
     {
@@ -104,6 +108,25 @@ public sealed class StrategyRunStore : IStrategyRepository
         var normalized = NormalizeOperationalMetadata(SnapshotEntry(
             await ArchiveLedgerAsync(entry, ct).ConfigureAwait(false)));
         var snapshotJson = JsonSerializer.Serialize(normalized, StrategyRunPersistenceJson.Options);
+        if (snapshotJson.Length > OperationalCaseHistoryHashing.MaxDataValueLength
+            && normalized.Metrics?.EngineMetadata?.InputCoverage is { SecurityInputs: { Count: > 0 } rows } coverage)
+        {
+            // Preserve one digest of the complete observed population. A prefix of
+            // the rows would imply a different experiment and conceal omissions.
+            var summary = new Meridian.Contracts.SecurityMaster.OmittedReplaySecurityInputs(
+                coverage.SecurityInputsHash!, rows.Count, rows.Sum(r => (long)r.TickChanges.Count));
+            normalized = normalized with
+            {
+                Metrics = normalized.Metrics with
+                {
+                    EngineMetadata = normalized.Metrics.EngineMetadata with
+                    {
+                        InputCoverage = coverage with { SecurityInputs = null, OmittedSecurityInputs = summary }
+                    }
+                }
+            };
+            snapshotJson = JsonSerializer.Serialize(normalized, StrategyRunPersistenceJson.Options);
+        }
         if (snapshotJson.Length > OperationalCaseHistoryHashing.MaxDataValueLength)
         {
             throw new InvalidOperationException(

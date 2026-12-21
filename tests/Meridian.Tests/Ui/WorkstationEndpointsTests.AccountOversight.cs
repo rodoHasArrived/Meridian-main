@@ -232,8 +232,8 @@ public sealed partial class WorkstationEndpointsTests
             response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
 
-        _ = ownership.Received(5).ResolveAsync("oversight-fund", Arg.Any<CancellationToken>());
-        ownership.ReceivedCalls().Should().HaveCount(5, "no calls beyond those verified above are expected");
+        _ = ownership.Received(6).ResolveAsync("oversight-fund", Arg.Any<CancellationToken>());
+        ownership.ReceivedCalls().Should().HaveCount(6, "no calls beyond those verified above are expected");
         pricing.ReceivedCalls().Should().BeEmpty();
         forecasts.ReceivedCalls().Should().BeEmpty();
         Directory.Exists(cash.Root).Should().BeFalse();
@@ -565,6 +565,46 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task AccountOversight_ReceiptStressReadsRetainedCashWithoutPosting()
+    {
+        var bookId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var request = OversightForecastRequest(bookId, accountId);
+        var scope = request.Scope;
+        var hash = Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8("synthetic");
+        var observation = new AccountCashProvenanceDto("Bank", "row", hash, AccountCashEvidenceRole.Observation,
+            new("id", "https://example.test/row", hash, "Bank", "row", "Accepted", "reviewer",
+                OversightObservedAt.AddHours(-2), OversightDate, 1, OversightObservedAt.AddHours(-1),
+                "retainer", "AccountCash", scope.AccountId));
+        var baseline = AccountCashForecastEngine.Build(request with
+        {
+            CalculationVersion = AccountCashForecastEngine.NativeEngineVersion,
+            OpeningCash = new(scope.AccountId, scope.BookId, OversightDate, 100m, "USD", true, observation),
+            Flows = [new("due", "v1", scope.AccountId, scope.BookId, AccountCashFlowStatus.Expected,
+                "Coupon", 120.05m, "USD", OversightDate, OversightDate, OversightDate,
+                observation with { Role = AccountCashEvidenceRole.Projection })]
+        });
+        using var cash = new OversightCashFixture();
+        var store = new FileAccountCashForecastStore(cash.Root);
+        await store.InitializeAsync();
+        var service = new AccountCashForecastService(store);
+        await service.CaptureAsync(baseline.Inputs);
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
+            services.AddSingleton<IAccountCashForecastService>(service);
+        }, currentUserPermissions: UserPermission.ViewLedgerReports, mapLedgerApi: true);
+        var route = OversightBaseRoute(bookId, accountId) + "/cash-forecasts/" + baseline.SnapshotId + "/receipt-stress";
+        using var response = await app.GetTestClient().GetAsync(route + "?tenantId=forged");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var report = await response.Content.ReadFromJsonAsync<ReceiptStressDto>(OversightResponseJsonOptions);
+        report!.Scope.Should().Be(scope);
+        report.Currencies.Single().Receipts.Single().Amount.Should().Be(120.05m);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("\"amount\":\"120.05\"");
+        (await service.GetHistoryAsync(scope)).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task AccountOversight_PreviewUsesOnlyScopedRetainedInputs()
     {
         var bookId = Guid.NewGuid();
@@ -823,7 +863,8 @@ public sealed partial class WorkstationEndpointsTests
             OversightBaseRoute(bookId, accountId) + "/oversight/context",
             OversightBaseRoute(bookId, accountId) + "/close-price-sets/2026-05-31",
             OversightBaseRoute(bookId, accountId) + $"/close-price-sets/2026-05-31/{Guid.NewGuid():D}",
-            OversightBaseRoute(bookId, accountId) + "/cash-forecasts"];
+            OversightBaseRoute(bookId, accountId) + "/cash-forecasts",
+            OversightBaseRoute(bookId, accountId) + "/cash-forecasts/test/receipt-stress"];
 
     private static CreateSecurityClosePriceSetRequest OversightCreatePriceRequest(Guid bookId, Guid accountId)
         => new(accountId.ToString("D"), bookId.ToString("D"), OversightDate, OversightObservedAt,

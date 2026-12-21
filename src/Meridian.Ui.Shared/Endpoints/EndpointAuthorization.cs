@@ -3,6 +3,8 @@ using Meridian.Identity.Auth;
 using Meridian.Identity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -95,6 +97,8 @@ public sealed class EndpointNonMutatingMetadata
 /// </summary>
 public sealed class EndpointIndependentAuthenticationMetadata
 {
+    internal sealed record RequestBody(ReadOnlyMemory<byte> Bytes);
+
     public EndpointIndependentAuthenticationMetadata(string reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
@@ -663,7 +667,46 @@ public static class EndpointAuthorization
     public static TBuilder DeclareIndependentAuthentication<TBuilder>(this TBuilder builder, string reason)
         where TBuilder : IEndpointConventionBuilder
     {
-        builder.WithMetadata(new EndpointIndependentAuthenticationMetadata(reason));
+        const int limit = 64 * 1024;
+        builder.WithMetadata(new EndpointIndependentAuthenticationMetadata(reason), new RequestSizeLimitAttribute(limit));
+        builder.RequireRateLimiting(UiEndpoints.IndependentRateLimitPolicy);
+        // Wrap the completed delegate so even JSON model binding and hosts without a Kestrel
+        // size feature are bounded. Content-Length may be absent on streamed requests.
+        builder.Finally(endpoint =>
+        {
+            var next = endpoint.RequestDelegate!;
+            endpoint.RequestDelegate = async context =>
+            {
+                var request = context.Request;
+                if (request.ContentLength > limit)
+                {
+                    context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                    return;
+                }
+
+                var original = request.Body;
+                var bytes = new byte[limit + 1];
+                var count = await original.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false,
+                    cancellationToken: context.RequestAborted);
+                if (count > limit)
+                {
+                    context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                    return;
+                }
+
+                using var body = new MemoryStream(bytes, 0, count, writable: false);
+                context.Features.Set(new EndpointIndependentAuthenticationMetadata.RequestBody(bytes.AsMemory(0, count)));
+                request.Body = body;
+                try
+                {
+                    await next(context);
+                }
+                finally
+                {
+                    request.Body = original;
+                }
+            };
+        });
         return builder;
     }
 
