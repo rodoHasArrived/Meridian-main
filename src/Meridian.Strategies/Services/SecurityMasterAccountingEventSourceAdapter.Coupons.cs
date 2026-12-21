@@ -2,6 +2,7 @@ using System.Globalization;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Workstation;
 
 namespace Meridian.Strategies.Services;
 
@@ -21,6 +22,7 @@ public sealed partial class SecurityMasterAccountingEventSourceAdapter
     {
         var byId = securities.ToDictionary(s => s.SecurityId);
         var periods = coverage.ToDictionary(c => c.SecurityId);
+        var timelines = new Dictionary<Guid, IReadOnlyList<SecurityTermsValidTimeSegment>>();
         var holdings = new Dictionary<(Guid, DateOnly), AccountBondHoldingsSnapshotDto?>();
         var counts = positions.GroupBy(p => (p.SecurityId, AccountKey(p.AccountId))).ToDictionary(g => g.Key, g => g.Count());
         for (var i = 0; i < positions.Length; i++)
@@ -92,6 +94,31 @@ public sealed partial class SecurityMasterAccountingEventSourceAdapter
             var due = projection.CashFlows.Where(f => f.PaymentDate >= start && f.PaymentDate < end && f.Interest > 0m).ToArray();
             if (due.Length == 0)
                 return new([]);
+            // A January payment can have earned interest since the previous July. Single
+            // terms for January alone cannot authorize applying January's rate to that period.
+            if (_validTime is null || security.TermsHistory?.Intervals.LastOrDefault()?.Sources.LastOrDefault() is not { } governing
+                || due.Any(row => row.AccrualStart >= row.AccrualEnd || row.AccrualStart >= row.PaymentDate))
+                return Unknown("A dated earning period and governing coupon terms are required.");
+            if (!timelines.TryGetValue(id, out var timeline))
+            {
+                timeline = await _validTime.GetTimelineAsync(id, knownAt, ct).ConfigureAwait(false);
+                timelines.Add(id, timeline);
+            }
+
+            static DateTimeOffset Midnight(DateOnly day) => new(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            var throughPayment = Midnight(due.Max(row => row.PaymentDate)).AddTicks(1);
+            var accrualEnd = Midnight(due.Max(row => row.AccrualEnd));
+            var earned = AccountingTermsHistory.Build(id, timeline, Midnight(due.Min(row => row.AccrualStart)),
+                accrualEnd > throughPayment ? accrualEnd : throughPayment);
+            if (earned.Validity is null || earned.Change == AccrualChangeKind.IncompleteCoverage || earned.Intervals.Count != 1
+                || governing.RecordedAt > knownAt || governing.StreamVersion != version
+                || earned.Intervals[0].Sources.Any(source => source.RecordedAt > knownAt
+                    || source.StreamVersion != source.Definition.Version
+                    || !SecurityTermsValidTime.EconomicallyEqual(source.Definition, governing.Definition)))
+                return Unknown("The full coupon earning period through payment requires continuous, economically equivalent terms at the run cutoff.");
+            var versions = earned.Intervals[0].Sources.Select(source => source.StreamVersion).Append(version).Distinct()
+                .Select(v => string.Create(CultureInfo.InvariantCulture, $"security-master:{id:D}:v{v}")).ToArray();
+
             if (_holdings is null || !Guid.TryParse(position.AccountId, out var account) || account == Guid.Empty)
                 return Unverified("Coupon payment dates are known, but accepted account holdings are unavailable.");
 
@@ -128,7 +155,7 @@ public sealed partial class SecurityMasterAccountingEventSourceAdapter
 
                 payments.Add(new(date, amount,
                 [
-                    string.Create(CultureInfo.InvariantCulture, $"security-master:{id:D}:v{version}"),
+                    .. versions,
                     string.Create(CultureInfo.InvariantCulture, $"bond-workflow:{holder.ModelVersion}:{settlement:yyyy-MM-dd}:{knownAt:O}"),
                     $"custodian:{snapshot.BatchId:D}:{snapshot.SourceContentHash}"
                 ]));

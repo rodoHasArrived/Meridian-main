@@ -1328,7 +1328,10 @@ public sealed partial class BrokeragePortfolioSyncService
             Currency: transaction.Currency,
             PostedAt: transaction.PostedAt,
             Symbol: transaction.Symbol,
-            Description: transaction.Description);
+            Description: transaction.Description)
+        {
+            CategoryInferredFromText = transaction.CanonicalCategory is null
+        };
 
     private static string CategorizeCashTransaction(string transactionType, string? description)
     {

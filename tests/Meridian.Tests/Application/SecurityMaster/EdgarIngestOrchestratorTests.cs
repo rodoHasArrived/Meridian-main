@@ -298,6 +298,31 @@ public sealed class EdgarIngestOrchestratorTests
         result.SecuritiesAmended.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IngestAsync_ExpiredCikOnlyRecord_CannotGainATickerOnRetriedLookup(bool dryRun)
+    {
+        var yesterday = DateTimeOffset.UtcNow.AddDays(-1);
+        var prior = CreateSecurityDetail(Guid.NewGuid(),
+            [new(SecurityIdentifierKind.Cik, "0000789019", false, yesterday.AddDays(-1), yesterday, "edgar")]);
+        var newOwner = CreateSecurityDetail(Guid.NewGuid(),
+            [new(SecurityIdentifierKind.Cik, "0000789019", false, yesterday, Provider: "edgar")]);
+        var query = new FakeSecurityMasterQueryService();
+        query.AddIdentifier(prior, SecurityIdentifierKind.InternalCode, "prior", null);
+        query.AddIdentifier(newOwner, SecurityIdentifierKind.Cik, "0000789019", "edgar");
+        var resolver = new FakeSecurityResolver(SecurityCanonicalResolution.Resolve(prior.SecurityId));
+        var service = new FakeSecurityMasterService();
+        var orchestrator = CreateOrchestrator(FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, service, resolver: resolver);
+
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1, DryRun: dryRun));
+
+        result.Errors.Should().ContainSingle().Which.Should().Contain("no longer has that active CIK");
+        result.SecuritiesSkipped.Should().Be(1);
+        service.AmendRequests.Should().BeEmpty();
+        service.CreatedRequests.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task IngestAsync_AmbiguousCanonicalTicker_DoesNotPickTheEdgarClaim()
     {

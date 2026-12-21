@@ -92,7 +92,11 @@ public sealed class BrokerageSyncActualCashActivitySource : ICoveredSecurityActu
                 if (window.Coverage?.Status != "Covered")
                     unavailable[accountPositions.Key] = "Brokerage activity does not establish complete cash coverage for this period.";
                 cashTransactions = window.Entries.Select(e => new FundAccountBrokerageCashTransactionDto(
-                    e.TransactionId, e.TransactionType, e.Amount, e.Currency, e.PostedAt, e.Symbol, e.Description)).ToArray();
+                    e.TransactionId, e.TransactionType, e.Amount, e.Currency, e.PostedAt, e.Symbol, e.Description)
+                {
+                    CanonicalCategory = e.CategoryInferredFromText && e.Category == PerformanceReturnFigures.UnclassifiedCategory
+                        ? null : e.Category
+                }).ToArray();
             }
             else
             {
@@ -117,14 +121,35 @@ public sealed class BrokerageSyncActualCashActivitySource : ICoveredSecurityActu
             foreach (var cash in cashTransactions)
             {
                 var payDate = DateOnly.FromDateTime(cash.PostedAt.UtcDateTime);
-                if (string.IsNullOrWhiteSpace(cash.Symbol)
-                    || payDate < periodStart
-                    || payDate > periodEnd
-                    || !securityBySymbol.TryGetValue(cash.Symbol.Trim(), out var securityId)
-                    || Classify(cash.TransactionType) is not { } classification)
+                if (payDate < periodStart || payDate > periodEnd)
+                    continue;
+                var classification = Classify(cash.TransactionType);
+                var category = cash.CanonicalCategory;
+                var categoryKind = category switch
                 {
+                    "Interest" or "Coupon" or "Income" => "Income",
+                    "Principal" or "Paydown" => "Principal",
+                    _ => null
+                };
+                if (string.IsNullOrWhiteSpace(cash.Symbol))
+                {
+                    if (classification is not null || categoryKind is not null)
+                        unavailable[accountPositions.Key] = "An interest or principal observation has no security identifier. Review the account activity.";
                     continue;
                 }
+                if (!securityBySymbol.TryGetValue(cash.Symbol.Trim(), out var securityId))
+                    continue;
+
+                // A typed conflict (including a rejected account, currency or amount) must
+                // not be turned back into a match by a provider code such as INT.
+                if (category is not null && (category == PerformanceReturnFigures.UnclassifiedCategory
+                    || classification != categoryKind))
+                {
+                    unavailable[accountPositions.Key] = "A held security has unclassified or conflicting cash activity. Review the source evidence.";
+                    continue;
+                }
+                if (classification is null)
+                    continue;
 
                 // Signed as the broker reported it: a reversal or correction must net against the
                 // receipt it corrects, not count as a second receipt.

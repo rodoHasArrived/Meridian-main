@@ -456,11 +456,11 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
             return byTicker;
         }
 
-        var byCik = await ResolveCikOnlyRecordAsync(SecurityIdentifierKind.Cik, association.Cik, CikProvider, ct).ConfigureAwait(false);
+        var byCik = await ResolveCikOnlyRecordAsync(SecurityIdentifierKind.Cik, association.Cik, CikProvider, now, ct).ConfigureAwait(false);
         if (byCik is not null)
             return byCik;
 
-        return await ResolveCikOnlyRecordAsync(SecurityIdentifierKind.ProviderSymbol, association.Cik, LegacyCikProvider, ct)
+        return await ResolveCikOnlyRecordAsync(SecurityIdentifierKind.ProviderSymbol, association.Cik, LegacyCikProvider, now, ct)
             .ConfigureAwait(false);
     }
 
@@ -502,12 +502,14 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         SecurityIdentifierKind kind,
         string cik,
         string provider,
+        DateTimeOffset now,
         CancellationToken ct)
     {
+        SecurityDetailDto? candidate;
         if (_resolver is not null)
         {
             var resolution = await _resolver
-                .ResolveCanonicalAsync(new ResolveSecurityRequest(kind, cik, provider, AsOfUtc: null), ct)
+                .ResolveCanonicalAsync(new ResolveSecurityRequest(kind, cik, provider, now, ActiveOnly: true), ct)
                 .ConfigureAwait(false);
             if (resolution.Status != SecurityResolutionStatus.Resolved)
             {
@@ -521,11 +523,24 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
 
                 return null;
             }
+
+            // A fresh lookup by CIK could pick a different claimant after the resolution.
+            if (resolution.SecurityId is not { } resolvedId)
+                throw new InvalidOperationException("The resolved CIK lacks a security ID.");
+            candidate = await _queryService.GetByIdAsync(resolvedId, ct).ConfigureAwait(false);
+            if (candidate is null || candidate.SecurityId != resolvedId)
+                throw new InvalidOperationException("The resolved CIK no longer identifies the same security.");
+        }
+        else
+        {
+            candidate = await _queryService.GetByIdentifierAsync(kind, cik, provider, ct).ConfigureAwait(false);
+            if (candidate is null)
+                return null;
         }
 
-        var candidate = await _queryService.GetByIdentifierAsync(kind, cik, provider, ct).ConfigureAwait(false);
-        if (candidate is null)
-            return null;
+        var claim = new SecurityIdentifierDto(kind, cik, false, now, Provider: provider);
+        if (candidate.Status != SecurityStatusDto.Active || !candidate.Identifiers.Any(id => ActiveAt(id, now) && SameIdentifier(id, claim)))
+            throw new InvalidOperationException($"Security '{candidate.SecurityId:D}' no longer has that active CIK. Review the current claim.");
 
         // A record that already has a ticker is a specific share class; a different ticker of the same
         // issuer is a different security.
