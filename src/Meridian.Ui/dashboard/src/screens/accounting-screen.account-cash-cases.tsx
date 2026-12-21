@@ -17,6 +17,8 @@ import type {
 } from "@/types/account-oversight";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
+import { formatTimestamp } from "@/lib/format";
 interface Props {
   scope: OversightScope;
   context: OversightContext;
@@ -250,13 +252,13 @@ function CashCaseDetail({ item, runs, runErrors, busy, canWrite, conflict, onAss
     </form>
     <Tabs tabs={[{ id: `${id}-observations`, label: "Observation history" }, { id: `${id}-assignments`, label: "Owner history" }]}>
       <div className="space-y-4">
-        <ol aria-label="Cash case observation history" className="space-y-2 text-sm">{item.history.map((observation, index) => <li key={`${observation.runId}:${index}`} className="rounded-[2px] border border-border px-3 py-2"><span className="font-semibold">{observation.state}</span> · {observation.observedAtUtc} · run <span className="break-all font-mono">{observation.runId}</span><TechnicalDetails label={`Result hash for ${observation.runId}`}><code className="break-all text-xs">{observation.resultHash}</code></TechnicalDetails></li>)}</ol>
-        <FormRow label="Retained observation" labelFor={`${id}-run`}><Select id={`${id}-run`} value={runId} disabled={busy} onChange={event => setRunId(event.target.value)}>{item.history.map(observation => <option key={observation.runId} value={observation.runId}>{observation.observedAtUtc} · {observation.state} · {observation.runId}</option>)}</Select></FormRow>
+        <ol aria-label="Cash case observation history" className="space-y-2 text-sm">{item.history.map((observation, index) => <li key={`${observation.runId}:${index}`} className="rounded-[2px] border border-border px-3 py-2"><span className="font-semibold">{observation.state}</span> · <TimeText value={observation.observedAtUtc} precision="second" /> · run <span className="break-all font-mono">{observation.runId}</span><TechnicalDetails label={`Result hash for ${observation.runId}`}><code className="break-all text-xs">{observation.resultHash}</code></TechnicalDetails></li>)}</ol>
+        <FormRow label="Retained observation" labelFor={`${id}-run`}><Select id={`${id}-run`} value={runId} disabled={busy} onChange={event => setRunId(event.target.value)}>{item.history.map(observation => <option key={observation.runId} value={observation.runId}>{formatTimestamp(observation.observedAtUtc, { precision: "second" })} · {observation.state} · {observation.runId}</option>)}</Select></FormRow>
         <Button variant="outline" disabled={busy || !runId} onClick={() => onReplay(runId)}>Reproduce retained run</Button>
         {runErrors[runId] ? <StatusBanner tone="warning" title={<span className="text-foreground">Retained comparison could not be reproduced</span>} detail={runErrors[runId]} /> : null}
         {run ? <RetainedRun run={run} /> : <p className="text-sm text-muted-foreground">Reproduce this observation to inspect its frozen source rows, evidence and executed tolerance.</p>}
       </div>
-      <ol aria-label="Cash case owner history" className="space-y-2 text-sm">{item.assignments.map((assignment, index) => <li key={`${assignment.assignedAtUtc}:${index}`} className="rounded-[2px] border border-border px-3 py-2"><span className="font-semibold">{assignment.owner}</span> · {assignment.assignedAtUtc} · by {assignment.actor}<p>{assignment.reason}</p></li>)}{item.assignments.length === 0 ? <li>No owner changes retained. Initial owner: {item.owner}.</li> : null}</ol>
+      <ol aria-label="Cash case owner history" className="space-y-2 text-sm">{item.assignments.map((assignment, index) => <li key={`${assignment.assignedAtUtc}:${index}`} className="rounded-[2px] border border-border px-3 py-2"><span className="font-semibold">{assignment.owner}</span> · <TimeText value={assignment.assignedAtUtc} precision="second" /> · by {assignment.actor}<p>{assignment.reason}</p></li>)}{item.assignments.length === 0 ? <li>No owner changes retained. Initial owner: {item.owner}.</li> : null}</ol>
     </Tabs>
   </section>;
 }
