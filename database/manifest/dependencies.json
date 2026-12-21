@@ -18082,6 +18082,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ISecurityTradingParameterHistory"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ISecurityTradingParametersQueryService"
     },
     {
@@ -39257,6 +39263,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ISecurityTermsValidTimeReader"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ISecurityTradingParameterHistory"
     },
     {
       "kind": "contract-set-member",
@@ -103155,6 +103167,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.ISecurityTermsValidTimeReader",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.ISecurityTermsValidTimeReader"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.SecurityMaster.ISecurityTradingParameterHistory",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.ISecurityTradingParameterHistory"
     },
     {
       "classification": "service_contract",

@@ -206,7 +206,7 @@ public sealed partial class BacktestEngine(
             await PreResolveUniverseAsync(universe, request, replayIdentityAsOf, resolvedIdentities, ct).ConfigureAwait(false);
 
         // 2. Resolve per-symbol tick sizes from Security Master (best-effort; missing symbols are silently skipped).
-        var tickSizes = await ResolveTickSizesAsync(universe, replayIdentityAsOf, request.From, request.To, ct)
+        var tickSizes = await ResolveTickSizesAsync(universe, replayIdentityAsOf, request.To, ct)
             .ConfigureAwait(false);
 
         var canonicalQueries = CanonicalCorporateActionQueries ?? securityMasterQueryService as ISecurityCorporateActionsQueryService;
@@ -1613,13 +1613,12 @@ public sealed partial class BacktestEngine(
     // Keep the engine's existing universe identity cutoff. Grid selection is independent
     // and uses the market event time, including intraday changes on the last replay day.
     private async Task<ReplayTickHistory> ResolveTickSizesAsync(
-        IReadOnlySet<string> universe, DateTimeOffset asOfOffset, DateOnly from, DateOnly to, CancellationToken ct)
+        IReadOnlySet<string> universe, DateTimeOffset asOfOffset, DateOnly to, CancellationToken ct)
     {
         var result = new ReplayTickHistory();
         if (securityMasterQueryService is null || _securityIdentity is null || universe.Count == 0)
             return result;
 
-        var start = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
         var through = new DateTimeOffset(to.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
         foreach (var symbol in universe)
         {
@@ -1639,10 +1638,11 @@ public sealed partial class BacktestEngine(
                 }
                 else
                 {
-                    // Point-only adapters can supply an opening grid, never an end-of-run lookahead.
-                    var opening = await securityMasterQueryService.GetTradingParametersAsync(detail.SecurityId, start, ct).ConfigureAwait(false);
-                    if (opening is not null && opening.AsOf <= start)
-                        result.Add(symbol, detail.SecurityId, [opening]);
+                    // Preserve the point-only adapter contract. It cannot establish a grid
+                    // for earlier fills, even if it returns an older timestamp.
+                    var point = await securityMasterQueryService.GetTradingParametersAsync(detail.SecurityId, asOfOffset, ct).ConfigureAwait(false);
+                    if (point is not null && point.AsOf <= asOfOffset)
+                        result.Add(symbol, detail.SecurityId, [point with { AsOf = asOfOffset }]);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
