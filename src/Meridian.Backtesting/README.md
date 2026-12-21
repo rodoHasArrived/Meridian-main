@@ -215,9 +215,33 @@ compatibility merger economics are unchanged; this API is not a governed corpora
 Corporate-action-adjusted engine runs capture the exact symbol/date-filtered JSONL event window
 once per shared storage root, prepare one immutable adjustment plan per symbol from its complete bar
 history and one Security Master query snapshot, and execute from that captured window. Every symbol
-sharing a source is captured before any of those plans is prepared. `BacktestRequest.To` is the economic cutoff for
-effective actions; it is not a transaction-time Security Master revision boundary. Only confirmed
-(or legacy confirmed-by-default), non-cancelled actions effective by that cutoff are eligible.
+sharing a source is captured before any of those plans is prepared. Only confirmed (including legacy
+confirmed-by-default), non-cancelled actions effective by the end of `BacktestRequest.To` in UTC are eligible.
+
+### Corporate-action information cutoff
+
+For adjusted-price research, set `BacktestRequest.CorporateActions` with
+`ApplyStoredCorporateActions = false` or use QuantScript's `WithCorporateActionInformation`.
+Fixed cutoffs cannot be combined with raw-price portfolio action accounting.
+
+- `CorporateActionInformation.EndOfPeriodRestated` is the compatibility default. Current revisions
+  can restate earlier prices even when a correction was recorded after the period ended.
+- `new CorporateActionInformation(cutoff)` selects revisions recorded through that instant inclusive,
+  before resolving supersession and cancellation. A missing timestamp or incomplete visible chain
+  fails the run. The same cutoff applies to every bar in the window.
+
+Compare `BacktestResult.CorporateActionPlans` by ticker and decisions by original action ID.
+With unchanged market data, identifier resolution and economic window, replaying the same cutoff
+must reproduce the decisions, plan version and adjusted bars. Advance the cutoff to see which
+revision superseded the earlier terms, when it was recorded and why the adjustment changed.
+For a $200 pre-split bar, correcting a 2-for-1 split to 4-for-1 changes $100 to $50.
+Cancellation instead restores $200. Bars on or after the ex-date stay unchanged.
+
+This requires stable, completed Security Master history. PostgreSQL assigns
+`corporate_actions.recorded_at` at transaction start. It cannot establish commit visibility,
+provider publication time or when a trader learned the news. Daily knowledge reconstruction
+remains deferred. Both modes can expose earlier sessions to later information. The cutoff covers
+Security Master bar adjustments only. Caller-supplied portfolio events remain explicit inputs.
 
 Historical price adjustments require an explicit `HistoricalPriceBasis.Raw` declaration before
 any source close can enter a dividend factor or split calculation. Active plans reject adjusted

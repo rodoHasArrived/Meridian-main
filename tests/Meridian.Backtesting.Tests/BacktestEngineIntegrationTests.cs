@@ -1003,6 +1003,92 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
         bar.Volume.Should().Be(2_000_000L, "volume should be doubled by the split adjustment");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CorporateActionReplay_OriginalCutoffPreservesDecisionsAfterCorrection(bool cancel)
+    {
+        var from = new DateOnly(2024, 1, 2);
+        var through = from.AddDays(2);
+        WriteBarJsonl("AAPL", from, through.AddDays(1), basePrice: 200m);
+        var cutoff = new DateTimeOffset(2024, 1, 4, 23, 59, 59, TimeSpan.Zero);
+        var history = new RevisionHistory();
+        var original = new CorporateActionDto(
+            Guid.NewGuid(), history.SecurityId, "StockSplit", from.AddDays(1), null,
+            null, null, 2m, null, null, null, null, null, null,
+            LifecycleState: CorporateActionLifecycleStates.Confirmed) { RecordedAtUtc = cutoff };
+        history.Rows = [original];
+        var adjustment = new CorporateActionAdjustmentService(history, history,
+            NullLogger<CorporateActionAdjustmentService>.Instance);
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_dataRoot, new StorageOptions()),
+            securityMasterQueryService: null, corporateActionAdjustment: adjustment);
+        var request = new BacktestRequest(From: from, To: through, DataRoot: _dataRoot, Symbols: ["AAPL"])
+        {
+            ApplyStoredCorporateActions = false,
+            CorporateActions = new(cutoff)
+        };
+
+        async Task<(CorporateActionPlanEvidence Plan, List<HistoricalBar> Bars)> Run(BacktestRequest inputs)
+        {
+            var strategy = new PriceCapturingStrategy();
+            var result = await engine.RunAsync(inputs, strategy);
+            return (result.CorporateActionPlans.Single(), strategy.ReceivedBars);
+        }
+
+        var stopped = await Run(request);
+        stopped.Plan.Decisions.Single().RevisionId.Should().Be(original.CorpActId);
+        stopped.Plan.Decisions.Single().Information.RecordedThroughUtc.Should().Be(cutoff);
+        stopped.Bars.Select(bar => bar.Open).Should().Equal(100m, 200m, 200m);
+
+        var correction = original with
+        {
+            CorpActId = Guid.NewGuid(),
+            SupersedesCorpActId = original.CorpActId,
+            RecordedAtUtc = cutoff.AddSeconds(1),
+            LifecycleState = cancel ? CorporateActionLifecycleStates.Cancelled : CorporateActionLifecycleStates.Confirmed,
+            SplitRatio = cancel ? 2m : 4m
+        };
+        history.Rows = [correction, original];
+        var replay = await Run(request);
+        replay.Plan.Decisions.Should().Equal(stopped.Plan.Decisions);
+        replay.Plan.ContentVersion.Should().Be(stopped.Plan.ContentVersion);
+        replay.Bars.Should().BeEquivalentTo(stopped.Bars, options => options.WithStrictOrdering());
+
+        var advanced = request with { CorporateActions = new(correction.RecordedAtUtc) };
+        advanced.ToRealismDescriptor().ToCanonicalString().Should().NotBe(request.ToRealismDescriptor().ToCanonicalString());
+        var revised = await Run(advanced);
+        var decision = revised.Plan.Decisions.Single();
+        decision.OriginalId.Should().Be(original.CorpActId);
+        decision.SupersedesId.Should().Be(original.CorpActId);
+        decision.RevisionId.Should().Be(correction.CorpActId);
+        decision.RecordedAtUtc.Should().Be(correction.RecordedAtUtc);
+        decision.Outcome.Should().Be(cancel ? "Cancelled" : "Split");
+        revised.Bars.Select(bar => bar.Open).Should().Equal(cancel ? 200m : 50m, 200m, 200m);
+
+        var restated = await Run(request with { CorporateActions = CorporateActionInformation.EndOfPeriodRestated });
+        restated.Plan.Information.RecordedThroughUtc.Should().BeNull();
+        restated.Plan.ContentVersion.Should().NotBe(revised.Plan.ContentVersion);
+        restated.Bars.Should().BeEquivalentTo(revised.Bars, options => options.WithStrictOrdering());
+
+        history.Rows = [correction];
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Run(advanced));
+        history.Rows = [original, correction with { RecordedAtUtc = null }];
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Run(request));
+    }
+
+    private sealed class RevisionHistory : ISecurityCorporateActionsQueryService, ISecurityResolver
+    {
+        public Guid SecurityId { get; } = Guid.NewGuid();
+        public IReadOnlyList<CorporateActionDto> Rows { get; set; } = [];
+
+        public Task<Guid?> ResolveAsync(ResolveSecurityRequest request, CancellationToken ct = default)
+            => Task.FromResult<Guid?>(SecurityId);
+
+        public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionsAsync(Guid securityId, CancellationToken ct = default)
+            => Task.FromResult(Rows);
+    }
+
     [Fact]
     public async Task RunAsync_CorporateActions_PreparesCompleteWindowOnceAtEffectiveBoundary()
     {

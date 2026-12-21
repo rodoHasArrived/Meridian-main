@@ -154,6 +154,8 @@ public sealed record BacktestRequest(
     int DelistingGraceDays = 5,
     bool PopulateAssetEventsFromSecurityMaster = false)
 {
+    public CorporateActionInformation CorporateActions { get; init; } = CorporateActionInformation.EndOfPeriodRestated;
+
     /// <summary>Opt-in receivable/pay-date accounting; Legacy retains the configured stored/manual action behavior.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public BacktestCorporateActionMode CorporateActionMode { get; init; } = BacktestCorporateActionMode.Legacy;
@@ -243,6 +245,7 @@ public sealed record BacktestRequest(
         // Only counts when it takes effect: explicit request events win over the source.
         PopulateAssetEventsFromSecurityMaster && AssetEvents is null)
     {
+        CorporateActionRecordedThroughUtc = CorporateActions.RecordedThroughUtc?.ToUniversalTime(),
         OrderBookReplay = OrderBookReplay,
         ApplyStoredCorporateActions = ApplyStoredCorporateActions,
         CorporateActionMode = CorporateActionMode

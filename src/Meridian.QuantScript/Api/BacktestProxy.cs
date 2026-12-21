@@ -33,6 +33,8 @@ public sealed class BacktestProxy
     private decimal _orderBookQueueAheadFraction;
     private OrderBookReplayPolicy? _orderBookReplay;
     private bool _adjustForCorporateActions = true;
+    private CorporateActionInformation _corporateActions = CorporateActionInformation.EndOfPeriodRestated;
+
     private BacktestCorporateActionMode _corporateActionMode;
     private double _riskFreeRate = 0.04;
     private IReadOnlyList<AssetEvent>? _assetEvents;
@@ -183,6 +185,17 @@ public sealed class BacktestProxy
     public BacktestProxy WithCorporateActionAdjustment(bool enabled)
     {
         _adjustForCorporateActions = enabled;
+        if (!enabled)
+            _corporateActions = CorporateActionInformation.EndOfPeriodRestated;
+        return this;
+    }
+
+    /// <summary>Enables adjustment using a fixed record-time cutoff or end-of-period restatement.</summary>
+    public BacktestProxy WithCorporateActionInformation(CorporateActionInformation information)
+    {
+        ArgumentNullException.ThrowIfNull(information);
+        _adjustForCorporateActions = true;
+        _corporateActions = information;
         return this;
     }
 
@@ -324,6 +337,8 @@ public sealed class BacktestProxy
         FillConservatism: _fillConservatism,
         DelistingPolicy: _delistingPolicy)
     {
+        CorporateActions = _corporateActions,
+        ApplyStoredCorporateActions = _corporateActions.RecordedThroughUtc is null,
         OrderBookReplay = _orderBookReplay,
         CorporateActionMode = _corporateActionMode
     };

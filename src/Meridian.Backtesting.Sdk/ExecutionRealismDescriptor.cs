@@ -46,6 +46,9 @@ public sealed record ExecutionRealismDescriptor(
     string? DefaultBrokerageAccountId = null,
     bool PopulateAssetEventsFromSecurityMaster = false)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? CorporateActionRecordedThroughUtc { get; init; }
+
     /// <summary>Absent/default mode preserves canonical fingerprints created before canonical settlement was added.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public BacktestCorporateActionMode CorporateActionMode { get; init; } = BacktestCorporateActionMode.Legacy;
@@ -117,6 +120,10 @@ public sealed record ExecutionRealismDescriptor(
         {
             Append(builder, nameof(DefaultBrokerageAccountId), DefaultBrokerageAccountId);
         }
+
+        // Absent for legacy end-of-period restatements to preserve persisted run identities.
+        if (CorporateActionRecordedThroughUtc is { } cutoff)
+            Append(builder, nameof(CorporateActionRecordedThroughUtc), cutoff.UtcTicks.ToString(CultureInfo.InvariantCulture));
 
         // Security Master asset events add dividend cash and split position changes to a raw-price
         // run. Emitted only when enabled, for the same reason as the field above: descriptors
