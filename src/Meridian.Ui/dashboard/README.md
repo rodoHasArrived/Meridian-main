@@ -1092,9 +1092,9 @@ Workflow features (UX Phase E):
   `components/meridian/variance-columns.tsx` adds Prior, Variance and Variance % with materiality
   flags; `components/meridian/period-comparison-panel.tsx` renders any `PeriodComparisonDto`
   (NAV at `/portfolio/nav`, run attribution, cash ladder) from `lib/api/period-comparison.api.ts`.
-- `components/meridian/nav-trend-chart.tsx` draws ledger NAV at the last 12 month-ends above the NAV
-  comparison, and securities exposure (long, short, gross) when the ledger holds any, each with a
-  data table. Reporting P&L slices tagged `no-prior` show "—" for Prior and Change.
+- `components/meridian/nav-trend-chart.tsx` shows prior month-ends and the latest as-of date
+  returned for ledger NAV and securities exposure. Incomplete exposure series use a table
+  with missing amounts marked "Not available". Reporting P&L slices tagged `no-prior` show "—" for Prior and Change.
 
 Rendering (UX Phase F):
 - The SVG charts measure their box with `useChartSize` (`components/charts/use-chart-size.ts`) and
