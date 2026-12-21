@@ -8,6 +8,8 @@ using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Workstation;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Contracts.Integrity;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
+using System.Text.Json;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -307,6 +309,60 @@ public sealed class BankFeedTransportService
 
 internal static class BankStatementCsvImportMapper
 {
+    internal static async Task<(BankStatementUploadPreviewDto Preview, BankStatementCsvImportMappingResult Mapping)>
+        ReviewAsync(StatementMappingProfileCatalog catalog, byte[] fileBytes, AccountSummaryDto account, string bankName,
+        DateOnly? statementDate, string? profileId, string? tenantId, string? companyId, CancellationToken ct)
+    {
+        profileId = string.IsNullOrWhiteSpace(profileId) ? StatementBuiltInProfiles.BankCsvV1ProfileId : profileId.Trim();
+        var document = new StatementSourceDocument("statement.csv", fileBytes, profileId, account.AccountCode)
+        { BankStatementDate = statementDate };
+        var parse = await new CsvStatementConnector(catalog).ParseAsync(document, ct).ConfigureAwait(false);
+        var summary = parse.BankStatement;
+        var issues = parse.Issues.Select(i => new DataUploadValidationIssueDto(i.Severity, i.Field ?? i.Code, i.Message, i.RowNumber)).ToList();
+        if (summary is null && !parse.HasErrors)
+            issues.Add(new("Error", "mappingProfileId", "Select a bank CSV profile.", null));
+        if (summary?.Currency is { } currency && !string.Equals(currency, account.BaseCurrency, StringComparison.OrdinalIgnoreCase))
+            issues.Add(new("Error", "currency", "The statement currency differs from the bank account.", null));
+        if (summary?.DriftDetected == true)
+            issues.Add(new("Warning", "headers", "The bank changed its columns. Review the mappings before importing.", null));
+        var previewId = summary is null || parse.Records.Count == 0 || issues.Any(i => i.Severity == "Error") ? null :
+            Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+            {
+                tenantId,
+                companyId,
+                account.AccountId,
+                account.EntityId,
+                account.AccountCode,
+                account.BaseCurrency,
+                bankName,
+                statementDate,
+                statement = summary with { DriftDetected = false }
+            }));
+        var implicitDate = parse.Records.Select(r => r.BankSource?.StatementDate).FirstOrDefault(d => d.HasValue)
+            ?? parse.Records.Select(r => r.SettlementDate > r.TradeDate ? r.SettlementDate.Value : r.TradeDate).Cast<DateOnly?>().Max();
+        var batch = statementDate is { } declared && declared != implicitDate
+            ? BuildGuid($"{LegacyBatchKey(fileBytes, account.AccountId, bankName)}|{declared:yyyyMMdd}")
+            : BuildBatchId(fileBytes, account.AccountId, bankName);
+        var lines = summary is null ? [] : parse.Records.Select(row =>
+        {
+            var source = row.BankSource!;
+            var reference = source.Reference;
+            var lineId = BuildLineId(batch, source.RowNumber, row.TradeDate, row.SettlementDate ?? row.TradeDate,
+                row.CashAmount, row.Currency!, row.ActivityType, reference, row.Description ?? row.ActivityType);
+            return new BankStatementLineDto(lineId, batch, account.AccountId, row.TradeDate, row.SettlementDate ?? row.TradeDate,
+                row.CashAmount, row.Currency!, row.ActivityType, row.Description ?? row.ActivityType, reference, source.RunningBalance,
+                source.Sequence);
+        }).ToArray();
+        var sample = lines.Take(10).Select(line => line with
+        {
+            StatementAsOfDate = summary?.StatementDate,
+            StatementRevision = summary?.Revision
+        }).ToArray();
+        return (new(previewId, account.AccountId, summary, sample, issues),
+            new(lines, summary?.StatementDate, issues, summary?.Revision ?? 1)
+            { BankStatement = summary, Records = summary is null ? [] : parse.Records, Duplicates = parse.BankDuplicates, Fingerprint = parse.Fingerprint });
+    }
+
     private static readonly string[] RequiredFields =
     [
         "transaction_date",
@@ -500,8 +556,7 @@ internal static class BankStatementCsvImportMapper
             var currency = currencyValue.Trim().ToUpperInvariant();
             acceptedSequences.Add(sequence);
             lines.Add(new BankStatementLineDto(
-                LineId: BuildGuid(
-                    $"bank-statement-line|{batchId:N}|{lineNumber.ToString(CultureInfo.InvariantCulture)}|{transactionDate:yyyyMMdd}|{valueDate:yyyyMMdd}|{amount.ToString(CultureInfo.InvariantCulture)}|{currency}|{transactionType}|{reference}|{description}"),
+                LineId: BuildLineId(batchId, lineNumber, transactionDate, valueDate, amount, currency, transactionType, reference, description),
                 BatchId: batchId,
                 AccountId: accountId,
                 TransactionDate: transactionDate,
@@ -617,6 +672,11 @@ internal static class BankStatementCsvImportMapper
             CultureInfo.InvariantCulture,
             out amount);
 
+    // Preserve identity across the original upload, reviewed import and scheduled transport paths.
+    private static Guid BuildLineId(Guid batchId, int lineNumber, DateOnly transactionDate, DateOnly valueDate,
+        decimal amount, string currency, string transactionType, string? reference, string description) =>
+        BuildGuid($"bank-statement-line|{batchId:N}|{lineNumber.ToString(CultureInfo.InvariantCulture)}|{transactionDate:yyyyMMdd}|{valueDate:yyyyMMdd}|{amount.ToString(CultureInfo.InvariantCulture)}|{currency}|{transactionType}|{reference}|{description}");
+
     private static Guid BuildGuid(string value)
     {
         var hash = Sha256Digest.ComputeBytesUtf8(value);
@@ -630,4 +690,10 @@ internal sealed record BankStatementCsvImportMappingResult(
     IReadOnlyList<BankStatementLineDto> Lines,
     DateOnly? StatementDate,
     IReadOnlyList<DataUploadValidationIssueDto> Issues,
-    int StatementRevision = 1);
+    int StatementRevision = 1)
+{
+    public BankStatementPreviewDto? BankStatement { get; init; }
+    public StatementFormatFingerprint? Fingerprint { get; init; }
+    public IReadOnlyList<StatementCanonicalRecord> Records { get; init; } = [];
+    public IReadOnlyDictionary<int, int> Duplicates { get; init; } = new Dictionary<int, int>();
+}
