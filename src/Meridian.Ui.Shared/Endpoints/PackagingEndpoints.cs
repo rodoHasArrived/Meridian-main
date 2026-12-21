@@ -101,18 +101,12 @@ public static class PackagingEndpoints
                         return Results.BadRequest(new { error = "Invalid PackagePath: path must stay within the packages root." });
                     }
 
-                    string? resolvedDestinationDirectory = null;
-                    if (!string.IsNullOrWhiteSpace(request.DestinationDirectory) &&
-                        !TryResolvePathWithinBase(request.DestinationDirectory, resolvedDataRoot, out resolvedDestinationDirectory))
-                    {
-                        return Results.BadRequest(new { error = "Invalid DestinationDirectory: path must stay within the storage root." });
-                    }
+                    if (!TryResolveImportDestination(request.DestinationDirectory, resolvedDataRoot, out var destination))
+                        return Results.BadRequest(new { error = "DestinationDirectory must be the storage root or a directory under imports." });
 
                     var result = await packager.ImportPackageAsync(
                         packagePath,
-                        string.IsNullOrWhiteSpace(request.DestinationDirectory)
-                            ? resolvedDataRoot
-                            : resolvedDestinationDirectory!,
+                        destination,
                         request.ValidateChecksums ?? true,
                         request.MergeWithExisting ?? false,
                         ct);
@@ -390,6 +384,33 @@ public static class PackagingEndpoints
         }
     }
 
+    internal static bool TryResolveImportDestination(string? requested, string root, out string destination)
+    {
+        destination = string.Empty;
+        try
+        {
+            var guard = new Meridian.Core.IO.RootedPathGuard(root);
+            var relative = string.IsNullOrWhiteSpace(requested) ? "."
+                : Path.GetRelativePath(guard.RootPath, Path.GetFullPath(requested, guard.RootPath));
+            if (relative == ".")
+            {
+                guard.EnsurePath(guard.RootPath);
+                destination = guard.RootPath;
+                return true;
+            }
+
+            var parts = relative.Split(Path.DirectorySeparatorChar);
+            if (parts[0] != "imports" || parts.Any(part => part.StartsWith('.') || part.StartsWith('_')))
+                return false;
+            destination = guard.ResolvePath(parts);
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     private static bool TryResolvePathWithinBase(string candidatePath, string basePath, out string resolvedPath)
     {
         resolvedPath = string.Empty;
@@ -402,13 +423,7 @@ public static class PackagingEndpoints
             var fullCandidatePath = Path.IsPathRooted(candidatePath)
                 ? Path.GetFullPath(candidatePath)
                 : Path.GetFullPath(Path.Combine(fullBasePath, candidatePath));
-            var basePrefix = fullBasePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            if (!fullCandidatePath.Equals(fullBasePath, StringComparison.OrdinalIgnoreCase) &&
-                !fullCandidatePath.StartsWith(basePrefix, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
+            new Meridian.Core.IO.RootedPathGuard(fullBasePath).EnsurePath(fullCandidatePath);
             resolvedPath = fullCandidatePath;
             return true;
         }
