@@ -1516,17 +1516,18 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
 
     // ── Margin snapshots ──────────────────────────────────────────────────────
 
-    public async Task UpsertMarginSnapshotAsync(MarginSnapshotDto snapshot, CancellationToken ct = default)
+    public async Task<Guid> UpsertMarginSnapshotAsync(MarginSnapshotDto snapshot, CancellationToken ct = default)
     {
         RequireWriteTenant();
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await RequireAccountOwnerAsync(connection, transaction, snapshot.AccountId, ct).ConfigureAwait(false);
-        await UpsertMarginSnapshotAsync(connection, transaction, snapshot, ct).ConfigureAwait(false);
+        var retainedId = await UpsertMarginSnapshotAsync(connection, transaction, snapshot, ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return retainedId;
     }
 
-    private async Task UpsertMarginSnapshotAsync(
+    private async Task<Guid> UpsertMarginSnapshotAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction? transaction,
         MarginSnapshotDto snapshot,
@@ -1573,7 +1574,6 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                  @requirements_json::jsonb, @warnings_json::jsonb, @provider_id, @external_account_id,
                  @fresh_until, @agreement_evidence_path, @snapshot_evidence_path, @correlation_id)
             ON CONFLICT (account_id, effective_at) DO UPDATE SET
-                margin_snapshot_id                      = EXCLUDED.margin_snapshot_id,
                 recorded_at                             = EXCLUDED.recorded_at,
                 currency                                = EXCLUDED.currency,
                 margin_type                             = EXCLUDED.margin_type,
@@ -1604,6 +1604,9 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                 snapshot_evidence_path                  = EXCLUDED.snapshot_evidence_path,
                 correlation_id                          = EXCLUDED.correlation_id
              WHERE {Qualified("account_margin_snapshot")}.margin_snapshot_id = EXCLUDED.margin_snapshot_id
+                OR (EXCLUDED.correlation_id IS NOT NULL
+                    AND lower({Qualified("account_margin_snapshot")}.correlation_id) = lower(EXCLUDED.correlation_id))
+            RETURNING margin_snapshot_id
             """;
         cmd.Parameters.AddWithValue("margin_snapshot_id", snapshot.MarginSnapshotId);
         cmd.Parameters.AddWithValue("account_id", snapshot.AccountId);
@@ -1637,8 +1640,11 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
         cmd.Parameters.AddWithValue("agreement_evidence_path", (object?)snapshot.AgreementEvidencePath ?? DBNull.Value);
         cmd.Parameters.AddWithValue("snapshot_evidence_path", (object?)snapshot.SnapshotEvidencePath ?? DBNull.Value);
         cmd.Parameters.AddWithValue("correlation_id", (object?)snapshot.CorrelationId ?? DBNull.Value);
-        if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
-            throw new InvalidOperationException("A different margin snapshot already exists at the requested effective time.");
+        // A correlated first delivery that lost a concurrent race keeps the winner's identity
+        // (the conflict update leaves margin_snapshot_id untouched); any other occupant is rejected.
+        return await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is Guid retainedId
+            ? retainedId
+            : throw new InvalidOperationException("A different margin snapshot already exists at the requested effective time.");
     }
 
     public async Task<IReadOnlyList<MarginSnapshotDto>> GetMarginSnapshotsAsync(

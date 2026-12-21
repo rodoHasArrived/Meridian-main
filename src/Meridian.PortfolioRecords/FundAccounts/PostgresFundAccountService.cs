@@ -446,8 +446,10 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
 
         var snapshot = AccountOperationRules.CreateMarginSnapshot(request, currency, snapshotId, DateTimeOffset.UtcNow);
 
-        await _store.UpsertMarginSnapshotAsync(snapshot, ct).ConfigureAwait(false);
-        return snapshot;
+        // The store resolves correlated identity atomically: a concurrent first delivery with the
+        // same correlation converges on the snapshot ID that was retained.
+        var retainedId = await _store.UpsertMarginSnapshotAsync(snapshot, ct).ConfigureAwait(false);
+        return retainedId == snapshot.MarginSnapshotId ? snapshot : snapshot with { MarginSnapshotId = retainedId };
     }
 
     public Task<IReadOnlyList<MarginSnapshotDto>> GetMarginSnapshotsAsync(

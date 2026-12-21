@@ -1,3 +1,4 @@
+using System.Reflection;
 using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.PortfolioRecords.FundAccounts;
@@ -267,6 +268,68 @@ public sealed class PostgresFundAccountServiceContractTests : FundAccountService
 
     [FundAccountDatabaseFact]
     public Task RecordMarginSnapshotAsync_ConcurrentDifferentCorrelationsAtSameTime_RetainsOne() => RecordMarginSnapshotAsync_ConcurrentDifferentCorrelationsAtSameTime_RetainsOne_Core();
+
+    [FundAccountDatabaseFact]
+    public async Task RecordMarginSnapshotAsync_ConcurrentSameCorrelationFirstDeliveries_ConvergeOnRetainedIdentity()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var store = new PostgresFundAccountStore(_fixture.Options);
+        var account = await new PostgresFundAccountService(store)
+            .CreateAccountAsync(MakeRequest(AccountTypeDto.Margin), cts.Token);
+        // Both deliveries must finish their correlation lookup (and see no snapshot) before either writes.
+        var barrierStore = DispatchProxy.Create<IFundAccountStore, MarginLookupBarrierStore>();
+        ((MarginLookupBarrierStore)(object)barrierStore).Configure(store, participants: 2);
+        var service = new PostgresFundAccountService(barrierStore);
+        var request = new RecordMarginSnapshotRequest(
+            account.AccountId, new DateTimeOffset(2026, 10, 7, 12, 0, 0, TimeSpan.Zero), "USD", MarginModelTypeDto.RegT)
+        {
+            CorrelationId = "retried-margin",
+            ExcessLiquidity = 10_000m
+        };
+
+        var results = await Task.WhenAll(
+            service.RecordMarginSnapshotAsync(request, cts.Token),
+            service.RecordMarginSnapshotAsync(request with { CorrelationId = "RETRIED-MARGIN", ExcessLiquidity = 12_500m }, cts.Token));
+
+        results[1].MarginSnapshotId.Should().Be(results[0].MarginSnapshotId,
+            "a correlated retry converges on the retained snapshot instead of being rejected as a different snapshot");
+        var retained = (await store.GetMarginSnapshotsAsync(account.AccountId, cts.Token)).Should().ContainSingle().Subject;
+        retained.MarginSnapshotId.Should().Be(results[0].MarginSnapshotId);
+        retained.ExcessLiquidity.Should().BeOneOf(10_000m, 12_500m);
+    }
+
+    /// <summary>Forwards every store call and holds margin-snapshot lookups until all participants have read.</summary>
+    public class MarginLookupBarrierStore : DispatchProxy
+    {
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private IFundAccountStore _inner = null!;
+        private int _participants;
+        private int _arrived;
+
+        internal void Configure(IFundAccountStore inner, int participants)
+        {
+            _inner = inner;
+            _participants = participants;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            ArgumentNullException.ThrowIfNull(targetMethod);
+            var result = targetMethod.Invoke(_inner, args);
+            return targetMethod.Name == nameof(IFundAccountStore.GetMarginSnapshotsAsync)
+                ? HoldUntilAllHaveReadAsync((Task<IReadOnlyList<MarginSnapshotDto>>)result!)
+                : result;
+        }
+
+        private async Task<IReadOnlyList<MarginSnapshotDto>> HoldUntilAllHaveReadAsync(Task<IReadOnlyList<MarginSnapshotDto>> read)
+        {
+            var snapshots = await read.ConfigureAwait(false);
+            if (Interlocked.Increment(ref _arrived) >= _participants)
+                _released.TrySetResult();
+            await _released.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            return snapshots;
+        }
+    }
 
     [FundAccountDatabaseFact]
     public Task IngestStatements_ReusedIdentityAcrossAccounts_RejectsWithoutWriting() => IngestStatements_ReusedIdentityAcrossAccounts_RejectsWithoutWriting_Core();
