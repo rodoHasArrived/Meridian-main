@@ -114,6 +114,7 @@ describe("0.15 · Inspecting provider diagnostics", () => {
       SYMBOL_API_ENDPOINTS.registry, QUALITY_API_ENDPOINTS.dashboard,
       SECURITY_MASTER_API_ENDPOINTS.corporateActionInbox, SECURITY_MASTER_API_ENDPOINTS.qualityReportLatest,
       "/api/config/changes", "/api/providers/activation", UI_API_ROUTES.ConfigAlpacaFeed,
+      UI_API_ROUTES.FinancialSyncConnections,
       UI_API_ROUTES.WorkstationTableViews.replace("{tableId}", "data-provider-health"), UI_API_ROUTES.AuthApiMe
     ];
     const scenario = installScenario({
@@ -126,6 +127,8 @@ describe("0.15 · Inspecting provider diagnostics", () => {
     try {
       fireEvent.click(screen.getByRole("button", { name: /View diagnostics for/i }));
       await waitForAsyncEffects();
+      const bankActivity = within(screen.getByRole("region", { name: "Bank activity sync" }));
+      expect(await bankActivity.findByRole("alert")).toHaveTextContent("Bank activity is unavailable");
       expect(screen.getByRole("tab", { name: "Diagnostics" })).toHaveAttribute("aria-selected", "true");
       verificationCalls = verify.mock.calls.length;
     } finally {
