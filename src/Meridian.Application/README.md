@@ -24,7 +24,8 @@ prices or volumes. Missing basis evidence and raw/adjusted mismatches block clos
 retaining each original observation. Equal numbers alone cannot certify comparable prices.
 Focused coverage: `CrossSourceBackfillReconciliationServiceTests`, `CrossProviderSimulationTests`.
 
-The JSONL pipeline and scheduled retention resolve the same disposition assessor. Maintenance
+The JSONL pipeline, scheduled retention and `MarketDataScopedRetention` resolve the same
+disposition assessor. The scoped singleton keeps only bounded, short-lived approvals. Maintenance
 requires working-set and strategy-history coverage. A host missing the workstation source preserves
 candidates. A pipeline without maintenance services does not start automatic removal.
 See [market-data disposal](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).

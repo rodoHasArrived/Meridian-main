@@ -122,6 +122,26 @@ public sealed class RetentionAssuranceViewModelTests
     }
 
     [Fact]
+    public void OfflinePlanning_CannotOpenConfirmationOrExecuteCleanup()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            var preview = CreateDryRun();
+            preview.HasHostPreview = false;
+            preview.CleanupBlockedReason = "The scoped host is unavailable.";
+            var client = new FakeRetentionAssuranceClient { DryRunResult = preview };
+            var viewModel = new RetentionAssuranceViewModel(client);
+
+            await viewModel.DryRunAsync();
+            viewModel.CleanupReadinessTitle.Should().Be("Host verification required");
+            viewModel.CleanupReadinessDetail.Should().Be(preview.CleanupBlockedReason);
+            viewModel.RequestCleanupCommand.CanExecute(null).Should().BeFalse();
+            await viewModel.ConfirmCleanupAsync();
+            client.ExecuteCalls.Should().Be(0);
+        });
+    }
+
+    [Fact]
     public void ConfirmCleanupAsync_AfterDryRun_ShouldExecuteWithChecksumChoiceAndResetPreview()
     {
         WpfTestThread.Run(async () =>
@@ -219,6 +239,7 @@ public sealed class RetentionAssuranceViewModelTests
         var dryRun = new RetentionDryRunResult
         {
             ExecutedAt = DateTime.UtcNow,
+            HasHostPreview = true,
             FilesToDelete =
             [
                 new FileToDelete

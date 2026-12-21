@@ -11,6 +11,10 @@ last_reviewed: 2026-12-11
 
 # src/Meridian.Strategies
 
+The workstation checks `StrategyRunStore.UsesHistory` before attesting complete backtest
+coverage. A different journal instance or data root cannot authorize automatic disposition.
+Retain the operational history and its independent strategy checkpoint together.
+
 [DecisionStudyCalculator](DecisionAnalysis/DecisionStudy.cs) evaluates standalone or combined
 data, portfolio, carry, loan and institutional scenarios. The [example](../../docs/examples/decision-studies/README.md)
 describes caller-supplied inputs and the limits of the advisory results.
@@ -501,6 +505,7 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 <!-- source-roadmap-traceability:begin module=SRC-STRATEGIES -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |
 | `W3-CONT-001` | Research to paper continuity |
