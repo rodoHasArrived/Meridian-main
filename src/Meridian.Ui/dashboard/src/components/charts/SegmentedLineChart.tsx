@@ -1,3 +1,4 @@
+import { formatTimestamp } from "@/lib/format";
 export interface SegmentedObservation { timestamp: string; value: number; segment: number }
 
 /** Connect only observations in the same retained coverage segment. No values fill source gaps. */
@@ -20,7 +21,7 @@ export function SegmentedLineChart({ points, maximum, label }: { points: Segment
     {Array.from(segments, ([segment, observations]) => <path key={segment} data-coverage-segment={segment}
       d={observations.map((point, index) => `${index === 0 ? "M" : "L"}${x(Date.parse(point.timestamp))},${y(point.value)}`).join(" ")}
       fill="none" stroke="var(--chart-primary, #29323A)" strokeWidth="2" />)}
-    {points.map((point, index) => <circle key={`${point.timestamp}:${index}`} cx={x(Date.parse(point.timestamp))} cy={y(point.value)} r="4" fill="var(--chart-primary, #29323A)"><title>{point.timestamp}: {point.value} remaining</title></circle>)}
+    {points.map((point, index) => <circle key={`${point.timestamp}:${index}`} cx={x(Date.parse(point.timestamp))} cy={y(point.value)} r="4" fill="var(--chart-primary, #29323A)"><title>{formatTimestamp(point.timestamp, { precision: "second" })}: {point.value} remaining</title></circle>)}
     <text x="45" y="195" fontSize="12" fill="var(--chart-axis, #606870)">{new Date(first).toISOString().slice(0, 10)}</text>
     <text x="665" y="195" textAnchor="end" fontSize="12" fill="var(--chart-axis, #606870)">{new Date(first + span).toISOString().slice(0, 10)}</text>
   </svg>;

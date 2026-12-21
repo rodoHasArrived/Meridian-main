@@ -30,6 +30,7 @@ import type {
 } from "@/types";
 
 import { VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 export const CORPORATE_ACTION_CASE_WORKSPACE_ID = "corporate-action-case-workspace";
 const EMPTY_CORPORATE_ACTION_ROWS: CorporateActionInboxRowModel[] = [];
 
@@ -410,7 +411,7 @@ function CaseWorkspace({ row, panel }: { row: CorporateActionInboxRowModel; pane
             <ol className="grid gap-1">
               {durableCase.history.map((entry) => (
                 <li key={entry.eventId} className="rounded-[2px] border border-border px-2.5 py-2">
-                  <span className="font-mono">{entry.atUtc}</span> · {entry.actor} · {entry.action}
+                  <span className="font-mono"><TimeText value={entry.atUtc} precision="second" /></span> · {entry.actor} · {entry.action}
                   {entry.evidenceId ? <span className="block font-mono text-muted-foreground">Evidence {entry.evidenceId}</span> : null}
                 </li>
               ))}

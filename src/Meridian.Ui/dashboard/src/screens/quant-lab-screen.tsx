@@ -39,9 +39,10 @@ import { eyebrowClassName, usesTrackedCaps } from "@/design-system/label-case";
 import { cn } from "@/lib/utils";
 import { TextArea } from "@/components/ui/text-area";
 import { Input } from "@/components/ui/input";
+import { TimeText } from "@/components/ui/time-text";
 
 const quantTradeColumns: DenseDataTableColumn<QuantTradeRowViewModel>[] = [
-  { id: "timestamp", label: "Timestamp", render: (row) => <span className="font-mono">{row.timestamp}</span> },
+  { id: "timestamp", label: "Timestamp", render: (row) => <span className="font-mono"><TimeText value={row.timestamp} fallback={row.timestamp} precision="second" /></span> },
   { id: "symbol", label: "Symbol", render: (row) => <span className="font-mono text-foreground">{row.symbol}</span> },
   { id: "side", label: "Side", render: (row) => <span className="font-mono">{row.side}</span> },
   { id: "quantity", label: "Qty", align: "right", render: (row) => <span className="font-mono">{row.quantity}</span> },
