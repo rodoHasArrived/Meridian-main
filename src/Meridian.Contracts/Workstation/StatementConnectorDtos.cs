@@ -33,7 +33,11 @@ public sealed record StatementMappingProfileDto(
 public sealed record StatementMappingProfileCsvOptionsDto(
     string Delimiter,
     string Quote,
-    bool HasHeader);
+    bool HasHeader)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementMappingOptionsDto? Bank { get; init; }
+}
 
 public sealed record StatementMappingProfileFieldDto(
     string CanonicalField,
@@ -93,6 +97,8 @@ public sealed record StatementRecordPreviewDto(
     public string? QuantityExact { get; init; }
     public string? PriceExact { get; init; }
     public string? CashAmountExact { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementSourceRowDto? BankSource { get; init; }
 }
 
 public sealed record StatementImportReviewRowDto(
@@ -187,6 +193,8 @@ public sealed record StatementImportPreviewDto(
     string NextAction = default!)
 {
     public string? QuarantineToken { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementPreviewDto? BankStatement { get; init; }
     public IReadOnlyList<int> QuarantinedRows { get; init; } = [];
     public IReadOnlyList<StatementChoiceDto> StatementChoices { get; init; } = [];
     public IReadOnlyList<StatementAccountSnapshotPreviewDto>? AccountSnapshots { get; init; } = [];

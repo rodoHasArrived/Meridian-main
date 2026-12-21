@@ -31,7 +31,7 @@ public sealed partial class StatementActionsViewModel(
     [ObservableProperty] private string _retryReviewId = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasChoices))] private StatementChoiceDto[] _choices = [];
     [ObservableProperty] private StatementChoiceDto? _choice;
-    [ObservableProperty] private StatementImportPreviewDto? _preview;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(BankSummary))] private StatementImportPreviewDto? _preview;
     [ObservableProperty] private StatementImportCommitResultDto? _receipt;
     [ObservableProperty] private bool _confirmQuarantine;
 
@@ -42,6 +42,13 @@ public sealed partial class StatementActionsViewModel(
     public bool HasImportedRun => !string.IsNullOrWhiteSpace(Receipt?.RunId);
 
     public bool HasChoices => Choices.Length > 0;
+
+    public string BankSummary => Preview?.BankStatement is { } b
+        ? $"Bank statement {b.StatementDate:yyyy-MM-dd} · Revision {b.Revision} · {b.ProfileId} v{b.ProfileVersion}\n" +
+          $"Received {b.Received} · Accepted {b.Accepted} · Duplicate {b.Duplicates} · Rejected {b.Rejected}\n" +
+          $"{b.Currency} · Inflows {b.Inflows} · Outflows {b.Outflows} · Closing balance {b.ClosingBalance?.ToString() ?? "Unavailable"}" +
+          (b.DriftDetected ? "\nBank columns changed. Verify the mappings before committing." : string.Empty)
+        : string.Empty;
 
     public bool HasQuarantine => Preview is { QuarantinedRows.Count: > 0 } &&
         !string.IsNullOrWhiteSpace(Preview.QuarantineToken);

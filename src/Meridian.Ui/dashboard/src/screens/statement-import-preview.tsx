@@ -11,6 +11,7 @@ import type { StatementImportPreview } from "@/types";
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { formatMoney } from "@/lib/format";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
+import { FinancialValue } from "@/components/meridian/financial-value";
 
 export interface StatementImportPreviewDetailsProps {
   onSelectKind: (kind: string) => void;
@@ -41,6 +42,7 @@ export function StatementImportPreviewDetails({
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
+        {preview.bankStatement && <BankPreview summary={preview.bankStatement} />}
         <StatementEvidenceSummary preview={preview} />
         <StatementColumnMappingTable preview={preview} />
         <StatementKindSummarySection
@@ -52,6 +54,28 @@ export function StatementImportPreviewDetails({
       </CardContent>
     </Card>
   );
+}
+
+function BankPreview({ summary: s }: { summary: NonNullable<StatementImportPreview["bankStatement"]> }) {
+  const amounts = [["Inflows", s.inflows], ["Outflows", s.outflows], ["Closing balance", s.closingBalance]] as const;
+  return <section aria-label="Bank statement totals" className="space-y-2 rounded-md border p-3 tabular-nums">
+    <h3 className="font-semibold">Bank statement · {s.statementDate ?? VALUE_STATE_LABELS.unavailable} · Revision {s.revision}</h3>
+    <p className="text-sm">{s.profileId} · Mapping version {s.profileVersion}</p>
+    <p className="text-sm">Received {s.received} · Accepted {s.accepted} · Duplicate {s.duplicates} · Rejected {s.rejected}</p>
+    <dl className="grid gap-3 md:grid-cols-3">
+      {amounts.map(([title, amount]) => <div key={title}>
+        <dt className="text-sm text-muted-foreground">{title}</dt>
+        <dd>{amount == null ? VALUE_STATE_LABELS.unavailable : <FinancialValue value={amount} currency={s.currency ?? undefined}
+          condition="provisional" reason="Totals cover unique, valid bank rows before review." decimals={6} inspectionLabel={title} />}</dd>
+      </div>)}
+    </dl>
+    {s.driftDetected && <p role="alert">The bank changed its columns. Verify each mapping before committing.</p>}
+    <details className="text-sm"><summary>Source and mapping evidence</summary>
+      <p className="break-all">File · {s.sourceDigest}</p>
+      <p className="break-all">Profile · {s.profileDigest}</p>
+      <p className="break-all">Normalized rows · {s.normalizedDigest}</p>
+    </details>
+  </section>;
 }
 
 function StatementEvidenceSummary({ preview }: { preview: StatementImportPreview }) {

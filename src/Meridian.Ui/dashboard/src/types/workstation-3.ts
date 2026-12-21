@@ -1853,6 +1853,7 @@ export interface StatementMappingProfileActivityCode {
 }
 
 export interface StatementMappingProfileCsvOptions {
+  bank?: { version: number; encoding: string; signConvention: string } | null;
   delimiter: string;
   quote: string;
   hasHeader: boolean;
@@ -1892,6 +1893,10 @@ export interface StatementImportIssue {
 }
 
 export interface StatementRecordPreview {
+  bankSource?: {
+    rowNumber: number; sequence: number; reference: string | null; counterparty: string | null;
+    runningBalance: string | null; statementDate: string | null; revision: number; rowDigest: string;
+  } | null;
   kind: string;
   account: string;
   symbol: string;
