@@ -26,7 +26,7 @@
     <QuantConnectLeanVersion>2.5.17414</QuantConnectLeanVersion>
     <!-- WireMock.Net.Minimal 2.36.0 requires IdentityModel 8.23.0. Keep the upgrade
          confined to the test host; preserve production pins and transitive pinning. -->
-    <MeridianIdentityModelVersion>6.36.0</MeridianIdentityModelVersion>
+    <MeridianIdentityModelVersion>7.7.1</MeridianIdentityModelVersion>
     <MeridianIdentityModelVersion Condition="'$(MSBuildProjectName)' == 'Meridian.Tests' or '$(MSBuildProjectName)' == 'Meridian.Execution.Tests'">8.23.0</MeridianIdentityModelVersion>
   </PropertyGroup>
 
@@ -180,7 +180,7 @@
   </ItemGroup>
 
   <ItemGroup Label="FSharp Event Sourcing">
-    <PackageVersion Include="Sharpino" Version="4.9.4" />
+    <PackageVersion Include="Sharpino" Version="7.1.0" />
   </ItemGroup>
 
   <ItemGroup Label="WinUI / Desktop">
