@@ -187,6 +187,9 @@ public sealed class StrategyBuilderEvidenceService(
             saved.Definition,
             note);
 
+        // The read starts before a retained record exists. Keep disposal suspended until the
+        // evidence is committed or the run ends, without holding up other reference writers.
+        using var researchLease = await store.BeginResearchAsync(ct).ConfigureAwait(false);
         string? error;
         switch (request.Kind)
         {

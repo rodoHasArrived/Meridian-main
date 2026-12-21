@@ -339,7 +339,11 @@ public sealed partial class StrategyRunReadService
             realism.RiskFreeRate,
             realism.AnnualMarginRate,
             realism.AnnualShortRebateRate,
-            ReadCostPreset(run.ParameterSet));
+            ReadCostPreset(run.ParameterSet))
+        {
+            CommissionScheduleId = realism.CommissionScheduleId,
+            CommissionScheduleVersion = realism.CommissionScheduleVersion
+        };
     }
 
     private static CostAndFillPresetReferenceDto? ReadCostPreset(IReadOnlyDictionary<string, string>? parameters)
@@ -370,11 +374,12 @@ public sealed partial class StrategyRunReadService
                 PublicReplayGranularity(row.Granularity)))
             .ToArray();
         var sourceMixHash = coverage.SourceMixHash;
-        if (sourceMixHash is null && revisions.Length == 0 && !assessed)
+        var securityInputsHash = coverage.SecurityInputsHash;
+        if (sourceMixHash is null && securityInputsHash is null && revisions.Length == 0 && !assessed)
             return null;
 
         string? completedInputHash = null;
-        if (sourceMixHash is not null)
+        if (sourceMixHash is not null || securityInputsHash is not null)
         {
             // Keep the admitted lifecycle identity stable. The completed fingerprint binds the
             // sources observed during replay, which are unavailable when a run is admitted.
@@ -382,7 +387,8 @@ public sealed partial class StrategyRunReadService
             {
                 ExecutionRealism = (run.ExecutionRealism ?? run.Metrics.ToResolvedRealismDescriptor()) with
                 {
-                    SourceMixHash = sourceMixHash
+                    SourceMixHash = sourceMixHash ?? run.ExecutionRealism?.SourceMixHash,
+                    SecurityInputsHash = securityInputsHash
                 }
             };
             completedInputHash = completed.FundAccountId.HasValue
@@ -397,7 +403,12 @@ public sealed partial class StrategyRunReadService
             .ThenBy(static row => row.Source, StringComparer.Ordinal)
             .ToArray() ?? [];
         return new StrategyRunReplayProvenanceDto(sourceMix, revisions, sourceMixHash, completedInputHash)
-        { DataQualityWarnings = assessed ? warnings : null };
+        {
+            DataQualityWarnings = assessed ? warnings : null,
+            SecurityInputsHash = securityInputsHash,
+            OmittedSecurityInputs = coverage.OmittedSecurityInputs,
+            SecurityInputs = coverage.SecurityInputs?.Select(row => row with { Symbol = PublicReplayInstrument(row.Symbol) }).ToArray()
+        };
     }
 
     private static IReadOnlyList<MarketDataQualityWarningDto> BuildMarketDataWarnings(StrategyRunEntry run,
@@ -871,6 +882,7 @@ public sealed partial class StrategyRunReadService
             {
                 SharpeMethodology = performance.Methodology,
                 SourceMixHash = run.Metrics?.EngineMetadata?.InputCoverage?.SourceMixHash,
+                SecurityInputsHash = run.Metrics?.EngineMetadata?.InputCoverage?.SecurityInputsHash,
                 FinancingCoverageStatus = run.Metrics?.EngineMetadata?.FinancingCoverageStatus,
                 RunAttributedMarginInterest = run.Metrics?.EngineMetadata?.RunAttributedMarginInterest
             });
@@ -972,6 +984,7 @@ public sealed partial class StrategyRunReadService
             {
                 SharpeMethodology = performance.Methodology,
                 SourceMixHash = run.Metrics?.EngineMetadata?.InputCoverage?.SourceMixHash,
+                SecurityInputsHash = run.Metrics?.EngineMetadata?.InputCoverage?.SecurityInputsHash,
                 FinancingCoverageStatus = run.Metrics?.EngineMetadata?.FinancingCoverageStatus,
                 RunAttributedMarginInterest = run.Metrics?.EngineMetadata?.RunAttributedMarginInterest
             });

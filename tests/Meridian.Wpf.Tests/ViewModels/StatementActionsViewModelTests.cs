@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Workstation;
 using Meridian.Ui.Services;
 using Meridian.Wpf.Services;
@@ -13,6 +14,41 @@ namespace Meridian.Wpf.Tests.ViewModels;
 
 public sealed class StatementActionsViewModelTests
 {
+    [Fact]
+    public async Task BankRecovery_BindsAccountVersionAndReasonAndClearsSession()
+    {
+        var account = new StatementImportAccountDto(Guid.NewGuid(), "BANK", "Synthetic") { SupportsBankPublication = true };
+        var delivery = new StatementPublicationRun(Guid.NewGuid(), account.AccountId, new(2026, 1, 31), 1,
+            "USD", "Upload", "bank-csv-v1", 1, "digest", StatementPublicationStatus.Retryable, 2,
+            new(1, 1), DateTimeOffset.UtcNow);
+        RetryStatementPublicationRequest? sent = null;
+        using var api = new ApiClientService(new StubFactory(async request =>
+        {
+            request.RequestUri!.AbsolutePath.Should().Contain(account.AccountId.ToString("D"));
+            if (request.Method == HttpMethod.Get)
+                return Json(new[] { delivery });
+            request.RequestUri.AbsolutePath.Should().EndWith($"/{delivery.RunId:D}/retry");
+            sent = await request.Content!.ReadFromJsonAsync<RetryStatementPublicationRequest>();
+            delivery = delivery with
+            {
+                Status = StatementPublicationStatus.Published, ReceiptId = Guid.NewGuid(), BatchId = Guid.NewGuid(), Version = 3
+            };
+            return Json(delivery);
+        }));
+        var vm = new StatementActionsViewModel(new(api), (_, _) => Task.CompletedTask) { Account = account };
+        await vm.LoadDeliveriesCommand.ExecuteAsync(null);
+        vm.Delivery = vm.Deliveries.Single();
+        vm.CanRetryPublication.Should().BeFalse();
+        vm.RetryReason = "  Recovered storage  ";
+        vm.CanRetryPublication.Should().BeTrue();
+        await vm.RetryPublicationCommand.ExecuteAsync(null);
+        sent.Should().Be(new RetryStatementPublicationRequest(2, "Recovered storage"));
+        vm.Deliveries.Single().Status.Should().Be(StatementPublicationStatus.Published);
+        vm.ResetSession();
+        vm.Deliveries.Should().BeEmpty();
+        vm.RetryReason.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task ManualMatch_SubmitsWholeVersionedCasesAndShowsRetainedGroup()
     {
@@ -86,6 +122,40 @@ public sealed class StatementActionsViewModelTests
     }
 
     [Fact]
+    public async Task BankReport_ResumesOnlyTheSelectedComparisonAndClearsOnRunChange()
+    {
+        var posts = 0;
+        string? refreshed = null;
+        using var api = new ApiClientService(new StubFactory(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                request.RequestUri!.AbsolutePath.Should().EndWith("/report-1/resume");
+                posts++;
+            }
+            return Task.FromResult(Json(new StatementReconciliationReportWorkflowDto(
+                WorkflowId: "report-1", StatementRunId: posts == 0 ? "first" : "second",
+                Status: StatementReconciliationReportWorkflowStatusDto.Completed)));
+        }));
+        var vm = new StatementActionsViewModel(new(api), (id, _) =>
+        {
+            refreshed = id;
+            return Task.CompletedTask;
+        }) { RunId = "first" };
+        vm.SetBankReport("report-1");
+        vm.CanResumeBankReport.Should().BeTrue();
+        await vm.ResumeBankReportCommand.ExecuteAsync(null);
+        posts.Should().Be(1);
+        refreshed.Should().Be("second");
+        vm.RunId.Should().Be("second");
+        vm.CanResumeBankReport.Should().BeFalse();
+        vm.RunId = "first";
+        vm.SetBankReport("report-1");
+        await vm.ResumeBankReportCommand.ExecuteAsync(null);
+        posts.Should().Be(1, "the earlier run must only navigate to its successor");
+    }
+
+    [Fact]
     public async Task Reconcile_ShowsReadOnlyPreviewWithoutClaimingTheRetainedRunChanged()
     {
         using var api = new ApiClientService(new StubFactory(_ => Task.FromResult(Json(new
@@ -122,7 +192,9 @@ public sealed class StatementActionsViewModelTests
                     return Json(new StatementImportPreviewDto("csv", "CSV", "mapping", "statement.csv", 8, [], [], 197, [],
                         [new("bad-mapping", "Error", 52, "activity", "Unknown activity")], [], "NeedsAttention")
                     {
-                        ReviewId = "review-1", QuarantineToken = "signed-token", QuarantinedRows = [52, 53, 54]
+                        ReviewId = "review-1", QuarantineToken = "signed-token", QuarantinedRows = [52, 53, 54],
+                        BankStatement = new("bank", 2, "profile", "file", "normalized", new(2026, 5, 1), 1,
+                            "USD", 200, 197, 0, 3, 200m, 15m, null, true)
                     });
                 return Json(new StatementImportCommitResultDto("", false, 197, [], 0, 0, "source", "canonical",
                     "Quarantined", "Correct the mapping.") { ReviewId = "review-1", QuarantinedRows = [52, 53, 54] });
@@ -136,11 +208,13 @@ public sealed class StatementActionsViewModelTests
             vm.Start = vm.End = new DateTime(2026, 5, 1);
             await vm.PreviewStatementCommand.ExecuteAsync(null);
             vm.HasQuarantine.Should().BeTrue(vm.Feedback);
+            vm.BankSummary.Should().Contain("Received 200").And.Contain("Rejected 3").And.Contain("Bank columns changed");
             vm.CanCommit.Should().BeFalse();
             vm.ConfirmQuarantine = true;
             vm.CanCommit.Should().BeTrue();
 
             vm.End = new DateTime(2026, 5, 31);
+            vm.BankSummary.Should().BeEmpty();
             vm.CanCommit.Should().BeFalse("changing scope invalidates the prior preview");
             await vm.PreviewStatementCommand.ExecuteAsync(null);
             vm.ConfirmQuarantine.Should().BeFalse();

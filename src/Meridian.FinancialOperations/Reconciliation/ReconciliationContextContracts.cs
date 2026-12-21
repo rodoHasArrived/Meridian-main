@@ -70,6 +70,10 @@ public sealed record StatementRunWorkflowResult(
 {
     public ExecutedStatementTolerancePolicy? ExecutedTolerancePolicy { get; init; }
     public string? MatchArtifactSha256 { get; init; }
+    public BankReconciliationReview? BankReview { get; init; }
+    public string? BankEvidenceDigest => BankReview?.Digest;
+    public Guid? BankStatementReceiptId => BankReview?.ReceiptId;
+    public bool? BankActivityCurrent => BankReview?.Current;
     public int? AutoMatchedStatementCount { get; init; }
     public IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? CaseMatchEvidence { get; init; }
 }
@@ -79,6 +83,14 @@ public sealed record StatementRunWorkflowResult(
 /// </summary>
 public interface IStatementRunWorkflowService
 {
+    Task<BankReconciliationReview?> GetBankReviewAsync(CanonicalStatementImport import, CancellationToken ct = default)
+        => Task.FromResult<BankReconciliationReview?>(null);
+
+    /// <summary>Retain a fresh comparison for an authorized report resume, only when its bank or ledger evidence changed.</summary>
+    Task<StatementImportCommitResultDto?> RenewBankComparisonAsync(StatementImportCommitResultDto prior,
+        StatementAccountingScope scope, string workflowId, CancellationToken ct = default)
+        => Task.FromResult<StatementImportCommitResultDto?>(null);
+
     /// <summary>Recompute against current populations without replacing certified evidence or casework.</summary>
     Task<StatementMatchingPreviewDto?> PreviewMatchingAsync(StatementRunWorkflowResult retained, CancellationToken ct = default)
         => Task.FromResult<StatementMatchingPreviewDto?>(null);

@@ -30,7 +30,7 @@ public sealed class DataWorkspaceShellSnapshotService : IDataWorkspaceShellSnaps
     private readonly WorkstationOperatingContextService? _operatingContextService;
     private readonly StatusService _statusService;
     private readonly BackfillApiService _backfillApiService;
-    private readonly BackfillCheckpointService _backfillCheckpointService;
+    private readonly BackfillService _backfillService;
     private readonly StorageService _storageService;
     private readonly CollectionSessionService _collectionSessionService;
     private readonly ScheduleManagerService _scheduleManagerService;
@@ -42,7 +42,7 @@ public sealed class DataWorkspaceShellSnapshotService : IDataWorkspaceShellSnaps
         WpfNotificationService notificationService,
         StatusService statusService,
         BackfillApiService backfillApiService,
-        BackfillCheckpointService backfillCheckpointService,
+        BackfillService backfillService,
         StorageService storageService,
         CollectionSessionService collectionSessionService,
         ScheduleManagerService scheduleManagerService,
@@ -54,7 +54,7 @@ public sealed class DataWorkspaceShellSnapshotService : IDataWorkspaceShellSnaps
         _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
         _statusService = statusService ?? throw new ArgumentNullException(nameof(statusService));
         _backfillApiService = backfillApiService ?? throw new ArgumentNullException(nameof(backfillApiService));
-        _backfillCheckpointService = backfillCheckpointService ?? throw new ArgumentNullException(nameof(backfillCheckpointService));
+        _backfillService = backfillService ?? throw new ArgumentNullException(nameof(backfillService));
         _storageService = storageService ?? throw new ArgumentNullException(nameof(storageService));
         _collectionSessionService = collectionSessionService ?? throw new ArgumentNullException(nameof(collectionSessionService));
         _scheduleManagerService = scheduleManagerService ?? throw new ArgumentNullException(nameof(scheduleManagerService));
@@ -67,6 +67,9 @@ public sealed class DataWorkspaceShellSnapshotService : IDataWorkspaceShellSnaps
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        var revision = _backfillApiService.EndpointRevision;
+        var hostKey = _backfillApiService.CurrentHostKey;
+        var operatorKey = _backfillService.CurrentOperatorKey;
         var unreadAlerts = _shellContextService.GetUnreadAlertCount();
         var notifications = _notificationService.GetHistory().Take(4).ToArray();
         var operatingContext = _operatingContextService?.CurrentContext;
@@ -79,10 +82,10 @@ public sealed class DataWorkspaceShellSnapshotService : IDataWorkspaceShellSnaps
 
         var providersTask = LoadSafeAsync("provider catalog", async () => (await _statusService.GetAvailableProvidersAsync()).ToArray(), Array.Empty<ProviderInfoModel>());
         var providerStatusTask = LoadSafeAsync("provider status", () => _statusService.GetProviderStatusAsync(), default(StatusProviderInfoModel));
-        var backfillHealthTask = LoadSafeAsync("backfill health", () => _backfillApiService.CheckProviderHealthAsync(), default(BackfillHealthResponse));
-        var lastBackfillTask = LoadSafeAsync("backfill status", () => _backfillApiService.GetLastStatusAsync(), default(BackfillResultDto));
-        var backfillExecutionsTask = LoadSafeAsync("backfill executions", async () => (await _backfillApiService.GetExecutionHistoryAsync(limit: 6)).ToArray(), Array.Empty<BackfillExecution>());
-        var resumableJobsTask = LoadSafeAsync("backfill checkpoints", async () => (await _backfillCheckpointService.GetResumableJobsAsync()).ToArray(), Array.Empty<BackfillCheckpoint>());
+        var backfillHealthTask = LoadSafeAsync("backfill health", () => _backfillApiService.CheckProviderHealthAsync(cancellationToken), default(BackfillHealthResponse));
+        var lastBackfillTask = LoadSafeAsync("backfill status", () => _backfillApiService.GetLastStatusAsync(cancellationToken), default(BackfillResultDto));
+        var backfillExecutionsTask = LoadSafeAsync("backfill executions", async () => (await _backfillApiService.GetExecutionHistoryAsync(6, cancellationToken)).ToArray(), Array.Empty<BackfillExecution>());
+        var resumableJobsTask = LoadSafeAsync("backfill checkpoints", async () => (await _backfillService.GetResumableJobsAsync(cancellationToken)).ToArray(), Array.Empty<BackfillCheckpoint>());
         var backfillSchedulesTask = LoadSafeAsync("backfill schedules", async () => (await _scheduleManagerService.GetBackfillSchedulesAsync())?.ToArray() ?? Array.Empty<BackfillSchedule>(), Array.Empty<BackfillSchedule>());
         var storageStatsTask = LoadSafeAsync("storage stats", () => _storageService.GetStorageStatsAsync(), default(StorageStatsSummary));
         var storageHealthTask = LoadSafeAsync("storage health", () => _storageService.GetStorageHealthAsync(), default(StorageHealthReport));
@@ -106,6 +109,9 @@ public sealed class DataWorkspaceShellSnapshotService : IDataWorkspaceShellSnaps
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        if (revision != _backfillApiService.EndpointRevision || operatorKey != _backfillService.CurrentOperatorKey)
+            throw new OperationCanceledException("Data workspace scope changed during refresh.");
+
         return new DataWorkspaceData
         {
             EnvironmentMode = _fixtureModeDetector.ModeKind,
@@ -119,7 +125,7 @@ public sealed class DataWorkspaceShellSnapshotService : IDataWorkspaceShellSnaps
             BackfillHealth = await backfillHealthTask,
             LastBackfillStatus = await lastBackfillTask,
             BackfillExecutions = await backfillExecutionsTask,
-            ResumableJobs = await resumableJobsTask,
+            ResumableJobs = (await resumableJobsTask).Where(job => job.CheckResumeHost(hostKey) is null).ToArray(),
             BackfillSchedules = await backfillSchedulesTask,
             StorageStats = await storageStatsTask,
             StorageHealth = await storageHealthTask,

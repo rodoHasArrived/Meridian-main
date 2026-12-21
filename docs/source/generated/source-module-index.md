@@ -43,6 +43,7 @@ do_not_edit: true
 | `SRC-FSHARP` | Meridian FSharp | `src/Meridian.FSharp` | FSharp | active | Strategy Analytics | `src/Meridian.FSharp/README.md` |
 | `SRC-FSHARP-DIRECTLENDING` | FSharp direct lending aggregates | `src/Meridian.FSharp.DirectLending.Aggregates` | FSharp | active | Accounting and Ledger | `src/Meridian.FSharp.DirectLending.Aggregates/README.md` |
 | `SRC-FSHARP-LEDGER` | FSharp ledger | `src/Meridian.FSharp.Ledger` | FSharp | active | Accounting and Ledger | `src/Meridian.FSharp.Ledger/README.md` |
+| `SRC-FSHARP-PRICING` | FSharp pricing | `src/Meridian.FSharp.Pricing` | FSharp | active | Strategy Analytics | `src/Meridian.FSharp.Pricing/README.md` |
 | `SRC-FSHARP-TRADING` | FSharp trading | `src/Meridian.FSharp.Trading` | FSharp | active | Execution and Fund Accounts | `src/Meridian.FSharp.Trading/README.md` |
 | `SRC-HOST` | Meridian host | `src/Meridian` | Host | active | Runtime Host | `src/Meridian/README.md` |
 | `SRC-IBAPI-SMOKESTUB` | IB API smoke stub | `src/Meridian.IbApi.SmokeStub` | Provider Test Support | active | Data Confidence and Validation | `src/Meridian.IbApi.SmokeStub/README.md` |

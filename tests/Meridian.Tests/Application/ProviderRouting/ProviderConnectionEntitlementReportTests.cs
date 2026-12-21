@@ -219,6 +219,35 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
         Row(report, ProviderCapabilityKind.OrderExecution).Entitlement.Should().Be(Report.NoAccountObserved);
     }
 
+    // The sync records the gateway's canonical ID. A connection saved under an accepted alias of it
+    // is the same provider, so its evidence is used; a different provider is still set aside.
+    [Fact]
+    public async Task EvidenceSyncedAsIbkr_IsUsedForAConnectionSavedAsIb_AndNotForAFlexConnection()
+    {
+        var store = await SaveAsync(
+            [
+                Connection("ib-gateway", "ib", ProviderConnectionMode.Paper, "U100"),
+                Connection("ib-statements", "ibflex", ProviderConnectionMode.Paper, "U100")
+            ],
+            []);
+        var capabilities = await Service(store).GetReportsForTenantAsync(Tenant);
+        var gatewayState = State(FundAccountA, "U100", tradingBlocked: true, accountBlocked: false) with
+        {
+            ProviderId = "ibkr",
+            ConnectionId = "ib-gateway"
+        };
+        var flexState = gatewayState with { FundAccountId = FundAccountB, ConnectionId = "ib-statements" };
+
+        var reports = Report.Build(capabilities, [gatewayState, flexState], Now);
+
+        var gateway = reports.Single(report => report.ConnectionId == "ib-gateway");
+        gateway.UnmatchedAccounts.Should().BeEmpty();
+        gateway.Accounts.Should().ContainSingle().Which.ExternalAccountId.Should().Be("U100");
+        var flex = reports.Single(report => report.ConnectionId == "ib-statements");
+        flex.Accounts.Should().BeEmpty();
+        flex.UnmatchedAccounts.Should().ContainSingle().Which.Reason.Should().Contain("'ibkr'").And.Contain("'ibflex'");
+    }
+
     [Fact]
     public async Task EvidenceNamingAConnectionOutsideTheReport_IsIgnored()
     {

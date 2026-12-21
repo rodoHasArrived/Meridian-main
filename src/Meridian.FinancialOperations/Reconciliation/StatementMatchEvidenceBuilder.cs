@@ -40,7 +40,8 @@ internal sealed class StatementMatchEvidenceBuilder(string baseCurrency)
         return new RetainedStatementMatchEvidence(result.MatchTier.ToString(), result.Explanation,
             result.MatchTier == StatementMatchTier.Unmatched ? null : Exact(result.Confidence), amountMeasure, result.RuleIds,
             source.Select(static item => item.ToAllocation()).ToArray(),
-            ledger.Select(static item => item.ToAllocation()).ToArray(), residuals);
+            ledger.Select(static item => item.ToAllocation()).ToArray(), residuals)
+        { BankActivity = result.BankActivity };
 
         void AddResidual(string measure, string unit, Func<Operand, decimal?> value, decimal? variance, decimal? tolerance)
         {

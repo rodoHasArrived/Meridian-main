@@ -32,9 +32,11 @@ internal static class StatementRunMatcher
         ArgumentNullException.ThrowIfNull(toleranceProfile);
         ArgumentNullException.ThrowIfNull(fxRateProvider);
 
-        var normalizedBase = string.IsNullOrWhiteSpace(baseCurrency)
+        // A bank statement settles in its native currency. An FX conversion must
+        // never create eligible automatic or manual allocations in another currency.
+        var normalizedBase = populations.BankActivity?.Currency ?? (string.IsNullOrWhiteSpace(baseCurrency)
             ? DefaultBaseCurrency
-            : baseCurrency.Trim().ToUpperInvariant();
+            : baseCurrency.Trim().ToUpperInvariant());
 
         var statementPositions = new List<NormalizedStatementPosition>();
         var statementCash = new List<NormalizedStatementCashBalance>();
@@ -76,7 +78,8 @@ internal static class StatementRunMatcher
             .Select(cash => NormalizeInternalCash(cash, fxRateProvider, normalizedBase, statementPeriodEnd))
             .ToArray();
         var internalTransactions = populations.LedgerTransactions
-            .Select(transaction => NormalizeInternalTransaction(transaction, fxRateProvider, normalizedBase))
+            .Select(transaction => populations.BankActivity is null
+                ? NormalizeInternalTransaction(transaction, fxRateProvider, normalizedBase) : transaction)
             .ToArray();
 
         var engineResult = new StatementMatchingEngine().Run(new StatementMatchingRequest(
@@ -92,6 +95,10 @@ internal static class StatementRunMatcher
             StatementPeriodEnd = statementPeriodEnd == default ? null : statementPeriodEnd
         });
 
+        if (populations.BankActivity is { } bank)
+            engineResult = BankActivityEvidenceMatcher.Apply(import, statementTransactions, rowByEvidence,
+                populations.LedgerTransactions, bank, toleranceProfile, engineResult);
+
         var breaks = new List<StatementRunBreak>();
         var matchGroups = new List<StatementRunMatchGroupRecord>();
         var groupAllocations = new Dictionary<string, RetainedStatementMatchEvidence>(StringComparer.Ordinal);
@@ -101,7 +108,7 @@ internal static class StatementRunMatcher
         // With no retained internal ledger transactions, every statement movement is structurally
         // unmatched — the breaks are real evidence but carry no comparison. Classify them so the
         // governed queue publishes them as informational instead of close blockers.
-        var internalTransactionsUnavailable = populations.LedgerTransactions.Count == 0;
+        var internalTransactionsUnavailable = populations.BankActivity is null && populations.LedgerTransactions.Count == 0;
         var accruedTolerance = Math.Max(
             ToEngineTolerance(toleranceProfile).PositionMarketValue,
             StatementAccruedInterestReconciliation.MinimumTolerance);
@@ -136,6 +143,12 @@ internal static class StatementRunMatcher
                 ?? $"{import.ImportId}:unmatched";
             var toleranceBreached = IsToleranceBreached(result);
             var breakCode = BuildBreakCode(result);
+            var delta = result.Variance.LargestAbsoluteAmount;
+            if (result.BankActivity is { Status: "AmountConflict", Residual: { } residual })
+            {
+                delta = Math.Abs(decimal.Parse(residual, CultureInfo.InvariantCulture));
+                toleranceBreached = true;
+            }
 
             var record = new ReconciliationBreakRecord(
                 BreakId: BuildBreakId(import.ImportId, breakOrdinal++, sourceReference, breakCode),
@@ -144,8 +157,8 @@ internal static class StatementRunMatcher
                 SourceReference: sourceReference,
                 BreakCode: breakCode,
                 Category: statementRow?.ActivityType ?? result.Kind.ToString().ToLowerInvariant(),
-                Delta: result.Variance.LargestAbsoluteAmount,
-                Tolerance: ResolveToleranceAmount(result.Tolerance),
+                Delta: delta,
+                Tolerance: result.BankActivity?.Status == "AmountConflict" ? 0m : ResolveToleranceAmount(result.Tolerance),
                 ToleranceBreached: toleranceBreached,
                 CreatedAtUtc: createdAtUtc,
                 Status: "Open")

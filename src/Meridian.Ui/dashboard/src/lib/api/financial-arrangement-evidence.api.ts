@@ -1,10 +1,15 @@
 import { apiPostBlob, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
-import type { FinancialArrangementPreviewRequest } from "@/types/financial-arrangement.types";
-import type { FinancialArrangementEvidenceReplay } from "@/types/financial-arrangement-evidence.types";
+import type {
+  FinancialArrangementEvidenceExportRequest,
+  FinancialArrangementEvidenceReplay
+} from "@/types/financial-arrangement-evidence.types";
 
-/** Preserve all server-issued package bytes, including financial decimal precision. */
-export function exportFinancialArrangementEvidence(request: FinancialArrangementPreviewRequest, options: ApiRequestOptions = {}): Promise<Blob> {
+/**
+ * Preserve all server-issued package bytes, including financial decimal precision. An optional
+ * `scenarios` selection retains calculated hypothetical calls or a prepayment beside the preview.
+ */
+export function exportFinancialArrangementEvidence(request: FinancialArrangementEvidenceExportRequest, options: ApiRequestOptions = {}): Promise<Blob> {
   return apiPostBlob(UI_API_ROUTES.FinancialArrangementEvidenceExport, request, { ...options, allowDevelopmentFallback: false });
 }
 

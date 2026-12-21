@@ -8,6 +8,8 @@ This directory contains compact Meridian Development Intelligence Framework cont
 
 ## Packs
 
+For linked economic previews, protected receipts and rollout controls, see [connected economic comparisons](../../reference/decision-studies.md#connected-economic-comparisons).
+
 For linked portfolios and short-cover reviews, see [connected decision studies](../../reference/decision-studies.md#connected-workstations). For offline advisory scenarios, see the [decision study input and scope rules](../../examples/decision-studies/README.md).
 The CLI checks caller-declared evidence times and has no order or posting authority.
 

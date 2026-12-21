@@ -100,11 +100,16 @@ public static class StatementMappingProfileLoader
             }
         }
 
-        foreach (var mandatory in MandatoryFields)
+        if (document.Csv?.Bank is not null)
         {
-            if (!seenCanonical.Contains(mandatory))
+            BankStatementCsv.Validate(document, errors);
+        }
+        else
+        {
+            foreach (var mandatory in MandatoryFields)
             {
-                errors.Add($"Profile must map the '{mandatory}' canonical field.");
+                if (!seenCanonical.Contains(mandatory))
+                    errors.Add($"Profile must map the '{mandatory}' canonical field.");
             }
         }
 

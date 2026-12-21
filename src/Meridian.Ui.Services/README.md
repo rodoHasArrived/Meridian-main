@@ -13,6 +13,32 @@ last_reviewed: 2026-11-23
 
 # src/Meridian.Ui.Services
 
+Use `ApiClientService.PostAtEndpointOnceAsync` for reviewed backfill requests, gap
+repairs, anomaly acknowledgements, Cancel All and Stop. It checks the selected endpoint generation and
+uses the shared login and CSRF token. The named command clients refuse redirects and
+opt out of automatic retries. Cancel All has a separate HTTP circuit breaker from
+acquisition and acknowledgements. An explicit Stop gets one direct attempt even
+after a failure on another host. The execution service owns authorization and the
+trading circuit breaker. Lost or partial replies leave outcomes unconfirmed.
+
+`DataQualityRefreshCoordinator` detaches a pending startup on stop so a new session
+can refresh immediately. `QualityGapRepairTarget` checks the completion receipt against
+the reviewed gap ID, symbol, provider, exact interval and dashboard revision. An accepted
+request with no final receipt still needs verification on the host.
+
+`BackfillCheckpointService` records the request version, interval and a digest of the
+configured host and deployment path. WPF supplies a separate company and operator
+digest. An unscoped request cannot be replayed in a scoped session, or vice versa.
+These local checks do not grant server access. Resume preserves the job ID and sends the
+unconfirmed symbols to the same host for gap coverage. `BackfillResultEvidence`
+checks the echoed request, individual validation signals and, for a failed run,
+matching persisted batches. The host's last-run status cannot complete a local request.
+
+`BackfillApiService.PreviewAsync` reads the host plan without downloading data.
+The quick-fill preset uses the daily Stooq default and includes the current UTC
+day in its lookback. It sends an explicit range through the same run endpoint
+with retained-coverage checks. It cannot imply a scheduling priority or job ID.
+
 `ApiClientService.PostArtifactAsync` uses the existing authenticated endpoint session and mutation
 headers to return server artifact bytes. The desktop posted-ledger CSV action consumes it without
 reformatting journal amounts or treating authorization failures as fixture data.
@@ -302,6 +328,15 @@ contracts aligned with shared UI models and compatibility gates.
 
 ## Important workflows
 
+`RetentionScopeClient` sends the local root, relative JSONL paths, sizes and SHA-256 digests to
+the [host retention workflow](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
+The dedicated loopback transport shares session cookies and CSRF protection, pins the endpoint
+configuration and disables proxies, redirects and automatic retries. A mixed preview can trigger
+one narrower preview containing only eligible files. Confirmation requires an exact reviewed
+selection and consumes its in-memory token once. Changed bytes or policy, missing results and
+incomplete host evidence cannot produce a clean success. `RetentionScopeClientTests` exercise
+transport, stale selections, scope and receipt handling with synthetic files.
+
 Live trade and quote models carry feed provenance and the reported venues for each quote side.
 Missing spread, midpoint or relative spread stays null. The last trade size is decimal.
 
@@ -364,6 +399,7 @@ See `DIA-BROWSER-WORKSTATION` and `DIA-PAPER-SESSION-REPLAY` in
 <!-- source-roadmap-traceability:begin module=SRC-UI-SERVICES -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W2-TRD-001` | Paper trading cockpit reliability |
 | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |
 | `W3-CONT-001` | Research to paper continuity |

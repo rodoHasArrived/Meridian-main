@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Metrics;
 using Meridian.Backtesting.Sdk;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Backtesting.WalkForward;
 
@@ -217,22 +218,23 @@ public sealed class WalkForwardService : IWalkForwardService
             .ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
 
-        var succeeded = batch.Runs.Where(static run => run.Result is not null).ToList();
-        var failed = batch.Runs.Count - succeeded.Count;
+        var selection = new TrainingSelection();
+        BatchBacktestRun? selected = null;
+        var succeeded = 0;
+        foreach (var run in batch.Runs)
+        {
+            if (run.Result is not { } training)
+                continue;
+            if (training.Snapshots.Any(s => s.Date < window.TrainFrom || s.Date > window.TrainTo))
+                throw new InvalidOperationException("Training evidence contains observations outside the training period.");
+            succeeded++;
+            if (selection.Consider(objective(training.Metrics), parameterGridIndex.Resolve(run.Parameters),
+                    BatchBacktestService.FormatParameterLabel(run.Parameters)))
+                selected = run;
+        }
+        var failed = batch.Runs.Count - succeeded;
 
-        var best = succeeded
-            .Select(run => (
-                Run: run,
-                Objective: objective(run.Result!.Metrics),
-                ParameterGridIndex: parameterGridIndex.Resolve(run.Parameters),
-                ParameterLabel: BatchBacktestService.FormatParameterLabel(run.Parameters)))
-            .Where(static candidate => !double.IsNaN(candidate.Objective))
-            .OrderByDescending(static candidate => candidate.Objective)
-            .ThenBy(static candidate => candidate.ParameterGridIndex)
-            .ThenBy(static candidate => candidate.ParameterLabel, StringComparer.Ordinal)
-            .FirstOrDefault();
-
-        if (best.Run is null)
+        if (selected is null)
         {
             _logger.LogWarning(
                 "Walk-forward window {Index} ({TrainFrom}..{TrainTo}): no training run produced a usable objective; skipping out-of-sample test",
@@ -241,7 +243,7 @@ public sealed class WalkForwardService : IWalkForwardService
             return new WalkForwardWindowResult
             {
                 Window = window,
-                TrainRunsSucceeded = succeeded.Count,
+                TrainRunsSucceeded = succeeded,
                 TrainRunsFailed = failed,
                 ErrorMessage = "No training run produced a usable objective value."
             };
@@ -252,7 +254,7 @@ public sealed class WalkForwardService : IWalkForwardService
             Phase = "testing",
             WindowIndex = window.Index,
             WindowCount = windowCount,
-            CurrentLabel = FormatParameterLabel(best.Run.Parameters)
+            CurrentLabel = FormatParameterLabel(selected.Parameters)
         });
         ct.ThrowIfCancellationRequested();
 
@@ -264,7 +266,7 @@ public sealed class WalkForwardService : IWalkForwardService
                 LedgerJournalScopeId = BatchBacktestService.ChildJournalScope(
                     request.BaseRequest.LedgerJournalScopeId, "walk-forward-test", window.Index)
             },
-            best.Run.Parameters);
+            selected.Parameters);
 
         try
         {
@@ -272,7 +274,7 @@ public sealed class WalkForwardService : IWalkForwardService
                     () =>
                     {
                         var engine = _engineFactory(testRequest);
-                        var strategy = request.StrategyFactory(best.Run.Parameters);
+                        var strategy = request.StrategyFactory(selected.Parameters);
                         return _runExecutor(engine, testRequest, strategy, ct);
                     },
                     ct,
@@ -286,12 +288,12 @@ public sealed class WalkForwardService : IWalkForwardService
             return new WalkForwardWindowResult
             {
                 Window = window,
-                SelectedParameters = best.Run.Parameters,
-                TrainMetrics = best.Run.Result!.Metrics,
-                TrainObjective = best.Objective,
+                SelectedParameters = selected.Parameters,
+                TrainMetrics = selected.Result!.Metrics,
+                TrainObjective = selection.Objective,
                 TestResult = testResult,
                 TestObjective = objective(testResult.Metrics),
-                TrainRunsSucceeded = succeeded.Count,
+                TrainRunsSucceeded = succeeded,
                 TrainRunsFailed = failed
             };
         }
@@ -304,10 +306,10 @@ public sealed class WalkForwardService : IWalkForwardService
             return new WalkForwardWindowResult
             {
                 Window = window,
-                SelectedParameters = best.Run.Parameters,
-                TrainMetrics = best.Run.Result!.Metrics,
-                TrainObjective = best.Objective,
-                TrainRunsSucceeded = succeeded.Count,
+                SelectedParameters = selected.Parameters,
+                TrainMetrics = selected.Result!.Metrics,
+                TrainObjective = selection.Objective,
+                TrainRunsSucceeded = succeeded,
                 TrainRunsFailed = failed,
                 ErrorMessage = ex.Message
             };
@@ -388,51 +390,30 @@ public sealed class WalkForwardService : IWalkForwardService
         IReadOnlyList<WalkForwardWindowResult> completedWindows,
         double annualRiskFreeRate)
     {
-        var dailyReturns = new List<double>();
+        var series = new OutOfSampleSeries(annualRiskFreeRate);
         var totalTrades = 0;
         var totalCommissions = 0m;
 
         foreach (var window in completedWindows.OrderBy(static w => w.Window.TestFrom))
         {
             var result = window.TestResult!;
-            dailyReturns.AddRange(result.Snapshots.Select(static s => (double)s.DailyReturn));
+            var range = window.Window;
+            series.BeginWindow(range.TrainFrom, range.TrainTo, range.TestFrom, range.TestTo);
+            foreach (var point in result.Snapshots)
+                series.Add(point.Date, (double)point.DailyReturn);
             totalTrades += result.Metrics.TotalTrades;
             totalCommissions += result.Metrics.TotalCommissions;
         }
 
-        if (dailyReturns.Count == 0)
+        if (series.Count == 0)
             return null;
 
-        var cumulative = 1.0;
-        var peak = 1.0;
-        var maxDrawdown = 0.0;
-        foreach (var dailyReturn in dailyReturns)
-        {
-            cumulative *= 1.0 + dailyReturn;
-            if (cumulative > peak)
-                peak = cumulative;
-            var drawdown = peak > 0 ? (peak - cumulative) / peak : 0.0;
-            if (drawdown > maxDrawdown)
-                maxDrawdown = drawdown;
-        }
-
-        var totalReturn = cumulative - 1.0;
-        var annualizedReturn = cumulative > 0
-            ? Math.Pow(cumulative, 365.0 / dailyReturns.Count) - 1.0
-            : -1.0;
-
-        var dailyRiskFree = annualRiskFreeRate / 365.0;
-        var excess = dailyReturns.Select(r => r - dailyRiskFree).ToList();
-        var mean = excess.Average();
-        var std = Math.Sqrt(excess.Sum(x => (x - mean) * (x - mean)) / excess.Count);
-        var sharpe = std < 1e-10 ? 0.0 : mean / std * Math.Sqrt(365.0);
-
         return new WalkForwardOosMetrics(
-            TotalReturn: ReportedReturn.FromDouble(totalReturn),
-            AnnualizedReturn: ReportedReturn.FromDouble(annualizedReturn),
-            SharpeRatio: sharpe,
-            MaxDrawdownPercent: (decimal)maxDrawdown,
-            TradingDays: dailyReturns.Count,
+            TotalReturn: ReportedReturn.FromDouble(series.TotalReturn),
+            AnnualizedReturn: ReportedReturn.FromDouble(series.AnnualizedReturn),
+            SharpeRatio: series.Sharpe,
+            MaxDrawdownPercent: (decimal)series.MaxDrawdown,
+            TradingDays: series.Count,
             TotalTrades: totalTrades,
             TotalCommissions: totalCommissions);
     }

@@ -6,6 +6,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.PaperMatching;
 using Meridian.Execution.Sdk;
+using Meridian.FSharp.Trading;
 using Meridian.Core.Pipeline;
 using Microsoft.Extensions.Logging;
 
@@ -182,6 +183,8 @@ public sealed class PaperTradingGateway :
 
     private async Task<string?> ValidateOrderTermsAsync(OrderRequest request, CancellationToken ct)
     {
+        if (!PriceSelection.ValidSide(request.Side))
+            return "Paper orders require a buy or sell side.";
         if (request.Quantity <= 0m)
             return "Order quantity must be positive.";
         if (request.Type is OrderType.Limit or OrderType.StopLimit && request.LimitPrice is not > 0m)

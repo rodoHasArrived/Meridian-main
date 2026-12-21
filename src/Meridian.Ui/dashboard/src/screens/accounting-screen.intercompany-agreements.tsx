@@ -20,6 +20,7 @@ import { ApiError } from "@/lib/api-errors";
 import type { AgreementCommand, AgreementDetail, AgreementDraft, AgreementList, AgreementQuery, AgreementRevision, AgreementSchedulePreview } from "@/types/intercompany-agreements";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 const today = () => new Date().toISOString().slice(0, 10);
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message : "The agreement request failed.";
 const text = (value?: string | number | null) => value == null || value === "" ? "Not provided" : String(value);
@@ -213,7 +214,7 @@ export function IntercompanyAgreementsPanel({ initialEntityId = "", initialAgree
         </div> : null}
         {detail.latestApprovedVersion ? <ProfileRepinPanel key={`${detail.agreementId}:${detail.aggregateVersion}`} detail={detail} draft={services.draftIntercompanyProfileRepins} disabled={busy || Boolean(editor)} focus={initialIntent === "repin" && detail.agreementId === initialAgreementId} /> : null}
         <TechnicalDetails label="Approved revision timeline and evidence"><div className="space-y-4">{detail.revisions.length === 0 ? <p className="text-sm">No approved revisions.</p> : detail.revisions.map(revision => <RevisionSummary key={revision.agreementVersion} revision={revision} />)}</div></TechnicalDetails>
-        <TechnicalDetails label="Agreement audit history"><ol className="space-y-2 text-sm">{detail.history.map(event => <li key={event.eventId}>{event.recordedAtUtc} · {typeLabel(event.action)} · {event.actor} · version {event.aggregateVersion}{event.rationale ? ` · ${event.rationale}` : ""}{event.migrationWarnings?.length ? <div className="mt-1 text-warning"><p>Recorded lifecycle migration warnings</p><ul className="list-disc pl-5">{event.migrationWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div> : null}{event.snapshot ? <TechnicalDetails label={`Inspect ${typeLabel(event.action)} snapshot`}><TermsSummary draft={event.snapshot} /></TechnicalDetails> : null}</li>)}</ol></TechnicalDetails>
+        <TechnicalDetails label="Agreement audit history"><ol className="space-y-2 text-sm">{detail.history.map(event => <li key={event.eventId}><TimeText value={event.recordedAtUtc} precision="second" /> · {typeLabel(event.action)} · {event.actor} · version {event.aggregateVersion}{event.rationale ? ` · ${event.rationale}` : ""}{event.migrationWarnings?.length ? <div className="mt-1 text-warning"><p>Recorded lifecycle migration warnings</p><ul className="list-disc pl-5">{event.migrationWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div> : null}{event.snapshot ? <TechnicalDetails label={`Inspect ${typeLabel(event.action)} snapshot`}><TermsSummary draft={event.snapshot} /></TechnicalDetails> : null}</li>)}</ol></TechnicalDetails>
         <IntercompanyAgreementJournals key={detail.agreementId} agreementId={detail.agreementId} asOf={detail.asOf} initialLedgerBookId={initialLedgerBookId} load={services.getIntercompanyAgreementJournalLines} />
         <p className="text-sm text-muted-foreground">Agreement coverage is advisory. This registry does not post journals, settle cash or change consolidation matching.</p>
       </section> : null}
@@ -231,7 +232,7 @@ function TermsSummary({ draft }: { draft: AgreementDraft }) {
 }
 function RevisionSummary({ revision }: { revision: AgreementRevision }) {
   return <div className="space-y-2 border-l-2 border-border pl-3"><h4 className="font-semibold">Approved version {revision.agreementVersion} · {typeLabel(revision.action)}</h4>
-    <TermsSummary draft={revision.terms} />{revision.externalReview ? <ExternalLegalReviewReceipt review={revision.externalReview} /> : <p className="text-sm">Approved by {revision.approver} at {revision.approvedAtUtc} · {revision.rationale}</p>}
+    <TermsSummary draft={revision.terms} />{revision.externalReview ? <ExternalLegalReviewReceipt review={revision.externalReview} /> : <p className="text-sm">Approved by {revision.approver} at <TimeText value={revision.approvedAtUtc} precision="second" /> · {revision.rationale}</p>}
     {(revision.terms.terminationEffectiveDate ?? revision.terms.effectiveFrom) < revision.approvedAtUtc.slice(0, 10) ? <p className="text-sm text-warning">Retrospective change: effective before approval. Posted journal references remain unchanged.</p> : null}
     <TechnicalDetails label={`Version ${revision.agreementVersion} provenance`}><p className="break-all text-sm">Terms hash: {revision.payloadHash} · Base {text(revision.baseAgreementVersion)} · Approval predecessor {text(revision.predecessorAgreementVersion)}</p></TechnicalDetails></div>;
 }

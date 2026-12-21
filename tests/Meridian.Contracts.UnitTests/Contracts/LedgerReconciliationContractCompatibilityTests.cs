@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.AccountingSystem;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Workstation;
 using Xunit;
 
@@ -242,6 +243,46 @@ public sealed class LedgerReconciliationContractCompatibilityTests
 
         Assert.DoesNotContain("\"SourceFileName\"", json);
         Assert.DoesNotContain("\"MappingProfileId\"", json);
+        Assert.DoesNotContain("\"bankReview\"", json);
+        Assert.DoesNotContain("\"bankActivity\"", json);
+        var legacy = JsonSerializer.Deserialize<StatementRunDto>(json, JsonOptions)!;
+        Assert.Null(legacy.BankReview);
+        Assert.NotNull(legacy.Breaks);
+        Assert.Null(Assert.Single(legacy.Breaks).BankActivity);
+    }
+
+    [Fact]
+    public void StatementBankEvidence_RoundTripsExactNativeAmountsAndWorkflowOwnership()
+    {
+        var legacy = BuildStatementRunDto();
+        var receipt = Guid.NewGuid();
+        const string signedAmount = "-9007199254740993.125";
+        var allocation = new BankActivityAllocation(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 2,
+            new DateOnly(2026, 1, 5), signedAmount);
+        var evidence = new BankActivityMatchEvidence("Reference", "Conflict", 1, Guid.NewGuid(), "KWD",
+            receipt, Guid.NewGuid(), 3, [Guid.NewGuid()], [allocation], [Guid.NewGuid()],
+            "-9007199254740993.126", signedAmount, "-0.001", "bank-evidence");
+        var review = new BankReconciliationReview(receipt, "run-digest", false, 1, 0, 1, 0, "report-1");
+        Assert.NotNull(legacy.Breaks);
+        var run = legacy with
+        {
+            BankReview = review,
+            Breaks = [Assert.Single(legacy.Breaks) with { BankActivity = evidence }]
+        };
+        var json = JsonSerializer.Serialize(run, JsonOptions);
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        Assert.Equal("report-1", root.GetProperty("bankReview").GetProperty("reportWorkflowId").GetString());
+        var bank = root.GetProperty("breaks")[0].GetProperty("bankActivity");
+        Assert.Equal(signedAmount, bank.GetProperty("feed")[0].GetProperty("amount").GetString());
+        Assert.Equal("-0.001", bank.GetProperty("residual").GetString());
+        var restored = JsonSerializer.Deserialize<StatementRunDto>(json, JsonOptions)!;
+        Assert.Equal(review, restored.BankReview);
+        Assert.NotNull(restored.Breaks);
+        var restoredBank = Assert.Single(restored.Breaks).BankActivity!;
+        Assert.Equal(receipt, restoredBank.StatementReceiptId);
+        Assert.Equal(allocation, Assert.Single(restoredBank.Feed));
+        Assert.Equal(evidence.LedgerEntryIds, restoredBank.LedgerEntryIds);
     }
 
     [Fact]
@@ -252,7 +293,27 @@ public sealed class LedgerReconciliationContractCompatibilityTests
             "SourceFileHash", "MappingProfileId", "MappingProfileVersion", "ToleranceProfileId",
             "ToleranceProfileVersion", "ImportedBy", "ImportedAtUtc", "ValidationIssues",
             "Positions", "CashBalances", "Transactions", "MatchSummary", "Breaks", "Cases",
-            "ImportId", "FundProfileId", "FundAccountId", "Notes", "MatchingPreview");
+            "ImportId", "FundProfileId", "FundAccountId", "Notes", "MatchingPreview", "BankReview");
+
+        AssertMembers(typeof(StatementRunSummaryDto),
+            "RunId", "ImportId", "Status", "StartedAtUtc", "CompletedAtUtc", "PositionMatches",
+            "CashMatches", "TransactionMatches", "OpenExceptionCount", "BankReview");
+
+        AssertMembers(typeof(BankReconciliationReview),
+            "ReceiptId", "Digest", "Current", "MatchedMovements", "CorroboratedMovements",
+            "CashMatches", "UnallocatedFeedMovements", "ReportWorkflowId", "Categories");
+
+        AssertMembers(typeof(BankMovementCategoryCount), "Category", "Movements", "ReviewRequired");
+        AssertMembers(typeof(BankMovementClassification),
+            "LineId", "BookingDate", "ValueDate", "Amount", "Category", "Rule", "Reason", "ReviewRequired");
+
+        AssertMembers(typeof(BankActivityMatchEvidence),
+            "Rule", "Status", "CandidateCount", "AccountId", "Currency", "StatementReceiptId",
+            "StatementBatchId", "StatementRevision", "StatementLineIds", "Feed", "LedgerEntryIds",
+            "StatementTotal", "FeedTotal", "Residual", "EvidenceDigest", "Classifications");
+
+        AssertMembers(typeof(BankActivityAllocation),
+            "ReceiptId", "BatchId", "LineId", "Revision", "BookingDate", "Amount");
 
         AssertMembers(typeof(StatementSourceDto),
             "SourceId", "SourceKind", "SourceSystem", "AccountId", "AccountName", "Currency",
@@ -282,7 +343,7 @@ public sealed class LedgerReconciliationContractCompatibilityTests
             "BreakId", "BreakType", "Severity", "MatchTier", "StatementReference", "Description",
             "StatementAmount", "BookAmount", "Delta", "EscalationLabel", "EscalationReason", "Tolerance", "Currency", "CreatedAtUtc",
             "Status", "InternalReference", "Owner", "LastObservedAtUtc", "RecommendedAction", "EvidenceLink",
-            "SlaDueAtUtc", "SlaWarningAtUtc", "SlaBreachedAtUtc", "SlaState", "Measures", "Classification");
+            "SlaDueAtUtc", "SlaWarningAtUtc", "SlaBreachedAtUtc", "SlaState", "Measures", "Classification", "BankActivity");
 
         AssertMembers(typeof(StatementReconciliationCaseDto),
             "CaseId", "RunId", "Status", "Priority", "Title", "Summary", "BreakIds", "CreatedAtUtc",

@@ -343,6 +343,28 @@ public static partial class FundAccountEndpoints
         .Produces(StatusCodes.Status501NotImplemented)
         .RequireWorkstationTenantCompanyScope();
 
+        app.MapGet(Meridian.Contracts.Api.UiApiRoutes.PortfolioBrokerFinancingCapacity, async (HttpContext context) =>
+        {
+            if (!HasBrokerageSyncAccess(context))
+                return EndpointHelpers.Forbidden();
+
+            var sync = ResolveBrokerageSyncService(context);
+            if (sync is null)
+                return BrokerageSyncUnavailable();
+
+            var states = await sync.GetReportedAccountStatesAsync(
+                    (fundAccountIds, ct) => ResolveAccessibleBrokerageFundAccountsAsync(fundAccountIds, context, ct),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            return Results.Json(BrokerFinancingCapacity.Build(states, clock.GetUtcNow(), sync.StaleAfter), jsonOptions);
+        })
+        .WithName("GetBrokerFinancingCapacity").RequirePermission(UserPermission.ViewTrades)
+        .WithDescription("Returns each linked broker account's last reported borrowing, cash and margin room, with borrowing totalled per environment and currency. Retained sync views only; no broker is contacted, nothing is converted and nothing is authorized.")
+        .Produces<BrokerFinancingCapacityDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status501NotImplemented)
+        .RequireWorkstationTenantCompanyScope();
+
         app.MapGet(Meridian.Contracts.Api.UiApiRoutes.ProviderRoutingConnectionEntitlements, async (HttpContext context) =>
         {
             // The report joins connection configuration with broker-reported account state, so the

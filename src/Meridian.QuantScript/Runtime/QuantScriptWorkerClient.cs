@@ -80,6 +80,7 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
             PipeDirection.In,
             HandleInheritability.Inheritable);
 
+        var sandboxed = !options.TrustedLocalExecution;
         ProcessStartInfo startInfo;
         try
         {
@@ -87,8 +88,10 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
                 options,
                 parentToWorker.GetClientHandleAsString(),
                 workerToParent.GetClientHandleAsString());
+            if (sandboxed)
+                startInfo = LinuxWorkerSandbox.Wrap(startInfo, options);
         }
-        catch (Exception ex) when (ex is ArgumentException or FileNotFoundException or InvalidOperationException)
+        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             return new WorkerExecutionOutcome(
                 WorkerCompletionKind.WorkerUnavailable,
@@ -97,6 +100,9 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
                 ex.Message);
         }
 
+        // Bubblewrap remains as the namespace supervisor alongside the worker.
+        var processLimit = sandboxed ? checked(options.MaxWorkerProcessCount + 1) : options.MaxWorkerProcessCount;
+        using var cgroup = new WorkerCgroup(logger);
         ContainedProcess contained;
         try
         {
@@ -105,8 +111,8 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
                 new ContainedProcessLimits(
                     options.MaxWorkerMemoryBytes,
                     TimeSpan.FromSeconds(options.MaxWorkerCpuTimeSeconds),
-                    options.MaxWorkerProcessCount,
-                    options.RequireHardResourceLimits));
+                    processLimit,
+                    !sandboxed && options.RequireHardResourceLimits));
         }
         catch (Exception ex)
         {
@@ -119,6 +125,19 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
 
         await using (contained)
         {
+            if (sandboxed && options.RequireHardResourceLimits)
+            {
+                try
+                {
+                    cgroup.Attach(contained.Process, options);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+                {
+                    logger.LogWarning(ex, "Could not establish the QuantScript worker cgroup");
+                    return new WorkerExecutionOutcome(WorkerCompletionKind.WorkerUnavailable, null, 0,
+                        "Kernel resource limits could not be established.");
+                }
+            }
             contained.Process.StandardInput.Close();
             parentToWorker.DisposeLocalCopyOfClientHandle();
             workerToParent.DisposeLocalCopyOfClientHandle();
@@ -160,7 +179,7 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
                 options.MaxWorkerMemoryBytes,
                 options.MaxMemoryDeltaBytes,
                 TimeSpan.FromSeconds(options.MaxWorkerCpuTimeSeconds),
-                options.MaxWorkerProcessCount,
+                processLimit,
                 options.WorkerMemoryPollIntervalMilliseconds,
                 value => InterlockedExtensions.Max(ref peakMemoryBytes, value),
                 detail => Volatile.Write(ref memoryLimitDetail, detail),
@@ -498,7 +517,7 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
         if (failure is not null)
             throw new InvalidOperationException(failure);
 
-        if (options.RequireHardResourceLimits && !OperatingSystem.IsWindows())
+        if (options.TrustedLocalExecution && options.RequireHardResourceLimits && !OperatingSystem.IsWindows())
         {
             throw new InvalidOperationException(
                 "RequireHardResourceLimits is enabled, but this platform cannot establish the required kernel limits.");

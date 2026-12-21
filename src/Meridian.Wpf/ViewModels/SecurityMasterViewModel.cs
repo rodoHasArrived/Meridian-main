@@ -890,7 +890,7 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
 
     public bool CanApplyRecommendedConflictResolution
     {
-        get => _canApplyRecommendedConflictResolution;
+        get => !_conflictListUnavailable && _canApplyRecommendedConflictResolution;
         private set => SetProperty(ref _canApplyRecommendedConflictResolution, value);
     }
 
@@ -898,7 +898,7 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
 
     public bool CanApplyBulkRecommendedResolutions
     {
-        get => _canApplyBulkRecommendedResolutions;
+        get => !_conflictListUnavailable && _canApplyBulkRecommendedResolutions;
         private set => SetProperty(ref _canApplyBulkRecommendedResolutions, value);
     }
 
@@ -1300,11 +1300,15 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
         ? BackfillStatus
         : $"{_securityMasterRuntimeStatus.AvailabilityDescription} {WorkflowStatusText}".Trim();
 
-    public string ConflictSummaryText => HasOpenConflicts
+    public string ConflictSummaryText => _conflictListUnavailable
+        ? $"Conflict list unavailable. Last known open count {OpenConflictCount}."
+        : HasOpenConflicts
         ? $"{OpenConflictCount} open conflict{(OpenConflictCount == 1 ? string.Empty : "s")} across {ConflictGroupCount} securit{(ConflictGroupCount == 1 ? "y" : "ies")} require triage."
         : "No open identifier conflicts detected.";
 
-    public string ConflictQueueSummaryText => HasOpenConflicts
+    public string ConflictQueueSummaryText => _conflictListUnavailable
+        ? "Refresh the conflict queue before resolving conflicts."
+        : HasOpenConflicts
         ? $"{ConflictGroupCount} securit{(ConflictGroupCount == 1 ? "y" : "ies")} remain in the operator queue. Review the grouped impact before accepting a provider value."
         : "Conflict queue is clear. New ingest mismatches will appear here.";
 
@@ -1622,7 +1626,7 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
     public bool HasOpenConflicts => OpenConflictCount > 0;
 
     public bool CanResolveSelectedConflict =>
-        SelectedConflict is not null &&
+        !_conflictListUnavailable && SelectedConflict is not null &&
         !string.IsNullOrWhiteSpace(ConflictOperatorText);
 
     private bool SetSectionProperty<T>(

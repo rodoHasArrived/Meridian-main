@@ -1606,6 +1606,7 @@ export interface ReconciliationRunDetailTabViewModel {
 }
 
 export interface ReconciliationStatementRunsViewState {
+  bankReportWorkflowId?: string | null;
   title: string;
   description: string;
   tableLabel: string;

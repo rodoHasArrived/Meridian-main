@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Meridian.Contracts.Workstation;
+
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 
 /// <summary>
@@ -28,7 +31,11 @@ public sealed record StatementMappingProfileDocument(
 public sealed record StatementProfileCsvOptions(
     string Delimiter = ",",
     string Quote = "\"",
-    bool HasHeader = true);
+    bool HasHeader = true)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementMappingOptionsDto? Bank { get; init; }
+}
 
 /// <summary>
 /// Maps one canonical field to a source column (or OFX tag). Aliases let a single profile

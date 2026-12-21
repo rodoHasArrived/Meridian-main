@@ -382,7 +382,7 @@ public sealed class EvidenceSubjectResolver
         }
 
         var canonicalSubjectId = StripQueryScope(subjectId);
-        var fundProfileId = TryResolveFundProfileIdFromFundEventId(canonicalSubjectId);
+        var fundProfileId = EvidenceContributionHelpers.TryResolveFundProfileIdFromFundEventId(canonicalSubjectId);
         ledgerBookId ??= TryResolveLedgerBookId(subjectId);
         var activity = await service.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct).ConfigureAwait(false);
         var record = activity.FundEventRecords.FirstOrDefault(item =>
@@ -665,20 +665,6 @@ public sealed class EvidenceSubjectResolver
 
     private IReadOnlyList<ReportPackDeliveryAttemptDto> ListReportPackDeliveryAttempts(int limit)
         => ReportingDeliveryReadModelSecurity.ListVisibleAttempts(_services, limit).Attempts;
-
-    private static string? TryResolveFundProfileIdFromFundEventId(string fundEventId)
-    {
-        if (string.IsNullOrWhiteSpace(fundEventId))
-        {
-            return null;
-        }
-
-        var parts = fundEventId.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length >= 3 &&
-               string.Equals(parts[0], "fund-event", StringComparison.OrdinalIgnoreCase)
-            ? parts[1]
-            : null;
-    }
 
     private static string? TryResolveFundProfileIdFromPaymentIntentId(string paymentIntentId)
     {

@@ -260,7 +260,7 @@ internal sealed class SecurityMasterCommands : ICliCommand
             exchange ?? "(all)", assetType ?? "(all)");
         Console.WriteLine($"Fetching tickers from Polygon.io (exchange={exchange ?? "all"}, type={assetType ?? "all"})...");
 
-        IReadOnlyList<Contracts.SecurityMaster.CreateSecurityRequest> requests;
+        IReadOnlyList<PolygonReferenceMapping> mappings;
         using var ingestProvider = new PolygonSecurityMasterIngestProvider(
             NullLogger<PolygonSecurityMasterIngestProvider>.Instance);
 
@@ -270,17 +270,45 @@ internal sealed class SecurityMasterCommands : ICliCommand
                 Console.WriteLine($"  Fetched {count} tickers...");
         });
 
-        requests = await ingestProvider.FetchAllAsync(exchange, assetType, fetchProgress, ct)
-            .ConfigureAwait(false);
+        try
+        {
+            mappings = await ingestProvider.FetchMappingsAsync(exchange, assetType, fetchProgress, ct)
+                .ConfigureAwait(false);
+        }
+        catch (PolygonConfigurationException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return CliResult.Fail(ErrorCode.ConfigurationInvalid);
+        }
         ct.ThrowIfCancellationRequested();
 
-        if (requests.Count == 0)
+        if (mappings.Count == 0)
         {
             Console.WriteLine("No tickers returned from Polygon.");
             return CliResult.Ok();
         }
 
-        Console.WriteLine($"Fetched {requests.Count} tickers. Importing into Security Master...");
+        var requests = new List<CreateSecurityRequest>();
+        foreach (var row in mappings)
+        {
+            if (row.Status == PolygonMappingStatus.Supported && row.Request is not null)
+                requests.Add(row.Request);
+            else
+                Console.Error.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    provider = "polygon",
+                    status = row.Status.ToString(),
+                    row.Source,
+                    row.ReviewAction
+                }));
+        }
+
+        var referred = mappings.Count - requests.Count;
+        Console.WriteLine($"Polygon: {mappings.Count} fetched, {requests.Count} supported, {referred} referred for review.");
+        _log.Information("Polygon reference: {Supported} supported, {Referred} referred for review",
+            requests.Count, referred);
+        if (requests.Count == 0)
+            return CliResult.Fail(ErrorCode.ValidationFailed);
 
         var (imported, skipped, failed, errors) = await CreateEachAsync(_securityMasterService, requests, ct).ConfigureAwait(false);
 
@@ -288,7 +316,7 @@ internal sealed class SecurityMasterCommands : ICliCommand
         _log.Information("Polygon ingest: {Imported} imported, {Skipped} skipped, {Failed} failed",
             imported, skipped, failed);
 
-        return failed == 0 ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
+        return failed == 0 && referred == 0 ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
     }
 
     private async Task<CliResult> ExecuteNasdaqTraderIngestAsync(string[] args, CancellationToken ct)

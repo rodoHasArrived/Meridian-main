@@ -44,7 +44,7 @@ public sealed class PostgresStatementReconciliationReportAuthorityStore :
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _artifactStore = artifactStore ?? throw new ArgumentNullException(nameof(artifactStore));
         ArgumentException.ThrowIfNullOrWhiteSpace(_options.ConnectionString);
-        ValidateIdentifier(_options.Schema, nameof(options.Schema));
+        PostgresIdentifier.Require(_options.Schema, nameof(options.Schema));
         _transactionalArtifactStore = artifactStore as PostgresReportingArtifactStore;
         if (_transactionalArtifactStore is not null
             && !_transactionalArtifactStore.SupportsTransactionalComposition(_options))
@@ -1010,20 +1010,6 @@ public sealed class PostgresStatementReconciliationReportAuthorityStore :
 
     private static DateTimeOffset ReadUtcTimestamp(NpgsqlDataReader reader, int ordinal) =>
         new(DateTime.SpecifyKind(reader.GetDateTime(ordinal), DateTimeKind.Utc));
-
-    private static void ValidateIdentifier(string value, string parameterName)
-    {
-        if (string.IsNullOrWhiteSpace(value)
-            || !(char.IsAsciiLetter(value[0]) || value[0] == '_')
-            || !value.All(static character =>
-                char.IsAsciiLetterOrDigit(character) || character == '_'))
-        {
-            throw new ArgumentException(
-                $"PostgreSQL identifier '{value}' is not supported. Use letters, digits, and " +
-                "underscores, and start with a letter or underscore.",
-                parameterName);
-        }
-    }
 
     private static async ValueTask<T> ExecuteAuthorityOperationAsync<T>(
         string operation,

@@ -31,6 +31,7 @@ public sealed class BacktestProxy
     private decimal _maxParticipationRate;
     private decimal _marketImpactCoefficient = 0.1m;
     private decimal _orderBookQueueAheadFraction;
+    private OrderBookReplayPolicy? _orderBookReplay;
     private bool _adjustForCorporateActions = true;
     private BacktestCorporateActionMode _corporateActionMode;
     private double _riskFreeRate = 0.04;
@@ -158,6 +159,14 @@ public sealed class BacktestProxy
     {
         ArgumentOutOfRangeException.ThrowIfNegative(coefficient);
         _marketImpactCoefficient = coefficient;
+        return this;
+    }
+
+    /// <summary>Share displayed depth across eligible orders at each normal-market L2 snapshot.</summary>
+    public BacktestProxy WithOrderBookReplay(OrderBookReplayPolicy? policy)
+    {
+        policy?.Validate();
+        _orderBookReplay = policy;
         return this;
     }
 
@@ -315,6 +324,7 @@ public sealed class BacktestProxy
         FillConservatism: _fillConservatism,
         DelistingPolicy: _delistingPolicy)
     {
+        OrderBookReplay = _orderBookReplay,
         CorporateActionMode = _corporateActionMode
     };
 

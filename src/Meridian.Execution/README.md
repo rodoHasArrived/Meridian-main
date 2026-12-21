@@ -6,7 +6,7 @@ module_id: SRC-EXECUTION
 path: src/Meridian.Execution
 status: active
 owner_lane: Execution and Fund Accounts
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.Execution
@@ -21,8 +21,17 @@ the portfolio handoff, with the original report identifying retries.
 
 Paper matching uses the same F# stop activation rule as backtesting, with its own
 observed price and liquidity conventions.
-The C# feed adapter retains evidence and filters stale observations. F# `PaperPrices` selects
-the touch, trade-preferred trigger and envelope from the available quote, trade and bar.
+The C# adapter captures one snapshot. F# `PriceFreshness` checks the quote and trade
+against the same instant. The adapter retains only admitted evidence. Use the
+`Capture` overload with `out TickWindow` to distinguish missing, expired and future
+ticks. `PaperMarketObservation.ExplainTouch` and `ExplainTrigger` expose the source
+and reason behind the matcher's price. `DescribeQuote` reports one-sided, locked
+and crossed books. A stalled paper feed cannot regain an expired touch through a
+risk cache with a longer window.
+
+`TransactionCosts.Paper` rounds final charges to cents, with ties away from zero.
+A zero commission rate stays free. Spread cost is implicit in the observed price
+and remains separate from the cash debit.
 
 Paper accounting uses `Meridian.FSharp.Ledger.TradeAccounting` for closing and residual
 quantities, including variation-margin fills. Paper reversals charge the entire fee on
@@ -661,9 +670,9 @@ fill, cancellation, or terminal update for an order that has already left the wo
 gateway disposal abandons a waiting emission. A slow consumer therefore applies backpressure
 instead of losing the update.
 
-Both paper gateways resolve the final fill price through the shared trading-parameter helper.
-Tick-size rounding is best-effort: a rounded price is used only when it remains positive, stays
-inside the captured market-data envelope, and respects any limit or stop-limit price. Otherwise,
+The paper gateway uses `FillPricing.Paper` for immediate and resting orders.
+It rounds half ticks away from zero. The rounded price must remain positive, stay
+inside the captured market-data envelope, and respect any limit or stop-limit price. Otherwise,
 the gateway retains the price already admitted by the matching policy, even if the observed print
 is off the configured tick grid. Costs are calculated from that final price. This applies to both
 immediate and resting-order fills; tick rounding cannot invalidate matching admission.

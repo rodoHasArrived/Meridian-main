@@ -535,7 +535,128 @@ public sealed class MarketDataDispositionTests : IDisposable
     }
 
     [Fact]
-    public async Task LegacyConstruction_WithoutAnAssessor_KeepsItsExistingBehaviour()
+    public async Task PublisherDuringFinalScan_PreservesBytesAndRecordsTheRace()
+    {
+        var file = WriteExpiredPartition("SPY", "Trade", OldDay);
+        var holds = new FileMarketDataPreservationHoldStore(_storageRoot);
+        var source = new SequencedDependencySource([], [], onScan: scan =>
+        {
+            // Holds for this scan were already captured. A second read of the source's
+            // dependencies alone cannot detect this publication.
+            if (scan == 3)
+                holds.PlaceAsync(new MarketDataPreservationHoldRequest("Pending review", ["SPY"]), "controller")
+                    .GetAwaiter().GetResult();
+        });
+        var execution = await CreateSweep(30, [source], holds).ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement);
+
+        execution.Result!.FilesProcessed.Should().Be(0);
+        File.Exists(file).Should().BeTrue();
+        var outcome = (await new MarketDataDispositionReceiptLog(_storageRoot).ReadAllAsync()).Last();
+        outcome.Files.Single().Outcome.Should().Be("Skipped");
+        outcome.Files.Single().Detail.Should().Contain("publisher");
+    }
+
+    [Fact]
+    public async Task CapacityAssessment_CountsProtectedBytesAndSidecarsOutsideTheAgeWindow()
+    {
+        var held = WriteExpiredPartition("GLD", "Trade", OldDay, "123.4501", daysOld: 1);
+        File.WriteAllText(held + ".sha256", new string('a', 64));
+        var available = WriteExpiredPartition("SPY", "Trade", OldDay, "1111", daysOld: 1);
+        var holds = new FileMarketDataPreservationHoldStore(_storageRoot);
+        await holds.PlaceAsync(new MarketDataPreservationHoldRequest("Investigation", ["GLD"]), "reviewer");
+        var options = new StorageOptions { RootPath = _storageRoot, MaxTotalBytes = 10 };
+        var assessor = new MarketDataDispositionAssessor(options, holds, [new FixedDependencySource([])]);
+
+        var preview = await assessor.PreviewAsync(new(30, MarketDataRetentionPolicyAuthority.OperatorWhatIf, "Local preview"));
+
+        preview.CandidateCount.Should().Be(0);
+        preview.Capacity.Should().Be(new RetentionCapacityAssessment(10, 76, 72, 66, 62));
+        preview.Limitations.Should().Contain(text => text.Contains("over budget"));
+        File.Exists(available).Should().BeTrue();
+        File.Exists(MarketDataLifecyclePaths.DispositionReceiptsPath(_storageRoot)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(FileNamingConvention.ByType, "SPY/Trade/2024-01-02.jsonl")]
+    [InlineData(FileNamingConvention.BySymbol, "Trade/SPY/2024-01-02.jsonl")]
+    [InlineData(FileNamingConvention.BySymbol, "BAR/Trade/2024-01-02.jsonl")]
+    [InlineData(FileNamingConvention.BySymbol, "SPY/Trade/2024-01.jsonl")]
+    [InlineData(FileNamingConvention.BySymbol, "SPY/Trade/2024-01-02-revision.jsonl")]
+    [InlineData(FileNamingConvention.ByDate, "2024-01/SPY/Trade.jsonl")]
+    [InlineData(FileNamingConvention.Flat, "SPY_Trade_2024-01.jsonl")]
+    public async Task EarlierLayout_MustNotNarrowTheFinancialScope(FileNamingConvention naming, string relative)
+    {
+        var path = Path.Combine(_storageRoot, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, "123.4501");
+        var options = new StorageOptions { RootPath = _storageRoot, NamingConvention = naming };
+        var assessor = new MarketDataDispositionAssessor(options, new FixedHoldStore(), [new FixedDependencySource([])]);
+        var item = await assessor.RevalidateAsync(new FileInfo(path));
+        item.Decision.Should().Be(MarketDataDispositionDecision.BlockedByUnidentifiedScope);
+        item.Scope.IsIdentified.Should().BeFalse();
+    }
+
+    [Fact]
+    public void MonthlyPartition_BindsTheFullObservationPeriod()
+    {
+        var options = new StorageOptions { RootPath = _storageRoot, DatePartition = DatePartition.Monthly };
+        var path = Path.Combine(_storageRoot, "SPY", "Trade", "2024-02.jsonl.gz");
+        var scope = MarketDataPartitionScope.FromPath(options, new JsonlStoragePolicy(options), path);
+        scope.PeriodStart.Should().Be(new DateOnly(2024, 2, 1));
+        scope.PeriodEnd.Should().Be(new DateOnly(2024, 2, 29));
+    }
+
+    [Fact]
+    public async Task RelativeHostRoot_IdentifiesTheActualSymbolAndBlocksExtraLayoutSegments()
+    {
+        var file = WriteExpiredPartition("Trade", "SPY", OldDay);
+        var options = new StorageOptions
+        {
+            RootPath = Path.GetRelativePath(Environment.CurrentDirectory, _storageRoot),
+            NamingConvention = FileNamingConvention.ByType
+        };
+        var holds = new FileMarketDataPreservationHoldStore(_storageRoot);
+        await holds.PlaceAsync(new MarketDataPreservationHoldRequest("Pricing challenge", ["SPY"]), "ops");
+        var assessor = new MarketDataDispositionAssessor(options, holds, [new FixedDependencySource([])]);
+
+        var decision = await assessor.RevalidateAsync(new FileInfo(file));
+        decision.Scope.Symbol.Should().Be("SPY");
+        decision.Decision.Should().Be(MarketDataDispositionDecision.BlockedByPreservationHold);
+        var ambiguous = WriteExpiredPartition("older/Trade", "NVDA", OldDay);
+        (await assessor.RevalidateAsync(new FileInfo(ambiguous))).Scope.IsIdentified.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task BuilderEvidenceAppearingAfterStartup_RequiresItsMissingAuthority()
+    {
+        var file = new FileInfo(WriteExpiredPartition("SPY", "Trade", OldDay));
+        var assessor = CreateAssessor([new FixedDependencySource([])], new FixedHoldStore());
+        (await assessor.RevalidateAsync(file)).Decision.Should().Be(MarketDataDispositionDecision.Eligible);
+        Directory.CreateDirectory(Path.Combine(_storageRoot, "strategies", "builder-research"));
+        var blocked = await assessor.RevalidateAsync(file);
+        blocked.Decision.Should().Be(MarketDataDispositionDecision.BlockedByIncompleteCoverage);
+        blocked.Explanation.Should().Contain("strategy-builder-research");
+    }
+
+    [Fact]
+    public async Task HostCoverage_RequiresTheSameDurableStrategyHistoryAndRoot()
+    {
+        var options = new StorageOptions { RootPath = _storageRoot };
+        var journal = new FileOperationalCaseHistoryStore(_storageRoot);
+        var other = new FileOperationalCaseHistoryStore(Path.Combine(_tempRoot, "other"));
+        foreach (var source in new[]
+        {
+            new RetainedBacktestMarketDataDependencySource(new StrategyRunStore(other), options, other),
+            new RetainedBacktestMarketDataDependencySource(new StrategyRunStore(), options, journal),
+            new RetainedBacktestMarketDataDependencySource(new StrategyRunStore(other), options, journal)
+        })
+            (await source.ScanAsync()).Status.Should().Be(MarketDataDependencyCoverageStatus.Unavailable);
+        var matched = new RetainedBacktestMarketDataDependencySource(new StrategyRunStore(journal), options, journal);
+        (await matched.ScanAsync()).Status.Should().Be(MarketDataDependencyCoverageStatus.Complete);
+    }
+
+    [Fact]
+    public async Task LegacyConstruction_WithoutAnAssessor_RefusesAgeOnlyDeletion()
     {
         var file = WriteExpiredPartition("SPY", "Trade", OldDay);
         var service = new ScheduledArchiveMaintenanceService(
@@ -546,9 +667,11 @@ public sealed class MarketDataDispositionTests : IDisposable
             new StorageOptions { RootPath = _storageRoot, RetentionDays = 30 });
         _services.Add(service);
 
-        await service.ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement);
+        var execution = await service.ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement);
 
-        File.Exists(file).Should().BeFalse();
+        execution.Result!.Success.Should().BeFalse();
+        execution.Result.Summary.Should().Contain("without host dependency");
+        File.Exists(file).Should().BeTrue();
         File.Exists(MarketDataLifecyclePaths.DispositionReceiptsPath(_storageRoot)).Should().BeFalse();
     }
 

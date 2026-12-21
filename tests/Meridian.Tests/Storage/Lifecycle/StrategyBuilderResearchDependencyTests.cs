@@ -110,6 +110,157 @@ public sealed class StrategyBuilderResearchDependencyTests : IDisposable
     }
 
     [Fact]
+    public async Task HostReadLeases_AreVisibleAcrossAssessorsAndBlockRemovalUntilTheLastLeaseEnds()
+    {
+        var original = WriteExpiredPartition("MSFT");
+        var source = new FixedSource();
+        (await Assessor(source).CaptureBasisAsync()).DependencyCoverageComplete.Should().BeTrue();
+        File.Exists(Path.Combine(_root, ".market-data-readers.lock")).Should().BeFalse();
+        using (await MarketDataEvidenceLock.AcquireReadLeaseAsync(_root, CancellationToken.None))
+        {
+            using (await MarketDataEvidenceLock.AcquireReadLeaseAsync(_root, CancellationToken.None))
+            {
+                (await Assessor(source).CaptureBasisAsync()).DependencyCoverageComplete.Should().BeFalse();
+            }
+            await Sweep(source).ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement);
+            File.Exists(original).Should().BeTrue();
+        }
+
+        (await Assessor(source).CaptureBasisAsync()).DependencyCoverageComplete.Should().BeTrue();
+        await Sweep(source).ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement);
+        File.Exists(original).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ResearchInProgress_BlocksDisposalAcrossStoresUntilTheLastReaderPublishesOrExits()
+    {
+        var original = WriteExpiredPartition("MSFT");
+        var first = new StrategyBuilderEvidenceStore(_root);
+        var second = new StrategyBuilderEvidenceStore(_root);
+        var source = new StrategyBuilderResearchMarketDataDependencySource(second);
+        using (await first.BeginResearchAsync(CancellationToken.None))
+        {
+            using (await second.BeginResearchAsync(CancellationToken.None))
+            {
+                (await source.ScanAsync()).Status.Should().Be(MarketDataDependencyCoverageStatus.Unavailable);
+                await Sweep(source).ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement);
+                File.Exists(original).Should().BeTrue();
+            }
+            (await source.ScanAsync()).Status.Should().Be(MarketDataDependencyCoverageStatus.Unavailable);
+            await first.AppendEvidenceAsync("tenant", "company", Record(Day, Day));
+        }
+
+        var scan = await source.ScanAsync();
+        scan.Status.Should().Be(MarketDataDependencyCoverageStatus.Complete);
+        scan.Dependencies.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("folder")]
+    [InlineData("index")]
+    [InlineData("marker")]
+    [InlineData("truncated")]
+    [InlineData("bytes")]
+    public async Task MissingOrChangedEvidenceAfterRestart_BlocksDisposal(string defect)
+    {
+        var file = WriteExpiredPartition("MSFT");
+        var store = new StrategyBuilderEvidenceStore(_root);
+        await store.AppendEvidenceAsync("tenant", "company", Record(Day, Day));
+        var index = Path.Combine(_root, "_lifecycle", "strategy-builder-research", "membership");
+        var research = Path.Combine(_root, "strategies", "builder-research");
+        switch (defect)
+        {
+            case "folder":
+                Directory.Move(research, Path.Combine(_root, "_disconnected"));
+                break;
+            case "index":
+                File.Delete(index);
+                break;
+            case "marker":
+                File.Delete(Path.Combine(research, ".membership-required"));
+                break;
+            case "truncated":
+                await File.AppendAllTextAsync(index, "torn");
+                break;
+            case "bytes":
+                var path = Directory.EnumerateFiles(research, "evidence-*.json", SearchOption.AllDirectories).Single();
+                await File.AppendAllTextAsync(path, " "); // Still valid JSON, no longer the committed bytes.
+                break;
+        }
+
+        var source = new StrategyBuilderResearchMarketDataDependencySource(new StrategyBuilderEvidenceStore(_root));
+        (await source.ScanAsync()).Status.Should().Be(MarketDataDependencyCoverageStatus.Unavailable);
+        await Sweep(source).ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement);
+        File.Exists(file).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SameEvidenceInTwoScopes_LosingOneStillReportsTheOther_AndExactRetryRepairsThePendingMember()
+    {
+        var store = new StrategyBuilderEvidenceStore(_root);
+        var evidence = Record(Day, Day);
+        await store.AppendEvidenceAsync("first", "company", evidence);
+        await store.AppendEvidenceAsync("second", "company", evidence);
+        var path = Path.Combine(_root, "strategies", "builder-research",
+            StrategyDefinitionStore.ScopeKey("second", "company"), "trend", $"evidence-{evidence.EvidenceId}.json");
+        File.Delete(path);
+        var reopened = new StrategyBuilderEvidenceStore(_root);
+        var source = new StrategyBuilderResearchMarketDataDependencySource(reopened);
+        var partial = await source.ScanAsync();
+        partial.Status.Should().Be(MarketDataDependencyCoverageStatus.Unavailable);
+        partial.Dependencies.Should().ContainSingle();
+
+        await reopened.AppendEvidenceAsync("second", "company", evidence);
+        var repaired = await source.ScanAsync();
+        repaired.Status.Should().Be(MarketDataDependencyCoverageStatus.Complete);
+        repaired.Dependencies.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LegacyEvidence_ScanIsReadOnly_FirstWriteOrDisposalAnchorsTheOlderEvidence(bool append)
+    {
+        var legacy = Record(Day, Day);
+        var directory = Directory.CreateDirectory(Path.Combine(_root, "strategies", "builder-research",
+            StrategyDefinitionStore.ScopeKey("tenant", "company"), "trend"));
+        var path = Path.Combine(directory.FullName, $"evidence-{legacy.EvidenceId}.json");
+        var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            legacy, StrategyBuilderJsonContext.Default.StrategyBuilderEvidenceRecord);
+        byte[] withPreamble = [.. System.Text.Encoding.UTF8.GetPreamble(), .. bytes];
+        await File.WriteAllBytesAsync(path, withPreamble);
+        var store = new StrategyBuilderEvidenceStore(_root);
+        var source = new StrategyBuilderResearchMarketDataDependencySource(store);
+        (await source.ScanAsync()).Status.Should().Be(MarketDataDependencyCoverageStatus.Complete);
+        Directory.Exists(Path.Combine(_root, "_lifecycle")).Should().BeFalse();
+
+        if (append)
+            await store.AppendEvidenceAsync("tenant", "company", Record(Day, Day));
+        else
+        {
+            var unrelated = WriteExpiredPartition("MSFT");
+            await Sweep(source).ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement);
+            File.Exists(unrelated).Should().BeFalse();
+        }
+        (await source.ScanAsync()).Status.Should().Be(MarketDataDependencyCoverageStatus.Complete);
+        File.Delete(path);
+        (await source.ScanAsync()).Status.Should().Be(MarketDataDependencyCoverageStatus.Unavailable);
+    }
+
+    [Fact]
+    public async Task DifferentRootAndWrongDirectoryType_CannotAttestAnEmptyHistory()
+    {
+        var store = new StrategyBuilderEvidenceStore(_root);
+        var wrongRoot = new StrategyBuilderResearchMarketDataDependencySource(
+            store, new StorageOptions { RootPath = Path.Combine(_root, "another") });
+        (await wrongRoot.ScanAsync()).Status.Should().Be(MarketDataDependencyCoverageStatus.Unavailable);
+
+        await File.WriteAllTextAsync(Path.Combine(_root, "strategies"), "not a directory");
+        var source = new StrategyBuilderResearchMarketDataDependencySource(store);
+        (await source.ScanAsync()).Status.Should().Be(MarketDataDependencyCoverageStatus.Unavailable);
+    }
+
+    [Fact]
     public void StrategyBuilderRegistration_AddsTheSourceOnce_BesideOtherSources()
     {
         var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
@@ -177,5 +328,33 @@ public sealed class StrategyBuilderResearchDependencyTests : IDisposable
             new MarketDataDispositionAssessor(options, new FileMarketDataPreservationHoldStore(_root), [source]));
         _services.Add(service);
         return service;
+    }
+
+    [Fact]
+    public async Task ExactRetryAfterAnotherPublication_RestoresTheEarlierMemberWithoutDuplicatingItsIndexRow()
+    {
+        var first = Record(Day, Day);
+        var second = Record(Day.AddDays(1), Day.AddDays(1));
+        var store = new StrategyBuilderEvidenceStore(_root);
+        (await store.AppendEvidenceAsync("tenant", "company", first)).Should().BeTrue();
+        var path = Directory.EnumerateFiles(Path.Combine(_root, "strategies", "builder-research"),
+            "evidence-*.json", SearchOption.AllDirectories).Single();
+        var original = await File.ReadAllBytesAsync(path);
+        File.Delete(path); // Simulate interruption after the membership row reached disk.
+
+        (await store.AppendEvidenceAsync("tenant", "company", second)).Should().BeTrue();
+        var index = Path.Combine(_root, "_lifecycle", "strategy-builder-research", "membership");
+        var beforeRetry = await File.ReadAllBytesAsync(index);
+        var reopened = new StrategyBuilderEvidenceStore(_root);
+        var source = new StrategyBuilderResearchMarketDataDependencySource(reopened);
+        (await source.ScanAsync()).Status.Should().Be(MarketDataDependencyCoverageStatus.Unavailable);
+
+        (await reopened.AppendEvidenceAsync("tenant", "company", first)).Should().BeTrue();
+
+        (await File.ReadAllBytesAsync(path)).Should().Equal(original);
+        (await File.ReadAllBytesAsync(index)).Should().Equal(beforeRetry);
+        var restored = await source.ScanAsync();
+        restored.Status.Should().Be(MarketDataDependencyCoverageStatus.Complete);
+        restored.Dependencies.Should().HaveCount(2);
     }
 }

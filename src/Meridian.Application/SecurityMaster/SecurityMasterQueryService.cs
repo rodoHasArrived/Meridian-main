@@ -7,7 +7,7 @@ namespace Meridian.Application.SecurityMaster;
 /// Reads current and historical security details from Security Master projections and retained
 /// records.
 /// </summary>
-public sealed class SecurityMasterQueryService :
+public sealed partial class SecurityMasterQueryService :
     ISecurityMasterQueryService,
     ISecurityMasterReportingQueryService,
     ISecurityTradingParameterHistory,
@@ -73,6 +73,10 @@ public sealed class SecurityMasterQueryService :
         return asOfProjection is null ? null : SecurityMasterMapping.ToDetail(asOfProjection);
     }
 
+    public Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
+        string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
+        => _store.FindTickerOwnersAsync(ticker, from, through, ct);
+
     public async Task<SecurityDetailDto?> GetByIdentifierAsync(SecurityIdentifierKind identifierKind, string identifierValue, string? provider, CancellationToken ct = default, DateTimeOffset? asOfUtc = null)
     {
         var asOf = asOfUtc ?? DateTimeOffset.UtcNow;
@@ -118,89 +122,12 @@ public sealed class SecurityMasterQueryService :
             return null;
         }
 
-        var normalizedProvider = SecurityIdentifierNormalizer.NormalizeProvider(provider);
-        var effectiveAsOf = effectiveAsOfUtc ?? recordedAsOfUtc;
-
-        // Enumerate retained streams rather than today's projection membership or identifier rows.
-        // Stored event/revision timestamps determine eligibility, not commit time. Pages and alias
-        // reads observe rows when read and do not share a historical visibility snapshot. This
-        // retained-event query pays the replay cost; the compatibility lookup remains indexed.
-        const int pageSize = 1000;
-        var latestEvents = new Dictionary<Guid, SecurityMasterEventEnvelope>();
-        long sequence = 0;
-        while (true)
-        {
-            var page = await _eventStore.LoadSinceSequenceAsync(sequence, pageSize, ct).ConfigureAwait(false);
-            if (page.Count == 0)
-            {
-                break;
-            }
-
-            var nextSequence = sequence;
-            foreach (var @event in page)
-            {
-                if (@event.GlobalSequence is not { } eventSequence || eventSequence <= sequence)
-                {
-                    throw new InvalidOperationException("Recorded identifier lookup requires an advancing global event sequence.");
-                }
-
-                nextSequence = Math.Max(nextSequence, eventSequence);
-                if (@event.EventTimestamp <= recordedAsOfUtc
-                    && (!latestEvents.TryGetValue(@event.SecurityId, out var latest)
-                        || @event.StreamVersion > latest.StreamVersion))
-                {
-                    latestEvents[@event.SecurityId] = @event;
-                }
-            }
-
-            sequence = nextSequence;
-            if (page.Count < pageSize)
-            {
-                break;
-            }
-        }
-
-        SecurityProjectionRecord? match = null;
-        foreach (var @event in latestEvents.Values)
-        {
-            ct.ThrowIfCancellationRequested();
-            var economic = SecurityMasterMapping.FromEventEnvelope(@event);
-            var recordedAliases = await _store.GetAliasesRecordedAsOfAsync(
-                    @event.SecurityId, recordedAsOfUtc, ct)
-                .ConfigureAwait(false);
-            var aliases = recordedAliases
-                .Where(alias => alias.CreatedAt <= recordedAsOfUtc
-                                && alias.ValidFrom <= effectiveAsOf
-                                && (!alias.ValidTo.HasValue || alias.ValidTo.Value > effectiveAsOf))
-                .ToArray();
-
-            var identifierMatches = economic.Identifiers.Any(identifier =>
-                identifier.Kind == identifierKind
-                && identifier.ValidFrom <= effectiveAsOf
-                && (!identifier.ValidTo.HasValue || identifier.ValidTo.Value > effectiveAsOf)
-                && SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(identifier).Equals(normalizedValue, StringComparison.Ordinal)
-                && ProviderMatches(identifier.Provider, identifier.NormalizedProvider, normalizedProvider));
-            var aliasMatches = aliases.Any(alias =>
-                alias.IsEnabled
-                && string.Equals(alias.AliasKind, identifierKind.ToString(), StringComparison.OrdinalIgnoreCase)
-                && SecurityIdentifierNormalizer.NormalizeValue(identifierKind, alias.AliasValue).Equals(normalizedValue, StringComparison.Ordinal)
-                && ProviderMatches(alias.Provider, normalizedProvider));
-            if (!identifierMatches && !aliasMatches)
-            {
-                continue;
-            }
-
-            if (match is not null)
-            {
-                // Neither a current primary flag nor enumeration order can settle historical
-                // ownership shared by multiple securities.
-                return null;
-            }
-
-            match = SecurityEconomicDefinitionAdapter.ToProjection(economic, aliases);
-        }
-
-        return match is null ? null : SecurityMasterMapping.ToDetail(match);
+        var batch = new RecordedIdentifierBatchRequest(recordedAsOfUtc,
+            [new(identifierKind, identifierValue, provider)], effectiveAsOfUtc);
+        var states = _store is IRecordedSecuritySnapshotSource source && source.SupportsSnapshot(_eventStore)
+            ? source.ReadRecordedStatesAsync(_eventStore, recordedAsOfUtc, ct)
+            : ReadRecordedRowsAsync(recordedAsOfUtc, ct);
+        return (await ResolveRecordedAsync(batch, states, ct).ConfigureAwait(false)).Results[0].Security;
     }
 
     public async Task<IReadOnlyList<SecuritySummaryDto>> SearchAsync(SecuritySearchRequest request, CancellationToken ct = default)

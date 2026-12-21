@@ -985,13 +985,27 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<SecurityIdentityClaim>> FindIdentityClaimsAsync(
+    public Task<IReadOnlyList<SecurityIdentityClaim>> FindIdentityClaimsAsync(
         SecurityIdentifierKind kind,
         string value,
         string? provider,
         DateTimeOffset asOfUtc,
         bool ignoreValidityWindow = false,
         CancellationToken ct = default)
+        => LoadIdentityClaimsAsync(kind, value, provider, asOfUtc, asOfUtc, ignoreValidityWindow, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
+        string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(through, from);
+        return await LoadIdentityClaimsAsync(SecurityIdentifierKind.Ticker, ticker, null, from, through, false, ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<SecurityIdentityClaim>> LoadIdentityClaimsAsync(
+        SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset from,
+        DateTimeOffset through, bool ignoreValidityWindow, CancellationToken ct)
     {
         var normalizedIdentifierValue = SecurityIdentifierNormalizer.NormalizeValue(kind, value);
         if (normalizedIdentifierValue.Length == 0)
@@ -1017,7 +1031,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                 where i.identifier_kind = @identifier_kind
                   and i.normalized_identifier_value = @normalized_identifier_value
                   and (@scoped = false or i.normalized_provider is not distinct from @normalized_provider)
-                  and (@ignore_window or (i.valid_from <= @as_of and (i.valid_to is null or i.valid_to > @as_of)))
+                  and (@ignore_window or (i.valid_from <= @through and (i.valid_to is null or i.valid_to > @window_start)))
                 union
                 select a.security_id
                 from {Qualified("security_aliases")} a
@@ -1025,7 +1039,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                   and a.normalized_alias_value = @normalized_identifier_value
                   and (@scoped = false or a.normalized_provider is not distinct from @normalized_provider)
                   and a.is_enabled = true
-                  and (@ignore_window or (a.valid_from <= @as_of and (a.valid_to is null or a.valid_to > @as_of)))
+                  and (@ignore_window or (a.valid_from <= @through and (a.valid_to is null or a.valid_to > @window_start)))
                 union
                 select p.security_id
                 from {Qualified("securities")} p
@@ -1046,7 +1060,8 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
         command.Parameters.AddWithValue("normalized_identifier_value", normalizedIdentifierValue);
         command.Parameters.AddWithValue("scoped", scoped);
         command.Parameters.Add(new NpgsqlParameter("normalized_provider", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)normalizedProvider ?? DBNull.Value });
-        command.Parameters.AddWithValue("as_of", asOfUtc.UtcDateTime);
+        command.Parameters.AddWithValue("window_start", from.UtcDateTime);
+        command.Parameters.AddWithValue("through", through.UtcDateTime);
         command.Parameters.AddWithValue("ignore_window", ignoreValidityWindow);
 
         var claims = new List<SecurityIdentityClaim>();
