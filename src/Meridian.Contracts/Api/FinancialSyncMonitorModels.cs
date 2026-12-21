@@ -7,11 +7,17 @@ public sealed record FinancialConnectionSummary(string ItemId, string Institutio
     string Environment, IReadOnlyList<Guid> AccountIds, DateTimeOffset? LastSuccessfulAt,
     FinancialSyncRun? LastAttempt, string AccessStatus, bool CanSync, DateTimeOffset? NextDueAt)
 {
+    public FinancialDeliveryHealth? Delivery { get; init; }
     public IReadOnlyDictionary<Guid, string> AccountNames { get; init; } = new Dictionary<Guid, string>();
 }
 
 public sealed record FinancialSyncRunView(FinancialRunDetail Detail, bool CanRetry, bool CanRevalidate,
-    bool CanReview, bool CanRefetch, string Guidance, IReadOnlyList<Guid> ExcludableIssueIds);
+    bool CanReview, bool CanRefetch, string Guidance, IReadOnlyList<Guid> ExcludableIssueIds)
+{
+    public FinancialDeliveryFailure? RetryableDelivery { get; init; }
+    public bool CanRetryDelivery => RetryableDelivery is not null;
+}
 
-public sealed record FinancialRecoveryRequest(string ItemId, long ExpectedVersion, string? RefetchReason = null);
+public sealed record FinancialRecoveryRequest(string ItemId, long ExpectedVersion, string? RefetchReason = null,
+    FinancialDeliveryRetry? Delivery = null);
 public sealed record FinancialResolutionRequest(string ItemId, Guid RunId, long ExpectedVersion, FinancialReviewAction Action, string Reason);

@@ -22,12 +22,21 @@ export interface FinancialRun {
   counts: Record<"received" | "accepted" | "quarantined" | "duplicates" | "excluded" | "pending" | "removed" | "posted", number>;
 }
 
+export interface FinancialDeliveryFailure {
+  accountId: string;
+  currency: string;
+  cycle: number;
+  attempts: number;
+  code: string;
+}
+
 export interface FinancialConnection {
   itemId: string;
   connectionId: string;
   institution: string;
   environment: string;
   accessStatus: string;
+  delivery?: { outstanding: number; exhausted: number; pendingReviewDates: number; suggestedRunId?: string | null } | null;
   canSync: boolean;
   accountIds: string[];
   accountNames?: Record<string, string>;
@@ -61,6 +70,7 @@ export interface FinancialControl {
 }
 
 export interface FinancialRunView {
+  retryableDelivery?: FinancialDeliveryFailure | null;
   canRetry: boolean;
   canRefetch: boolean;
   canRevalidate: boolean;
@@ -68,6 +78,7 @@ export interface FinancialRunView {
   excludableIssueIds: string[];
   guidance: string;
   detail: {
+    failedDeliveries?: FinancialDeliveryFailure[];
     run: FinancialRun;
     attempts: { number: number; requestedBy: string; refetchReason: string | null; checkpointVersion: number; outcome: string | null; pageCount: number }[];
     pages: { attempt: number; ordinal: number; requestId: string | null; received: number; hasMore: boolean; digest: string }[];
@@ -91,9 +102,10 @@ export const financialSync = {
   sync: (itemId: string, commandId: string, signal: AbortSignal) =>
     apiPostJson(routeWithParam(routes.PlaidItemSync, "itemId", itemId),
       { itemId, commandId, syncTransactions: true, syncBalances: true, syncInvestments: false, syncIdentity: false }, { signal }),
-  recover: (run: FinancialRun, revalidate: boolean, signal: AbortSignal, refetchReason?: string) =>
+  recover: (run: FinancialRun, revalidate: boolean, signal: AbortSignal, refetchReason?: string,
+    delivery?: Pick<FinancialDeliveryFailure, "accountId" | "currency" | "cycle"> & { reason: string }) =>
     apiPostJson<FinancialRunView>(routeWithParam(revalidate ? routes.FinancialSyncRevalidate : routes.FinancialSyncRetry, "runId", run.runId),
-      { itemId: run.itemId, expectedVersion: run.version, refetchReason: refetchReason?.trim() }, { signal }),
+      { itemId: run.itemId, expectedVersion: run.version, refetchReason: refetchReason?.trim(), delivery }, { signal }),
   decide: (run: FinancialRun, issueId: string, action: Decision, reason: string, signal: AbortSignal) =>
     apiPostJson<FinancialRunView>(routeWithParam(routes.FinancialSyncResolve, "exceptionId", issueId),
       { itemId: run.itemId, runId: run.runId, expectedVersion: run.version, action, reason: reason.trim() }, { signal })
