@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Meridian.Application.SecurityMaster;
 using Meridian.Backtesting.StrategyBuilder;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
+using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +41,32 @@ public static partial class WorkstationEndpoints
             catch (SecurityMasterImpactPreviewException ex)
             { return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: ex.Code, detail: ex.Message); }
         }).RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster);
+        group.MapGet("/impact-previews/{receiptId}/report-references", async (string receiptId, HttpContext context) =>
+        {
+            var service = context.RequestServices.GetService<ISecurityMasterImpactPreviewService>();
+            var scope = context.RequestServices.GetService<ISecurityMasterImpactScopeAccessor>();
+            var workflow = context.RequestServices.GetService<ReportPackWorkflowService>();
+            if (service is null || scope is null || workflow is null)
+                return WorkbenchServiceUnavailable();
+            try
+            {
+                var receipt = await service.GetAsync(scope.GetRequired(), receiptId, context.RequestAborted).ConfigureAwait(false);
+                if (receipt is null || receipt.ContentSha256 != receiptId)
+                    return Results.NotFound();
+                var reader = context.RequestServices.GetService<ISecurityTermsValidTimeReader>();
+                var segment = reader is null ? null : await reader.GetValidAtAsync(receipt.SecurityId,
+                    receipt.ProposedTerms.EffectiveFrom, ct: context.RequestAborted).ConfigureAwait(false);
+                var references = SecurityImpactReportReferences.Read(receipt, workflow, BuildReportAccessQueryContext(context), segment);
+                return Results.Json(references, jsonOptions);
+            }
+            catch (SecurityMasterImpactPreviewException ex)
+            { return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: ex.Code, detail: ex.Message); }
+            catch (ArgumentException)
+            { return WorkbenchUnprocessable("invalid-impact-receipt", "A canonical impact receipt digest is required."); }
+        }).WithName("GetSecurityMasterImpactReportReferences")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
+            .RequirePermission(UserPermission.ViewReporting)
+            .RequireWorkstationTenantCompanyScope();
         group.MapGet("/impact-previews/{receiptId}/research-lineage", async (string receiptId, string? cursor, HttpContext context) =>
         {
             var previews = context.RequestServices.GetService<ISecurityMasterImpactPreviewService>();

@@ -229,7 +229,7 @@ and lists each StructuredCredit factor date where the terms schedule disagrees w
 factor or a recorded observation, with the largest gap and a link to the record's passport. It says when the
 scan stopped at its limit, and a load failure implies no drift-free result.
 
-## Bond correction cash-flow comparison
+## Coupon and factor correction impact preview
 
 `SecurityImpactPreview` shows `SecurityCashFlowDiff` (`security-cash-flow-diff.tsx`) for a retained impact
 receipt (review Priority 4, C3). It reads `GET /api/security-master/impact-previews/{receiptId}/cash-flow-diff`
@@ -244,6 +244,28 @@ The footer covers all dates even while filtered.
 Payment dates provide no settlement evidence. For an unavailable comparison inspect the reason
 and raw calculations, then refresh the preview after resolving missing inputs. An older server
 without timing evidence requires an update before this panel will display comparison amounts.
+
+The table pairs interest and principal before and after each correction by payment date.
+Accounting decides whether to restate. The preview neither posts nor changes a report.
+Retained released-run IDs and current visible report lines have separate sources. The latter
+come from `GET /api/security-master/impact-previews/{receiptId}/report-references` under
+Reporting and Security Master permissions. They identify a security dependency only.
+**Unknown impact** includes missing or conflicting evidence. Never extrapolate this list to
+all reports, positions, funds, or lots.
+
+Choose **Start investigation** before reviewing the evidence. Paste independently calculated
+changes in the instrument currency, one line per changed date in YYYY-MM-DD, interest, principal
+order. **Finish investigation and compare** measures elapsed seconds, including idle time.
+Agreement counts dates with both decimal changes equal over the union of supplied and changed
+dates, regardless of display filters. Include zero changes for dates with only accrual changes.
+Record the receipt ID, elapsed time and agreement before leaving. This session-only check does
+not affect approval. A missing comparison has no score.
+
+The synthetic quarterly coupon case pays 625 more per quarter on 1,000,000 face at 5.25%
+versus 5%. In the monthly pool case, the October factor changes from 0.874 to 0.861. This
+moves 13,000 of principal from January to October and reduces each of the next three
+monthly coupons by 65 at 6% on a 30/360 basis. See `SecurityCashFlowReceiptDiffTests` and
+`SecurityFactorObservationKnownAtTests` for the independent checks.
 
 ## Governed security creation
 
