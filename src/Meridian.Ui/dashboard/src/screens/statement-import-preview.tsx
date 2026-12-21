@@ -64,31 +64,31 @@ export function StatementJournalPreview({ record }: {
   const draft = record.journalPreview;
   if (!draft) return null;
   const cash = draft.cash;
+  const rows = [...draft.components, cash].map(part => ({
+    part,
+    line: draft.journalLines.find(item => (item.economicComponentId ?? "cash") === part.componentId)
+  }));
   return (
     <section aria-label="Journal preview" className="space-y-2 rounded-md border p-3 text-sm">
       <h3 className="font-semibold">{record.account} · {cash.sourceTransactionId} · Revision {cash.sourceRevision}</h3>
       <p>{record.tradeDate} · {record.symbol} · {record.activityType} · Proposed {draft.classification} · {draft.ruleId}</p>
       {draft.reviewReason && <p role="alert">Review required · {draft.reviewReason}</p>}
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs tabular-nums">
-          <caption className="sr-only">Source measurements and proposed journal lines</caption>
-          <thead><tr>
-            {["Source field", "Component", "Source amount", "Account", "Debit", "Credit"].map(label =>
-              <th key={label} scope="col" className="px-2 py-1">{label}</th>)}
-          </tr></thead>
-          <tbody>{[...draft.components, cash].map(part => {
-            const line = draft.journalLines.find(item => (item.economicComponentId ?? "cash") === part.componentId);
-            return <tr key={part.componentId} className="border-t border-border">
-              <th scope="row" className="px-2 py-1 font-mono">{part.sourceField}</th>
-              <td>{part.componentId.replace("component.", "")}</td>
-              <td>{part.amount == null ? "Missing" : `${part.amount} ${part.currency ?? ""}`}</td>
-              <td>{line?.accountPath}</td>
-              <td>{line?.side === "Debit" && line.amount}</td>
-              <td>{line?.side === "Credit" && line.amount}</td>
-            </tr>;
-          })}</tbody>
-        </table>
-      </div>
+      <DenseDataTable
+        ariaLabel="Source measurements and proposed journal lines"
+        caption="Source measurements and proposed journal lines"
+        emptyText="No source measurements"
+        maxVisibleRows={null}
+        rows={rows}
+        getRowId={row => row.part.componentId}
+        columns={[
+          { id: "sourceField", label: "Source field", rowHeader: true, className: "font-mono", render: ({ part }) => part.sourceField },
+          { id: "component", label: "Component", render: ({ part }) => part.componentId.replace("component.", "") },
+          { id: "sourceAmount", label: "Source amount", render: ({ part }) => part.amount == null ? "Missing" : `${part.amount} ${part.currency ?? ""}` },
+          { id: "account", label: "Account", render: ({ line }) => line?.accountPath },
+          { id: "debit", label: "Debit", render: ({ line }) => line?.side === "Debit" && line.amount },
+          { id: "credit", label: "Credit", render: ({ line }) => line?.side === "Credit" && line.amount }
+        ]}
+      />
       <p>Remaining cash difference · {draft.remainingCashDifference == null
         ? VALUE_STATE_LABELS.unavailable : `${draft.remainingCashDifference} ${cash.currency}`}</p>
     </section>

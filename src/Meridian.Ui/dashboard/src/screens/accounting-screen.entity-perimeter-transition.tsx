@@ -7,6 +7,7 @@ import { describeApiError } from "@/lib/api-errors";
 import type { LedgerPeriod } from "@/types";
 import type { ConsolidationTransitionPreview, ConsolidationTransitionReceipt, ConsolidationTransitionRequest, EntityOperationScope } from "@/types/entity-operations";
 import { EntityOperationTable, MutationFeedback, newIdentity, OperationError, OperationField, today, useEntityData, useEntityMutation } from "./accounting-screen.entity-operations.shared";
+import { TimeText } from "@/components/ui/time-text";
 
 const base = "/api/ledger/consolidation/transitions";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -73,7 +74,7 @@ export function EntityPerimeterTransition({ scope }: { scope: EntityOperationSco
       <Button type="button" variant="outline" disabled={!uuid.test(loadId) || loadingPreview || mutation.busy} disabledReason={mutation.busy ? "Wait for the current perimeter change to finish." : loadingPreview ? "Wait for the retained perimeter preview to load." : "Enter a valid retained perimeter preview ID."} onClick={() => void loadRetained()}>Load retained perimeter preview</Button><OperationError error={loadError} />
     </div>
     {preview ? <section className="space-y-3 rounded border border-border p-4" aria-label="Retained perimeter cutover preview"><h4 className="font-semibold">Cutover {preview.request.cutoverDate} · root version {preview.rootVersion}</h4><p className="text-sm">{bookName(preview.request.previousEliminationBookId)} → {bookName(preview.request.newEliminationBookId)} · new rule {preview.newEvidence.ruleVersion}</p>
-      <p className="text-sm">Prepared by {preview.preparedBy} · {preview.preparedAt}. Approval requires a different authorized operator.</p><p className="text-xs">Previous latest posted elimination: {preview.previousLatestPostedAsOf ?? "None"} · {preview.previousPostedJournalIds.length} retained overlays</p>
+      <p className="text-sm">Prepared by {preview.preparedBy} · <TimeText value={preview.preparedAt} precision="second" />. Approval requires a different authorized operator.</p><p className="text-xs">Previous latest posted elimination: {preview.previousLatestPostedAsOf ?? "None"} · {preview.previousPostedJournalIds.length} retained overlays</p>
       <div className="grid gap-3 lg:grid-cols-2"><div><h5 className="text-sm font-semibold">Joined entities</h5><ul className="text-sm">{preview.joinedEntityIds.map((id) => <li key={id} title={id}>{name(id)}</li>)}</ul>{preview.joinedEntityIds.length === 0 ? <p className="text-sm text-muted-foreground">None</p> : null}</div>
         <div><h5 className="text-sm font-semibold">Removed entities</h5><ul className="text-sm">{preview.removedEntityIds.map((id) => <li key={id} title={id}>{name(id)}</li>)}</ul>{preview.removedEntityIds.length === 0 ? <p className="text-sm text-muted-foreground">None</p> : null}</div></div>
       {preview.blockers.length > 0 ? <div role="alert" className="rounded border border-warning/40 p-3 text-sm"><p className="font-semibold">Cutover approval is blocked</p><ul className="list-disc pl-5">{preview.blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul></div> : null}
@@ -81,7 +82,7 @@ export function EntityPerimeterTransition({ scope }: { scope: EntityOperationSco
       <Button type="button" disabled={!preview.canApprove || preview.blockers.length > 0 || mutation.busy || loadingPreview} disabledReason={mutation.busy || loadingPreview ? "Wait for the current perimeter request to finish." : preview.blockers.length > 0 ? preview.blockers.join(" ") : "A different authorized operator must approve this retained perimeter preview."} onClick={() => void activate()}>Independently approve perimeter cutover</Button>
     </section> : null}
     <MutationFeedback state={mutation} />
-    {receipt ? <p role="status" className="break-all text-sm">Approved by {receipt.approvedBy} · receipt {receipt.transitionId} · {receipt.approvedAt}</p> : null}
+    {receipt ? <p role="status" className="break-all text-sm">Approved by {receipt.approvedBy} · receipt {receipt.transitionId} · <TimeText value={receipt.approvedAt} precision="second" /></p> : null}
     <OperationError error={history.error} /><EntityOperationTable label="Approved perimeter cutovers" rows={history.data ?? []} getRowId={(row) => row.transitionId} emptyText="No approved cutovers in this root scope."
       columns={[
         { id: "date", label: "Cutover date", rowHeader: true, render: (row) => row.request.cutoverDate },
