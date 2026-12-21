@@ -16552,6 +16552,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankJournalProposal"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Reconciliation.BankMovementCategoryCount"
     },
     {
@@ -60357,6 +60363,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Reconciliation.BankJournalProposal",
+      "target": "contract:Meridian.Contracts.Ledger.AccountingTemplateLineSideDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Reconciliation.BankReconciliationReview",
       "target": "contract:Meridian.Contracts.Reconciliation.BankMovementCategoryCount"
     },
@@ -69683,6 +69695,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakMeasureDto",
       "target": "contract:Meridian.Contracts.Workstation.ReconciliationBreakMeasureKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakQueueItem",
+      "target": "contract:Meridian.Contracts.Reconciliation.BankJournalProposal"
     },
     {
       "kind": "contract-reference",
@@ -104200,6 +104218,12 @@
       "id": "contract:Meridian.Contracts.Reconciliation.BankActivityMatchEvidence",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Reconciliation.BankActivityMatchEvidence"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Reconciliation.BankJournalProposal",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Reconciliation.BankJournalProposal"
     },
     {
       "classification": "record",
