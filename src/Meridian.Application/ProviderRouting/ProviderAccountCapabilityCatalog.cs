@@ -119,10 +119,21 @@ public static class ProviderAccountCapabilityCatalog
             ProviderCapabilityKind.ReconciliationFeed;
 
     /// <summary>The family's declarations, or an empty list when the catalog does not know the family.</summary>
+    /// <remarks>
+    /// A connection saved under an accepted alias of a family (<c>ib</c> for <c>ibkr</c>) reads that
+    /// family's declarations. The identifier as written is tried first, so an alias never replaces
+    /// a family the catalog lists under that exact name.
+    /// </remarks>
     public static IReadOnlyList<ProviderAccountCapabilityDeclaration> ForFamily(string? providerFamilyId)
-        => providerFamilyId is not null && ByFamily.Value.TryGetValue(providerFamilyId.Trim(), out var declarations)
+    {
+        if (string.IsNullOrWhiteSpace(providerFamilyId))
+            return [];
+
+        return ByFamily.Value.TryGetValue(providerFamilyId.Trim(), out var declarations)
+            || ByFamily.Value.TryGetValue(ProviderIdentity.NormalizeId(providerFamilyId), out declarations)
             ? declarations
             : [];
+    }
 
     /// <summary>True when the family declares at least one account capability, so its declarations are complete.</summary>
     public static bool Describes(string? providerFamilyId) => ForFamily(providerFamilyId).Count > 0;

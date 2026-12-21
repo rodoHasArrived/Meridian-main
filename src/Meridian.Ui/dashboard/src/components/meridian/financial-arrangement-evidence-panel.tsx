@@ -7,7 +7,11 @@ import { describeApiError } from "@/lib/api-errors";
 import { bondDecimalText } from "@/lib/bond-decimal-format";
 import { exportFinancialArrangementEvidence, replayFinancialArrangementEvidence } from "@/lib/api/financial-arrangement-evidence.api";
 import type { FinancialArrangementPreviewRequest } from "@/types/financial-arrangement.types";
-import type { FinancialArrangementEvidenceReplay } from "@/types/financial-arrangement-evidence.types";
+import type {
+  FinancialArrangementEvidenceReplay,
+  FinancialArrangementEvidenceScenarios,
+  FinancialArrangementEvidenceScenarioSelection
+} from "@/types/financial-arrangement-evidence.types";
 
 export const ARRANGEMENT_EVIDENCE_MAX_BYTES = 4 * 1024 * 1024;
 
@@ -34,8 +38,63 @@ function downloadEvidence(blob: Blob) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+interface Props {
+  request: FinancialArrangementPreviewRequest | null;
+  /** Calculated hypothetical scenarios for the same request that the download may retain. */
+  scenarios?: FinancialArrangementEvidenceScenarioSelection | null;
+}
+
+function scenarioSummary(selection: FinancialArrangementEvidenceScenarioSelection) {
+  return [selection.calls ? "hypothetical calls" : null, selection.prepayment ? "the hypothetical prepayment" : null]
+    .filter(Boolean).join(" and ");
+}
+
+/** Retained call and prepayment scenarios, shown only after the server reproduced them from the packet. */
+function RetainedScenarios({ scenarios, currency }: { scenarios: FinancialArrangementEvidenceScenarios; currency: string }) {
+  const calls = scenarios.calls;
+  const prepayment = scenarios.prepayment;
+  const callRows = calls ? [...(calls.toMaturity ? [calls.toMaturity] : []), ...calls.calls] : [];
+  return (
+    <div className="grid gap-2" aria-label="Reproduced hypothetical scenarios">
+      <h5 className="font-medium">Saved hypothetical scenarios</h5>
+      {calls ? (
+        <DenseDataTable rows={callRows} getRowId={(row) => row.scenarioId} caption={null}
+          ariaLabel="Reproduced call scenarios" emptyText="No call scenario was saved."
+          columns={[
+            { id: "scenario", label: "Scenario", render: (row) => row.exerciseDate
+              ? `Hypothetical call ${row.exerciseDate} at ${bondDecimalText(row.callPricePercentOfPar)}% of par`
+              : "To maturity (contractual)" },
+            { id: "interest", label: "Interest", align: "right", render: (row) => bondDecimalText(row.totals.interest) },
+            { id: "premium", label: "Call premium", align: "right", render: (row) => bondDecimalText(row.totals.redemptionPremium ?? "0") },
+            { id: "total", label: `Total payments (${currency})`, align: "right", render: (row) => bondDecimalText(row.totals.totalPayments) },
+            { id: "delta", label: "Δ vs maturity", align: "right", render: (row) => bondDecimalText(row.totalPaymentsDeltaVsMaturity, row.exerciseDate ? "n/a" : "baseline") },
+            { id: "pv", label: "Discounted value", align: "right", render: (row) => bondDecimalText(row.presentValue, "n/a") }
+          ]} />
+      ) : null}
+      {prepayment?.contractual && prepayment.prepaid && scenarios.prepaymentSelection ? (
+        <div className="grid gap-1" aria-label="Reproduced prepayment scenario">
+          <p>
+            Election: {scenarios.prepaymentSelection.application === "RecastInstallments" ? "recast later installments" : "preserve later installments"} ·
+            {" "}{scenarios.prepaymentSelection.prepayments.map((p) => `${p.date} ${bondDecimalText(String(p.amount))}`).join(", ")}
+          </p>
+          <p className="font-mono" aria-label="Reproduced prepayment totals">
+            Contractual total {bondDecimalText(prepayment.contractual.totals.totalPayments)} · with prepayment {bondDecimalText(prepayment.prepaid.totals.totalPayments)} ·
+            Δ interest {bondDecimalText(prepayment.interestDelta)} · Δ fees {bondDecimalText(prepayment.feesDelta)} · last payment {prepayment.prepaidFinalPaymentDate ?? "n/a"}
+          </p>
+          <ul className="grid gap-1" aria-label="Reproduced applied prepayments">
+            {prepayment.applied.map((a) => (
+              <li key={a.date} className="font-mono">{a.date}: prepaid {bondDecimalText(a.amount)} of {bondDecimalText(a.balanceBefore)} · early-repayment fee {bondDecimalText(a.fee)}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <p className="text-muted-foreground">Hypothetical · not a confirmed redemption or prepayment · not option value or fair value · not postable</p>
+    </div>
+  );
+}
+
 /** Keeps complete imported definitions separate from the builder's bounded form. */
-export function FinancialArrangementEvidencePanel({ request }: { request: FinancialArrangementPreviewRequest | null }) {
+export function FinancialArrangementEvidencePanel({ request, scenarios = null }: Props) {
   const [busy, setBusy] = useState<EvidenceOperation["kind"] | null>(null);
   const [opened, setOpened] = useState<OpenedEvidence | null>(null);
   const [refusal, setRefusal] = useState<FinancialArrangementEvidenceReplay | null>(null);
@@ -44,16 +103,20 @@ export function FinancialArrangementEvidencePanel({ request }: { request: Financ
   const operation = useRef<EvidenceOperation | null>(null);
   const sequence = useRef(0);
   const currentRequest = useRef(request);
+  const [includeScenarios, setIncludeScenarios] = useState(true);
+  const exportScenarios = includeScenarios ? scenarios : null;
+  const currentScenarios = useRef(exportScenarios);
 
   useEffect(() => {
     currentRequest.current = request;
+    currentScenarios.current = exportScenarios;
     if (operation.current?.kind === "export") {
       operation.current.controller.abort();
       operation.current = null;
       setBusy(null);
     }
     setNotice(null);
-  }, [request]);
+  }, [request, exportScenarios]);
 
   useEffect(() => () => {
     operation.current?.controller.abort();
@@ -89,12 +152,14 @@ export function FinancialArrangementEvidencePanel({ request }: { request: Financ
   async function exportCurrent() {
     if (!request) return;
     const sourceRequest = request;
+    const sourceScenarios = exportScenarios;
     const pending = begin("export");
     try {
-      const blob = await exportFinancialArrangementEvidence(sourceRequest, { signal: pending.controller.signal });
-      if (!active(pending) || currentRequest.current !== sourceRequest) return;
+      const blob = await exportFinancialArrangementEvidence(sourceScenarios ? { ...sourceRequest, scenarios: sourceScenarios } : sourceRequest,
+        { signal: pending.controller.signal });
+      if (!active(pending) || currentRequest.current !== sourceRequest || currentScenarios.current !== sourceScenarios) return;
       downloadEvidence(blob);
-      setNotice("Arrangement evidence downloaded.");
+      setNotice(sourceScenarios ? `Arrangement evidence downloaded with ${scenarioSummary(sourceScenarios)}.` : "Arrangement evidence downloaded.");
     } catch (reason) {
       if (active(pending)) setError(describeApiError(reason, "Arrangement evidence could not be downloaded.").summary);
     } finally {
@@ -150,6 +215,12 @@ export function FinancialArrangementEvidencePanel({ request }: { request: Financ
         </label>
         {busy ? <Button type="button" size="sm" variant="ghost" onClick={cancel}>Cancel evidence request</Button> : null}
       </div>
+      {request && scenarios ? (
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={includeScenarios} onChange={(e) => setIncludeScenarios(e.target.checked)} />
+          Include the calculated {scenarioSummary(scenarios)} (recalculated and verified when the file is reopened)
+        </label>
+      ) : null}
       {!request ? <p className="text-muted-foreground">Calculate a supported arrangement above to download its evidence.</p> : null}
       {busy === "replay" ? <p role="status">Reproducing the saved arrangement…</p> : null}
       {notice ? <p role="status">{notice}</p> : null}
@@ -209,6 +280,7 @@ export function FinancialArrangementEvidencePanel({ request }: { request: Financ
           <ul className="grid gap-1" aria-label="Reproduced capability assessment">
             {reproduced.capabilities.map((capability) => <li key={capability.capability}>{capability.level} {capability.capability}: {capability.reason}</li>)}
           </ul>
+          {packet.scenarios ? <RetainedScenarios scenarios={packet.scenarios} currency={reproduced.definition.currency} /> : null}
           <p className="break-all font-mono text-muted-foreground">Package {packet.schemaVersion} · {packet.builderVersion} · content {packet.contentHash}</p>
           <p aria-label="Source calculation culture">Source calculation culture: <code>{packet.calculationCulture === "" ? "Invariant" : packet.calculationCulture}</code></p>
           {reproduced.engineResult ? <p className="font-mono text-muted-foreground">{reproduced.engineResult.evidence.engineVersion} · {reproduced.engineResult.evidence.calendars.length} retained calendars · {reproduced.engineResult.evidence.curves.length} retained curves</p> : null}

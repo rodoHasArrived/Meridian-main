@@ -377,6 +377,8 @@ public sealed class StatementToDeliveryAuthorityTests
             "Controller reviewed the exact close receipt and both client documents.",
             approver,
             ct);
+        Func<Task> inspectBeforeRelease = () => coordinator.VerifyReleasedPackageAsync(governed.RunId, releaser, ct);
+        await inspectBeforeRelease.Should().ThrowAsync<ReportingGovernanceException>().WithMessage("*released reporting run*");
         governed = await coordinator.ReleaseAsync(
             governed.RunId,
             governed.Version,
@@ -636,7 +638,63 @@ public sealed class StatementToDeliveryAuthorityTests
             && eventRecord.Authority.CorrelationId == releaser.CorrelationId);
         retainedClose.EvidenceIds.Should().Contain(
             $"operations-workflow:{closedWorkflow.WorkflowId:D}:version:{closedWorkflow.Version}:closed");
+        await VerifyHistoricalPackageAsync(
+            coordinator, governed, releaser, artifactStore, artifactCatalog, artifactAudit, ct);
     }
+
+    private static async Task VerifyHistoricalPackageAsync(
+        ReportingGovernanceCoordinatorService coordinator,
+        GovernedReportingRun run,
+        ReportingGovernanceCallerContext caller,
+        MemoryArtifactStore store,
+        MemoryArtifactCatalog catalog,
+        RecordingArtifactAuditStore audit,
+        CancellationToken ct)
+    {
+        var auditCount = audit.Events.Count;
+        Func<Task> wrongCompany = () => coordinator.VerifyReleasedPackageAsync(
+            run.RunId, caller with { CompanyId = "other-company" }, ct);
+        Func<Task> readOnly = () => coordinator.VerifyReleasedPackageAsync(
+            run.RunId, caller with { Permissions = UserPermission.ViewReporting }, ct);
+        Func<Task> cancelled = () => coordinator.VerifyReleasedPackageAsync(
+            run.RunId, caller, new CancellationToken(canceled: true));
+        await wrongCompany.Should().ThrowAsync<ReportingGovernanceNotFoundException>();
+        await readOnly.Should().ThrowAsync<ReportingGovernanceAuthorizationException>();
+        await cancelled.Should().ThrowAsync<OperationCanceledException>();
+        audit.Events.Should().HaveCount(auditCount);
+
+        var release = run.Release!;
+        var verified = await coordinator.VerifyReleasedPackageAsync(run.RunId, caller, ct);
+        verified.Verified.Should().BeTrue();
+        verified.Revision.Should().Be(run.Revision);
+        verified.VerifiedLogicalBytes.Should().Be(release.Artifacts.Sum(item => item.ByteLength));
+        verified.ReleasedArtifactCount.Should().Be(release.Artifacts.Length);
+        audit.Events.Skip(auditCount).Select(item => item.ArtifactId)
+            .Should().BeEquivalentTo(release.Artifacts.Select(item => item.ArtifactId));
+
+        catalog.OmitLastMember = true;
+        var incomplete = await coordinator.VerifyReleasedPackageAsync(run.RunId, caller, ct);
+        incomplete.Outcome.Should().Be("InconsistentEvidence");
+        incomplete.VerifiedLogicalBytes.Should().BeNull();
+        audit.Events.Should().HaveCount(auditCount + release.Artifacts.Length, "membership must be checked before opening bytes");
+        catalog.OmitLastMember = false;
+
+        var target = release.Artifacts.First(item => item.ArtifactId != release.ManifestId);
+        var identity = new ReportingArtifactIdentity(run.Scope.TenantId, target.ArtifactHash);
+        store.Corrupt(identity);
+        var corrupt = await coordinator.VerifyReleasedPackageAsync(run.RunId, caller, ct);
+        corrupt.Outcome.Should().Be("CorruptContent");
+        corrupt.AffectedArtifactIds.Should().Contain(target.ArtifactId);
+        corrupt.VerifiedLogicalBytes.Should().BeNull();
+        store.Remove(identity);
+        var missing = await coordinator.VerifyReleasedPackageAsync(run.RunId, caller, ct);
+        missing.Outcome.Should().Be("MissingContent");
+        missing.AffectedArtifactIds.Should().Contain(target.ArtifactId);
+        missing.Verified.Should().BeFalse();
+        audit.Events.Last().Action.Should().Be(ReportingArtifactAuditAction.IntegrityFailure);
+        (await coordinator.GetAsync(run.RunId, caller, ct)).Should().Be(run);
+    }
+
     private static async Task<StatementChainFixture> StartStatementWorkflowAsync(
         Guid fundAccountId, CancellationToken ct)
     {
@@ -1384,6 +1442,8 @@ public sealed class StatementToDeliveryAuthorityTests
     private sealed class MemoryArtifactStore(DateTimeOffset storedAtUtc) : IReportingArtifactStore
     {
         private readonly Dictionary<ReportingArtifactIdentity, byte[]> _content = [];
+        public void Corrupt(ReportingArtifactIdentity identity) => _content[identity][0] ^= 1;
+        public void Remove(ReportingArtifactIdentity identity) => _content.Remove(identity);
         public Task<ReportingArtifactWriteResult> StoreAsync(
             ReportingArtifactWriteRequest request,
             CancellationToken ct = default)
@@ -1416,6 +1476,7 @@ public sealed class StatementToDeliveryAuthorityTests
     }
     private sealed class MemoryArtifactCatalog : IReportingArtifactCatalog
     {
+        public bool OmitLastMember { get; set; }
         private readonly Dictionary<(string TenantId, string PackageId), ReportingRetainedArtifactPackage>
             _packages = [];
         public ValueTask<ReportingArtifactCatalogWriteResult> AddPackageAsync(
@@ -1445,8 +1506,13 @@ public sealed class StatementToDeliveryAuthorityTests
         public ValueTask<ReportingRetainedArtifactPackage?> GetPackageAsync(
             string tenantId,
             string packageId,
-            CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(_packages.GetValueOrDefault((tenantId, packageId)));
+            CancellationToken cancellationToken = default)
+        {
+            var package = _packages.GetValueOrDefault((tenantId, packageId));
+            if (OmitLastMember && package is not null)
+                package = package with { Artifacts = package.Artifacts.RemoveAt(package.Artifacts.Length - 1) };
+            return ValueTask.FromResult(package);
+        }
         public ValueTask<ReportingRetainedArtifactRecord?> GetArtifactAsync(
             string tenantId,
             string packageId,

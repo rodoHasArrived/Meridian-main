@@ -531,22 +531,7 @@ public sealed class PostgresMigrationRunner
             throw new ArgumentException("PostgreSQL identifiers cannot be empty.", parameterName);
         }
 
-        if (!IsValidIdentifier(value))
-        {
-            throw new ArgumentException(
-                $"PostgreSQL identifier '{value}' is not supported. Use letters, digits, and underscores, and start with a letter or underscore.",
-                parameterName);
-        }
-    }
-
-    private static bool IsValidIdentifier(string value)
-    {
-        if (!(char.IsAsciiLetter(value[0]) || value[0] == '_'))
-        {
-            return false;
-        }
-
-        return value.All(static character => char.IsAsciiLetterOrDigit(character) || character == '_');
+        PostgresIdentifier.Require(value, parameterName);
     }
 
     internal enum AppliedMigrationAction

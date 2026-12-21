@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ContractualCashFlowWorkbench } from "@/components/meridian/contractual-cash-flow-workbench";
+import { FacilityEditor } from "./facility-editor";
 import { FinancialArrangementBuilder } from "@/components/meridian/financial-arrangement-builder";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -303,6 +304,7 @@ function LoanScenarioSection({ loans, loanId, onSelect, agendaWindow }: { agenda
           {loans.map((loan) => <option key={loan.loanId} value={loan.loanId} title={loan.loanId}>{optionLabel(loan)}</option>)}
         </Select>
       </label>
+      {selected ? <FacilityEditor key={selected.loanId} loanId={selected.loanId} /> : null}
       {selected ? <LoanObligationsPanel key={`${selected.loanId}/${agendaWindow?.asOf}/${agendaWindow?.horizonDays}`} agendaWindow={agendaWindow} loanId={selected.loanId} facilityName={selected.facilityName} /> : null}
       {selected ? <ContractualCashFlowWorkbench subjectKind="Loan" subjectId={selected.loanId} subjectLabel={selected.facilityName} /> : null}
     </div>

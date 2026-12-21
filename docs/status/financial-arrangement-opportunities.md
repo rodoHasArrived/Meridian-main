@@ -379,3 +379,67 @@ Scores use 1–5 for financial defensibility, user value, extensibility, downstr
 **Next batch:** first-stub authoring with kernel diagnostics, then accreted-par call pricing for PIK notes once a call price basis term is agreed.
 
 **Merge note (2026-12-21).** Merged after the holder-put and reference-rate floor runs landed. PIK is also refused with holder puts (a put price in percent of par has the same original-or-accreted ambiguity as a call price), and a floating PIK with a reference-rate floor needs the floor plus the lowest stated spread to be at least zero.
+
+## Run at baseline `973cb6c9` (2026-12-16): retained scenarios and explicit-installment authoring
+
+**Decision.** Retain the hypothetical call and prepayment scenarios in portable evidence, and let browser users author explicit principal installments. Both were the previous run's recommended next batch. Neither adds a calculation path. Retention recalculates the existing scenario functions from the packet's own terms and dependencies. The installment editor feeds the builder's existing `ExplicitSchedule` validation and the engine's principal schedule.
+
+**Active work considered.** A scan of the files in all 32 open PRs at this baseline found none touching `src/Meridian.Contracts/CashFlows/`, the arrangement endpoints, the workbench service or the builder components. Nearby PRs #4377 (revolving facility preview in Lending), #4375 (Security Master economic examples), #4374 (CD accrual comparison) and #4378 (cash forecast investigation) own their own domains and do not share files with this change.
+
+**Scenario findings that shaped the batch.**
+
+| Scenario | Finding at baseline | Consequence |
+| --- | --- | --- |
+| A call is analysed, then the file is reopened | The packet kept only the base preview. The call analysis had to be repeated by hand, against whatever calendars were installed. | Retain the call selection and results; replay recalculates them from retained calendars. |
+| A prepayment proposal is shared with a reviewer | The election (preserve or recast), amount and resulting deltas were lost on export. | Retain the selection with its required election; refuse a scenario the engine would clip. |
+| A floating arrangement with pinned curves retains calls | Call scenarios run without curves, so their to-maturity case can differ from a curve-dependent preview. | Require the scenario's base output hash to equal the preview's; refuse otherwise. |
+| A forged scenario has a recomputed digest | A digest proves internal consistency of bytes only. | Recalculate every scenario on replay; refuse with `EvidenceScenarioMismatch`. |
+| An older installation opens a new packet | Strict unmapped-member handling refuses unknown members. | Version 2 for scenario packets fails closed on older readers; version 1 bytes stay unchanged. |
+| A sculpted loan is entered in the browser | The builder hid `ExplicitSchedule`; only API callers could use it. | Add a dated row editor bound to server validation. |
+| An explicit repayment falls between payment dates | The engine splits the accrual and pays the accrued interest on the next payment date (5,020 in the fixture). | Document and lock the existing methodology with a hand-worked test; no new rule. |
+| An opening-balance fee arrangement retains a prepayment | Its preview deliberately withholds the engine contract override, so export is refused. | Keep the refusal; retaining a scenario must not bypass it. |
+
+### Opportunities considered this run
+
+| # | Opportunity (beneficiary) | Smallest useful increment | Decision |
+| --- | --- | --- | --- |
+| 1 | Retain call scenarios in evidence (credit reviewers) | Selection + results in a v2 packet, recalculated on replay | Selected |
+| 2 | Retain a prepayment scenario in evidence (lending analysts) | Selection with required election + results | Selected |
+| 3 | Refuse forged or drifting scenarios (auditors) | Full-JSON comparison after recalculation; base output hash binding | Selected with 1–2 |
+| 4 | Author explicit principal installments in the browser (loan structurers) | Dated row editor; server validation unchanged | Selected |
+| 5 | Show retained scenarios on reopen (reviewers) | Read-only tables after server reproduction | Selected with 1–2 |
+| 6 | Opening-balance fees in portable evidence | Fee-complete engine contract or fee-line replay without an override | Deferred: needs a reviewed export-override decision |
+| 7 | Several prepayment scenarios per packet | List of selections | Deferred: one scenario per packet answers the review need; grows file size |
+| 8 | Prepayment between payment dates | Accrued-interest settlement election on the definition | Deferred: needs a contractual term |
+| 9 | Make-whole and step-down prepayment fees | Dated fee schedule or discounted make-whole | Deferred: fee methodology owner |
+| 10 | Behavioural prepayment speeds (CPR/SMM) on arrangements | Assumption set through the engine's speed path | Deferred: assumption governance |
+| 11 | Rate collar stress grid | Hypothetical reference shocks under existing floor/cap | Deferred: comparable curve assumptions per shift |
+| 12 | Treasury overlay of hypothetical obligations | Tagged lines in a treasury scenario | Deferred to treasury ownership (#4378 area) |
+| 13 | WPF parity for builder, scenarios and evidence | Desktop views over the same routes | Deferred: Windows-only validation |
+| 14 | Server-side draft retention | Scoped hypothetical drafts with concurrency | Deferred: retention and permission ownership |
+| 15 | Amendment preview of fee terms | Effective-dated fee change at a period boundary | Deferred: revision identity for fees |
+| 16 | Revolving facility drawdowns and commitment fees | Undrawn-balance model | Out of scope: #4377 owns facility preview in Lending |
+| 17 | Multi-currency linked legs | Native-currency grouping without FX | Deferred: durable linked identities |
+| 18 | Puts and partial calls | Holder-side exercise and partial amounts | Deferred: no builder terms or lot evidence |
+| 19 | Break-even rate or fee solver | Solve one term equalizing two analytical PVs | Experimental |
+| 20 | Shared literal fixtures across C# and browser | One JSON fixture read by both | Low value until WPF consumes the routes |
+| 21 | Governed-curve valuation adapter | Discount eligible cash on a pinned curve | Deferred: valuation ownership and credit basis |
+| 22 | Accounting readiness report for fees | Missing policy and evidence, zero journals | Deferred: accounting policy owner |
+| 23 | Scenario comparison across two reopened packets | Diff two retained scenario sets | Next, once packets with scenarios exist in use |
+
+### Ranking
+
+Scores use 1–5 for financial defensibility, user value, extensibility, downstream use, reuse, delivery ease, maintenance ease and confidence, in that order.
+
+| Rank | Opportunity | Scores |
+| --- | --- | --- |
+| 1 | Retained call and prepayment scenarios (1–3, 5) | 5 / 4 / 4 / 4 / 5 / 4 / 4 / 5 |
+| 2 | Explicit installment authoring (4) | 5 / 4 / 4 / 4 / 5 / 5 / 5 / 5 |
+| 3 | Opening-balance fees in evidence (6) | 4 / 4 / 4 / 4 / 4 / 3 / 3 / 3 |
+| 4 | Accrued-interest election for mid-period prepayment (8) | 4 / 4 / 4 / 3 / 4 / 3 / 4 / 3 |
+| 5 | Scenario comparison across packets (23) | 4 / 3 / 3 / 3 / 5 / 4 / 4 / 4 |
+| 6 | Treasury overlay (12) | 4 / 5 / 4 / 5 / 3 / 2 / 3 / 3 |
+
+**Next batch:** decide how opening-balance fee arrangements can be exported. Either add a fee-complete engine contract, or allow fee-line replay without an override. Then add the accrued-interest settlement term that mid-period prepayment needs.
+
+**Merge note (2026-12-21).** Merged after the holder-put, revision-history, reference-rate floor and payment-in-kind runs landed. Evidence packets retain call and prepayment scenarios only; put scenarios and the floating-rate shift grid are not retained. The explicit-installment draft field is optional, like the other fields added since, so drafts built before it existed stay assignable.

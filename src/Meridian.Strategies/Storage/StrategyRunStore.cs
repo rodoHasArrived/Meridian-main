@@ -61,6 +61,10 @@ public sealed class StrategyRunStore : IStrategyRepository
         _ledgerArchive = ledgerArchive;
     }
 
+    /// <summary>Checks host composition without exposing the history writer to consumers.</summary>
+    public bool UsesHistory(IOperationalCaseHistoryStore history) =>
+        history is not null && ReferenceEquals(history, _historyStore);
+
     /// <inheritdoc/>
     public async Task RecordRunAsync(StrategyRunEntry entry, CancellationToken ct = default)
     {

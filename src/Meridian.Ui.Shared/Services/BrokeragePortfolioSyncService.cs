@@ -41,7 +41,7 @@ public sealed partial class BrokeragePortfolioSyncService
 {
     // Keep the accounting-boundary tolerance aligned with ProviderDataQualityValidator:
     // small provider clock drift is accepted, but timestamps beyond five minutes fail closed.
-    private static readonly TimeSpan MaximumProviderFutureSkew = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan MaximumProviderFutureSkew = TimeSpan.FromMinutes(5);
     private const string BrokerageBalanceSourcePrefix = "brokerage-sync:";
     private const string DisjointBalanceSourceSuffix = ":disjoint-components-v2";
 
@@ -52,6 +52,9 @@ public sealed partial class BrokeragePortfolioSyncService
     };
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> _accountGates = new();
+    /// <summary>How old a broker observation may be before this service treats it as stale.</summary>
+    public TimeSpan StaleAfter => _options.StaleAfter;
+
     private readonly BrokeragePortfolioSyncOptions _options;
     private readonly IReadOnlyDictionary<string, IBrokerageAccountCatalog> _catalogs;
     private readonly IReadOnlyDictionary<string, IBrokeragePortfolioSync> _portfolioAdapters;

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk;
 
 namespace Meridian.Application.ProviderRouting;
@@ -127,7 +128,10 @@ public static class ProviderConnectionEntitlementReportBuilder
     /// </summary>
     private static string? MismatchReason(ProviderConnectionCapabilityReportDto report, BrokerReportedAccountStateDto state)
     {
-        if (!string.Equals(state.ProviderId?.Trim(), report.ProviderFamilyId, StringComparison.OrdinalIgnoreCase))
+        // The sync records the adapter's canonical ID (ibkr); a connection may be saved under an
+        // accepted alias of it (ib). They name the same provider.
+        if (!string.Equals(state.ProviderId?.Trim(), report.ProviderFamilyId, StringComparison.OrdinalIgnoreCase)
+            && !ProviderIdentity.EqualsId(state.ProviderId, report.ProviderFamilyId))
         {
             return $"The linked account was synced through provider '{state.ProviderId}', but this connection belongs to provider family '{report.ProviderFamilyId}'.";
         }

@@ -383,7 +383,7 @@ public sealed class DataQualityScoringService : IDataQualityScoringService
                     continue;
                 try
                 {
-                    System.Text.Json.JsonDocument.Parse(line);
+                    using var parsed = System.Text.Json.JsonDocument.Parse(line);
                     validLines++;
                 }
                 catch

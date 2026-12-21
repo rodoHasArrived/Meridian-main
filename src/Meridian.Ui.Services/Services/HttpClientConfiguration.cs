@@ -17,6 +17,7 @@ public static class HttpClientNames
     // API client for communicating with collector service
     public const string ApiClient = "api-client";
     public const string BackfillClient = "backfill-client";
+    public const string RetentionScope = "retention-scope";
 
     // Credential testing
     public const string CredentialTest = "credential-test";
@@ -59,6 +60,16 @@ public static class HttpClientConfiguration
     private static readonly TimeSpan ShortTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan LongTimeout = TimeSpan.FromMinutes(60);
 
+    // Local retention requests carry physical file metadata and one-use tokens.
+    // Never forward the body on a redirect, or send it through an HTTP proxy.
+    internal static HttpClientHandler CreateRetentionScopeHandler() => new()
+    {
+        AllowAutoRedirect = false,
+        UseProxy = false,
+        CookieContainer = ApiClientSession.Cookies,
+        UseCookies = true
+    };
+
     /// <summary>
     /// Registers all named HttpClient configurations with the DI container for desktop apps.
     /// </summary>
@@ -88,6 +99,10 @@ public static class HttpClientConfiguration
                 UseCookies = true
             })
             .AddStandardResiliencePolicy();
+
+        // Do not attach automatic retries to a one-use disposition request.
+        services.AddHttpClient(HttpClientNames.RetentionScope)
+            .ConfigurePrimaryHttpMessageHandler(CreateRetentionScopeHandler);
 
         // Backfill client with long timeout; same shared session as the API client.
         services.AddHttpClient(HttpClientNames.BackfillClient)
@@ -269,11 +284,13 @@ public static class HttpClientFactoryProvider
         {
             var sharesApiSession = string.Equals(name, HttpClientNames.ApiClient, StringComparison.Ordinal)
                 || string.Equals(name, HttpClientNames.BackfillClient, StringComparison.Ordinal);
-            var handler = new HttpClientHandler
-            {
-                UseCookies = sharesApiSession,
-                CookieContainer = sharesApiSession ? ApiClientSession.Cookies : new System.Net.CookieContainer()
-            };
+            var handler = name == HttpClientNames.RetentionScope
+                ? HttpClientConfiguration.CreateRetentionScopeHandler()
+                : new HttpClientHandler
+                {
+                    UseCookies = sharesApiSession,
+                    CookieContainer = sharesApiSession ? ApiClientSession.Cookies : new System.Net.CookieContainer()
+                };
             var client = new HttpClient(handler, disposeHandler: true);
             ConfigureClient(client, name);
             return client;

@@ -1,8 +1,7 @@
 using System.Text;
-using System.Text.Json;
 using Meridian.Contracts.Integrity;
-using Meridian.Storage.Archival;
 using Meridian.Storage.Policies;
+using Meridian.Core.IO;
 using Meridian.Storage.Services;
 
 namespace Meridian.Storage.Lifecycle;
@@ -132,7 +131,14 @@ public sealed record MarketDataDispositionPreview(
     int BlockedCount,
     long BlockedBytes,
     IReadOnlyList<MarketDataDispositionItem> Items,
-    IReadOnlyList<string> Limitations);
+    IReadOnlyList<string> Limitations)
+{
+    public RetentionCapacityAssessment? Capacity { get; init; }
+}
+
+/// <summary>Physical file lengths, including sidecars. Never an authority to dispose.</summary>
+public sealed record RetentionCapacityAssessment(
+    long BudgetBytes, long ObservedBytes, long ProtectedBytes, long ExcessBytes, long MinimumExcessBytes);
 
 /// <summary>One orphan candidate and its disposition assessment.</summary>
 /// <param name="OrphanReason">Why file maintenance reported it, such as <c>symbol_marked_deleted</c>.</param>
@@ -203,6 +209,31 @@ public sealed class MarketDataDispositionAssessor
 
     internal StorageOptions Options => _options;
 
+    internal async Task EnsureContinuityAsync(CancellationToken ct)
+    {
+        foreach (var source in _sources.OfType<IMarketDataDependencyCheckpoint>())
+            await source.EnsureContinuityAsync(ct).ConfigureAwait(false);
+    }
+
+    private bool HasBuilderHistory()
+    {
+        // Builder is optional. A host without it still cannot dispose of an existing
+        // Builder installation's inputs. Re-check each time, including after startup.
+        try
+        {
+            var root = Path.GetFullPath(_options.RootPath);
+            return LifecycleEvidencePath.Exists(Path.Combine(root, "strategies"), true)
+                && LifecycleEvidencePath.Exists(Path.Combine(root, "strategies", "builder-research"), true)
+                || LifecycleEvidencePath.Exists(Path.Combine(root, MarketDataLifecyclePaths.DirectoryName), true)
+                && LifecycleEvidencePath.Exists(Path.Combine(root, MarketDataLifecyclePaths.DirectoryName,
+                    MarketDataDependencyCoverage.StrategyBuilderResearch), true);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
     /// <summary>Names of the registered dependency sources.</summary>
     public IReadOnlyList<string> DependencySourceNames => _sources.Select(static source => source.Name).ToArray();
 
@@ -242,6 +273,15 @@ public sealed class MarketDataDispositionAssessor
             }
         }
 
+        if (!_sources.Any(source => source.Name == MarketDataDependencyCoverage.StrategyBuilderResearch)
+            && HasBuilderHistory())
+            scans.Add(MarketDataDependencyScan.Unavailable(MarketDataDependencyCoverage.StrategyBuilderResearch,
+                "This host cannot verify retained Strategy Builder evidence."));
+
+        if (MarketDataEvidenceLock.HasActiveReaders(_options.RootPath))
+            scans.Add(MarketDataDependencyScan.Unavailable("active-research",
+                "A local research run is still reading inputs or publishing its initial reference."));
+
         return new MarketDataDispositionBasis(
             _time.GetUtcNow(),
             holdRevision,
@@ -272,7 +312,7 @@ public sealed class MarketDataDispositionAssessor
         MarketDataDispositionItem Item(MarketDataDispositionDecision decision, IReadOnlyList<string> refs, string explanation) =>
             new(relative, size, lastWrite, scope, decision, refs, explanation, fingerprint);
 
-        if (!IsMarketDataPath(root, file.FullName))
+        if (!IsMarketDataPath(file.FullName))
             return Item(MarketDataDispositionDecision.BlockedByUnidentifiedScope, [],
                 "This path is outside the market-data retention scope.");
 
@@ -469,6 +509,23 @@ public sealed class MarketDataDispositionAssessor
         if (truncated)
             limitations.Add($"Only the first {maxItems} expired files are listed.");
 
+        RetentionCapacityAssessment? capacity = null;
+        if (_options.MaxTotalBytes is >= 0)
+        {
+            try
+            {
+                capacity = MeasureCapacity(_options.MaxTotalBytes.Value, basis, ct);
+                if (capacity.ExcessBytes > 0)
+                    limitations.Add($"The writer is {capacity.ExcessBytes:N0} bytes over budget. " +
+                        $"At least {capacity.MinimumExcessBytes:N0} bytes would remain over budget after every eligible removal. " +
+                        "Reserve capacity or verify an archive. Holds and retained dependencies remain in force.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                limitations.Add("The current byte budget could not be assessed. Check storage access and available space.");
+            }
+        }
+
         return new MarketDataDispositionPreview(
             now,
             policy,
@@ -486,7 +543,8 @@ public sealed class MarketDataDispositionAssessor
             blocked.Length,
             blocked.Sum(static item => item.SizeBytes),
             items,
-            limitations);
+            limitations)
+        { Capacity = capacity };
     }
 
     /// <summary>
@@ -496,19 +554,31 @@ public sealed class MarketDataDispositionAssessor
     public IEnumerable<FileInfo> EnumerateExpiredMarketDataFiles(DateTime cutoffUtc)
         => EnumerateMarketDataFiles().Where(file => file.LastWriteTimeUtc < cutoffUtc);
 
-    private bool IsMarketDataPath(string root, string path)
+    private RetentionCapacityAssessment MeasureCapacity(long budget, MarketDataDispositionBasis basis, CancellationToken ct)
     {
-        if (!MarketDataExtensions.Any(ext => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
-            || !MarketDataRetentionScope.IsEligible(root, path))
-            return false;
-
-        // A tier within the root must not make a protected record directory look like a symbol.
-        var location = MarketDataStorageLocation.Resolve(_options, path);
-        return location.TierName is null
-            || MarketDataRetentionScope.IsEligible(root, Path.Combine(root, location.TierRelativePath));
+        var guard = new RootedPathGuard(_options.RootPath);
+        long observed = 0, protectedBytes = 0;
+        foreach (var file in EnumerateMarketDataFiles(ignoreInaccessible: false))
+        {
+            ct.ThrowIfCancellationRequested();
+            var item = Assess(file, basis);
+            var sidecar = new FileInfo(file.FullName + ".sha256");
+            guard.EnsurePath(sidecar.FullName);
+            var bytes = checked(item.SizeBytes + (sidecar.Exists ? sidecar.Length : 0));
+            observed = checked(observed + bytes);
+            if (item.Decision != MarketDataDispositionDecision.Eligible ||
+                file.FullName.Contains("critical", StringComparison.OrdinalIgnoreCase))
+                protectedBytes = checked(protectedBytes + bytes);
+        }
+        return new(budget, observed, protectedBytes, Math.Max(0, observed - budget),
+            Math.Max(0, protectedBytes - budget));
     }
 
-    internal IEnumerable<FileInfo> EnumerateMarketDataFiles()
+    internal bool IsMarketDataPath(string path) =>
+        MarketDataExtensions.Any(ext => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+        && MarketDataRetentionScope.IsEligible(_options, path);
+
+    internal IEnumerable<FileInfo> EnumerateMarketDataFiles(bool ignoreInaccessible = true)
     {
         var root = Path.GetFullPath(_options.RootPath);
         if (!Directory.Exists(root))
@@ -517,10 +587,10 @@ public sealed class MarketDataDispositionAssessor
         var files = Directory.EnumerateFiles(root, "*", new EnumerationOptions
         {
             RecurseSubdirectories = true,
-            IgnoreInaccessible = true,
+            IgnoreInaccessible = ignoreInaccessible,
             AttributesToSkip = FileAttributes.ReparsePoint
         })
-            .Where(path => IsMarketDataPath(root, path))
+            .Where(path => IsMarketDataPath(path))
             .Order(StringComparer.Ordinal);
 
         foreach (var path in files)
@@ -636,84 +706,3 @@ public sealed record MarketDataDispositionReceipt(
     int PreservedCount,
     IReadOnlyList<MarketDataDisposedFile> Files,
     string Note);
-
-/// <summary>Append-only receipt log at <see cref="MarketDataLifecyclePaths.DispositionReceiptsPath"/>.</summary>
-public sealed class MarketDataDispositionReceiptLog
-{
-    public const int SchemaVersion = 1;
-    public const string IntentPhase = "Intent";
-    public const string OutcomePhase = "Outcome";
-
-    private readonly string _path;
-
-    public MarketDataDispositionReceiptLog(string storageRoot)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(storageRoot);
-        _path = MarketDataLifecyclePaths.DispositionReceiptsPath(storageRoot);
-    }
-
-    public string LogPath => _path;
-
-    public Task AppendAsync(MarketDataDispositionReceipt receipt, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(receipt);
-        var line = JsonSerializer.Serialize(receipt, MarketDataLifecycleJsonContext.Default.MarketDataDispositionReceipt);
-        return AtomicFileWriter.AppendLinesAsync(_path, [line], ct);
-    }
-
-    /// <summary>Reads every retained receipt in write order.</summary>
-    public async Task<IReadOnlyList<MarketDataDispositionReceipt>> ReadAllAsync(CancellationToken ct = default)
-    {
-        var receipts = new List<MarketDataDispositionReceipt>();
-        await foreach (var receipt in ReadAsync(ct).ConfigureAwait(false))
-            receipts.Add(receipt);
-        return receipts;
-    }
-
-    // A torn or future-version record would make even a newly appended intent unreadable to
-    // operators. Check the existing stream once per destructive batch before extending it.
-    internal async Task ValidateAsync(CancellationToken ct)
-    {
-        await foreach (var _ in ReadAsync(ct).ConfigureAwait(false))
-            ct.ThrowIfCancellationRequested();
-
-        // AppendLines writes after the last byte. A valid final object without its line feed
-        // would otherwise be joined to the next intent and both would become unreadable.
-        if (File.Exists(_path))
-        {
-            using var stream = File.OpenRead(_path);
-            if (stream.Length > 0)
-            {
-                stream.Seek(-1, SeekOrigin.End);
-                if (stream.ReadByte() != '\n')
-                    throw new InvalidDataException("The final disposition receipt line is incomplete.");
-            }
-        }
-    }
-
-    private async IAsyncEnumerable<MarketDataDispositionReceipt> ReadAsync(
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        if (!LifecycleEvidencePath.Exists(Path.GetDirectoryName(_path)!, directory: true)
-            || !LifecycleEvidencePath.Exists(_path, directory: false))
-            yield break;
-
-        await foreach (var line in File.ReadLinesAsync(_path, ct).ConfigureAwait(false))
-        {
-            if (string.IsNullOrWhiteSpace(line))
-                continue;
-            var receipt = JsonSerializer.Deserialize(line, MarketDataLifecycleJsonContext.Default.MarketDataDispositionReceipt)
-                ?? throw new InvalidDataException("A retained disposition receipt is empty.");
-            if (receipt.SchemaVersion != SchemaVersion)
-                throw new InvalidDataException($"Unsupported disposition receipt version {receipt.SchemaVersion}.");
-            if (receipt.Phase is not (IntentPhase or OutcomePhase) || string.IsNullOrWhiteSpace(receipt.ReceiptId)
-                || receipt.Files is null || receipt.Coverage is null || receipt.Policy is null
-                || receipt.Policy.MaxTotalBytes is not null &&
-                    (receipt.Policy.MaxTotalBytes < 0 || receipt.Policy.RetentionDays != 0 ||
-                     receipt.Policy.Authority != MarketDataRetentionPolicyAuthority.HostConfiguration))
-                throw new InvalidDataException("A retained disposition receipt has invalid metadata.");
-            yield return receipt;
-        }
-    }
-}
