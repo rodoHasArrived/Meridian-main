@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TextArea } from "@/components/ui/text-area";
 import { StatusBadge } from "@/design-system/status";
 import { apiGetJson, apiPostJson } from "@/lib/api";
 import { formatCurrencyAmount, formatNumber, formatRatioAsPercent, VALUE_STATE_LABELS } from "@/lib/format";
@@ -16,7 +17,7 @@ import {
   buildDeploymentDraft, draftErrorMessages, DRAFT_READINESS, DRAFT_SEVERITY, type DeploymentDraftForm
 } from "./strategy-screen.deployment-draft.format";
 
-const TEXTAREA = "mt-1 min-h-16 w-full rounded border border-border bg-background p-2 text-sm";
+const TEXTAREA = "mt-1 min-h-16";
 const UNAVAILABLE = "The deployment drafts for this run are unavailable.";
 
 function isRunDrafts(value: unknown): value is StrategyRunDeploymentDrafts {
@@ -82,10 +83,10 @@ function DraftFields({ form, onChange, idPrefix }: { form: DeploymentDraftForm; 
         <label>Evaluation schedule<Input aria-label={`${idPrefix} schedule`} value={form.evaluationSchedule} maxLength={200} onChange={set("evaluationSchedule")} /></label>
       </div>
       <label className="block">Parameter changes, one name=value per line
-        <textarea aria-label={`${idPrefix} parameter changes`} className={TEXTAREA} value={form.parameterChanges} onChange={set("parameterChanges")} />
+        <TextArea rows={2} aria-label={`${idPrefix} parameter changes`} className={TEXTAREA} value={form.parameterChanges} onChange={set("parameterChanges")} />
       </label>
       <label className="block">Notes
-        <textarea aria-label={`${idPrefix} notes`} className={TEXTAREA} value={form.notes} maxLength={4000} onChange={set("notes")} />
+        <TextArea rows={2} aria-label={`${idPrefix} notes`} className={TEXTAREA} value={form.notes} maxLength={4000} onChange={set("notes")} />
       </label>
     </>
   );
@@ -135,7 +136,7 @@ function ReviseForm({ draft, onChanged }: { draft: StrategyDeploymentDraft; onCh
       <form onSubmit={(event) => void revise(event)} className="mt-2 space-y-2 text-sm">
         <DraftFields form={form} onChange={setForm} idPrefix="Revision" />
         <label className="block">Reason for the revision
-          <textarea aria-label="Reason for the revision" className={TEXTAREA} value={reason} required maxLength={2000} onChange={(event) => setReason(event.target.value)} />
+          <TextArea rows={2} aria-label="Reason for the revision" className={TEXTAREA} value={reason} required maxLength={2000} onChange={(event) => setReason(event.target.value)} />
         </label>
         <p className="text-xs text-muted-foreground">A revision is bound to the source run as it is retained now. Earlier wordings are kept.</p>
         <Button type="submit" size="sm" disabled={busy || !reason.trim()}>{busy ? "Recording…" : "Record revision"}</Button>

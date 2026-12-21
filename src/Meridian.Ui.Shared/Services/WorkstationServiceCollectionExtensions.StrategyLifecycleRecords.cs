@@ -8,8 +8,16 @@ namespace Meridian.Ui.Shared.Services;
 
 public static partial class WorkstationServiceCollectionExtensions
 {
-    private static void AddStrategyDeploymentDraftServices(IServiceCollection services)
+    private static void AddStrategyLifecycleRecordServices(IServiceCollection services)
     {
+        // Retained investment theses. A research record only: promotion, live authorization and
+        // order admission do not read it.
+        services.TryAddSingleton<IInvestmentThesisStore>(sp => new JsonlInvestmentThesisStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new InvestmentThesisService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IInvestmentThesisStore>(),
+            sp.GetService<TimeProvider>()));
+
         // Retained deployment drafts. A draft approves, starts and reserves nothing; the promotion
         // service reads a cited draft through IDeploymentDraftPromotionEvidence. The gate is
         // resolved when a draft is read, so neither service is constructed from the other.
