@@ -9,7 +9,8 @@ This is the technical integration assessment for reusing code from QuantConnect 
 NautilusTrader in Meridian, and the record of the first four implementation batches (batch 2,
 limit orders across engines, is §5a; batch 3, stop orders, is §5b; batch 4, bar liquidity and
 participation-limited fills, is §5c; batch 5, day and immediate-or-cancel time in force, is §5d;
-the indicator batch, LEAN indicator and market-breadth ports with an indicator catalog, is §5e). It covers what was
+the indicator batch, LEAN indicator and market-breadth ports with an indicator catalog, is §5e;
+batch 6, LEAN broker fee schedules in native backtests and presets, is §5f). It covers what was
 inspected, what was adopted and how, what was rejected and why, and how to extend the integration
 without creating a second provider, accounting or execution architecture.
 
@@ -669,6 +670,106 @@ template. The browser and WPF workstations do not yet render the catalog. Breadt
 volumes as supplied: it does not adjust for splits, so a universe must use one consistent price
 basis. Nothing here touches execution, the ledger or Security Master.
 
+## 5f. Batch 6 — LEAN broker fee schedules in native backtests and presets
+
+Baseline for batch 6: `origin/main` @ `d85b713df1674de13ee306ba548a8009338929d4` (2026-12-16). LEAN
+was re-inspected at `8d37eb82315f2c806a82cf467a72e335c78bdda8` (master, 2026-12-15; sparse clone
+of `Common/Orders/Fees` and `Tests/Common/Orders/Fees`). Open pull requests #4374–#4422 were checked
+for overlap: none touch `src/Meridian.Backtesting/Portfolio/BrokerFees`, `BacktestRequest`
+commission fields or the cost and fill preset endpoints.
+
+### Why it was needed
+
+Batches 1–5 ported eleven LEAN broker schedules, but a native backtest could still only charge the
+three hand-entered models (`PerShare`, `Percentage`, `Free`). The ported schedules were reachable
+from `--fee-quote` alone, so the upstream code reduced no research effort: a researcher wanting
+IBKR Pro Fixed pricing had to approximate it with a per-share rate and a minimum, which cannot
+express IBKR's 1%-of-trade-value cap. This batch closes opportunity #7.
+
+### What shipped
+
+| Part | What |
+|---|---|
+| LEAN reuse | Five more LEAN fee models ported at `8d37eb82315f` into `Portfolio/BrokerFees/LeanUsEquityFeeSchedules.cs`: `WolverineFeeModel` (USD 0.005/share), `AxosFeeModel` (0.0035/share), `RBIFeeModel` (0.005/share), `TDAmeritradeFeeModel` (equities free, equity options 0.65/contract) and the US branches of `ExanteFeeModel` (0.02/share, options 1.50/contract, futures 1.50/order). New component record `quantconnect.lean.us-equity-fee-models`. |
+| Request contract | `BacktestCommissionKind.BrokerSchedule` (appended, so existing ordinals are unchanged) with `BacktestRequest.CommissionScheduleId` and `CommissionScheduleVersion`. A broker schedule must name both; any other kind must name neither (`CommissionScheduleSelection`). |
+| Run identity | `ExecutionRealismDescriptor` carries the schedule id and version and emits them only when present, so every fingerprint recorded before this batch is unchanged and a schedule-version change produces a different fingerprint. |
+| Engine | `BrokerFeeScheduleSelection.Resolve` runs before any data is read and refuses an unknown id, another spelling of an id, a version the host does not carry, and a schedule that cannot price both sides of a US equity order in USD. After Security Master resolution, `RequireShareLots` refuses fund units and face-value bonds. The schedule is applied through the existing `BrokerFeeScheduleCommissionModel` and the existing whole-order increment (`OrderCommission.CalculateIncrement`), so a minimum or cap applies once per order across partial fills. |
+| Presets | `CostAndFillSettings`/`CostAndFillSettingsDto` carry the pinned schedule; the preset store validates the shape and the host endpoints refuse an unknown schedule (`unknown_fee_schedule`), another version (`fee_schedule_version`) or a quotes-only schedule (`fee_schedule_not_backtestable`) before a preset version is written. |
+| Discovery | `GET /api/strategies/broker-fee-schedules` lists every schedule with version, upstream path, commit, license and native-backtest readiness; `--external-engines` prints the same readiness. |
+| Read model | `StrategyRunExecutionAssumptionsDto` exposes the schedule id and version; the browser run-assumptions panel and the shared .NET presentation render "Broker fee schedule lean.interactive-brokers.fixed (version lean-0ab297a8e6fe)". |
+
+Implemented independently by Meridian (not upstream code): the request fields, selection and
+refusal rules, fingerprint fields, preset validation, endpoint and read-model changes. Only the
+five rate rules in `LeanUsEquityFeeSchedules.cs` are upstream code.
+
+### Operator workflow
+
+```bash
+# Which schedules a backtest can use, and at which version
+dotnet run --project src/Meridian -- --external-engines
+curl -s http://localhost:8080/api/strategies/broker-fee-schedules
+
+# Create a preset pinned to IBKR Pro Fixed (ModifyConfig, reason required); body below
+curl -s -X POST http://localhost:8080/api/strategies/cost-and-fill-presets \
+  -H 'content-type: application/json' --data @ibkr-preset.json
+```
+
+`ibkr-preset.json`:
+
+```json
+{
+  "name": "IBKR Pro Fixed",
+  "reason": "Broker-accurate research costs",
+  "settings": {
+    "commissionKind": "BrokerSchedule", "commissionRate": 0, "commissionMinimum": 0,
+    "slippageBasisPoints": 5, "marketImpactCoefficient": 0.1, "maxParticipationRate": 0,
+    "fillTiming": "NextBar", "fillConservatism": "Conservative",
+    "commissionScheduleId": "lean.interactive-brokers.fixed",
+    "commissionScheduleVersion": "lean-0ab297a8e6fe"
+  }
+}
+```
+
+Code callers use `BrokerFeeScheduleSelection.Pin(request, "lean.interactive-brokers.fixed")`.
+
+### Financial check (synthetic, independently calculated)
+
+`BrokerScheduleBacktestTests` runs a native round trip of 100 shares of a sub-dollar stock: a buy
+filled at the next-bar midpoint of 0.50 and a sell at 0.60, zero slippage.
+
+| Commission model | Buy fee | Sell fee | Ending cash (from 100,000) |
+|---|---:|---:|---:|
+| Request-default `PerShare` 0.005, minimum 1.00 | 1.00 | 1.00 | 100,008.00 |
+| `lean.interactive-brokers.fixed`: max(0.005 × 100, 1.00) capped at 1% of value | **0.50** | **0.60** | **100,008.90** |
+| `lean.axos`: 0.0035 × 100, no minimum | 0.35 | 0.35 | 100,009.30 |
+
+The expected values are computed in the test from the published rules, not by calling the
+schedule. On low-priced shares the hand-entered per-share model overstates IBKR's cost by up to
+100%; the cap is not expressible without the schedule.
+
+### Findings
+
+1. **LEAN's per-share models are type-blind.** Wolverine, Axos and RBI charge `feesPerShare ×
+   |quantity|` for every security type, so an option or futures order is charged per contract at the
+   share rate. Meridian ports only the US-equity reading and refuses the rest.
+2. **Exante non-US equities price on `Order.Price`.** For a market order that is not the fill price,
+   so the branch was not ported. LEAN's forex branch needs a USD order value and was not ported.
+3. **No upstream tests exist** for the five models (`Tests/Common/Orders/Fees` has none at
+   `8d37eb82315f`). The rules are one line each; Meridian's tests assert each default rate and every
+   refusal.
+4. **Two catalog schedules are quotes only.** `lean.public.crypto` and `lean.binance.spot-tier1`
+   cannot price US equities, so a backtest or preset naming them is refused rather than charged zero.
+
+### Limits of this batch
+
+- The native commission seam carries no instrument class or currency, so schedules apply to US cash
+  equities in USD only. Options, futures, FX and crypto pricing remain `--fee-quote` only.
+- Symbols with no Security Master definition keep the engine's legacy share assumption.
+- The browser and WPF preset editors do not yet offer a schedule picker; a `BrokerSchedule` preset is
+  created through the API and is displayed everywhere, and an editor shows the commission kind as
+  unknown rather than dropping the schedule silently (#52).
+- Rates are LEAN's model at the pinned commit, not verified current broker pricing.
+
 ## 6. Findings by investigative pass
 
 **A — Direct code reuse.** LEAN's 170+ indicator files (`Indicators/`) depend on `IndicatorBase`,
@@ -777,7 +878,7 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | 4 | Reproducibility manifests for engine runs | Meridian-authored | Research evidence | Native | S / low | MIT | Logs | 76 | ✓ |
 | 5 | Exchange hours / holidays seed data | LEAN `Data/market-hours/market-hours-database.json` | Security Master, calendars | Data import with attribution | M / medium | Verify dataset redistribution rights | Manual calendars | 74 | R |
 | 6 | Symbol properties (tick, lot, multiplier) seed data | LEAN `Data/symbol-properties/symbol-properties-database.csv` | Security Master trading parameters | Data import | M / medium | Verify dataset redistribution rights | Provider lookups | 72 | R |
-| 7 | Fee schedule selection in backtest presets (`BacktestCommissionKind.BrokerSchedule` + schedule id) | Uses #1 | `CostAndFillSettings`, preset store, UI | Native wiring | M / low | — | CLI only | 71 | R |
+| 7 | Fee schedule selection in backtest presets (`BacktestCommissionKind.BrokerSchedule` + schedule id) | Uses #1 | `CostAndFillSettings`, preset store, UI | Native wiring | M / low | — | CLI only | 71 | ✓ (batch 6; editor picker is #52) |
 | 8 | Volume-share and market-impact slippage ports | LEAN `Common/Orders/Slippage/{VolumeShare,MarketImpact}SlippageModel.cs` | `IFillModel` | Source port | S / low | Apache-2.0 | Existing `MarketImpactFillModel` | 63 | R |
 | 9 | L2/L3 book simulation via NautilusTrader worker | `crates/execution/src/matching_engine/*`, `crates/model/src/orderbook/*` | `OrderBookFillModel` comparison | Isolated process | L / medium | LGPL | Queue-ahead fraction | 66 | R |
 | 10 | Latency model comparison | `crates/execution/src/models/latency.rs` | Execution realism | Worker | M / medium | LGPL | Fixed delay | 52 | D |
@@ -820,6 +921,10 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | 44 | Good-til-date orders across engines (LEAN `GoodTilDateTimeInForce`, NautilusTrader GTD `expire_time`, Meridian has no GTD) | LEAN `Common/Orders/TimeInForces/GoodTilDateTimeInForce.cs`; NautilusTrader `support_gtd_orders` | Scenario contract, `Sdk.TimeInForce` | Source port + worker + native | M / medium | Apache-2.0 | Day only | 45 | R (needs a native GTD time in force first) |
 | 45 | "IOC at submission" mode in the native engine, so both IOC readings run on one engine | Meridian `BarTimeInForce` | `FillTiming.SameBarClose` + IOC | Native | S / low | — | Reference-only comparison | 40 | D (behaviour change needs product decision) |
 | 46 | Report NautilusTrader DAY non-expiry in bar backtests upstream, with the pinned reproducer | `crates/execution/src/matching_engine` / `backtest/engine.pyx` `iterate` | Upstream issue | — | S / low | — | Adapter workaround | 38 | R (review item) |
+| 51 | US-equity per-share and broker schedules (Wolverine, Axos, RBI, TD Ameritrade, Exante US) | LEAN `Common/Orders/Fees/{Wolverine,Axos,RBI,TDAmeritrade,Exante}FeeModel.cs` @ `8d37eb82315f` | `BrokerFeeScheduleCatalog` | Source port | S / low | Apache-2.0 | Per-share rate | 58 | ✓ (batch 6) |
+| 52 | Broker-schedule picker in the browser and WPF preset editors, fed by `/api/strategies/broker-fee-schedules` | Meridian-authored | `settings-cost-and-fill-presets`, `CostAndFillPresetsViewModel` | Native | S / low | — | API-created presets | 57 | R |
+| 53 | Instrument-class-aware commission seam (options, futures, crypto schedules in native runs) | Uses #1, #29, #30 | `ICommissionModel` (symbol, quantity, price only) | Native | M / medium | — | US equities only | 50 | R |
+| 54 | Re-run an earlier result under the current schedule version as a linked new experiment ("re-pin") | Meridian-authored | Run lineage, realism fingerprint | Native | S / low | — | Refusal message only | 44 | D |
 | 39 | Native "trade-through gap at open" mode matching LEAN exactly | Uses #35 | `FillConservatism` | Native | S / low | — | Document the one-bar difference | 41 | D (behaviour change needs product decision) |
 
 ## 8. Licensing and third-party component inventory
@@ -833,6 +938,7 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | QuantConnect LEAN equity stop-fill rules (2 methods, ported; batch 3) | `0ab297a8e6fe` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanEquityStopFillRule.cs`; this inventory | None beyond the fee-model port |
 | QuantConnect LEAN equity limit-fill rule (1 method, ported; batch 2) | `0ab297a8e6fe` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanEquityLimitFillRule.cs`; this inventory | None beyond the fee-model port |
 | QuantConnect LEAN day time-in-force expiry (1 method plus the session-search rule, ported; batch 5) | `ae2f7e1d9e38` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanDayTimeInForceRule.cs`; catalogued as `quantconnect.lean.day-time-in-force`; the existing `THIRD-PARTY-NOTICES.LEAN.txt` covers it | LEAN still has no `NOTICE` file at `ae2f7e1d9e38`; recheck on upgrade |
+| QuantConnect LEAN US-equity fee models (5 files, ported; batch 6) | `8d37eb82315f` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanUsEquityFeeSchedules.cs`; catalogued as `quantconnect.lean.us-equity-fee-models`; the existing `THIRD-PARTY-NOTICES.LEAN.txt` covers it | No `NOTICE` file at `8d37eb82315f`; recheck on upgrade |
 | QuantConnect LEAN indicators (14 indicator files plus EMA/SMA/Sum/ROC/TrueRange building blocks, ported; indicator batch) | `8d37eb82315f` | Apache-2.0 | Selective source port, modified | Yes (as modified source in `Meridian.QuantScript`) | Upstream header and dated modification notice in `LeanIndicatorExtensions.cs` and `MarketBreadth.cs`; catalogued as `quantconnect.lean.indicators`; `THIRD-PARTY-NOTICES.LEAN.txt` ships with `Meridian.Backtesting`, which every QuantScript output includes | No `NOTICE` file at `8d37eb82315f` |
 | LEAN indicator test vectors (8 `Tests/TestData` files, two truncated) | `8d37eb82315f` | Apache-2.0 (LEAN repository) | Test fixtures only | No (test project only) | README in `LeanVectors/` names commit, license and truncation | They contain historical SPY and large-cap prices as LEAN publishes them; reviewer to confirm test-only use of those price rows is acceptable |
 
@@ -941,7 +1047,9 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
   therefore differ; the built-in scenarios avoid it.
 - The NautilusTrader limit convention was observed on 1.231.0 with L1 bars; another version or
   setting maps to `unknown` until it is observed and named.
-- Fee schedules are not yet selectable from backtest presets or the workstation (opportunity #7).
+- Since batch 6 fee schedules are selectable in native backtests and presets for US cash equities
+  in USD (§5f); other instrument classes need an instrument-aware commission seam (#53), and the
+  preset editors have no schedule picker yet (#52).
 - Rates are LEAN's model of broker pricing at the pinned commit, not verified current broker pricing.
 - Indicator batch: indicators are daily-only (QuantScript series are daily); the catalog is not yet
   rendered by either workstation or used by the Strategy Designer; LEAN's McClellan vector is not
@@ -960,6 +1068,10 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
 - Financial review that LEAN's fee models are acceptable as *modelled* broker costs and that the
   unsupported branches are the right refusals.
 - Operator acceptance of the CLI workflow and exit-code semantics.
+- Batch 6: financial review that the five newly ported LEAN rates are acceptable as modelled costs
+  (they are LEAN defaults, not verified current broker pricing; TD Ameritrade is a legacy schedule),
+  that US-equity-only application and the refusals in §5f are right, and product review of creating
+  broker-schedule presets through the API until #52 lands.
 - Batch 5: financial review of the day and IOC conventions in §5d, of the adapter cancelling
   NautilusTrader DAY orders itself rather than leaving them to the venue, and a decision on reporting
   the venue behaviour upstream (#46).
@@ -972,8 +1084,10 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
 
 ## 14. Recommended next batches
 
-1. Fee schedules in backtest presets and the workstation (#7, #12), plus IBKR futures and crypto
-   exchange schedules (#29, #30), plus broker-cost comparison (#31).
+1. Schedule picker in both preset editors (#52), then broker-cost comparison for a run's fills
+   across every backtest-ready schedule (#31), the workstation readiness panel (#12), and an
+   instrument-aware commission seam (#53) before IBKR futures and crypto exchange schedules (#29, #30).
+   Fee schedules in native backtests and presets (#7) shipped in batch 6.
 2. LEAN market-hours and symbol-properties as attributed Security Master reference observations (#5, #6).
 3. Characterise NautilusTrader stop-limit (#40) and oversized limit and stop fills (#42), then L2
    book scenarios through the worker for matching-engine comparison (#9). Participation-limited

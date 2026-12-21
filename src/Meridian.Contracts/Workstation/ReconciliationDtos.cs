@@ -701,6 +701,10 @@ public sealed record ReconciliationBreakQueueItem(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReconciliationAdjustmentReview? AdjustmentReview { get; init; }
 
+    /// <summary>Scoped detail-read preview. Never accepted from a client as journal evidence.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Reconciliation.BankJournalProposal? BankProposal { get; init; }
+
     /// <summary>Retained decision, separate from the immutable automatic comparison.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StatementManualMatchGroupDto? ManualMatchGroup { get; init; }

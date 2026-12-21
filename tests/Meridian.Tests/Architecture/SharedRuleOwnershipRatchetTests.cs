@@ -1,0 +1,78 @@
+using FluentAssertions;
+using Meridian.Tests.TestHelpers;
+
+namespace Meridian.Tests.Architecture;
+
+/// <summary>
+/// Ratchet for rules that were once written in several files and now have one owner. Each entry
+/// names a spelling the removed copies used and the only source file that may still contain it.
+/// <para>
+/// The scan is a tripwire, not a proof: it finds the spellings the removed copies used, not every
+/// way the rule could be rewritten. See <c>docs/engineering/dead-code-inventory.md</c>
+/// (2026-12-21 second pass) for what each owner replaced.
+/// </para>
+/// </summary>
+[Trait("Category", "Architecture")]
+public sealed class SharedRuleOwnershipRatchetTests
+{
+    private static readonly string[] SkippedPathSegments = ["/bin/", "/obj/", "/node_modules/"];
+
+    public static TheoryData<string, string> OwnedSpellings => new()
+    {
+        // The stable code of an accounting migration run kind (retained in issue codes and evidence).
+        { "AccountingMigrationRunKindDto.DimensionalBackfill => \"dimensional-backfill\"", "src/Meridian.Ui.Shared/Services/AccountingMigrationRolloutRules.cs" },
+        // The canonical production dimensions a certified dimensional backfill must retain.
+        { "MissingCanonicalProductionDimensions(LedgerDimensionSetDto", "src/Meridian.Ui.Shared/Services/AccountingMigrationRolloutRules.cs" },
+        // The bound on recent provider-integration runs.
+        { "const int MaxRecentRunLimit", "src/Meridian.Application/Integrations/ProviderIntegrationRecentRunLimit.cs" },
+        { "int NormalizeLimit(int recentRunLimit)", "src/Meridian.Application/Integrations/ProviderIntegrationRecentRunLimit.cs" },
+        // The worksheet-name rule of the Meridian.Documents workbooks.
+        { "string UniqueSheetName(", "src/Meridian.Documents/ExcelSheetNames.cs" },
+        // The fund-event subject id parser.
+        { "string? TryResolveFundProfileIdFromFundEventId(", "src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs" },
+        // The "--key value" command-line reader.
+        { "string? GetArgValue(string[] args", "src/Meridian.Platform/Runtime/CliModeResolver.cs" },
+    };
+
+    [Theory]
+    [MemberData(nameof(OwnedSpellings))]
+    public void ASharedRule_IsSpelledOnlyByItsOwner(string spelling, string owner)
+    {
+        var root = FindRepositoryRoot();
+        var sites = new List<string>();
+        foreach (var file in RepositoryFileWalker.EnumerateFiles(Path.Combine(root, "src"), "*.cs"))
+        {
+            var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+            if (SkippedPathSegments.Any(segment => ("/" + relative).Contains(segment, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            if (File.ReadAllText(file).Contains(spelling, StringComparison.Ordinal))
+            {
+                sites.Add(relative);
+            }
+        }
+
+        File.Exists(Path.Combine(root, owner)).Should().BeTrue(
+            "the owner '{0}' moved; update this ratchet to its new path", owner);
+        sites.Where(site => !string.Equals(site, owner, StringComparison.Ordinal)).Should().BeEmpty(
+            "'{0}' has one owner ({1}); call it instead of writing the rule again", spelling, owner);
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "Meridian.sln")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new InvalidOperationException("Unable to locate Meridian repository root from test output directory.");
+    }
+}

@@ -134,6 +134,9 @@ public sealed record CanonicalStatementRow(
     DateOnly TradeDate,
     string RawChecksum)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Meridian.Contracts.Ledger.ActivityComponent>? Components { get; init; }
+
     /// <summary>ISO 4217 currency of the row's monetary amounts. Defaults to USD when unmapped.</summary>
     public string Currency { get; init; } = "USD";
 

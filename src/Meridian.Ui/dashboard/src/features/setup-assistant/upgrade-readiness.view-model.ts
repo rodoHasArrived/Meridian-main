@@ -19,7 +19,7 @@ const checkStatus: Record<SetupUpgradeCheckStatus, StatusPresentation> = {
 const overallStatus: Record<SetupUpgradeReadinessStatus, StatusPresentation> = {
   Blocked: { label: "Do not upgrade yet", severity: "blocked" },
   NeedsAttention: { label: "Attention before upgrading", severity: "action" },
-  // Never "ready": Meridian holds no backup evidence, so recovery is always the operator's to confirm.
+  // Never "ready": the assessment does not authenticate backup receipts, so recovery is always the operator's to confirm.
   TechnicallyPossibleRecoveryUnverified: { label: "No blockers · recovery unconfirmed", severity: "review" }
 };
 
@@ -35,6 +35,7 @@ const order: Record<SetupUpgradeCheckStatus, number> = { Blocking: 0, Attention:
 
 export interface UpgradeReadinessViewModel {
   overall: StatusPresentation;
+  reviewCount: number;
   /** Most severe first, keeping the host's order within one severity. */
   checks: Array<{ check: SetupUpgradeCheckDto; presentation: StatusPresentation }>;
 }
@@ -44,5 +45,6 @@ export function buildUpgradeReadinessViewModel(result: SetupUpgradeReadinessDto)
     .map((check, index) => ({ check, index, presentation: presentUpgradeCheckStatus(check.status) }))
     .sort((left, right) => (order[left.check.status] ?? 5) - (order[right.check.status] ?? 5) || left.index - right.index)
     .map(({ check, presentation }) => ({ check, presentation }));
-  return { overall: presentUpgradeReadinessStatus(result.status), checks };
+  const reviewCount = checks.filter(({ check }) => check.status !== "Passed" && check.status !== "NotApplicable").length;
+  return { overall: presentUpgradeReadinessStatus(result.status), checks, reviewCount };
 }

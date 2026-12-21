@@ -164,4 +164,37 @@ public sealed class CostAndFillPresetStoreTests : IDisposable
         applied.DefaultExecutionModel.Should().Be(ExecutionModel.BarMidpoint, "the fill model stays with the launch route");
         settings.Validate().Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task BrokerSchedulePreset_RoundTripsThePinnedScheduleIntoARequest()
+    {
+        var settings = new CostAndFillSettingsDto("BrokerSchedule", 0m, 0m, null, 5m, 0.1m, 0m, "NextBar", "Conservative",
+            "lean.interactive-brokers.fixed", "lean-0ab297a8e6fe");
+
+        var created = await CreateStore().CreateAsync(
+            new CreateCostAndFillPresetRequest("IBKR fixed", settings, "Price research runs with IBKR Pro Fixed"), "analyst");
+        var reloaded = (await CreateStore().GetCatalogAsync()).Presets.Single(preset => preset.PresetId == created.PresetId);
+        var request = CostAndFillPresetStore.ToSettings(reloaded.Current.Settings)
+            .ApplyTo(new BacktestRequest(new DateOnly(2026, 1, 2), new DateOnly(2026, 1, 30), ["SPY"]));
+
+        reloaded.Current.Settings.CommissionScheduleId.Should().Be("lean.interactive-brokers.fixed");
+        request.CommissionKind.Should().Be(BacktestCommissionKind.BrokerSchedule);
+        request.CommissionScheduleId.Should().Be("lean.interactive-brokers.fixed");
+        request.CommissionScheduleVersion.Should().Be("lean-0ab297a8e6fe");
+    }
+
+    [Theory]
+    [InlineData("BrokerSchedule", null, null, "Choose a broker fee schedule.")]
+    [InlineData("BrokerSchedule", "lean.axos", null, "Pin the broker fee schedule version.")]
+    [InlineData("PerShare", "lean.axos", "lean-8d37eb82315f", "applies only to the BrokerSchedule commission kind")]
+    public async Task BrokerScheduleSelection_IsRefusedWhenIncompleteOrOnAnotherKind(string kind, string? id, string? version, string problem)
+    {
+        var settings = new CostAndFillSettingsDto(kind, 0.005m, 1m, null, 5m, 0.1m, 0m, "NextBar", "Conservative", id, version);
+
+        var create = () => CreateStore().CreateAsync(new CreateCostAndFillPresetRequest("Schedule", settings, "Test"), "analyst");
+
+        var failure = (await create.Should().ThrowAsync<CostAndFillPresetException>()).Which;
+        failure.Code.Should().Be("invalid_settings");
+        failure.Message.Should().Contain(problem);
+    }
 }

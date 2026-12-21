@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Backtesting.Portfolio.BrokerFees;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
@@ -32,10 +33,15 @@ public static class CostAndFillPresetEndpoints
         .Produces<CostAndFillPresetCatalogDto>(200)
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
+        group.MapGet(UiApiRoutes.StrategyBrokerFeeSchedules, () => Results.Json(ListBrokerFeeSchedules(), jsonOptions))
+        .WithName("GetBrokerFeeSchedules")
+        .WithDescription("Lists the broker fee schedules a BrokerSchedule preset can pin, with version, upstream provenance and whether native backtests can apply each one.")
+        .Produces<IReadOnlyList<BrokerFeeScheduleSummaryDto>>(200);
+
         group.MapPost(UiApiRoutes.StrategyCostAndFillPresets,
             (CreateCostAndFillPresetRequest request, HttpContext context, CancellationToken ct) =>
                 ChangeAsync(context, jsonOptions, StatusCodes.Status201Created,
-                    (store, actor) => store.CreateAsync(request, actor, ct)))
+                    (store, actor) => store.CreateAsync(request, actor, ct), request?.Settings))
         .WithName("CreateCostAndFillPreset")
         .WithDescription("Creates a named cost and fill preset at version 1. A reason is required and audited.")
         .RequirePermission(UserPermission.ModifyConfig)
@@ -44,7 +50,7 @@ public static class CostAndFillPresetEndpoints
         group.MapPut(UiApiRoutes.StrategyCostAndFillPresetById,
             (string presetId, UpdateCostAndFillPresetRequest request, HttpContext context, CancellationToken ct) =>
                 ChangeAsync(context, jsonOptions, StatusCodes.Status200OK,
-                    (store, actor) => store.UpdateAsync(presetId, request, actor, ct)))
+                    (store, actor) => store.UpdateAsync(presetId, request, actor, ct), request?.Settings))
         .WithName("UpdateCostAndFillPreset")
         .WithDescription("Adds a new version to a preset. Earlier versions, and runs that used them, are unchanged.")
         .RequirePermission(UserPermission.ModifyConfig)
@@ -64,13 +70,16 @@ public static class CostAndFillPresetEndpoints
         HttpContext context,
         JsonSerializerOptions jsonOptions,
         int successStatus,
-        Func<CostAndFillPresetStore, string, Task<CostAndFillPresetDto>> change)
+        Func<CostAndFillPresetStore, string, Task<CostAndFillPresetDto>> change,
+        CostAndFillSettingsDto? settings = null)
     {
         var store = context.RequestServices.GetService<CostAndFillPresetStore>();
         if (store is null)
             return Unavailable(jsonOptions);
         if (!EndpointAuthorization.TryResolveActor(context, out var actor))
             return Results.Unauthorized();
+        if (BrokerFeeScheduleProblem(settings) is { } scheduleProblem)
+            return Results.Json(new { code = scheduleProblem.Code, error = scheduleProblem.Error }, jsonOptions, statusCode: StatusCodes.Status400BadRequest);
         try
         {
             return Results.Json(await change(store, actor).ConfigureAwait(false), jsonOptions, statusCode: successStatus);
@@ -85,6 +94,48 @@ public static class CostAndFillPresetEndpoints
             };
             return Results.Json(new { code = failure.Code, error = failure.Message }, jsonOptions, statusCode: status);
         }
+    }
+
+    /// <summary>Every schedule in the host catalog, with its native-backtest readiness and provenance.</summary>
+    public static IReadOnlyList<BrokerFeeScheduleSummaryDto> ListBrokerFeeSchedules() =>
+        BrokerFeeScheduleCatalog.All
+            .Select(static schedule =>
+            {
+                var refusal = BrokerFeeScheduleSelection.EquityRefusal(schedule);
+                return new BrokerFeeScheduleSummaryDto(
+                    schedule.Id,
+                    schedule.Version,
+                    schedule.DisplayName,
+                    refusal is null,
+                    refusal,
+                    schedule.Provenance.UpstreamRepository,
+                    schedule.Provenance.UpstreamPath,
+                    schedule.Provenance.UpstreamCommit,
+                    schedule.Provenance.License,
+                    schedule.Provenance.ModifiedByMeridian);
+            })
+            .ToArray();
+
+    /// <summary>
+    /// The store checks the shape of a schedule selection; only the host knows its catalog, so an
+    /// unknown schedule, a version this host does not carry, or a schedule native backtests cannot
+    /// apply is refused here before a preset version is written.
+    /// </summary>
+    internal static (string Code, string Error)? BrokerFeeScheduleProblem(CostAndFillSettingsDto? settings)
+    {
+        if (settings is null || !string.Equals(settings.CommissionKind, "BrokerSchedule", StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (string.IsNullOrWhiteSpace(settings.CommissionScheduleId))
+            return null; // The store reports the missing schedule with the other settings problems.
+        var schedule = BrokerFeeScheduleCatalog.All.FirstOrDefault(candidate =>
+            string.Equals(candidate.Id, settings.CommissionScheduleId, StringComparison.Ordinal));
+        if (schedule is null)
+            return ("unknown_fee_schedule", $"Choose a broker fee schedule this host carries; '{settings.CommissionScheduleId}' is not one.");
+        if (!string.Equals(schedule.Version, settings.CommissionScheduleVersion, StringComparison.Ordinal))
+            return ("fee_schedule_version", $"This host carries '{schedule.Id}' at version '{schedule.Version}', not '{settings.CommissionScheduleVersion}'.");
+        return BrokerFeeScheduleSelection.EquityRefusal(schedule) is { } refusal
+            ? ("fee_schedule_not_backtestable", $"'{schedule.Id}' cannot be used in a native backtest: {refusal}.")
+            : null;
     }
 
     private static IResult Unavailable(JsonSerializerOptions jsonOptions) =>

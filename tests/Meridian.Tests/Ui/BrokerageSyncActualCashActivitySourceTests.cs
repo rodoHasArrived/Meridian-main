@@ -106,7 +106,7 @@ public sealed class BrokerageSyncActualCashActivitySourceTests
             Cash("jan", "INT", 125m, "2026-01-31", "ust10"),
             Cash("feb", "INT", -125m, "2026-02-01", "UST10")));
         var position = Position();
-        var other = position with { SecurityId = Guid.Parse("55555555-5555-5555-5555-555555555555") };
+        var other = position with { Symbol = " ust10 ", SecurityId = Guid.Parse("55555555-5555-5555-5555-555555555555") };
         var january = await source.GetActualActivityAsync([position, other],
             new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31));
         var february = await source.GetActualActivityAsync([position, position],

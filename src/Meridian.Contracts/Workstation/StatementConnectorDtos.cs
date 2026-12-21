@@ -99,6 +99,8 @@ public sealed record StatementRecordPreviewDto(
     public string? CashAmountExact { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BankStatementSourceRowDto? BankSource { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Ledger.ActivityJournalPreview? JournalPreview { get; init; }
 }
 
 public sealed record StatementImportReviewRowDto(

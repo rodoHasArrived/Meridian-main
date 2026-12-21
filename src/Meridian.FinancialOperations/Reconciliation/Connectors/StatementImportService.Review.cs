@@ -304,6 +304,8 @@ public sealed partial class StatementImportService
     private static string ReviewRowsDigest(IReadOnlyList<StatementCanonicalRecord> records)
     {
         var artifact = RenderCanonicalArtifact(records);
+        if (records.Any(record => record.JournalPreview is not null))
+            artifact += "\n" + JsonSerializer.Serialize(records.Select(record => record.JournalPreview));
         return records.Any(record => record.BankSource is not null)
             ? Sha256Digest.ComputeUtf8(artifact + "\n" + JsonSerializer.Serialize(records.Select(record => record.BankSource)))
             : Sha256Digest.ComputeUtf8(artifact);
@@ -328,7 +330,7 @@ public sealed partial class StatementImportService
                 record.ActivityType, tradeDate, record.SettlementDate is null ? null : DateOnly.ParseExact(record.SettlementDate, "yyyy-MM-dd", CultureInfo.InvariantCulture),
                 record.Currency, record.FeesCommission, record.ExternalTransactionId, record.ActivityCategory, record.ActivitySubtype,
                 record.ProviderActivityCode, record.RelatedTransactionId, record.OrderId, record.Description)
-            { BankSource = record.BankSource };
+            { JournalPreview = record.JournalPreview, BankSource = record.BankSource };
         }).ToArray();
         if (ReviewRowsDigest(records) != review.Binding.Split('\n')[^1])
             throw new InvalidDataException("Retained preview rows do not match the reviewed normalized source digest.");
@@ -349,6 +351,7 @@ public sealed partial class StatementImportService
             QuantityExact = record.Quantity.ToString(CultureInfo.InvariantCulture),
             PriceExact = record.Price.ToString(CultureInfo.InvariantCulture),
             CashAmountExact = record.CashAmount.ToString(CultureInfo.InvariantCulture),
+            JournalPreview = record.JournalPreview,
             BankSource = record.BankSource
         };
 

@@ -11,8 +11,9 @@ import {
 } from "@/lib/api/asset-liability.api";
 import { describeApiError } from "@/lib/api-errors";
 import { bondDecimalText, DECIMAL_LITERAL } from "@/lib/bond-decimal-format";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import type {
-  AlmBucketFrequency, AlmCurrencyLadder, AlmFundingStress, AlmLiabilityDiscount, AlmLiabilityProfile, AlmOpeningLiquidity, AlmReinvestmentAssumption, AssetLiabilityAnalysisResult,
+  AlmBucketFrequency, AlmCurrencyLadder, AlmFundingStress, AlmFundingStressCurrency, AlmLiabilityDiscount, AlmLiabilityProfile, AlmOpeningLiquidity, AlmReinvestmentAssumption, AssetLiabilityAnalysisResult,
   AssetLiabilityRunComparison, AssetLiabilityRunSummary
 } from "@/types/asset-liability.types";
 
@@ -21,7 +22,7 @@ type Api = {
   load?: typeof loadAccountAssetLiabilityRun; compare?: typeof compareAccountAssetLiabilityRuns;
 };
 
-const statusLabel = { Met: "Met", NotMet: "Not met", Unavailable: "Unavailable" } as const;
+const statusLabel = { Met: "Met", NotMet: "Not met", Unavailable: VALUE_STATE_LABELS.unavailable } as const;
 
 function fundingShortfall(ladder: AlmCurrencyLadder) {
   if (ladder.firstShortfallDate) {
@@ -49,16 +50,35 @@ function stressLevers(stress: AlmFundingStress) {
     stress.projectedLiabilityIncreasePercent && Number(stress.projectedLiabilityIncreasePercent) !== 0 ? `projected liabilities +${stress.projectedLiabilityIncreasePercent}%` : null,
     stress.projectedLiabilityAccelerationDays ? `projected payments ${stress.projectedLiabilityAccelerationDays} days earlier` : null,
     stress.assetReceiptDelayDays ? `receipts ${stress.assetReceiptDelayDays} days late` : null,
-    stress.defaultedSecurityIds?.length ? `${stress.defaultedSecurityIds.length} holding(s) defaulted, no recovery` : null,
+    stress.defaultedSecurityIds?.length ? `${stress.defaultedSecurityIds.length} security ID(s) selected for default, no recovery` : null,
     stress.excludeForecastReceipts ? "forecast receipts removed" : null
   ].filter(Boolean);
   return levers.join(" · ");
 }
 
-function stressOutcome(row: { newShortfall: boolean | null; firstShortfallDate: string | null; isComplete: boolean }) {
-  if (!row.isComplete) return "Incomplete";
-  if (row.newShortfall) return `New shortfall from ${row.firstShortfallDate}`;
-  return row.firstShortfallDate ? `Short from ${row.firstShortfallDate}` : "Reserve met";
+function stressOutcome(row: AlmFundingStressCurrency, base?: AlmCurrencyLadder) {
+  if (!row.isComplete) return row.firstShortfallDate ? `Incomplete · known shortfall from ${row.firstShortfallDate}` : "Incomplete";
+  if (!row.firstShortfallDate) return "Reserve met under stress";
+  if (base?.isComplete && row.newShortfall) return `New shortfall from ${row.firstShortfallDate}`;
+  // Compare retained ISO payment dates only. A legacy bucket end is not a breach date.
+  if (base?.isComplete && base.firstShortfallDate && row.firstShortfallDate < base.firstShortfallDate) {
+    return `Earlier shortfall from ${row.firstShortfallDate}`;
+  }
+  return `Short from ${row.firstShortfallDate}`;
+}
+
+function baseTiming(base?: AlmCurrencyLadder) {
+  if (!base) return "Base unavailable";
+  const label = base.isComplete ? "Base short" : "Base incomplete · known shortfall";
+  if (base.firstShortfallDate) return `${label} from ${base.firstShortfallDate}`;
+  if (base.firstShortfallBucketEnd) return `${label} in bucket ending ${base.firstShortfallBucketEnd}`;
+  return base.isComplete ? "Base reserve met" : "Base incomplete";
+}
+
+function gapText(path?: AlmCurrencyLadder | AlmFundingStressCurrency) {
+  if (!path) return VALUE_STATE_LABELS.unavailable;
+  if (path.largestShortfall == null) return path.isComplete ? "None" : VALUE_STATE_LABELS.unavailable;
+  return `${bondDecimalText(path.largestShortfall)}${path.isComplete ? "" : " (known only)"}`;
 }
 
 function parseTenors(text: string): number[] | undefined {
@@ -274,17 +294,31 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
         {ladder.reinvestment ? <p className="text-xs text-muted-foreground">{reinvestmentSummary(ladder)}</p> : null}{ladder.issues.length ? <ul className="text-xs text-warning">{ladder.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : null}</div>)}
       {result.fundingStresses?.length ? <div className="space-y-1"><DenseDataTable
         ariaLabel="Funding stresses" caption="Funding stresses · hypothetical contractual-ladder re-runs beside the base · no repricing, reinvestment, recovery or currency conversion"
-        emptyText="No funding stresses." rows={result.fundingStresses.flatMap((s) => s.currencies.map((c) => ({ ...c, stress: s.definition })))}
+        emptyText="No funding stresses." rows={result.fundingStresses.flatMap((s) => s.currencies.map((c) => ({
+          ...c, stress: s.definition, method: s.methodologyVersion,
+          base: result.ladders.find((ladder) => ladder.currency === c.currency)
+        })))}
         getRowId={(row) => `${row.stress.name}-${row.currency}`}
         getRowClassName={(row) => (row.newShortfall ? "text-danger" : undefined)}
         columns={[
-          { id: "stress", label: "Stress", render: (row) => row.stress.name },
+          { id: "stress", label: "Stress", render: (row) => <>{row.stress.name}<div className="text-xs text-muted-foreground">{row.method}</div></> },
           { id: "levers", label: "Levers", render: (row) => stressLevers(row.stress) },
           { id: "currency", label: "Currency", render: (row) => row.currency },
-          { id: "outcome", label: "Outcome", render: (row) => stressOutcome(row) },
-          { id: "largest", label: "Largest shortfall", align: "right", className: "font-mono", render: (row) => bondDecimalText(row.largestShortfall, "None") },
-          { id: "closing", label: "Closing liquidity", align: "right", className: "font-mono", render: (row) => bondDecimalText(row.closingLiquidity) },
-          { id: "change", label: "Change vs base", align: "right", className: "font-mono", render: (row) => bondDecimalText(row.closingLiquidityChange) },
+          { id: "outcome", label: "First shortfall", render: (row) => <>
+            <div>{baseTiming(row.base)}</div>
+            <div>{stressOutcome(row, row.base)}</div>
+            {row.base?.issues.map((issue, i) => <div key={i}>Base · {issue}</div>)}
+            {row.issues.map((issue, i) => <div key={i}>Stress · {issue}</div>)}
+          </> },
+          { id: "largest", label: "Largest shortfall", align: "right", className: "font-mono", render: (row) => <>
+            <div>Base {gapText(row.base)}</div><div>Stress {gapText(row)}</div>
+          </> },
+          { id: "closing", label: "Closing liquidity", align: "right", className: "font-mono", render: (row) => <>
+            <div>Base {bondDecimalText(row.base?.closingLiquidity ?? null, VALUE_STATE_LABELS.unavailable)}</div>
+            <div>Stress {bondDecimalText(row.closingLiquidity, VALUE_STATE_LABELS.unavailable)}</div>
+          </> },
+          { id: "change", label: "Closing change", align: "right", className: "font-mono", render: (row) =>
+            row.base?.isComplete && row.isComplete ? bondDecimalText(row.closingLiquidityChange, VALUE_STATE_LABELS.unavailable) : VALUE_STATE_LABELS.unavailable },
           { id: "moved", label: "Flows affected", render: (row) => `${row.liabilityFlowsStressed} liability · ${row.receiptsRemoved} receipts removed · ${row.receiptsPushedBeyondHorizon} past horizon` }
         ]}
       />{result.fundingStresses.flatMap((s) => s.notes.map((note) => `${s.definition.name}: ${note}`)).map((note, index) => <p key={index} className="text-xs text-muted-foreground">{note}</p>)}</div> : null}

@@ -106,6 +106,12 @@ public sealed partial class SecurityRateRepairService(
         return batch is null || batch.Manifest.CompanyId != actor.CompanyId ? null : await ToDtoAsync(batch, actor, ct).ConfigureAwait(false);
     }
 
+    public Task<IReadOnlyList<SecurityRateRepairSummaryDto>> ListSummariesAsync(SecurityRateRepairActor actor, CancellationToken ct = default)
+    {
+        RequireActor(actor, false);
+        return store.ListSummariesAsync(actor.TenantId, actor.CompanyId, ct);
+    }
+
     public async Task<IReadOnlyList<SecurityRateRepairBatchDto>> ListAsync(SecurityRateRepairActor actor, CancellationToken ct = default)
     {
         RequireActor(actor, false);
