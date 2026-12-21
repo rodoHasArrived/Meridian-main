@@ -3874,6 +3874,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityEpisodeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashScenarioDto"
     },
     {
@@ -31252,6 +31258,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:asset-operations-contracts",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityEpisodeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:asset-operations-contracts",
       "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashScenarioDto"
     },
     {
@@ -46721,6 +46733,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLadderDto",
       "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLadderDto",
+      "target": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityEpisodeDto"
     },
     {
       "kind": "contract-reference",
@@ -91738,6 +91756,12 @@
       "id": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.AssetOperations.PortfolioCashLiquidityDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.AssetOperations.PortfolioCashLiquidityEpisodeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.AssetOperations.PortfolioCashLiquidityEpisodeDto"
     },
     {
       "classification": "dto",
