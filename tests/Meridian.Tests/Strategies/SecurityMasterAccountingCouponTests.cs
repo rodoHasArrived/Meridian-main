@@ -40,6 +40,28 @@ public sealed class SecurityMasterAccountingCouponTests
             AsOf(year, 1), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("rate-change")]
+    [InlineData("earning-gap")]
+    [InlineData("known-late")]
+    public async Task JanuaryCoupon_CannotUseTheMonthEndRateForUnverifiedPriorAccrual(string scenario)
+    {
+        var (result, holdings) = await Preview(2027, scenario: scenario);
+        result.ExpectedEvents.Should().NotContain(e => e.EventKind == ExpectedAccountingEventKindDto.ReceiveCashInterest);
+        result.Issues.Should().ContainSingle(i => i.Code == "SM_COUPON_SCHEDULE_UNAVAILABLE");
+        result.AccrualCalculations.Should().ContainSingle("the January accrual itself has continuous terms");
+        await holdings.DidNotReceiveWithAnyArgs().GetHoldingsAsync(default, default);
+    }
+
+    [Fact]
+    public async Task JanuaryCoupon_RetainsEconomicallyEquivalentVersionsAcrossTheAccrual()
+    {
+        var (result, _) = await Preview(2027, scenario: "name-only");
+        var payment = result.ExpectedEvents.Should().ContainSingle(e => e.EventKind == ExpectedAccountingEventKindDto.ReceiveCashInterest).Subject;
+        payment.IncomeAmount.Should().Be(5_000m);
+        payment.EvidenceLinks.Should().Contain($"security-master:{Id:D}:v8").And.Contain($"security-master:{Id:D}:v9");
+    }
+
     [Fact]
     public async Task December_ExcludesJanuaryFirstCoupon_WithoutRequestingHoldings()
     {
@@ -177,7 +199,21 @@ public sealed class SecurityMasterAccountingCouponTests
         query.GetRecordedByIdAsOfAsync(Id, asOf, Arg.Any<CancellationToken>()).Returns(bond);
         var reader = Substitute.For<ISecurityTermsValidTimeReader>();
         var segment = new SecurityTermsValidTimeSegment(Id, 9, Issued, Issued, null, definition);
-        reader.GetTimelineAsync(Id, Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>()).Returns(new[] { segment });
+        IReadOnlyList<SecurityTermsValidTimeSegment> timeline = [segment];
+        if (scenario is "rate-change" or "earning-gap" or "name-only" or "known-late")
+        {
+            var boundary = Issued.AddMonths(9);
+            var prior = definition with { Version = 8, DisplayName = "Prior name" };
+            if (scenario == "rate-change")
+            {
+                var earlier = System.Text.Json.Nodes.JsonNode.Parse(economic.GetRawText())!;
+                earlier["coupon"]!["couponRate"] = 4m;
+                prior = prior with { EconomicTerms = JsonSerializer.SerializeToElement(earlier) };
+            }
+            segment = segment with { ValidFrom = boundary, RecordedAt = scenario == "known-late" ? asOf.AddDays(1) : boundary };
+            timeline = [new(Id, 8, Issued, Issued, scenario == "earning-gap" ? boundary.AddDays(-1) : boundary, prior), segment];
+        }
+        reader.GetTimelineAsync(Id, Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>()).Returns(timeline);
         reader.GetValidAtAsync(Id, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>()).Returns(segment);
         var workflow = new BondWorkflowService(query, new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]));
 
