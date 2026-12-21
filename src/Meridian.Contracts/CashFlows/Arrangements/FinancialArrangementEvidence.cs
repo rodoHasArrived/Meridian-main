@@ -22,8 +22,10 @@ public static partial class FinancialArrangementEvidence
     /// requires its original calculation culture when it differs from the caller's culture.
     /// </summary>
     /// <exception cref="ArgumentException">The preview is incomplete, inconsistent or not reproducible.</exception>
+    /// <param name="scenarios">Optional hypothetical scenarios from <see cref="CalculateScenarios"/>; when present the
+    /// packet uses <see cref="ScenarioSchemaVersion"/> and replay must reproduce each one from retained inputs.</param>
     public static string Export(FinancialArrangementPreviewRequest request, FinancialArrangementPreview preview,
-        string? calculationCulture = null)
+        string? calculationCulture = null, FinancialArrangementEvidenceScenarios? scenarios = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(preview);
@@ -32,10 +34,14 @@ public static partial class FinancialArrangementEvidence
         {
             RequireCompleteShape(request, preview);
             var culture = CultureInfo.GetCultureInfo(calculationCulture ?? CultureInfo.CurrentCulture.Name);
-            var content = new FinancialArrangementEvidenceContent(SchemaVersion, FinancialArrangementVersions.Builder,
-                culture.Name, request, preview);
+            var schema = scenarios is null ? SchemaVersion : ScenarioSchemaVersion;
+            RequireScenarioShape(schema, scenarios);
+            var content = new FinancialArrangementEvidenceContent(schema, FinancialArrangementVersions.Builder,
+                culture.Name, request, preview)
+            { Scenarios = scenarios };
             packet = new FinancialArrangementEvidencePacket(content.SchemaVersion, content.BuilderVersion,
-                content.CalculationCulture, request, preview, Hash(content));
+                content.CalculationCulture, request, preview, Hash(content))
+            { Scenarios = scenarios };
         }
         catch (Exception ex) when (IsInvalidInput(ex))
         {
@@ -90,11 +96,13 @@ public static partial class FinancialArrangementEvidence
     {
         try
         {
-            if (packet.SchemaVersion != SchemaVersion || packet.BuilderVersion != FinancialArrangementVersions.Builder)
+            if (packet.SchemaVersion is not (SchemaVersion or ScenarioSchemaVersion) || packet.BuilderVersion != FinancialArrangementVersions.Builder)
                 return Refused("EvidenceVersionUnsupported", "This installation does not support the package schema or arrangement methodology version.");
             RequireCompleteShape(packet.Request, packet.Preview);
+            RequireScenarioShape(packet.SchemaVersion, packet.Scenarios);
             var content = new FinancialArrangementEvidenceContent(packet.SchemaVersion, packet.BuilderVersion,
-                packet.CalculationCulture, packet.Request, packet.Preview);
+                packet.CalculationCulture, packet.Request, packet.Preview)
+            { Scenarios = packet.Scenarios };
             if (!string.Equals(packet.ContentHash, Hash(content), StringComparison.Ordinal))
                 return Refused("EvidenceDigestMismatch", "The request, financial output or retained dependencies no longer match the package digest.");
             var culture = CultureInfo.GetCultureInfo(packet.CalculationCulture);
@@ -105,14 +113,26 @@ public static partial class FinancialArrangementEvidence
                     ArrangementDiagnosticSeverity.Unsupported);
             var evidence = packet.Preview.EngineResult!.Evidence;
             FinancialArrangementPreview replay;
+            var scenariosReproduced = true;
             var originalCulture = CultureInfo.CurrentCulture;
             try
             {
                 // CurrentCulture belongs to the execution context. This synchronous scope preserves
                 // existing formatted evidence without changing process defaults or leaking to callers.
                 CultureInfo.CurrentCulture = culture;
-                replay = FinancialArrangementBuilder.Preview(packet.Request,
-                    ContractualCashFlowEngine.ReplayCalendars(evidence.Calendars), evidence.Curves);
+                var retainedCalendars = ContractualCashFlowEngine.ReplayCalendars(evidence.Calendars);
+                replay = FinancialArrangementBuilder.Preview(packet.Request, retainedCalendars, evidence.Curves);
+                if (packet.Scenarios is not null && replay.IsCalculated)
+                {
+                    try
+                    {
+                        scenariosReproduced = ScenariosReproduce(packet, retainedCalendars, evidence.Curves);
+                    }
+                    catch (ArgumentException)
+                    {
+                        scenariosReproduced = false;
+                    }
+                }
             }
             finally
             {
@@ -120,9 +140,13 @@ public static partial class FinancialArrangementEvidence
             }
             if (!replay.IsCalculated || !string.Equals(HashPreview(replay), HashPreview(packet.Preview), StringComparison.Ordinal))
                 return Refused("EvidenceReplayMismatch", "The retained inputs do not reproduce the complete arrangement output under this supported methodology.");
+            if (!scenariosReproduced)
+                return Refused("EvidenceScenarioMismatch", "The retained inputs do not reproduce the saved call or prepayment scenarios under this supported methodology.");
             return new(true, packet, replay,
                 [new("EvidenceReproduced", ArrangementDiagnosticSeverity.Info, "packageJson",
-                    "Cash flows, fees, totals and capability statements were reproduced from the retained inputs. This establishes internal consistency, not source authenticity or financial approval.")]);
+                    packet.Scenarios is null
+                        ? "Cash flows, fees, totals and capability statements were reproduced from the retained inputs. This establishes internal consistency, not source authenticity or financial approval."
+                        : "Cash flows, fees, totals, capability statements and the saved hypothetical scenarios were reproduced from the retained inputs. This establishes internal consistency, not source authenticity, financial approval, a confirmed redemption or a confirmed prepayment.")]);
         }
         catch (CultureNotFoundException)
         {

@@ -109,11 +109,14 @@ public static class FinancialArrangementEndpoints
             EndpointHelpers.GuardAsync(async () =>
             {
                 ct.ThrowIfCancellationRequested();
-                var admitted = FinancialArrangementEvidence.ReadRequest(request);
-                var packageJson = await service.ExportEvidenceAsync(admitted, ct).ConfigureAwait(false);
+                // An optional "scenarios" member retains hypothetical call or prepayment scenarios beside the preview.
+                var (admitted, scenarios) = FinancialArrangementEvidence.ReadExportRequest(request);
+                var packageJson = scenarios is null
+                    ? await service.ExportEvidenceAsync(admitted, ct).ConfigureAwait(false)
+                    : await service.ExportEvidenceAsync(admitted, scenarios, ct).ConfigureAwait(false);
                 return Results.Text(packageJson, "application/json");
             }, "The arrangement evidence could not be exported.",
-                mapException: ex => ex is ArgumentException or InvalidOperationException or OverflowException or JsonException
+                mapException: ex => ex is ArgumentException or InvalidOperationException or OverflowException or JsonException or NotSupportedException
                     ? Results.BadRequest(EndpointHelpers.RefusalDetail(ex)) : null,
                 context: context))
             .WithName("ExportFinancialArrangementEvidence")

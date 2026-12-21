@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
 import * as arrangementApi from "@/lib/api/financial-arrangement.api";
@@ -98,5 +98,50 @@ describe("FinancialArrangementContingencyPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Project hypothetical calls" }));
     expect(screen.getByRole("alert")).toHaveTextContent("plain decimal");
     expect(api.previewFinancialArrangementCallScenarios).not.toHaveBeenCalled();
+  });
+
+  it("offers calculated call scenarios to evidence with their discount inputs and withdraws them on edit", async () => {
+    api.previewFinancialArrangementCallScenarios.mockResolvedValue({
+      definitionHash: "h", asOfDate: "2026-01-01", discountRateFraction: "0.05", methodology: "m",
+      toMaturity: scenario("to-maturity", null, "118000", undefined, "0.05995"),
+      calls: [scenario("call:2027-01-01", "2027-01-01", "108000", "2000", "0.08")],
+      lowestEffectiveRateScenarioId: null, diagnostics: [],
+      isHypothetical: true, isOptionValue: false, isFairValue: false, grantsTransactionAuthority: false
+    });
+    const onRetainableCallsChange = vi.fn();
+    render(<FinancialArrangementContingencyPanel definition={callable} discountRateUnit="Percent" onRetainableCallsChange={onRetainableCallsChange} />);
+    fireEvent.change(screen.getByLabelText("Scenario discount rate"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Project hypothetical calls" }));
+    await screen.findByRole("table", { name: "Call scenario rows" });
+
+    expect(onRetainableCallsChange).toHaveBeenLastCalledWith({ discountRate: "5", discountRateUnit: "Percent" });
+    fireEvent.change(screen.getByLabelText("Scenario discount rate"), { target: { value: "6" } });
+    expect(onRetainableCallsChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("keeps a pending fixings request when the discount rate is edited", async () => {
+    let resolveFixings!: (inventory: FinancialArrangementFixingInventory) => void;
+    api.listFinancialArrangementFixingRequirements.mockReturnValue(new Promise((resolve) => { resolveFixings = resolve; }));
+    const callableFloater: FinancialArrangementDefinition = { ...floater, calls: callable.calls };
+    render(<FinancialArrangementContingencyPanel definition={callableFloater} discountRateUnit="Percent" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "List required fixings" }));
+    fireEvent.change(screen.getByLabelText("Scenario discount rate"), { target: { value: "5" } });
+    const [, options] = api.listFinancialArrangementFixingRequirements.mock.calls[0];
+    expect(options?.signal?.aborted).toBe(false);
+
+    await act(async () => {
+      resolveFixings({
+        definitionHash: "h", asOfDate: "2026-04-01", indexName: "SYNTH-SOFR", methodology: "Zero is never substituted.",
+        requirements: [
+          { periodId: "main:2026-01-01/2026-04-01", accrualStart: "2026-01-01", accrualEnd: "2026-04-01", paymentDate: "2026-04-01", resetDate: "2026-01-01",
+            status: "Observed", observedRate: "4", source: "synthetic-fixing-feed", allInRateFraction: "0.05", boundApplied: null, paymentInView: true, reason: "Observed." }
+        ],
+        unusedFixings: [], diagnostics: [], observedCount: 1, missingObservationCount: 0, forwardCurveRequiredCount: 0, complete: true
+      });
+    });
+
+    const table = await screen.findByRole("table", { name: "Fixing requirement rows" });
+    expect(within(table).getByText("4 (synthetic-fixing-feed)")).toBeInTheDocument();
   });
 });
