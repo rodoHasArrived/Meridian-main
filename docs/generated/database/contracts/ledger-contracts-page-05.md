@@ -2,11 +2,23 @@
 
 # `ledger-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 689. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 691. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_DecideIntercompanyConfirmationClosePolicyRequest["DecideIntercompanyConfirmationClosePolicyRequest"] {
+        +IntercompanyConfirmationClosePolicyActionDto Action
+        +long ExpectedVersion
+        +string? Reason
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_DecideIntercompanyObligationHorizonRequest["DecideIntercompanyObligationHorizonRequest"] {
+        +IntercompanyObligationHorizonActionDto Action
+        +long ExpectedVersion
+        +string? Reason
+        +Guid RequestId
+    }
     class Meridian_Contracts_Ledger_DeclareLedgerBookEventRecognitionRequestDto["DeclareLedgerBookEventRecognitionRequestDto"] {
         +string AccountingPolicyId
         +string AccountingPolicyVersion
@@ -200,6 +212,7 @@ classDiagram
         +string Currency
         +string? Description
         +LedgerDimensionSetDto? Dimensions
+        +string? EconomicComponentId
         +string LineId
         +AccountingTemplateLineSideDto Side
     }
@@ -429,22 +442,6 @@ classDiagram
         +Guid ProposalId
     }
     class Meridian_Contracts_Ledger_IntercompanyAgreementTermsComparer["IntercompanyAgreementTermsComparer"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemActionDto["IntercompanyAgreementWorkItemActionDto"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto["IntercompanyAgreementWorkItemDto"] {
-        +int? AgeDays
-        +Guid AgreementId
-        +int? AgreementVersion
-        +string CaseId
-        +int? DaysOverdue
-        +DateOnly? DueDate
-        +string FindingCode
-        +DateTimeOffset? FirstSeenAtUtc
-        +IReadOnlyList~IntercompanyAgreementWorkItemHistoryDto~ History
-        +bool IsCurrentlyObserved
-        +bool IsTracked
-        +DateTimeOffset? LastObservedAtUtc
     }
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportCertificationDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportLineDto

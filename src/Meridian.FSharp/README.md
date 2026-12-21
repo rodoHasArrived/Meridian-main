@@ -34,6 +34,11 @@ Use this module for deterministic business-rule kernels shared by strategy, trad
 
 ## API contract notes
 
+- `Risk/OrderValuation.fs` sizes orders and leg amounts from observed prices. C# supplies
+  provider observations and passes a single valuation into the portfolio risk context.
+- `Risk/BracketRules.fs` plans contingent exit checks in priority order. `RiskRules.fs`
+  supplies the shared price bands, position reservations and exposure projections.
+
 - Bond workflow conventions use the registered optional `BondWorkflowTerms` economic module.
   Typed overnight, indexation and coupon-entitlement fields retain explicit zero and false values.
   The v5 flat codec and economic-only replay share admission and serialization; historical records

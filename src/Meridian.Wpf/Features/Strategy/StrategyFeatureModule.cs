@@ -212,6 +212,10 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IStrategyRunReviewStore>()));
         services.AddSingleton<IPaperReviewPromotionEvidence>(sp => sp.GetRequiredService<StrategyRunReviewService>());
+        services.AddSingleton(sp => new StrategyRunReviewQueueService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyRunReviewStore>(),
+            sp.GetRequiredService<StrategyRunReviewService>()));
         services.AddSingleton<PromotionService>();
         services.AddSingleton<NavAttributionService>();
         services.AddSingleton<ReportGenerationService>();

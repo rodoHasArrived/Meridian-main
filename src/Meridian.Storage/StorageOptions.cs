@@ -286,25 +286,6 @@ public enum ArchiveReason : byte
 }
 
 /// <summary>
-/// Conflict resolution strategy for multi-source data.
-/// </summary>
-public enum ConflictStrategy : byte
-{
-    /// <summary>Keep first source's data.</summary>
-    FirstWins,
-    /// <summary>Keep latest source's data.</summary>
-    LastWins,
-    /// <summary>Use priority order.</summary>
-    HighestPriority,
-    /// <summary>Prefer lowest-latency source.</summary>
-    LowestLatency,
-    /// <summary>Source with most fields populated.</summary>
-    MostComplete,
-    /// <summary>Combine and deduplicate.</summary>
-    Merge
-}
-
-/// <summary>
 /// Partition dimension for multi-dimensional partitioning.
 /// </summary>
 public enum PartitionDimension : byte

@@ -228,6 +228,20 @@
       ]
     },
     {
+      "id": "W02H",
+      "name": "web-portfolio-holdings-migration",
+      "path": "/portfolio/holdings-migration",
+      "docLabel": "Portfolio — Holdings Migration",
+      "waitForText": "1. Mapping profile",
+      "requiredApiRoutes": [
+        "/api/workstation/portfolio"
+      ],
+      "waitForTexts": [
+        "2. Stage a holdings file",
+        "No stage yet"
+      ]
+    },
+    {
       "id": "W02N",
       "name": "web-portfolio-nav",
       "chartTables": true,
@@ -278,6 +292,25 @@
       "waitForAbsentTexts": [
         "Loan book could not be loaded",
         "No direct-lending facilities are recorded"
+      ]
+    },
+    {
+      "id": "W02G",
+      "name": "web-portfolio-obligations",
+      "path": "/portfolio/obligations",
+      "docLabel": "Portfolio — Obligations",
+      "waitForText": "Obligations",
+      "requiredApiRoutes": [
+        "/api/ledger/books",
+        "/api/workstation/obligation-agenda"
+      ],
+      "waitForTexts": [
+        "Senior Term Facility A",
+        "No source record in Meridian"
+      ],
+      "waitForAbsentTexts": [
+        "Obligation agenda could not be loaded",
+        "Loading the obligation agenda."
       ]
     },
     {

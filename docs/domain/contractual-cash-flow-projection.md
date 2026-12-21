@@ -15,7 +15,12 @@ immutable curve pins before calculation. Results are always nonpostable.
 streams and exercise entries. Rates are annual fractions; exercise prices are clean percentages.
 Each stream declares principal, cadence, day count, fixed/stepped or floating rate, direction,
 principal exchanges, and optional explicit coupon periods/amounts, principal or notional schedules,
-caps/floors, cash/PIK split, amortization and prepayment permission/penalty.
+caps/floors, cash/PIK split, amortization and prepayment permission/penalty. `Floor`/`Cap` bound the
+all-in rate. An indexed stream may also state `ReferenceFloor`/`ReferenceCap`, which bound the reference
+rate before the spread is added, and `SpreadSteps`, dated spreads in basis points that apply from their
+date (slices split there) until the next step. The rate order is reference, reference bounds, spread in
+force, all-in bounds. These three members are written only when stated, so earlier contracts keep their
+serialized bytes and input hashes; fixed streams that state them are refused.
 
 A contract projects one currency. Retained cross-currency swap legs require separate currency-specific
 inputs and are blocked rather than being relabeled or implicitly converted.

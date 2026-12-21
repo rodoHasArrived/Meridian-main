@@ -36,9 +36,6 @@ public interface IPosition
     /// <summary>Absolute number of shares without sign.</summary>
     long AbsoluteQuantity => Math.Abs(Quantity);
 
-    /// <summary>Signed notional market value at <paramref name="lastPrice"/>.</summary>
-    decimal NotionalValue(decimal lastPrice) => Quantity * lastPrice;
-
     /// <summary>
     /// Signed quantity attributed to each owning fund account, when fills carried one. A
     /// shared execution book holds several funds' flow under one account id, so without

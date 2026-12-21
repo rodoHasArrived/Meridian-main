@@ -30,6 +30,45 @@ export interface SessionStatsDto {
   lastTradeAt: string;
 }
 
+/** A retained provider directory row. An unresolved numeric ID has no execution MIC. */
+export interface MarketExchangeReference {
+  id: number;
+  assetClass: string;
+  name: string | null;
+  mic: string | null;
+  operatingMic: string | null;
+  type: string | null;
+  referenceRevision: string | null;
+  isReportingFacility: boolean;
+}
+
+export interface MarketQuoteOrigin {
+  feed: string;
+  sizeUnit: "Unknown" | "RoundLots" | "Shares" | 0 | 1 | 2;
+  bidExchange: MarketExchangeReference | null;
+  askExchange: MarketExchangeReference | null;
+  participantTime: string | null;
+  condition: number | null;
+  indicators: number[] | null;
+  tape: number | null;
+  bidExchangeCode?: string | null;
+  askExchangeCode?: string | null;
+}
+
+export interface MarketTradeOrigin {
+  feed: string;
+  tradingDate: string;
+  tradeId: string | null;
+  tape: string | null;
+  exchange: MarketExchangeReference | null;
+  reportingFacilityId: number | null;
+  participantTime: string | null;
+  reportingFacilityTime: string | null;
+  isOffExchange: boolean | null;
+  amendmentId?: string | null;
+  amendmentKnownAt?: string | null;
+}
+
 export interface QuoteDataResponse {
   symbol: string;
   timestamp: string;
@@ -43,6 +82,7 @@ export interface QuoteDataResponse {
   streamId: string | null;
   venue: string | null;
   session: SessionStatsDto | null;
+  origin?: MarketQuoteOrigin | null;
 }
 
 export interface QuotesResponse {
@@ -67,6 +107,7 @@ export interface QuotesSnapshotItem {
   streamId: string | null;
   venue: string | null;
   session: SessionStatsDto | null;
+  origin?: MarketQuoteOrigin | null;
 }
 
 export interface QuotesSnapshotResponse {
@@ -84,6 +125,8 @@ export interface TradeDataResponse {
   sequenceNumber: number;
   streamId: string | null;
   venue: string | null;
+  origin?: MarketTradeOrigin | null;
+  exactSize?: number | null;
 }
 
 export interface TradesResponse {

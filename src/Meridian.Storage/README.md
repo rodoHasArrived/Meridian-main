@@ -1607,6 +1607,13 @@ their existing behavior.
 
 ## Important workflows
 
+A seal holds an exclusive lease over discovery and hashing. Writers share that lease while
+selecting an unsealed physical partition. A later observation goes to a numbered rotation.
+Verification includes all rotations of a carry-in date and returns the exact checked scope.
+`JsonlReplayer` can pin that scope, replay causal receipt order, or derive a restated view with
+`EffectiveObservations` and an optional `KnownBy` cutoff. The default preserves the raw tape.
+Parquet keeps enriched observations in versioned schemas with their complete JSON envelopes.
+
 Security Master PostgreSQL searches break equal display names and full-text ranks with the unique
 security ID, so offset scans such as corporate-action backfills visit every unchanged matching
 projection exactly once. Search closes its ID reader before hydrating those projections on the
@@ -2086,6 +2093,7 @@ authority.
 ## Audit hardening (2026-11)
 
 - **Portable packages.** `PortableDataPackager` writes through `AtomicFileWriter.WriteStreamAsync`, so a cancelled or failed run never leaves a truncated `.zip` under the final name. The package checksum and size are recorded only on the returned manifest and `PackageResult`, and they match the file on disk. The manifest embedded in the zip leaves them empty, because a file cannot contain its own hash; `ListPackageContentsAsync` reports the size from the file on disk. The embedded manifest is written as the last entry, so it includes the supplementary-file inventory.
+- **Package verification and format compatibility.** `ValidatePackageAsync` hashes every declared data file in place, without extracting it, and compares it with the manifest size and SHA-256 digest. A package is valid only when no file is missing, corrupt or carries a malformed digest, and when no entry would make import refuse the package. Such entries are undeclared, escape the destination or are repeated. Files with no recorded digest leave the package valid but are listed in `UnverifiedFiles`, and `ContentVerified` stays false. Validation and import both call `PackageFormatCompatibility.Assess` first. They refuse a manifest with format major version other than 1, a malformed version, or a `minRequiredVersion` newer than this build's reader version (`1.6.1`). Refusal happens before any ledger or data entry is read, and import leaves the destination untouched. Manifests that omit the version fields are read as format 1, the original baseline. Validation does not assess provider licensing, dataset completeness or financial reconstruction.
 - **Parquet conversion.** `ParquetConversionService` writes atomically and throws on cancellation, so a partial output can never be mistaken for a completed conversion.
 - **ETL audit and reject logs.** `EtlAuditStore` and `EtlRejectSink` append through `DurableLineAppender`. Appends to one file are serialized by striped locks, hashed case-insensitively on Windows and macOS, and each line is flushed to disk. When a log file or job directory is newly created, its directory entry is fsynced before the append is acknowledged.
 

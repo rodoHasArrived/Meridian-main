@@ -1,5 +1,5 @@
 import { TechnicalDetails } from "@/components/ui/technical-details";
-import { formatCurrency, formatRatioAsPercent } from "@/lib/format";
+import { formatCurrency, formatRatioAsPercent, VALUE_STATE_LABELS } from "@/lib/format";
 
 type Field = [string, string, ("text" | "optional" | "percent" | "authority")?];
 const settled: Field = ["assumedSettledCash", "Settled cash if unreported (USD)", "optional"];
@@ -53,7 +53,7 @@ export type Economics = {
   redemptions?: { plan: string; blocker?: string; proceeds: number | null; remainingLiquidAssets: number | null; remainingNav: number | null; remainingCosts: number[] | null }[];
 };
 
-const usd = (amount: number | null | undefined) => amount == null ? "Unavailable" : formatCurrency(amount, { currency: "USD" });
+const usd = (amount: number | null | undefined) => amount == null ? VALUE_STATE_LABELS.unavailable : formatCurrency(amount, { currency: "USD" });
 export function EconomicResults({ report, receiptId, historical }: { report: Economics; receiptId: string; historical: boolean }) {
   const marks = report.marks;
   return <section className="space-y-3" aria-label="Economic comparison">

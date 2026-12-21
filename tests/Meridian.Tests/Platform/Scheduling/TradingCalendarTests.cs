@@ -85,6 +85,23 @@ public sealed class TradingCalendarTests
     }
 
     [Fact]
+    public void CarterNationalDayOfMourning_IsClosedAndSkippedByTradingDayNavigation()
+    {
+        var closure = new DateOnly(2025, 1, 9);
+
+        _sut.IsTradingDay(closure).Should().BeFalse();
+        _sut.GetTradingDays(new DateOnly(2025, 1, 8), new DateOnly(2025, 1, 10))
+            .Should().Equal(new DateOnly(2025, 1, 8), new DateOnly(2025, 1, 10));
+        _sut.GetNextTradingDay(new DateOnly(2025, 1, 8)).Should().Be(new DateOnly(2025, 1, 10));
+        _sut.GetPreviousTradingDay(new DateOnly(2025, 1, 10)).Should().Be(new DateOnly(2025, 1, 8));
+        _sut.GetHolidays(2025).Should().ContainSingle(holiday =>
+            holiday.Date == closure && holiday.Name == "National Day of Mourning for President Carter");
+        var status = _sut.GetStatusAt(EasternTime(2025, 1, 9, 10, 0));
+        status.State.Should().Be(MarketState.Closed);
+        status.Reason.Should().Be("National Day of Mourning for President Carter");
+    }
+
+    [Fact]
     public void IsTradingDay_PresidentsDay2025_ReturnsFalse()
     {
         // Presidents' Day 2025 = 3rd Monday of February = Feb 17
@@ -222,12 +239,10 @@ public sealed class TradingCalendarTests
     #region GetHolidays
 
     [Fact]
-    public void GetHolidays_Returns9or10HolidaysPerYear()
+    public void GetHolidays_Ordinary2026_HasTenRegularHolidays()
     {
-        // NYSE has 9 holidays (10 starting 2022 with Juneteenth)
-        var holidays = _sut.GetHolidays(2025);
-        holidays.Count.Should().BeGreaterThanOrEqualTo(9);
-        holidays.Count.Should().BeLessThanOrEqualTo(10);
+        var holidays = _sut.GetHolidays(2026);
+        holidays.Count.Should().Be(10);
     }
 
     [Fact]
@@ -355,8 +370,8 @@ public sealed class TradingCalendarTests
     [Fact]
     public void GetTradingDays_OneWeek_Returns5Weekdays()
     {
-        // 2025-01-06 (Mon) through 2025-01-10 (Fri) - no holidays
-        var result = _sut.GetTradingDays(new DateOnly(2025, 1, 6), new DateOnly(2025, 1, 10));
+        // 2025-01-13 (Mon) through 2025-01-17 (Fri) - no holidays
+        var result = _sut.GetTradingDays(new DateOnly(2025, 1, 13), new DateOnly(2025, 1, 17));
         result.Should().HaveCount(5);
     }
 

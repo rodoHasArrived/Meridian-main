@@ -242,6 +242,7 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
         var fileName = Path.GetFileNameWithoutExtension(parts[^1]);
         // Strip compression extensions
         fileName = StripExtensions(fileName);
+        fileName = StripRevision(fileName);
 
         return _options.NamingConvention switch
         {
@@ -255,6 +256,15 @@ public sealed class JsonlStoragePolicy : IStoragePolicy
             FileNamingConvention.Canonical => ParseCanonicalPath(parts, fileName),
             _ => ParseFallback(filePath, parts, fileName)
         };
+    }
+
+    // Late publications rotate the file without changing the economic partition.
+    internal static string StripRevision(string fileName)
+    {
+        var marker = fileName.LastIndexOf(".revision-", StringComparison.Ordinal);
+        return marker > 0 && fileName.Length >= marker + 16 &&
+            fileName.AsSpan(marker + 10).IndexOfAnyExceptInRange('0', '9') < 0
+            ? fileName[..marker] : fileName;
     }
 
     private static string StripExtensions(string fileName)

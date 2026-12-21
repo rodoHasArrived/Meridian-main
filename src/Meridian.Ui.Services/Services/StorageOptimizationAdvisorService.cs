@@ -1311,7 +1311,6 @@ public sealed class StorageOptimizationAdvisorService
     }
 }
 
-
 /// <summary>
 /// Options for storage analysis.
 /// </summary>
@@ -1384,25 +1383,24 @@ public sealed class StorageOptimizationReport
         {
             $"Storage Optimization Report - {AnalyzedAt:yyyy-MM-dd HH:mm}",
             new string('-', 50),
-            $"Current Usage: {FormatBytes(TotalBytes)}",
+            $"Current Usage: {FormatHelpers.FormatBytes(TotalBytes)}",
             "Recommended Actions:"
         };
 
         var actionNumber = 1;
         foreach (var rec in Recommendations.OrderByDescending(r => r.PotentialSavingsBytes).Take(5))
         {
-            lines.Add($"  {actionNumber}. {rec.Title} → Save {FormatBytes(rec.PotentialSavingsBytes)}");
+            lines.Add($"  {actionNumber}. {rec.Title} → Save {FormatHelpers.FormatBytes(rec.PotentialSavingsBytes)}");
             actionNumber++;
         }
 
         lines.Add(string.Empty);
-        lines.Add($"Projected Usage After Optimization: {FormatBytes(ProjectedUsageAfterOptimization)}");
+        lines.Add($"Projected Usage After Optimization: {FormatHelpers.FormatBytes(ProjectedUsageAfterOptimization)}");
         lines.Add($"Estimated Time to Complete: {EstimatedOptimizationTime.TotalMinutes:F0} minutes");
 
         return string.Join(Environment.NewLine, lines);
     }
 
-    private static string FormatBytes(long bytes) => FormatHelpers.FormatBytes(bytes);
 }
 
 /// <summary>
@@ -1488,8 +1486,6 @@ public sealed class OptimizationExecutionResult
     public long BytesSaved { get; set; }
     public List<string> Errors { get; set; } = new();
 }
-
-
 
 /// <summary>
 /// Response from /api/storage/tiers/migrate endpoint.

@@ -381,6 +381,12 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IStrategyRunReviewStore>(),
             sp.GetService<TimeProvider>()));
         services.TryAddSingleton<IPaperReviewPromotionEvidence>(sp => sp.GetRequiredService<StrategyRunReviewService>());
+        // Which deployed runs need a reviewer. Derived on each read; it holds no state of its own.
+        services.TryAddSingleton(sp => new StrategyRunReviewQueueService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyRunReviewStore>(),
+            sp.GetRequiredService<StrategyRunReviewService>(),
+            sp.GetService<TimeProvider>()));
         services.TryAddSingleton(sp => new StrategyRevisionAssessmentService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<StrategyVersionDiffService>(),

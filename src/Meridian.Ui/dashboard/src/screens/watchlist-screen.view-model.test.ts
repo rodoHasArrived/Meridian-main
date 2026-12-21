@@ -502,7 +502,11 @@ describe("watchlist-screen view model", () => {
     }
   });
 
-  it.each([null, {}, { quotes: null }, { quotes: [null] }, { quotes: [{}] }, { quotes: [{ symbol: " " }] }])(
+  it.each([
+    null, {}, { quotes: null }, { quotes: [null] }, { quotes: [{}] }, { quotes: [{ symbol: " " }] },
+    { quotes: [{ symbol: quote.symbol, timestamp: quote.timestamp }] },
+    { quotes: [{ ...quote, askSize: "150" }] }
+  ])(
     "rejects malformed stream and HTTP snapshots (%j) while keeping recovery available",
     async (snapshot) => {
       const malformed = snapshot as unknown as QuotesSnapshotResponse;

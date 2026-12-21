@@ -29,6 +29,27 @@ namespace Meridian.Tests.Reconciliation.Connectors;
 public sealed class StatementImportServiceTests : IDisposable
 {
     [Fact]
+    public async Task OfxInvalidUtf8_BlocksPreviewValidationAndCommit()
+    {
+        var bytes = StatementConnectorTestData.ReadFixture("ofx-102-bank.ofx")
+            .Concat(new byte[] { 0xE9 }).ToArray();
+        var document = new StatementSourceDocument("bank.ofx", bytes);
+
+        var preview = await _service.PreviewAsync(document, OfxStatementConnector.ConnectorId);
+        preview.Status.Should().Be("NeedsAttention");
+        preview.RecordCount.Should().Be(0);
+        preview.Issues.Should().Contain(issue => issue.Code == "OFX_INVALID_UTF8");
+        var validation = await _service.ValidateAsync(document, OfxStatementConnector.ConnectorId);
+        validation.IsValid.Should().BeFalse();
+        validation.RecordCount.Should().Be(0);
+        validation.Errors.Should().Contain(error => error.Contains("OFX_INVALID_UTF8", StringComparison.Ordinal));
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            _service.CommitAsync(CommitRequest(document, connectorId: OfxStatementConnector.ConnectorId)));
+        exception.Message.Should().Contain("OFX_INVALID_UTF8");
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task CamtSelection_BindsReviewedRowsAndRetainsIdenticalSiblingsIndependently()
     {
         const string balance = "<Acct><Id><Othr><Id>FUND-A</Id></Othr></Id><Ccy>USD</Ccy></Acct>"

@@ -48,6 +48,16 @@ describe("operator attention routes", () => {
     expect(actionLabelForOperatorWorkItem(workItem({ kind: "DiscoveryMembershipChange" }))).toBe("Review discovery screen");
   });
 
+  it("opens a run that needs a reviewer in its detail, and the queue itself when the item names no run", () => {
+    const named = workItem({ kind: "StrategyRunReview", runId: "paper-1", targetRoute: "/api/workstation/runs/paper-1/reviews" });
+    expect(routeForOperatorWorkItem(named)).toBe("/strategy/promotions?runId=paper-1");
+    expect(actionLabelForOperatorWorkItem(named)).toBe("Open run review");
+
+    const unnamed = workItem({ kind: "StrategyRunReview", runId: null, targetRoute: "/api/workstation/run-reviews/queue" });
+    expect(routeForOperatorWorkItem(unnamed)).toBe("/strategy/promotions#run-review-queue");
+    expect(actionLabelForOperatorWorkItem(unnamed)).toBe("Open review queue");
+  });
+
   it("requires the brokerage gap target to match its retained account", () => {
     const account = "10000000-0000-0000-0000-000000000001";
     for (const targetRoute of ["/api/fund-accounts/10000000-0000-0000-0000-000000000002/brokerage-sync/status", "/api/workstation/runs/paper-1/fills"]) {

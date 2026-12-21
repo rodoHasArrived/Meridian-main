@@ -114,8 +114,8 @@ public sealed class PostgresIntercompanyAccrualScheduleStore : IIntercompanyAccr
 
     private string Scope(string tenantId)
     {
-        var tenant = IntercompanyAccrualScheduleStoreRules.Tenant(tenantId);
-        if (_tenants.ResolveCallerTenant() is { Length: > 0 } active && IntercompanyAccrualScheduleStoreRules.Tenant(active) != tenant)
+        var tenant = IntercompanyTenantScope.RequireSingle(tenantId);
+        if (_tenants.ResolveCallerTenant() is { Length: > 0 } active && IntercompanyTenantScope.RequireSingle(active) != tenant)
             throw new UnauthorizedAccessException("The caller is scoped to a different tenant.");
         return tenant;
     }

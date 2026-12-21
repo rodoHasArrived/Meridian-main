@@ -466,15 +466,12 @@ coverage for any particular customer.
 
 Meridian is **not**:
 
-* a CRM or cap-table platform,
-* a payment processor or live bill-pay operation,
 * a broad self-service investor portal,
 * a mobile-first product (there is no mobile lane; see Section 5.4),
 * a generic no-code workflow builder,
-* a forecasting suite detached from operational records,
 * an outsourced services operation,
 * a marketplace that distributes third-party executable strategies,
-* an execution-management system or algorithmic execution venue,
+* an algorithmic execution venue,
 * a retail investing application,
 * an autonomous accounting agent. AI may extract, match, summarize, detect discrepancies, and
   draft — it must never bypass operator approval, retained evidence, ledger controls, period

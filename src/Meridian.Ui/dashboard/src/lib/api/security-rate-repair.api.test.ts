@@ -56,4 +56,26 @@ describe("authoritative rate-repair API", () => {
     vi.mocked(apiPostJson).mockResolvedValue(retainedBatch({ batchId: "different-batch" }));
     await expect(commandRateRepairBatch(repairBatchId, "stage", { expectedVersion: 1 })).rejects.toThrow(/inconsistent retained authority/);
   });
+  it("matches a reordered 500-record command by identity with bounded row reads", () => {
+    const before = retainedBatch();
+    before.items = Array.from({ length: 500 }, (_, i) => ({
+      ...before.items[0], securityId: "abcdef01-abcd-4000-8000-" + i.toString(16).padStart(12, "0"),
+      baseVersion: i + 1, rawValue: i ? i + ".000000000000000001" : null
+    }));
+    let reads = 0;
+    const after = retainedBatch({ version: 2, items: before.items.map(item => ({
+      ...item, get securityId() { reads++; return item.securityId.toUpperCase(); }
+    })).reverse() });
+    expect(assertFrozenRateRepairUnchanged(before, after)).toBe(after);
+    expect(reads).toBeLessThanOrEqual(3 * before.items.length);
+
+    after.items[499].rawValue = "0";
+    expect(() => assertFrozenRateRepairUnchanged(before, after)).toThrow(/frozen source scalar/);
+    after.items[499].rawValue = null;
+    after.items[0].baseVersion--;
+    expect(() => assertFrozenRateRepairUnchanged(before, after)).toThrow(/record versions/);
+    after.items[0].baseVersion++;
+    after.items[0] = { ...after.items[0], securityId: "unreviewed" };
+    expect(() => assertFrozenRateRepairUnchanged(before, after)).toThrow(/record versions/);
+  });
 });

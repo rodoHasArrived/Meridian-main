@@ -315,7 +315,9 @@ public sealed class StrategyBuilderDiscoveryStore
             var before = prior.Criteria.FirstOrDefault(c => c.Criterion == current.Criterion);
             if (before is null || before.Outcome == current.Outcome)
                 continue;
-            reasons.Add($"{current.Description}: {Word(before)} → {Word(current)}.");
+            reasons.Add(current.Evidence is { } evidence && evidence != before.Evidence
+                ? $"{current.Description}: {Word(before)} → {Word(current)}. Now: {evidence}{(before.Evidence is { } was ? $"; before: {was}" : "")}."
+                : $"{current.Description}: {Word(before)} → {Word(current)}.");
         }
 
         var added = (now.Restrictions ?? []).Except(prior.Restrictions ?? []).ToArray();

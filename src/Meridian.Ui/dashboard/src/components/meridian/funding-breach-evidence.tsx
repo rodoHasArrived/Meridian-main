@@ -44,34 +44,52 @@ function BreachDetail({ result, ladder, breach, episode }: Props & { breach: str
 
   // Match AssetLiabilityEngine.Ladder: overdue payments roll to start, but
   // settlement-day asset flows are already reflected in opening liquidity.
+  const effective = (date: string) => date < result.analysisStart ? result.analysisStart : date;
   const payments = result.liabilities.filter(f => f.currency === currency &&
-    (f.paymentDate === breach || (breach === result.analysisStart && f.paymentDate < breach)));
-  const assets = result.assets.filter(a => a.currency === currency);
-  const through = episode?.status === "Recovered" && episode.recoveryDate && episode.recoveryDate < period.end
-    ? episode.recoveryDate : period.end;
-  const receipts = assets.flatMap(a => a.cashFlows ?? [])
-    .filter(f => f.currency === currency && f.paymentDate > result.analysisStart &&
-      f.paymentDate >= breach && f.paymentDate <= through)
+    effective(f.paymentDate) >= breach && f.paymentDate <= result.horizonEnd)
     .sort((a, b) => a.paymentDate.localeCompare(b.paymentDate));
+  const assets = result.assets.filter(a => a.currency === currency);
 
+  // The first unknown payment stops the engine's cumulative balance. Its date
+  // is evidence of missing information, never evidence of recovery.
+  const unknown = payments.find(f => f.amount == null);
+  let through = period.end;
+  if (episode) {
+    const end = episode.status === "Open" ? result.horizonEnd
+      : episode.status === "Recovered" ? episode.recoveryDate
+      : unknown && effective(unknown.paymentDate);
+    through = end && end >= breach && end <= result.horizonEnd ? end : episode.worstShortfallDate;
+  }
+
+  const movements = [
+    ...payments.filter(f => effective(f.paymentDate) <= (episode ? through : breach)).map(f => ({
+      date: effective(f.paymentDate),
+      detail: <>Payment · {f.flowId} · {f.basis} · {bondDecimalText(f.amount, "Amount unavailable")}
+        {f.paymentDate < breach && ` · overdue from ${f.paymentDate}`}</>
+    })),
+    ...assets.flatMap(a => a.cashFlows ?? [])
+      .filter(f => f.currency === currency && f.paymentDate > result.analysisStart &&
+        f.paymentDate >= breach && f.paymentDate <= through)
+      .map(f => ({
+        date: f.paymentDate,
+        detail: <>Asset · {f.paymentDate === breach ? "Same day" : "After breach"} · {f.securityId} · {f.isForecast ? "Forecast" : "Contractual"} · interest {bondDecimalText(f.interest)} · principal {bondDecimalText(f.principal)}</>
+      }))
+  ].sort((a, b) => a.date.localeCompare(b.date));
   return <details className="space-y-2 rounded border border-border p-2 text-xs">
     <summary className="cursor-pointer font-medium">Investigate {currency} shortfall on {breach}</summary>
-    <p>Base ladder without reinvestment. Same-day flows are netted at day end. Later payments are omitted from this detail.</p>
+    <p>Base ladder without reinvestment. Same-day flows are netted at day end.</p>
     {episode
       ? <p>Worst known shortfall {bondDecimalText(episode.worstShortfall)} {currency} on {episode.worstShortfallDate}. {episodeOutcome(episode)}</p>
       : <p>Daily episodes unavailable for this run. {closingEvidence(ladder, breach)}</p>}
     {!ladder.isComplete && <p className="text-warning">Incomplete ladder. Observed amounts cannot establish full coverage.</p>}
     {ladder.liabilityFlowsBeyondHorizon > 0 && <p>Payments beyond this horizon excluded: {ladder.liabilityFlowsBeyondHorizon}</p>}
-    <p className="font-medium">Payments charged on the breach date ({currency})</p>
-    {payments.length ? <ul>{payments.map(f => <li key={f.flowId} className="break-all">
-      {f.flowId} · {f.basis} · {bondDecimalText(f.amount, "Amount unavailable")}
-      {f.paymentDate < breach && ` · overdue from ${f.paymentDate}`}
-    </li>)}</ul> : <p>No payment listed for this date. Check opening liquidity and prior balances.</p>}
-    <p className="font-medium">Signed asset flows from breach through {through} ({currency})</p>
+    <p className="font-medium">{episode ? "Payments and signed asset flows" : "Breach-day payments and signed asset flows"} through {through} ({currency})</p>
+    {!episode && <p>Only breach-day payments and asset flows through the first reporting period are shown.</p>}
+    {episode?.status === "Indeterminate" && <p>Detail stops at the first unknown payment or, if absent, the worst known date.</p>}
     {assets.some(a => a.hasEmbeddedOptionality) && <p className="text-warning">Schedules assume final maturity. Exercise can change timing and amounts.</p>}
     {assets.some(a => a.cashFlowsUnavailable || !a.cashFlows) && <p className="text-warning">Some asset schedules are unavailable.</p>}
-    {receipts.length ? <ul>{receipts.map((f, i) => <li key={i} className="break-all">
-      {f.paymentDate} · {f.paymentDate === breach ? "Same day" : "After breach"} · {f.securityId} · {f.isForecast ? "Forecast" : "Contractual"} · interest {bondDecimalText(f.interest)} · principal {bondDecimalText(f.principal)}
-    </li>)}</ul> : <p>No asset flows listed for this interval.</p>}
+    {movements.length ? <ol>{movements.map(({ date, detail }, i) => <li key={i} className="break-all">
+      {date} · {detail}
+    </li>)}</ol> : <p>No movements listed for this interval. Check opening liquidity and prior balances.</p>}
   </details>;
 }

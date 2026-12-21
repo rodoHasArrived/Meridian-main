@@ -12,6 +12,20 @@ namespace Meridian.Backtesting.Tests;
 public sealed class BacktestMetricsEngineTests
 {
     [Fact]
+    public void Compute_NoPositivePeak_DoesNotDivideByAnUndefinedDrawdownFraction()
+    {
+        var start = new DateOnly(2024, 1, 2);
+        var snapshots = BuildSnapshots([0m, -10m], start);
+        var request = new BacktestRequest(From: start, To: start.AddDays(1), InitialCash: 0m);
+
+        var metrics = BacktestMetricsEngine.Compute(snapshots, [], [], request);
+
+        metrics.MaxDrawdown.Should().Be(10m);
+        metrics.MaxDrawdownPercent.Should().Be(0m);
+        metrics.CalmarRatio.Should().Be(0d);
+    }
+
+    [Fact]
     public void Compute_LargerLaterCurrencyLoss_TracksCurrencyAndPercentageMaximaIndependently()
     {
         var startDate = new DateOnly(2020, 1, 2);

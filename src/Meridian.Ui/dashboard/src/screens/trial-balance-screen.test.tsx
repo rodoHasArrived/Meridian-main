@@ -342,6 +342,21 @@ describe("TrialBalanceScreen", () => {
     expect(screen.getByText("Closed-period summary completion retained with the posted journal.")).toBeInTheDocument();
   });
 
+  it.each(["book", "period"])("withholds the completion time from a different %s", async (scope) => {
+    primeHappyPath();
+    vi.mocked(ledgerReportsApi.getLedgerPeriodPnlSummary).mockResolvedValue({
+      ...makePnl(),
+      ...(scope === "book" ? { ledgerBookId: "00000000-0000-0000-0000-0000000000ff" } : { periodId: PRIOR_PERIOD_ID })
+    });
+
+    await renderTrialBalanceScreen(`/accounting/ledger?view=trial-balance&periodId=${PERIOD_ID}`);
+    await waitForAsyncEffects();
+
+    expect(ledgerReportsApi.getLedgerPeriodPnlSummary).toHaveBeenCalledWith(PERIOD_ID);
+    expect(screen.getByText("No trial-balance as-of timestamp was retained.")).toBeInTheDocument();
+    expect(screen.queryByText("Closed-period summary completion retained with the posted journal.")).not.toBeInTheDocument();
+  });
+
   it("names the selected book's fund scope rather than claiming every entity", async () => {
     primeHappyPath();
 

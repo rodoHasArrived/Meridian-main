@@ -16,6 +16,44 @@ namespace Meridian.Tests.Execution;
 public sealed partial class OrderFillProcessorTests
 {
     [Fact]
+    public async Task ReplayedCumulativeAverage_RetriesTheOriginalDerivedIncrementAfterHandoffFailure()
+    {
+        var order = CreateOrder("average-replay");
+        var average = CreateReport(order.OrderId) with { FillPriceIsCumulativeAverage = true, FillPrice = 165m };
+        var derived = average with { FillPriceIsCumulativeAverage = false, FillPrice = 175m };
+        var publisher = new RecordingPublisher();
+        var processor = CreateProcessor(order, new FailFirstPortfolioRead(), publisher, null, out _);
+
+        await Assert.ThrowsAsync<AccountingHandoffException>(
+            () => processor.ProcessAsync(null, derived, 4m, order, average));
+        Assert.Equal(6m, Assert.Single(processor.GetExposureReservations()).Quantity);
+        await processor.ProcessAsync(null, average, 10m, order);
+        await processor.ProcessAsync(null, average, 10m, order);
+
+        var trade = Assert.Single(publisher.Events);
+        Assert.Equal(6m, trade.FilledQuantity);
+        Assert.Equal(1_050m, trade.GrossValue);
+        Assert.Empty(processor.GetIncompleteOrderIds());
+    }
+
+    [Fact]
+    public void ConcurrentIdenticalAcknowledgementAndStreamReport_ReserveOnceUntilBothRelease()
+    {
+        var order = CreateOrder("concurrent-fill");
+        var processor = CreateProcessor(order, new PaperTradingPortfolio(100_000m), new RecordingPublisher(), null, out _);
+        var report = CreateReport(order.OrderId);
+        processor.ReservePending(report);
+        processor.ReservePending(report with { });
+        Assert.Single(processor.GetExposureReservations());
+        processor.ReleasePending(report);
+        Assert.Single(processor.GetExposureReservations());
+        Assert.Contains(order.OrderId, processor.GetIncompleteOrderIds());
+        processor.ReleasePending(report);
+        Assert.Empty(processor.GetExposureReservations());
+        Assert.Empty(processor.GetIncompleteOrderIds());
+    }
+
+    [Fact]
     public async Task PortfolioFailure_KeepsPreciseExposureAndOwnershipUntilApplicationSucceeds()
     {
         var order = CreateOrder("partially-applied") with
@@ -78,6 +116,38 @@ public sealed partial class OrderFillProcessorTests
         }
 
         Assert.Empty(processor.GetIncompleteOrderIds());
+    }
+
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(5, 5)]
+    public async Task PublishedFill_CarriesTheCanonicalFillId_WhateverTheAccountOrPriorFilledQuantity(
+        int previousFilledQuantity, int incrementQuantity)
+    {
+        // One broker fill must keep one identity across producer paths and retries: the id is a
+        // function of the execution report alone, never of the fund account or of how much of
+        // the order had filled before it.
+        var report = CreateReport("identity") with
+        {
+            GatewayOrderId = "gateway-42",
+            FilledQuantity = incrementQuantity,
+            Timestamp = new DateTimeOffset(2026, 3, 2, 14, 30, 0, TimeSpan.Zero)
+        };
+        var expected = PaperSessionFillRecord.ComputeCanonicalFillId(report);
+        var published = new List<Guid>();
+
+        foreach (var fundAccountId in new[] { Guid.NewGuid(), Guid.NewGuid() })
+        {
+            var order = CreateOrder("identity") with { FundAccountId = fundAccountId };
+            var publisher = new RecordingPublisher();
+            var processor = CreateProcessor(order, new PaperTradingPortfolio(100_000m), publisher, null, out _);
+
+            await processor.ProcessAsync(null, report, previousFilledQuantity, order);
+
+            published.Add(Assert.Single(publisher.Events).FillId);
+        }
+
+        Assert.All(published, fillId => Assert.Equal(expected, fillId));
     }
 
     [Fact]

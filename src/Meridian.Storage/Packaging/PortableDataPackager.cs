@@ -214,6 +214,29 @@ public sealed partial class PortableDataPackager
             result.PackageId = manifest.PackageId;
             result.Manifest = manifest;
 
+            // A package written under a format this build does not understand is refused before
+            // its ledger or data entries are read, so no historical value is reinterpreted under
+            // semantics it was not written with.
+            var compatibility = PackageFormatCompatibility.Assess(manifest);
+            if (!compatibility.IsSupported)
+            {
+                var refused = ImportResult.CreateFailure(packagePath, compatibility.Reason!);
+                refused.PackageId = manifest.PackageId;
+                refused.Manifest = manifest;
+                refused.ValidationErrors =
+                [
+                    new ValidationError
+                    {
+                        FilePath = ManifestFileName,
+                        ErrorType = "UnsupportedPackageVersion",
+                        ExpectedValue = $"format {PackageFormatCompatibility.SupportedFormatMajorVersion}.x, reader {PackageFormatCompatibility.ReaderVersion}",
+                        ActualValue = $"format {manifest.PackageVersion ?? "(none)"}, requires {manifest.MinRequiredVersion ?? "(none)"}",
+                        Message = compatibility.Reason!
+                    }
+                ];
+                return refused;
+            }
+
             // Accounting evidence must validate before any archive entry reaches its destination,
             // even when the caller elects to skip market-data file checksum checks.
             await ValidatePortableLedgerAsync(packagePath, manifest, ct);
@@ -348,11 +371,33 @@ public sealed partial class PortableDataPackager
             }
 
             var issues = new List<string>();
+            var warnings = new List<string>();
 
             // Validate manifest version
             if (string.IsNullOrEmpty(manifest.PackageVersion))
             {
                 issues.Add("Missing package version in manifest");
+            }
+
+            var compatibility = PackageFormatCompatibility.Assess(manifest);
+            if (!compatibility.IsSupported)
+            {
+                // Reading further would interpret the content under semantics this build may not
+                // share; report the incompatibility alone instead of guessing at the rest.
+                if (compatibility.Status != PackageCompatibilityStatus.MalformedVersion ||
+                    !string.IsNullOrEmpty(manifest.PackageVersion))
+                {
+                    issues.Add(compatibility.Reason!);
+                }
+
+                return new PackageValidationResult
+                {
+                    IsValid = false,
+                    Manifest = manifest,
+                    Compatibility = compatibility.Status,
+                    Issues = issues.ToArray(),
+                    MissingFiles = Array.Empty<string>()
+                };
             }
 
             // Validate required fields
@@ -366,20 +411,59 @@ public sealed partial class PortableDataPackager
                 issues.Add("No files listed in manifest");
             }
 
-            // Verify files exist in package
-            var missingFiles = await VerifyFilesInPackageAsync(packagePath, manifest, format, ct);
+            // Verify every declared file's bytes, not only that an entry with its name exists.
+            var content = await VerifyDeclaredContentAsync(packagePath, manifest, ct);
             await ValidatePortableLedgerAsync(packagePath, manifest, ct);
-            if (missingFiles.Count > 0)
+            if (content.MissingFiles.Count > 0)
             {
-                issues.Add($"{missingFiles.Count} files listed in manifest are missing from package");
+                issues.Add($"{content.MissingFiles.Count} files listed in manifest are missing from package");
+            }
+
+            var corrupt = content.Errors.Count(e => e.ErrorType is "ChecksumMismatch" or "SizeMismatch");
+            if (corrupt > 0)
+            {
+                issues.Add($"{corrupt} file(s) do not match the size or checksum recorded in the manifest");
+            }
+
+            var malformed = content.Errors.Count(e => e.ErrorType == "MalformedChecksum");
+            if (malformed > 0)
+            {
+                issues.Add($"{malformed} file(s) declare a checksum that is not a SHA-256 digest");
+            }
+
+            if (content.UndeclaredEntries.Count > 0)
+            {
+                issues.Add($"{content.UndeclaredEntries.Count} entr(ies) are not declared in the manifest; import would refuse the package");
+            }
+
+            if (content.UnsafeEntries.Count > 0)
+            {
+                issues.Add($"{content.UnsafeEntries.Count} entr(ies) use absolute or escaping paths; import would refuse the package");
+            }
+
+            if (content.DuplicateEntries.Count > 0)
+            {
+                issues.Add($"{content.DuplicateEntries.Count} entr(ies) appear more than once in the archive");
+            }
+
+            if (content.UnverifiedFiles.Count > 0)
+            {
+                warnings.Add(
+                    $"{content.UnverifiedFiles.Count} file(s) declare no checksum; their presence was confirmed but their content could not be verified");
             }
 
             return new PackageValidationResult
             {
                 IsValid = issues.Count == 0,
                 Manifest = manifest,
+                Compatibility = compatibility.Status,
                 Issues = issues.ToArray(),
-                MissingFiles = missingFiles.ToArray()
+                Warnings = warnings.ToArray(),
+                MissingFiles = content.MissingFiles.ToArray(),
+                VerifiedFiles = content.VerifiedFiles.ToArray(),
+                UnverifiedFiles = content.UnverifiedFiles.ToArray(),
+                UndeclaredEntries = content.UndeclaredEntries.Concat(content.UnsafeEntries).Concat(content.DuplicateEntries).ToArray(),
+                ContentErrors = content.Errors.ToArray()
             };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -481,6 +565,34 @@ public sealed class PackageValidationResult
     public string[]? Issues { get; set; }
     public string[]? MissingFiles { get; set; }
     public string? Error { get; set; }
+
+    /// <summary>
+    /// Whether this build can interpret the package's format. Content is not inspected when the
+    /// format is unsupported. <see langword="null"/> when no manifest could be read.
+    /// </summary>
+    public PackageCompatibilityStatus? Compatibility { get; set; }
+
+    /// <summary>Conditions that do not make the package invalid but limit what was verified.</summary>
+    public string[] Warnings { get; set; } = Array.Empty<string>();
+
+    /// <summary>Declared data files whose bytes matched the manifest's size and SHA-256 digest.</summary>
+    public string[] VerifiedFiles { get; set; } = Array.Empty<string>();
+
+    /// <summary>Declared data files that are present but have no manifest digest to verify against.</summary>
+    public string[] UnverifiedFiles { get; set; } = Array.Empty<string>();
+
+    /// <summary>Archive entries import would refuse: undeclared, path-escaping or repeated.</summary>
+    public string[] UndeclaredEntries { get; set; } = Array.Empty<string>();
+
+    /// <summary>Per-file size, checksum and malformed-digest failures.</summary>
+    public ValidationError[] ContentErrors { get; set; } = Array.Empty<ValidationError>();
+
+    /// <summary>
+    /// <see langword="true"/> only when the package is valid and every declared data file was
+    /// verified against a manifest digest. A valid package with unverified files is intact as far
+    /// as can be checked, but its content is not attested.
+    /// </summary>
+    public bool ContentVerified => IsValid && UnverifiedFiles.Length == 0;
 }
 
 /// <summary>
