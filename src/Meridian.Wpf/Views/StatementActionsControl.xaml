@@ -190,6 +190,10 @@
                         <TextBlock Text="{Binding RunId, StringFormat='Run {0}', TargetNullValue='Select a statement run above'}"
                                    VerticalAlignment="Center" Margin="0,0,12,0" />
                         <Button Content="Re-run matching" Command="{Binding ReconcileCommand}" Style="{StaticResource Action}" IsEnabled="{Binding HasRun}" />
+                        <Button Content="Resume statement report" Command="{Binding ResumeBankReportCommand}"
+                                Visibility="{Binding CanResumeBankReport, Converter={StaticResource VisibleIf}}"
+                                ToolTip="Retain a new comparison if evidence changed and check whether the report can be issued."
+                                Style="{StaticResource Action}" />
                         <Button Content="Load unmatched transactions" Command="{Binding LoadCandidatesCommand}" Style="{StaticResource Action}" IsEnabled="{Binding HasRun}" />
                     </WrapPanel>
                     <TextBlock Style="{StaticResource CardDescriptionStyle}">

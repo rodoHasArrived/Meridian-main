@@ -1797,6 +1797,11 @@ export type AssetOperationsProjection = AssetOperationsDetail;
 
 
 export interface StatementRunSummary {
+  bankReview?: {
+    receiptId: string; digest?: string | null; current: boolean; matchedMovements: number;
+    reportWorkflowId?: string | null;
+    corroboratedMovements: number; cashMatches: number; unallocatedFeedMovements: number;
+  } | null;
   runId: string;
   importId: string;
   startedAtUtc: string;
