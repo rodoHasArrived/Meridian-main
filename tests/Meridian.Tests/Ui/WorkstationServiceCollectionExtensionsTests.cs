@@ -1,6 +1,8 @@
 using FluentAssertions;
 using Meridian.Application.Composition;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
@@ -9,6 +11,7 @@ using Meridian.DataIntegration.Credentials;
 using Meridian.Execution.Services;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Identity;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Reporting;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
@@ -29,6 +32,39 @@ namespace Meridian.Tests.Ui;
 [Collection("Sequential")]
 public sealed class WorkstationServiceCollectionExtensionsTests
 {
+    [Theory]
+    [InlineData("reporting")]
+    [InlineData("dated")]
+    [InlineData("late-accounts")]
+    [InlineData("custom")]
+    public async Task AccountingPreview_OptionalHoldingsRespectHostComposition(string host)
+    {
+        var services = CreateMinimalWorkstationServices();
+        var custom = Substitute.For<IAccountBondHoldingsSource>();
+        if (host == "custom")
+            services.AddSingleton(custom);
+        if (host != "reporting")
+        {
+            services.AddSingleton(Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>());
+            services.AddSingleton(Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityTermsValidTimeReader>());
+            services.AddSingleton(Substitute.For<IBondWorkflowService>());
+        }
+        services.AddWorkstationSharedServices();
+        if (host == "late-accounts")
+            services.AddSingleton(Substitute.For<IAccountQueryService>());
+        await using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<ISecurityMasterAccountingEventSourceAdapter>()
+            .Should().BeOfType<SecurityMasterAccountingEventSourceAdapter>();
+        var source = provider.GetService<IAccountBondHoldingsSource>();
+        if (host == "custom")
+            source.Should().BeSameAs(custom);
+        else if (host == "late-accounts")
+            source.Should().BeOfType<AccountBondHoldingsSource>();
+        else
+            source.Should().BeNull();
+    }
+
     [Fact]
     public async Task ExecutionWorkflows_ReadOnlyCompositionRemainsDormantWithoutGateway()
     {

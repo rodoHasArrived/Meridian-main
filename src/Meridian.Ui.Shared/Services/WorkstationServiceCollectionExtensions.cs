@@ -1277,16 +1277,21 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetService<Meridian.Contracts.EntityMaster.IEntityMasterStore>(),
             sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>()));
         services.TryAddSingleton<ISecurityMasterAccountingEventSourceAdapter>(sp =>
-            new SecurityMasterAccountingEventSourceAdapter(
-                sp.GetService<ContractSecurityMasterQueryService>(),
+        {
+            var securities = sp.GetService<ContractSecurityMasterQueryService>();
+            var terms = sp.GetService<ISecurityTermsValidTimeReader>();
+            var canReadCoupons = securities is not null && terms is not null;
+            return new SecurityMasterAccountingEventSourceAdapter(
+                securities,
                 sp.GetService<IAssetOperationsQueryService>(),
                 sp.GetService<ISecurityActualCashActivitySource>()
                     ?? (sp.GetService<BrokeragePortfolioSyncService>() is { } brokerageSync
                         ? new BrokerageSyncActualCashActivitySource(brokerageSync.GetActivityForActiveLinkAsync, loadWindow: brokerageSync.GetCashFlowAsync)
                         : null),
-                sp.GetService<ISecurityTermsValidTimeReader>(),
-                sp.GetService<Meridian.Contracts.FixedIncome.IBondWorkflowService>(),
-                sp.GetService<IAccountBondHoldingsSource>()));
+                terms,
+                canReadCoupons ? sp.GetService<Meridian.Contracts.FixedIncome.IBondWorkflowService>() : null,
+                canReadCoupons ? sp.GetService<IAccountBondHoldingsSource>() : null);
+        });
         services.TryAddSingleton<FileAccountingConfigurationStore>(sp =>
             new FileAccountingConfigurationStore(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "accounting-configuration.json")));
