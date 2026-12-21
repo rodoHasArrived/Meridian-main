@@ -141,7 +141,7 @@ public sealed class SecurityMasterRecordedIdentifierQueryTests
             await Task.Yield();
             yield return (Event(first, 2, T0, "AB"),
                 [Alias(first, "AB"), Alias(first, "OLD", validTo: effective), Alias(first, "ONLY")]);
-            yield return (Event(second, 8, T0, "CD", provider: "Vendor"),
+            yield return (Event(second, 8, cutoff, "CD", "Corrected after effective date", provider: "Vendor"),
                 [Alias(second, "AB"), Alias(second, "ONLY") with { IsEnabled = false }]);
         }
         snapshots.SupportsSnapshot(_events).Returns(true);
@@ -168,6 +168,8 @@ public sealed class SecurityMasterRecordedIdentifierQueryTests
         rows[1].Security!.Aliases.Should().NotContain(a => a.AliasValue == "OLD");
         rows[2].Status.Should().Be(RecordedIdentifierStatus.NoMatch);
         rows[3].Security!.SecurityId.Should().Be(second);
+        rows[3].Security!.DisplayName.Should().Be("Corrected after effective date");
+        rows[3].Security!.Version.Should().Be(8);
         rows[4].Candidates.Should().Equal(rows[0].Candidates);
         rows[5].Status.Should().Be(RecordedIdentifierStatus.NoMatch);
         _events.ReceivedCalls().Should().BeEmpty();

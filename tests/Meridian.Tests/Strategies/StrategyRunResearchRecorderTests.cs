@@ -320,6 +320,23 @@ public sealed class StrategyRunResearchRecorderTests
         values.Select(row => Hash(row)).Should().OnlyHaveUniqueItems();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecordedReplay_DoesNotInheritSecurityEvidenceFromAnotherRun(bool hasPriceEvidence)
+    {
+        var recorder = CreateRecorder(out var store);
+        var reused = Realism() with { SecurityInputsHash = new string('a', 64) };
+        var result = hasPriceEvidence ? ResultWithSource("IBKR") : Result();
+        var first = await recorder.RecordAsync(new ResearchRunDescriptor("strat-1", "Momentum", ExecutionRealism: reused), result);
+        var second = await recorder.RecordAsync(new ResearchRunDescriptor("strat-1", "Momentum", ExecutionRealism: Realism()), result);
+
+        var actual = (await store.GetRunByIdAsync(first!))!;
+        actual.ExecutionRealism!.SecurityInputsHash.Should().BeNull();
+        actual.InputHashSha256.Should().Be((await store.GetRunByIdAsync(second!))!.InputHashSha256);
+        reused.SecurityInputsHash.Should().NotBeNull();
+    }
+
     [Fact]
     public async Task RecordedReplay_PersistsSecurityEvidenceAloneAndExplainsComparisonDifferences()
     {

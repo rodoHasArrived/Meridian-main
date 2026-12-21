@@ -384,7 +384,7 @@ public sealed partial class StrategyRunReadService
                 ExecutionRealism = (run.ExecutionRealism ?? run.Metrics.ToResolvedRealismDescriptor()) with
                 {
                     SourceMixHash = sourceMixHash ?? run.ExecutionRealism?.SourceMixHash,
-                    SecurityInputsHash = securityInputsHash ?? run.ExecutionRealism?.SecurityInputsHash
+                    SecurityInputsHash = securityInputsHash
                 }
             };
             completedInputHash = completed.FundAccountId.HasValue

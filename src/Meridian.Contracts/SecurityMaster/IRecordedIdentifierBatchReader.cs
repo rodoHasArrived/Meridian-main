@@ -16,7 +16,11 @@ public enum RecordedIdentifierStatus { NoMatch, Unique, Ambiguous }
 
 public sealed record RecordedIdentifierCandidate(Guid SecurityId, long StreamVersion);
 
-/// <summary>One result per requested row, in request order. Only a unique owner supplies terms.</summary>
+/// <summary>
+/// One result per requested row, in request order. Only a unique owner supplies detail from
+/// the highest stream version eligible at the recorded cutoff. The effective instant filters
+/// identifier claims. Use the valid-time terms reader to establish contractual economics.
+/// </summary>
 public sealed record RecordedIdentifierResult(RecordedIdentifierLookup Lookup, RecordedIdentifierStatus Status,
     IReadOnlyList<RecordedIdentifierCandidate> Candidates, SecurityDetailDto? Security);
 

@@ -283,7 +283,11 @@ Use this module when a backtesting contract must be shared across runtime and st
   `identifiers` with `identifierKind`, `identifierValue` and optional `provider`. Provider scope
   is exact. Results preserve request order and distinguish `NoMatch`, `Unique` and `Ambiguous`.
   Retain the candidate IDs and versions with both instants. Only a unique match returns detail.
-  The PostgreSQL query uses one statement snapshot of retained events and alias revisions.
+  The effective instant tests identifier and alias validity. The detail comes from the highest
+  stream version recorded by the cutoff. For example, using a March cutoff for a January ticker
+  can return a name corrected in February. Use the valid-time terms reader separately to establish
+  which contractual terms applied in January. The PostgreSQL query uses one statement snapshot
+  and scans retained streams once per batch. Group lookups that share both cutoffs.
   Backdated commits and alias changes preceding migration 038 limit historical reconstruction.
   The endpoint requires Security Master view or modify permission and returns HTTP 503 when a
   consistent reader is unavailable. It does not replace native replay preflight.
