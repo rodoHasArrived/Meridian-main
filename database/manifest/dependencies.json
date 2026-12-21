@@ -74753,6 +74753,569 @@
       "target": "database:fund_accounts.account_definition_pkey"
     },
     {
+      "constraint": "financial_import_exception_run_id_version_fkey",
+      "kind": "foreign-key",
+      "label": "run_id, version",
+      "source": "database:fund_accounts.financial_import_exception",
+      "target": "database:fund_accounts.financial_sync_evaluation"
+    },
+    {
+      "constraint": "financial_import_exception_decision_issue_id_fkey",
+      "kind": "foreign-key",
+      "label": "issue_id",
+      "source": "database:fund_accounts.financial_import_exception_decision",
+      "target": "database:fund_accounts.financial_import_exception"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_import_exception_decision_issue_id_fkey on fund_accounts.financial_import_exception_decision",
+      "target": "database:fund_accounts.financial_import_exception.issue_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_import_exception_decision_issue_id_fkey on fund_accounts.financial_import_exception_decision",
+      "target": "database:fund_accounts.financial_import_exception_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_import_exception_run_id_version_fkey on fund_accounts.financial_import_exception",
+      "target": "database:fund_accounts.financial_sync_evaluation.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_import_exception_run_id_version_fkey on fund_accounts.financial_import_exception",
+      "target": "database:fund_accounts.financial_sync_evaluation.version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_import_exception_run_id_version_fkey on fund_accounts.financial_import_exception",
+      "target": "database:fund_accounts.financial_sync_evaluation_pkey"
+    },
+    {
+      "constraint": "financial_source_transaction_account_id_fkey",
+      "kind": "foreign-key",
+      "label": "account_id",
+      "source": "database:fund_accounts.financial_source_transaction",
+      "target": "database:fund_accounts.account_definition"
+    },
+    {
+      "constraint": "financial_source_transaction_scope_key_fkey",
+      "kind": "foreign-key",
+      "label": "scope_key",
+      "source": "database:fund_accounts.financial_source_transaction",
+      "target": "database:fund_accounts.financial_sync_checkpoint"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_source_transaction_account_id_fkey on fund_accounts.financial_source_transaction",
+      "target": "database:fund_accounts.account_definition.account_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_source_transaction_account_id_fkey on fund_accounts.financial_source_transaction",
+      "target": "database:fund_accounts.account_definition_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_source_transaction_scope_key_fkey on fund_accounts.financial_source_transaction",
+      "target": "database:fund_accounts.financial_sync_checkpoint.scope_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_source_transaction_scope_key_fkey on fund_accounts.financial_source_transaction",
+      "target": "database:fund_accounts.financial_sync_checkpoint_pkey"
+    },
+    {
+      "constraint": "financial_sync_account_scope_scope_key_fkey",
+      "kind": "foreign-key",
+      "label": "scope_key",
+      "source": "database:fund_accounts.financial_sync_account_scope",
+      "target": "database:fund_accounts.financial_sync_checkpoint"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_account_scope_accounts_check on fund_accounts.financial_sync_account_scope",
+      "target": "database:fund_accounts.financial_sync_account_scope.accounts"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_account_scope_scope_key_fkey on fund_accounts.financial_sync_account_scope",
+      "target": "database:fund_accounts.financial_sync_checkpoint.scope_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_account_scope_scope_key_fkey on fund_accounts.financial_sync_account_scope",
+      "target": "database:fund_accounts.financial_sync_checkpoint_pkey"
+    },
+    {
+      "constraint": "financial_sync_attempt_run_id_fkey",
+      "kind": "foreign-key",
+      "label": "run_id",
+      "source": "database:fund_accounts.financial_sync_attempt",
+      "target": "database:fund_accounts.financial_sync_run"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_attempt_attempt_check on fund_accounts.financial_sync_attempt",
+      "target": "database:fund_accounts.financial_sync_attempt.attempt"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_attempt_run_id_fkey on fund_accounts.financial_sync_attempt",
+      "target": "database:fund_accounts.financial_sync_run.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_attempt_run_id_fkey on fund_accounts.financial_sync_attempt",
+      "target": "database:fund_accounts.financial_sync_run_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_checkpoint_version_check on fund_accounts.financial_sync_checkpoint",
+      "target": "database:fund_accounts.financial_sync_checkpoint.version"
+    },
+    {
+      "constraint": "financial_sync_control_total_account_id_fkey",
+      "kind": "foreign-key",
+      "label": "account_id",
+      "source": "database:fund_accounts.financial_sync_control_total",
+      "target": "database:fund_accounts.account_definition"
+    },
+    {
+      "constraint": "financial_sync_control_total_run_id_version_fkey",
+      "kind": "foreign-key",
+      "label": "run_id, version",
+      "source": "database:fund_accounts.financial_sync_control_total",
+      "target": "database:fund_accounts.financial_sync_evaluation"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_control_total_account_id_fkey on fund_accounts.financial_sync_control_total",
+      "target": "database:fund_accounts.account_definition.account_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_control_total_account_id_fkey on fund_accounts.financial_sync_control_total",
+      "target": "database:fund_accounts.account_definition_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_control_total_run_id_version_fkey on fund_accounts.financial_sync_control_total",
+      "target": "database:fund_accounts.financial_sync_evaluation.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_control_total_run_id_version_fkey on fund_accounts.financial_sync_control_total",
+      "target": "database:fund_accounts.financial_sync_evaluation.version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_control_total_run_id_version_fkey on fund_accounts.financial_sync_control_total",
+      "target": "database:fund_accounts.financial_sync_evaluation_pkey"
+    },
+    {
+      "constraint": "financial_sync_evaluation_run_id_attempt_fkey",
+      "kind": "foreign-key",
+      "label": "run_id, attempt",
+      "source": "database:fund_accounts.financial_sync_evaluation",
+      "target": "database:fund_accounts.financial_sync_attempt"
+    },
+    {
+      "constraint": "financial_sync_evaluation_run_id_fkey",
+      "kind": "foreign-key",
+      "label": "run_id",
+      "source": "database:fund_accounts.financial_sync_evaluation",
+      "target": "database:fund_accounts.financial_sync_run"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_evaluation_run_id_attempt_fkey on fund_accounts.financial_sync_evaluation",
+      "target": "database:fund_accounts.financial_sync_attempt.attempt"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_evaluation_run_id_attempt_fkey on fund_accounts.financial_sync_evaluation",
+      "target": "database:fund_accounts.financial_sync_attempt.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_evaluation_run_id_attempt_fkey on fund_accounts.financial_sync_evaluation",
+      "target": "database:fund_accounts.financial_sync_attempt_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_evaluation_run_id_fkey on fund_accounts.financial_sync_evaluation",
+      "target": "database:fund_accounts.financial_sync_run.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_evaluation_run_id_fkey on fund_accounts.financial_sync_evaluation",
+      "target": "database:fund_accounts.financial_sync_run_pkey"
+    },
+    {
+      "constraint": "financial_sync_lease_scope_key_fkey",
+      "kind": "foreign-key",
+      "label": "scope_key",
+      "source": "database:fund_accounts.financial_sync_lease",
+      "target": "database:fund_accounts.financial_sync_checkpoint"
+    },
+    {
+      "constraint": "financial_sync_lease_scope_key_run_id_fkey",
+      "kind": "foreign-key",
+      "label": "scope_key, run_id",
+      "source": "database:fund_accounts.financial_sync_lease",
+      "target": "database:fund_accounts.financial_sync_run"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_lease_scope_key_fkey on fund_accounts.financial_sync_lease",
+      "target": "database:fund_accounts.financial_sync_checkpoint.scope_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_lease_scope_key_fkey on fund_accounts.financial_sync_lease",
+      "target": "database:fund_accounts.financial_sync_checkpoint_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_lease_scope_key_run_id_fkey on fund_accounts.financial_sync_lease",
+      "target": "database:fund_accounts.financial_sync_run.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_lease_scope_key_run_id_fkey on fund_accounts.financial_sync_lease",
+      "target": "database:fund_accounts.financial_sync_run.scope_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_lease_scope_key_run_id_fkey on fund_accounts.financial_sync_lease",
+      "target": "database:fund_accounts.financial_sync_run_scope_key_run_id_key"
+    },
+    {
+      "constraint": "financial_sync_migration_receipt_scope_key_fkey",
+      "kind": "foreign-key",
+      "label": "scope_key",
+      "source": "database:fund_accounts.financial_sync_migration_receipt",
+      "target": "database:fund_accounts.financial_sync_checkpoint"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_migration_receipt_decision_check on fund_accounts.financial_sync_migration_receipt",
+      "target": "database:fund_accounts.financial_sync_migration_receipt.decision"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_migration_receipt_scope_key_fkey on fund_accounts.financial_sync_migration_receipt",
+      "target": "database:fund_accounts.financial_sync_checkpoint.scope_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_migration_receipt_scope_key_fkey on fund_accounts.financial_sync_migration_receipt",
+      "target": "database:fund_accounts.financial_sync_checkpoint_pkey"
+    },
+    {
+      "constraint": "financial_sync_outbox_account_id_fkey",
+      "kind": "foreign-key",
+      "label": "account_id",
+      "source": "database:fund_accounts.financial_sync_outbox",
+      "target": "database:fund_accounts.account_definition"
+    },
+    {
+      "constraint": "financial_sync_outbox_receipt_id_fkey",
+      "kind": "foreign-key",
+      "label": "receipt_id",
+      "source": "database:fund_accounts.financial_sync_outbox",
+      "target": "database:fund_accounts.financial_sync_receipt"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_outbox_account_id_fkey on fund_accounts.financial_sync_outbox",
+      "target": "database:fund_accounts.account_definition.account_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_outbox_account_id_fkey on fund_accounts.financial_sync_outbox",
+      "target": "database:fund_accounts.account_definition_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_outbox_receipt_id_fkey on fund_accounts.financial_sync_outbox",
+      "target": "database:fund_accounts.financial_sync_receipt.receipt_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_outbox_receipt_id_fkey on fund_accounts.financial_sync_outbox",
+      "target": "database:fund_accounts.financial_sync_receipt_pkey"
+    },
+    {
+      "constraint": "financial_sync_page_run_id_attempt_fkey",
+      "kind": "foreign-key",
+      "label": "run_id, attempt",
+      "source": "database:fund_accounts.financial_sync_page",
+      "target": "database:fund_accounts.financial_sync_attempt"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_page_ordinal_check on fund_accounts.financial_sync_page",
+      "target": "database:fund_accounts.financial_sync_page.ordinal"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_page_received_check on fund_accounts.financial_sync_page",
+      "target": "database:fund_accounts.financial_sync_page.received"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_page_run_id_attempt_fkey on fund_accounts.financial_sync_page",
+      "target": "database:fund_accounts.financial_sync_attempt.attempt"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_page_run_id_attempt_fkey on fund_accounts.financial_sync_page",
+      "target": "database:fund_accounts.financial_sync_attempt.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_page_run_id_attempt_fkey on fund_accounts.financial_sync_page",
+      "target": "database:fund_accounts.financial_sync_attempt_pkey"
+    },
+    {
+      "constraint": "financial_sync_receipt_scope_key_fkey",
+      "kind": "foreign-key",
+      "label": "scope_key",
+      "source": "database:fund_accounts.financial_sync_receipt",
+      "target": "database:fund_accounts.financial_sync_checkpoint"
+    },
+    {
+      "constraint": "financial_sync_receipt_scope_key_run_id_fkey",
+      "kind": "foreign-key",
+      "label": "scope_key, run_id",
+      "source": "database:fund_accounts.financial_sync_receipt",
+      "target": "database:fund_accounts.financial_sync_run"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_receipt_scope_key_fkey on fund_accounts.financial_sync_receipt",
+      "target": "database:fund_accounts.financial_sync_checkpoint.scope_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_receipt_scope_key_fkey on fund_accounts.financial_sync_receipt",
+      "target": "database:fund_accounts.financial_sync_checkpoint_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_receipt_scope_key_run_id_fkey on fund_accounts.financial_sync_receipt",
+      "target": "database:fund_accounts.financial_sync_run.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_receipt_scope_key_run_id_fkey on fund_accounts.financial_sync_receipt",
+      "target": "database:fund_accounts.financial_sync_run.scope_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_receipt_scope_key_run_id_fkey on fund_accounts.financial_sync_receipt",
+      "target": "database:fund_accounts.financial_sync_run_scope_key_run_id_key"
+    },
+    {
+      "constraint": "financial_sync_run_scope_key_fkey",
+      "kind": "foreign-key",
+      "label": "scope_key",
+      "source": "database:fund_accounts.financial_sync_run",
+      "target": "database:fund_accounts.financial_sync_checkpoint"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_run_check on fund_accounts.financial_sync_run",
+      "target": "database:fund_accounts.financial_sync_run.receipt_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_run_check on fund_accounts.financial_sync_run",
+      "target": "database:fund_accounts.financial_sync_run.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_run_scope_key_fkey on fund_accounts.financial_sync_run",
+      "target": "database:fund_accounts.financial_sync_checkpoint.scope_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_run_scope_key_fkey on fund_accounts.financial_sync_run",
+      "target": "database:fund_accounts.financial_sync_checkpoint_pkey"
+    },
+    {
+      "constraint": "financial_sync_staged_record_run_id_attempt_page_fkey",
+      "kind": "foreign-key",
+      "label": "run_id, attempt, page",
+      "source": "database:fund_accounts.financial_sync_staged_record",
+      "target": "database:fund_accounts.financial_sync_page"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_staged_record_ordinal_check on fund_accounts.financial_sync_staged_record",
+      "target": "database:fund_accounts.financial_sync_staged_record.ordinal"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_staged_record_run_id_attempt_page_fkey on fund_accounts.financial_sync_staged_record",
+      "target": "database:fund_accounts.financial_sync_page.attempt"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_staged_record_run_id_attempt_page_fkey on fund_accounts.financial_sync_staged_record",
+      "target": "database:fund_accounts.financial_sync_page.ordinal"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_staged_record_run_id_attempt_page_fkey on fund_accounts.financial_sync_staged_record",
+      "target": "database:fund_accounts.financial_sync_page.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_sync_staged_record_run_id_attempt_page_fkey on fund_accounts.financial_sync_staged_record",
+      "target": "database:fund_accounts.financial_sync_page_pkey"
+    },
+    {
+      "constraint": "financial_transaction_current_source_key_revision_fkey",
+      "kind": "foreign-key",
+      "label": "source_key, revision",
+      "source": "database:fund_accounts.financial_transaction_current",
+      "target": "database:fund_accounts.financial_transaction_revision"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_transaction_current_source_key_revision_fkey on fund_accounts.financial_transaction_current",
+      "target": "database:fund_accounts.financial_transaction_revision.revision"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_transaction_current_source_key_revision_fkey on fund_accounts.financial_transaction_current",
+      "target": "database:fund_accounts.financial_transaction_revision.source_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_transaction_current_source_key_revision_fkey on fund_accounts.financial_transaction_current",
+      "target": "database:fund_accounts.financial_transaction_revision_pkey"
+    },
+    {
+      "constraint": "financial_transaction_revision_scope_key_source_key_fkey",
+      "kind": "foreign-key",
+      "label": "scope_key, source_key",
+      "source": "database:fund_accounts.financial_transaction_revision",
+      "target": "database:fund_accounts.financial_source_transaction"
+    },
+    {
+      "constraint": "financial_transaction_revision_scope_key_run_id_fkey",
+      "kind": "foreign-key",
+      "label": "scope_key, run_id",
+      "source": "database:fund_accounts.financial_transaction_revision",
+      "target": "database:fund_accounts.financial_sync_run"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_transaction_revision_revision_check on fund_accounts.financial_transaction_revision",
+      "target": "database:fund_accounts.financial_transaction_revision.revision"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_transaction_revision_scope_key_run_id_fkey on fund_accounts.financial_transaction_revision",
+      "target": "database:fund_accounts.financial_sync_run.run_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_transaction_revision_scope_key_run_id_fkey on fund_accounts.financial_transaction_revision",
+      "target": "database:fund_accounts.financial_sync_run.scope_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_transaction_revision_scope_key_run_id_fkey on fund_accounts.financial_transaction_revision",
+      "target": "database:fund_accounts.financial_sync_run_scope_key_run_id_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_transaction_revision_scope_key_source_key_fkey on fund_accounts.financial_transaction_revision",
+      "target": "database:fund_accounts.financial_source_transaction.scope_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_transaction_revision_scope_key_source_key_fkey on fund_accounts.financial_transaction_revision",
+      "target": "database:fund_accounts.financial_source_transaction.source_key"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_transaction_revision_scope_key_source_key_fkey on fund_accounts.financial_transaction_revision",
+      "target": "database:fund_accounts.financial_source_transaction_scope_key_source_key_key"
+    },
+    {
       "kind": "normal",
       "label": "",
       "source": "database:fund_accounts.private_capital_record_check on fund_accounts.private_capital_record",
@@ -83629,6 +84192,120 @@
       "label": "",
       "source": "schema:fund_accounts",
       "target": "database:fund_accounts.custodian_statement_batch"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_import_exception"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_import_exception_decision"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_source_transaction"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_account_scope"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_attempt"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_checkpoint"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_control_total"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_evaluation"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_lease"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_migration_receipt"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_outbox"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_page"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_receipt"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_run"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_schedule"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_staged_record"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_sync_trigger"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_transaction_current"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_transaction_revision"
     },
     {
       "kind": "contains",
@@ -116487,6 +117164,445 @@
       "id": "database:fund_accounts.custodian_statement_batch_pkey",
       "kind": "database-object",
       "label": "fund_accounts.custodian_statement_batch_pkey"
+    },
+    {
+      "id": "database:fund_accounts.financial_import_exception",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_import_exception",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_import_exception.issue_id",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_import_exception.issue_id"
+    },
+    {
+      "id": "database:fund_accounts.financial_import_exception_decision",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_import_exception_decision",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_import_exception_decision_issue_id_fkey on fund_accounts.financial_import_exception_decision",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_import_exception_decision_issue_id_fkey on fund_accounts.financial_import_exception_decision"
+    },
+    {
+      "id": "database:fund_accounts.financial_import_exception_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_import_exception_pkey"
+    },
+    {
+      "id": "database:fund_accounts.financial_import_exception_run_id_version_fkey on fund_accounts.financial_import_exception",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_import_exception_run_id_version_fkey on fund_accounts.financial_import_exception"
+    },
+    {
+      "id": "database:fund_accounts.financial_source_transaction",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_source_transaction",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_source_transaction.scope_key",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_source_transaction.scope_key"
+    },
+    {
+      "id": "database:fund_accounts.financial_source_transaction.source_key",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_source_transaction.source_key"
+    },
+    {
+      "id": "database:fund_accounts.financial_source_transaction_account_id_fkey on fund_accounts.financial_source_transaction",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_source_transaction_account_id_fkey on fund_accounts.financial_source_transaction"
+    },
+    {
+      "id": "database:fund_accounts.financial_source_transaction_scope_key_fkey on fund_accounts.financial_source_transaction",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_source_transaction_scope_key_fkey on fund_accounts.financial_source_transaction"
+    },
+    {
+      "id": "database:fund_accounts.financial_source_transaction_scope_key_source_key_key",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_source_transaction_scope_key_source_key_key"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_account_scope",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_account_scope",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_account_scope.accounts",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_account_scope.accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_account_scope_accounts_check on fund_accounts.financial_sync_account_scope",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_account_scope_accounts_check on fund_accounts.financial_sync_account_scope"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_account_scope_scope_key_fkey on fund_accounts.financial_sync_account_scope",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_account_scope_scope_key_fkey on fund_accounts.financial_sync_account_scope"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_attempt",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_attempt",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_attempt.attempt",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_attempt.attempt"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_attempt.run_id",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_attempt.run_id"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_attempt_attempt_check on fund_accounts.financial_sync_attempt",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_attempt_attempt_check on fund_accounts.financial_sync_attempt"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_attempt_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_attempt_pkey"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_attempt_run_id_fkey on fund_accounts.financial_sync_attempt",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_attempt_run_id_fkey on fund_accounts.financial_sync_attempt"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_checkpoint",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_checkpoint",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_checkpoint.scope_key",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_checkpoint.scope_key"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_checkpoint.version",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_checkpoint.version"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_checkpoint_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_checkpoint_pkey"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_checkpoint_version_check on fund_accounts.financial_sync_checkpoint",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_checkpoint_version_check on fund_accounts.financial_sync_checkpoint"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_control_total",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_control_total",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_control_total_account_id_fkey on fund_accounts.financial_sync_control_total",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_control_total_account_id_fkey on fund_accounts.financial_sync_control_total"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_control_total_run_id_version_fkey on fund_accounts.financial_sync_control_total",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_control_total_run_id_version_fkey on fund_accounts.financial_sync_control_total"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_evaluation",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_evaluation",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_evaluation.run_id",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_evaluation.run_id"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_evaluation.version",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_evaluation.version"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_evaluation_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_evaluation_pkey"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_evaluation_run_id_attempt_fkey on fund_accounts.financial_sync_evaluation",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_evaluation_run_id_attempt_fkey on fund_accounts.financial_sync_evaluation"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_evaluation_run_id_fkey on fund_accounts.financial_sync_evaluation",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_evaluation_run_id_fkey on fund_accounts.financial_sync_evaluation"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_lease",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_lease",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_lease_scope_key_fkey on fund_accounts.financial_sync_lease",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_lease_scope_key_fkey on fund_accounts.financial_sync_lease"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_lease_scope_key_run_id_fkey on fund_accounts.financial_sync_lease",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_lease_scope_key_run_id_fkey on fund_accounts.financial_sync_lease"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_migration_receipt",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_migration_receipt",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_migration_receipt.decision",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_migration_receipt.decision"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_migration_receipt_decision_check on fund_accounts.financial_sync_migration_receipt",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_migration_receipt_decision_check on fund_accounts.financial_sync_migration_receipt"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_migration_receipt_scope_key_fkey on fund_accounts.financial_sync_migration_receipt",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_migration_receipt_scope_key_fkey on fund_accounts.financial_sync_migration_receipt"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_outbox",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_outbox",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_outbox_account_id_fkey on fund_accounts.financial_sync_outbox",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_outbox_account_id_fkey on fund_accounts.financial_sync_outbox"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_outbox_receipt_id_fkey on fund_accounts.financial_sync_outbox",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_outbox_receipt_id_fkey on fund_accounts.financial_sync_outbox"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_page",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_page",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_page.attempt",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_page.attempt"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_page.ordinal",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_page.ordinal"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_page.received",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_page.received"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_page.run_id",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_page.run_id"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_page_ordinal_check on fund_accounts.financial_sync_page",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_page_ordinal_check on fund_accounts.financial_sync_page"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_page_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_page_pkey"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_page_received_check on fund_accounts.financial_sync_page",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_page_received_check on fund_accounts.financial_sync_page"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_page_run_id_attempt_fkey on fund_accounts.financial_sync_page",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_page_run_id_attempt_fkey on fund_accounts.financial_sync_page"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_receipt",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_receipt",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_receipt.receipt_id",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_receipt.receipt_id"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_receipt_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_receipt_pkey"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_receipt_scope_key_fkey on fund_accounts.financial_sync_receipt",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_receipt_scope_key_fkey on fund_accounts.financial_sync_receipt"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_receipt_scope_key_run_id_fkey on fund_accounts.financial_sync_receipt",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_receipt_scope_key_run_id_fkey on fund_accounts.financial_sync_receipt"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_run",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_run",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_run.receipt_id",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_run.receipt_id"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_run.run_id",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_run.run_id"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_run.scope_key",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_run.scope_key"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_run.status",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_run.status"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_run_check on fund_accounts.financial_sync_run",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_run_check on fund_accounts.financial_sync_run"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_run_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_run_pkey"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_run_scope_key_fkey on fund_accounts.financial_sync_run",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_run_scope_key_fkey on fund_accounts.financial_sync_run"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_run_scope_key_run_id_key",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_run_scope_key_run_id_key"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_schedule",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_schedule",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_staged_record",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_staged_record",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_staged_record.ordinal",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_staged_record.ordinal"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_staged_record_ordinal_check on fund_accounts.financial_sync_staged_record",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_staged_record_ordinal_check on fund_accounts.financial_sync_staged_record"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_staged_record_run_id_attempt_page_fkey on fund_accounts.financial_sync_staged_record",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_staged_record_run_id_attempt_page_fkey on fund_accounts.financial_sync_staged_record"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_trigger",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_sync_trigger",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_transaction_current",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_transaction_current",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_transaction_current_source_key_revision_fkey on fund_accounts.financial_transaction_current",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_transaction_current_source_key_revision_fkey on fund_accounts.financial_transaction_current"
+    },
+    {
+      "id": "database:fund_accounts.financial_transaction_revision",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_transaction_revision",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_transaction_revision.revision",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_transaction_revision.revision"
+    },
+    {
+      "id": "database:fund_accounts.financial_transaction_revision.source_key",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_transaction_revision.source_key"
+    },
+    {
+      "id": "database:fund_accounts.financial_transaction_revision_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_transaction_revision_pkey"
+    },
+    {
+      "id": "database:fund_accounts.financial_transaction_revision_revision_check on fund_accounts.financial_transaction_revision",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_transaction_revision_revision_check on fund_accounts.financial_transaction_revision"
+    },
+    {
+      "id": "database:fund_accounts.financial_transaction_revision_scope_key_run_id_fkey on fund_accounts.financial_transaction_revision",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_transaction_revision_scope_key_run_id_fkey on fund_accounts.financial_transaction_revision"
+    },
+    {
+      "id": "database:fund_accounts.financial_transaction_revision_scope_key_source_key_fkey on fund_accounts.financial_transaction_revision",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_transaction_revision_scope_key_source_key_fkey on fund_accounts.financial_transaction_revision"
     },
     {
       "id": "database:fund_accounts.fund_account_legacy_import_receipt",
