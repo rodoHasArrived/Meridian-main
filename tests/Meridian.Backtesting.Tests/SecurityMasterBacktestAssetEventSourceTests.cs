@@ -6,6 +6,7 @@ using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Storage;
 using Meridian.Storage.Services;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Backtesting.Tests;
@@ -72,8 +73,12 @@ public sealed class SecurityMasterBacktestAssetEventSourceTests
         query.Original = original;
         query.Details[original] = query.Details[original] with
         {
-            Identifiers = [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "NEW", true,
-                new DateTimeOffset(2024, 1, 3, 0, 0, 0, TimeSpan.Zero))]
+            Identifiers =
+            [
+                new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "OLD", false, DateTimeOffset.MinValue),
+                new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "NEW", true,
+                    new DateTimeOffset(2024, 1, 3, 0, 0, 0, TimeSpan.Zero))
+            ]
         };
         query.Actions[original] =
         [
@@ -121,6 +126,84 @@ public sealed class SecurityMasterBacktestAssetEventSourceTests
             .And.NotContain("PopulateAssetEventsFromSecurityMaster=");
         dividend.CashPerShare.Should().Be(0.25m);
         dividend.EvidenceReferences.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false, "unchanged")]
+    [InlineData(true, "ambiguous")]
+    public async Task Rename_RequiresUnambiguousNewTicker(bool overlapping, string reason)
+    {
+        var query = new Queries();
+        var id = query.Add("OLD");
+        var rename = Action(id, "SymbolChange", Through);
+        query.Actions[id] = [rename];
+        if (overlapping)
+        {
+            var security = query.Details[id];
+            query.Details[id] = security with
+            {
+                Identifiers = [.. security.Identifiers,
+                    new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "NEW", true, DateTimeOffset.MinValue)]
+            };
+        }
+
+        var load = () => new SecurityMasterBacktestAssetEventSource(query, query).LoadAsync(["OLD"], From, Through);
+
+        await load.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{rename.CorpActId:D}*{reason}*");
+    }
+
+    [Fact]
+    public async Task BothSources_RegisteredEngineCreditsIdenticalUsdCashOnce()
+    {
+        await WithRawReplayAsync(async root =>
+        {
+            var query = new Queries();
+            var id = query.Add("ABC");
+            query.Actions[id] = [Action(id, "Dividend", From.AddDays(1), cash: 1.25m)];
+            using var services = new ServiceCollection().AddLogging()
+                .AddSingleton<ISecurityMasterQueryService>(query)
+                .AddSingleton<ISecurityResolver>(query)
+                .AddMeridianBacktesting().BuildServiceProvider();
+            var createEngine = services.GetRequiredService<Func<BacktestRequest, BacktestEngine>>();
+
+            foreach (var explicitMode in new[] { false, true })
+            {
+                var request = Request(root) with
+                {
+                    PopulateAssetEventsFromSecurityMaster = explicitMode,
+                    AdjustForCorporateActions = false
+                };
+                var result = await createEngine(request).RunAsync(request, new BuyAndHold());
+
+                result.Snapshots[^1].Cash.Should().Be(99_012.50m);
+                result.Metrics.FinalEquity.Should().Be(100_012.50m);
+            }
+            query.ActionReads.Should().Be(2);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BothSources_RequireSuccessorBarsBeforeReplay(bool resolverPath)
+    {
+        await WithRawReplayAsync(async root =>
+        {
+            var query = new Queries();
+            var id = query.Add("ABC");
+            var successor = query.Add("NEW");
+            query.Actions[id] = [Action(id, "SymbolChange", From.AddDays(1)) with { NewSecurityId = successor }];
+            var engine = Engine(root, Source(query, resolverPath));
+            var request = Request(root) with
+            {
+                PopulateAssetEventsFromSecurityMaster = resolverPath,
+                AdjustForCorporateActions = false
+            };
+
+            var run = () => engine.RunAsync(request, new BuyAndHold());
+
+            await run.Should().ThrowAsync<InvalidOperationException>().WithMessage("*successors require historical replay data*NEW*");
+        });
     }
 
     private static IBacktestAssetEventSource Source(Queries query, bool resolverPath) => resolverPath

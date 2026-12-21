@@ -17,37 +17,51 @@ public sealed class SecurityMasterBacktestAssetEventSource(
         IReadOnlyCollection<string> symbols, DateOnly from, DateOnly to, CancellationToken ct = default)
         => LoadAsync(symbols, from, to, ct);
 
-    public async Task<IReadOnlyList<AssetEvent>> LoadAsync(
+    public Task<IReadOnlyList<AssetEvent>> LoadAsync(
         IReadOnlyCollection<string> symbols, DateOnly from, DateOnly through, CancellationToken ct = default)
+        => LoadResolvedAsync(symbols, from, through, ResolveAsync, actionQuery,
+            securityQuery ?? identityQuery as ISecurityMasterQueryService, ct);
+
+    private async Task<Guid?> ResolveAsync(string symbol, DateTimeOffset at, CancellationToken ct)
+        => (await identityQuery.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, null, ct, at)
+            .ConfigureAwait(false))?.SecurityId;
+
+    // Bind the initial holding once. A later owner of the ticker must never supply
+    // this holding's economics, even when the owner changes before the cutoff.
+    internal static async Task<IReadOnlyList<AssetEvent>> LoadResolvedAsync(
+        IReadOnlyCollection<string> symbols, DateOnly from, DateOnly through,
+        Func<string, DateTimeOffset, CancellationToken, Task<Guid?>> resolve,
+        ISecurityCorporateActionsQueryService actionsQuery, ISecurityMasterQueryService? master,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(symbols);
         if (through < from)
             throw new ArgumentException("Corporate-action cutoff must be on or after the start date.");
 
+        master ??= actionsQuery as ISecurityMasterQueryService;
+        var start = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var cutoff = new DateTimeOffset(through.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
         var retainedAt = DateTimeOffset.UtcNow;
         var result = new List<AssetEvent>();
         var processed = new HashSet<Guid>();
-        var pending = new Queue<(SecurityDetailDto Security, string Symbol, DateOnly ActiveFrom)>();
+        var pending = new Queue<(Guid SecurityId, string Symbol, DateOnly ActiveFrom)>();
         foreach (var symbol in symbols.Where(static symbol => !string.IsNullOrWhiteSpace(symbol))
                      .Select(static symbol => symbol.Trim().ToUpperInvariant())
                      .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
-            var security = await identityQuery.GetByIdentifierAsync(
-                SecurityIdentifierKind.Ticker, symbol, null, ct,
-                new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)).ConfigureAwait(false);
-            if (security is not null)
-                pending.Enqueue((security, symbol, from));
+            var id = await resolve(symbol, start, ct).ConfigureAwait(false);
+            if (id.HasValue)
+                pending.Enqueue((id.Value, symbol, from));
         }
 
         while (pending.TryDequeue(out var item))
         {
-            var (security, symbol, activeFrom) = item;
-            if (!processed.Add(security.SecurityId))
+            var (securityId, symbol, activeFrom) = item;
+            if (!processed.Add(securityId))
                 continue;
             var currentSymbol = symbol;
-            var observed = await actionQuery.GetCorporateActionsAsync(security.SecurityId, ct).ConfigureAwait(false);
+            var observed = await actionsQuery.GetCorporateActionsAsync(securityId, ct).ConfigureAwait(false);
             var actions = CorporateActionEffectiveStateProjector.Project(observed, cutoff)
                 .Where(static state => !state.IsCancelled &&
                     state.Effective.LifecycleState is null or CorporateActionLifecycleStates.Confirmed)
@@ -66,23 +80,21 @@ public sealed class SecurityMasterBacktestAssetEventSource(
 
             foreach (var action in actions)
             {
-                if (action.SecurityId != security.SecurityId)
+                if (action.SecurityId != securityId)
                     throw new InvalidOperationException($"Corporate action {action.CorpActId} belongs to another security.");
                 if (activeFrom > from && action.ExDate == activeFrom)
                     throw InvalidTerms(action, "same-day successor actions require an explicit reviewed event ordering");
-                var mapped = await MapAsync(action, currentSymbol, ct).ConfigureAwait(false);
+                var mapped = await MapAsync(action, currentSymbol, master, ct).ConfigureAwait(false);
                 if (mapped is null)
                     continue;
                 result.Add(mapped with { EvidenceReferences = [ActionEvidence(action, retainedAt)] });
-                if (mapped.HasPositionTransformation && mapped.TargetSymbol is not null)
+                if (mapped.TargetSymbol is not null)
                 {
                     currentSymbol = mapped.DestinationSymbol;
-                    var successorId = action.AcquirerSecurityId ?? action.NewSecurityId ?? security.SecurityId;
-                    if (successorId != security.SecurityId)
+                    var successorId = action.AcquirerSecurityId ?? action.NewSecurityId ?? securityId;
+                    if (successorId != securityId)
                     {
-                        var successor = await securityQuery!.GetByIdAsOfAsync(successorId, mapped.EffectiveAt, ct).ConfigureAwait(false)
-                            ?? throw InvalidTerms(action, "successor details are unavailable");
-                        pending.Enqueue((successor, currentSymbol, action.ExDate));
+                        pending.Enqueue((successorId, currentSymbol, action.ExDate));
                         break; // The source security has been absorbed; subsequent events belong to its successor.
                     }
                 }
@@ -114,7 +126,8 @@ public sealed class SecurityMasterBacktestAssetEventSource(
             .ThenBy(static item => item.HasPositionTransformation ? 0 : 1).ToArray();
     }
 
-    private async Task<AssetEvent?> MapAsync(CorporateActionDto action, string symbol, CancellationToken ct)
+    private static async Task<AssetEvent?> MapAsync(
+        CorporateActionDto action, string symbol, ISecurityMasterQueryService? master, CancellationToken ct)
     {
         var type = CorporateActionEventTypes.Normalize(action.EventType);
         var at = new DateTimeOffset(action.ExDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
@@ -148,13 +161,14 @@ public sealed class SecurityMasterBacktestAssetEventSource(
             case CorporateActionEventTypes.SymbolChange:
                 var targetId = action.AcquirerSecurityId ?? action.NewSecurityId ??
                     (type == CorporateActionEventTypes.SymbolChange ? action.SecurityId : (Guid?)null);
-                if (targetId is null || securityQuery is null)
+                if (targetId is null || master is null)
                     throw InvalidTerms(action, "a resolvable successor security is required");
-                var target = await securityQuery.GetByIdAsOfAsync(targetId.Value, at, ct).ConfigureAwait(false);
-                var targetSymbol = target?.Identifiers.FirstOrDefault(id => id.Kind == SecurityIdentifierKind.Ticker &&
-                    id.ValidFrom <= at && (id.ValidTo is null || id.ValidTo > at))?.Value;
-                if (string.IsNullOrWhiteSpace(targetSymbol))
-                    throw InvalidTerms(action, "the successor has no ticker at the effective date");
+                var target = await master.GetByIdAsOfAsync(targetId.Value, at, ct).ConfigureAwait(false);
+                if (target?.SecurityId != targetId.Value)
+                    throw InvalidTerms(action, "successor details are unavailable or belong to another security");
+                var targetSymbol = SuccessorTicker(action, target, at);
+                if (type == CorporateActionEventTypes.SymbolChange && targetSymbol == symbol)
+                    throw InvalidTerms(action, "the successor ticker is unchanged at the effective date");
                 var ratio = type == CorporateActionEventTypes.SymbolChange ? 1m : action.ExchangeRatio;
                 if (ratio is not > 0m)
                     throw InvalidTerms(action, "positive exchange ratio is required");
@@ -164,12 +178,26 @@ public sealed class SecurityMasterBacktestAssetEventSource(
                 return new AssetEvent(at, symbol,
                     type == CorporateActionEventTypes.SymbolChange ? AssetEventType.SymbolChange : AssetEventType.Merger,
                     CashPerShare: consideration, PositionFactor: ratio.Value,
-                    TargetSymbol: targetSymbol.Trim().ToUpperInvariant(), Description: description);
+                    TargetSymbol: targetSymbol, Description: description);
             case CorporateActionEventTypes.NameChange:
                 return null; // Display metadata has no simulation accounting effect.
             default:
-                throw InvalidTerms(action, $"automatic {type} simulation accounting is not supported; supply reviewed AssetEvents and disable ApplyStoredCorporateActions");
+                throw InvalidTerms(action, $"automatic {type} simulation accounting is not supported; supply reviewed AssetEvents and disable automatic population");
         }
+    }
+
+    private static string SuccessorTicker(CorporateActionDto action, SecurityDetailDto target, DateTimeOffset at)
+    {
+        var active = target.Identifiers.Where(id => id.Kind == SecurityIdentifierKind.Ticker &&
+            id.ValidFrom <= at && (id.ValidTo is null || id.ValidTo > at)).ToArray();
+        var hasPrimary = active.Any(id => id.IsPrimary);
+        var symbols = active.Where(id => !hasPrimary || id.IsPrimary)
+            .Select(id => id.Value.Trim().ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToArray();
+        if (symbols.Length > 1)
+            throw InvalidTerms(action, "the successor has ambiguous tickers at the effective date");
+        if (symbols.Length == 0 || symbols[0].Length == 0)
+            throw InvalidTerms(action, "the successor has no ticker at the effective date");
+        return symbols[0];
     }
 
     private static InvalidOperationException InvalidTerms(CorporateActionDto action, string reason) =>

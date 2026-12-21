@@ -188,7 +188,14 @@ public sealed partial class BacktestEngine(
             {
                 AssetEvents = SecurityMasterBacktestAssetEventSource.Merge(storedEvents, request.AssetEvents ?? [])
             };
-            var successorSymbols = request.AssetEvents.Where(static item => item.TargetSymbol is not null)
+        }
+
+        // Resolve explicit population before freezing the replay universe. Keep the original
+        // request intact so generated events are never fingerprinted as manual overrides.
+        var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, ct).ConfigureAwait(false);
+        if (resolvedAssetEvents is not null && (storedActionSource is not null || request.AssetEvents is null))
+        {
+            var successorSymbols = resolvedAssetEvents.Where(static item => item.TargetSymbol is not null)
                 .Select(static item => item.DestinationSymbol).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if (successorSymbols.Length > 0)
             {
@@ -260,7 +267,6 @@ public sealed partial class BacktestEngine(
         var symbolOrder = replaySymbols.Select((symbol, rank) => (symbol, rank))
             .ToDictionary(static pair => pair.symbol, static pair => pair.rank, StringComparer.OrdinalIgnoreCase);
 
-        var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, ct).ConfigureAwait(false);
         var portfolioActionAccounting = !rawCanonical && (storedActionSource is not null || resolvedAssetEvents is { Count: > 0 });
         IReadOnlyList<IAsyncEnumerable<MarketEvent>> streams = [];
         if (rawCanonical)
