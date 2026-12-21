@@ -577,6 +577,12 @@
           "notes": "Capture the Notification center screen from the registered WPF shell catalog."
         },
         {
+          "title": "Obligations",
+          "pageTag": "ObligationAgenda",
+          "captureName": "wpf-obligation-agenda",
+          "notes": "Capture the Obligations screen from the registered WPF shell catalog."
+        },
+        {
           "title": "Workflow library",
           "pageTag": "WorkflowLibrary",
           "captureName": "wpf-workflow-library",
