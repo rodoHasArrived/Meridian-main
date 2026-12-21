@@ -5,6 +5,7 @@ import { MarkFreshnessCell } from "@/components/meridian/mark-freshness-cell";
 import { presentMarkFreshness } from "@/lib/mark-freshness";
 import { previewValuationMarks } from "@/lib/api/mark-freshness.api";
 import type { DailyValuationScheduleWorkItem, ValuationFreshnessPreviewDto } from "@/types";
+import { TimeText } from "@/components/ui/time-text";
 
 export function useValuationMarkPreview(schedule: DailyValuationScheduleWorkItem | null) {
   const key = JSON.stringify(schedule);
@@ -46,7 +47,7 @@ export function ValuationMarkPreviewPanel({ preview }: { preview: ReturnType<typ
         : "No current impact preview. A refresh is required when the schedule, scope, or policy changes.")}
     </div>
     {result && <>
-      <p className="text-xs text-muted-foreground">Assessed {result.evaluatedAtUtc}. Approval rechecks current evidence.</p>
+      <p className="text-xs text-muted-foreground">Assessed <TimeText value={result.evaluatedAtUtc} precision="second" />. Approval rechecks current evidence.</p>
       <div className="overflow-x-auto"><TableWorkbench<(typeof result.positions)[number]> workbenchId="accounting-mark-preview" sourceKey={JSON.stringify(result.positions)} rows={result.positions} columns={[{id:"field-0",label:"Position",exportValue:position=>position.symbol,render:position=><>{position.symbol}<div className="text-xs text-muted-foreground">{position.financialAccountId ?? "Account unavailable"}</div></>},
 {id:"field-1",label:"Mark readiness",exportValue:position=>JSON.stringify(presentMarkFreshness(position)),render:position=><><MarkFreshnessCell mark={presentMarkFreshness(position)} /></>},
 {id:"field-2",label:"Reason",exportValue:position=>position.blockReason,render:position=><>{position.blockReason ?? "Current"}</>}]} getRowId={position=>`mark-preview-${result.positions.indexOf(position)}`} getSearchText={position=>[position.symbol,JSON.stringify(presentMarkFreshness(position)),position.blockReason].join(" ")} completePopulation sourceDescription="Current valuation freshness preview; no missing mark is substituted by a synthetic observation." ariaLabel="Valuation mark preview positions" emptyText="No source records returned." /></div>
