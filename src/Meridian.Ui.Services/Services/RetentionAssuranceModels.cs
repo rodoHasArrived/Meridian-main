@@ -98,6 +98,12 @@ public sealed class LegalHold
 /// </summary>
 public sealed class RetentionDryRunResult
 {
+    /// <summary>True only when the configured host accepted the exact set for review.</summary>
+    public bool HasHostPreview { get; set; }
+
+    /// <summary>Why this result is limited to desktop planning.</summary>
+    public string? CleanupBlockedReason { get; set; }
+
     public RetentionPolicy PolicyApplied { get; set; } = new();
     public DateTime ExecutedAt { get; set; }
     public List<FileToDelete> FilesToDelete { get; set; } = new();
@@ -139,6 +145,7 @@ public sealed class FileToDelete
 /// </summary>
 public sealed class SkippedFileInfo
 {
+    public bool ProtectedByHost { get; set; }
     public string Path { get; set; } = string.Empty;
     public string Symbol { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
@@ -183,6 +190,9 @@ public sealed class VerifiedFile
 /// </summary>
 public sealed class RetentionAuditReport
 {
+    /// <summary>Correlates the desktop report with the host's durable disposition evidence.</summary>
+    public string? HostReceiptId { get; set; }
+
     public string Id { get; set; } = Guid.NewGuid().ToString();
     public DateTime ExecutedAt { get; set; }
     public CleanupStatus Status { get; set; }

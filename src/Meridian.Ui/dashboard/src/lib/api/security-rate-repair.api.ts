@@ -61,8 +61,15 @@ export async function discoverRateRepairs(options: ApiRequestOptions = {}, page 
     throw new Error("Source scan completeness or exact record authority is unavailable. Refresh the queue after the source response is repaired.");
   return result;
 }
-export function listRateRepairBatches(options: ApiRequestOptions = {}): Promise<RateRepairBatch[]> {
-  return apiGetJson(base, authoritative(options));
+export interface RateRepairSummary {
+  batchId: string; createdAtUtc: string; sourceSystem: string; itemCount: number;
+}
+export async function listRateRepairBatches(options: ApiRequestOptions = {}): Promise<RateRepairSummary[]> {
+  const rows = await apiGetJson<RateRepairSummary[]>(`${base}?summary=true`, authoritative(options));
+  if (!Array.isArray(rows) || rows.some(row => !row?.batchId?.trim() || !row.sourceSystem?.trim()
+    || !Number.isFinite(Date.parse(row.createdAtUtc)) || !Number.isSafeInteger(row.itemCount) || row.itemCount < 1))
+    throw new Error("Retained repair batch summaries are incomplete. Refresh the queue.");
+  return rows;
 }
 export async function getRateRepairBatch(batchId: string, options: ApiRequestOptions = {}): Promise<RateRepairBatch> {
   return assertBatch(await apiGetJson<RateRepairBatch>(batchPath(batchId), authoritative(options)), batchId);

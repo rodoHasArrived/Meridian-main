@@ -1,3 +1,5 @@
+using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.Ledger;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
@@ -259,6 +261,15 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
                 if (!AddRecord(records, values, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes, _limits))
                 {
                     return EmptyResult(profileId, issues);
+                }
+                if (records.Count > recordsBefore
+                    && string.Equals(Attribute(trade, "assetCategory"), "BOND", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(Attribute(trade, "buySell"), "BUY", StringComparison.OrdinalIgnoreCase))
+                {
+                    var preview = BondPurchase(trade, records[^1], profile);
+                    records[^1] = records[^1] with { JournalPreview = preview };
+                    if (preview.ReviewReason is { } reason)
+                        issues.Add(StatementParseIssue.Error("COMPONENT_REVIEW", reason, rowNumber, "netCash"));
                 }
                 activities.Add(BuildTradeActivity(trade, statementAccountId, profile));
 
@@ -578,6 +589,17 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             return EmptyResult(profileId, issues);
         }
 
+        // A repeated trade identity may be a partial correction. Do not select a winner by file order.
+        var measuredTrades = records.Select((record, index) => (record, index))
+            .Where(item => item.record.JournalPreview is not null && item.record.ExternalTransactionId is not null);
+        foreach (var group in measuredTrades.GroupBy(item => item.record.ExternalTransactionId).Where(g => g.Count() > 1))
+        {
+            const string reason = "Repeated bond purchase identity. Review the original and any corrections together.";
+            issues.Add(StatementParseIssue.Error("COMPONENT_REVIEW", reason));
+            foreach (var (record, index) in group)
+                records[index] = record with { JournalPreview = record.JournalPreview! with { ReviewReason = reason, JournalLines = [] } };
+        }
+
         if (records.Count == 0 && statements.Length > 0)
         {
             issues.Add(StatementParseIssue.Warning(
@@ -644,6 +666,40 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             ReportedStart = statements.Length == 1 && TryDateAttribute(statements[0], profile, out var start, "fromDate") ? start : null,
             ReportedEnd = statements.Length == 1 && TryDateAttribute(statements[0], profile, out var end, "toDate") ? end : null
         };
+    }
+
+    private static ActivityJournalPreview BondPurchase(
+        XElement trade, StatementCanonicalRecord record, StatementMappingProfileDocument profile)
+    {
+        var revision = Attribute(trade, "sourceRevision") is not { } raw ? 1
+            : int.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+                ? parsed : 0;
+        ActivityComponent Part(string id, string field, string? currency = null)
+        {
+            var value = DecimalAttribute(trade, profile, field);
+            return new(id, -value, currency?.ToUpperInvariant() ?? record.Currency,
+                field, record.ExternalTransactionId, revision);
+        }
+
+        var components = new List<ActivityComponent>
+        {
+            Part(AccountingEconomicComponents.Principal, "proceeds"),
+            Part(AccountingEconomicComponents.AccruedInterest, "accruedInt"),
+            Part(AccountingEconomicComponents.Commission, "ibCommission", Attribute(trade, "ibCommissionCurrency"))
+        };
+        if (Attribute(trade, "withholdingTax") is not null)
+            components.Add(Part(AccountingEconomicComponents.WithholdingTax, "withholdingTax"));
+        if (Attribute(trade, "otherFees") is not null)
+            components.Add(Part(AccountingEconomicComponents.Fee, "otherFees"));
+        // The connector's legacy proceeds fallback is not evidence of settlement cash.
+        var draft = MeasuredActivityJournal.Preview(MeasuredActivityJournal.Purchase,
+            new("cash", DecimalAttribute(trade, profile, "netCash"), record.Currency,
+                "netCash", record.ExternalTransactionId, revision), components);
+        if (revision > 1 || Attribute(trade, "origTradeID") is not null)
+            return draft with { JournalLines = [], ReviewReason = "Correction requires adjustment review against the original trade." };
+        if (DecimalAttribute(trade, profile, "taxes") is not (null or 0m))
+            return draft with { JournalLines = [], ReviewReason = "Classify the reported taxes before drafting this purchase." };
+        return draft;
     }
 
     private static BrokerageActivityEventDto BuildTradeActivity(

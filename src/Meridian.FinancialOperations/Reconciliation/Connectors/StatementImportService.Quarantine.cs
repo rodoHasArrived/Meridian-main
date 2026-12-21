@@ -74,6 +74,8 @@ public sealed partial class StatementImportService
             "Include", null, "AcceptedPendingRepair", null, [])).ToArray();
         var source = ReviewPath(review.ReviewId, "source");
         var preview = ReviewPath(review.ReviewId, "preview");
+        var publication = publications is null ? null : await publications.RetainAsync(
+            request, parse, new Dictionary<int, string>(), lines, ct).ConfigureAwait(false);
         var result = new StatementImportCommitResultDto(string.Empty, false, outcomes.Length, BuildKindSummaries(parse.Records),
             0, 0, $"reconciliation/statement-import-reviews/{Path.GetFileName(source)}",
             $"reconciliation/statement-import-reviews/{Path.GetFileName(preview)}", "Quarantined",
@@ -81,6 +83,7 @@ public sealed partial class StatementImportService
         {
             ReviewId = review.ReviewId,
             QuarantinedRows = lines,
+            StatementPublication = publication,
             RowOutcomes = outcomes.Take(ReviewPageSize).ToArray(),
             TotalRows = outcomes.Length,
             OutcomesRoute = ReviewRoute(review.ReviewId, "outcomes")

@@ -14,12 +14,14 @@ namespace Meridian.Ui.Shared.Services;
 /// interest/coupon and principal/paydown types are classified. Dividends are not returned until
 /// expected dividend events exist, since each would otherwise report as unexpected.
 /// </remarks>
-public sealed class BrokerageSyncActualCashActivitySource : ISecurityActualCashActivitySource
+public sealed class BrokerageSyncActualCashActivitySource : ICoveredSecurityActualCashActivitySource
 {
     public const string SourceName = "brokerage-sync";
 
     private readonly Func<Guid, CancellationToken, Task<FundAccountBrokerageSyncActivityDto?>> _loadActivity;
     private readonly Func<Guid, CancellationToken, Task<IReadOnlyList<FundAccountBrokerageCashTransactionDto>>>? _loadCashHistory;
+
+    private readonly Func<Guid, DateOnly?, DateOnly?, CancellationToken, Task<BrokerageCashFlowSummaryDto>>? _loadWindow;
 
     /// <param name="loadActivity">Loads the account's current sync projection.</param>
     /// <param name="loadCashHistory">
@@ -28,13 +30,16 @@ public sealed class BrokerageSyncActualCashActivitySource : ISecurityActualCashA
     /// in the period, and it is used even when the projection is stale because each retained row
     /// was a real provider observation.
     /// </param>
+    /// <param name="loadWindow">Checksummed, bounded cash coverage for the active account. A snapshot alone cannot prove absence.</param>
     public BrokerageSyncActualCashActivitySource(
         Func<Guid, CancellationToken, Task<FundAccountBrokerageSyncActivityDto?>> loadActivity,
-        Func<Guid, CancellationToken, Task<IReadOnlyList<FundAccountBrokerageCashTransactionDto>>>? loadCashHistory = null)
+        Func<Guid, CancellationToken, Task<IReadOnlyList<FundAccountBrokerageCashTransactionDto>>>? loadCashHistory = null,
+        Func<Guid, DateOnly?, DateOnly?, CancellationToken, Task<BrokerageCashFlowSummaryDto>>? loadWindow = null)
     {
         ArgumentNullException.ThrowIfNull(loadActivity);
         _loadActivity = loadActivity;
         _loadCashHistory = loadCashHistory;
+        _loadWindow = loadWindow;
     }
 
     public async Task<IReadOnlyList<SecurityActualCashActivity>> GetActualActivityAsync(
@@ -42,8 +47,14 @@ public sealed class BrokerageSyncActualCashActivitySource : ISecurityActualCashA
         DateOnly periodStart,
         DateOnly periodEnd,
         CancellationToken ct = default)
+        => (await GetEvidenceAsync(positions, periodStart, periodEnd, ct).ConfigureAwait(false)).Rows;
+
+    public async Task<SecurityActualCashEvidence> GetEvidenceAsync(
+        IReadOnlyList<SecurityMasterAccountingPosition> positions, DateOnly periodStart, DateOnly periodEnd,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(positions);
+        var unavailable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         var rows = new List<SecurityActualCashActivity>();
         foreach (var accountPositions in positions
@@ -51,29 +62,58 @@ public sealed class BrokerageSyncActualCashActivitySource : ISecurityActualCashA
             .GroupBy(static position => position.AccountId, StringComparer.OrdinalIgnoreCase))
         {
             ct.ThrowIfCancellationRequested();
-            if (!Guid.TryParse(accountPositions.Key, out var fundAccountId))
+            if (!Guid.TryParse(accountPositions.Key, out var fundAccountId) || fundAccountId == Guid.Empty)
             {
+                unavailable[accountPositions.Key] = "The position has no linked fund account identifier.";
                 continue;
             }
 
             var projection = await _loadActivity(fundAccountId, ct).ConfigureAwait(false);
-            if (projection is null)
+            if (projection is null || projection.FundAccountId != fundAccountId || !projection.Status.IsLinked
+                || projection.Link.FundAccountId != fundAccountId || projection.Status.FundAccountId != fundAccountId)
             {
+                unavailable[accountPositions.Key] = "There is no activity projection for an active brokerage link.";
                 continue;
             }
 
-            var history = _loadCashHistory is null
-                ? []
-                : await _loadCashHistory(fundAccountId, ct).ConfigureAwait(false);
-            if (history.Count == 0 && projection.Status.IsStale)
+            IReadOnlyList<FundAccountBrokerageCashTransactionDto> cashTransactions;
+            if (_loadWindow is not null)
             {
-                continue;
+                // Reuse the performance reader's retained intervals, scope and checksum.
+                // A relink or concurrent sync between these two reads invalidates the pair.
+                var window = await _loadWindow(fundAccountId, periodStart, periodEnd, ct).ConfigureAwait(false);
+                if (window.FundAccountId != fundAccountId || window.SyncedAt != projection.SyncedAt
+                    || window.LinkId != projection.Link.LinkId || window.ExternalAccountId != projection.Link.ExternalAccountId
+                    || window.ProviderId != projection.Link.ProviderId || window.From != periodStart || window.To != periodEnd)
+                {
+                    unavailable[accountPositions.Key] = "The active account or sync changed during the cash lookup. Retry.";
+                    continue;
+                }
+                if (window.Coverage?.Status != "Covered")
+                    unavailable[accountPositions.Key] = "Brokerage activity does not establish complete cash coverage for this period.";
+                cashTransactions = window.Entries.Select(e => new FundAccountBrokerageCashTransactionDto(
+                    e.TransactionId, e.TransactionType, e.Amount, e.Currency, e.PostedAt, e.Symbol, e.Description)
+                {
+                    CanonicalCategory = e.CategoryInferredFromText && e.Category == PerformanceReturnFigures.UnclassifiedCategory
+                        ? null : e.Category
+                }).ToArray();
+            }
+            else
+            {
+                var history = _loadCashHistory is null
+                    ? []
+                    : await _loadCashHistory(fundAccountId, ct).ConfigureAwait(false);
+                unavailable[accountPositions.Key] = "No verified history interval was supplied for this period.";
+                cashTransactions = history.Count > 0 ? history : projection.Status.IsStale ? [] : projection.CashTransactions;
             }
 
-            var cashTransactions = history.Count > 0 ? history : projection.CashTransactions;
+            if (projection.Status.IsStale)
+                unavailable[accountPositions.Key] = "Brokerage activity is stale. Refresh the account before concluding cash is missing.";
 
+            // Normalize both sides before counting IDs so padding cannot hide a second holding.
             var securityBySymbol = accountPositions
-                .GroupBy(static position => position.Symbol, StringComparer.OrdinalIgnoreCase)
+                .Where(static position => !string.IsNullOrWhiteSpace(position.Symbol))
+                .GroupBy(static position => position.Symbol.Trim(), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(
                     static group => group.Key,
                     // A shared ticker needs the dated expectations to resolve its identity.
@@ -82,15 +122,37 @@ public sealed class BrokerageSyncActualCashActivitySource : ISecurityActualCashA
 
             foreach (var cash in cashTransactions)
             {
+                // The retained window includes both UTC calendar dates.
                 var payDate = DateOnly.FromDateTime(cash.PostedAt.UtcDateTime);
-                if (string.IsNullOrWhiteSpace(cash.Symbol)
-                    || payDate < periodStart
-                    || payDate > periodEnd
-                    || !securityBySymbol.TryGetValue(cash.Symbol.Trim(), out var securityId)
-                    || Classify(cash.TransactionType) is not { } classification)
+                if (payDate < periodStart || payDate > periodEnd)
+                    continue;
+                var classification = Classify(cash.TransactionType);
+                var category = cash.CanonicalCategory;
+                var categoryKind = category switch
                 {
+                    "Interest" or "Coupon" or "Income" => "Income",
+                    "Principal" or "Paydown" => "Principal",
+                    _ => null
+                };
+                if (string.IsNullOrWhiteSpace(cash.Symbol))
+                {
+                    if (classification is not null || categoryKind is not null)
+                        unavailable[accountPositions.Key] = "An interest or principal observation has no security identifier. Review the account activity.";
                     continue;
                 }
+                if (!securityBySymbol.TryGetValue(cash.Symbol.Trim(), out var securityId))
+                    continue;
+
+                // A typed conflict (including a rejected account, currency or amount) must
+                // not be turned back into a match by a provider code such as INT.
+                if (category is not null && (category == PerformanceReturnFigures.UnclassifiedCategory
+                    || classification != categoryKind))
+                {
+                    unavailable[accountPositions.Key] = "A held security has unclassified or conflicting cash activity. Review the source evidence.";
+                    continue;
+                }
+                if (classification is null)
+                    continue;
 
                 // Signed as the broker reported it: a reversal or correction must net against the
                 // receipt it corrects, not count as a second receipt.
@@ -106,11 +168,12 @@ public sealed class BrokerageSyncActualCashActivitySource : ISecurityActualCashA
                     IncomeAmount: classification == "Income" ? amount : 0m,
                     payDate,
                     classification,
-                    EvidenceLink: projection.RawSnapshotPath));
+                    EvidenceLink: projection.RawSnapshotPath)
+                { Currency = cash.Currency?.Trim().ToUpperInvariant() ?? string.Empty });
             }
         }
 
-        return rows;
+        return new(rows, unavailable);
     }
 
     internal static string? Classify(string? transactionType)

@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 691. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 693. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -317,6 +317,23 @@ classDiagram
         +long ExpectedVersion
         +string PreflightDigest
         +string Reason
+    }
+    class Meridian_Contracts_Ledger_ActivityComponent["ActivityComponent"] {
+        +decimal? Amount
+        +string ComponentId
+        +string? Currency
+        +string SourceField
+        +int SourceRevision
+        +string? SourceTransactionId
+    }
+    class Meridian_Contracts_Ledger_ActivityJournalPreview["ActivityJournalPreview"] {
+        +ActivityComponent Cash
+        +string Classification
+        +IReadOnlyList~ActivityComponent~ Components
+        +IReadOnlyList~GeneratedPostingLineDto~ JournalLines
+        +decimal? RemainingCashDifference
+        +string? ReviewReason
+        +string RuleId
     }
     class Meridian_Contracts_Ledger_AllocationRuleBasisDto["AllocationRuleBasisDto"] {
     }
@@ -637,20 +654,6 @@ classDiagram
         +string? PeriodId
         +string Status
     }
-    class Meridian_Contracts_Ledger_CaptureBookFxSettlementLegRequestDto["CaptureBookFxSettlementLegRequestDto"] {
-        +Guid CommandId
-        +string ExpectedPlanHashSha256
-        +BookFxSettlementLegDto Leg
-    }
-    class Meridian_Contracts_Ledger_CaptureClosePlanTemplateRequestDto["CaptureClosePlanTemplateRequestDto"] {
-        +OperationsActionOriginDto ActionOrigin
-        +string? Actor
-        +ClosePreparationCalendarDto Calendar
-        +IReadOnlyList~CloseDeadlineRuleDto~ DeadlineRules
-        +string Name
-        +Guid SourceWorkflowId
-        +Guid? TemplateId
-    }
     Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionBasisDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionOutcomeDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionRequestDto
@@ -679,6 +682,7 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingScenarioImpactDto --> Meridian_Contracts_Ledger_AccountingScenarioImpactKindDto
     Meridian_Contracts_Ledger_AccountingScenarioImpactDto --> Meridian_Contracts_Ledger_AccountingScenarioLineDifferenceDto
     Meridian_Contracts_Ledger_AccountingScenarioLineDifferenceDto --> Meridian_Contracts_Ledger_AccountingTemplateLineSideDto
+    Meridian_Contracts_Ledger_ActivityJournalPreview --> Meridian_Contracts_Ledger_ActivityComponent
     Meridian_Contracts_Ledger_AllocationRuleDto --> Meridian_Contracts_Ledger_AllocationRuleBasisDto
     Meridian_Contracts_Ledger_AssetAccountingDraftCapabilitiesDto --> Meridian_Contracts_Ledger_AssetAccountingApprovalReceiptDto
     Meridian_Contracts_Ledger_AutomatedJournalEvidenceAssessmentDto --> Meridian_Contracts_Ledger_AutomatedJournalEvidenceQualityDto
@@ -698,5 +702,4 @@ classDiagram
     Meridian_Contracts_Ledger_CapitalAccountWorkbenchStatementLineageDto --> Meridian_Contracts_Ledger_CapitalAccountWorkbenchRestatementChangedLineDto
     Meridian_Contracts_Ledger_CapitalPostingWorkpaperDto --> Meridian_Contracts_Ledger_CapitalPostingCurrencyTotalDto
     Meridian_Contracts_Ledger_CapitalPostingWorkpaperDto --> Meridian_Contracts_Ledger_CapitalPostingWorkpaperRowDto
-    Meridian_Contracts_Ledger_CaptureBookFxSettlementLegRequestDto --> Meridian_Contracts_Ledger_BookFxSettlementLegDto
 ```

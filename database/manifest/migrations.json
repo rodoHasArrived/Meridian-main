@@ -1828,6 +1828,87 @@
       "sha256": "ed1e2014b5279d409f77793a30db08e5c712369b303ebd5ddd498f076aecd0b6"
     },
     {
+      "filename": "012_financial_sync_runs.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/012_financial_sync_runs.sql",
+      "schema": "fund_accounts",
+      "sha256": "6bd2b30fdc339a1fee477a7fa4281831dea170ce3a2b4b63335bde9af82b240e"
+    },
+    {
+      "filename": "013_financial_source_revisions.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/013_financial_source_revisions.sql",
+      "schema": "fund_accounts",
+      "sha256": "1823257d390a8fe6e158d18e824931f10505a87ed003c235366e9f75fd759c98"
+    },
+    {
+      "filename": "014_financial_import_controls.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/014_financial_import_controls.sql",
+      "schema": "fund_accounts",
+      "sha256": "abd2685a8a7140bb5a495794bf41a84d94b282630350a5d017f90960b1f0e9a4"
+    },
+    {
+      "filename": "015_financial_sync_publication.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/015_financial_sync_publication.sql",
+      "schema": "fund_accounts",
+      "sha256": "eba12bd82d96afba4fb239b20d72e4fa1c5d2b5f92a1a3fe2a019a73cfc8601e"
+    },
+    {
+      "filename": "016_financial_sync_recovery.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/016_financial_sync_recovery.sql",
+      "schema": "fund_accounts",
+      "sha256": "d5dcbcdc0bf9368f0d00ad85733aeb9e8796cfed523bb7498c116519d5823f22"
+    },
+    {
+      "filename": "017_financial_sync_catalog.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/017_financial_sync_catalog.sql",
+      "schema": "fund_accounts",
+      "sha256": "7468b56ba45855425e34a3f8b7a14e1aad3075ca1abf766a81842eed362b22a9"
+    },
+    {
+      "filename": "018_financial_activity_dispatch.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/018_financial_activity_dispatch.sql",
+      "schema": "fund_accounts",
+      "sha256": "23bb3ca2c0869fa1cabc498f84cd98caaab5e905f6226f3e0455c850fb3d0d76"
+    },
+    {
+      "filename": "019_bank_statement_publication.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/019_bank_statement_publication.sql",
+      "schema": "fund_accounts",
+      "sha256": "3b15e40cf0354caa54383ae98a43f8bdfb1553f0cf4a330da2326ee5182164fb"
+    },
+    {
+      "filename": "020_bank_balance_reassessment.sql",
+      "immutable": true,
+      "migration_set_id": "fund-accounts",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/020_bank_balance_reassessment.sql",
+      "schema": "fund_accounts",
+      "sha256": "99c9595ffeb6fc0c653b7fac0d33b72674e7b1b56ea7a1bd465ab2f1212c2a42"
+    },
+    {
       "filename": "001_banking.sql",
       "immutable": true,
       "migration_set_id": "banking",
@@ -2036,7 +2117,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "3a3c79428a1a5b0e09ca0ff624f45310737c3ea233837f5c09400dfc41baa0b2",
+  "fingerprint": "29151b86e27aa0eb783c497fa6f0f71959d8539fc3c713796c7c5659c198c800",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2344,7 +2425,7 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 226,
+    "files": 235,
     "migration_sets": 13,
     "waivers": 67,
     "warnings": 0

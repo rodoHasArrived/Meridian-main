@@ -94,6 +94,38 @@ public sealed class PlaidHttpClientTransactionSyncTests
         await act.Should().ThrowAsync<InvalidDataException>();
     }
 
+    [Fact]
+    public async Task ReviewRead_QuarantinesInvalidRowAndPreservesPendingLink()
+    {
+        var json = JsonNode.Parse(Page)!;
+        var rows = json["added"]!.AsArray();
+        rows[0]!["pending_transaction_id"] = "pending";
+        var broken = rows[0]!.DeepClone();
+        broken["amount"] = 0.0000001m;
+        rows.Add(broken);
+        using var transport = new HttpClient(new ResponseHandler(json.ToJsonString()));
+        var page = await new PlaidHttpClient(transport).ReadForReviewAsync(
+            new("synthetic", "synthetic", PlaidEnvironmentDto.Sandbox), "synthetic", null, default);
+        page.Added.Should().ContainSingle().Which.PendingTransactionId.Should().Be("pending");
+        page.InvalidRecords.Should().ContainSingle().Which.IssueCode.Should().Be("unrepresentable-amount");
+        await Assert.ThrowsAsync<InvalidDataException>(() => ReadAsync(json.ToJsonString()));
+    }
+
+    [Theory]
+    [InlineData(400, "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION", PlaidFailureKind.PaginationMutation)]
+    [InlineData(400, "ITEM_LOGIN_REQUIRED", PlaidFailureKind.ConsentRequired)]
+    [InlineData(429, "LIMIT", PlaidFailureKind.RateLimited)]
+    [InlineData(503, "UNKNOWN", PlaidFailureKind.Transient)]
+    public async Task ProviderFailures_AreSafeAndActionable(int status, string code, PlaidFailureKind expected)
+    {
+        using var transport = new HttpClient(new ResponseHandler(
+            $$"""{"error_code":"{{code}}","error_message":"private-test-value"}""", (HttpStatusCode)status));
+        var failure = await Assert.ThrowsAsync<PlaidProviderException>(() => new PlaidHttpClient(transport)
+            .SyncTransactionsAsync(new("synthetic", "synthetic", PlaidEnvironmentDto.Sandbox), "synthetic", null));
+        failure.Kind.Should().Be(expected);
+        failure.ToString().Should().NotContain("private-test-value");
+    }
+
     private static async Task<PlaidTransactionsSyncResult> ReadAsync(string json, string? cursor = null)
     {
         using var transport = new HttpClient(new ResponseHandler(json));
@@ -103,10 +135,10 @@ public sealed class PlaidHttpClientTransactionSyncTests
             "synthetic-item-token", cursor);
     }
 
-    private sealed class ResponseHandler(string json) : HttpMessageHandler
+    private sealed class ResponseHandler(string json, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            => Task.FromResult(new HttpResponseMessage(status)
             {
                 Content = new StringContent(json, Encoding.UTF8, "application/json")
             });

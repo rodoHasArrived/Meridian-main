@@ -7,6 +7,7 @@ using Meridian.Application.Composition;
 using Meridian.Application.Config.Credentials;
 using Meridian.Application.DirectLending;
 using Meridian.Application.FundStructure;
+using Meridian.Application.Integrations;
 using Meridian.Application.ProviderRouting;
 using Meridian.Application.Reconciliation;
 using Meridian.Application.SecurityMaster;
@@ -100,6 +101,12 @@ public static partial class WorkstationServiceCollectionExtensions
             ? CompositionConfiguration.Resolve(services)
             : new CompositionConfiguration(hostConfiguration);
         services.TryAddSingleton(configuration);
+        if (bool.TryParse(configuration["MERIDIAN_ECONOMIC_STUDIES_ENABLED"], out var enableStudies) && enableStudies)
+        {
+            services.AddDataProtection();
+            services.TryAddSingleton(sp => new EconomicStudyReceipts(ResolveWorkstationDataDirectory(sp),
+                sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
+        }
         if (configuration.HostConfiguration is { } authenticationConfiguration)
             services.TryAddSingleton(new AuthenticationConfiguration(authenticationConfiguration));
         if (configuration.UsesEnvironment)
@@ -390,13 +397,7 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton(sp => new CostAndFillPresetStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new AnalyticalClassificationStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new PortfolioWatchConditionStore(ResolveConfigDataRoot(sp)));
-        // Retained investment theses. A research record only: promotion, live authorization and
-        // order admission do not read it.
-        services.TryAddSingleton<IInvestmentThesisStore>(sp => new JsonlInvestmentThesisStore(ResolveConfigDataRoot(sp)));
-        services.TryAddSingleton(sp => new InvestmentThesisService(
-            sp.GetRequiredService<IStrategyRepository>(),
-            sp.GetRequiredService<IInvestmentThesisStore>(),
-            sp.GetService<TimeProvider>()));
+        AddStrategyLifecycleRecordServices(services);
         services.TryAddSingleton(sp => new DesignerBacktestService(
             ResolveConfigDataRoot(sp),
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
@@ -565,21 +566,42 @@ public static partial class WorkstationServiceCollectionExtensions
             EvidenceVaultAccountingProductionCertificationEvidenceAuthority>();
         services.TryAddSingleton<AccountingProductionCertificationCommandService>();
         services.TryAddSingleton<AccountingProductionReadinessService>();
+        services.AddDataProtection();
+        services.TryAddSingleton<Meridian.Storage.FundAccounts.IFinancialCursorProtector, FinancialCursorProtector>();
+        services.TryAddSingleton<IFinancialSyncCaller, HttpFinancialSyncCaller>();
+        services.TryAddSingleton(sp => new FinancialSyncMonitorService(
+            sp.GetRequiredService<PlaidSyncScopeResolver>(), sp.GetRequiredService<IPlaidConnectionRepository>(),
+            sp.GetService<Meridian.Storage.FundAccounts.IFinancialSyncStore>(),
+            (request, recovery, ct) => sp.GetRequiredService<PlaidWorkstationService>()
+                .SyncGovernedAsync(request, false, recovery, ct)));
         services.TryAddSingleton(ResolvePlaidOptions);
         services.TryAddSingleton<IPlaidConnectionRepository>(sp =>
             new FilePlaidConnectionRepository(ResolveWorkstationDataDirectory(sp), sp.GetRequiredService<IAtomicFileWriter>()));
         services.TryAddSingleton<IPlaidClient>(sp =>
             new PlaidHttpClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(PlaidHttpClient))));
+        services.TryAddSingleton(sp => new PlaidSyncScopeResolver(
+            sp.GetRequiredService<Meridian.Application.UI.ConfigStore>(),
+            sp.GetRequiredService<Meridian.DataIntegration.Credentials.IProviderCredentialStore>(),
+            sp.GetRequiredService<IFinancialSyncCaller>(),
+            sp.GetService<IFundAccountService>(), sp.GetRequiredService<PlaidOptions>(),
+            PlaidConnectionBinding.Read(hostConfiguration ?? sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build()),
+            sp.GetRequiredService<ProviderCredentialOwnershipPolicy>()));
         services.TryAddSingleton(sp => new PlaidWorkstationService(
             sp.GetRequiredService<IPlaidClient>(), sp.GetRequiredService<IPlaidConnectionRepository>(),
             sp.GetRequiredService<LegacyProviderRuntimeCredentialStore>(), sp.GetRequiredService<PlaidOptions>(),
-            sp.GetRequiredService<ILogger<PlaidWorkstationService>>(), sp.GetService<IFundAccountService>(), sp.GetService<Meridian.FinancialOperations.Banking.IBankingService>()));
+            sp.GetRequiredService<ILogger<PlaidWorkstationService>>(), sp.GetService<IFundAccountService>(), sp.GetService<Meridian.FinancialOperations.Banking.IBankingService>(),
+            sp.GetRequiredService<PlaidSyncScopeResolver>(), sp.GetService<Meridian.Storage.FundAccounts.IFinancialSyncStore>()));
         services.TryAddSingleton<IPlaidIngestionService>(sp => sp.GetRequiredService<PlaidWorkstationService>());
+        services.AddHostedService<FinancialSyncRecoveryWorker>();
+        services.AddHostedService<FinancialActivityDispatcher>();
         services.TryAddSingleton<IPlaidTransferService>(sp => sp.GetRequiredService<PlaidWorkstationService>());
         services.TryAddSingleton(sp => new BankFeedTransportService(
             sp.GetRequiredService<IFundAccountService>(),
             sp.GetServices<IEtlSourceReader>(),
-            sp.GetService<IPlaidIngestionService>()));
+            sp.GetService<IPlaidIngestionService>(),
+            sp.GetService<StatementPublicationCoordinator>(),
+            sp.GetService<Meridian.FinancialOperations.Reconciliation.Connectors.StatementMappingProfileCatalog>(),
+            sp.GetService<Meridian.Contracts.Tenancy.IFundProfileTenancyRegistry>()));
         services.TryAddSingleton(sp => configuration.UsesEnvironment
             ? BrokeragePortfolioSyncOptions.Default
             : BrokeragePortfolioSyncOptions.Default with
@@ -1258,14 +1280,21 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetService<Meridian.Contracts.EntityMaster.IEntityMasterStore>(),
             sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>()));
         services.TryAddSingleton<ISecurityMasterAccountingEventSourceAdapter>(sp =>
-            new SecurityMasterAccountingEventSourceAdapter(
-                sp.GetService<ContractSecurityMasterQueryService>(),
+        {
+            var securities = sp.GetService<ContractSecurityMasterQueryService>();
+            var terms = sp.GetService<ISecurityTermsValidTimeReader>();
+            var canReadCoupons = securities is not null && terms is not null;
+            return new SecurityMasterAccountingEventSourceAdapter(
+                securities,
                 sp.GetService<IAssetOperationsQueryService>(),
                 sp.GetService<ISecurityActualCashActivitySource>()
                     ?? (sp.GetService<BrokeragePortfolioSyncService>() is { } brokerageSync
-                        ? new BrokerageSyncActualCashActivitySource(brokerageSync.GetActivityForActiveLinkAsync, brokerageSync.GetCashTransactionHistoryAsync)
+                        ? new BrokerageSyncActualCashActivitySource(brokerageSync.GetActivityForActiveLinkAsync, loadWindow: brokerageSync.GetCashFlowAsync)
                         : null),
-                sp.GetService<ISecurityTermsValidTimeReader>()));
+                terms,
+                canReadCoupons ? sp.GetService<Meridian.Contracts.FixedIncome.IBondWorkflowService>() : null,
+                canReadCoupons ? sp.GetService<IAccountBondHoldingsSource>() : null);
+        });
         services.TryAddSingleton<FileAccountingConfigurationStore>(sp =>
             new FileAccountingConfigurationStore(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "accounting-configuration.json")));

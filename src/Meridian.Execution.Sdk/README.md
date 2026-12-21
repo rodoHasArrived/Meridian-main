@@ -6,7 +6,7 @@ module_id: SRC-EXECUTION-SDK
 path: src/Meridian.Execution.Sdk
 status: active
 owner_lane: Execution and Fund Accounts
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.Execution.Sdk
@@ -134,7 +134,8 @@ baseline and quality evidence; absent values remain unknown. See
 
 New OMS submissions follow `OrderRequest` → `ValidatedOrder` → `GatewayResolvedOrder` before
 pre-trade risk. `ValidatedOrder.TryCreate` freezes metadata and legs and returns structured
-field errors for blank symbols, undefined order enums, missing price limbs, or conflicting /
+field errors for blank symbols, undefined parent or leg sides, missing legs within a package,
+other undefined order enums, missing price limbs, or conflicting /
 non-positive trailing specifications. Closed pricing variants retain required prices; auxiliary
 paper price hints remain available. Quantity, leg, and instrument-specific price policies remain
 with the existing gateway and risk checks; zero or negative prices are not universally rejected.

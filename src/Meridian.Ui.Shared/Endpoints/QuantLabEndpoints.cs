@@ -7,6 +7,8 @@ using Meridian.Identity.Auth;
 using Meridian.QuantScript.Api;
 using Meridian.QuantScript.Compilation;
 using Meridian.QuantScript.Plotting;
+using Meridian.Storage;
+using Meridian.Storage.Lifecycle;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -24,8 +26,8 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// <remarks>
 /// QuantScript compiles and executes each request in a dedicated, killable worker process with
 /// bounded admission, protocol, output, time, memory, CPU, process-count, and host-data RPC usage.
-/// The worker still has the launching user's file/network permissions, so this is containment for
-/// trusted operators rather than a hostile-code sandbox. Keep the routes behind workstation auth.
+/// The web host requires OS isolation. Submitting source additionally requires an explicit
+/// ExecuteResearchCode grant, separate from managing strategy definitions.
 /// </remarks>
 public static class QuantLabEndpoints
 {
@@ -66,6 +68,10 @@ public static class QuantLabEndpoints
             var parameters = request.Parameters ?? new Dictionary<string, object?>();
             try
             {
+                // Worker inputs are untrusted paths. Only pin the configured host storage root.
+                var storage = services.GetService<StorageOptions>();
+                using var readLease = storage is null ? null
+                    : await MarketDataEvidenceLock.AcquireReadLeaseAsync(storage.RootPath, ct).ConfigureAwait(false);
                 var result = await runner.RunAsync(request.Source, parameters, ct).ConfigureAwait(false);
                 var completedUtc = DateTimeOffset.UtcNow;
                 result = result with
@@ -92,7 +98,8 @@ public static class QuantLabEndpoints
                     statusCode: StatusCodes.Status500InternalServerError);
             }
         })
-        .WithName("RunQuantScript").RequirePermission(UserPermission.ManageStrategies)
+        .WithName("RunQuantScript").RequirePermission(UserPermission.ExecuteResearchCode)
+        .Produces(403)
         .Produces(200)
         .Produces(400)
         .Produces(500)
@@ -348,7 +355,7 @@ public static class QuantLabEndpoints
             return false;
         }
 
-        return (permissions & UserPermission.ManageStrategies) == UserPermission.ManageStrategies;
+        return (permissions & UserPermission.ExecuteResearchCode) == UserPermission.ExecuteResearchCode;
     }
 
     private static IResult QuantLabUnavailable(JsonSerializerOptions jsonOptions)

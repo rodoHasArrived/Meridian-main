@@ -6,9 +6,10 @@
  * loan servicing commands remain desktop-owned.
  */
 
-import { apiGetJson, type ApiRequestOptions } from "@/lib/api";
+import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import { directLendingObligationAgendaEndpoint, directLendingObligationsEndpoint, directLendingPortfolioSummaryEndpoint } from "@/lib/workstation-endpoints";
-import type { LoanObligationAgenda, LoanObligationFulfillment, LoanPortfolioSummary } from "@/types/direct-lending.types";
+import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
+import type { FacilityDraft, FacilityPreview, LoanObligationAgenda, LoanObligationFulfillment, LoanPortfolioSummary } from "@/types/direct-lending.types";
 
 export function getLoanPortfolioSummary(
   options: ApiRequestOptions = {}
@@ -39,4 +40,9 @@ export function getLoanObligationAgenda(
   options: ApiRequestOptions = {}
 ): Promise<LoanObligationAgenda> {
   return apiGetJson<LoanObligationAgenda>(directLendingObligationAgendaEndpoint(query), { ...options, allowDevelopmentFallback: false });
+}
+
+export function previewFacility(loanId: string, asOf: string, draft?: FacilityDraft): Promise<FacilityPreview> {
+  const route = UI_API_ROUTES.DirectLendingFacilityPreview.replace("{loanId:guid}", encodeURIComponent(loanId));
+  return apiPostJson<FacilityPreview>(route, { asOf, draft });
 }

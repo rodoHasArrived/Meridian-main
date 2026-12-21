@@ -63,6 +63,7 @@ export function DataDirectorySection({ environment, labels, api, onSaved }: {
       if (isConfirmedRefusal(reason)) {
         await runPreview(preview.proposedValue, "The host refused the save. Nothing was changed.");
       } else {
+        onSaved();
         const uncertain = "The save could not be confirmed. Check the saved setting before trying again.";
         const current = await runPreview(preview.proposedValue, uncertain);
         if (current?.status === "NoChange") {
@@ -71,7 +72,6 @@ export function DataDirectorySection({ environment, labels, api, onSaved }: {
         } else if (!current) {
           setError(uncertain);
         }
-        onSaved();
       }
       return;
     } finally {
@@ -172,7 +172,7 @@ function describeFailure(reason: unknown, fallback: string): string {
   if (/\b401\b|authentication/i.test(message)) {
     return `${fallback}: sign in first`;
   }
-  return message ? `${fallback}: ${message}` : fallback;
+  return fallback;
 }
 
 function isConfirmedRefusal(reason: unknown): boolean {

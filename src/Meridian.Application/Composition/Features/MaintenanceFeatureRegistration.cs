@@ -53,6 +53,7 @@ internal sealed class MaintenanceFeatureRegistration : IServiceFeatureRegistrati
             sp.GetRequiredService<IMarketDataPreservationHoldStore>(),
             MarketDataDependencyCoverage.ForHost(sp.GetServices<IMarketDataDependencySource>())));
 
+        services.AddSingleton<MarketDataScopedRetention>();
         services.AddSingleton<ScheduledArchiveMaintenanceService>(sp =>
         {
             var loggerFactory = sp.GetRequiredService<ILoggerFactory>();

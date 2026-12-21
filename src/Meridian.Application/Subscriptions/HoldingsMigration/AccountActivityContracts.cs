@@ -1,3 +1,4 @@
+using Meridian.Contracts.Ledger;
 using System.Text.Json.Serialization;
 
 namespace Meridian.Application.Subscriptions.HoldingsMigration;
@@ -33,6 +34,16 @@ public static class AccountActivitySchema
     public const string SourceTransactionId = "source_transaction_id";
     public const string SourceRevision = "source_revision";
 
+    public static readonly IReadOnlyDictionary<string, string> ComponentFields = new Dictionary<string, string>
+    {
+        ["principal"] = AccountingEconomicComponents.Principal,
+        ["accrued_interest"] = AccountingEconomicComponents.AccruedInterest,
+        ["interest"] = AccountingEconomicComponents.Interest,
+        ["commission"] = AccountingEconomicComponents.Commission,
+        ["withholding_tax"] = AccountingEconomicComponents.WithholdingTax,
+        ["other_fees"] = AccountingEconomicComponents.Fee
+    };
+
     /// <summary>Columns written by the canonical export, in order.</summary>
     public static readonly IReadOnlyList<string> CanonicalColumns =
     [
@@ -43,12 +54,12 @@ public static class AccountActivitySchema
     /// <summary>Typed cells and column meanings for the canonical <c>.xlsx</c> export.</summary>
     public static readonly ExchangeWorkbookLayout WorkbookLayout = new(
         "activity",
-        new HashSet<string>(StringComparer.Ordinal) { Quantity, Price, GrossAmount, Fees, NetCashAmount, SourceRevision },
+        new HashSet<string>(ComponentFields.Keys, StringComparer.Ordinal) { Quantity, Price, GrossAmount, Fees, NetCashAmount, SourceRevision },
         new HashSet<string>(StringComparer.Ordinal) { TradeDate, SettlementDate },
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [SchemaVersionField] = "Contract version (1). Other versions are rejected, never reinterpreted.",
-            [ActivityType] = "buy, sell, dividend, interest, fee, deposit, withdrawal, transfer_in or transfer_out.",
+            [ActivityType] = "buy, sell, dividend, interest, fee, deposit, withdrawal, transfer_in, transfer_out or loan_repayment.",
             [AccountId] = "External account identifier. One account per file.",
             [TradeDate] = "Trade (or booking) date.",
             [SettlementDate] = "Settlement date. Empty means unknown; never before the trade date.",
@@ -57,6 +68,12 @@ public static class AccountActivitySchema
             [Quantity] = "Units, as a magnitude; the activity type states direction.",
             [Price] = "Observed price per unit.",
             [GrossAmount] = "Gross consideration or income, as a magnitude.",
+            ["principal"] = "Clean purchase amount or loan principal collected.",
+            ["accrued_interest"] = "Purchased interest or interest already accrued and collected.",
+            ["interest"] = "Interest income not previously recognized.",
+            ["commission"] = "Broker commission. Supply zero for a commission-free bond purchase.",
+            ["withholding_tax"] = "Tax withheld at source.",
+            ["other_fees"] = "Other charges excluding commissions and withholding.",
             [Fees] = "Fees and commissions, as a magnitude. Empty means unknown, never zero.",
             [NetCashAmount] = "Net cash effect, inflow-positive: a buy is negative.",
             [Currency] = "ISO 4217 currency of the cash amounts. Never converted.",
@@ -65,7 +82,7 @@ public static class AccountActivitySchema
         });
 
     /// <summary>Every field a mapping profile may bind to a source column.</summary>
-    public static readonly IReadOnlySet<string> MappableFields = new HashSet<string>(CanonicalColumns, StringComparer.Ordinal);
+    public static readonly IReadOnlySet<string> MappableFields = new HashSet<string>(CanonicalColumns.Concat(ComponentFields.Keys), StringComparer.Ordinal);
 
     /// <summary>
     /// Context fields a profile may declare as a file-wide constant. Types, dates, quantities,
@@ -95,13 +112,14 @@ public static class AccountActivitySchema
             ["deposit"] = AccountActivityType.Deposit,
             ["withdrawal"] = AccountActivityType.Withdrawal,
             ["transfer_in"] = AccountActivityType.TransferIn,
-            ["transfer_out"] = AccountActivityType.TransferOut
+            ["transfer_out"] = AccountActivityType.TransferOut,
+            ["loan_repayment"] = AccountActivityType.LoanRepayment
         };
 
     public static string Code(AccountActivityType type) => Vocabulary.First(pair => pair.Value == type).Key;
 }
 
-public enum AccountActivityType { Buy, Sell, Dividend, Interest, Fee, Deposit, Withdrawal, TransferIn, TransferOut }
+public enum AccountActivityType { Buy, Sell, Dividend, Interest, Fee, Deposit, Withdrawal, TransferIn, TransferOut, LoanRepayment }
 
 /// <summary>
 /// How a source states the direction of its net cash amount. There is no default: the same
@@ -203,6 +221,9 @@ public sealed record StagedActivityRow(
     string? SupersedesContentHash,
     IReadOnlyList<string> SourceValues)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ActivityJournalPreview? JournalPreview { get; init; }
+
     /// <summary>Signed change in units held: buys and transfers in add; sells and transfers out remove.</summary>
     [JsonIgnore]
     public decimal? PositionDelta => ActivityType switch

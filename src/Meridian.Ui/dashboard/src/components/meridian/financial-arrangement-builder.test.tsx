@@ -18,7 +18,7 @@ afterEach(() => vi.resetAllMocks());
 
 const templates: FinancialArrangementTemplate[] = [
   { templateId: "fixed-rate-bullet", title: "Fixed-rate bullet (bond or loan)", description: "", floatingRate: false, repayments: ["Bullet"], calculableFees: ["Upfront"], allowsCalls: true, allowsPrepayment: false, limitations: ["Hypothetical only: nothing is created."] },
-  { templateId: "fixed-rate-amortizing-loan", title: "Amortizing loan", description: "", floatingRate: false, repayments: ["EqualPrincipal"], calculableFees: ["Upfront", "AnnualOpeningBalance"], allowsCalls: false, allowsPrepayment: true, limitations: [] },
+  { templateId: "fixed-rate-amortizing-loan", title: "Amortizing loan", description: "", floatingRate: false, repayments: ["EqualPrincipal", "ExplicitSchedule"], calculableFees: ["Upfront", "AnnualOpeningBalance"], allowsCalls: false, allowsPrepayment: true, limitations: [] },
   { templateId: "floating-rate-loan", title: "Floating-rate loan", description: "", floatingRate: true, repayments: ["Bullet", "EqualPrincipal"], calculableFees: ["Upfront"], allowsCalls: false, allowsPrepayment: true, limitations: [] }
 ];
 
@@ -151,7 +151,7 @@ describe("FinancialArrangementBuilder", () => {
     const draft: ArrangementDraft = {
       templateId: "interest-only-then-amortizing-loan", name: " IO ", currency: "usd", startDate: "2026-01-01", maturityDate: "2030-01-01",
       principal: "100000", paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "6", indexName: "", spread: "", floor: "", cap: "",
-      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "InterestOnlyThenEqualPrincipal", interestOnlyPeriods: "2", upfrontFee: "1", firstCallDate: "", callPrice: "", chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", prepaymentPermitted: false, prepaymentFeeRate: "", perspective: "Borrower"
+      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "InterestOnlyThenEqualPrincipal", interestOnlyPeriods: "2", installments: [], upfrontFee: "1", firstCallDate: "", callPrice: "", chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", prepaymentPermitted: false, prepaymentFeeRate: "", perspective: "Borrower"
     };
     expect(toArrangementDefinition(draft, undefined)).toMatchObject({
       name: "IO", currency: "USD", repayment: { kind: "InterestOnlyThenEqualPrincipal", interestOnlyPeriods: 2 },
@@ -164,7 +164,7 @@ describe("FinancialArrangementBuilder", () => {
     const draft: ArrangementDraft = {
       templateId: "fixed-rate-bullet", name: "Callable", currency: "USD", startDate: "2026-01-01", maturityDate: "2029-01-01",
       principal: "100000", paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "6", indexName: "", spread: "", floor: "", cap: "",
-      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", upfrontFee: "", firstCallDate: "2027-01-01", callPrice: " 102 ",
+      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", installments: [], upfrontFee: "", firstCallDate: "2027-01-01", callPrice: " 102 ",
       chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", prepaymentPermitted: false, prepaymentFeeRate: "", perspective: "Lender"
     };
     expect(toArrangementDefinition(draft, templates[0]).calls).toEqual([{ firstCallDate: "2027-01-01", cleanPricePercentOfPar: "102" }]);
@@ -176,7 +176,7 @@ describe("FinancialArrangementBuilder", () => {
     const draft: ArrangementDraft = {
       templateId: "fixed-rate-amortizing-loan", name: "Prepayable", currency: "USD", startDate: "2026-01-01", maturityDate: "2031-01-01",
       principal: "100000", paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "6", indexName: "", spread: "", floor: "", cap: "",
-      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "EqualPrincipal", interestOnlyPeriods: "", upfrontFee: "", firstCallDate: "", callPrice: "",
+      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "EqualPrincipal", interestOnlyPeriods: "", installments: [], upfrontFee: "", firstCallDate: "", callPrice: "",
       chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", prepaymentPermitted: true, prepaymentFeeRate: " 2 ", perspective: "Lender"
     };
     expect(toArrangementDefinition(draft, templates[1]).prepayment).toEqual({ feeRate: "2" });
@@ -184,5 +184,59 @@ describe("FinancialArrangementBuilder", () => {
     // Absent, not null: a definition without a right keeps its portable JSON and hash.
     expect(toArrangementDefinition({ ...draft, prepaymentPermitted: false }, templates[1])).not.toHaveProperty("prepayment");
     expect(toArrangementDefinition(draft, templates[0])).not.toHaveProperty("prepayment");
+  });
+
+  it("maps explicit principal repayments exactly and states a schedule only for that structure", () => {
+    const draft: ArrangementDraft = {
+      templateId: "fixed-rate-amortizing-loan", name: "Sculpted", currency: "USD", startDate: "2026-01-01", maturityDate: "2029-01-01",
+      principal: "100000", paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "6", indexName: "", spread: "", floor: "", cap: "",
+      fixingDate: "", fixingRate: "", fixingSource: "", repayment: "ExplicitSchedule", interestOnlyPeriods: "",
+      installments: [{ paymentDate: "2027-01-01", amount: " 30000.125 " }, { paymentDate: "2028-01-01", amount: "20000" }],
+      upfrontFee: "", firstCallDate: "", callPrice: "",
+      chargeOpeningBalanceFee: false, openingBalanceFeeRate: "", openingBalanceFeeId: "", prepaymentPermitted: false, prepaymentFeeRate: "", perspective: "Lender"
+    };
+    expect(toArrangementDefinition(draft, templates[1]).repayment).toEqual({
+      kind: "ExplicitSchedule", interestOnlyPeriods: null,
+      schedule: [{ paymentDate: "2027-01-01", amount: "30000.125" }, { paymentDate: "2028-01-01", amount: "20000" }]
+    });
+    // Other structures never carry a schedule key, so their portable JSON and hash are unchanged.
+    expect(toArrangementDefinition({ ...draft, repayment: "EqualPrincipal" }, templates[1]).repayment).not.toHaveProperty("schedule");
+  });
+
+  it("authors explicit repayments in the form and refuses incomplete rows before calling the server", async () => {
+    api.listFinancialArrangementTemplates.mockResolvedValue(templates);
+    api.previewFinancialArrangement.mockResolvedValue(calculated("Sculpted"));
+    render(<FinancialArrangementBuilder />);
+    await screen.findByRole("option", { name: "Amortizing loan" });
+    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "fixed-rate-amortizing-loan" } });
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-01-01" } });
+    fireEvent.change(screen.getByLabelText("Maturity date"), { target: { value: "2029-01-01" } });
+    fireEvent.change(screen.getByLabelText("Principal"), { target: { value: "100000" } });
+    fireEvent.change(screen.getByLabelText("Fixed rate"), { target: { value: "6" } });
+    fireEvent.change(screen.getByLabelText("Repayment"), { target: { value: "ExplicitSchedule" } });
+    expect(screen.getByRole("group", { name: "Explicit principal repayments" })).toHaveTextContent("balloon at maturity");
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview cash flows" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Give every principal repayment a date and an amount");
+    expect(api.previewFinancialArrangement).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add repayment" }));
+    fireEvent.change(screen.getByLabelText("Repayment 1 date"), { target: { value: "2027-01-01" } });
+    fireEvent.change(screen.getByLabelText("Repayment 1 amount"), { target: { value: "3e4" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview cash flows" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("plain decimal numbers");
+    expect(api.previewFinancialArrangement).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Repayment 1 amount"), { target: { value: "30000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add repayment" }));
+    fireEvent.change(screen.getByLabelText("Repayment 2 date"), { target: { value: "2028-01-01" } });
+    fireEvent.change(screen.getByLabelText("Repayment 2 amount"), { target: { value: "20000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove repayment 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview cash flows" }));
+
+    await waitFor(() => expect(api.previewFinancialArrangement).toHaveBeenCalledTimes(1));
+    expect(api.previewFinancialArrangement.mock.calls[0][0].definition.repayment).toEqual({
+      kind: "ExplicitSchedule", interestOnlyPeriods: null, schedule: [{ paymentDate: "2028-01-01", amount: "20000" }]
+    });
   });
 });

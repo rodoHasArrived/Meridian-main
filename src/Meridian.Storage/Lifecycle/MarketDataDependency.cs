@@ -49,9 +49,24 @@ public sealed record MarketDataPartitionScope(
         // A partition moved into a storage tier (root/warm/AAPL/...) keeps the identity it had in the
         // root layout: parse the path inside the tier, not the tier folder as if it were a symbol.
         var location = MarketDataStorageLocation.Resolve(options, fullPath);
-        var parsePath = location.TierName is null || string.IsNullOrWhiteSpace(options.RootPath)
-            ? fullPath
-            : Path.Combine(options.RootPath, location.TierRelativePath);
+        // The parser recognizes the configured root verbatim. A discovery walk returns
+        // absolute paths even for a relative root. Validate the layout before extracting
+        // symbols so a parent directory or old tier cannot masquerade as the instrument.
+        var parts = location.TierRelativePath.Split('/');
+        var expected = options.NamingConvention switch
+        {
+            FileNamingConvention.Flat => 1,
+            FileNamingConvention.ByDate when options.DatePartition == DatePartition.None => 2,
+            FileNamingConvention.BySymbol or FileNamingConvention.ByDate or FileNamingConvention.ByType => 3,
+            FileNamingConvention.BySource or FileNamingConvention.ByAssetClass => 4,
+            FileNamingConvention.Hierarchical => 5,
+            FileNamingConvention.Canonical => 6,
+            _ => 0
+        };
+        if (parts.Length != expected || parts.Any(part => part is "" or "." or ".."))
+            return new MarketDataPartitionScope(null, null, null, null);
+        var parseRoot = string.IsNullOrWhiteSpace(options.RootPath) ? "data" : options.RootPath;
+        var parsePath = Path.Combine(parseRoot, Path.Combine(parts));
 
         ParsedPathMetadata? parsed;
         try
@@ -63,7 +78,7 @@ public sealed record MarketDataPartitionScope(
             parsed = null;
         }
 
-        if (parsed is null)
+        if (parsed is null || !policy.MatchesRetentionLayout(parts, parsed))
             return new MarketDataPartitionScope(null, null, null, null);
 
         var symbol = string.IsNullOrWhiteSpace(parsed.Symbol) || string.Equals(parsed.Symbol, "Unknown", StringComparison.Ordinal)

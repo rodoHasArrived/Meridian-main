@@ -517,7 +517,7 @@ describe("finance standard pages", () => {
     expect(screen.queryByText(/foreign-entry|valid-entry|cash sweep/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Journal references")).not.toBeInTheDocument();
     expect(screen.queryByText("Table options")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Download journal CSV" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download journal CSV (complete period)" })).not.toBeInTheDocument();
     expect(screen.queryByText(/No posted entries match/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry journal" }));
@@ -535,10 +535,10 @@ describe("finance standard pages", () => {
       .mockResolvedValueOnce([]);
     await renderPage(<LedgerExplorerScreen data={data} />, "/accounting/ledger");
     expect(await screen.findByText(/selected ledger period could not be found/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Download journal CSV" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/0 posted entries/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download journal CSV (complete period)" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/0 posted journals · 0 posting lines/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry journal" }));
-    expect(await screen.findByText(/0 posted entries/)).toBeVisible();
+    expect(await screen.findByText(/0 posted journals · 0 posting lines/)).toBeVisible();
     expect(screen.queryByText("Posted journal unavailable")).not.toBeInTheDocument();
   });
 
@@ -572,6 +572,12 @@ describe("finance standard pages", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: /Search by account/ }), { target: { value: "9007199254740993.00" } });
     expect(await screen.findByRole("row", { name: "Ledger totals" })).toHaveTextContent("Balanced");
     expect(table.querySelectorAll("tr.ledger-row--posting")).toHaveLength(3);
+    expect(screen.getByText(/1 posted journal · 3 posting lines/)).toBeVisible();
+    expect(screen.getByText("4 rows")).toBeVisible();
+    fireEvent.change(screen.getByRole("searchbox", { name: /Search by account/ }), { target: { value: "no such journal" } });
+    expect(await screen.findByText(/0 posted journals · 0 posting lines/)).toBeVisible();
+    expect(screen.queryByText(/Select a posting amount/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download journal CSV (complete period)" })).toBeEnabled();
   });
 
   it("selects a retained posting amount by entry identity and exact book, period and fund scope", async () => {
@@ -727,6 +733,7 @@ describe("finance standard pages", () => {
     await renderPage(<LedgerExplorerScreen data={data} />, "/accounting/ledger");
 
     const table = await screen.findByRole("table", { name: "Ledger Explorer results" });
+    expect(screen.getByText(/1 posted journal · 1 posting line for/)).toBeVisible();
     expect(table).not.toHaveTextContent("Evidence status");
     expect(table).not.toHaveTextContent("Linked");
     expect(table).toHaveTextContent("€500.00");
@@ -1442,8 +1449,8 @@ describe("finance standard pages", () => {
     await waitForAsyncEffects();
 
     expect(screen.getByText("Ledger period unconfirmed")).toBeVisible();
-    expect(screen.queryByText(/0 posted entries/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Download journal CSV" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/0 posted journals · 0 posting lines/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download journal CSV (complete period)" })).not.toBeInTheDocument();
 
     // A native select does not emit change when the operator picks the already selected value.
     const periodSelect = screen.getByLabelText("Ledger period");
@@ -1461,7 +1468,7 @@ describe("finance standard pages", () => {
     expect(screen.queryByText("Ledger period unconfirmed")).not.toBeInTheDocument();
     expect(within(periodSelect).queryByRole("option", { name: "Choose a ledger period" })).not.toBeInTheDocument();
     expect(ledgerReportsApi.getLedgerPeriodJournalEntries).toHaveBeenLastCalledWith(LEDGER_PERIOD_ID);
-    expect(screen.getByRole("button", { name: "Download journal CSV" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Download journal CSV (complete period)" })).toBeDisabled();
   });
 
   it("offers no ledger filter it does not apply", async () => {

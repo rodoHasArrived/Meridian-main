@@ -151,7 +151,8 @@ public static class ReconciliationServiceRegistration
             sp.GetRequiredService<StatementMappingProfileCatalog>(),
             sp.GetRequiredService<IStatementRunWorkflowService>(),
             resolveDataRoot(sp),
-            sp.GetRequiredService<StatementIngressLimits>()));
+            sp.GetRequiredService<StatementIngressLimits>(),
+            sp.GetService<IStatementPublicationSink>()));
         services.TryAddSingleton<IStatementImportCommitService>(sp =>
             sp.GetRequiredService<StatementImportService>());
 

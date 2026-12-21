@@ -7,6 +7,7 @@
 
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import {
+  bankStatementReportEndpoint,
   reconciliationStatementRunBreaksEndpoint,
   reconciliationStatementRunManualMatchEndpoint,
   reconciliationStatementRunReconcileEndpoint,
@@ -44,6 +45,27 @@ export function reconcileStatementRun(
     request,
     { ...options, allowDevelopmentFallback: false }
   );
+}
+
+interface BankReport {
+  workflowId: string;
+  statementRunId: string;
+  recoveryAction?: string | null;
+  status: string;
+}
+
+export async function resumeBankComparison(workflowId: string, selectedRunId: string): Promise<BankReport> {
+  const options = { allowDevelopmentFallback: false };
+  const verify = (report: BankReport) => {
+    if (report?.workflowId !== workflowId || !report.statementRunId?.trim()) {
+      throw new Error("The server returned a different statement workflow. Refresh the statement list.");
+    }
+    return report;
+  };
+  const latest = verify(await apiGetJson<BankReport>(bankStatementReportEndpoint(workflowId), options));
+  // Selecting a historical run must never advance a different comparison.
+  if (latest.statementRunId !== selectedRunId) return latest;
+  return verify(await apiPostJson<BankReport>(bankStatementReportEndpoint(workflowId, true), {}, options));
 }
 
 export function getStatementManualMatch(runId: string, signal: AbortSignal) {

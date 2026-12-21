@@ -38,6 +38,8 @@
 
 - [Forecast correction investigations](../../operators/account-oversight.md#investigate-a-correction) are read-only. Trace exact input identities separately from possible same-security consumers. Never treat source review or a proposed replacement as accounting approval.
 
+- [Measured activity](../../reference/account-activity-exchange.md#measured-activity-preview) retains source parts and proposes one journal. Use source cash, preserve missing amounts, and route changed splits through adjustment review.
+
 ## AI Usage
 
 External GL provider work also follows [External GL Providers](../../operators/external-gl-providers.md).
@@ -80,3 +82,6 @@ copy of an executed workflow or calculate authoritative due dates in a workstati
 - Is source evidence retained or referenced?
 - Are period locks, idempotency, and stale-version/concurrency concerns represented where postings can affect balances?
 - Can an auditor explain how the balance was produced?
+
+For [revolving facility previews](../../domain/contractual-cash-flow-projection.md#revolving-facility-preview),
+Lending replays servicing facts against versioned loan terms. Keep draft fees and balances out of the ledger.

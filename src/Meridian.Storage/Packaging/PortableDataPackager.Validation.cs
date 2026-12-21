@@ -214,6 +214,8 @@ public sealed partial class PortableDataPackager
                         Directory.CreateDirectory(destinationDir);
                     }
 
+                    // Recheck links after directory creation and immediately before publication.
+                    ResolveSafeExtractionPath(extractionRoot, entry.FullName);
                     File.Move(stagedPath, destinationPath, overwrite: false);
                     if (!string.IsNullOrEmpty(destinationDir))
                     {
@@ -365,7 +367,22 @@ public sealed partial class PortableDataPackager
                 $"Package entry '{packageRelativePath}' would extract outside the destination directory.");
         }
 
-        return candidatePath;
+        var segments = packageRelativePath.Split('/');
+        if (segments.Any(segment => segment.StartsWith('.')) ||
+            !(packageRelativePath is ManifestFileName or ReadmeFileName ||
+              (segments.Length > 1 && segments[0] is DataDirectory or MetadataDirectory or ScriptsDirectory)))
+        {
+            throw new InvalidDataException($"Package entry '{packageRelativePath}' is outside the allowed package layout.");
+        }
+
+        try
+        {
+            return new Meridian.Core.IO.RootedPathGuard(normalizedRoot).ResolvePath(segments);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            throw new InvalidDataException("Package entry has an unsafe destination.", ex);
+        }
     }
 
     private PackageFormat DetectPackageFormat(string path)

@@ -1,9 +1,11 @@
+using Meridian.Application.Integrations;
 using System.Security.Cryptography;
 using System.Text;
 using Meridian.FinancialOperations.Banking;
 using Meridian.Application.Config.Credentials;
 using Meridian.DataIntegration.Credentials;
 using Meridian.PortfolioRecords.FundAccounts;
+using Meridian.Storage.FundAccounts;
 using Meridian.Contracts.Banking;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Plaid;
@@ -19,6 +21,8 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
 {
     private const string ProviderId = "plaid";
 
+    private readonly PlaidSyncScopeResolver? _scopes;
+    private readonly IFinancialSyncStore? _syncStore;
     private readonly IPlaidClient _client;
     private readonly IPlaidConnectionRepository _repository;
     private readonly IProviderCredentialStore _credentialStore;
@@ -34,8 +38,11 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         PlaidOptions options,
         ILogger<PlaidWorkstationService> logger,
         IFundAccountService? fundAccountService = null,
-        IBankingService? bankingService = null)
+        IBankingService? bankingService = null,
+        PlaidSyncScopeResolver? scopes = null, IFinancialSyncStore? syncStore = null)
     {
+        _scopes = scopes;
+        _syncStore = syncStore;
         _client = client;
         _repository = repository;
         _credentialStore = credentialStore;
@@ -48,7 +55,8 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
     public async Task<PlaidLinkTokenResponse> CreateLinkTokenAsync(PlaidLinkTokenRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var credentials = await ResolveCredentialsAsync(ct).ConfigureAwait(false);
+        var governed = _scopes is null ? null : await _scopes.ForLinkAsync(request.MeridianAccountId, ct).ConfigureAwait(false);
+        var credentials = governed?.Credentials ?? await ResolveCredentialsAsync(ct).ConfigureAwait(false);
         var products = request.Products is { Count: > 0 }
             ? request.Products
             : _options.DefaultProducts ?? PlaidOptions.Default.DefaultProducts!;
@@ -86,7 +94,8 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             return new PlaidInstitutionSearchResult(query ?? string.Empty, Array.Empty<PlaidInstitutionDto>(), RequestId: null);
         }
 
-        var credentials = await ResolveCredentialsAsync(ct).ConfigureAwait(false);
+        var governed = _scopes is { Bindings.Count: > 0 } ? await _scopes.ForLinkAsync(null, ct).ConfigureAwait(false) : null;
+        var credentials = governed?.Credentials ?? await ResolveCredentialsAsync(ct).ConfigureAwait(false);
         var requestedProducts = products is { Count: > 0 }
             ? products
             : _options.DefaultProducts ?? PlaidOptions.Default.DefaultProducts!;
@@ -109,7 +118,26 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var credentials = await ResolveCredentialsAsync(ct).ConfigureAwait(false);
+        var governed = _scopes is null ? null : await _scopes.ForLinkAsync(
+            request.Accounts.FirstOrDefault()?.MeridianAccountId, ct).ConfigureAwait(false);
+        if (governed is not null)
+        {
+            if (request.Accounts.Count != governed.Accounts.Count ||
+                request.Accounts.Select(a => a.PlaidAccountId).Distinct(StringComparer.Ordinal).Count() != request.Accounts.Count)
+                throw PlaidSyncScopeResolver.Denied();
+            request = request with
+            {
+                Accounts = request.Accounts.Select(link =>
+                {
+                    var trusted = governed.Accounts.SingleOrDefault(b => b.ExternalAccountId == link.PlaidAccountId);
+                    if (trusted is null || (link.MeridianAccountId.HasValue && link.MeridianAccountId != trusted.AccountId) ||
+                        (link.EntityId.HasValue && link.EntityId != trusted.EntityId))
+                        throw PlaidSyncScopeResolver.Denied();
+                    return link with { MeridianAccountId = trusted.AccountId, EntityId = trusted.EntityId };
+                }).ToArray()
+            };
+        }
+        var credentials = governed?.Credentials ?? await ResolveCredentialsAsync(ct).ConfigureAwait(false);
         var exchange = await _client.ExchangePublicTokenAsync(credentials, request.PublicToken, ct).ConfigureAwait(false);
         await using var lease = await _repository.AcquireItemSyncLeaseAsync(exchange.ItemId, ct).ConfigureAwait(false);
         var items = await _repository.ListItemsAsync(ct).ConfigureAwait(false);
@@ -120,6 +148,9 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             || request.Accounts.Select(account => account.PlaidAccountId).Distinct(StringComparer.Ordinal).Count() != request.Accounts.Count)
             throw new InvalidOperationException("Plaid account bindings require unique, nonempty external account IDs.");
         var previous = items.FirstOrDefault(item => item.ItemId == exchange.ItemId);
+        if ((governed is not null && governed.Binding.ItemId != exchange.ItemId) ||
+            (previous?.FinancialOwnerKey is not null && previous.FinancialOwnerKey != governed?.Binding.Scope.Key))
+            throw PlaidSyncScopeResolver.Denied();
         if (previous is not null)
         {
             if (previous.Environment != credentials.Environment)
@@ -134,7 +165,10 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             }
         }
         var accessTokenKey = FilePlaidConnectionRepository.BuildAccessTokenKey(exchange.ItemId);
-        await _credentialStore.SaveAsync(
+        if (governed is not null)
+            await _scopes!.SaveTokenAsync(governed, accessTokenKey, exchange.AccessToken, ct).ConfigureAwait(false);
+        else
+            await _credentialStore.SaveAsync(
                 new ProviderCredentialSaveRequest(
                     ProviderId,
                     new Dictionary<string, string?>
@@ -165,7 +199,8 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             ConsentExpiresAt: null,
             LastWebhookType: null,
             LastWebhookCode: null,
-            LastError: null);
+            LastError: null)
+        { FinancialOwnerKey = governed?.Binding.Scope.Key };
         var accounts = request.Accounts.Select(account => new PlaidAccountDto(
             account.PlaidAccountId,
             exchange.ItemId,
@@ -182,20 +217,56 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         return new PlaidPublicTokenExchangeResult(await _repository.GetItemAsync(item.ItemId, ct).ConfigureAwait(false) ?? item, accounts, exchange.RequestId);
     }
 
-    public Task<IReadOnlyList<PlaidItemDto>> ListItemsAsync(CancellationToken ct = default)
-        => _repository.ListItemsAsync(ct);
+    public async Task<IReadOnlyList<PlaidItemDto>> ListItemsAsync(CancellationToken ct = default)
+    {
+        var items = await _repository.ListItemsAsync(ct).ConfigureAwait(false);
+        if (_scopes?.Governed != true)
+            return items.Where(item => item.FinancialOwnerKey is null).ToArray();
+        var visible = new List<PlaidItemDto>();
+        foreach (var item in items)
+        {
+            try
+            {
+                var access = await _scopes.ResolveAsync(item.ItemId, false, ct).ConfigureAwait(false);
+                if (item.Environment != access.Credentials.Environment ||
+                    (item.FinancialOwnerKey is not null && item.FinancialOwnerKey != access.Binding.Scope.Key))
+                    continue;
+                var authority = new FinancialMonitorScope(access.Binding.Scope, access.Accounts);
+                var health = _syncStore is null ? null : await _syncStore.HealthAsync(authority, ct).ConfigureAwait(false);
+                var last = _syncStore is null ? null : (await _syncStore.ListAsync(authority, 0, 1, ct).ConfigureAwait(false)).FirstOrDefault();
+                visible.Add(item with
+                {
+                    LastSyncedAt = health?.LastPublishedAt,
+                    TransactionsSyncIncomplete = last?.Status != Meridian.Contracts.Integrations.FinancialSyncStatus.Completed ||
+                        last.ReceiptId is null || health?.InProgress == true
+                });
+            }
+            catch (UnauthorizedAccessException) { /* An inaccessible item is absent from discovery. */ }
+        }
+        return visible;
+    }
 
-    public Task<IReadOnlyList<PlaidAccountDto>> ListAccountsAsync(string? itemId = null, CancellationToken ct = default)
-        => _repository.ListAccountsAsync(itemId, ct);
+    public async Task<IReadOnlyList<PlaidAccountDto>> ListAccountsAsync(string? itemId = null, CancellationToken ct = default)
+    {
+        var visible = (await ListItemsAsync(ct).ConfigureAwait(false)).Select(i => i.ItemId).ToHashSet(StringComparer.Ordinal);
+        var accounts = await _repository.ListAccountsAsync(itemId, ct).ConfigureAwait(false);
+        return accounts.Where(account => visible.Contains(account.ItemId) &&
+            (_scopes?.Governed != true || (_scopes.RequireBinding(account.ItemId).Accounts.TryGetValue(account.PlaidAccountId, out var id)
+              && id == account.MeridianAccountId))).ToArray();
+    }
 
     public async Task<PlaidSyncResult> SyncItemAsync(PlaidSyncRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (_scopes?.Governed == true)
+            return await SyncGovernedAsync(request, false, null, ct).ConfigureAwait(false);
         await using var lease = await _repository.AcquireItemSyncLeaseAsync(request.ItemId, ct).ConfigureAwait(false);
         var item = await _repository.GetItemAsync(request.ItemId, ct).ConfigureAwait(false)
                    ?? throw new InvalidOperationException($"Plaid item '{request.ItemId}' is not linked.");
         if (!string.Equals(item.ItemId, request.ItemId, StringComparison.Ordinal))
             throw new InvalidOperationException("Plaid item identity does not match the requested scope.");
+        if (_scopes?.Governed == true || item.FinancialOwnerKey is not null)
+            throw new InvalidOperationException("Governed synchronization requires durable financial storage.");
         if (request.SyncTransactions)
             await _repository.BeginTransactionSyncAsync(item.ItemId, item.TransactionsCursor, ct).ConfigureAwait(false);
         var credentials = await ResolveCredentialsAsync(ct).ConfigureAwait(false);
@@ -268,6 +339,30 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
     public async Task<PlaidWebhookEventDto> RecordWebhookAsync(PlaidWebhookEventDto webhook, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(webhook);
+        if (_scopes?.Governed == true)
+        {
+            var binding = _scopes.RequireBinding(webhook.ItemId);
+            if (webhook.WebhookType == "TRANSACTIONS")
+            {
+                if (_syncStore is null)
+                    throw new InvalidOperationException("Durable synchronization storage is unavailable.");
+                var queued = await _syncStore.EnqueueVerifiedWebhookAsync(binding.Scope, webhook.EventId, ct).ConfigureAwait(false);
+                return webhook with { Duplicate = !queued };
+            }
+            // Only loss of access can change a guarded item here. Reconnecting requires a trusted exchange.
+            if (webhook.WebhookType != "ITEM" || webhook.WebhookCode is not ("PENDING_EXPIRATION" or "USER_PERMISSION_REVOKED"
+                or "USER_ACCOUNT_REVOKED" or "ERROR" or "PENDING_DISCONNECT"))
+                return webhook;
+            await using var lease = await _repository.AcquireItemSyncLeaseAsync(binding.ItemId, ct).ConfigureAwait(false);
+            var item = await _repository.GetItemAsync(binding.ItemId, ct).ConfigureAwait(false);
+            if (item is null || item.Status != PlaidItemStatusDto.Linked)
+                return webhook with { Duplicate = true };
+            var status = webhook.WebhookCode.Contains("REVOKED", StringComparison.Ordinal)
+                ? PlaidItemStatusDto.Revoked : PlaidItemStatusDto.RequiresUpdate;
+            await _repository.UpdateItemStatusAsync(binding.ItemId, status, webhook.WebhookType, webhook.WebhookCode, null, ct)
+                .ConfigureAwait(false);
+            return webhook;
+        }
         var added = await _repository.TryAppendWebhookAsync(webhook, ct).ConfigureAwait(false);
         return webhook with { Duplicate = !added };
     }
@@ -531,7 +626,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         IReadOnlyList<PlaidIdentitySnapshot> identities,
         CancellationToken ct)
     {
-        var identityLookup = identities.ToDictionary(static identity => identity.PlaidAccountId, StringComparer.OrdinalIgnoreCase);
+        var identityLookup = identities.ToDictionary(static identity => identity.PlaidAccountId, StringComparer.Ordinal);
         var updated = accounts.Select(account =>
             identityLookup.TryGetValue(account.PlaidAccountId, out var identity)
                 ? account with

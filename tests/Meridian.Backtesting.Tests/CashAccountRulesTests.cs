@@ -61,6 +61,37 @@ public sealed class CashAccountRulesTests
     }
 
     [Fact]
+    public void AllOrNone_BuysCannotReuseSettledCashAcrossSlices()
+    {
+        var portfolio = Create(CashAccount());
+        portfolio.ProcessFill(Fill(40, 20m, Friday));
+        portfolio.ProcessFill(Fill(-10, 20m, Friday));
+        var first = Fill(6, 20m, Friday);
+
+        var validate = () => portfolio.ValidateFullFill([first, first with { FillId = Guid.NewGuid() }]);
+
+        validate.Should().Throw<FillRejectedException>().WithMessage("*settled cash*");
+        Account(portfolio).SettledCash.Should().Be(200m);
+        Account(portfolio).UnsettledProceeds.Should().Be(200m);
+    }
+
+    [Fact]
+    public void AllOrNone_SellsCannotReuseTheNominatedLotAcrossSlices()
+    {
+        var portfolio = Create(CashAccount());
+        portfolio.ProcessFill(Fill(30, 20m, Friday));
+        portfolio.ProcessFill(Fill(5, 19m, Friday));
+        var lot = Account(portfolio).OpenLots!.Single(l => l.Quantity == 5);
+        var first = Fill(-3, 21m, Friday, lot.LotId);
+
+        var validate = () => portfolio.ValidateFullFill([first, first with { FillId = Guid.NewGuid() }]);
+
+        validate.Should().Throw<FillRejectedException>().WithMessage("*nominated lot*");
+        Account(portfolio).OpenLots.Should().Contain(lot);
+        Account(portfolio).Cash.Should().Be(305m);
+    }
+
+    [Fact]
     public void DefaultRules_KeepImmediateSettlement()
     {
         var portfolio = Create(new FinancialAccountRules(AllowMargin: false));

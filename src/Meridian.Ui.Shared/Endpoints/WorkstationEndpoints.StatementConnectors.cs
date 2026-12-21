@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -215,7 +216,12 @@ public static partial class WorkstationEndpoints
                 if (await RequireStatementReconciliationReportAccountOwnershipAsync(
                         account.AccountId.ToString("D"), institution, account.AccountCode, tenant, context, account)
                     .ConfigureAwait(false) is null)
-                    available.Add(new(account.AccountId, account.AccountCode, institution));
+                    available.Add(new(account.AccountId, account.AccountCode, institution)
+                    {
+                        SupportsBankPublication = account.AccountType == AccountTypeDto.Bank &&
+                            HasFundAccountEvidenceMutationPermission(context) &&
+                            context.RequestServices.GetService<Meridian.Application.Integrations.StatementPublicationCoordinator>() is not null
+                    });
             }
             return Results.Json(available.OrderBy(account => account.AccountCode, StringComparer.OrdinalIgnoreCase), jsonOptions);
         })
@@ -302,6 +308,10 @@ public static partial class WorkstationEndpoints
             {
                 return Results.Conflict(new { error = ex.Message });
             }
+            catch (InvalidOperationException)
+            {
+                return Results.Conflict(new { error = "The mapping or account changed. Preview the statement again." });
+            }
         })
         .WithName("PreviewStatementImport").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster)
         .Produces<StatementImportPreviewDto>(200)
@@ -363,6 +373,8 @@ public static partial class WorkstationEndpoints
 
             try
             {
+                if (document!.ExpectedBankCurrency is not null && string.IsNullOrWhiteSpace(form["reviewId"].FirstOrDefault()))
+                    return MissingDataUploadPayload("reviewId", "Preview the bank file before importing it.");
                 var importRequest = new StatementImportCommitRequest(document!, connectorId, scope.SourceKind,
                     scope.SourceInstitution, scope.FundAccountId, scope.ExternalAccountId, scope.PeriodStart, scope.PeriodEnd,
                     scope.ToleranceProfileId, currentUser)
@@ -873,6 +885,18 @@ public static partial class WorkstationEndpoints
         {
             StatementSelector = selectors.FirstOrDefault()?.Trim()
         };
+        if (document.MappingProfileId is { Length: > 0 } profileId &&
+            context.RequestServices.GetService<StatementMappingProfileCatalog>() is { } catalog &&
+            (await catalog.FindAsync(profileId, context.RequestAborted).ConfigureAwait(false))?.Csv?.Bank is not null)
+        {
+            if (!Guid.TryParse(form["fundAccountId"].FirstOrDefault(), out var id) ||
+                context.RequestServices.GetService<IAccountQueryService>() is not { } accounts ||
+                await accounts.GetAccountAsync(id, context.RequestAborted).ConfigureAwait(false) is not
+                { AccountType: AccountTypeDto.Bank, IsActive: true } account || account.AccountId != id ||
+                string.IsNullOrWhiteSpace(account.BaseCurrency))
+                return (null, null, EndpointHelpers.Forbidden());
+            document = document with { ExpectedBankCurrency = account.BaseCurrency };
+        }
         return (document, string.IsNullOrWhiteSpace(connectorId) ? null : connectorId, null);
     }
 
@@ -895,7 +919,7 @@ public static partial class WorkstationEndpoints
             document.ProfileId,
             document.DisplayName,
             document.Format,
-            document.Csv is null ? null : new StatementMappingProfileCsvOptionsDto(document.Csv.Delimiter, document.Csv.Quote, document.Csv.HasHeader),
+            document.Csv is null ? null : new StatementMappingProfileCsvOptionsDto(document.Csv.Delimiter, document.Csv.Quote, document.Csv.HasHeader) { Bank = document.Csv.Bank },
             document.Culture,
             document.DateFormats,
             document.Fields
@@ -914,7 +938,7 @@ public static partial class WorkstationEndpoints
             dto.ProfileId,
             dto.DisplayName,
             dto.Format,
-            dto.Csv is null ? null : new StatementProfileCsvOptions(dto.Csv.Delimiter, dto.Csv.Quote, dto.Csv.HasHeader),
+            dto.Csv is null ? null : new StatementProfileCsvOptions(dto.Csv.Delimiter, dto.Csv.Quote, dto.Csv.HasHeader) { Bank = dto.Csv.Bank },
             dto.Culture,
             dto.DateFormats,
             (dto.Fields ?? [])

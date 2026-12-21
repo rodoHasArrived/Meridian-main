@@ -27,6 +27,8 @@ public sealed record StatementSourceDocument(
     string? ExternalAccountId = null)
 {
     public string? StatementSelector { get; init; }
+    public DateOnly? BankStatementDate { get; init; }
+    public string? ExpectedBankCurrency { get; init; }
 }
 
 public enum StatementMappingConfidence
@@ -127,6 +129,10 @@ public sealed record StatementCanonicalRecord(
     public string? ObligationKey { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? ProjectedCashFlowId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementSourceRowDto? BankSource { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Ledger.ActivityJournalPreview? JournalPreview { get; init; }
 }
 
 /// <summary>
@@ -155,6 +161,8 @@ public sealed record StatementParseResult(
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ExecutedMappingFingerprint { get; init; }
+    public BankStatementPreviewDto? BankStatement { get; init; }
+    public IReadOnlyDictionary<int, int> BankDuplicates { get; init; } = new Dictionary<int, int>();
 
     public IReadOnlyList<StatementChoiceDto> StatementChoices { get; init; } = [];
     public StatementChoiceDto? SelectedStatement { get; init; }
@@ -217,6 +225,8 @@ public sealed record StatementCanonicalEvidenceArtifact(
     public StatementChoiceDto? SelectedStatement { get; init; }
     public DateOnly? ReportedStart { get; init; }
     public DateOnly? ReportedEnd { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementPreviewDto? BankStatement { get; init; }
 }
 
 /// <summary>

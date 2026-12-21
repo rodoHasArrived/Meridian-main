@@ -188,26 +188,7 @@ internal sealed partial class SimulatedPortfolio
 
         account.Positions.TryGetValue(symbol, out var existingQty);
 
-        // Both the signed position and every lot's positive magnitude must fit in Int64.
-        // Check in decimal before addition can wrap or cash is moved.
-        var projectedQuantity = (decimal)existingQty + qty;
-        if (qty == long.MinValue || Math.Abs(projectedQuantity) > long.MaxValue)
-            throw new FillRejectedException("The fill or resulting position exceeds the supported lot quantity.");
-        var newQty = (long)projectedQuantity;
-
-        if (_canonicalActions is not null && (newQty < 0 || account.Cash - Money(symbol, qty, price) - commission < 0m))
-            throw new FillRejectedException("Canonical raw-price replay permits long positions and fully funded fills only.");
-
-        // Any sell that leaves the position net short opens short exposure, including a sell
-        // larger than the current long (long 100, sell 150 => short 50).
-        if (qty < 0 && newQty < 0 && !account.Rules.AllowShortSelling)
-            throw new FillRejectedException($"Account '{accountId}' does not permit short selling.");
-
-        var cashImpact = -Money(symbol, qty, price) - commission;
-        var projectedCash = account.Cash + cashImpact;
-        if (projectedCash < 0m && !account.Rules.AllowMargin)
-            throw new FillRejectedException($"Account '{accountId}' does not permit margin borrowing.");
-        EnforceCashAccountRules(account, fill, cashImpact);
+        var (newQty, cashImpact, projectedCash) = ProjectFill(account, fill, existingQty, account.Cash);
 
         var allocation = TradeAccounting.AllocateFill(existingQty, qty, commission, CommissionAllocation.Proportional);
         _stateVersion++;

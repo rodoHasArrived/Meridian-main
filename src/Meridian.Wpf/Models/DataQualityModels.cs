@@ -37,7 +37,7 @@ public sealed class SymbolQualityModel
 }
 
 /// <summary>Model for gap display.</summary>
-public sealed class GapModel
+public sealed record GapModel
 {
     public string GapId { get; set; } = string.Empty;
     public string Symbol { get; set; } = string.Empty;
@@ -46,6 +46,7 @@ public sealed class GapModel
     public string DashboardVersion { get; set; } = string.Empty;
     public string? Provider { get; set; }
     public bool CanRepair { get; set; }
+    public QualityGapRepairTarget? RepairTarget { get; init; }
     public string? DisabledReason { get; set; }
 }
 
@@ -58,6 +59,10 @@ public sealed class AlertModel
     public string Message { get; set; } = string.Empty;
     public string Severity { get; set; } = string.Empty;
     public Brush SeverityBrush { get; set; } = Brushes.Gray;
+    public bool HasAlertId => !string.IsNullOrWhiteSpace(Id);
+    public string AcknowledgeName => HasAlertId
+        ? $"Acknowledge {Severity} {AlertType} alert for {Symbol}, {Id}"
+        : "Acknowledgement unavailable because the alert has no identifier";
 }
 
 /// <summary>Model for anomaly display.</summary>

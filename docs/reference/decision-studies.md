@@ -93,3 +93,49 @@ applies risk, audit and approval controls. A pending approval (HTTP 202) is stil
 Release rechecks the original evidence. If it expired, retire the escalation and refresh.
 After an uncertain response check orders and approvals before taking another action.
 No transfer, loan amendment, strategy shutdown or accounting posting runs through this path.
+
+## Connected economic comparisons
+
+### Deploy a read-only pilot
+
+The economic comparison extension is **off by default**. Use a host and matching browser or Windows client from the same build. Before activation, assign the pilot account grants, configure the host's ASP.NET Core Data Protection key ring for persistent, access-controlled storage and set the data directory retention policy. A temporary key ring cannot reopen receipts after restart. Hosts sharing a data directory need the same protected key ring and application discriminator. Restrict both to the service identity. Plan for receipt growth and remove expired files under the institution's evidence policy.
+
+1. Start in an isolated environment with an explicitly saved brokerage account link and a read-only provider or paper account. Inferred and legacy links without an immutable link ID cannot be used. Reconcile the account and verify its provider, external identifier and environment.
+2. Set the host configuration key `MERIDIAN_ECONOMIC_STUDIES_ENABLED=true` and restart the workstation host. This enables previews and receipt access for existing authorized users. Keep trading and routing switches unchanged. The host is the enforcement point. A disabled host refuses the new comparisons and receipt reads.
+3. In Trading → Positions → Decision studies or Windows Fund Accounts → Decision studies, choose a comparison. Use a current reconciled snapshot or choose **Refresh and evaluate** to read the linked institution with the additional scoped refresh permission. Use decimal fractions in the Windows assumptions editor and percentages in browser fields labeled with %.
+4. Check the observed provider, cutoff, cash source, holdings, model version and digest. Copy the receipt ID. Reopen using **Open economic receipt** with the same linked account. On Windows enter the ID in the template and choose **Use snapshot**. Reopening reads only historical evidence and cannot refresh or initiate a trade.
+5. Test denial without the account grant, with the wrong company and after relinking. Check that a stale observation fails and that the older receipt remains marked historical after restart with persistent keys. Disable the switch and restart to roll back. Existing receipt files are preserved. Other decision studies use their existing controls.
+
+The host binds each protected receipt to the operator, tenant, company, fund account, provider, external account, environment, immutable link ID and receipt ID. The receipt under `workstation/economic-studies` contains the reconstructed portfolio, evidence times and digest, assumptions, model and outputs. It cannot recreate the original raw broker response. A missing or inaccessible receipt cannot establish that a transaction occurred. Changing accounts or grants requires a new authorized read. The economic comparisons have no confirmation or submission path.
+
+### Evidence and assumptions
+
+Use one section inside `assumptions.economics` per request. Never combine a comparison or a receipt lookup with another study. The server supplies USD cash and positions. Usable cash is the lower of reported cash and settled cash. When the latter is missing, supply `assumedSettledCash` explicitly. Restricted, incomplete and negative-cash evidence blocks evaluation. Reconciled execution accounts must have no reserving orders. Read-only observations do not establish order reconciliation. The model is advisory and cannot establish that specific rights, limits or prices are contractually valid.
+
+| Section | What the comparison measures |
+| --- | --- |
+| capital | Two simultaneous proposed commitments with candidate priority at 0%, 40% and 100% size. The operator's margin budget cannot exceed broker excess liquidity. Missing excess liquidity blocks comparison. Both the supplied borrowing limit and a zero-borrowing stress use the same observed cash. Existing holdings already affect broker headroom. |
+| collateral | The broker price and operator price for one observed short equity produce alternative same-day hypothetical delivery and funding amounts. Price times absolute shares supplies exposure. This is a single-position proxy with assumed agreement terms. When the alternate call is positive, compare full delivery with the cost of funding the undisputed amount plus a fee. A missing clause blocks the challenge. Neither price replaces a retained observation. |
+| credit | Two quarterly cash flows, comparing the proposed cash fraction with an all-cash coupon for quarter one, with and without the offered fee. Quarter two pays cash. Only combinations that maintain the floor appear. Principal and terms are assumed. |
+| redemption | A fully settled long equity book is treated as liquid. Compare selling equities with a facility draw after using cash. Include each plan's full modeled costs, the departing share and the two remaining cohorts' shares. A missing authority reference blocks the corresponding plan. These are hypothetical weights and rights. |
+
+A sample capital request follows. Replace the account ID with an authorized link. Each amount is USD and the annual rate is a fraction.
+
+```json
+{
+  "fundAccountId": "11111111-1111-1111-1111-111111111111",
+  "refresh": true,
+  "assumptions": {
+    "economics": {
+      "assumedSettledCash": 100,
+      "capital": {
+        "incumbentCash": 80, "incumbentMargin": 80, "incumbentProfit": 30, "incumbentCost": 2,
+        "candidateCash": 50, "candidateMargin": 50, "candidateProfit": 20, "candidateCost": 1,
+        "borrowLimit": 5, "annualRate": 0.06, "marginBudget": 100, "days": 2
+      }
+    }
+  }
+}
+```
+
+For a receipt, send the same account ID, `refresh: false` and only `{"receiptId":"<saved-guid>"}` as assumptions. The [offline benchmark](../operators/economic-scenarios.md) remains separate. No comparison changes investigation priority, accounting, orders, or agreement terms.

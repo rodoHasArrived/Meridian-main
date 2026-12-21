@@ -535,9 +535,8 @@ public sealed class UiServer : IAsyncDisposable
             // strategies against the live market data feed through the OMS.
             builder.Services.AddLiveTradingEngine(builder.Configuration);
 
-            // Quant Lab — opt-in via "QuantLab:Enabled". Each run uses the dedicated contained worker,
-            // but that worker retains the launching identity's file/network permissions. Production and
-            // customer distributions therefore remain fail-closed pending OS-profile certification.
+            // Quant Lab is opt-in. Production and customer distributions remain fail-closed
+            // pending certification of the sandbox deployment profile.
             var quantLabEnabled = builder.Configuration.GetValue<bool>("QuantLab:Enabled");
             ProductionServiceRegistrationPolicy.EnsureIsolatedQuantLabIsAllowed(
                 builder.Services,

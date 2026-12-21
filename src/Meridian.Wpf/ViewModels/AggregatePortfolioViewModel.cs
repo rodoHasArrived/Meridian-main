@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Contracts.Workstation;
@@ -10,39 +11,27 @@ using Meridian.Wpf.Workstation.Models;
 namespace Meridian.Wpf.ViewModels;
 
 /// <summary>
-/// Displays netted positions across all active strategies and accounts.
-/// Data is polled every 5 seconds from <c>GET /api/portfolio/aggregate</c>.
+/// Polls the authorized positions and cost summary together every five seconds.
+/// Calculation time is independent of mark readiness.
 /// </summary>
 public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
 {
     private readonly ApiClientService _apiClient;
+    private readonly DesktopAuthenticationSession? _authenticationSession;
     private readonly DispatcherTimer _refreshTimer;
     private readonly CancellationTokenSource _cts = new();
+    private long? _snapshotRevision;
     private bool _isDisposed;
     private AggregatedPositionRow? _selectedPosition;
     private InspectorPanelModel _selectedPositionInspector = BuildEmptyPositionInspector();
 
     // ── Exposure summary ──────────────────────────────────────────────────────
 
-    private decimal _grossExposure;
-    public decimal GrossExposure
+    private AggregatePortfolioExposurePresentation _exposure = new();
+    public AggregatePortfolioExposurePresentation Exposure
     {
-        get => _grossExposure;
-        private set => SetProperty(ref _grossExposure, value);
-    }
-
-    private decimal _netExposure;
-    public decimal NetExposure
-    {
-        get => _netExposure;
-        private set => SetProperty(ref _netExposure, value);
-    }
-
-    private IReadOnlyList<string> _top5Concentrations = [];
-    public IReadOnlyList<string> Top5Concentrations
-    {
-        get => _top5Concentrations;
-        private set => SetProperty(ref _top5Concentrations, value);
+        get => _exposure;
+        private set => SetProperty(ref _exposure, value);
     }
 
     private string _statusText = "Loading…";
@@ -79,13 +68,6 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
     {
         get => _positionsEmptyStateDetail;
         private set => SetProperty(ref _positionsEmptyStateDetail, value);
-    }
-
-    private DateTimeOffset _asOf;
-    public DateTimeOffset AsOf
-    {
-        get => _asOf;
-        private set => SetProperty(ref _asOf, value);
     }
 
     // ── Netted positions grid ─────────────────────────────────────────────────
@@ -126,7 +108,7 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
 
     public bool HasSelectedPosition => SelectedPosition is not null;
 
-    public bool CanRefreshPortfolio => !IsRefreshing;
+    public bool CanRefreshPortfolio => !_isDisposed && !IsRefreshing;
 
     public bool CanOpenSelectedSecurity => !string.IsNullOrWhiteSpace(SelectedPosition?.Symbol);
 
@@ -137,10 +119,12 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
         _ => "Select a symbol-linked netted position before opening Security Master."
     };
 
-    public string PortfolioActionStateTitle => HasPositions ? "Aggregate positions loaded" : PositionsEmptyStateTitle;
+    public string PortfolioActionStateTitle => HasPositions
+        ? IsRefreshing ? "Refreshing · previous read shown" : "Aggregate positions loaded"
+        : PositionsEmptyStateTitle;
 
     public string PortfolioActionStateDetail => HasPositions
-        ? StatusText
+        ? SelectedSecurityTooltip
         : PositionsEmptyStateDetail;
 
     // ── Commands ──────────────────────────────────────────────────────────────
@@ -150,54 +134,42 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
 
     // ── Constructor ───────────────────────────────────────────────────────────
 
-    public AggregatePortfolioViewModel(ApiClientService apiClient)
+    public AggregatePortfolioViewModel(ApiClientService apiClient, DesktopAuthenticationSession? authenticationSession = null)
     {
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
+        _authenticationSession = authenticationSession;
 
         PositionsTable = new WorkstationTableModel<AggregatedPositionRow>(
             Positions,
             [
                 new("Symbol", nameof(AggregatedPositionRow.Symbol), 90),
+                new("Net qty", nameof(AggregatedPositionRow.TotalQuantity), 105, "{0:#,0.############################}"),
+                new("Long qty", nameof(AggregatedPositionRow.LongQuantity), 105, "{0:#,0.############################}"),
+                new("Short qty", nameof(AggregatedPositionRow.ShortQuantity), 105, "{0:#,0.############################}"),
+                new("Run IDs", nameof(AggregatedPositionRow.ContributingRunsText), 75),
+                new("Avg. cost / unit", nameof(AggregatedPositionRow.AverageCostText), 160),
                 new("Mark readiness", "Mark.Label", 125),
                 new("Observed on", "Mark.ObservedOn", 110),
                 new("Mark age", "Mark.Age", 90),
-                new("Net Qty", nameof(AggregatedPositionRow.TotalQuantity), 90, "{0:N2}"),
-                new("Long", nameof(AggregatedPositionRow.LongQuantity), 85, "{0:N2}"),
-                new("Short", nameof(AggregatedPositionRow.ShortQuantity), 85, "{0:N2}"),
-                new("WAC", nameof(AggregatedPositionRow.WeightedAverageCost), 95, "{0:C4}"),
-                new("Unreal. P&L", nameof(AggregatedPositionRow.TotalUnrealisedPnl), 115, "{0:C2}"),
-                new("Runs", nameof(AggregatedPositionRow.ContributingRuns), 70)
+                new("Recorded unrealized P&L", nameof(AggregatedPositionRow.RecordedPnlText), 230)
             ],
             "Netted positions",
             "No netted positions",
             "Refresh aggregate portfolio data before reviewing cross-strategy exposure.");
 
-        RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => CanRefreshPortfolio);
+        RefreshCommand = new AsyncRelayCommand(() => RefreshAsync(), () => CanRefreshPortfolio);
         OpenSelectedSecurityCommand = new RelayCommand(OpenSelectedSecurity, () => CanOpenSelectedSecurity);
 
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _refreshTimer.Tick += (_, _) =>
         {
-            if (_isDisposed)
-            {
-                return;
-            }
-
-            CancellationToken token;
-            try
-            {
-                token = _cts.Token;
-            }
-            catch (ObjectDisposedException)
-            {
-                return;
-            }
-
-            _ = RefreshAsync(token).ContinueWith(
-                static t => { /* exceptions handled inside RefreshAsync */ },
-                TaskContinuationOptions.OnlyOnFaulted);
+            if (CanRefreshPortfolio)
+                _ = RefreshCommand.ExecuteAsync(null);
         };
 
+        _apiClient.ServiceUrlChanged += OnServiceUrlChanged;
+        if (_authenticationSession is not null)
+            _authenticationSession.SignedOut += OnSignedOut;
         UpdatePositionsPresentation();
     }
 
@@ -206,7 +178,8 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
     public async Task InitializeAsync(CancellationToken ct = default)
     {
         await RefreshAsync(ct);
-        _refreshTimer.Start();
+        if (!_isDisposed && !ct.IsCancellationRequested)
+            _refreshTimer.Start();
     }
 
     public void Dispose()
@@ -217,6 +190,9 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
         }
 
         _isDisposed = true;
+        _apiClient.ServiceUrlChanged -= OnServiceUrlChanged;
+        if (_authenticationSession is not null)
+            _authenticationSession.SignedOut -= OnSignedOut;
         _refreshTimer.Stop();
 
         try
@@ -233,65 +209,116 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
 
     // ── Data loading ──────────────────────────────────────────────────────────
 
+    // The shell can remain loaded behind the login dialog. Retire this page's poll
+    // before a different operator gets a cookie for the same service.
+    private void OnSignedOut(object? sender, EventArgs e)
+    {
+        void Retire()
+        {
+            if (_isDisposed)
+                return;
+            Dispose();
+            ApplySnapshot(AggregatePortfolioExposurePresentation.Unavailable("Signed out. Reopen the portfolio after sign-in."));
+            UpdatePositionsPresentation();
+            OnPropertyChanged(nameof(CanRefreshPortfolio));
+            RefreshCommand.NotifyCanExecuteChanged();
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+            Retire();
+        else
+            _ = dispatcher.InvokeAsync(Retire, DispatcherPriority.Send);
+    }
+
+    private void OnServiceUrlChanged(object? sender, ServiceUrlChangedEventArgs e)
+    {
+        void Invalidate()
+        {
+            if (_isDisposed)
+                return;
+            _snapshotRevision = null;
+            ApplySnapshot(AggregatePortfolioExposurePresentation.Unavailable("Service changed. Refresh the portfolio."));
+            UpdatePositionsPresentation();
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+            dispatcher.Invoke(Invalidate);
+        else
+            Invalidate();
+    }
+
     private async Task RefreshAsync(CancellationToken ct = default)
     {
-        IsRefreshing = true;
-        _hasLoadError = false;
-        StatusText = "Refreshing…";
+        if (!CanRefreshPortfolio || ct.IsCancellationRequested)
+            return;
 
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token, ct);
+        IsRefreshing = true;
         try
         {
-            var positionsTask = _apiClient.GetWithResponseAsync<List<AggregatedPositionDto>>("/api/portfolio/aggregate", ct);
-            var exposureTask = _apiClient.GetWithResponseAsync<ExposureDto>("/api/portfolio/exposure", ct);
+            var revision = _apiClient.Configuration.Revision;
+            if (_snapshotRevision is { } previous && previous != revision)
+                ApplySnapshot(AggregatePortfolioExposurePresentation.Unavailable("Service changed. Refreshing portfolio."));
 
-            await Task.WhenAll(positionsTask, exposureTask);
-
-            var positions = (await positionsTask.ConfigureAwait(false)).DataOrLoggedNull("Load aggregate portfolio positions");
-            var exposure = (await exposureTask.ConfigureAwait(false)).DataOrLoggedNull("Load aggregate portfolio exposure");
-
-            if (positions is null)
+            var snapshot = await AggregatePortfolioExposurePresentation.LoadAsync(_apiClient, linked.Token);
+            linked.Token.ThrowIfCancellationRequested();
+            if (!_isDisposed)
             {
-                _hasLoadedPortfolioSnapshot = false;
-                _hasLoadError = true;
-                Positions.Clear();
-                SelectedPosition = null;
-                StatusText = "Aggregate portfolio data unavailable.";
-                return;
+                _snapshotRevision = revision;
+                ApplySnapshot(revision == _apiClient.Configuration.Revision
+                    ? snapshot
+                    : AggregatePortfolioExposurePresentation.Unavailable("Service changed. Refresh the portfolio."));
             }
-
-            Positions.Clear();
-            SelectedPosition = null;
-            foreach (var p in positions)
-            {
-                Positions.Add(new AggregatedPositionRow(
-                    Symbol: p.Symbol ?? string.Empty,
-                    TotalQuantity: p.TotalQuantity,
-                    LongQuantity: p.LongQuantity,
-                    ShortQuantity: p.ShortQuantity,
-                    WeightedAverageCost: p.WeightedAverageCost,
-                    TotalUnrealisedPnl: p.TotalUnrealisedPnl,
-                    ContributingRuns: p.Contributions?.Count ?? 0,
-                    MarkFreshness: p.MarkFreshness));
-            }
-
-            SelectedPosition = Positions.FirstOrDefault();
-
-            if (exposure is not null)
-            {
-                GrossExposure = exposure.GrossExposure;
-                NetExposure = exposure.NetExposure;
-                Top5Concentrations = exposure.Top5Concentrations ?? [];
-                AsOf = exposure.AsOf;
-            }
-
-            _hasLoadedPortfolioSnapshot = true;
-            StatusText = $"Loaded {Positions.Count} netted position(s).";
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            if (!_isDisposed)
+                ApplySnapshot(AggregatePortfolioExposurePresentation.Unavailable("Refresh canceled. Refresh to read positions."));
+        }
+        catch (Exception ex)
+        {
+            Meridian.Ui.Services.LoggingService.Instance.LogWarning(
+                "Aggregate portfolio refresh failed with {Failure}.", null, ("Failure", ex.GetType().Name));
+            if (!_isDisposed)
+                ApplySnapshot(AggregatePortfolioExposurePresentation.Unavailable("Portfolio unavailable. Check the workstation service and refresh."));
         }
         finally
         {
             IsRefreshing = false;
-            UpdatePositionsPresentation();
         }
+    }
+
+    private void ApplySnapshot(AggregatePortfolioExposurePresentation snapshot)
+    {
+        var selectedSymbol = SelectedPosition?.Symbol;
+        var rows = snapshot.Positions ?? [];
+        Exposure = snapshot;
+        _hasLoadError = snapshot.Positions is null;
+        StatusText = _hasLoadError ? "Aggregate portfolio unavailable." : $"Netted symbols in scope · {rows.Count}";
+
+        // Keep unchanged row objects in place. A changed or reordered row retains selection
+        // by symbol, while a removed symbol must not redirect an action to another security.
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var p = rows[index];
+            var row = new AggregatedPositionRow(
+                p.Symbol, p.TotalQuantity, p.LongQuantity, p.ShortQuantity,
+                p.WeightedAverageCost, p.TotalUnrealisedPnl, p.ContributingRuns,
+                p.MarkFreshness, snapshot.CostCurrency);
+            if (index >= Positions.Count)
+                Positions.Add(row);
+            else if (Positions[index] != row)
+                Positions[index] = row;
+        }
+        while (Positions.Count > rows.Count)
+            Positions.RemoveAt(Positions.Count - 1);
+
+        SelectedPosition = !_hasLoadedPortfolioSnapshot
+            ? Positions.FirstOrDefault()
+            : Positions.FirstOrDefault(p => string.Equals(p.Symbol, selectedSymbol, StringComparison.OrdinalIgnoreCase));
+        _hasLoadedPortfolioSnapshot |= snapshot.Positions is not null;
     }
 
     public static AggregatePortfolioEmptyState BuildPositionsEmptyState(
@@ -335,7 +362,7 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
         return new AggregatePortfolioEmptyState(
             IsVisible: true,
             Title: "No netted positions yet",
-            Detail: "Strategy runs and account positions are loaded, but no cross-strategy position rows were returned for the aggregate view.");
+            Detail: "No cross-strategy position rows are visible. Check active strategy runs and account access.");
     }
 
     private void UpdatePositionsPresentation()
@@ -347,7 +374,7 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
             Positions.Count);
 
         PositionsEmptyStateTitle = state.Title;
-        PositionsEmptyStateDetail = state.Detail;
+        PositionsEmptyStateDetail = _hasLoadError && !IsRefreshing ? Exposure.CoverageText : state.Detail;
         OnPropertyChanged(nameof(HasPositions));
         OnPropertyChanged(nameof(IsPositionsGridVisible));
         OnPropertyChanged(nameof(IsPositionsEmptyStateVisible));
@@ -360,6 +387,7 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
         OnPropertyChanged(nameof(HasSelectedPosition));
         OnPropertyChanged(nameof(CanOpenSelectedSecurity));
         OnPropertyChanged(nameof(SelectedSecurityTooltip));
+        OnPropertyChanged(nameof(PortfolioActionStateDetail));
         OpenSelectedSecurityCommand.NotifyCanExecuteChanged();
     }
 
@@ -376,16 +404,16 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
                 selected.Mark.Tone),
             Facts =
             [
-                new("Net quantity", selected.TotalQuantity.ToString("N2")),
-                new("Long quantity", selected.LongQuantity.ToString("N2")),
-                new("Short quantity", selected.ShortQuantity.ToString("N2")),
-                new("Weighted average cost", selected.WeightedAverageCost.ToString("C4")),
-                new("Recorded unrealized P&L", selected.Mark.RecordedValue(selected.TotalUnrealisedPnl)),
+                new("Net quantity", AggregatedPositionRow.Format(selected.TotalQuantity)),
+                new("Long quantity", AggregatedPositionRow.Format(selected.LongQuantity)),
+                new("Short quantity", AggregatedPositionRow.Format(selected.ShortQuantity)),
+                new("Weighted average cost / unit", selected.AverageCostText),
+                new("Recorded unrealized P&L", selected.RecordedPnlText),
                 new("Mark observed on", selected.Mark.ObservedOn),
                 new("Mark age", selected.Mark.Age),
                 new("Valuation date", selected.Mark.ValuationDate),
                 new("Mark policy", selected.Mark.PolicyVersion),
-                new("Contributing runs", selected.ContributingRuns.ToString("N0")),
+                new("Distinct run IDs", selected.ContributingRunsText),
                 new("Source", "Aggregate portfolio")
             ]
         };
@@ -405,42 +433,36 @@ public sealed class AggregatePortfolioViewModel : BindableBase, IDisposable
             NavigationService.Instance.NavigateTo("SecurityMaster", SelectedPosition.Symbol);
         }
     }
-
-    // ── Inner DTOs (local API projection) ─────────────────────────────────────
-
-    private sealed class AggregatedPositionDto
-    {
-        public MarkFreshnessAssessmentDto? MarkFreshness { get; set; }
-        public string? Symbol { get; set; }
-        public decimal TotalQuantity { get; set; }
-        public decimal LongQuantity { get; set; }
-        public decimal ShortQuantity { get; set; }
-        public decimal WeightedAverageCost { get; set; }
-        public decimal TotalUnrealisedPnl { get; set; }
-        public List<object>? Contributions { get; set; }
-    }
-
-    private sealed class ExposureDto
-    {
-        public decimal GrossExposure { get; set; }
-        public decimal NetExposure { get; set; }
-        public List<string>? Top5Concentrations { get; set; }
-        public DateTimeOffset AsOf { get; set; }
-    }
 }
 
 /// <summary>Row model for the netted positions grid in <see cref="AggregatePortfolioViewModel"/>.</summary>
 public sealed record AggregatedPositionRow(
     string Symbol,
-    decimal TotalQuantity,
-    decimal LongQuantity,
-    decimal ShortQuantity,
-    decimal WeightedAverageCost,
-    decimal TotalUnrealisedPnl,
-    int ContributingRuns,
-    MarkFreshnessAssessmentDto? MarkFreshness = null)
+    decimal? TotalQuantity,
+    decimal? LongQuantity,
+    decimal? ShortQuantity,
+    decimal? WeightedAverageCost,
+    decimal? TotalUnrealisedPnl,
+    int? ContributingRuns,
+    MarkFreshnessAssessmentDto? MarkFreshness = null,
+    string? CostCurrency = null)
 {
     public MarkFreshnessPresentation Mark => new(MarkFreshness);
+
+    public string ContributingRunsText => ContributingRuns?.ToString(CultureInfo.InvariantCulture) ?? "Unknown";
+
+    // A signed weighted cost can be negative or undefined when runs offset each other.
+    public string AverageCostText => LongQuantity > 0m && ShortQuantity > 0m
+        ? "Offsetting lots"
+        : CostCurrency is not null && TotalQuantity is not (null or 0m) && WeightedAverageCost.HasValue
+            ? $"{CostCurrency} {Format(WeightedAverageCost)}" : "Unavailable";
+
+    // The cost currency is evidence for cost only. Never assign it to a retained P&L.
+    public string RecordedPnlText => CostCurrency is not null && TotalUnrealisedPnl.HasValue
+        ? $"{Format(TotalUnrealisedPnl)} · currency unknown" : "Unavailable";
+
+    internal static string Format(decimal? value)
+        => value?.ToString("#,0.############################", CultureInfo.InvariantCulture) ?? "Unavailable";
 }
 
 public sealed record AggregatePortfolioEmptyState(bool IsVisible, string Title, string Detail);

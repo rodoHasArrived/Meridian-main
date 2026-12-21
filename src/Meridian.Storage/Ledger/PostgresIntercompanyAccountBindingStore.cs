@@ -1,6 +1,5 @@
 using System.Data;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Npgsql;
@@ -21,7 +20,7 @@ public sealed class PostgresIntercompanyAccountBindingStore : IIntercompanyAccou
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
         ArgumentException.ThrowIfNullOrWhiteSpace(options.ConnectionString);
-        if (!Regex.IsMatch(options.SchemaName, "^[a-zA-Z_][a-zA-Z0-9_]*$"))
+        if (!PostgresIdentifier.IsValid(options.SchemaName))
             throw new ArgumentException("Invalid ledger schema name.", nameof(options));
         _table = Qualified("intercompany_account_binding_revisions");
     }

@@ -17,6 +17,34 @@ public sealed class CanonicalBacktestActionsTests : IDisposable
     private static readonly DateOnly Start = new(2024, 1, 2);
 
     [Fact]
+    public async Task CanonicalOnlyQuery_WithNoActions_RetainsEndOfDayOwnerAndVersion()
+    {
+        WriteBars((100m, false), (99m, false));
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_root, new StorageOptions()), securityMasterQueryService: null, securityIdentityQueryService: null)
+        { CanonicalCorporateActionQueries = new Query([]) };
+
+        var result = await engine.RunAsync(Request(Start.AddDays(1)), new TradingStrategy());
+
+        var evidence = result.EngineMetadata!.InputCoverage!.SecurityInputs!.Single();
+        evidence.SecurityId.Should().BeNull();
+        evidence.CanonicalSecurityId.Should().Be(SecurityId);
+        evidence.CanonicalStreamVersion.Should().Be(1);
+        result.CanonicalCorporateActions!.Actions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task IntradayOwnerChange_FailsBeforeStrategyCallbacksWhenWindowClaimsAreUnknown()
+    {
+        WriteBars((100m, false), (99m, false));
+        var strategy = new TradingStrategy();
+        var action = () => Engine(new Query([]) { ClosingOwner = Guid.NewGuid() })
+            .RunAsync(Request(Start.AddDays(1)), strategy);
+        await action.Should().ThrowAsync<InvalidOperationException>().WithMessage("*owners differ*");
+        strategy.Initialized.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task MissingRawTape_FailsBeforeInitialization_InsteadOfClaimingCanonicalEvidence()
     {
         Directory.CreateDirectory(_root);
@@ -310,10 +338,12 @@ public sealed class CanonicalBacktestActionsTests : IDisposable
 
     private sealed class Query(IReadOnlyList<CorporateActionDto> actions) : ISecurityIdentityQueryService, ISecurityCorporateActionsQueryService
     {
+        public Guid? ClosingOwner { get; init; }
         public int ActionReads { get; private set; }
         public Task<SecurityDetailDto?> GetByIdentifierAsync(SecurityIdentifierKind identifierKind, string identifierValue,
             string? provider, CancellationToken ct = default, DateTimeOffset? asOfUtc = null) => Task.FromResult<SecurityDetailDto?>(new(
-                SecurityId, "Equity", SecurityStatusDto.Active, "Synthetic equity", "USD", JsonSerializer.SerializeToElement(new { }),
+                asOfUtc?.Hour == 23 ? ClosingOwner ?? SecurityId : SecurityId,
+                "Equity", SecurityStatusDto.Active, "Synthetic equity", "USD", JsonSerializer.SerializeToElement(new { }),
                 JsonSerializer.SerializeToElement(new { }), [], [], 1, DateTimeOffset.MinValue, null));
 
         public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionsAsync(Guid securityId, CancellationToken ct = default)
