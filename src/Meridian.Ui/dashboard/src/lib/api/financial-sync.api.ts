@@ -67,6 +67,22 @@ export interface FinancialControl {
   observedClosing: string | null;
   variance: string | null;
   verification: Verification;
+  openingBatchId?: string | null;
+  closingBatchId?: string | null;
+}
+
+export interface BalanceAssessment {
+  assessmentId: string;
+  previousAssessmentId: string | null;
+  checkpointVersion: number;
+  feedReceiptId: string;
+  recordedAt: string;
+  openingRevision: number | null;
+  closingRevision: number | null;
+  movementCount: number;
+  evidenceDigest: string;
+  reason: string;
+  control: FinancialControl;
 }
 
 export interface FinancialRunView {
@@ -78,6 +94,8 @@ export interface FinancialRunView {
   excludableIssueIds: string[];
   guidance: string;
   detail: {
+    balanceAssessments?: BalanceAssessment[];
+    balanceRefreshPending?: boolean;
     failedDeliveries?: FinancialDeliveryFailure[];
     run: FinancialRun;
     attempts: { number: number; requestedBy: string; refetchReason: string | null; checkpointVersion: number; outcome: string | null; pageCount: number }[];

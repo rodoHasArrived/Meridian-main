@@ -140,6 +140,8 @@ public sealed partial class PostgresFundAccountStore
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
             failed.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetInt32(2),
                 reader.IsDBNull(3) ? "unknown" : reader.GetString(3), reader.GetInt32(4)));
-        return new(run, attempts, pages, issues, totals, decisions, revisions) { FailedDeliveries = failed };
+        await reader.CloseAsync().ConfigureAwait(false);
+        var detail = new FinancialRunDetail(run, attempts, pages, issues, totals, decisions, revisions) { FailedDeliveries = failed };
+        return await WithAssessmentsAsync(db, tx, access, detail, ct).ConfigureAwait(false);
     }
 }

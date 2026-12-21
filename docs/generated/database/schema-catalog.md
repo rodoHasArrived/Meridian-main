@@ -9,7 +9,7 @@ This catalog is extracted from a disposable PostgreSQL database after every regi
 | [`asset_operations`](modules/asset_operations.md) | `asset-operations` | 19 | 3 | 7 | 0 | `b1cd0c2a6865` |
 | [`banking`](modules/banking.md) | `banking` | 3 | 0 | 0 | 0 | `b030cf9cc8e4` |
 | [`entity_master`](modules/entity_master.md) | `entity-master` | 4 | 0 | 0 | 0 | `3716fe5bb86d` |
-| [`fund_accounts`](modules/fund_accounts.md) | `fund-accounts` | 37 | 0 | 0 | 0 | `21f0bc595f23` |
+| [`fund_accounts`](modules/fund_accounts.md) | `fund-accounts` | 39 | 0 | 0 | 0 | `cbaaca715308` |
 | [`fund_structure`](modules/fund_structure.md) | `fund-structure` | 24 | 6 | 20 | 0 | `42bff6fe8eb3` |
 | [`identity_access`](modules/identity_access.md) | `identity-access` | 2 | 0 | 0 | 0 | `bef1840f1d59` |
 | [`ledger`](modules/ledger.md) | `ledger` | 78 | 44 | 91 | 0 | `a7bd91765973` |
