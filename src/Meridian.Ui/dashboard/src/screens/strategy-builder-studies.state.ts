@@ -120,8 +120,9 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     [definition, ownCapital, saved, sleeveDrafts]
   );
 
-  /** The backtest settings these two studies reuse: window, cash, costs and corporate actions. */
+  /** The backtest settings these studies reuse: window, cash, costs and corporate actions. */
   const settingsKey = useMemo(() => JSON.stringify(backtestForm), [backtestForm]);
+  const walkInputs = JSON.stringify([settingsKey, rangeDrafts, walkForwardForm, walkForwardObjective]);
   /** A source comparison is stale once the sources, tolerance or settings change. */
   const providerInputs = JSON.stringify([sourceText, toleranceText.trim(), settingsKey]);
   /** A period study is stale once the period or the settings change. */
@@ -211,9 +212,10 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
         { backtest, parameters: parameterPlan.ranges, ...settings, objective: walkForwardObjective },
         { signal }
       ),
-      "The walk-forward study could not be run."
+      "The walk-forward study could not be run.",
+      walkInputs
     );
-  }, [parameterPlan.ranges, sharedBlocker, start, walkForwardObjective, walkForwardPlan.blocker, walkForwardPlan.settings]);
+  }, [parameterPlan.ranges, sharedBlocker, start, walkInputs, walkForwardObjective, walkForwardPlan.blocker, walkForwardPlan.settings]);
 
   const runCostSensitivity = useCallback(() => {
     if (sharedBlocker || slippagePlan.error) return;
@@ -269,6 +271,10 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
   }, [combinationInputs, combinationPlan, sharedBlocker, start]);
 
   return {
+    walkScope: {
+      from: backtestForm.from, to: backtestForm.to, sealed: Boolean(backtestForm.workingSetId?.trim()),
+      hasRules: definition.rules.length > 0
+    },
     parameterNames: Object.keys(definition.parameters),
     parameterDefaults: definition.parameters,
     rangeDrafts, updateRangeDraft, parameterPlan,
@@ -280,7 +286,7 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     /** The study in flight, if any. */
     running: busy === "studying" ? active : null,
     sweep: viewSlot(sweep, fingerprint),
-    walkForward: viewSlot(walkForward, fingerprint),
+    walkForward: viewSlot(walkForward, fingerprint + walkInputs),
     costSensitivity: viewSlot(costSensitivity, fingerprint),
     toleranceText, setToleranceText, tolerancePlan, sourceText, setSourceText, sourcePlan,
     providerSensitivity: viewSlot(providerSensitivity, fingerprint + providerInputs),
