@@ -1,3 +1,4 @@
+import { WorkflowJumps } from "@/components/meridian/workflow-jumps";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import {
   useCallback,
@@ -483,6 +484,34 @@ export function ReportRunGovernanceScreen() {
 
   return (
     <div className="space-y-4" aria-busy={loadState.phase === "loading" || isMutating}>
+      <section className="space-y-3 rounded-lg border border-border bg-card p-3" aria-label="Run progression">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="break-all text-base font-semibold">{run.templateId} · Revision {run.revision}</h2>
+          <span className="break-all text-xs text-muted-foreground">{run.runId} · Version {run.version}</span>
+        </div>
+        <ol className="grid gap-2 sm:grid-cols-5" aria-label="Report lifecycle">
+          {lifecycleSteps.map((step) => {
+            const current = step === run.governanceState;
+            return (
+              <li
+                key={step}
+                aria-current={current ? "step" : undefined}
+                className={current
+                  ? "rounded-md border border-primary bg-primary/10 px-3 py-2 text-sm font-semibold text-primary"
+                  : "rounded-md border border-border/70 bg-secondary/15 px-3 py-2 text-sm text-muted-foreground"}
+              >
+                {step === "InReview" ? "In review" : step}
+              </li>
+            );
+          })}
+        </ol>
+
+        <p className="text-sm">{stageGuidance(run.governanceState)}</p>
+        <WorkflowJumps label="Run lifecycle sections" destinations={{
+          "run-review": "Review evidence", "run-decisions": "Approval and release", "run-certification": "Certification",
+          "run-artifacts": "Artifacts", "run-distribution": "Distribution", "run-audit": "Audit", "run-revisions": "Restatements"
+        }} />
+      </section>
       <RunHeader run={run} />
 
       {mutation.phase !== "idle" ? (
@@ -516,20 +545,24 @@ export function ReportRunGovernanceScreen() {
         />
       ) : null}
 
-      <ReportReviewPanel key={`review:${run.runId}`} runId={run.runId} version={run.version} onReview={setReview} />
+      <div id="run-review" tabIndex={-1}>
+        <ReportReviewPanel key={`review:${run.runId}`} runId={run.runId} version={run.version} onReview={setReview} />
+      </div>
 
-      <LifecyclePanel
-        run={run}
-        review={review?.runId === run.runId && review.version === run.version ? review : null}
-        approvalNote={approvalNote}
-        onApprovalNoteChange={setApprovalNote}
-        decisions={{ validateDecision, submitDecision, approveDecision, releaseDecision }}
-        busy={isMutating}
-        onValidate={onValidate}
-        onSubmit={onSubmit}
-        onApprove={onApprove}
-        onRelease={onRelease}
-      />
+      <div id="run-decisions" tabIndex={-1}>
+        <LifecyclePanel
+          run={run}
+          review={review?.runId === run.runId && review.version === run.version ? review : null}
+          approvalNote={approvalNote}
+          onApprovalNoteChange={setApprovalNote}
+          decisions={{ validateDecision, submitDecision, approveDecision, releaseDecision }}
+          busy={isMutating}
+          onValidate={onValidate}
+          onSubmit={onSubmit}
+          onApprove={onApprove}
+          onRelease={onRelease}
+        />
+      </div>
       <ReportRunReleaseReview
         run={run}
         reviewedVersion={releaseReviewVersion}
@@ -542,7 +575,7 @@ export function ReportRunGovernanceScreen() {
         onSettled={onReleaseSettled}
       />
 
-      <section className="grid gap-4 xl:grid-cols-2" aria-label="Immutable certification evidence">
+      <section id="run-certification" tabIndex={-1} className="grid gap-4 xl:grid-cols-2" aria-label="Immutable certification evidence">
         <ParameterPanel run={run} entries={parameterEntries} />
         <ScopeAccessPanel run={run} />
         <SnapshotPanel run={run} />
@@ -551,72 +584,91 @@ export function ReportRunGovernanceScreen() {
 
       <ReportingRetainedAmountsPanel run={run} />
 
-      <ArtifactPanel
-        run={run}
-        selectedArtifactIds={effectiveArtifactIds}
-        clientPackageArtifactGate={clientPackageArtifactGate}
-        onToggleArtifact={(artifactId) => setSelectedArtifactIds((current) => {
-          if (clientPackageArtifactGate.requiredArtifactIds.includes(artifactId)) {
-            return current;
-          }
-          const selected = current ?? releaseArtifacts.map((artifact) => artifact.artifactId);
-          return selected.includes(artifactId)
-            ? selected.filter((candidate) => candidate !== artifactId)
-            : [...selected, artifactId];
-        })}
-      />
+      <div id="run-artifacts" tabIndex={-1}>
+        <ArtifactPanel
+          run={run}
+          selectedArtifactIds={effectiveArtifactIds}
+          clientPackageArtifactGate={clientPackageArtifactGate}
+          onToggleArtifact={(artifactId) => setSelectedArtifactIds((current) => {
+            if (clientPackageArtifactGate.requiredArtifactIds.includes(artifactId)) {
+              return current;
+            }
+            const selected = current ?? releaseArtifacts.map((artifact) => artifact.artifactId);
+            return selected.includes(artifactId)
+              ? selected.filter((candidate) => candidate !== artifactId)
+              : [...selected, artifactId];
+          })}
+        />
+      </div>
 
-      <AuditPanel run={run} />
+      <div id="run-audit" tabIndex={-1}>
+        <AuditPanel run={run} />
+      </div>
 
       <ReportingIncomeComparisonPanel key={`income-comparison:${run.runId}`} currentRunId={run.runId} />
 
-      <RestatementPanel
-        run={run}
-        series={loadState.series}
-        reason={restatementReason}
-        onReasonChange={setRestatementReason}
-        requestDecision={restatementDecision}
-        busy={isMutating}
-        onRequest={onRequestRestatement}
-        onApprove={onApproveRestatement}
-      />
+      <div id="run-revisions" tabIndex={-1}>
+        <RestatementPanel
+          run={run}
+          series={loadState.series}
+          reason={restatementReason}
+          onReasonChange={setRestatementReason}
+          requestDecision={restatementDecision}
+          busy={isMutating}
+          onRequest={onRequestRestatement}
+          onApprove={onApproveRestatement}
+        />
+      </div>
 
-      <DistributionPanel
-        run={run}
-        transports={loadState.transports}
-        deliveries={loadState.deliveries}
-        grants={loadState.grants}
-        selectedArtifactIds={effectiveArtifactIds}
-        clientPackageArtifactGate={clientPackageArtifactGate}
-        transportId={effectiveTransportId}
-        onTransportIdChange={setTransportId}
-        distributionId={distributionId}
-        onDistributionIdChange={setDistributionId}
-        recipientPrincipalId={recipientPrincipalId}
-        onRecipientPrincipalIdChange={setRecipientPrincipalId}
-        recipientPrincipalKind={recipientPrincipalKind}
-        onRecipientPrincipalKindChange={setRecipientPrincipalKind}
-        destination={destination}
-        onDestinationChange={setDestination}
-        subject={subject}
-        onSubjectChange={setSubject}
-        body={body}
-        onBodyChange={setBody}
-        maxAttempts={maxAttempts}
-        onMaxAttemptsChange={setMaxAttempts}
-        grantLifetimeSeconds={grantLifetimeSeconds}
-        onGrantLifetimeSecondsChange={setGrantLifetimeSeconds}
-        grantMaxUses={grantMaxUses}
-        onGrantMaxUsesChange={setGrantMaxUses}
-        revocationReason={grantRevocationReason}
-        onRevocationReasonChange={setGrantRevocationReason}
-        busy={isMutating}
-        onQueueDelivery={onQueueDelivery}
-        onIssueGrant={onIssueGrant}
-        onRevokeGrant={onRevokeGrant}
-      />
+      <div id="run-distribution" tabIndex={-1}>
+        <DistributionPanel
+          run={run}
+          transports={loadState.transports}
+          deliveries={loadState.deliveries}
+          grants={loadState.grants}
+          selectedArtifactIds={effectiveArtifactIds}
+          clientPackageArtifactGate={clientPackageArtifactGate}
+          transportId={effectiveTransportId}
+          onTransportIdChange={setTransportId}
+          distributionId={distributionId}
+          onDistributionIdChange={setDistributionId}
+          recipientPrincipalId={recipientPrincipalId}
+          onRecipientPrincipalIdChange={setRecipientPrincipalId}
+          recipientPrincipalKind={recipientPrincipalKind}
+          onRecipientPrincipalKindChange={setRecipientPrincipalKind}
+          destination={destination}
+          onDestinationChange={setDestination}
+          subject={subject}
+          onSubjectChange={setSubject}
+          body={body}
+          onBodyChange={setBody}
+          maxAttempts={maxAttempts}
+          onMaxAttemptsChange={setMaxAttempts}
+          grantLifetimeSeconds={grantLifetimeSeconds}
+          onGrantLifetimeSecondsChange={setGrantLifetimeSeconds}
+          grantMaxUses={grantMaxUses}
+          onGrantMaxUsesChange={setGrantMaxUses}
+          revocationReason={grantRevocationReason}
+          onRevocationReasonChange={setGrantRevocationReason}
+          busy={isMutating}
+          onQueueDelivery={onQueueDelivery}
+          onIssueGrant={onIssueGrant}
+          onRevokeGrant={onRevokeGrant}
+        />
+      </div>
     </div>
   );
+}
+
+function stageGuidance(state: string) {
+  switch (state) {
+    case "Draft": return "Check parameters, scope and the readiness receipt before validation.";
+    case "Validated": return "Check the certified snapshot and review evidence before submission.";
+    case "InReview": return "Compare the retained review with the certified snapshot before recording an approval decision.";
+    case "Approved": return "Confirm the reviewed version, recipients and artifacts before release.";
+    case "Released": return "Review the released artifacts and recipient access before distribution.";
+    default: return "Check the audit trail and the commands available for this version.";
+  }
 }
 
 function RunHeader({ run }: { run: GovernedReportingRun }) {
@@ -690,23 +742,6 @@ function LifecyclePanel({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <ol className="grid gap-2 sm:grid-cols-5" aria-label="Report lifecycle">
-          {lifecycleSteps.map((step) => {
-            const current = step === run.governanceState;
-            return (
-              <li
-                key={step}
-                aria-current={current ? "step" : undefined}
-                className={current
-                  ? "rounded-md border border-primary bg-primary/10 px-3 py-2 text-sm font-semibold text-primary"
-                  : "rounded-md border border-border/70 bg-secondary/15 px-3 py-2 text-sm text-muted-foreground"}
-              >
-                {step}
-              </li>
-            );
-          })}
-        </ol>
-
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]">
           <div className="flex flex-wrap items-end gap-2">
             <GovernedActionButton

@@ -260,6 +260,63 @@ public sealed class StrategyRunResearchComparisonTests
     }
 
     [Fact]
+    public async Task AccountBoundPaperRun_WithholdsItsWholeAccountReturnAndDrawdown()
+    {
+        // The session trades inside a fund account, so its retained return (3%) and drawdown
+        // (10%) describe the whole account. The workspace withholds them; so does this.
+        var paper = Paper() with { FundAccountId = Guid.Parse("7d1f3a52-0c4e-4b8a-9a61-2f0e5b8c4d11") };
+        StrategyRunReadService.GetRetainedNetPnl(paper).Should().BeNull("the performance read withholds this run");
+
+        var comparison = await Compare(paper, Research());
+
+        comparison!.Status.Should().Be(Tokens.StatusCompared);
+        var perDay = Measure(comparison, "return-per-day");
+        perDay.Research.Should().Be(0.0005m);
+        perDay.Observed.Should().BeNull("a whole-account return is not this run's return");
+        perDay.Reading.Should().Be(Tokens.ReadingNotJudged);
+        perDay.Detail.Should().Contain("Observed return is withheld");
+        var drawdown = Measure(comparison, "max-drawdown");
+        drawdown.Observed.Should().BeNull("a whole-account drawdown is not this run's drawdown");
+        drawdown.Reading.Should().Be(Tokens.ReadingUnavailable);
+        drawdown.Detail.Should().StartWith("Observed:");
+        // Activity is measured from the session's own fills and is still read.
+        Expect(comparison, "fills-per-day", research: 2m, observed: 5m, ratio: 2.5m, lower: 1m, upper: 4m, Tokens.ReadingAbove);
+
+        StrategyRunResearchComparisonService.ReadRetainedFigures(paper)!.TotalReturn.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PaperRunWithoutAFundAccount_KeepsItsReturn()
+    {
+        var comparison = await Compare(Paper(), Research());
+
+        Measure(comparison!, "return-per-day").Observed.Should().Be(0.002m);
+        Measure(comparison!, "max-drawdown").Observed.Should().Be(0.10m);
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, 0.0005)]
+    public async Task LeanImportedResearch_ShowsOnlyAReportedReturn(bool returnReported, double? expected)
+    {
+        // A Lean import fills absent figures with zero or a fallback. Its return is shown only
+        // when the report supplied one, and it never carries a measured drawdown.
+        var research = Run("bt-1", RunType.Backtest, new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31),
+            totalReturn: returnReported ? 0.131m : 0m, maxDrawdown: 0.08m,
+            leanImport: new ImportedMetricCoverage(StartingCapital: false, TotalReturn: returnReported, SharpeRatio: false));
+
+        var comparison = await Compare(Paper(), research);
+
+        var perDay = Measure(comparison!, "return-per-day");
+        perDay.Research.Should().Be((decimal?)expected);
+        perDay.Observed.Should().Be(0.002m);
+        perDay.Reading.Should().Be(Tokens.ReadingNotJudged);
+        if (!returnReported)
+            perDay.Detail.Should().Contain("Research return is withheld");
+        Measure(comparison!, "max-drawdown").Research.Should().BeNull("a Lean import carries no measured drawdown");
+    }
+
+    [Fact]
     public async Task RunThatNeverTraded_ReportsZeroActivity_AndNoFillSizeOrCost()
     {
         var comparison = await Compare(Paper(fills: 0, maxDrawdown: 0m), Research());
@@ -452,7 +509,9 @@ public sealed class StrategyRunResearchComparisonTests
         TcaCostSummary? tca = null,
         int? retainedFillCount = null,
         string? parent = null,
-        bool summaryOnly = false)
+        bool summaryOnly = false,
+        Guid? fundAccountId = null,
+        ImportedMetricCoverage? leanImport = null)
     {
         const decimal capital = 1_000_000m;
         var metrics = new BacktestMetrics(
@@ -479,7 +538,9 @@ public sealed class StrategyRunResearchComparisonTests
             Xirr: double.NaN,
             SymbolAttribution: new Dictionary<string, SymbolAttribution>());
         var result = new BacktestResult(
-            Request: new BacktestRequest(from, to, ["AAPL"], capital),
+            // Paper and live results are written by the live tracker, which marks its data root.
+            Request: new BacktestRequest(from, to, ["AAPL"], capital,
+                DataRoot: runType == RunType.Backtest ? "./data" : "live-feed"),
             Universe: new HashSet<string> { "AAPL" },
             Snapshots: [],
             CashFlows: [],
@@ -489,9 +550,11 @@ public sealed class StrategyRunResearchComparisonTests
             ElapsedTime: TimeSpan.Zero,
             TotalEventsProcessed: 0,
             TcaReport: tca is null ? null : new TcaReport(DateTimeOffset.UnixEpoch, null, tca, [], []),
-            EngineMetadata: new BacktestEngineMetadata(
-                runType == RunType.Backtest ? "MeridianNative" : "BrokerPaper",
-                ResultKind: summaryOnly ? BacktestResultKinds.SummaryOnly : BacktestResultKinds.Full));
+            EngineMetadata: leanImport is not null
+                ? new BacktestEngineMetadata("Lean", ResultKind: BacktestResultKinds.SummaryOnly) { ImportedMetrics = leanImport }
+                : new BacktestEngineMetadata(
+                    runType == RunType.Backtest ? "MeridianNative" : "BrokerPaper",
+                    ResultKind: summaryOnly ? BacktestResultKinds.SummaryOnly : BacktestResultKinds.Full));
 
         var startedAt = new DateTimeOffset(from.ToDateTime(new TimeOnly(14, 30)), TimeSpan.Zero);
         var entry = StrategyRunEntry.Start("mean-reversion", "Mean reversion", runType) with
@@ -501,6 +564,7 @@ public sealed class StrategyRunResearchComparisonTests
             EndedAt = new DateTimeOffset(to.ToDateTime(new TimeOnly(21, 0)), TimeSpan.Zero),
             Metrics = result,
             ParentRunId = parent,
+            FundAccountId = fundAccountId,
             ParameterSet = new Dictionary<string, string>
             {
                 ["workstationTenantId"] = "tenant-a",

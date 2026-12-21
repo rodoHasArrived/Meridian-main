@@ -247,6 +247,19 @@ describe("account oversight API authority and exact evidence", () => {
     await expect(api.getCashForecast(scope, "forecast / snapshot 1")).rejects.toThrow();
   });
 
+  it("investigates one retained input through a scoped GET and rejects foreign periods", async () => {
+    const input = forecast();
+    const expectation = input.flows[0];
+    const result = { scope: input.scope, versionId: expectation.versionId, requiresAccountingReview: true, canPost: false,
+      canRecalculate: false, confirmed: [{ snapshotId: "retained", expectation, periods: [] }], possible: [], proposedReplacements: [] };
+    get.mockResolvedValue(result);
+    await expect(api.investigateCashForecast(scope, "retained", expectation.versionId)).resolves.toEqual(result);
+    expect(get).toHaveBeenCalledWith(`${base}/cash-forecasts/retained/impact?versionId=coupon-v1`, { allowDevelopmentFallback: false });
+    get.mockResolvedValue({ ...result, firstAffectedPeriod: { ledgerBookId: foreignAccount } });
+    await expect(api.investigateCashForecast(scope, "retained", expectation.versionId)).rejects.toThrow("another book");
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("rejects rounded JSON numbers anywhere in returned financial evidence", async () => {
     const cash = run(); Object.assign(cash.comparisons[0].evidence[0], { numericDelta: 0.1 }); get.mockResolvedValue(cash);
     await expect(api.replayCashRun(scope, "run / 1")).rejects.toThrow("exact decimal string");
@@ -330,5 +343,35 @@ describe("account oversight handoff imports", () => {
   it("rejects invalid JSON and oversized files before reading financial values", () => {
     expect(() => api.parseCashForecastImport("not-json", scope)).toThrow("valid JSON");
     expect(() => api.parseCashComparisonImport(" ".repeat(1024 * 1024 + 1), scope)).toThrow("1 MiB");
+  });
+});
+
+describe("funding preview evidence", () => {
+  const receipt = { expectedFlowId: "receipt", paymentDate: "2026-10-15" };
+  const bill = { expectedFlowId: "bill", paymentDate: "2026-10-16" };
+  const preview = { snapshotId: "forecast", assumptions: [bill, receipt], currencyLadders: [], residuals: [], blockers: [] };
+  const run = () => api.previewAccountFunding(scope, preview.snapshotId, [receipt, bill]);
+
+  it("accepts canonical ordering without changing the submitted dates", async () => {
+    post.mockResolvedValueOnce(preview);
+    await expect(run()).resolves.toEqual(preview);
+    expect(post.mock.calls.at(-1)?.[1]).toEqual([receipt, bill]);
+  });
+
+  it.each([
+    ["missing payment", [bill]],
+    ["unexpected identity", [bill, { ...receipt, expectedFlowId: "other" }]],
+    ["duplicate identity", [bill, bill]],
+    ["changed date", [bill, { ...receipt, paymentDate: bill.paymentDate }]],
+    ["extra payment", [bill, receipt, { ...receipt, expectedFlowId: "extra" }]],
+  ] as const)("rejects a %s on the correct snapshot", async (_, assumptions) => {
+    post.mockResolvedValueOnce({ ...preview, assumptions });
+    await expect(run()).rejects.toThrow(/hypothetical payment/i);
+  });
+
+  it("rejects duplicate requests before posting", async () => {
+    post.mockClear();
+    await expect(api.previewAccountFunding(scope, preview.snapshotId, [bill, bill])).rejects.toThrow(/duplicate/i);
+    expect(post).not.toHaveBeenCalled();
   });
 });

@@ -172,6 +172,8 @@ not just code. All previews remain hypothetical and preserve authoritative recor
 
 ### S12 — Explore margin curves and issuer-specific reverse thresholds
 
+> **Status (2026-12-15):** per-scenario minimum deposit and pro-rata long-reduction cures delivered in [margin stress cures and proposals](margin-stress-cure-and-proposals.md); the shock curve and issuer-group threshold remain open.
+
 - **Decision:** Risk managers ask which concentration causes modeled maintenance pressure first.
 - **Evidence and method:** M already solves uniform linear reverse stress. Reuse its evaluator for a bounded shock curve and one explicitly mapped issuer group.
 - **Inputs/owner:** Supported positions, maintenance assumptions, issuer mapping and search bounds; Risk owns thresholds.
@@ -179,6 +181,8 @@ not just code. All previews remain hypothetical and preserve authoritative recor
 - **Accept/reject:** Uniform special cases match the existing exact solution; unavailable/nonunique results remain distinguishable. Reject presenting modeled crossings as confirmed broker liquidation levels.
 
 ### S13 — Compare a hypothetical cash-funded repayment
+
+> **Status (2026-12-15):** generalised into named margin-stress proposals (deposit, withdrawal, reduction, addition) in [margin stress cures and proposals](margin-stress-cure-and-proposals.md); repayment from existing cash and native cash-ladder effects remain open.
 
 - **Decision:** Financing users ask whether reducing borrowing improves resilience after consuming available cash.
 - **Evidence and method:** M has loan/equity/financing quantities; C distinguishes native cash. Create an isolated alternative that reduces cash and principal by the same amount.

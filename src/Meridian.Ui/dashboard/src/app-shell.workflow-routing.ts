@@ -22,6 +22,13 @@ export function routeForOperatorWorkItem(item: OperatorWorkItem): string {
     // The item names a saved discovery screen; its explanations live in the builder's discovery panel.
     return `${WORKSTATION_ROUTE_CATALOG.strategyBuilder}#discovery-saved-screens`;
   }
+  if (item.kind === "StrategyRunReview") {
+    // The run's reviews are read and recorded in its detail on the run library; an item that names
+    // no run (the store warning, the overflow count) opens the queue itself.
+    return item.runId
+      ? withOperatorWorkItemScope(appendRouteQuery(WORKSTATION_ROUTE_CATALOG.strategyPromotions, { runId: item.runId }), item)
+      : `${WORKSTATION_ROUTE_CATALOG.strategyPromotions}#run-review-queue`;
+  }
   const route = item.kind === "BrokerageSync"
     ? WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup
     : normalizeLocalWorkstationRoute(item.targetRoute)
@@ -63,6 +70,8 @@ export function actionLabelForOperatorWorkItem(item: OperatorWorkItem): string {
       return "Review broker orders";
     case "DiscoveryMembershipChange":
       return "Review discovery screen";
+    case "StrategyRunReview":
+      return item.runId ? "Open run review" : "Open review queue";
   }
 }
 
@@ -103,6 +112,8 @@ function fallbackRouteForOperatorWorkItemKind(kind: OperatorWorkItem["kind"]): s
       return WORKSTATION_ROUTE_CATALOG.dataProviders;
     case "DiscoveryMembershipChange":
       return `${WORKSTATION_ROUTE_CATALOG.strategyBuilder}#discovery-saved-screens`;
+    case "StrategyRunReview":
+      return `${WORKSTATION_ROUTE_CATALOG.strategyPromotions}#run-review-queue`;
   }
 }
 

@@ -11,6 +11,22 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+Portfolio → Run attribution evidence can compare a selected run's historical month with its
+prior month. The date is local to the selected run and resets when the run changes. The service
+owns the comparison and may clamp the requested date to the last retained snapshot; the browser
+shows the returned window and any partial-period labels. Summary-only runs remain unavailable.
+This is run-equity attribution, not an investor return or a ledger balance.
+## Lint warning baseline
+
+The reported baseline was 98 warnings. On 2026-12-18, `npm run lint` reported 79 warnings and
+zero errors, all from `react-hooks/exhaustive-deps`. The lint command caps warnings at 79 so the
+count cannot return to the reported baseline; hook dependencies should be fixed individually and
+covered by the affected screen's tests.
+
+Bond opportunity research shows per-candidate quote input coverage and allows explicit retained
+market-observation selection for peers. This is not valuation readiness; the shared calculation
+validates inputs. See [the bond workflow](../../../docs/operators/bond-workflows.md#compare-quotes-and-supply-market-inputs).
+
 `BrokerStatementCash` loads only for the active statement run's Cash tab. Operators can
 filter unresolved differences, inspect native amounts and source identifiers, compare again
 and reopen earlier investigations. Read-only users see retained reviews. Accounting case
@@ -624,7 +640,7 @@ identity; FRED intake derives series units from an independently accepted provid
 keeps missing observations and live verification status explicit.
 Focused coverage is in the `bond-workflow`, `account-bond-planning` and `bond-income` tests.
 
-The Strategy Run Ledger Explorer supports an inclusive UTC as-of date, retained in its URL and applied to both trial balance and journal. Clearing the date restores the complete run. Historical mode omits the final-run generic proof explorer so final balances and links cannot appear under a historical scope. Accounting package downloads preserve run, date and selected CSV/Excel/Parquet/Arrow format; packages declare missing lot snapshot evidence explicitly.
+The Strategy Run Ledger Explorer supports an inclusive UTC as-of date, retained in its URL and applied to both trial balance and journal. An invalid, empty or repeated date blocks the ledger and downloads until the operator chooses a valid date or Run end. Only successful reads show counts, including a genuine zero. Retry ledger preserves the selection. Downloads require both reads and final-run proof must match the run scope and every row. Historical mode omits the final-run generic proof explorer so final balances and links cannot appear under a historical scope. Accounting package downloads preserve run, date and selected CSV/Excel/Parquet/Arrow format; packages declare missing lot snapshot evidence explicitly.
 
 Accounting's entity and intercompany view uses shared host contracts for authorized entity history,
 accounting profiles, source-linked proposals, breaks and versioned consolidation. Each accounting
@@ -1026,6 +1042,12 @@ Media queries use the breakpoint tiers documented at the end of `styles/index.cs
 `styles/breakpoints.test.ts`.
 
 Navigation and overviews (UX Phase D):
+
+The masthead's **Compact workspace navigation** button switches the desktop rail between
+the full page tree and labelled workspace shortcuts. The shortcuts keep the same scoped
+destinations and attention counts. Expand the rail to restore the open page groups.
+The choice lasts until reload. At 980 CSS pixels or less, use **Open workspace navigation**
+to reach the full tree in a drawer. Zooming back restores the desktop choice.
 - Expanding Accounting in the sidebar adds one row per group (`railSubItems`). The group's pages
   appear as a secondary menu under the page header (`components/meridian/workspace-section-nav.tsx`,
   built by `buildAccountingSectionNav`), carrying the same fund, book, period and status query.
@@ -4402,6 +4424,13 @@ lineage and creation history through the shared plan configuration. Focused cove
 
 ## Reconciliation queue and inspector
 
+Quick filters above the workbench count the loaded cases matching the current search. High
+or critical, Unassigned and SLA breached include only open or in-review cases. A team counts
+as an assignment. Breaches use the recorded SLA state. These filters can overlap. The counts
+are partial while the source is incomplete. A filtered-out selection remains identified in the
+inspector. Case navigation, bulk selection and handoff exports follow the visible queue.
+The case status selector and saved views use the same `reconciliationStatus` query field.
+
 `/accounting/reconciliation` leads with a reconciliation-run picker, statement-import evidence access, and a break queue beside the selected
 break inspector. Assignment, resolve and dismiss controls belong to the selected record, before
 its supporting facts. Existing service permission checks, operator identity, rationale validation,
@@ -4533,6 +4562,23 @@ corrective or reversal packages from retained outcomes.
 
 ## Today and Close destinations
 
+Use **Blocked** or **Action needed** to narrow Today by severity. These counts reflect
+the source, search, visibility and owner filters. The attention total remains the shared
+workstation count. **Previous item** and **Next item** move within those results.
+When checked inbox items fall outside the visible rows, a notice offers to clear them.
+The `todayPriority` query field travels with the source filter and saved table views.
+
+The Close hub keeps the selected workflow, period lock, workflow blockers and recommended
+action above the five views. Checklist filters show outstanding tasks, blocked tasks or
+tasks eligible for acknowledgement. They use the same task flags and command guards as
+the full checklist. The `closeTasks` query field survives reloads and clears when another
+workflow is selected. An empty filtered list does not establish close readiness.
+
+Run `npm run verify:investigations -- /tmp/investigations` against the dashboard Vite
+server using the same Chromium and port settings as `verify:shell`. The synthetic check
+covers Today, Close, reconciliation, keyboard inspection, responsive queue navigation
+and scoped accessibility scans. It performs no financial commands.
+
 `/today` and the compatible `/` home render the same ranked queue. Source filtering and the
 Queue/Operational readiness view are URL state, preserving the operating scope and anchor.
 Readiness is available from Today; the old `/trading/readiness` bookmark redirects to Settings
@@ -4549,6 +4595,14 @@ valuation schedules, retained batch posting and period commands remain available
 `/accounting/workflow`; the Close hub links to this workbench with the active context preserved.
 
 ## Financial values and guarded decisions
+
+The shared value inspector exposes the signed source number separately from the rounded
+display. **Copy number** copies decimal text without grouping or units. If clipboard access
+fails, select the read-only source number. Ledger and Amount passport drawers use the validated
+proof payload. Unaddressed reconciliation measures and statement preview cells can open a
+source-only inspection with their recorded context. Use `inspectionLabel` on standalone
+`FinancialValue` cells outside links or buttons. Restricted, missing and mismatched amounts
+do not acquire an inspection action. Legacy numeric responses cannot recover lost precision.
 
 The [Financial value and Amount passport pattern](../../../docs/engineering/financial-value-pattern.md)
 defines the shared presentation and provenance contract.
@@ -4660,3 +4714,68 @@ No ledger match, rate, certification or payment is produced.
 The dashboard requests `includeEvents=true` on the existing financing costs read. An older host
 may return only totals. A denied request clears the panel. Other refresh errors leave the previous
 window labelled and allow retry. See the [workflow review](../../../docs/product/reviews/financing-events-2026-12-13.md).
+
+### Report lifecycle and provider recovery
+
+In Reporting → Run status, search the loaded history by report, family, run ID or period.
+The status counts follow that search and the displayed live or retained status, including
+period confirmation warnings. The keyboard queue uses the same results. Opening a run
+loads its retained revision. The lifecycle navigator moves focus among review, decisions,
+certification, artifacts, distribution, audit and restatements without submitting a command.
+The server controls availability, version checks and release authorization.
+
+In Data → Providers, Needs review includes in-use providers with a warning, a blocking
+status or stale evidence. The recovery queue shares its selection with the full health
+table. Changing the filter keeps the selection and labels it if outside the results.
+Inspect and verify opens Diagnostics. Check the verification target before running the
+explicit test. Activation, failover, routing and accounting tools have independent targets.
+Refresh after a repair to confirm the latest provider evidence.
+
+### Comparing strategy runs
+
+In Strategy → Promotions, compare two to four retained runs. In the shared window,
+choose any drawn run as the baseline and switch between levels and differences.
+The two plots share a cursor. Use arrow keys to preview and Enter to select, or
+use the date slider to inspect a date omitted by plot sampling.
+
+Equity gaps are differences in index points after rebasing each run to 100.
+Drawdown gaps are percentage points relative to the baseline’s drawdown.
+A positive drawdown gap means the run fell less from its own peak. These measures
+include cash movements. They do not adjust currencies, prove comparable inputs,
+or change promotion eligibility. Check the compatibility warnings and sources.
+The widest gap shortcut compares all dates observed by both runs and chooses the
+first largest absolute separation. Carried observations are labeled separately.
+
+Run `npm run verify:strategy-comparison -- /tmp/strategy-comparison` against Vite
+with PORT set to the server port. It supplies four synthetic runs, tests keyboard
+and baseline changes, checks overflow and accessibility, and captures both themes.
+
+### Personal workstation
+
+Open **Favorites** under Today, or use **Workstation utilities → Personalize workstation**
+when the desktop rail is compact. Star the current destination or browse All destinations.
+Favorite pages follow the current financial scope through the same links as the workspace rail.
+They store the catalog destination without record identifiers, search text or financial filters.
+
+Open a record inspector or a supported instrument, position, account or fund detail to
+add its shortcut to Recently visited records. The list keeps the last 20 distinct record
+links. Star a record to keep it separate from the recent list. Clear recent leaves starred
+records alone. Record shortcuts live in memory for this visit and disappear on reload or
+operator change. Opening a shortcut uses the ordinary workspace and its access checks.
+
+Under **Arrange workspace**, select a starting workspace, change the order of all seven
+workspaces, reorder pages or Accounting groups, and choose compact navigation. Shared
+desktop inspectors can sit beside the work list at standard or wide size, or below it.
+Narrow windows retain their existing list and detail controls. Reset arrangement restores
+the original order and sizing without clearing favorites or the starting workspace.
+
+The starting workspace applies on a fresh launch at the bare root. Today, direct links,
+scoped URLs, bookmarks and browser history still open their requested destinations.
+Page favorites, arrangement and startup settings are browser preferences for the signed-in
+operator, company, role, environment and workspace. Changes remain temporary when storage
+is unavailable. Use **Views → Saved layouts** to name an arrangement with the existing
+scope, density and companion panes. Restoring a layout applies the arrangement for this visit.
+Earlier layouts leave the current arrangement intact.
+
+Run `npm run verify:personalization -- /tmp/personalization` against a local Vite server
+with PORT set to the Vite port. The script uses synthetic data and a fresh Chromium context.

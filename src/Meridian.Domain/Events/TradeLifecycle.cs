@@ -1,0 +1,225 @@
+using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Integrity;
+
+namespace Meridian.Domain.Events;
+
+public enum TradeDisposition { Active, Corrected, Cancelled, Unresolved }
+
+public sealed record TradeResolution(TradeDisposition Status, Trade? Effective, string? LastAmendmentId);
+
+/// <summary>
+/// Index only the amendments, scoped to a native trade namespace. A correction is an
+/// edge, never a trade. Resolving from an immutable original works in either arrival order.
+/// </summary>
+public sealed class TradeLifecycle
+{
+    private readonly record struct Key(string Source, string Symbol, string Feed, DateOnly Date, string Venue, string? Tape, string Id);
+
+    private readonly Dictionary<Key, TradeAmendment> _changes = new();
+    private readonly Dictionary<Key, DateTimeOffset> _observed = [];
+    private readonly HashSet<Key> _conflicts = [];
+    private readonly Dictionary<Key, Key> _parents = new();
+    private readonly HashSet<string> _received = new(StringComparer.Ordinal);
+
+    public bool Contains(string source, TradeAmendment change) => _received.Contains(source + ":" + change.Identity());
+
+    public bool Add(string source, TradeAmendment change, DateTimeOffset received = default)
+    {
+        var key = new Key(source, change.Symbol, change.Feed, change.TradingDate,
+            change.Venue, change.Tape, change.OriginalId);
+        var observed = received == default ? change.Timestamp : received;
+        if (!_received.Add(source + ":" + change.Identity()))
+        {
+            if (observed < _observed[key])
+                _observed[key] = observed;
+            return false;
+        }
+        _observed[key] = observed;
+        if (!_changes.TryAdd(key, change))
+        {
+            var previous = _changes[key];
+            // Both a cancel and an error retire the same print.
+            if (previous.CorrectedId is not null || change.CorrectedId is not null ||
+                previous.OriginalPrice != change.OriginalPrice || previous.OriginalSize != change.OriginalSize)
+                _conflicts.Add(key);
+        }
+        if (change.CorrectedId is { } corrected)
+        {
+            var target = key with { Id = corrected };
+            if (!_parents.TryAdd(target, key) && _parents[target] != key)
+                _conflicts.Add(target);
+        }
+        return true;
+    }
+
+    public TradeResolution Resolve(string source, Trade original)
+    {
+        if (original.Origin is not { TradeId: { } id } origin || original.Venue is null)
+            return new(TradeDisposition.Active, original, null);
+        var key = new Key(source, original.Symbol, origin.Feed, origin.TradingDate, original.Venue, origin.Tape, id);
+        if (_parents.ContainsKey(key))
+            return new(TradeDisposition.Unresolved, null, null);
+
+        string? last = null;
+        var current = original;
+        DateTimeOffset knownAt = default;
+        var traversed = 0;
+        while (_changes.TryGetValue(key, out var change))
+        {
+            var identity = change.Identity();
+            last = last is null ? identity : Sha256Digest.ComputeUtf8($"correction-chain:v1|{last}|{identity}");
+            if (_observed[key] > knownAt)
+                knownAt = _observed[key];
+            if (++traversed > _changes.Count || _conflicts.Contains(key) ||
+                current.Price != change.OriginalPrice || current.Quantity != change.OriginalSize)
+                return new(TradeDisposition.Unresolved, null, last);
+
+            if (change.Action is "C" or "E")
+                return new(TradeDisposition.Cancelled, null, last);
+            if (change.Action != "correction" || change.CorrectedId is not { } corrected ||
+                change.CorrectedPrice is not > 0 || change.CorrectedSize is not > 0)
+                return new(TradeDisposition.Unresolved, null, last);
+
+            key = key with { Id = corrected };
+            if (_conflicts.Contains(key))
+                return new(TradeDisposition.Unresolved, null, last);
+
+            // Retain the original execution time. A changed price cannot inherit a
+            // classification inferred from the earlier price without the prevailing book.
+            current = new Trade(original.Timestamp, original.Symbol, change.CorrectedPrice.Value,
+                change.CorrectedSize.Value, AggressorSide.Unknown, original.SequenceNumber,
+                original.StreamId, original.Venue, change.CorrectedConditions)
+            {
+                Origin = origin with { TradeId = corrected, AmendmentId = last, AmendmentKnownAt = knownAt }
+            };
+        }
+        return new(last is null ? TradeDisposition.Active : TradeDisposition.Corrected, current, last);
+    }
+
+    // Walk only the affected ancestry. If two parents claim the same child,
+    // both branches must become unresolved, including any separately printed child.
+    internal IEnumerable<string> AffectedIds(string source, TradeAmendment change)
+    {
+        var first = new Key(source, change.Symbol, change.Feed, change.TradingDate,
+            change.Venue, change.Tape, change.OriginalId);
+        var visited = new HashSet<Key>();
+        foreach (var start in change.CorrectedId is { } child
+            ? new[] { first, first with { Id = child } } : new[] { first })
+        {
+            var key = start;
+            while (visited.Add(key))
+            {
+                yield return key.Id;
+                if (!_parents.TryGetValue(key, out key))
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Unmatched evidence remains explicitly unresolved until an original is available.</summary>
+    public TradeResolution Resolve(string source, TradeAmendment change, IEnumerable<Trade> originals)
+    {
+        var key = new Key(source, change.Symbol, change.Feed, change.TradingDate, change.Venue, change.Tape, change.OriginalId);
+        var traversed = 0;
+        while (_parents.TryGetValue(key, out var parent))
+        {
+            if (++traversed > _parents.Count)
+                return new(TradeDisposition.Unresolved, null, change.Identity());
+            key = parent;
+        }
+        foreach (var original in originals)
+        {
+            if (original.Symbol == key.Symbol && original.Venue == key.Venue &&
+                original.Origin is { } origin && origin.Feed == key.Feed && origin.Tape == key.Tape &&
+                origin.TradeId == key.Id && origin.TradingDate == key.Date)
+                return Resolve(source, original);
+        }
+        return new(TradeDisposition.Unresolved, null, change.Identity());
+    }
+}
+
+/// <summary>
+/// Single-symbol receipt-order projection used by both live execution and simulated execution.
+/// Keep only the original behind the latest mark and its amendment index. Changes to an older
+/// trade cannot displace a more recent trade, including after a provider handoff.
+/// </summary>
+public sealed class TradeMarkProjection
+{
+    private TradeLifecycle _changes = new();
+    private DateOnly _session;
+    private Trade? _original;
+    private string? _source;
+    public Trade? Current { get; private set; }
+
+    /// <summary>True only on a new effective print, replacement or invalidation. An amendment never signals a fill.</summary>
+    public bool Apply(MarketEvent item)
+    {
+        if (item.Payload is TradeAmendment change)
+        {
+            if (!Select(change.TradingDate) || !_changes.Add(item.Source, change, item.ReceivedAtUtc) ||
+                _original is null || _source != item.Source || _original.Origin?.TradingDate != change.TradingDate ||
+                _original.Origin.Feed != change.Feed)
+                return false;
+            var replacement = _changes.Resolve(item.Source, _original).Effective;
+            if (Current?.Origin?.AmendmentId == replacement?.Origin?.AmendmentId &&
+                (Current is null) == (replacement is null))
+                return false;
+            Current = replacement;
+            return true;
+        }
+
+        if (item.Payload is not Trade trade)
+            return false;
+        if (_original is not null && trade.Timestamp < _original.Timestamp)
+            return false;
+        if (item.Source == Meridian.Contracts.Domain.MarketDataSources.Alpaca &&
+            trade.Origin is { TradeId: not null } origin && !Select(origin.TradingDate))
+            return false;
+
+        var effective = _changes.Resolve(item.Source, trade).Effective;
+        if (effective is null)
+            return false;
+        _source = item.Source;
+        _original = trade;
+        Current = effective;
+        return true;
+    }
+
+    private bool Select(DateOnly date)
+    {
+        if (date > _session)
+        {
+            _session = date;
+            _changes = new();
+        }
+        return date == _session;
+    }
+}
+
+/// <summary>Redelivery guard for chronological projections. A raw replay always preserves every record.</summary>
+public sealed class NativeTradeIndex
+{
+    private readonly record struct Namespace(string Source, string Symbol, string Feed, string? Venue,
+        int? Exchange, int? Facility, string? Tape, string Id);
+    private readonly Dictionary<DateOnly, HashSet<Namespace>> _prints = [];
+    private DateOnly _latest;
+
+    public bool Add(string source, Trade trade)
+    {
+        if (trade.Origin is not { TradeId: { } id } origin)
+            return true;
+
+        if (origin.TradingDate > _latest)
+        {
+            // Keep adjacent sessions for UTC/ET overlap without retaining the entire tape.
+            _latest = origin.TradingDate;
+            foreach (var day in _prints.Keys.Where(d => d.DayNumber < _latest.DayNumber - 1).ToArray())
+                _prints.Remove(day);
+        }
+        if (!_prints.TryGetValue(origin.TradingDate, out var prints))
+            _prints.Add(origin.TradingDate, prints = []);
+        return prints.Add(new(source, trade.Symbol, origin.Feed, origin.Exchange is null ? trade.Venue : null,
+            origin.Exchange?.Id, origin.ReportingFacilityId, origin.Tape, id));
+    }
+}

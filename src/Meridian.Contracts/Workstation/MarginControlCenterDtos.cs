@@ -32,7 +32,39 @@ public sealed record MarginControlAccountDto(
     string? CertifiedBy = null,
     DateTimeOffset? CertifiedAtUtc = null,
     string? CertificationNote = null,
-    MarginBorrowFinancingDto? BorrowFinancing = null);
+    MarginBorrowFinancingDto? BorrowFinancing = null,
+    MarginCertificationReadinessDto? CertificationReadiness = null);
+
+/// <summary>
+/// Whether the server would accept an end-of-day certification of this exact account snapshot now,
+/// and if not, the first prerequisite that blocks it. Computed by the same rule the certification
+/// command enforces, so workstations show the server's decision instead of inferring one from
+/// <see cref="MarginControlAccountDto.CertificationState"/> or <see cref="MarginControlAccountDto.RiskLevel"/>.
+/// </summary>
+/// <remarks>
+/// Readiness is a preview, not an authorization: the certification command re-reads the evidence and
+/// re-applies the rule, and still requires the caller's mutation permission and a note.
+/// </remarks>
+/// <param name="CanCertify">True only when an end-of-day certification with a note would be accepted.</param>
+/// <param name="Code">One of the <see cref="MarginCertificationReadinessCodes"/> values.</param>
+/// <param name="Reason">Plain-language statement of the decision.</param>
+/// <param name="NextStep">What the operator should do next; empty when nothing is required.</param>
+public sealed record MarginCertificationReadinessDto(
+    bool CanCertify = default,
+    string Code = default!,
+    string Reason = default!,
+    string NextStep = default!);
+
+/// <summary>Stable readiness codes shared by the server, the browser and the desktop workstation.</summary>
+public static class MarginCertificationReadinessCodes
+{
+    public const string Ready = "Ready";
+    public const string AlreadyCertified = "AlreadyCertified";
+    public const string IntradayProvisional = "IntradayProvisional";
+    public const string StaleEvidence = "StaleEvidence";
+    public const string IncompleteActivity = "IncompleteActivity";
+    public const string CriticalProviderCondition = "CriticalProviderCondition";
+}
 
 /// <summary>
 /// Provider-reported securities-borrow state for one account: what the shorts cost to carry, the
@@ -113,7 +145,8 @@ public sealed record MarginControlCenterDto(
     int ProvisionalAccountCount = default,
     int EndOfDayCertificationCandidateCount = default,
     string AuthorityNote = default!,
-    string NextAction = default!);
+    string NextAction = default!,
+    int CertificationReadyAccountCount = default);
 
 public sealed record MarginCertificationRequestDto(
     string ProviderId = default!,

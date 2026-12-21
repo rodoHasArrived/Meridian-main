@@ -1,3 +1,5 @@
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { TimeText } from "@/components/ui/time-text";
 import { EntityLink } from "@/components/meridian/entity-inspector";
 import { GeneralLedgerExportPanel } from "./reporting-screen.general-ledger-export";
@@ -5,8 +7,8 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import { useScreenPaletteActions } from "@/components/meridian/command-palette.actions";
 import { FileText, Landmark, Network, PencilLine, XCircle } from "lucide-react";
 import { NewCustomReportBar } from "@/screens/reporting-screen.new-custom-report";
-import { useLocation } from "react-router-dom";
-import { formatCount, formatCurrency as formatCurrencyAmount, formatPercent as formatPercentAmount, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { Link, useLocation } from "react-router-dom";
+import { formatCount, formatPercent as formatPercentAmount, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { utcToday } from "@/lib/local-date";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,7 +47,8 @@ import {
   type ReportingWorkspacePayload
 } from "@/lib/reporting-workspace";
 import { workstationRouteWithQuery } from "@/lib/workspace";
-import { ReportingCutCashBasis } from "@/screens/reporting-cut-cash-basis";
+import { isRetained, retainedAmount } from "@/screens/reporting-cut-cash-basis";
+import { ReportingPortfolioCuts, formatReportingMoney, formatReportingVariance } from "@/screens/reporting-portfolio-cuts";
 import {
   hasRetainedReportingAsOfDate,
   presentReportingAsOfDate,
@@ -243,13 +246,6 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
   const reportingData = normalizeReportingWorkspace(data);
   const accountingData = accounting ?? null;
   const vm = useReportingScreenViewModel(reportingData, undefined, pathname);
-  const [selectedReviewRunId, setSelectedReviewRunId] = useState<string | null>(null);
-  const selectedReviewRun = vm.runStatusRows.find((run) => run.id === selectedReviewRunId) ?? vm.runStatusRows[0] ?? null;
-  const runReviewKeyboard = useQueueKeyboard({
-    rows: vm.runStatusRows, selectedId: selectedReviewRun?.id ?? null,
-    getId: (run: ReportingRunStatusRow) => run.id,
-    onSelect: (run: ReportingRunStatusRow) => setSelectedReviewRunId(run.id)
-  });
   const hubModel = useMemo(
     () => buildReportingHubModel(vm.runStatusRows, vm.templateRows, reportingData?.dailyWork ?? []),
     [reportingData?.dailyWork, vm.runStatusRows, vm.templateRows]
@@ -281,6 +277,24 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
     presentReportingRunStatusLabel(resolveRowStatus(run), run.asOfDateLabel);
   const resolveRowSeverityStatus = (run: ReportingRunStatusRow): string =>
     resolveReportingRunSeverityStatus(resolveRowStatus(run), run.asOfDateLabel);
+  const [reviewSearch, setReviewSearch] = useState("");
+  const [reviewFilter, setReviewFilter] = useState<string | null>(null);
+  const term = reviewSearch.trim().toLowerCase();
+  const matches = vm.runStatusRows.filter(run => !term || [run.id, run.templateLabel, run.family, run.asOfDateLabel]
+    .some(field => field.toLowerCase().includes(term)));
+  const statusCounts = new Map<string, number>();
+  for (const run of matches) {
+    const label = resolveRowStatusLabel(run);
+    statusCounts.set(label, (statusCounts.get(label) ?? 0) + 1);
+  }
+  const reviewRows = reviewFilter === null ? matches : matches.filter(run => resolveRowStatusLabel(run) === reviewFilter);
+  const [selectedReviewRunId, setSelectedReviewRunId] = useState<string | null>(null);
+  const selectedReviewRun = reviewRows.find((run) => run.id === selectedReviewRunId) ?? reviewRows[0] ?? null;
+  const runReviewKeyboard = useQueueKeyboard({
+    rows: reviewRows, selectedId: selectedReviewRun?.id ?? null,
+    getId: (run: ReportingRunStatusRow) => run.id,
+    onSelect: (run: ReportingRunStatusRow) => setSelectedReviewRunId(run.id)
+  });
   const reportPackProfileButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const shouldFocusReportPackProfile = useRef(false);
   const [templateLifecycleStatus, setTemplateLifecycleStatus] = useState<ReportingCommandStatus | null>(null);
@@ -977,36 +991,7 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
               <CardDescription>Fund, strategy, and tag views are projected from shared portfolio and NAV reporting data.</CardDescription>
             </CardHeader>
             <CardContent>
-              <div role="list" aria-label="Portfolio reporting cut rows" className="grid gap-3 lg:grid-cols-3">
-                {(reportingData.portfolioCuts ?? []).slice(0, 6).map((cut) => (
-                  <div
-                    key={cut.cutId}
-                    role="listitem"
-                    aria-label={`${cut.label} ${cut.kind} portfolio reporting cut`}
-                    className="rounded-md border border-border/70 bg-secondary/20 px-3 py-2"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <span className="min-w-0">
-                        <span className="block font-semibold text-foreground">{cut.label}</span>
-                        <span className="mt-1 block break-all font-mono text-xs text-muted-foreground">{cut.cutId}</span>
-                      </span>
-                      <Badge variant="outline">{cut.kind}</Badge>
-                    </div>
-                    <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                      <ReportingCutMetric label="Gross" value={formatReportingMoney(cut.grossExposure, cut.currency)} />
-                      <ReportingCutMetric label="Net" value={formatReportingMoney(cut.netExposure, cut.currency)} />
-                      <ReportingCutMetric label="Cash" value={formatReportingMoney(cut.totalCash, cut.currency)} />
-                      <ReportingCutMetric label="P&L" value={formatReportingMoney(cut.totalPnl, cut.currency)} />
-                      <ReportingCutMetric label="Shadow NAV" value={formatReportingMoney(cut.shadowNav, cut.currency)} />
-                      <ReportingCutMetric label="Variance" value={formatReportingVariance(cut.shadowNavVariance, cut.currency)} />
-                    </dl>
-                    <ReportingCutCashBasis cut={cut} />
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      {cut.sourceCount} source{cut.sourceCount === 1 ? "" : "s"} · {cut.versionStamp ?? cut.asOf}
-                    </p>
-                  </div>
-                ))}
-              </div>
+              <ReportingPortfolioCuts cuts={reportingData.portfolioCuts ?? []} />
             </CardContent>
           </Card>
         </section>
@@ -1052,12 +1037,14 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                     <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                       <ReportingCutMetric label="Gross" value={formatReportingMoney(view.grossExposure, view.currency)} />
                       <ReportingCutMetric label="Net" value={formatReportingMoney(view.netExposure, view.currency)} />
-                      <ReportingCutMetric label="Cash" value={formatReportingMoney(view.totalCash, view.currency)} />
-                      <ReportingCutMetric label="Settlement" value={formatReportingMoney(view.pendingSettlement, view.currency)} />
+                      <ReportingCutMetric label="Cash" value={isRetained(view) || view.kind === "Strategy"
+                        ? retainedAmount(view, "Cash") : formatReportingMoney(view.totalCash, view.currency)} />
+                      <ReportingCutMetric label="Settlement" value={isRetained(view) || view.kind === "Strategy"
+                        ? retainedAmount(view, "PendingSettlement") : formatReportingMoney(view.pendingSettlement, view.currency)} />
                       <ReportingCutMetric label="P&L" value={formatReportingMoney(view.totalPnl, view.currency)} />
                       <ReportingCutMetric label="Shadow NAV" value={formatReportingMoney(view.shadowNav, view.currency)} />
                     </dl>
-                    <p className="mt-2 text-xs leading-5 text-muted-foreground">{view.liquiditySummary}</p>
+                    <p className="mt-2 text-xs leading-5 text-muted-foreground">{isRetained(view) ? "Retained report amounts. Inspect current accounts in Portfolio cuts." : view.liquiditySummary}</p>
                     <p className="mt-2 text-xs leading-5 text-muted-foreground">{view.telemetrySummary}</p>
                     {view.tickFreshnessSummary ? (
                       <p className="mt-2 text-xs leading-5 text-muted-foreground">{view.tickFreshnessSummary}</p>
@@ -1692,7 +1679,22 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
             <p id="report-run-keyboard-help" className="text-xs text-muted-foreground">j/k select a run. Tab to its review and evidence controls. Approval and release stay in the controlled workflow.</p>
           </CardHeader>
           <CardContent className="space-y-2">
-            {vm.hasRunStatusRows ? <div role="list" aria-label="Report run review queue" aria-describedby="report-run-keyboard-help" onKeyDownCapture={runReviewKeyboard} className="space-y-2">{vm.runStatusRows.map((run) => (
+            {vm.hasRunStatusRows && <div className="flex flex-wrap items-center gap-2">
+              <Input type="search" className="max-w-sm" aria-label="Search report history"
+                placeholder="Report, run ID, family or period" value={reviewSearch} onChange={event => setReviewSearch(event.target.value)} />
+              <Select aria-label="Filter report status" className="max-w-xs" value={reviewFilter ?? ""}
+                onChange={event => setReviewFilter(event.target.value || null)}>
+                <option value="">All statuses ({matches.length})</option>
+                {reviewFilter && !statusCounts.has(reviewFilter) && <option value={reviewFilter}>{reviewFilter} (0)</option>}
+                {Array.from(statusCounts, ([label, count]) => <option key={label} value={label}>{label} ({count})</option>)}
+              </Select>
+              {(reviewSearch || reviewFilter) && <Button variant="ghost" size="sm" onClick={() => {
+                setReviewFilter(null);
+                setReviewSearch("");
+              }}>Clear run filters</Button>}
+            </div>}
+            {vm.hasRunStatusRows && !reviewRows.length && <p role="status">No runs match these filters.</p>}
+            {vm.hasRunStatusRows ? <div role="list" aria-label="Report run review queue" aria-describedby="report-run-keyboard-help" onKeyDownCapture={runReviewKeyboard} className="space-y-2">{reviewRows.map((run) => (
               <div key={run.id} role="listitem" aria-label={`Review run ${run.id}`} aria-current={run.id === selectedReviewRun?.id ? "true" : undefined}
                 data-dense-row-id={run.id} data-reporting-review-run={run.id} tabIndex={run.id === selectedReviewRun?.id ? 0 : -1}
                 onFocus={() => setSelectedReviewRunId(run.id)} onClick={() => setSelectedReviewRunId(run.id)}
@@ -1736,6 +1738,11 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                 ) : null}
                 <ReportingRunAuditDisclosure run={run} />
                 {run.failureReason ? <p className="mt-1 text-xs text-warning">{run.failureReason}</p> : null}
+                {!run.hasNextActions && normalizeReportingStatus(resolveRowStatus(run)) !== "awaitingapproval" && (
+                  <Button asChild size="sm" variant="outline" className="mt-2">
+                    <Link to={workstationRouteWithQuery("reportingRunDetail", { runId: run.id })}>Review run lifecycle</Link>
+                  </Button>
+                )}
                 {normalizeReportingStatus(resolveRowStatus(run)) === "awaitingapproval" ? (
                   <Button asChild size="sm" variant="outline" className="mt-2">
                     <a href={workstationRouteWithQuery("reportingRunDetail", { runId: run.id })}>
@@ -2905,14 +2912,6 @@ function buildRenderReportTemplateRequest(
  */
 function defaultReportingAsOfDate(): string {
   return utcToday();
-}
-
-function formatReportingMoney(value: number, currency: string): string {
-  return formatCurrencyAmount(value, { currency, maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2 });
-}
-
-function formatReportingVariance(value: number | null, currency: string): string {
-  return value === null ? "Not available" : formatReportingMoney(value, currency);
 }
 
 function formatReportingDateRange(startDate: string, endDate: string): string {

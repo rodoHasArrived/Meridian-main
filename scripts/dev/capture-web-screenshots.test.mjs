@@ -9,6 +9,8 @@ import {
   screenshotRouteMatches,
   findMissingCaptureRoutePaths,
   CAPTURE_CONTENT_ISSUE_KINDS,
+  assertCaptureNames,
+  assertCaptureRouteStateIdentity,
   captureRouteWithRetries,
   checkHoldingsTotals,
   checkKpiConsistency,
@@ -37,6 +39,23 @@ import {
   waitForServer,
   writeCaptureManifest
 } from "./capture-web-screenshots.mjs";
+
+test("output names must be unique across workers and stay in the capture directory", () => {
+  assertCaptureNames([{ name: "a" }, { name: "b" }]);
+  for (const name of ["A", "a", "../a", "..\\a", " ", undefined]) {
+    assert.throws(() => assertCaptureNames([{ name: "a" }, { name }]), /Invalid or duplicate/);
+  }
+});
+
+test("expanded captures need a named control and an expanded-state selector", () => {
+  const capture = { name: "query-library", path: "/data/query", openPanel: "Query library" };
+  const selectors = ['details[open] > summary:has-text("Query library")'];
+  assert.doesNotThrow(() => assertCaptureRouteStateIdentity([{ ...capture, waitForSelectors: selectors }]));
+  for (const waitForSelectors of [undefined, [], [" "], [42]]) {
+    assert.throws(() => assertCaptureRouteStateIdentity([{ ...capture, waitForSelectors }]), /expanded-state selector/);
+  }
+  assert.throws(() => assertCaptureRouteStateIdentity([{ ...capture, openPanel: " ", waitForSelectors: selectors }]), /panel label/);
+});
 
 async function temporaryDirectory(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "meridian-capture-"));
@@ -462,19 +481,22 @@ test("a cleanup failure after capture success fails the run after retaining its 
   assert.equal(JSON.parse(await fs.readFile(file, "utf8")).status, "failed");
 });
 
-async function captureWithStub(outputDir, { bytes = 100, strictError = false, closeError = false, actualUrl = "http://localhost/workstation/accounting", captureOverrides = {} } = {}) {
+async function captureWithStub(outputDir, { bytes = 100, httpStatus = 200, strictError = false, lateError = false, closeError = false, actualUrl = "http://localhost/workstation/accounting", captureOverrides = {} } = {}) {
   let closed = false;
   const page = new EventEmitter();
   Object.assign(page, {
     async route() {},
     async setViewportSize() {},
-    async goto() {},
+    async goto() { return { status: () => httpStatus }; },
     async waitForSelector() {},
     async waitForFunction() {},
     async evaluate() { return 100; },
     locator() { return { async evaluateAll() { return []; } }; },
     url() { return actualUrl; },
-    async screenshot({ path: file }) {
+    async screenshot({ path: file, timeout, animations }) {
+      assert.equal(timeout, 100);
+      assert.equal(animations, "disabled");
+      if (lateError) page.emit("pageerror", new Error("Render failed during screenshot"));
       const image = Buffer.alloc(bytes);
       await fs.writeFile(file, image);
       return image;
@@ -503,6 +525,8 @@ async function captureWithStub(outputDir, { bytes = 100, strictError = false, cl
 }
 
 for (const [name, options, expectedError] of [
+  ["a failed navigation", { httpStatus: 503 }, /navigation returned HTTP 503/],
+  ["a late browser error", { lateError: true }, /Render failed during screenshot/],
   ["an undersized image", { bytes: 2 }, /below minimum 50/],
   ["an unexpected strict API request", { strictError: true }, /Unexpected API request/]
 ]) {

@@ -32,6 +32,31 @@ public sealed class SimulatedPortfolioFaceValueTests
     private static FillEvent Fill(long face, decimal pricePer100, DateTimeOffset at, decimal commission = 0m)
         => new(Guid.NewGuid(), Guid.NewGuid(), Bond, face, pricePer100, commission, at);
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void Reversal_RelievesFaceBasisOnceAndAllocatesCommissionToBothLegs(int direction)
+    {
+        var portfolio = CreatePortfolio(new BacktestLedger());
+        portfolio.ProcessFill(Fill(direction * 1_000, 100m, T0, commission: 1m));
+        portfolio.ProcessFill(Fill(-direction * 1_500, 100m + direction, T0.AddMinutes(1), commission: 9m));
+
+        var closed = portfolio.GetClosedLots(Bond).Should().ContainSingle().Which;
+        closed.ExitCommission.Should().Be(6m);
+        closed.RealizedPnl.Should().Be(10m);
+        var residual = portfolio.GetOpenLots(Bond).Should().ContainSingle().Which;
+        residual.Quantity.Should().Be(500m);
+        residual.IsShort.Should().Be(direction > 0);
+        residual.EntryCommission.Should().Be(3m);
+        residual.CostBasis().Should().Be(500m + direction * 5m);
+
+        portfolio.ProcessFill(Fill(direction * 500, 100m, T0.AddMinutes(2), commission: 1m));
+        portfolio.GetOpenLots(Bond).Should().BeEmpty();
+        portfolio.Cash.Should().Be(1_000_004m, "the two gains total 15 and all commissions total 11");
+        portfolio.TakeSnapshot(T0.AddDays(1), DateOnly.FromDateTime(T0.AddDays(1).UtcDateTime));
+        portfolio.LedgerIntegrityBreaks.Should().BeEmpty();
+    }
+
     [Fact]
     public void Buy_100kFaceAt101_25_Debits101250AndMarksToMarket()
     {

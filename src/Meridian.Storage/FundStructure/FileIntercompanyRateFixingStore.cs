@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Tenancy;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Ledger;
 
 namespace Meridian.Storage.FundStructure;
 
@@ -52,8 +53,8 @@ public sealed class FileIntercompanyRateFixingStore(string rootDirectory, IFundS
 
     private string Scope(string tenantId)
     {
-        var tenant = IntercompanyRateFixingStoreRules.Tenant(tenantId);
-        if (tenants.ResolveCallerTenant() is { Length: > 0 } active && !string.Equals(IntercompanyRateFixingStoreRules.Tenant(active), tenant, StringComparison.Ordinal))
+        var tenant = IntercompanyTenantScope.RequireSingle(tenantId);
+        if (tenants.ResolveCallerTenant() is { Length: > 0 } active && !string.Equals(IntercompanyTenantScope.RequireSingle(active), tenant, StringComparison.Ordinal))
             throw new UnauthorizedAccessException("The caller is scoped to a different tenant.");
         return tenant;
     }

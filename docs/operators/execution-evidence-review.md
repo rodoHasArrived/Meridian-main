@@ -153,6 +153,7 @@ The Windows workstation covers part of this procedure. Use the browser for the r
 | Open the kill switch | **Trading › Trading Workspace**, command bar **Stop**. It opens the circuit breaker through the same route. The desktop cannot close the breaker or change position limits and manual overrides. |
 | Cancel all | **Trading › Trading Workspace**, command bar **Cancel All**. The sweep result is shown as returned. Retained cancel-all incidents are browser-only. |
 | Paper session reconciliation | **Trading › Trading Workspace**, **Paper daily reconciliation** section. Read-only. Sessions cannot be created, closed or replayed here. |
+| Paper session transaction costs | **Trading › Trading Workspace**, **Paper daily reconciliation** section, **Transaction costs** for the selected session. Read-only; reads `GET /api/execution/sessions/{sessionId}/tca` with the same commission-coverage rules as the browser. |
 | Positions | **Trading › Execution › Position blotter**. It shows positions, not orders. |
 | Run-level postings | **Accounting › Run Inspectors › Run ledger**. |
 | Order blotter, order journey, execution audit search, per-order ledger postings | Not available in the desktop app. The workspace **Audit Trail** button opens the accounting audit trail, not the execution audit trail. |

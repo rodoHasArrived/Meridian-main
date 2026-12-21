@@ -29,7 +29,7 @@ after you run the listed command locally.
 | Program state (`program-state-summary.md`) and JSON (`program-state-summary.json`) | `python scripts/generate_program_state_summary.py`; same roadmap/program registries. |
 | TODO scan (`TODO.md`) | `python build/scripts/docs/scan-todos.py --output docs/status/TODO.md --json-output docs/status/todo-scan-results.json`; scan JSON is ignored local output. |
 | [Changelog](CHANGELOG.md) | `python build/scripts/docs/generate-changelog.py --output docs/status/CHANGELOG.md --recent 50`; Git history, not a release certification. |
-| [Documentation health](doc-health-dashboard.md) and [JSON](doc-health-dashboard.json) | `generate-health-dashboard.py` in the core automation profile; line counts go only to ignored `artifacts/docs/doc-health-line-metrics.json` so Markdown edits do not conflict here. |
+| [Documentation health](doc-health-dashboard.md) and [JSON](doc-health-dashboard.json) | `generate-health-dashboard.py` in the core automation profile; tracks the score and ratios only. Absolute counts, file lists and line counts go to ignored `artifacts/docs/doc-health-details.json` so pull requests that add or edit Markdown do not conflict here. |
 | Automation summary (`docs-automation-summary.md`) and JSON (`docs-automation-summary.json`) | `run-docs-automation.py --profile core`; results cover the listed scripts only. |
 | [Coverage](coverage-report.md) | `generate-coverage.py`; documentation/source coverage inventory, not runtime test coverage. |
 | [API documentation](api-docs-report.md) | `validate-api-docs.py`. |
@@ -45,7 +45,7 @@ after you run the listed command locally.
 | Evidence continuity (`evidence-continuity-dashboard.md`) and JSON (`evidence-continuity-dashboard.json`) | `generate-evidence-continuity-dashboard.py`; static text/presence checks. |
 | Governance readiness (`governance-readiness-dashboard.md`) and JSON (`governance-readiness-dashboard.json`) | `generate-governance-readiness-dashboard.py`; static text/presence checks. |
 | [Pilot readiness](pilot-readiness-dashboard.md) and [JSON](pilot-readiness-dashboard.json) | `generate-pilot-readiness-dashboard.py`; also requires run-specific, ignored pilot-acceptance evidence. Opt in explicitly; absence remains a gap. |
-| [UI route wiring](ui-route-wiring-report.md) and [JSON](ui-route-wiring-report.json) | `python build/scripts/docs/generate-ui-route-wiring-report.py`; static wiring scan. |
+| [UI route wiring](ui-route-wiring-report.md) and [JSON](ui-route-wiring-report.json) | `python build/scripts/docs/generate-ui-route-wiring-report.py`; static wiring scan of browser call sites, with routes served only by WPF, desktop services or MCP listed apart from actionable gaps. |
 | WPF screen tracker (`wpf-screen-development-tracker.md`) and JSON (`wpf-screen-development-tracker.json`) | `npm run generate-wpf-screen-tracker`; registry/source/test-reference/screenshot inventory, not proof of executed UI tests. |
 | [Workflow manifest](workflow-manifest.json), drift report (`workflow-drift-report.md`), and validation summary (`workflow-validation-summary.json`) | `python build/scripts/docs/generate-workflow-manifest.py`; workflow declarations and file inventory. |
 

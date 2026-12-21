@@ -9,13 +9,13 @@ title Meridian - Strategy Promotion Lifecycle\n(Backtest → Paper Trading → L
 participant "Quant / Operator" as User
 participant "StrategyLifecycle\nManager" as LCMgr
 participant "IStrategyRepository" as Repo
+participant "PromotionService" as PromoSvc
 participant "BacktestToLive\nPromoter" as Promoter
 participant "F# Promotion\nInterop" as FSharpPromo
 participant "IBacktestStrategy\n(implementation)" as Strategy
 participant "BacktestEngine" as BacktestEng
 participant "PaperExecution\nContext" as PaperCtx
 participant "PaperTradingGateway\n(IOrderGateway)" as PaperGW
-participant "Live ExecutionContext\n(IOrderGateway)" as LiveCtx
 
 ' ==================== REGISTRATION ====================
 == Phase 1: Strategy Registration ==
@@ -57,32 +57,39 @@ deactivate LCMgr
 ' ==================== PROMOTION EVALUATION ====================
 == Phase 3: Promotion Eligibility Check ==
 
-User -> Promoter: MeetsPromotionThresholds(result, criteria)
-activate Promoter
-note right of Promoter
+User -> PromoSvc: EvaluateAsync(runId, criteria, ct)
+activate PromoSvc
+note right of PromoSvc
+  Requires a completed run with
+  retained terminal evidence.
   Default PromotionCriteria:
   - MinSharpeRatio: 0.5
   - MaxAllowedDrawdown: 25%
   - MinTotalReturn: 0%
 end note
 
-Promoter -> FSharpPromo: PromotionInterop\n.EvaluateBacktestPromotion(\nresult, minSharpe,\nmaxDrawdown, minReturn)
+PromoSvc -> FSharpPromo: PromotionInterop\n.EvaluatePromotionPolicy(policyInput)
 activate FSharpPromo
-FSharpPromo -> FSharpPromo: Pattern match against\nF# PromotionDecision DU
-FSharpPromo --> Promoter: PromotionDecision\n{ Eligible: bool, Reason: string }
+FSharpPromo -> FSharpPromo: Evaluate thresholds, trust evidence,\ncircuit breaker, walk-forward\nand override rules
+FSharpPromo --> PromoSvc: policy decision\n{ Eligible, Outcome, Reasons }
 deactivate FSharpPromo
 
-alt Metrics below thresholds
-    Promoter --> User: Eligible = false\n("Sharpe 0.3 < minimum 0.5")
+alt Not eligible
+    PromoSvc --> User: PromotionEvaluationResult\n(IsEligible = false, BlockingReasons)
     note right: Strategy stays in Idle.\nOperator can tune params\nand re-run backtest.
-else Metrics meet thresholds
-    Promoter --> User: Eligible = true
-    deactivate Promoter
+else Eligible
+    PromoSvc --> User: PromotionEvaluationResult\n(IsEligible = true)
+    deactivate PromoSvc
 
-    User -> Promoter: CreatePromotionRecord(result,\nstrategyId, strategyName,\ntarget=Paper)
+    User -> PromoSvc: ApproveAsync(\nPromotionApprovalRequest(runId, ...), ct)
+    activate PromoSvc
+    PromoSvc -> PromoSvc: Re-evaluate run before approval
+    PromoSvc -> Promoter: CreatePromotionRecord(result,\nstrategyId, strategyName,\ntarget=Paper)
     activate Promoter
-    Promoter --> User: StrategyPromotionRecord {\n  promotionId, strategyId,\n  qualifyingSharpe,\n  qualifyingDrawdown,\n  promotedAt: UtcNow\n}
+    Promoter --> PromoSvc: StrategyPromotionRecord {\n  promotionId, strategyId,\n  qualifyingSharpe,\n  qualifyingDrawdown,\n  promotedAt: UtcNow\n}
     deactivate Promoter
+    PromoSvc --> User: PromotionDecisionResult
+    deactivate PromoSvc
     note right of User
       Promotion record stored for
       audit trail (immutable record).
@@ -109,15 +116,11 @@ end note
 
 loop Live market events arrive
     Strategy -> PaperCtx: PlaceOrder(request)
-    PaperCtx -> PaperGW: SubmitAsync(request, ct)
+    PaperCtx -> PaperGW: SubmitOrderAsync(request, ct)
     activate PaperGW
-    PaperGW -> PaperGW: ValidateOrderAsync()
-    PaperGW -> PaperGW: Register in _workingOrders
-    PaperGW --> PaperCtx: OrderAcknowledgement\n(Status: Accepted)
-
-    PaperGW -> PaperGW: SimulateFillAsync()\n[fire-and-forget background task]
-    PaperGW -> PaperGW: Compute synthetic fill price\n(scaffold price for market orders,\nlimit price for limit orders)
-    PaperGW -> PaperGW: channel.WriteAsync(\nExecutionReport { OrderStatus: Filled })
+    PaperGW -> PaperGW: Validate request terms\nand resolve market observation
+    PaperGW -> PaperGW: Match immediately or\nregister a resting limit/stop order
+    PaperGW --> PaperCtx: ExecutionReport\n(Acknowledged, Filled, Resting, or Rejected)
     deactivate PaperGW
 end
 
@@ -151,35 +154,34 @@ LCMgr --> User: OK
 deactivate LCMgr
 
 ' ==================== LIVE PROMOTION ====================
-== Phase 6: Promote to Live (if paper metrics pass) ==
+== Phase 6: Live-readiness governance (no live start) ==
 
-User -> Promoter: MeetsPromotionThresholds(\npaper metrics, criteria)
-activate Promoter
-Promoter -> FSharpPromo: EvaluatePaperPromotion(...)
-FSharpPromo --> Promoter: Eligible = true
-Promoter --> User: eligible
-deactivate Promoter
-
-User -> Promoter: CreatePromotionRecord(\nresult, strategyId, target=Live)
-activate Promoter
-Promoter --> User: StrategyPromotionRecord (Paper → Live)
-deactivate Promoter
-
-User -> LCMgr: StartAsync(strategyId,\nctx=LiveCtx, runType=Live, ct)
-activate LCMgr
-LCMgr -> Strategy: StartAsync(LiveCtx, ct)
-activate Strategy #DarkRed
-note right of Strategy
-  Live: orders routed to real
-  brokerage gateway (Alpaca, IB,
-  StockSharp BrokerageGateway).
-  Risk rules enforced by
-  CompositeRiskValidator.
+User -> PromoSvc: EvaluateAsync(paperRunId, criteria, ct)
+activate PromoSvc
+PromoSvc -> FSharpPromo: EvaluatePromotionPolicy(policyInput)
+note right of FSharpPromo
+  Live target requires retained
+  walk-forward evidence and an active
+  AllowLivePromotion manual override.
 end note
-Strategy -> LiveCtx: PlaceOrder(request)
-LiveCtx --> Strategy: OrderAcknowledgement (real broker)
-deactivate Strategy
-LCMgr --> User: live run started
-deactivate LCMgr
+FSharpPromo --> PromoSvc: policy decision
+PromoSvc --> User: PromotionEvaluationResult\n(IsEligible + live-readiness blockers)
+deactivate PromoSvc
+
+User -> PromoSvc: ApproveAsync(request with\nManualOverrideId, LiveAuthorization, ct)
+activate PromoSvc
+PromoSvc -> PromoSvc: Re-evaluate active override,\nwalk-forward evidence,\napproval checklist, and evidence references
+alt Approval prerequisites fail
+  PromoSvc --> User: PromotionDecisionResult(Rejected)
+else Approved
+  PromoSvc -> Promoter: CreatePromotionRecord(\nresult, strategyId, target=Live)
+  Promoter --> PromoSvc: StrategyPromotionRecord {\n  SourceRunType=Paper,\n  TargetRunType=Live,\n  Decision=Approved }
+  PromoSvc --> User: PromotionDecisionResult(Approved)
+  note right of User
+    Readiness evidence is retained.
+    No real brokerage gateway is started.
+  end note
+end
+deactivate PromoSvc
 
 @enduml

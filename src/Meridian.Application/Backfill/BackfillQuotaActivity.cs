@@ -29,7 +29,7 @@ internal sealed class BackfillQuotaActivity(
             // attributable to the priced provider; a fallback provider's requests are not on its plan.
             var observedCost = estimate.ModeledCost is { } modeled && actualRequests is { } count &&
                 _providers.All(provider => provider.Equals(modeled.ProviderId, StringComparison.OrdinalIgnoreCase))
-                    ? AcquisitionCostModel.Reprice(modeled, count)
+                    ? TryReprice(modeled, count)
                     : null;
             return new BackfillQuotaReceipt(estimate, _providers.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
                 actualRequests, elapsed.TotalSeconds, actualRequests - estimate.ExpectedRequests,
@@ -38,6 +38,19 @@ internal sealed class BackfillQuotaActivity(
             {
                 ObservedModeledCost = observedCost
             };
+        }
+    }
+
+    private static AcquisitionCostEstimate? TryReprice(AcquisitionCostEstimate modeled, long count)
+    {
+        try
+        {
+            return AcquisitionCostModel.Reprice(modeled, count);
+        }
+        catch (OverflowException)
+        {
+            // The request count and submission estimate still belong on the receipt.
+            return null;
         }
     }
 

@@ -7,7 +7,7 @@ if (args.Length != 1 || Directory.Exists(args[0]))
 var root = Path.GetFullPath(args[0]);
 var source = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
 await File.WriteAllTextAsync(Path.Combine(source, "AAA.Trade.jsonl"), """
-    {"Symbol":"AAA","Price":9007199254740993.01,"Code":"001"}
+    {"Symbol":"AAA-RAW","CanonicalSymbol":"AAA","EffectiveSymbol":"AAA","Price":9007199254740993.01,"Code":"001"}
     {"Symbol":"AAA","Price":null,"Late":1e-8}
     """);
 await File.WriteAllTextAsync(Path.Combine(source, "AAA.BboQuote.jsonl"), """

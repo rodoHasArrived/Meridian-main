@@ -14,6 +14,8 @@ export interface ApiRequestOptions {
   signal?: AbortSignal;
   /** Disable development fixtures for authoritative or security-sensitive read paths. */
   allowDevelopmentFallback?: boolean;
+  /** Evidence reads require an uncached HTTP 200 without fixture substitution or partial content. */
+  requireCompleteResponse?: boolean;
 }
 
 let developmentFixtureUsage = false;
@@ -29,13 +31,14 @@ export function hasDevelopmentFixtureUsage() {
 export async function getJson<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const response = await fetch(path, {
     signal: options.signal,
+    ...(options.requireCompleteResponse ? { cache: "no-store" as const } : {}),
     headers: {
       Accept: "application/json"
     }
   });
 
   if (!response.ok) {
-    const fixture = options.allowDevelopmentFallback === false || response.headers?.has?.(developmentScenarioHeader)
+    const fixture = options.requireCompleteResponse || options.allowDevelopmentFallback === false || response.headers?.has?.(developmentScenarioHeader)
       ? undefined
       : await getDevelopmentFallback<T>(path, response.status);
     if (fixture !== undefined) {
@@ -46,7 +49,11 @@ export async function getJson<T>(path: string, options: ApiRequestOptions = {}):
     throw await buildApiError(path, response);
   }
 
-  if (response.headers?.get?.(developmentFixtureHeader) === "true") {
+  const fixtureResponse = response.headers?.get?.(developmentFixtureHeader) === "true";
+  if (options.requireCompleteResponse && (response.status !== 200 || fixtureResponse || response.headers?.has?.("content-range"))) {
+    throw new ApiResponseFormatError(path, new Error("Expected a complete response from the service."));
+  }
+  if (fixtureResponse) {
     markDevelopmentFixtureUsage();
   }
 
@@ -123,6 +130,25 @@ export async function postFormData<T>(path: string, formData: FormData, options:
     signal: options.signal,
     headers: buildMultipartMutationHeaders(),
     body: formData
+  });
+
+  if (!response.ok) {
+    throw await buildApiError(path, response);
+  }
+
+  return readJsonResponse<T>(path, response);
+}
+
+/**
+ * Send a file's exact bytes as the request body (no multipart envelope) with the same login and
+ * CSRF transport as JSON commands, for endpoints that hash and retain the source bytes.
+ */
+export async function apiPostFileBody<T>(path: string, body: Blob, options: ApiRequestOptions = {}): Promise<T> {
+  const response = await fetch(path, {
+    method: "POST",
+    signal: options.signal,
+    headers: { ...buildMultipartMutationHeaders(), "Content-Type": "application/octet-stream" },
+    body
   });
 
   if (!response.ok) {

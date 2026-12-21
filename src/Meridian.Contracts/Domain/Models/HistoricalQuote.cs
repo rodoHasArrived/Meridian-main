@@ -23,6 +23,9 @@ public sealed record HistoricalQuote : MarketEventPayload
     /// </summary>
     public string AskExchange { get; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public QuoteSizeUnit SizeUnit { get; init; }
+
     /// <summary>
     /// Gets the best ask (offer) price.
     /// </summary>

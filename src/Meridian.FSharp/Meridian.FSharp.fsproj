@@ -57,7 +57,9 @@
 
     <!-- Risk and promotion policy -->
     <Compile Include="Risk/RiskTypes.fs" />
+    <Compile Include="Risk/OrderValuation.fs" />
     <Compile Include="Risk/RiskRules.fs" />
+    <Compile Include="Risk/BracketRules.fs" />
     <Compile Include="Risk/RiskEvaluation.fs" />
     <Compile Include="Promotion/PromotionTypes.fs" />
     <Compile Include="Promotion/PromotionPolicy.fs" />

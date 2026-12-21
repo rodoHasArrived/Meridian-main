@@ -304,11 +304,17 @@ items:
   priority: P1
   owner: Data Integration + Release
   title: Decide and certify the SFTP capability.
-  status: open
+  status: in_progress
   release_status: open
-  remaining_gate: Keep SFTP rejected in the v1 production envelope; package and certify the real adapter only if the signed support matrix explicitly admits it.
-  decision_ids: []
-  evidence_links: []
+  remaining_gate: Complete shared vault credential resolution, host-key validation, cancellation, timeout/retry, real-adapter packaging and integration evidence for v1; retain release-commit verification before claiming certified SFTP support.
+  decision_ids:
+  - DEC-PRD000-SUPPORT-MATRIX-001
+  - DEC-PRD104-SFTP-001
+  evidence_links:
+  - docs/adr/019-production-support-matrix-and-deployment-posture.md
+  - docs/roadmap/data/decision-log.yml
+  - src/Meridian.Infrastructure/Meridian.Infrastructure.csproj
+  - tests/Meridian.Tests/Infrastructure/Etl/SftpCapabilityServiceTests.cs
   pr_references: []
   detail_anchor: p1--required-hardening-and-acceptance
 - id: PRD-105

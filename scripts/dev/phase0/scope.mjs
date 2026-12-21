@@ -108,6 +108,85 @@ async function checkContrast(locator, pseudo, minimum) {
   assert.ok(contrast >= minimum, locator + " contrast is " + contrast + ", expected at least " + minimum);
 }
 
+async function verifyNavigation(page, capture, audit) {
+  const route = page.url();
+  const masthead = page.locator(".workstation-masthead");
+  assert.ok(await masthead.evaluate(el => el.scrollWidth <= el.clientWidth), "Masthead overflow");
+  const toggle = page.getByRole("button", { name: "Compact workspace navigation" });
+  const nav = page.getByRole("navigation", { name: "Workspaces" });
+  if (await page.evaluate(() => matchMedia("(max-width: 980px)").matches)) {
+    const open = page.getByRole("button", { name: "Open workspace navigation" });
+    await open.press("Enter");
+    const drawer = page.getByRole("dialog", { name: "Workspace navigation" });
+    await drawer.getByRole("link", { name: /Orders, current page/ }).waitFor();
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({ state: "hidden" });
+  } else {
+    const width = await nav.evaluate(el => el.clientWidth);
+    await toggle.press("Enter");
+    await nav.locator('[aria-current="location"]').waitFor();
+    assert.ok(await nav.evaluate(el => el.scrollWidth <= el.clientWidth), "Rail overflow");
+    assert.ok(await nav.evaluate(el => el.clientWidth) < width);
+    await capture("06-compact");
+    await audit(".workstation-rail-desktop", "06-compact");
+    await toggle.press("Space");
+    await nav.getByRole("link", { name: /Orders, current page/ }).waitFor();
+  }
+  assert.equal(page.url(), route);
+}
+
+async function verifyCompactRailResize({ page, base }) {
+  // The runner applies native browser zoom. Resize to the breakpoint in CSS pixels.
+  const zoom = await page.evaluate(() => devicePixelRatio);
+  const viewport = page.viewportSize();
+  async function resize(width) {
+    await page.setViewportSize({ ...viewport, width: Math.round(width * zoom) });
+    assert.equal(await page.evaluate(() => innerWidth), width);
+  }
+
+  const route = `${base}/trading/orders?fundAccountId=${accountA}&symbol=ZZTEST`;
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await resize(1280);
+  await page.goto(route);
+  await page.locator(ordersTable).getByRole("gridcell", { name: "AONLY", exact: true }).waitFor();
+
+  const rail = page.getByRole("navigation", { name: "Workspaces" });
+  const toggle = page.getByRole("button", { name: "Compact workspace navigation" });
+  const tradingPages = nav => nav.getByRole("group", { name: "Trading pages" })
+    .getByRole("link").evaluateAll(links => links.map(link => link.href));
+  const original = await tradingPages(rail);
+  assert.ok(original.length > 1, "Expected Orders and other Trading destinations");
+  await toggle.click();
+  await rail.locator('[aria-current="location"]').waitFor();
+
+  await resize(980);
+  await page.getByRole("button", { name: "Open workspace navigation" }).click();
+  const drawer = page.getByRole("dialog", { name: "Workspace navigation" });
+  await drawer.waitFor();
+  assert.ok(await drawer.getByRole("button", { name: "Expand Portfolio pages" }).isVisible());
+  const orders = drawer.getByRole("link", { name: /Orders, current page/ });
+  await orders.waitFor();
+  assert.equal(await orders.getAttribute("aria-current"), "page");
+  const destinations = await tradingPages(drawer);
+  assert.deepEqual(destinations, original);
+  for (const href of destinations) {
+    assert.equal(new URL(href).searchParams.get("fundAccountId"), accountA, href);
+  }
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({ state: "hidden" });
+
+  await resize(981);
+  await toggle.waitFor();
+  assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+  assert.equal(await rail.getByRole("button").count(), 0);
+  assert.equal(page.url(), route);
+  await toggle.click();
+  await rail.getByRole("link", { name: /Orders, current page/ }).waitFor();
+  assert.deepEqual(await tradingPages(rail), original);
+  assert.equal(page.url(), route);
+  await page.setViewportSize(viewport);
+}
+
 async function verifyOrders({ page, base, requests, capture, audit, check }, state) {
   const scope = page.locator(scopeBar);
   const orders = page.locator(ordersTable);
@@ -128,7 +207,11 @@ async function verifyOrders({ page, base, requests, capture, audit, check }, sta
       (bounds.right <= actions.left || bounds.top >= actions.bottom || bounds.bottom <= actions.top);
   }), "Account picker extends past viewport or overlaps header actions");
   await capture("06-retained");
+  await verifyNavigation(page, capture, audit);
   await audit(scopeBar, "06-retained");
+  for (const icon of await page.locator(".workstation-actions > button:visible > svg").all()) {
+    await checkContrast(icon, null, 3);
+  }
   await checkContrast(picker.locator("input:placeholder-shown"), "::placeholder", 4.5);
   await checkContrast(orders.locator("th:not(.dense-data-table-sorted) .dense-data-table-sort-indicator").first(), null, 3);
   check(6, "Orders keeps the unsupported subject and historical date marked Retained while showing MSFT");
@@ -226,6 +309,7 @@ async function verifyToday({ page, base, capture, audit, check }, state) {
 export async function run(context) {
   const state = await installFixtures(context);
   await verifyOrders(context, state);
+  await verifyCompactRailResize(context);
   await verifyAssurance(context, state);
   await verifyToday(context, state);
 }

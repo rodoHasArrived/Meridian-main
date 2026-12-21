@@ -1,3 +1,4 @@
+import { CommonDeposits } from "@/screens/margin-control-center-screen.common-deposit";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { listMarginStressRuns, getMarginStressRun, runMarginStress, verifyMarginStressRun } from "@/lib/api";
 import { formatMoney, formatNumber, formatPercent, VALUE_STATE_LABELS } from "@/lib/format";
 import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
+import { cureLabel, parseProposals, ProposalEditor, ProposalResults, type ProposalAccountOption, type ProposalDraft } from "@/screens/margin-control-center-screen.stress-proposals";
 import type {
   MarginStressAccountResult,
   MarginStressRun,
@@ -53,8 +55,9 @@ const DEFAULT_DRAFTS = (): ScenarioDraft[] => [
  * at which modeled headroom reaches zero. Results are model output, never balances or broker
  * requirements, and nothing here can place an order or move cash.
  */
-export function MarginStressPanel() {
+export function MarginStressPanel({ accounts = [] }: { accounts?: ProposalAccountOption[] }) {
   const [drafts, setDrafts] = useState<ScenarioDraft[]>(DEFAULT_DRAFTS);
+  const [proposalDrafts, setProposalDrafts] = useState<ProposalDraft[]>([]);
   const [retain, setRetain] = useState(false);
   const [note, setNote] = useState("");
   const [running, setRunning] = useState(false);
@@ -84,9 +87,11 @@ export function MarginStressPanel() {
   }, [loadRuns]);
 
   const parsed = parseDrafts(drafts);
+  const parsedProposals = parseProposals(proposalDrafts);
+  const inputErrors = [...parsed.errors, ...parsedProposals.errors];
 
   const execute = async () => {
-    if (parsed.errors.length > 0) return;
+    if (inputErrors.length > 0) return;
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
@@ -96,7 +101,12 @@ export function MarginStressPanel() {
     setError(null);
     setVerification(null);
     try {
-      const result = await runMarginStress({ scenarios: parsed.scenarios, retain, note: note.trim() || null }, { signal: controller.signal });
+      const result = await runMarginStress({
+        scenarios: parsed.scenarios,
+        retain,
+        note: note.trim() || null,
+        proposals: parsedProposals.proposals.length > 0 ? parsedProposals.proposals : null
+      }, { signal: controller.signal });
       if (controller.signal.aborted || token !== resultToken.current) return;
       setRun(result);
       setSelected(null);
@@ -186,6 +196,7 @@ export function MarginStressPanel() {
               </div>
             </fieldset>
           ))}
+          <ProposalEditor drafts={proposalDrafts} accounts={accounts} onChange={setProposalDrafts} />
           <div className="flex flex-wrap items-end gap-3">
             <Button type="button" size="sm" variant="outline" onClick={() => setDrafts((current) => [...current, draft({ name: `Scenario ${current.length + 1}` })])} disabled={drafts.length >= MAX_SCENARIOS} disabledReason={`At most ${MAX_SCENARIOS} scenarios compare in one run.`}>
               Add scenario
@@ -198,13 +209,13 @@ export function MarginStressPanel() {
               Run note
               <Input className="mt-1" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Optional; kept with a retained run" />
             </label>
-            <Button type="submit" size="sm" disabled={parsed.errors.length > 0} disabledReason="Fix the scenario inputs first." busy={running} busyLabel="Running…">
+            <Button type="submit" size="sm" disabled={inputErrors.length > 0} disabledReason="Fix the scenario and proposal inputs first." busy={running} busyLabel="Running…">
               Run scenarios
             </Button>
           </div>
-          {parsed.errors.length > 0 ? (
+          {inputErrors.length > 0 ? (
             <ul className="list-disc pl-5 text-xs text-destructive" aria-label="Scenario input problems">
-              {parsed.errors.map((message) => <li key={message}>{message}</li>)}
+              {inputErrors.map((message) => <li key={message}>{message}</li>)}
             </ul>
           ) : null}
         </form>
@@ -212,6 +223,8 @@ export function MarginStressPanel() {
         {error ? <div className="rounded-[2px] border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive" role="alert">{error}</div> : null}
 
         {run ? <StressResults run={run} selected={selected} onSelect={setSelected} /> : null}
+        {run ? <CommonDeposits run={run} /> : null}
+        {run ? <ProposalResults run={run} /> : null}
 
         <RetainedRuns runs={runs} error={runsError} verification={verification} onOpen={(id) => void openRun(id)} onVerify={(id) => void verifyRun(id)} />
       </CardContent>
@@ -270,6 +283,7 @@ function StressResults({ run, selected, onSelect }: { run: MarginStressRun; sele
             { id: "financing", label: "Extra financing", exportValue: (row) => row.account.incrementalFinancingCost, render: (row) => <>{money(row.account.incrementalFinancingCost, row.account.currency)}</> },
             { id: "after-financing", label: "Headroom after financing", exportValue: (row) => row.account.stressedHeadroomAfterFinancing, render: (row) => <>{money(row.account.stressedHeadroomAfterFinancing, row.account.currency)}</> },
             { id: "reverse", label: "Uniform move to zero headroom", exportValue: (row) => row.account.uniformPriceChangeToZeroHeadroomPercent, render: (row) => <>{reverseLabel(row.account)}</> },
+            { id: "cure", label: "Modeled cure to zero headroom", exportValue: (row) => row.account.cure?.cashDepositToRestoreHeadroom ?? null, render: (row) => <>{cureLabel(row.account)}</> },
             { id: "max-rate", label: "Break-even financing rate", exportValue: (row) => row.account.maximumFinancingRatePercentBeforeZeroHeadroom, render: (row) => <>{formatPercent(row.account.maximumFinancingRatePercentBeforeZeroHeadroom, { maximumFractionDigits: 2, fallback: VALUE_STATE_LABELS.unavailable })}</> }
           ]}
           getRowId={(row) => JSON.stringify([row.scenario, row.account.providerId, row.account.accountId])}
@@ -385,7 +399,7 @@ function RetainedRuns({ runs, error, verification, onOpen, onVerify }: {
           <li key={summary.runId} className="flex flex-wrap items-center gap-2 rounded-[2px] border border-border p-2 text-xs">
             <span className="font-mono">{formatDateTimeLabel(summary.executedAtUtc)}</span>
             <span>{summary.scenarioNames.join(", ")}</span>
-            <span className="text-muted-foreground">{summary.accountCount} account(s) · {summary.modeledBreachCount} modeled breach(es) · model v{summary.modelVersion}{summary.executedBy ? ` · ${summary.executedBy}` : ""}</span>
+            <span className="text-muted-foreground">{summary.accountCount} account(s) · {summary.modeledBreachCount} modeled breach(es){summary.proposalCount ? ` · ${summary.proposalCount} proposal(s)` : ""} · model v{summary.modelVersion}{summary.executedBy ? ` · ${summary.executedBy}` : ""}</span>
             {summary.note ? <span className="text-muted-foreground">“{summary.note}”</span> : null}
             <span className="ml-auto flex gap-1.5">
               <Button type="button" size="sm" variant="outline" onClick={() => onOpen(summary.runId)}>Open</Button>

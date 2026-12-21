@@ -1,6 +1,6 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-12-14
+**Date:** 2026-03-04 | **Updated:** 2026-12-20
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
@@ -8,7 +8,8 @@ strategy-run position accounting projection (2026-12-13); private-capital report
 strategy-run reconciliation position checks and continuity (2026-12-14);
 historical replay spool as UTF-8 bytes (2026-12-14);
 posted-ledger position reconciliation and month-over-month attribution (2026-12-15);
-book receipt evidence journal and expectation lookups (2026-12-15)
+book receipt evidence journal and expectation lookups (2026-12-15);
+ledger summary benchmark fixture ids (2026-12-20)
 
 ---
 
@@ -450,6 +451,71 @@ id. Lookups return records in ledger order, so each decimal sum is accumulated i
 run of the book with its completion evidence, and resolves each row's
 security through one Security Master call. Both grow with retained history. Neither is cached across
 requests.
+
+---
+
+## Strategy-Run Ledger Summary Identity Requests and Position Projection (2026-12-16)
+
+**Scope:** the `LedgerReadService.BuildLookupRequests` item in the 2026-12-15 "Still open" list, and
+the rest of `LedgerReadService.BuildSummaryAsync`, which backs the strategy-run ledger, portfolio,
+reconciliation and Security Master workbench reads in both workstations.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Identity requests grew with trial-balance lines × accounting positions and allocated a key string per pair | Each line composed a key for every position to find its own | Positions grouped once per summary by the same key and case-insensitive comparer, in position order |
+| One Security Master read per trial-balance line with a security id | The ledger read did not use the batch contract the portfolio read already uses | Ids prepared through `IBatchSecurityReferenceLookup` in groups of 256; each request still validated on its own, misses take the same fallback |
+| The position projector posted the whole journal to a fresh ledger on every summary | It needed account balances, and received only the journal | New `Project(IReadOnlyLedger, ...)` overload: a concrete `Ledger` (journals already validated by `Post`) is projected without re-posting; balances are summed in journal order as the replay did. Other ledgers and the journal overload still validate |
+
+| Benchmark | Size | Before | After |
+|---|---|---:|---:|
+| `LedgerSummaryReadBenchmarks.Final` | 250 symbols × 2 accounts, 5,000 journals | 47.2 ms, 43.0 MB | 21.7 ms, 12.8 MB |
+| `LedgerSummaryReadBenchmarks.Final` | 1,000 symbols × 2 accounts, 20,000 journals | 436.4 ms, 401.7 MB | 184.6 ms, 51.5 MB |
+| `LedgerSummaryReadBenchmarks.AsOf` | 1,000 symbols × 2 accounts, cut at the midpoint | 384.9 ms, 390.3 MB | 163.6 ms, 61.1 MB |
+
+Security Master reads per summary fell from 2,000 single-id reads to 8 batch reads at 2,000 lines
+(counted by the benchmark lookup; database time not measured). Same host type as above (Intel Xeon
+2.30 GHz, 4 cores, in-process toolchain, `warmupCount 2, iterationCount 10`). The benchmark setup
+fails unless every trial-balance security resolves. Evidence, intermediate measurement and method:
+[results/ledger-summary-read-2026-12-16](results/ledger-summary-read-2026-12-16/README.md).
+
+**Financial equivalence.** `StrategyPositionAccountingProjectorEquivalenceTests` requires the
+ledger overload to match the verbatim pre-index projector, including basis scale, also for ledgers
+posted out of time order, and shows other `IReadOnlyLedger` implementations still fail on an
+invalid journal. `LedgerReadServiceSecurityLookupEquivalenceTests` keeps the previous request build
+verbatim and requires identical requests in order over ten seeded populations, plus identical
+summaries from batch and single-read lookups.
+
+**Still open, not changed here.**
+- The `AsOf` summary still re-posts the cut journal into a historical ledger.
+- `PortfolioReadService.BuildLookupRequests` filters every accounting position per symbol (string
+  comparison without allocation; not measured).
+- At 20,000 journals the summary still costs 8.5× the 5,000-journal time for 4× the work; the
+  remainder was not attributed. Attributed on 2026-12-20 to the benchmark fixture; see "Ledger
+  Summary Benchmark Fixture Ids" below.
+
+---
+
+## Ledger Summary Benchmark Fixture Ids (2026-12-20)
+
+**Scope:** the unattributed growth item above. No product code changed.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| `LedgerSummaryReadBenchmarks` grew quadratically with symbols | The fixture's security ids were built from the symbol index. `Guid.GetHashCode` (XOR of four words) folded 1,000 of them into about 10 hash codes, so every dictionary keyed by a security `LedgerAccount` degraded to a scan | Ids are now a SHA-256 digest of the symbol, as production ids are random or digest-derived. `GlobalSetup` fails if fewer than 99% of the ids hash distinctly |
+
+Isolated in one process, a dictionary pass over the fixture's 2,000 security accounts (1,000
+symbols × 2) took 23.5 ms with the old ids against 1.6 ms with the new ones, and 89 ms against
+3.4 ms at 4,000 accounts. On the same product code, `Final` at 1,000 symbols fell from 123.7 ms to
+66–91 ms across three runs on a noisy shared host. Allocation was unchanged. The 2026-12-16
+absolute times include this collision cost. Its before/after ratios compared like with like.
+
+A follow-up change collapsed `IsValuation` to one pass per summary and per account, and halved the
+hash lookups per line in the projector. It produced no reproducible time gain (allocation −3%), so
+it was reverted. Evidence and method:
+[results/ledger-summary-fixture-ids-2026-12-20](results/ledger-summary-fixture-ids-2026-12-20/README.md).
+
+**Still open, not changed here.** `StrategyPositionAccountingProjector.Project` is still about half
+of the summary, and `AsOf` still re-posts the cut journal.
 
 ---
 

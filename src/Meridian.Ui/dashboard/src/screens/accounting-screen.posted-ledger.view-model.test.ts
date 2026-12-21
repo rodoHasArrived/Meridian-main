@@ -395,6 +395,81 @@ describe("buildAccountingPostedLedgerViewState", () => {
 });
 
 describe("buildPostedLedgerPnlViewState", () => {
+  it("only treats an absent revenue or expense line as zero for an observed basis", () => {
+    const pnl = makePnl({ revenueLines: [
+      makeLine({ accountType: "Revenue", balance: 3, accountingBasis: "Primary" }),
+      makeLine({ accountType: "Revenue", balance: 9, accountingBasis: "Gaap" })
+    ] });
+    const input = { pnl, loading: false, error: null, periodLabel: null, selectedBasis: "Tax", baseCurrency: "USD" } as const;
+    const absent = buildPostedLedgerPnlViewState(input);
+    expect(absent.items.find(item => item.id === "net-income")).toMatchObject({ value: "Not available", tone: "default" });
+    expect(absent.items.find(item => item.id === "variance")?.value).toContain("(all bases)");
+    const aggregate = buildPostedLedgerPnlViewState({
+      ...input, pnl: makePnl({ totalRevenue: 0, totalExpenses: 0, netIncome: 0 }), trialBalanceRows: [{ accountingBasis: "Primary" }]
+    });
+    expect(aggregate.items.find(item => item.id === "net-income")?.value).toBe("Not available");
+    expect(aggregate.items.find(item => item.id === "basis-scope")?.value).toContain("No posted balances");
+    const present = buildPostedLedgerPnlViewState({ ...input, trialBalanceRows: [{ accountingBasis: "Tax" }] });
+    expect(present.items.find(item => item.id === "net-income")).toMatchObject({ value: "$0.00", tone: "default" });
+  });
+
+  it.each([
+    ["9007199254740993.01", "9007199254740993.00", "+$0.01", "success"],
+    ["9007199254740993.00", "9007199254740993.01", "-$0.01", "danger"],
+    ["1.0001", "1.0000", "+$0.0001", "success"],
+    ["0.30", "0.3", "$0.00", "default"]
+  ])("uses retained balances for %s revenue less %s expense on just the selected basis", (revenue, expense, value, tone) => {
+    const pnl = makePnl({
+      revenueLines: [
+        makeLine({ accountType: "Revenue", balance: Number(revenue), balanceExact: revenue }),
+        makeLine({ accountType: "Revenue", balance: 50, balanceExact: "50", accountingBasis: "Gaap" })
+      ],
+      expenseLines: [makeLine({ accountType: "Expense", balance: Number(expense), balanceExact: expense })],
+      periodOnPeriodVariance: 10
+    });
+    const { items } = buildPostedLedgerPnlViewState({
+      pnl, loading: false, error: null, periodLabel: "July", selectedBasis: "Primary", baseCurrency: "USD", availableBasisCount: 2
+    });
+    expect(items.find(item => item.id === "net-income")).toMatchObject({ value, tone });
+    expect(items.find(item => item.id === "variance")?.value).toBe("+$10.00 (all bases)");
+    if (revenue === "9007199254740993.01") {
+      expect(items.find(item => item.id === "revenue")?.value).toBe("$9,007,199,254,740,993.01");
+      expect(items.find(item => item.id === "expenses")?.value).toBe("$9,007,199,254,740,993.00");
+    }
+  });
+
+  it("adds each revenue line before subtracting expenses and preserves the book's minor units", () => {
+    const pnl = makePnl({
+      revenueLines: [0.1, 0.2].map(balance => makeLine({ accountType: "Revenue", balance })),
+      expenseLines: [makeLine({ accountType: "Expense", balance: 0.3 })],
+      periodOnPeriodVariance: null
+    });
+    const { items } = buildPostedLedgerPnlViewState({ pnl, loading: false, error: null, periodLabel: null, baseCurrency: "KWD" });
+    expect(items.find(item => item.id === "net-income")).toMatchObject({ value: expect.stringContaining("0.000"), tone: "default" });
+    expect(items.find(item => item.id === "variance")?.value).toBe("No prior period");
+  });
+
+  it.each([
+    { balanceExact: "bad" }, { balanceExact: "18" }, { balanceExact: "0.00000000000000000000000000001" },
+    { balanceProofCurrency: "EUR" }, { balance: Number.NaN }, { balance: 9007199254740992 }
+  ])("withholds invalid details %j without falling back to a period figure", change => {
+    const pnl = makePnl({ revenueLines: [makeLine({ accountType: "Revenue", balance: 19, ...change })] });
+    const { items } = buildPostedLedgerPnlViewState({ pnl, loading: false, error: null, periodLabel: null, baseCurrency: "USD" });
+    expect(items.find(item => item.id === "revenue")?.value).toBe("Not available");
+    expect(items.find(item => item.id === "net-income")).toMatchObject({ value: "Not available", tone: "default" });
+    expect(items.find(item => item.id === "expenses")?.value).toBe("$0.00");
+  });
+
+  it("keeps unsupported aggregate precision distinct from zero or an absent prior period", () => {
+    const large = 9007199254740992;
+    const pnl = makePnl({ totalRevenue: large, totalExpenses: 0, netIncome: -large, periodOnPeriodVariance: large });
+    const { items } = buildPostedLedgerPnlViewState({ pnl, loading: false, error: null, periodLabel: null, baseCurrency: null });
+    expect(items.find(item => item.id === "revenue")?.value).toBe("Not available");
+    expect(items.find(item => item.id === "expenses")?.value).toBe("0.00 (currency unavailable)");
+    expect(items.find(item => item.id === "net-income")).toMatchObject({ value: "Not available", tone: "default" });
+    expect(items.find(item => item.id === "variance")?.value).toBe("Not available");
+  });
+
   it("scopes revenue and expense to the selected basis instead of summing every projection", () => {
     // The endpoint aggregates across every basis the period holds, so a GAAP trial balance used to
     // sit beside a P&L that had added Primary and GAAP together.
@@ -503,6 +578,16 @@ describe("buildPostedLedgerPnlViewState", () => {
 });
 
 describe("useAccountingPostedLedgerViewModel", () => {
+  it.each([{ ledgerBookId: "other-book" }, { periodId: "other-period" }])(
+    "rejects an out-of-scope P&L summary %j including its completion time", async mismatch => {
+      const services = makeServices({ getPnlSummary: vi.fn().mockResolvedValue(makePnl(mismatch)) });
+      const { result } = renderHook(() => useAccountingPostedLedgerViewModel("ledger", services));
+      await waitFor(() => expect(result.current.view.pnl.state).toBe("error"));
+      expect(result.current.view.pnl.errorText).toContain("selected book and period");
+      expect(result.current.view.pnl.items).toEqual([]);
+      expect(result.current.view.periodCompletedAt).toBeNull();
+    });
+
   it("loads periods on the ledger workstream and reads the posted book for the default period", async () => {
     const services = makeServices();
     const { result } = renderHook(() => useAccountingPostedLedgerViewModel("ledger", services));
@@ -882,6 +967,30 @@ describe("useAccountingPostedLedgerViewModel", () => {
 
     expect(services.getJournalEntries).not.toHaveBeenCalled();
     expect(result.current.journalLines).toHaveLength(0);
+    expect(result.current.journalLoading).toBe(false);
+  });
+
+  it("ignores late entries from a previous period after the next period settles", async () => {
+    const july = makePeriod();
+    const june = makePeriod({ periodId: "june", periodNo: 6, label: "June 2026" });
+    const entry = (periodId: string): LedgerPostedJournalEntry => ({
+      journalEntryId: `journal-${periodId}`, ledgerBookId: makeBook().ledgerBookId, periodId,
+      timestamp: "2026-06-30T00:00:00Z", description: "Cash transfer",
+      totalDebits: 500, totalCredits: 500, isBalanced: true, lines: []
+    });
+    let resolveJuly!: (entries: LedgerPostedJournalEntry[]) => void;
+    const julyRequest = new Promise<LedgerPostedJournalEntry[]>(resolve => { resolveJuly = resolve; });
+    const services = makeServices({
+      getPeriods: vi.fn().mockResolvedValue([july, june]),
+      getJournalEntries: vi.fn().mockReturnValueOnce(julyRequest).mockResolvedValueOnce([entry(june.periodId)])
+    });
+    const { result } = renderHook(() => useAccountingPostedLedgerViewModel("ledger", services, { includeJournal: true }));
+    await waitFor(() => expect(services.getJournalEntries).toHaveBeenCalledWith(july.periodId));
+    act(() => result.current.selectPeriod(june.periodId));
+    await waitFor(() => expect(result.current.journalLines[0]?.periodId).toBe(june.periodId));
+    await act(async () => { resolveJuly([entry(july.periodId)]); await julyRequest; });
+    expect(result.current.journalLines.map(line => line.periodId)).toEqual([june.periodId]);
+    expect(result.current.journalErrorText).toBeNull();
     expect(result.current.journalLoading).toBe(false);
   });
 

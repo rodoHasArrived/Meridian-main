@@ -51,30 +51,23 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         var (periodStart, periodEnd) = ResolvePeriod(detail);
         if (positions.Count == 0)
             return new(request.RunId, periodStart, periodEnd, [], [], AmountTolerance: request.AmountTolerance)
-            { SourceCoverageIssues = sourceIssues };
+            { SourceCoverageIssues = sourceIssues, StrictHistoricalPreview = request.StrictHistoricalPreview };
         var definitions = new Dictionary<Guid, SecurityEconomicDefinitionRecord>();
-        var validities = new Dictionary<Guid, SecurityAccountingTermsValidity>();
+        var coverage = new List<SecurityAccountingTermsCoverage>();
+        var histories = new Dictionary<Guid, AccountingTermsHistory>();
         foreach (var securityId in positions.Select(static position => position.SecurityId!.Value).Distinct())
         {
             ct.ThrowIfCancellationRequested();
-            var periodCorrect = await ReadPeriodCorrectTermsAsync(securityId, periodStart, periodEnd, ct).ConfigureAwait(false);
-            if (periodCorrect is { } valid)
-            {
-                validities[securityId] = valid.Validity;
-                if (valid.Definition is { } periodDefinition)
-                {
-                    definitions[securityId] = periodDefinition;
-                    continue;
-                }
-            }
-
-            var definition = await _securityMasterQueryService
-                .GetEconomicDefinitionByIdAsync(securityId, ct)
-                .ConfigureAwait(false);
+            var (definition, terms, history) = await ReadPeriodCorrectTermsAsync(
+                securityId, periodStart, periodEnd, ct).ConfigureAwait(false);
+            var validity = terms?.Validity;
+            coverage.Add(new(securityId, periodStart, periodEnd, history, validity?.StreamVersion ?? definition?.Version,
+                UsedCompatibilityFallback: validity is null && definition is not null,
+                ChangedWithinPeriodAt: validity?.ChangedWithinPeriodAt));
             if (definition is not null)
-            {
                 definitions[securityId] = definition;
-            }
+            if (terms is not null)
+                histories[securityId] = terms;
         }
 
         // Positions whose definition lookup MISSED are deliberately retained: the request still
@@ -85,7 +78,8 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         var securities = definitions.Values
             .Select(definition => ToAccountingSecurity(definition) with
             {
-                TermsValidity = validities.GetValueOrDefault(definition.SecurityId)
+                TermsValidity = histories.GetValueOrDefault(definition.SecurityId)?.Validity,
+                TermsHistory = histories.GetValueOrDefault(definition.SecurityId)
             })
             .ToArray();
 
@@ -131,10 +125,11 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
 
         // Without a source the request carries no actual activity, exactly as before. With one,
         // an empty result is still passed: it states that no income or principal cash was reported.
+        // The source takes an inclusive last day. Accounting uses [periodStart, periodEnd).
         var actualActivity = _actualCashActivitySource is null
             ? null
             : await _actualCashActivitySource
-                .GetActualActivityAsync(resolvedPositions, periodStart, periodEnd, ct)
+                .GetActualActivityAsync(resolvedPositions, periodStart, periodEnd.AddDays(-1), ct)
                 .ConfigureAwait(false);
 
         return new SecurityMasterAccountingEventRequest(
@@ -146,50 +141,43 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
             FactorSchedule: factorSchedule.Count > 0 ? factorSchedule : null,
             ActualActivity: actualActivity,
             AmountTolerance: request.AmountTolerance)
-        { SourceCoverageIssues = sourceIssues };
+        {
+            SourceCoverageIssues = sourceIssues,
+            TermsCoverage = coverage,
+            StrictHistoricalPreview = request.StrictHistoricalPreview
+        };
     }
 
-    /// <summary>
-    /// ADR-034 period-correct read: the terms valid on the last day of the period (as known now), and the
-    /// latest in-period instant at which different economics took over. Null without a reader, or when
-    /// the security has no terms valid at period end, so the caller keeps the latest recorded terms. The
-    /// definition is null when the period-end economics equal the latest recorded economics: the caller
-    /// then reads the projection row exactly as before and only records the validity.
-    /// </summary>
-    private async Task<(SecurityEconomicDefinitionRecord? Definition, SecurityAccountingTermsValidity Validity)?> ReadPeriodCorrectTermsAsync(
-        Guid securityId,
-        DateOnly periodStart,
-        DateOnly periodEnd,
-        CancellationToken ct)
+    private async Task<(SecurityEconomicDefinitionRecord? Definition, AccountingTermsHistory? Terms,
+        SecurityTermsHistoryStatus History)> ReadPeriodCorrectTermsAsync(
+        Guid securityId, DateOnly periodStart, DateOnly periodEnd, CancellationToken ct)
     {
-        if (_validTime is null)
-            return null;
-
-        var timeline = await _validTime.GetTimelineAsync(securityId, knownAt: null, ct).ConfigureAwait(false);
-        // The period is [PeriodStart, PeriodEnd): ResolvePeriod and the event service treat PeriodEnd as
-        // exclusive, so terms first valid at PeriodEnd never applied to any day of this period.
-        var startOfPeriod = new DateTimeOffset(periodStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var exclusiveEnd = new DateTimeOffset(periodEnd.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var atEnd = timeline.LastOrDefault(segment => segment.ValidFrom < exclusiveEnd);
-        if (atEnd is null)
-            return null;
-
-        // The latest in-period valid-from at which the economics differ from the segment before it.
-        DateTimeOffset? changedAt = null;
-        for (var index = 1; index < timeline.Count; index++)
+        var timeline = _validTime is null ? null
+            : await _validTime.GetTimelineAsync(securityId, knownAt: null, ct).ConfigureAwait(false);
+        var start = new DateTimeOffset(periodStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var end = new DateTimeOffset(periodEnd.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var terms = timeline is null ? null : AccountingTermsHistory.Build(securityId, timeline, start, end);
+        if (terms?.Validity is null)
         {
-            var segment = timeline[index];
-            if (segment.ValidFrom <= startOfPeriod || segment.ValidFrom >= exclusiveEnd)
-                continue;
-            if (!SecurityTermsValidTime.EconomicallyEqual(timeline[index - 1].Definition, segment.Definition))
-                changedAt = segment.ValidFrom;
+            var history = terms is null ? SecurityTermsHistoryStatus.MissingReader
+                : terms.Intervals.Count > 0 ? SecurityTermsHistoryStatus.Partial
+                : SecurityTermsHistoryStatus.NoApplicableDefinition;
+            var fallback = await _securityMasterQueryService!.GetEconomicDefinitionByIdAsync(securityId, ct).ConfigureAwait(false);
+            return (fallback?.SecurityId == securityId ? fallback : null, terms, history);
         }
 
-        var validity = new SecurityAccountingTermsValidity(atEnd.StreamVersion, atEnd.ValidFrom, atEnd.ValidTo, changedAt);
-        var latestRecorded = timeline.MaxBy(static segment => segment.StreamVersion)!;
-        return SecurityTermsValidTime.EconomicallyEqual(atEnd.Definition, latestRecorded.Definition)
-            ? (null, validity)
-            : (atEnd.Definition, validity);
+        var definition = terms.Intervals[^1].Sources[^1].Definition;
+        var latest = timeline!.MaxBy(static segment => segment.StreamVersion)!;
+        if (SecurityTermsValidTime.EconomicallyEqual(definition, latest.Definition))
+        {
+            // The projection can advance between reads. Keep its display data only if economics still agree.
+            var projection = await _securityMasterQueryService!.GetEconomicDefinitionByIdAsync(securityId, ct).ConfigureAwait(false);
+            if (projection?.SecurityId == securityId && SecurityTermsValidTime.EconomicallyEqual(definition, projection))
+                definition = definition with { Identifiers = projection.Identifiers, DisplayName = projection.DisplayName };
+        }
+
+        return (definition, terms, terms.Change == AccrualChangeKind.IncompleteCoverage
+            ? SecurityTermsHistoryStatus.Partial : SecurityTermsHistoryStatus.Complete);
     }
 
     private async Task<List<SecurityMasterAccountingPosition>> ResolveDurablePositionsAsync(
@@ -376,7 +364,7 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
             $"Expected corporate-action and income-event coverage is unavailable: {reason}", ReconciliationBreakSeverity.High));
     }
 
-    private static SecurityMasterAccountingSecurity ToAccountingSecurity(SecurityEconomicDefinitionRecord definition)
+    internal static SecurityMasterAccountingSecurity ToAccountingSecurity(SecurityEconomicDefinitionRecord definition)
     {
         var economicTerms = definition.EconomicTerms;
         var coupon = GetObject(economicTerms, "coupon");

@@ -92,7 +92,12 @@ export function MarginControlCenterScreen() {
 
       <FinancingCostPanel />
 
-      <MarginStressPanel />
+      <MarginStressPanel accounts={(data?.accounts ?? []).map((account) => ({
+        providerId: account.providerId,
+        accountId: account.accountId,
+        currency: account.currency,
+        symbols: [...new Set((account.positionContributions ?? []).map((position) => position.symbol))]
+      }))} />
     </section>
   );
 }
@@ -102,15 +107,16 @@ function SummaryCards({ data, loading }: { data: MarginControlCenter | null; loa
     ["Providers / primes", data?.providerCount],
     ["Accounts", data?.accountCount],
     ["Intraday provisional", data?.provisionalAccountCount],
-    ["EOD certification candidates", data?.endOfDayCertificationCandidateCount]
+    ["EOD certification candidates", data?.endOfDayCertificationCandidateCount],
+    ["Ready to certify", data?.certificationReadyAccountCount]
   ] as const;
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Margin control summary">
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Margin control summary">
       {items.map(([label, value]) => (
         <Card key={label}>
           <CardContent className="p-4">
             <p className={cn("text-xs font-medium text-muted-foreground", usesTrackedCaps(label) && "uppercase tracking-wide")}>{label}</p>
-            <p className="mt-2 font-mono text-xl font-semibold tabular-nums">{loading ? VALUE_STATE_LABELS.unavailable : value ?? 0}</p>
+            <p className="mt-2 font-mono text-xl font-semibold tabular-nums">{loading || (value == null && data != null && label === "Ready to certify") ? VALUE_STATE_LABELS.unavailable : value ?? 0}</p>
           </CardContent>
         </Card>
       ))}
@@ -177,6 +183,9 @@ function AccountMarginCard({ account, onCertified }: { account: MarginControlAcc
   const [note, setNote] = useState("");
   const [certifying, setCertifying] = useState(false);
   const [certificationError, setCertificationError] = useState<string | null>(null);
+  // The server publishes its certification decision; only servers that predate it fall back to the state.
+  const readiness = account.certificationReadiness ?? null;
+  const offerCertification = readiness ? readiness.canCertify : account.certificationState === "AwaitingOperatorCertification";
   const certify = async () => {
     setCertifying(true);
     setCertificationError(null);
@@ -225,7 +234,14 @@ function AccountMarginCard({ account, onCertified }: { account: MarginControlAcc
         </div>
         {account.borrowFinancing ? <BorrowFinancingPanel borrow={account.borrowFinancing} /> : null}
         {account.restrictions.length ? <div className="rounded-[2px] border border-destructive/30 bg-destructive/5 p-2 text-xs">{account.restrictions.join("; ")}</div> : null}
-        {account.certificationState === "AwaitingOperatorCertification" ? (
+        {readiness && !readiness.canCertify && readiness.code !== "AlreadyCertified" ? (
+          <div className="rounded-[2px] border border-warning/40 bg-warning/5 p-3 text-xs" role="status" aria-label={`Certification blocked for ${account.accountId}`}>
+            <p className="font-semibold">Not ready to certify · {certificationBlockLabel(readiness.code)}</p>
+            <p className="mt-1">{readiness.reason}</p>
+            {readiness.nextStep ? <p className="mt-1 text-muted-foreground">Next: {readiness.nextStep}</p> : null}
+          </div>
+        ) : null}
+        {offerCertification ? (
           <div className="flex flex-col gap-2 rounded-[2px] border border-border bg-muted/15 p-3 sm:flex-row sm:items-end">
             <label className="min-w-0 flex-1 text-xs font-medium">
               Certification note
@@ -278,6 +294,16 @@ function BorrowFinancingPanel({ borrow }: { borrow: MarginBorrowFinancing }) {
       ) : null}
     </section>
   );
+}
+
+function certificationBlockLabel(code: string) {
+  switch (code) {
+    case "IntradayProvisional": return "intraday snapshot";
+    case "StaleEvidence": return "stale evidence";
+    case "IncompleteActivity": return "provider activity incomplete";
+    case "CriticalProviderCondition": return "critical provider condition";
+    default: return code;
+  }
 }
 
 function borrowAmount(value: number | null, currency: string | null, borrow: MarginBorrowFinancing) {

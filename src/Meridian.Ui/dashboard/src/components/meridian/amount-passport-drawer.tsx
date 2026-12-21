@@ -1,3 +1,4 @@
+import { ValueInspector } from "./value-inspector";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,8 @@ import type { MarkFreshnessPresentation } from "@/lib/mark-freshness";
 export interface AmountPassportSelection {
   label: string;
   displayValue?: string;
+  /** Unrounded operand for observations without an address. Never a fallback for failed proof. */
+  sourceNumber?: string | number | null;
   reference?: AmountPassportReference | null;
   identity?: AmountPassportIdentity | null;
   category?: string;
@@ -153,6 +156,10 @@ export function AmountPassportDrawer({ selection, baseline, onPin, onClearPin, o
           </Badge></p> : null}
         </div>
       </header>
+      {/* The passport facts below already identify the basis, period and units. */}
+      {proof ? <ValueInspector amount={proof.exactValue} />
+        : !selection.restricted && !identity && !selection.reference && selection.sourceNumber != null
+          ? <ValueInspector amount={selection.sourceNumber} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         {onBack ? <Button size="sm" variant="outline" onClick={onBack}>Back to previous amount</Button> : null}
         {href ? <Button size="sm" variant="outline" onClick={() => void copyLink()}>Copy stable link</Button> : null}

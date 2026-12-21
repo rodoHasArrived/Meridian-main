@@ -525,7 +525,13 @@ public sealed partial class AssetAccountingEventSpineService : IAssetAccountingE
                     CompanyId: source.Scope.CompanyId,
                     LotMutationComponents: source.FactorPaydown is { } factorPaydownComponents
                         ? OpenLotFactorPaydown.Components(factorPaydownComponents)
-                        : null),
+                        : null,
+                    // The same settlement-measured parts the candidate builder feeds, so rule selection here
+                    // sees what the candidate will.
+                    EconomicComponents: AccountingEconomicComponentSources.FromBondSettlement(request.LotMutation)?.Components)
+                {
+                    EconomicComponentSource = AccountingEconomicComponentSources.FromBondSettlement(request.LotMutation)?.Source
+                },
                 ct)
             .ConfigureAwait(false);
         var selectedRule = ResolveSelectedRule(source, dryRun, rulePack);

@@ -156,6 +156,30 @@ public sealed partial class PostgresFundAccountStoreTests : IClassFixture<FundAc
     }
 
     [FundAccountDatabaseFact]
+    public async Task LatestBalance_UsesObservationThenRecordingTimeAndPreservesHistory()
+    {
+        var store = CreateStore();
+        var account = MakeAccount();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await store.UpsertAccountAsync(account, cts.Token);
+        (await store.GetLatestBalanceSnapshotAsync(account.AccountId, cts.Token)).Should().BeNull();
+        var at = DateTimeOffset.Parse("2026-12-08T15:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
+        var latest = new AccountBalanceSnapshotDto(Guid.NewGuid(), account.AccountId, account.FundId,
+            new(2026, 12, 7), "EUR", -12.34m, null, null, 0m, "manual", at, null);
+        await store.InsertBalanceSnapshotAsync(latest, cts.Token);
+        await store.InsertBalanceSnapshotAsync(latest with { SnapshotId = Guid.NewGuid(), RecordedAt = at.AddMinutes(-1) }, cts.Token);
+        await store.InsertBalanceSnapshotAsync(latest with
+        {
+            SnapshotId = Guid.NewGuid(),
+            AsOfDate = latest.AsOfDate.AddDays(-1),
+            RecordedAt = at.AddDays(1)
+        }, cts.Token);
+
+        (await store.GetLatestBalanceSnapshotAsync(account.AccountId, cts.Token)).Should().BeEquivalentTo(latest);
+        (await store.GetBalanceHistoryAsync(account.AccountId, null, null, cts.Token)).Should().HaveCount(3);
+    }
+
+    [FundAccountDatabaseFact]
     public async Task InsertBalanceSnapshotAsync_DuplicateSnapshotId_InsertsOnlyOnce()
     {
         var store = CreateStore();
@@ -272,18 +296,62 @@ public sealed partial class PostgresFundAccountStoreTests : IClassFixture<FundAc
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await store.UpsertAccountAsync(account, cts.Token);
         var effectiveAt = DateTimeOffset.UtcNow;
-        var first = MakeMarginSnapshot(account.AccountId, effectiveAt, excessLiquidity: 10_000m);
-        var replacement = MakeMarginSnapshot(account.AccountId, effectiveAt, excessLiquidity: 12_500m);
+        var first = MakeMarginSnapshot(account.AccountId, effectiveAt, excessLiquidity: 10_000m) with { CorrelationId = "margin-retry" };
+        var replacement = MakeMarginSnapshot(account.AccountId, effectiveAt, excessLiquidity: 12_500m) with { CorrelationId = "MARGIN-RETRY" };
 
-        await store.UpsertMarginSnapshotAsync(first, cts.Token);
-        await store.UpsertMarginSnapshotAsync(replacement, cts.Token);
+        (await store.UpsertMarginSnapshotAsync(first, cts.Token)).Should().Be(first.MarginSnapshotId);
+        (await store.UpsertMarginSnapshotAsync(replacement, cts.Token)).Should().Be(first.MarginSnapshotId,
+            "a correlated delivery that lost the first-write race keeps the retained identity");
 
         var snapshots = await store.GetMarginSnapshotsAsync(account.AccountId, cts.Token);
         snapshots.Should().ContainSingle("(account_id, effective_at) is the upsert key");
-        snapshots[0].MarginSnapshotId.Should().Be(replacement.MarginSnapshotId);
+        snapshots[0].MarginSnapshotId.Should().Be(first.MarginSnapshotId);
         snapshots[0].ExcessLiquidity.Should().Be(12_500m);
         snapshots[0].Requirements.Should().ContainSingle()
             .Which.Symbol.Should().Be("AAPL", "requirements must round-trip the JSONB column");
+    }
+
+    [FundAccountDatabaseFact]
+    public async Task UpsertMarginSnapshotAsync_DifferentUncorrelatedSnapshotAtSameTime_RejectsAndRetainsExistingRow()
+    {
+        var store = CreateStore();
+        var account = MakeAccount();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await store.UpsertAccountAsync(account, cts.Token);
+        var effectiveAt = DateTimeOffset.UtcNow;
+        var first = MakeMarginSnapshot(account.AccountId, effectiveAt, excessLiquidity: 10_000m) with { CorrelationId = "first" };
+        await store.UpsertMarginSnapshotAsync(first, cts.Token);
+
+        foreach (var other in new[] { (string?)null, "second" })
+        {
+            var act = () => store.UpsertMarginSnapshotAsync(
+                MakeMarginSnapshot(account.AccountId, effectiveAt, excessLiquidity: 12_500m) with { CorrelationId = other }, cts.Token);
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*requested effective time*");
+        }
+
+        var retained = (await store.GetMarginSnapshotsAsync(account.AccountId, cts.Token)).Should().ContainSingle().Subject;
+        retained.MarginSnapshotId.Should().Be(first.MarginSnapshotId);
+        retained.ExcessLiquidity.Should().Be(10_000m);
+    }
+
+    [FundAccountDatabaseFact]
+    public async Task UpsertMarginSnapshotAsync_ConcurrentCorrelatedFirstWrites_ConvergeOnOneIdentity()
+    {
+        var store = CreateStore();
+        var account = MakeAccount();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await store.UpsertAccountAsync(account, cts.Token);
+        var effectiveAt = DateTimeOffset.UtcNow;
+        var deliveries = Enumerable.Range(0, 4)
+            .Select(i => MakeMarginSnapshot(account.AccountId, effectiveAt, excessLiquidity: 10_000m + i) with { CorrelationId = "concurrent-retry" })
+            .ToArray();
+
+        var retainedIds = await Task.WhenAll(deliveries.Select(d => store.UpsertMarginSnapshotAsync(d, cts.Token)));
+
+        retainedIds.Distinct().Should().ContainSingle();
+        var retained = (await store.GetMarginSnapshotsAsync(account.AccountId, cts.Token)).Should().ContainSingle().Subject;
+        retained.MarginSnapshotId.Should().Be(retainedIds[0]);
+        deliveries.Select(d => d.MarginSnapshotId).Should().Contain(retained.MarginSnapshotId);
     }
 
     [FundAccountDatabaseFact]
@@ -549,6 +617,7 @@ public sealed partial class PostgresFundAccountStoreTests : IClassFixture<FundAc
 
         Func<PostgresFundAccountStore, Task>[] reads =
         [
+            store => store.GetLatestBalanceSnapshotAsync(account.AccountId, cts.Token),
             store => store.GetBalanceHistoryAsync(account.AccountId, null, null, cts.Token),
             store => store.GetCustodianPositionsAsync(account.AccountId, date, cts.Token),
             store => store.GetCustodianStatementBatchesAsync(account.AccountId, date, cts.Token),

@@ -12,7 +12,9 @@ export type MarketDataRetentionPolicyAuthority =
   | "HostConfiguration"
   | "MaintenanceScheduleOverride"
   | "ImplicitDefault"
-  | "OperatorWhatIf";
+  | "OperatorWhatIf"
+  /** Receipts of guarded orphan cleanup: a quiet period, not a retention period. */
+  | "OrphanCleanup";
 
 /** `MarketDataDispositionDecision`: whether retention may dispose of one expired file. */
 export type MarketDataDispositionDecision =

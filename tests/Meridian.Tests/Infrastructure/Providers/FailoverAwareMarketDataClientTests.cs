@@ -706,6 +706,31 @@ public sealed class FailoverAwareMarketDataClientTests : IAsyncLifetime
         _sut.GetConnectionDiagnosticsSnapshot().IsConnected.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handoff_RequiresUpstreamAcknowledgmentEvenWithoutTrades(bool accepted)
+    {
+        _failoverService.Start(new DataSourcesConfig(EnableFailover: true,
+            HealthCheckIntervalSeconds: 3600, FailoverRules: [_rule]));
+        await _sut.ConnectAsync();
+        _sut.SubscribeTrades(new SymbolConfig("ILLQ", SubscribeTrades: true)).Should().BePositive();
+        _backupClient.Acknowledgment = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transition = _failoverService.ForceFailoverAsync("test-rule", "backup");
+        await _backupClient.Requested.Task.WaitAsync(SyncTimeout);
+        transition.IsCompleted.Should().BeFalse();
+        _sut.ActiveProviderId.Should().Be("primary");
+        _backupClient.CanPublish().Should().BeFalse();
+        _primaryClient.CanPublish().Should().BeTrue();
+        _backupClient.Acknowledgment.SetResult(accepted);
+        (await transition.WaitAsync(SyncTimeout)).Should().Be(accepted);
+        _sut.ActiveProviderId.Should().Be(accepted ? "backup" : "primary");
+        _backupClient.CanPublish().Should().Be(accepted);
+        _primaryClient.CanPublish().Should().Be(!accepted);
+        if (!accepted)
+            _backupClient.TradeSubscriptions.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Scenario_Failover_SubscriptionAddedDuringHandoff_IsAppliedExactlyOnceToNewProvider()
     {
@@ -1083,13 +1108,27 @@ public sealed class FailoverAwareMarketDataClientTests : IAsyncLifetime
     /// <summary>
     /// Fake IMarketDataClient for testing failover behavior without real connections.
     /// </summary>
-    private sealed class FakeMarketDataClient : IMarketDataClient
+    private sealed class FakeMarketDataClient : IMarketDataClient, ISubscriptionReadiness
     {
         private readonly string _id;
         private int _nextSubId = 1;
         private ProviderConnectionLifecycleState _lifecycleState = ProviderConnectionLifecycleState.Configured;
         private DateTimeOffset? _lastConnectedAt;
         private DateTimeOffset? _lastDisconnectedAt;
+
+        public Func<bool> CanPublish { get; private set; } = () => true;
+        public void BindPublicationGate(Func<bool> canPublish) => CanPublish = canPublish;
+
+        public TaskCompletionSource<bool>? Acknowledgment { get; set; }
+        public TaskCompletionSource Requested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<SubscriptionReadiness> WaitForSubscriptionsAsync(IReadOnlyCollection<int> required, CancellationToken ct)
+        {
+            Requested.TrySetResult();
+            var accepted = Acknowledgment is null || await Acknowledgment.Task.WaitAsync(ct);
+            var requested = TradeSubscriptions.Values.Concat(DepthSubscriptions.Values).ToHashSet();
+            return new(true, true, _id, requested, accepted ? requested : new HashSet<int>(), accepted);
+        }
 
         public bool ShouldFailConnect { get; set; }
         public bool ShouldCancelConnect { get; set; }

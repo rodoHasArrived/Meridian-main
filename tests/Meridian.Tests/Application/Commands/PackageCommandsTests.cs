@@ -156,4 +156,58 @@ public class PackageCommandsTests
             catch (IOException) { }
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_ValidateWithSameSizeCorruptedContent_FailsInsteadOfReportingValid()
+    {
+        // The manifest digest records 185.50; the archived bytes say 185.51 at the same length.
+        // Entry-name presence alone used to make this package VALID.
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-package-cmd-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            const string original = "{\"Symbol\":\"AAPL\",\"Price\":185.50}\n";
+            const string corrupted = "{\"Symbol\":\"AAPL\",\"Price\":185.51}\n";
+            var manifest = new PackageManifest
+            {
+                PackageId = "cli-corrupt",
+                Name = "cli-corrupt",
+                TotalFiles = 1,
+                Files =
+                [
+                    new PackageFileEntry
+                    {
+                        Path = "data/AAPL/Trade/2026-01-03.jsonl",
+                        ChecksumSha256 = Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(original),
+                        SizeBytes = original.Length
+                    }
+                ]
+            };
+            var packagePath = Path.Combine(root, "corrupt.zip");
+            using (var archive = System.IO.Compression.ZipFile.Open(packagePath, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                foreach (var (name, text) in new[]
+                         {
+                             ("manifest.json", System.Text.Json.JsonSerializer.Serialize(manifest)),
+                             ("data/AAPL/Trade/2026-01-03.jsonl", corrupted)
+                         })
+                {
+                    await using var entry = archive.CreateEntry(name).Open();
+                    await entry.WriteAsync(System.Text.Encoding.UTF8.GetBytes(text));
+                }
+            }
+
+            var cmd = new PackageCommands(TestConfig, Logger);
+            var result = await cmd.ExecuteAsync(new[] { "--validate-package", packagePath });
+
+            result.Success.Should().BeFalse();
+            result.ExitCode.Should().NotBe(0);
+        }
+        finally
+        {
+            try
+            { Directory.Delete(root, recursive: true); }
+            catch (IOException) { }
+        }
+    }
 }

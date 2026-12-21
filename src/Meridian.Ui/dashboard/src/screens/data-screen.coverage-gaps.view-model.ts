@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getSecurityMasterCoverageDraft, getSecurityMasterQualityReport } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
 import type { SecurityMasterDraftProposal, SecurityMasterQualityReport } from "@/types";
+import { fromISO } from "@/lib/local-date";
 import { formatTimestamp } from "@/lib/format";
 
 export type CoverageReportFetcher = typeof getSecurityMasterQualityReport;
@@ -34,15 +35,28 @@ function parseSources(message: string): string {
  * violations only, one row per unmastered symbol with the surfaces that flagged it.
  */
 export function buildCoverageGapsModel(report: SecurityMasterQualityReport): CoverageGapsModel {
+  // A retained snapshot can prove which gaps it listed, never the current state of monitoring.
+  const runAt = report?.runAt;
+  if (typeof runAt !== "string" || !fromISO(runAt.slice(0, 10))
+    || !/^.{10}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,7})?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/.test(runAt)
+    || !Number.isFinite(Date.parse(runAt)) || !Number.isSafeInteger(report.securitiesScanned) || report.securitiesScanned < 0
+    || !Array.isArray(report.violations) || report.violationCount !== report.violations.length
+    || report.violations.some((row) => typeof row?.ruleId !== "string" || !row.ruleId.trim() || row.ruleId !== row.ruleId.trim()
+      || (row.ruleId.toUpperCase() === COVERAGE_RULE_ID && row.ruleId !== COVERAGE_RULE_ID))) {
+    throw new Error("The coverage report is incomplete. Reload the report.");
+  }
+
+  const symbols = new Set<string>();
   const rows = report.violations
     .filter((violation) => violation.ruleId === COVERAGE_RULE_ID)
-    .map((violation) => ({
-      symbol: violation.fieldPath?.startsWith(SYMBOL_FIELD_PREFIX)
-        ? violation.fieldPath.slice(SYMBOL_FIELD_PREFIX.length)
-        : (violation.fieldPath ?? "?"),
-      sourcesLabel: parseSources(violation.message),
-      message: violation.message
-    }))
+    .map(({ fieldPath, message }) => {
+      const symbol = fieldPath?.startsWith(SYMBOL_FIELD_PREFIX) ? fieldPath.slice(SYMBOL_FIELD_PREFIX.length) : "";
+      if (!symbol || symbol.trim() !== symbol || symbols.has(symbol.toUpperCase()) || typeof message !== "string" || !message.trim()) {
+        throw new Error("A coverage gap has no unique symbol or description. Reload the report.");
+      }
+      symbols.add(symbol.toUpperCase());
+      return { symbol, sourcesLabel: parseSources(message), message };
+    })
     .sort((a, b) => a.symbol.localeCompare(b.symbol));
 
   return {
@@ -50,8 +64,8 @@ export function buildCoverageGapsModel(report: SecurityMasterQualityReport): Cov
     rows,
     summary:
       rows.length === 0
-        ? "Every active symbol has a security-master record."
-        : `${rows.length} active symbol${rows.length === 1 ? "" : "s"} without a security-master record.`
+        ? "No active symbol gaps were listed in this report."
+        : `${rows.length} active symbol${rows.length === 1 ? "" : "s"} without a security-master record in this report.`
   };
 }
 
@@ -82,17 +96,20 @@ export function useCoverageGapsPanel(
   const [draftErrors, setDraftErrors] = useState<Record<string, string>>({});
   const [draftingSymbol, setDraftingSymbol] = useState<string | null>(null);
 
+  const reportRequest = useRef(0);
   const refresh = useCallback(async () => {
+    const request = ++reportRequest.current;
     setLoading(true);
     setError(null);
     try {
       const report = await fetchReport();
-      setModel(buildCoverageGapsModel(report));
+      if (request === reportRequest.current) setModel(buildCoverageGapsModel(report));
     } catch (fetchError) {
+      if (request !== reportRequest.current) return;
       setError(describeApiError(fetchError, "Security-master coverage report is unavailable.").summary);
       setModel(null);
     } finally {
-      setLoading(false);
+      if (request === reportRequest.current) setLoading(false);
     }
   }, [fetchReport]);
 
@@ -117,6 +134,7 @@ export function useCoverageGapsPanel(
 
   useEffect(() => {
     void refresh();
+    return () => { reportRequest.current += 1; };
   }, [refresh]);
 
   return { loading, error, model, refresh, drafts, draftErrors, draftingSymbol, requestDraft };

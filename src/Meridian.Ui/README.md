@@ -371,6 +371,10 @@ This folder owns browser workstation packaging and host-served assets. Active so
 
 ## Important workflows
 
+The browser live-data contracts carry optional trade and quote origin records. Quote sides retain
+independent venue evidence and the provider size unit. The effective trade size is decimal.
+Only a supplied `exactSize` indicates that the provider reported an exact share quantity.
+
 Workstation amounts follow the dashboard README's value-state rules: an amount is a value, a confirmed
 zero, "Not available", "n/a" or "No access", and is never rendered as 0 or `$` when the source did not
 supply it. The browser close cockpit refuses to send a report-package request with missing inputs.

@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-14T07:03:36Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-19T22:44:06Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -15,6 +15,13 @@ Use this file when an assistant needs fast orientation before reading subsystem-
 | Storage and WAL investigations | `Meridian.Storage`, `Meridian.Application` | `docs/ai/claude/CLAUDE.storage.md`, `docs/ai/ai-known-errors.md` |
 | MCP tools, prompts, and resources | `Meridian.Mcp` | `docs/ai/navigation/README.md`, `docs/ai/README.md` |
 | Accounting, posting controls, and ledger reads | `Meridian.Mcp`, `Meridian.Ledger` | `src/Meridian.Mcp/README.md`, `docs/ai/context/accounting-context.md` |
+| Order management, gateways, and paper or live execution | `Meridian.Execution`, `Meridian.Execution.Sdk` | `src/Meridian.Execution/README.md`, `docs/domain/strategy-order-execution.md`, `docs/reference/oms-ems-integration.md` |
+| Pre-trade risk rules, limits, and circuit breakers | `Meridian.Risk`, `Meridian.Execution` | `src/Meridian.Risk/README.md`, `docs/domain/strategy-order-execution.md`, `docs/domain/brokerage-account-snapshot.md` |
+| Backtesting engine, fill models, and research runs | `Meridian.Backtesting`, `Meridian.Backtesting.Sdk`, `Meridian.QuantScript` | `src/Meridian.Backtesting/README.md`, `docs/reference/backtest-preflight-and-stage-telemetry.md`, `docs/reference/decision-studies.md` |
+| Strategy runs, reviews, and promotion | `Meridian.Strategies`, `Meridian.Mcp` | `src/Meridian.Strategies/README.md`, `docs/reference/strategy-promotion-history.md`, `docs/domain/strategy-order-execution.md` |
+| GitHub Actions, the quality gate, and CI ratchets |  | `docs/engineering/ci-cd-optimization.md`, `docs/ai/claude/CLAUDE.actions.md`, `docs/ai/ai-known-errors.md` |
+| Documentation, generated docs, and AI guidance |  | `docs/README.md`, `docs/documentation-ownership.md`, `docs/engineering/generated-output-delivery.md` |
+| Writing and repairing tests |  | `docs/ai/claude/CLAUDE.testing.md`, `docs/ai/ai-known-errors.md` |
 | Accounting preparation, reconciliation, and close | `Meridian.FinancialOperations`, `Meridian.Storage.Accounting`, `Meridian.Ledger` | `src/Meridian.FinancialOperations/README.md`, `src/Meridian.Storage.Accounting/README.md`, `docs/ai/context/accounting-context.md` |
 | Instrument economics, reference data, and cash-flow projections | `Meridian.Instruments`, `Meridian.ReferenceData` | `src/Meridian.Instruments/README.md`, `src/Meridian.ReferenceData/README.md`, `docs/domain/security.md` |
 | Governed reporting, retained populations, and shared read models | `Meridian.Reporting`, `Meridian.Reporting.ReadModels` | `src/Meridian.Reporting/README.md`, `src/Meridian.Reporting.ReadModels/README.md`, `docs/architecture/module-map.md` |
@@ -255,19 +262,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Ui/dashboard/src/components/meridian/account-dedication-panel.tsx` | Desktop and UI Workflows | `1512c885` (2026-12-14T06:22:07+00:00) | 3 |
-| `src/Meridian.Ui/dashboard/src/types/asset-liability.types.ts` | Desktop and UI Workflows | `a23f9220` (2026-12-14T05:37:05+00:00) | 6 |
-| `src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs` | Unmapped | `a23f9220` (2026-12-14T05:37:05+00:00) | 3 |
-| `src/Meridian.Contracts/FixedIncome/AssetLiabilityDedicationDtos.cs` | Host and Composition | `a23f9220` (2026-12-14T05:37:05+00:00) | 2 |
-| `src/Meridian.Instruments/FixedIncome/AssetLiabilityDedicationService.cs` | Instrument economics, reference data, and cash-flow projections | `a23f9220` (2026-12-14T05:37:05+00:00) | 2 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/account-dedication-panel.test.tsx` | Desktop and UI Workflows | `a23f9220` (2026-12-14T05:37:05+00:00) | 2 |
-| `src/Meridian.Contracts/Api/UiApiRoutes.cs` | Host and Composition | `565b5b41` (2026-12-14T05:16:50+00:00) | 24 |
-| `src/Meridian.Instruments/README.md` | Instrument economics, reference data, and cash-flow projections | `565b5b41` (2026-12-14T05:16:50+00:00) | 8 |
-| `src/Meridian.Optimization/README.md` | Unmapped | `565b5b41` (2026-12-14T05:16:50+00:00) | 4 |
-| `src/Meridian.Instruments/Meridian.Instruments.csproj` | Instrument economics, reference data, and cash-flow projections | `565b5b41` (2026-12-14T05:16:50+00:00) | 3 |
-| `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AssetLiability.cs` | Desktop and UI Workflows | `565b5b41` (2026-12-14T05:16:50+00:00) | 3 |
-| `src/Meridian.Ui/dashboard/src/lib/api/asset-liability.api.ts` | Desktop and UI Workflows | `565b5b41` (2026-12-14T05:16:50+00:00) | 3 |
-| `src/Meridian.Ui.Shared/Services/BondWorkflowServiceRegistration.cs` | Desktop and UI Workflows | `565b5b41` (2026-12-14T05:16:50+00:00) | 2 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/account-bond-planning-panel.tsx` | Desktop and UI Workflows | `565b5b41` (2026-12-14T05:16:50+00:00) | 2 |
-| `src/Meridian.Ui/dashboard/src/screens/loan-book-screen.test.tsx` | Desktop and UI Workflows | `500566f5` (2026-12-14T05:06:49+00:00) | 3 |
+| `src/Meridian.Ui/dashboard/README.md` | Desktop and UI Workflows | `524c6c0b` (2026-12-18T16:54:57+00:00) | 64 |
+| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | `524c6c0b` (2026-12-18T16:54:57+00:00) | 39 |
+| `src/Meridian.Ui/dashboard/src/screens/portfolio-holdings-migration-screen.test.tsx` | Desktop and UI Workflows | `6e5ee593` (2026-12-18T15:29:25+00:00) | 2 |
+| `src/Meridian.Ui/dashboard/src/screens/portfolio-holdings-migration-screen.tsx` | Desktop and UI Workflows | `6e5ee593` (2026-12-18T15:29:25+00:00) | 2 |
+| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ObligationAgenda.cs` | Desktop and UI Workflows | `61a5bef5` (2026-12-18T11:20:27-07:00) | 2 |
+| `src/Meridian.Ui.Shared/Services/FinancialObligationAgendaComposer.cs` | Desktop and UI Workflows | `0f0c0516` (2026-12-18T11:20:17-07:00) | 4 |
+| `src/Meridian.Ui/dashboard/src/screens/obligation-agenda-screen.tsx` | Desktop and UI Workflows | `77e43665` (2026-12-18T11:20:07-07:00) | 3 |
+| `src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementRateShifts.cs` | Host and Composition | `64e0f37c` (2026-12-18T10:28:23-07:00) | 4 |
+| `src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-sensitivity-panel.tsx` | Desktop and UI Workflows | `790df780` (2026-12-18T10:27:50-07:00) | 2 |
+| `src/Meridian.Ui.Shared/Services/StrategyRunReviewPacketService.cs` | Desktop and UI Workflows | `651a9fc8` (2026-12-18T09:27:58-07:00) | 31 |
+| `src/Meridian.Ui/dashboard/src/components/meridian/period-comparison-panel.test.tsx` | Desktop and UI Workflows | `051e723a` (2026-12-18T06:24:09+00:00) | 29 |
+| `src/Meridian.Ui/dashboard/src/screens/portfolio-screen.attribution-comparison.tsx` | Desktop and UI Workflows | `051e723a` (2026-12-18T06:24:09+00:00) | 29 |
+| `src/Meridian.Ui/dashboard/scripts/e2e-attribution-history.mjs` | Desktop and UI Workflows | `051e723a` (2026-12-18T06:24:09+00:00) | 1 |
+| `src/Meridian.Backtesting/README.md` | Backtesting and Strategy Analytics | `c4c2f7de` (2026-12-17T23:55:53+00:00) | 38 |
+| `src/Meridian.Contracts/README.md` | Host and Composition | `c4c2f7de` (2026-12-17T23:55:53+00:00) | 38 |
 

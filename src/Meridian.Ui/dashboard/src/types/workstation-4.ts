@@ -55,6 +55,20 @@ export interface MarginControlAccount {
   certifiedAtUtc?: string | null;
   certificationNote?: string | null;
   borrowFinancing?: MarginBorrowFinancing | null;
+  /** The server's certification decision for this exact snapshot; absent from servers that predate it. */
+  certificationReadiness?: MarginCertificationReadiness | null;
+}
+
+/**
+ * Whether the server would accept an end-of-day certification of this snapshot now, computed by the
+ * same rule the certification command enforces. A preview only: the command re-checks it.
+ */
+export interface MarginCertificationReadiness {
+  canCertify: boolean;
+  /** Ready, AlreadyCertified, IntradayProvisional, StaleEvidence, IncompleteActivity or CriticalProviderCondition. */
+  code: string;
+  reason: string;
+  nextStep: string;
 }
 
 export interface MarginControlPrimeSummary {
@@ -85,6 +99,8 @@ export interface MarginControlCenter {
   accountCount: number;
   provisionalAccountCount: number;
   endOfDayCertificationCandidateCount: number;
+  /** EOD snapshots the server would accept for certification now; absent from servers that predate readiness. */
+  certificationReadyAccountCount?: number;
   authorityNote: string;
   nextAction: string;
 }

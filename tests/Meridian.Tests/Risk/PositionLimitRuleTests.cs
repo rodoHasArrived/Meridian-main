@@ -12,6 +12,15 @@ public sealed class PositionLimitRuleTests
     private const string DefaultSymbol = "AAPL";
     private const decimal DefaultMaxPositionSize = 100m;
 
+    [Fact]
+    public async Task UnknownWireSide_ReportsTheSameSellProjectionThatWasRejected()
+    {
+        var result = await CreateSut().EvaluateAsync(CreateBuyOrder(125m) with { Side = (OrderSide)99 });
+
+        result.IsApproved.Should().BeFalse();
+        result.ObservedValue.Should().Be(-125m);
+    }
+
     private static PositionLimitRule CreateSut(
         IPositionTracker? positionTracker = null,
         decimal maxPositionSize = DefaultMaxPositionSize)

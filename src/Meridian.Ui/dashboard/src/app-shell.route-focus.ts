@@ -61,7 +61,7 @@ function routeFocusSearch(pathname: string, search: string): string {
   // Treating screen-local URL state as navigation would steal the control/row focus.
   const params = new URLSearchParams(search);
   if (isCloseHub || isToday) {
-    for (const key of isCloseHub ? ["closeTab", "workflowId", "reconciliationBreak"] : ["source", "view"]) params.delete(key);
+    for (const key of isCloseHub ? ["closeTab", "closeTasks", "workflowId", "reconciliationBreak"] : ["source", "view", "todayPriority"]) params.delete(key);
   } else if (taskKeys.length > 0) {
     for (const key of taskKeys) {
       params.delete(key);

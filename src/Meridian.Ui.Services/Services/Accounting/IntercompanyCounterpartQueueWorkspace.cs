@@ -214,8 +214,8 @@ public sealed partial class IntercompanyCounterpartQueueWorkspace : ObservableOb
 
     private Task LoadAsync() => RunAsync(async token =>
     {
-        var book = ParseId(SourceBook, "Source ledger book");
-        var asOf = Date(AsOf, "As-of date");
+        var book = IntercompanyWorkspaceInput.ParseId(SourceBook, "Source ledger book");
+        var asOf = IntercompanyWorkspaceInput.Date(AsOf, "As-of date");
         var keep = SelectedProposal?.ProposalId;
         try
         {
@@ -263,8 +263,8 @@ public sealed partial class IntercompanyCounterpartQueueWorkspace : ObservableOb
     private Task LinkAsync() => RunAsync(async token =>
     {
         var row = SelectedProposal!;
-        var book = ParseId(TargetBook, "Existing counterpart book");
-        var journal = ParseId(TargetJournal, "Existing counterpart journal");
+        var book = IntercompanyWorkspaceInput.ParseId(TargetBook, "Existing counterpart book");
+        var journal = IntercompanyWorkspaceInput.ParseId(TargetJournal, "Existing counterpart journal");
         var reason = LinkReason.Trim();
         var updated = Require(await _client.LinkCounterpartProposalAsync(row.ProposalId,
             new(Identity($"link|{row.ProposalId:D}|{book:D}|{journal:D}|{reason}"), book, journal, reason), token));
@@ -431,8 +431,6 @@ public sealed partial class IntercompanyCounterpartQueueWorkspace : ObservableOb
             : response.StatusCode is 401 or 403 ? "Your signed-in account cannot perform this action on these books."
             : response.StatusCode == 404 ? "The counterpart delivery record is unavailable in this scope."
             : response.ErrorMessage ?? "The intercompany proposal service is unavailable.";
-    private static Guid ParseId(string value, string label) => Guid.TryParse(value?.Trim(), out var id) && id != Guid.Empty ? id : throw new InvalidOperationException($"{label} must be a valid nonempty ID.");
-    private static DateOnly Date(string value, string label) => DateOnly.TryParseExact(value?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : throw new InvalidOperationException($"{label} must use yyyy-MM-dd.");
 
     private void NotifyCommands()
     {

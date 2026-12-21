@@ -62,12 +62,13 @@ public static class DeclarativeConnectorEndpoints
             string? use,
             string? market,
             string? pin,
+            string? completeness,
             CoreConfigStore store,
             [FromServices] DeclarativeConnectorCatalogService? catalog,
             [FromServices] TimeProvider? clock,
             CancellationToken ct) =>
         {
-            var (requirement, error) = DeclarativeConnectorCatalogService.ParseRequirement(symbol, from, to, priceBasis, currency, use, market, pin);
+            var (requirement, error) = DeclarativeConnectorCatalogService.ParseRequirement(symbol, from, to, priceBasis, currency, use, market, pin, completeness);
             if (requirement is null)
                 return Results.BadRequest(new { error });
             var service = catalog ?? new DeclarativeConnectorCatalogService();

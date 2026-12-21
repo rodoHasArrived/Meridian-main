@@ -18,7 +18,7 @@
       "size": 100,
       "timestampMs": 1742481000123,
       "streamId": "71620539",
-      "venue": "NASDAQ",
+      "venue": "FINRA_TRF",
       "aggressor": "Unknown",
       "rawConditions": [
         "12",
@@ -32,7 +32,7 @@
       "askPrice": 213.46,
       "askSize": 200,
       "timestampMs": 1742481000456,
-      "venue": "NASDAQ"
+      "venue": null
     },
     "aggregates": [
       {

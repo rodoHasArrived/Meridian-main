@@ -39,6 +39,19 @@ public enum EdgarFundamentalComparison
     Equal
 }
 
+/// <summary>The shape of a reported period: a fiscal year, a fiscal quarter, or a balance at one date.</summary>
+public enum EdgarReportingPeriod
+{
+    /// <summary>A duration of 350 to 380 days, which covers 52- and 53-week fiscal years.</summary>
+    Annual,
+
+    /// <summary>A duration of 80 to 100 days.</summary>
+    Quarterly,
+
+    /// <summary>A balance at one date (no start date).</summary>
+    Instant
+}
+
 public sealed record EdgarFundamentalPredicate(
     EdgarFundamentalRequest Request, EdgarFundamentalComparison Comparison, decimal Threshold);
 
@@ -62,9 +75,8 @@ public static class EdgarFundamentalSelection
             (request.StartDate is { } start && start > request.EndDate))
             return Result(EdgarFundamentalStatus.InvalidRequest, "An exact taxonomy, concept, unit and reporting period are required.");
 
-        if (!dataset.Filer.HistoricalFilesComplete || EdgarIdentity.NormalizeCik(cik) != cik ||
-            !Sha256Digest.IsCanonical(dataset.Filer.SourceSha256))
-            return Result(EdgarFundamentalStatus.IncompleteCoverage, "The referenced historical filing population was not verified.");
+        if (CoverageProblem(dataset) is { } coverage)
+            return Result(EdgarFundamentalStatus.IncompleteCoverage, coverage);
 
         var groups = dataset.Filer.RecentFilings.GroupBy(f => f.AccessionNumber, StringComparer.Ordinal).ToArray();
         if (groups.Any(g => g.Count() != 1))
@@ -119,6 +131,70 @@ public static class EdgarFundamentalSelection
             "Filing-date admission excludes the research day; exact public dissemination time is not asserted.",
             selected.Fact, selected.Filing);
     }
+
+    /// <summary>
+    /// The latest reporting period of the requested shape for which a filing was made before
+    /// <paramref name="asOf"/>, then selected exactly as <see cref="Select"/> does. When the latest
+    /// period's evidence is incomplete or conflicting, that status is returned: an earlier period is
+    /// never substituted for the one a later filing reported.
+    /// </summary>
+    public static EdgarFundamentalObservation SelectLatest(
+        EdgarResearchDataset dataset, string taxonomy, string concept, string unit, EdgarReportingPeriod period, DateOnly asOf)
+    {
+        ArgumentNullException.ThrowIfNull(dataset);
+        var placeholder = new EdgarFundamentalRequest(taxonomy, concept, unit, null, asOf, asOf);
+        EdgarFundamentalObservation Result(EdgarFundamentalStatus status, string detail, EdgarFundamentalRequest? request = null)
+            => new(status, dataset.DatasetId, dataset.Filer.Cik, request ?? placeholder, Detail: detail);
+
+        if (string.IsNullOrWhiteSpace(taxonomy) || string.IsNullOrWhiteSpace(concept) || string.IsNullOrWhiteSpace(unit) ||
+            !Enum.IsDefined(period))
+            return Result(EdgarFundamentalStatus.InvalidRequest, "An exact taxonomy, concept, unit and period shape are required.");
+        if (CoverageProblem(dataset) is { } coverage)
+            return Result(EdgarFundamentalStatus.IncompleteCoverage, coverage);
+
+        var periods = dataset.Facts
+            .Where(f => f.Taxonomy == taxonomy && f.Concept == concept && f.Unit == unit &&
+                        f.FiledDate is { } filed && filed < asOf && f.EndDate is { } end && end <= asOf &&
+                        HasShape(f.StartDate, end, period))
+            .Select(f => (f.StartDate, EndDate: f.EndDate!.Value))
+            .Distinct()
+            .ToArray();
+        if (periods.Length == 0)
+            return Result(EdgarFundamentalStatus.NoAdmissibleFiling,
+                $"No {Describe(period)} {taxonomy}:{concept} in {unit} was filed before {asOf:yyyy-MM-dd}.");
+
+        var latestEnd = periods.Max(p => p.EndDate);
+        var latest = periods.Where(p => p.EndDate == latestEnd).ToArray();
+        if (latest.Length != 1)
+            return Result(EdgarFundamentalStatus.ConflictingEvidence,
+                $"{latest.Length} {Describe(period)} periods end on {latestEnd:yyyy-MM-dd}; which one to read is ambiguous.");
+
+        return Select(dataset, new EdgarFundamentalRequest(taxonomy, concept, unit, latest[0].StartDate, latestEnd, asOf));
+    }
+
+    /// <summary>True when a fact's period has the requested shape.</summary>
+    public static bool HasShape(DateOnly? start, DateOnly end, EdgarReportingPeriod period)
+    {
+        if (period == EdgarReportingPeriod.Instant)
+            return start is null;
+        if (start is not { } from || from > end)
+            return false;
+        var days = end.DayNumber - from.DayNumber + 1;
+        return period == EdgarReportingPeriod.Annual ? days is >= 350 and <= 380 : days is >= 80 and <= 100;
+    }
+
+    private static string Describe(EdgarReportingPeriod period) => period switch
+    {
+        EdgarReportingPeriod.Annual => "annual",
+        EdgarReportingPeriod.Quarterly => "quarterly",
+        _ => "point-in-time"
+    };
+
+    private static string? CoverageProblem(EdgarResearchDataset dataset) =>
+        !dataset.Filer.HistoricalFilesComplete || EdgarIdentity.NormalizeCik(dataset.Filer.Cik) != dataset.Filer.Cik ||
+        !Sha256Digest.IsCanonical(dataset.Filer.SourceSha256)
+            ? "The referenced historical filing population was not verified."
+            : null;
 
     public static EdgarFundamentalPredicateResult Evaluate(EdgarResearchDataset dataset, EdgarFundamentalPredicate predicate)
     {
