@@ -172,8 +172,9 @@ deterministic synthetic fixtures at desktop and smaller-laptop sizes.
 The existing Accounting Security Master route opens governed rate-unit repair on demand
 (`?rateRepair=queue`): paged live discovery exposes source gaps, compatible evidence cohorts preserve
 exact scalar strings, and freeze/stage/submit/review/publish are separate real server commands with
-no development fallback. History navigation cannot apply a late acknowledgement to another selected
-batch. Each approval requires inspection of the matching retained impact receipt; server
+no development fallback. The picker requests summaries alongside discovery. Selecting a batch or
+opening its retained link loads evidence and current actions. History navigation cannot apply a late
+acknowledgement to another selected batch. Each approval requires inspection of the matching retained impact receipt; server
 assignment/version/action refusals remain visible. No AI suggestion or automatic publication is
 added. See the [operator procedure](../../../docs/operators/security-master-repairs-and-evidence.md).
 
