@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { TechnicalDetails } from "@/components/ui/technical-details";
+import { TimeText, useDisplayTimeZone } from "@/components/ui/time-text";
 import { useRequestLifecycle } from "@/hooks/use-request-lifecycle";
 import { getJson } from "@/lib/api/http-client";
 import { ApiError, ApiResponseFormatError } from "@/lib/api-errors";
@@ -69,12 +70,12 @@ export function PlaidConnectionEvidence({ item, accounts, requestId, readAt }: {
   const expired = readAt && item.expiresAt !== null && item.expiresAt <= readAt.getTime();
   const fields = [
     ["Environment", item.environment],
-    ["Linked on", item.linkedAt],
-    ["Consent expiry", item.consentExpiry],
-    ["Last connection sync", item.lastSyncedAt],
+    ["Linked on", <TimeText value={item.linkedAt} fallback={VALUE_STATE_LABELS.unavailable} />],
+    ["Consent expiry", <TimeText value={item.expiresAt} fallback={VALUE_STATE_LABELS.unavailable} />],
+    ["Last connection sync", <TimeText value={item.lastSyncedAt} fallback={VALUE_STATE_LABELS.unavailable} />],
     ["Transaction sync", item.incomplete === null ? VALUE_STATE_LABELS.unavailable
       : item.incomplete ? "Incomplete" : "Completion unverified"]
-  ];
+  ] as const;
   return (
     <div className="grid min-w-0 grid-cols-1 gap-2 text-xs leading-5 text-foreground [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -122,6 +123,7 @@ type ItemList = { items: PlaidItemSnapshot[]; readAt: Date };
 
 export function PlaidConnections() {
   const panelId = useId();
+  const timeZone = useDisplayTimeZone();
   const [list, setList] = useState<ItemList | null>(null);
   const [selection, setSelection] = useState("");
   const [accounts, setAccounts] = useState<PlaidAccountSnapshots>(null);
@@ -197,21 +199,21 @@ export function PlaidConnections() {
         {open ? (
           <div className="grid min-w-0 grid-cols-1 gap-3 rounded-md border border-border bg-background/55 p-3">
             <p>Read-only review of all visible Plaid connections across accounts and environments. Refresh reads Meridian’s records without contacting your bank.</p>
-            {list ? <p className="text-muted-foreground">Connections read {formatTimestamp(list.readAt, { precision: "second" })}</p> : null}
+            {list ? <p className="text-muted-foreground">Connections read {formatTimestamp(list.readAt, { timeZone, precision: "second" })}</p> : null}
             {list?.items.length ? (
               <label className="grid min-w-0 grid-cols-1 gap-1 font-medium">
                 Saved Plaid connection
                 <Select value={selection} placeholder="Choose an institution" onChange={event => void review(event.currentTarget.value, false)}>
                   {list.items.map((entry, index) => (
                     <option key={entry.id} value={entry.id}>
-                      {index + 1}. {entry.name} · {entry.environment} · {entry.status} · {entry.linkedAt}
+                      {index + 1}. {entry.name} · {entry.environment} · {entry.status} · {entry.linkedAt === null ? VALUE_STATE_LABELS.unavailable : formatTimestamp(entry.linkedAt, { timeZone })}
                     </option>
                   ))}
                 </Select>
               </label>
             ) : null}
             <p role={status.phase === "failed" ? "alert" : "status"} className={status.phase === "failed" ? "text-[var(--severity-blocked-fg)]" : "text-muted-foreground"}>
-              {status.message}{accounts && status.lastSucceededAt ? ` ${formatTimestamp(status.lastSucceededAt, { precision: "second" })}` : ""}
+              {status.message}{accounts && status.lastSucceededAt ? ` ${formatTimestamp(status.lastSucceededAt, { timeZone, precision: "second" })}` : ""}
             </p>
             {item ? <PlaidConnectionEvidence key={item.id} item={item} accounts={accounts ?? undefined} readAt={list?.readAt} /> : null}
           </div>

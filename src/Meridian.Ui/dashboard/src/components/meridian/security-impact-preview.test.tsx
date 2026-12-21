@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { formatTimestamp } from "@/lib/format";
 import { decodeImpactReceipt } from "@/lib/security-impact-evidence";
 import { getSecurityImpactPreview, type SecurityImpactPreviewReceipt } from "@/lib/api/security-impact-preview.api";
 import { SecurityImpactPreview } from "./security-impact-preview";
@@ -54,6 +55,9 @@ describe("impact evidence inspection", () => {
     vi.mocked(getSecurityImpactPreview).mockResolvedValue(decodeImpactReceipt(JSON.stringify(correction)));
     const { container } = render(<SecurityImpactPreview receiptId={correction.contentSha256} />);
     const terms = within(await screen.findByRole("table", { name: "Retained and proposed terms" }));
+    for (const instant of [correction.asOf, correction.capturedAt]) {
+      expect(screen.getByText(formatTimestamp(instant, { precision: "second" }))).toHaveAttribute("datetime", instant);
+    }
     expect(terms.getByRole("row", { name: /Dividend rate/ })).toHaveTextContent(/0.02500000000000001.*0.02500000000000002/);
     expect(terms.getByRole("row", { name: /Coupon rate unit/ })).toHaveTextContent(/Basis.*Fraction/);
     expect(terms.getByRole("row", { name: /Currency/ })).toHaveTextContent("CAD");

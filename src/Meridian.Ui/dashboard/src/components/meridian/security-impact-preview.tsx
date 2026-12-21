@@ -60,7 +60,11 @@ function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRe
   return <section aria-label="Retained edit impact" className="min-w-0 space-y-4 rounded border border-border p-3 text-sm">
     <div className="space-y-1">
       <h3 className="font-semibold">Retained correction impact</h3>
-      <p>Canonical version {formatCount(receipt.canonicalVersion)} · Projection as of {receipt.asOf} · Captured <TimeText value={receipt.capturedAt} /></p>
+      <p>
+        Canonical version {formatCount(receipt.canonicalVersion)} · Projection as of{" "}
+        <TimeText value={receipt.asOf} precision="second" fallback={VALUE_STATE_LABELS.unavailable} title={receipt.asOf} /> · Captured{" "}
+        <TimeText value={receipt.capturedAt} precision="second" fallback={VALUE_STATE_LABELS.unavailable} title={receipt.capturedAt} />
+      </p>
       {receipt.proposedTerms?.effectiveFrom && <p>Proposed terms effective from {receipt.proposedTerms.effectiveFrom}</p>}
       <p>Retained fund profile: {isOpaqueIdentifier(receipt.fundProfileId) ? "See evidence identity" : receipt.fundProfileId ?? "Unavailable in this legacy receipt"}.</p>
     </div>

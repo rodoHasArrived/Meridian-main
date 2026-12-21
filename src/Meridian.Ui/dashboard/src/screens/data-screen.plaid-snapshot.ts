@@ -45,9 +45,8 @@ function itemSnapshot(item: PlaidItem) {
     name: text(item.institutionName) || "Institution name unavailable",
     environment: plaidEnvironment(item.environment) ?? VALUE_STATE_LABELS.unavailable,
     status: itemStatus(item.status),
-    linkedAt: plaidTimestamp(item.linkedAt),
-    lastSyncedAt: plaidTimestamp(item.lastSyncedAt),
-    consentExpiry: plaidTimestamp(item.consentExpiresAt),
+    linkedAt: instant(item.linkedAt),
+    lastSyncedAt: instant(item.lastSyncedAt),
     expiresAt: instant(item.consentExpiresAt),
     incomplete: typeof item.transactionsSyncIncomplete === "boolean" ? item.transactionsSyncIncomplete : null
   };

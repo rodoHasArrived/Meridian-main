@@ -2,7 +2,7 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatTimestamp, getDisplayTimeZone, setDisplayTimeZone, VALUE_STATE_LABELS } from "@/lib/format";
 import { renderWithRouter } from "@/test/render";
 import { PlaidConnections } from "./data-screen.plaid-evidence";
 import { buildPlaidInstitutionSearchState } from "./data-screen.plaid-institution-search";
@@ -75,6 +75,28 @@ describe("Plaid connection review", () => {
     await user.click(screen.getByRole("button", { name: "Close Plaid review" }));
     expect(view.container).not.toHaveTextContent("Operating account");
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("updates the saved connection and consent times when the display zone changes without reading the accounts again", async () => {
+    const originalZone = getDisplayTimeZone();
+    const { request, open, select } = setup(Response.json([item]), Response.json([account]));
+    try {
+      act(() => { setDisplayTimeZone("UTC"); });
+      await open();
+      await select();
+      await screen.findByText("Operating account");
+      const picker = screen.getByRole("option", { name: /Sample Bank/ });
+      expect(picker).toHaveTextContent(formatTimestamp(item.linkedAt));
+      act(() => { setDisplayTimeZone("America/New_York"); });
+      expect(picker).toHaveTextContent(formatTimestamp(item.linkedAt));
+      for (const instant of [item.linkedAt, item.lastSyncedAt, item.consentExpiresAt]) {
+        expect(screen.getByText(formatTimestamp(instant))).toHaveAttribute("datetime", new Date(instant).toISOString());
+      }
+      expect(screen.getByText(/Consent had expired/)).toBeVisible();
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+      act(() => { setDisplayTimeZone(originalZone); });
+    }
   });
 
   it("does not turn missing metadata, invalid mappings or repeated fund targets into verified balances", async () => {
