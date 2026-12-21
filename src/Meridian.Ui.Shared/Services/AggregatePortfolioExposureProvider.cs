@@ -6,6 +6,7 @@ using Meridian.Execution.Models;
 using Meridian.Execution.PaperMatching;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
+using Meridian.FSharp.Trading;
 using Meridian.Risk;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Endpoints;
@@ -101,6 +102,9 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     /// <inheritdoc />
     public decimal? TryGetExecutablePrice(string symbol, OrderSide side)
     {
+        if (!PriceSelection.ValidSide(side))
+            return null;
+
         var executable = ResolveMark(symbol, side);
         return executable > 0m ? executable : null;
     }
@@ -108,7 +112,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     /// <inheritdoc />
     public decimal? TryGetTouchPrice(string symbol, OrderSide side)
     {
-        if (string.IsNullOrWhiteSpace(symbol))
+        if (string.IsNullOrWhiteSpace(symbol) || !PriceSelection.ValidSide(side))
         {
             return null;
         }
@@ -119,112 +123,42 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         // would otherwise be refused as unmeasurable while the engine evaluates it normally.
         if (_paperMatchingIsAuthoritative() && _liveFeedAccessor?.Invoke() is { } feed)
         {
-            var observed = _paperObservationFreshness.Capture(feed, symbol).ResolveAggressiveReferencePrice(side);
-            if (observed is > 0m)
-            {
-                return observed;
-            }
+            // A missing side or a stalled observation is authoritative too.
+            // Falling back to the collector can resurrect a discarded tick.
+            return _paperObservationFreshness.Capture(feed, symbol).ResolveAggressiveReferencePrice(side);
         }
 
-        // The raw crossing price, with none of ResolveMark's max-with-mid conservatism: that
-        // rule exists so a sell never under-measures the short it creates, but it puts a sell
-        // reference at the midpoint, which is not a price any sell can trade at.
-        if (TryGetFreshQuote(symbol, out var bbo))
-        {
-            var touch = side switch
-            {
-                OrderSide.Buy when bbo.AskPrice > 0m => bbo.AskPrice,
-                OrderSide.Sell when bbo.BidPrice > 0m => bbo.BidPrice,
-                _ => (decimal?)null
-            };
-
-            if (touch is { } crossed)
-            {
-                return crossed;
-            }
-        }
-
-        // One-sided or absent book: there is no crossing price, so the last print is the closest
-        // thing to one.
-        var lastTrade = TryGetLastTradePrice(symbol);
-        if (lastTrade is > 0m)
-        {
-            return lastTrade;
-        }
-
-        // Nothing traded and nothing crossable, so this order genuinely cannot be measured, and
-        // saying so is the correct answer rather than a shortcoming. The valuation accessor must
-        // NOT be reached for here: with a bid missing it answers with the ask — the side this
-        // order would never cross — so a sell on an ask-only 100 book reads a limit of 90 as 10%
-        // through the market. That is not merely wrong, it is wrong in the expensive direction:
-        // the rule would record a measured FAT_FINGER breach rather than FAT_FINGER_UNMEASURABLE,
-        // holding the rule Constrained and the readiness gate closed for an hour over a book that
-        // never had a bid. Null routes to the unmeasurable outcome, which is exactly the
-        // fail-closed-but-not-a-breach verdict that distinction exists for.
-        return null;
+        var asOf = _clock();
+        return CrossingQuoteAt(symbol, side, asOf) ?? LastTradeAt(symbol, asOf);
     }
 
+    // The opposite side can value a position but cannot execute this order.
+    private decimal? CrossingQuoteAt(string symbol, OrderSide side, DateTimeOffset asOf) =>
+        TryGetFreshQuote(symbol, asOf, out var bbo)
+            ? PriceSelection.Touch(side, bbo.BidPrice, bbo.AskPrice, null, null).Price
+            : null;
+
     /// <summary>
-    /// Resolves the stop-trigger reference from <b>the same observation the matcher will
-    /// consume</b>, rather than reconstructing it here.
-    /// <para>
-    /// Reconstruction was the bug. Every accessor above filters its sources through
-    /// <see cref="DefaultMarkMaxAge"/>, because valuing risk off a stalled feed is how a symbol
-    /// cached before an outage measures a 1,000-share order at a price the market left behind.
-    /// By default the matcher applies no such filter: <see cref="PaperMarketObservation.Capture"/> takes the
-    /// feed's cached last trade, bar, and quote as they are. (When the gateways are configured with
-    /// an observation freshness window, this provider captures through that same
-    /// <see cref="PaperObservationFreshnessPolicy"/>, so the two still agree.) So a six-minute-old print at 130 with
-    /// a fresh 100 ask fires a buy stop at 125 immediately, while an age-filtered reconstruction
-    /// drops that print, falls to the 100 ask, and approves the order as resting. Reconstructing
-    /// the precedence <i>and</i> the freshness policy correctly is not something to get right
-    /// twice — so this reads the matcher's observation directly and resolves through the matcher's
-    /// own <see cref="PaperMarketObservation.ResolveStopTriggerPrice"/>.
-    /// </para>
-    /// <para>
-    /// The question this accessor answers is not "what is this worth" but "will the engine fire
-    /// this", and where the two disagree the engine is the authority. That is also why the age
-    /// filter is deliberately absent here and deliberately present everywhere else on this class.
-    /// Against a live broker the same resolution is the best available proxy, and it errs toward
-    /// the most recent print — the conservative direction for catching a wrong-side stop.
-    /// </para>
-    /// <para>
-    /// With no feed composed there is no matcher observation to share, so this falls back to the
-    /// interface default: last trade, then bar close, then touch, from the collectors.
-    /// </para>
+    /// The paper matcher owns trigger precedence and the optional tick
+    /// window, including the decision that nothing can trigger. Without
+    /// an authoritative matcher, only current collector data is eligible.
     /// </summary>
     public decimal? TryGetTriggerReferencePrice(string symbol, OrderSide side)
     {
-        if (string.IsNullOrWhiteSpace(symbol))
-        {
+        if (string.IsNullOrWhiteSpace(symbol) || !PriceSelection.ValidSide(side))
             return null;
-        }
 
-        // The unfiltered, trade-preferred observation is right only where the paper matcher is the
-        // engine. Against a live broker nobody here decides whether a stop fires, and the feed
-        // cache retains prints indefinitely, so "prefer the print" turns into "prefer a price the
-        // market may have left hours ago": a stale $50 print beside a fresh $100 ask makes a buy
-        // stop at $60 look comfortably resting while the broker sees it already crossed and routes
-        // it unbounded. Agreeing with an engine that is not running is not a safety property.
         if (_paperMatchingIsAuthoritative() && _liveFeedAccessor?.Invoke() is { } feed)
-        {
-            var observed = _paperObservationFreshness.Capture(feed, symbol).ResolveStopTriggerPrice(side);
-            if (observed is > 0m)
-            {
-                return observed;
-            }
-        }
+            return _paperObservationFreshness.Capture(feed, symbol).ResolveStopTriggerPrice(side);
 
-        // Live posture, or no feed at all: the same precedence, but only over observations still
-        // current. A stale print loses to a fresh quote here, which is the opposite of the paper
-        // rule above and deliberately so. Bars arrive only through a feed, so with none composed
-        // the resolution is print then touch — what the matcher would resolve from the same
-        // absence.
-        return TryGetLastTradePrice(symbol) ?? TryGetTouchPrice(symbol, side);
+        var asOf = _clock();
+        return LastTradeAt(symbol, asOf) ?? CrossingQuoteAt(symbol, side, asOf);
     }
 
     /// <inheritdoc />
-    public decimal? TryGetLastTradePrice(string symbol)
+    public decimal? TryGetLastTradePrice(string symbol) => LastTradeAt(symbol, _clock());
+
+    private decimal? LastTradeAt(string symbol, DateTimeOffset asOf)
     {
         if (string.IsNullOrWhiteSpace(symbol) || _trades is null)
         {
@@ -233,12 +167,10 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
 
         // Same freshness window as every other accessor here: a timestamp far in the future is as
         // untrustworthy as a stale one, so a bad clock cannot hold a print live indefinitely.
-        var asOf = _clock();
         var recent = _trades.GetRecentTrades(symbol, 1);
         if (recent.Count > 0 &&
             recent[0].Price > 0m &&
-            recent[0].Timestamp >= asOf - _markMaxAge &&
-            recent[0].Timestamp <= asOf + _markMaxAge)
+            PriceFreshness.IsCurrent(recent[0].Timestamp, asOf, _markMaxAge))
         {
             return recent[0].Price;
         }
@@ -252,14 +184,12 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     /// future is as untrustworthy as a stale one, since a bad clock or a malformed feed record
     /// must not hold a quote live indefinitely.
     /// </summary>
-    private bool TryGetFreshQuote(string symbol, [NotNullWhen(true)] out BboQuotePayload? quote)
+    private bool TryGetFreshQuote(string symbol, DateTimeOffset asOf, [NotNullWhen(true)] out BboQuotePayload? quote)
     {
-        var asOf = _clock();
         if (_quotes is not null &&
             _quotes.TryGet(symbol, out var bbo) &&
             bbo is not null &&
-            bbo.Timestamp >= asOf - _markMaxAge &&
-            bbo.Timestamp <= asOf + _markMaxAge)
+            PriceFreshness.IsCurrent(bbo.Timestamp, asOf, _markMaxAge))
         {
             quote = bbo;
             return true;
@@ -277,58 +207,16 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         }
 
         var asOf = _clock();
-        var earliest = asOf - _markMaxAge;
-        // A timestamp far in the future is as untrustworthy as a stale one: a bad clock or
-        // a malformed feed record must not hold a mark live indefinitely.
-        var latest = asOf + _markMaxAge;
-
-        if (TryGetFreshQuote(symbol, out var bbo))
+        if (TryGetFreshQuote(symbol, asOf, out var bbo))
         {
-            // Valuing an ORDER never goes below the mark, and rises to the touch it will
-            // cross. A buy pays the ask, so on a bid $1 / ask $100 book a market buy is
-            // $100, not the $50.50 mid it would otherwise slip through the limits at. A
-            // sell receives the bid, but the short it creates is marked at the mid and must
-            // be covered at the ask — valuing it at the $1 bid would let a 1,000-share sell
-            // book ~$50.5k of short exposure as a $1k increment. Taking the larger of mark
-            // and touch is right on both sides: it never under-measures new exposure and
-            // never over-credits a reduction.
-            var touch = side switch
-            {
-                OrderSide.Buy when bbo.AskPrice > 0m => bbo.AskPrice,
-                OrderSide.Sell when bbo.BidPrice > 0m => bbo.BidPrice,
-                _ => (decimal?)null
-            };
-            if (bbo.MidPrice is { } midOrTouch && midOrTouch > 0m)
-            {
-                return touch is { } crossed ? Math.Max(midOrTouch, crossed) : midOrTouch;
-            }
-            if (touch is { } executable)
-            {
-                return executable;
-            }
-            if (bbo.AskPrice > 0m)
-            {
-                return bbo.AskPrice;
-            }
-            if (bbo.BidPrice > 0m)
-            {
-                return bbo.BidPrice;
-            }
+            // An order's risk mark must cover both its crossing price and
+            // the midpoint exposure (especially when opening a short).
+            var mark = PriceSelection.RiskQuote(side, bbo.BidPrice, bbo.AskPrice, bbo.MidPrice);
+            if (mark.Price is { } price)
+                return price;
         }
 
-        if (_trades is not null)
-        {
-            var recent = _trades.GetRecentTrades(symbol, 1);
-            if (recent.Count > 0 &&
-                recent[0].Price > 0m &&
-                recent[0].Timestamp >= earliest &&
-                recent[0].Timestamp <= latest)
-            {
-                return recent[0].Price;
-            }
-        }
-
-        return null;
+        return LastTradeAt(symbol, asOf);
     }
 
     /// <summary>

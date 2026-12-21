@@ -206,7 +206,7 @@ public sealed partial class BacktestEngine(
             await PreResolveUniverseAsync(universe, request, replayIdentityAsOf, resolvedIdentities, ct).ConfigureAwait(false);
 
         // 2. Resolve per-symbol tick sizes from Security Master (best-effort; missing symbols are silently skipped).
-        var tickSizes = await ResolveTickSizesAsync(universe, replayIdentityAsOf, request.To, ct)
+        var tickSizes = await ResolveTickSizesAsync(resolvedIdentities, replayIdentityAsOf, request.To, ct)
             .ConfigureAwait(false);
 
         var canonicalQueries = CanonicalCorporateActionQueries ?? securityMasterQueryService as ISecurityCorporateActionsQueryService;
@@ -273,7 +273,8 @@ public sealed partial class BacktestEngine(
             request.MarketImpactCoefficient,
             request.SlippageBasisPoints,
             maxParticipationRate: request.MaxParticipationRate,
-            conservatism: request.FillConservatism);
+            conservatism: request.FillConservatism)
+        { TickHistory = tickSizes };
         var delistingMonitor = new DelistingMonitor(request.DelistingPolicy, request.DelistingHaircutPercent, request.DelistingGraceDays);
 
         var pendingOrders = new List<Order>();
@@ -994,23 +995,39 @@ public sealed partial class BacktestEngine(
             var acceptedNotional = 0m;
             var commissionOrder = order;
 
-            foreach (var candidate in result.Fills)
+            var candidates = result.Fills;
+            var allOrNone = candidates.Count > 1 && !BarTimeInForce.AllowsPartialFill(order);
+            if (allOrNone)
             {
-                // A preceding model slice may have been refused by the account. Its fee was
-                // never booked, so only accepted executions may consume a per-order minimum
-                // or maximum. Re-price this candidate before checking available cash.
-                var fill = candidate with
+                try
+                {
+                    portfolio.ValidateFullFill(candidates);
+                }
+                catch (FillRejectedException ex)
+                {
+                    logger.LogWarning(ex, "All slices rejected for order {OrderId} on {Symbol}.", order.OrderId, order.Symbol);
+                    // Preserve the attempt for time-in-force and trigger handling below.
+                    candidates = [];
+                }
+            }
+
+            var reprice = false;
+            foreach (var candidate in candidates)
+            {
+                // The model prices fees cumulatively. Recompute after the first refusal
+                // so rejected slices never consume an order minimum or maximum.
+                var fill = reprice ? candidate with
                 {
                     Commission = OrderCommission.CalculateIncrement(commissionModel, commissionOrder,
-                        candidate.FilledQuantity, candidate.FillPrice),
-                    TargetLotId = candidate.TargetLotId ?? order.TargetLotId
-                };
+                        candidate.FilledQuantity, candidate.FillPrice)
+                } : candidate;
                 try
                 {
                     portfolio.ProcessFill(fill);
                 }
-                catch (FillRejectedException ex)
+                catch (FillRejectedException ex) when (!allOrNone)
                 {
+                    reprice = true;
                     // The account refused the fill before changing any state (short selling or
                     // margin disabled, or a fill raw-price replay cannot represent). Discard it
                     // rather than ending the run. Other failures may leave the portfolio partly
@@ -1536,44 +1553,56 @@ public sealed partial class BacktestEngine(
         var missing = new List<string>();
         var inactive = new List<string>();
 
+        var from = new DateTimeOffset(request.From.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        var through = new DateTimeOffset(request.To.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
         foreach (var symbol in universe)
         {
             ct.ThrowIfCancellationRequested();
-            // Coverage reuses the same identity evidence, including unresolved symbols.
-            resolvedIdentities[symbol] = null;
+            // Positions are keyed by symbol. Combining two owners would transfer holdings,
+            // lot conventions and trading rules between unrelated instruments.
+            var owners = await _securityIdentity.FindTickerOwnersAsync(symbol, from, through, ct).ConfigureAwait(false);
+            if (owners is { Count: > 1 })
+                throw new InvalidOperationException(
+                    $"Backtest aborted: ticker {symbol} has multiple Security Master owners during {request.From:yyyy-MM-dd} to {request.To:yyyy-MM-dd} UTC " +
+                    $"({string.Join(", ", owners.Select(owner => owner.SecurityId))}). Split the replay by security or resolve the conflicting identifier windows.");
+
+            SecurityDetailDto? detail;
             try
             {
-                // Resolve the ticker for the replay window's end, so a recycled or renamed ticker
-                // is judged against the identity valid for that date.
-                var detail = await _securityIdentity.GetByIdentifierAsync(
+                detail = await _securityIdentity.GetByIdentifierAsync(
                     SecurityIdentifierKind.Ticker, symbol, provider: null, ct, asOfUtc: universeAsOf).ConfigureAwait(false);
-                resolvedIdentities[symbol] = detail;
-
-                if (detail is null)
-                {
-                    missing.Add(symbol);
-                    logger.LogWarning(
-                        "Backtest symbol {Symbol} is not registered in the Security Master. " +
-                        "Price adjustments and tick-size resolution will be unavailable for this symbol.",
-                        symbol);
-                }
-                else
-                {
-                    definitions[symbol] = detail;
-                    if (detail.Status == SecurityStatusDto.Inactive)
-                    {
-                        inactive.Add(symbol);
-                        logger.LogWarning(
-                            "Backtest symbol {Symbol} (SecurityId={SecurityId}) is marked Inactive in the Security Master. " +
-                            "It may represent a delisted or renamed instrument.",
-                            symbol, detail.SecurityId);
-                    }
-                }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException && owners is null && !request.FailOnUnknownSymbols)
             {
-                logger.LogWarning(ex,
-                    "Security Master lookup for symbol {Symbol} failed during pre-flight; continuing.", symbol);
+                logger.LogWarning(ex, "Point lookup for {Symbol} failed during pre-flight.", symbol);
+                detail = null;
+            }
+
+            if (owners is not null && detail is not null && (owners.Count == 0 || owners[0].SecurityId != detail.SecurityId))
+                throw new InvalidOperationException(
+                    $"Backtest aborted: ticker {symbol} resolved to {detail.SecurityId} without a matching ownership claim in the replay window. Check identifier validity dates.");
+
+            // Coverage, lot conventions, positions and trading rules share one resolution.
+            resolvedIdentities[symbol] = detail;
+            if (detail is null)
+            {
+                missing.Add(symbol);
+                logger.LogWarning(
+                    "Backtest symbol {Symbol} is not registered in the Security Master. " +
+                    "Price adjustments and tick-size resolution will be unavailable for this symbol.",
+                    symbol);
+            }
+            else
+            {
+                definitions[symbol] = detail;
+                if (detail.Status == SecurityStatusDto.Inactive)
+                {
+                    inactive.Add(symbol);
+                    logger.LogWarning(
+                        "Backtest symbol {Symbol} (SecurityId={SecurityId}) is marked Inactive in the Security Master. " +
+                        "It may represent a delisted or renamed instrument.",
+                        symbol, detail.SecurityId);
+                }
             }
         }
 
@@ -1610,27 +1639,21 @@ public sealed partial class BacktestEngine(
         return result;
     }
 
-    // Keep the engine's existing universe identity cutoff. Grid selection is independent
-    // and uses the market event time, including intraday changes on the last replay day.
     private async Task<ReplayTickHistory> ResolveTickSizesAsync(
-        IReadOnlySet<string> universe, DateTimeOffset asOfOffset, DateOnly to, CancellationToken ct)
+        IReadOnlyDictionary<string, SecurityDetailDto?> identities, DateTimeOffset asOfOffset, DateOnly to, CancellationToken ct)
     {
         var result = new ReplayTickHistory();
-        if (securityMasterQueryService is null || _securityIdentity is null || universe.Count == 0)
+        if (securityMasterQueryService is null || identities.Count == 0)
             return result;
 
         var through = new DateTimeOffset(to.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
-        foreach (var symbol in universe)
+        foreach (var (symbol, detail) in identities)
         {
             ct.ThrowIfCancellationRequested();
+            if (detail is null)
+                continue;
             try
             {
-                var detail = await _securityIdentity.GetByIdentifierAsync(
-                    SecurityIdentifierKind.Ticker, symbol, provider: null, ct, asOfUtc: asOfOffset);
-
-                if (detail is null)
-                    continue;
-
                 if (securityMasterQueryService is ISecurityTradingParameterHistory history)
                 {
                     var rows = await history.GetTradingParameterHistoryAsync(detail.SecurityId, through, ct).ConfigureAwait(false);

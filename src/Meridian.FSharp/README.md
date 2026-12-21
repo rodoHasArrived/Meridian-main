@@ -6,7 +6,7 @@ module_id: SRC-FSHARP
 path: src/Meridian.FSharp
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.FSharp
@@ -36,6 +36,8 @@ Use this module for deterministic business-rule kernels shared by strategy, trad
 
 - `Risk/OrderValuation.fs` sizes orders and leg amounts from observed prices. C# supplies
   provider observations and passes a single valuation into the portfolio risk context.
+  An undefined order or leg side cannot use a stated premium or package price in
+  place of an observed quote.
 - `Risk/BracketRules.fs` plans contingent exit checks in priority order. `RiskRules.fs`
   supplies the shared price bands, position reservations and exposure projections.
 

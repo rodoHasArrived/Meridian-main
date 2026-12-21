@@ -57,6 +57,10 @@ internal static class OrderNotionalResolver
             var total = 0m;
             foreach (var leg in request.Legs!)
             {
+                // Legacy requests can reach risk without a ValidatedOrder.
+                if (leg is null)
+                    return null;
+
                 // A combination's buy leg and sell leg cross different sides of the book.
                 var live = sideAwarePriceLookup?.Invoke(leg.Symbol, leg.Side) ?? referencePriceLookup?.Invoke(leg.Symbol);
                 var value = OrderValuation.MeasureLeg(request, leg, live, FallbackPrice(snapshot, leg.Symbol, live));

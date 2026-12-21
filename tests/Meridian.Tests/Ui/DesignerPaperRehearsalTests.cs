@@ -389,6 +389,10 @@ public sealed class DesignerPaperRehearsalTests
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var runResponse = await client.PostAsJsonAsync($"{designer}/run-backtest", request, Json);
         await AssertSuccessAsync(runResponse);
+        await securities.Received().FindTickerOwnersAsync(Symbol,
+            new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)),
+            new DateTimeOffset(from.AddDays(3).ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc)),
+            Arg.Any<CancellationToken>());
         var outcome = (await runResponse.Content.ReadFromJsonAsync<StrategyDesignRunBacktestResponse>(Json))!;
         outcome.Success.Should().BeTrue();
         outcome.DataProvenanceToken.Should().Be("simulated");
@@ -687,10 +691,13 @@ public sealed class DesignerPaperRehearsalTests
     private static ISecurityIdentityQueryService BuildSecurities()
     {
         var securities = Substitute.For<ISecurityIdentityQueryService>();
+        var securityId = Guid.Parse("8d3dce19-5a0f-4e97-a6db-50b9f46fb71c");
+        securities.FindTickerOwnersAsync(Symbol, Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<SecurityIdentityClaim>?>([new(securityId, true)]));
         securities.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, Symbol, Arg.Any<string?>(),
                 Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>())
             .Returns(Task.FromResult<SecurityDetailDto?>(new SecurityDetailDto(
-                Guid.Parse("8d3dce19-5a0f-4e97-a6db-50b9f46fb71c"), "Equity", SecurityStatusDto.Active,
+                securityId, "Equity", SecurityStatusDto.Active,
                 "Synthetic equity", "USD", JsonSerializer.SerializeToElement(new { }),
                 JsonSerializer.SerializeToElement(new { }), [], [], 1, DateTimeOffset.UnixEpoch, null)));
         return securities;

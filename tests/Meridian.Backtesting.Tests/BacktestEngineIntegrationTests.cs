@@ -815,6 +815,30 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
     }
 
     [Theory]
+    [InlineData(TimeInForce.FillOrKill, true, 2000, 0)]
+    [InlineData(TimeInForce.GoodTilCancelled, false, 2000, 0)]
+    [InlineData(TimeInForce.FillOrKill, true, 2001, 5)]
+    public async Task RunAsync_AllOrNone_RequiresFundingForEverySliceBeforeBooking(
+        TimeInForce duration, bool allowPartial, decimal initialCash, int expectedSlices)
+    {
+        var date = new DateOnly(2024, 1, 2);
+        WriteCustomBarJsonl("AAPL", (date, 100m, 100m, 100m, 100m, 40));
+        var account = new FinancialAccount(BacktestDefaults.DefaultBrokerageAccountId,
+            "No margin", FinancialAccountKind.Brokerage, InitialCash: initialCash,
+            Rules: new FinancialAccountRules(AllowMargin: false));
+        var request = new BacktestRequest(date, date, DataRoot: _dataRoot, Accounts: [account],
+            FillTiming: FillTiming.SameBar, SlippageBasisPoints: 0m, MarketImpactCoefficient: 0m,
+            CommissionMinimum: 1m);
+        var strategy = new BuyFirstBarWithMarketImpactGtcStrategy("AAPL", 20, duration, allowPartial);
+
+        var result = await _engine.RunAsync(request, strategy);
+
+        result.Fills.Should().HaveCount(expectedSlices);
+        result.Metrics.TotalCommissions.Should().Be(expectedSlices > 0 ? 1m : 0m);
+        result.Snapshots.Single().Cash.Should().Be(expectedSlices > 0 ? 0m : initialCash);
+    }
+
+    [Theory]
     [InlineData(102, 0)]
     [InlineData(150, 1)]
     public async Task RunAsync_RejectedBookSlice_DoesNotConsumeCommissionMinimum(decimal initialCash, int acceptedFills)
@@ -1586,7 +1610,8 @@ file sealed class ShortFirstBarStrategy(string symbol, long quantity) : IBacktes
     public void OnFinished(IBacktestContext ctx) { }
 }
 
-file sealed class BuyFirstBarWithMarketImpactGtcStrategy(string symbol, long quantity) : IBacktestStrategy
+file sealed class BuyFirstBarWithMarketImpactGtcStrategy(string symbol, long quantity,
+    TimeInForce duration = TimeInForce.GoodTilCancelled, bool allowPartial = true) : IBacktestStrategy
 {
     private bool _submitted;
 
@@ -1605,7 +1630,8 @@ file sealed class BuyFirstBarWithMarketImpactGtcStrategy(string symbol, long qua
             Symbol: symbol,
             Quantity: quantity,
             Type: OrderType.Market,
-            TimeInForce: TimeInForce.GoodTilCancelled,
+            TimeInForce: duration,
+            AllowPartialFills: allowPartial,
             ExecutionModel: ExecutionModel.MarketImpact));
         _submitted = true;
     }

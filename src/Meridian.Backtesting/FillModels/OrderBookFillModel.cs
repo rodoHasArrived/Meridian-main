@@ -2,6 +2,7 @@ using Meridian.Backtesting.Portfolio;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Backtesting.FillModels;
 
@@ -41,13 +42,11 @@ internal sealed class OrderBookFillModel(
 
         var remainingAbsolute = order.RemainingQuantity;
 
-        var levels = isBuy
-            ? lob.Asks.OrderBy(l => l.Price).ToList()
-            : lob.Bids.OrderByDescending(l => l.Price).ToList();
+        var levels = BestFirst(isBuy ? lob.Asks : lob.Bids, isBuy);
 
-        var executableLevels = FilterExecutableLevels(levels, trigger.Action.IsMarket, order, isBuy);
-        if (order.TimeInForce == TimeInForce.FillOrKill &&
-            SumQueueAdjustedQuantity(executableLevels, _queueAheadFraction) < remainingAbsolute)
+        var bound = OrderFillRules.LimitOrMarket(order, trigger);
+        var tick = OrderFillRules.TickAt(order.Symbol, tickSizes, TickHistory, evt.Timestamp);
+        if (order.TimeInForce == TimeInForce.FillOrKill && !HasDepth(levels, remainingAbsolute, isBuy, bound, tick))
         {
             return BarTimeInForce.NoFillThisBar(order, trigger);
         }
@@ -59,13 +58,10 @@ internal sealed class OrderBookFillModel(
             order.TimeInForce == TimeInForce.FillOrKill;
         var fills = new List<FillEvent>();
         var commissionOrder = order;
-        foreach (var level in executableLevels)
+        for (var i = 0; i < levels.Count && remainingAbsolute > 0; i++)
         {
-            if (remainingAbsolute == 0)
-                break;
-
-            var levelQuantity = CalculateQueueAdjustedQuantity(level, _queueAheadFraction);
-            if (levelQuantity <= 0)
+            var (price, levelQuantity) = ExecutableLevel(levels[i], isBuy, bound, tick);
+            if (levelQuantity <= 0 || price is not { } fillPrice)
                 continue;
 
             var fillQuantity = allowPartial
@@ -76,7 +72,6 @@ internal sealed class OrderBookFillModel(
                 break;
 
             var signedQuantity = isBuy ? fillQuantity : -fillQuantity;
-            var fillPrice = OrderFillRules.SnapToTick(level.Price, order.Symbol, tickSizes, TickHistory, evt.Timestamp);
             var commission = OrderCommission.CalculateIncrement(commissionModel, commissionOrder, signedQuantity, fillPrice);
             commissionOrder = commissionOrder with
             {
@@ -92,7 +87,7 @@ internal sealed class OrderBookFillModel(
                 fillPrice,
                 commission,
                 evt.Timestamp,
-                order.AccountId));
+                order.AccountId, order.TargetLotId));
 
             remainingAbsolute -= fillQuantity;
         }
@@ -107,56 +102,40 @@ internal sealed class OrderBookFillModel(
             commissionOrder.CommissionCharged, commissionOrder.FilledNotional);
     }
 
-    private static long SumQueueAdjustedQuantity(
-        IReadOnlyList<OrderBookLevel> levels,
-        decimal queueAheadFraction)
+    // Stored snapshots are normally already best to worst. Preserve stable
+    // price priority for unsorted inputs without copying every replayed book.
+    private static IReadOnlyList<OrderBookLevel> BestFirst(IReadOnlyList<OrderBookLevel> levels, bool isBuy)
     {
-        var total = 0L;
-        foreach (var level in levels)
+        for (var i = 1; i < levels.Count; i++)
         {
-            var quantity = CalculateQueueAdjustedQuantity(level, queueAheadFraction);
-            if (quantity <= 0)
-                continue;
-
-            total += quantity;
-            if (total < 0)
-                return long.MaxValue;
+            var previous = levels[i - 1].Price;
+            if (isBuy ? previous > levels[i].Price : previous < levels[i].Price)
+                return isBuy
+                    ? levels.OrderBy(static l => l.Price).ToArray()
+                    : levels.OrderByDescending(static l => l.Price).ToArray();
         }
-
-        return total;
+        return levels;
     }
 
-    private static long CalculateQueueAdjustedQuantity(
-        OrderBookLevel level,
-        decimal queueAheadFraction)
+    // Preflight and execution must price the same levels. Otherwise a level
+    // that rounds through the limit could turn fill-or-kill into a partial fill.
+    private bool HasDepth(IReadOnlyList<OrderBookLevel> levels, long required, bool isBuy, PriceConstraint bound, decimal tick)
     {
-        var visibleQuantity = (long)Math.Truncate(level.Size);
-        if (visibleQuantity <= 0 || queueAheadFraction <= 0m)
-            return visibleQuantity;
+        for (var i = 0; i < levels.Count; i++)
+        {
+            var (_, quantity) = ExecutableLevel(levels[i], isBuy, bound, tick);
+            if (quantity >= required)
+                return true;
+            required -= quantity;
+        }
 
-        var queuedAhead = (long)Math.Ceiling(visibleQuantity * queueAheadFraction);
-        return Math.Max(0L, visibleQuantity - queuedAhead);
+        return false;
     }
 
-    private static IReadOnlyList<OrderBookLevel> FilterExecutableLevels(
-        IReadOnlyList<OrderBookLevel> levels,
-        bool isMarket,
-        Order order,
-        bool isBuy)
+    private (decimal? Price, long Quantity) ExecutableLevel(
+        OrderBookLevel level, bool isBuy, PriceConstraint bound, decimal tick)
     {
-        if (isMarket)
-        {
-            // All levels are executable — return the input directly, no allocation.
-            return levels;
-        }
-
-        // Limit order: filter levels within the limit price.
-        var filtered = new List<OrderBookLevel>();
-        foreach (var level in levels)
-        {
-            if (isBuy ? level.Price <= order.LimitPrice!.Value : level.Price >= order.LimitPrice!.Value)
-                filtered.Add(level);
-        }
-        return filtered;
+        var price = FillPricing.Replay(isBuy, bound, level.Price, tick).ExecutablePrice;
+        return (price, price.HasValue ? FillLiquidity.VisibleQuantity(level.Size, _queueAheadFraction) : 0L);
     }
 }

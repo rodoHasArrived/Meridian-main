@@ -50,11 +50,16 @@ module OrderValuation =
         else Nullable()
 
     let MeasureLeg (request: OrderRequest, leg: OrderLeg, live, snapshot) =
-        let contract = if isNull leg.OptionContract then request.OptionContract else leg.OptionContract
-        contractValue request leg.RatioQuantity (OptionContractSizing.ResolveMultiplier contract) live snapshot
+        // A missing quote for an unknown side cannot authorize a package-price
+        // fallback, even for legacy callers that bypass structural admission.
+        if not (Enum.IsDefined request.Side && Enum.IsDefined leg.Side) then Nullable()
+        else
+            let contract = if isNull leg.OptionContract then request.OptionContract else leg.OptionContract
+            contractValue request leg.RatioQuantity (OptionContractSizing.ResolveMultiplier contract) live snapshot
 
     let Measure (request: OrderRequest, basis, live: Nullable<decimal>, snapshot: decimal) =
         match basis with
+        | _ when not (Enum.IsDefined request.Side) -> Nullable()
         | ValuationBasis.BrokerNotional amount -> Nullable amount
         | ValuationBasis.Package -> Nullable() // Cannot value a package from the top-level price.
         | ValuationBasis.Contract multiplier -> contractValue request 1m multiplier live snapshot

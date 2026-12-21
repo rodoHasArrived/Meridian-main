@@ -266,6 +266,23 @@ public sealed class ApiClientService : IDisposable
             ct, allowEmpty: true).ConfigureAwait(false);
     }
 
+    // Check the endpoint under the request lease. A concurrent reconfiguration must not
+    // redirect the desktop's file metadata or disposition token to a different server.
+    internal async Task<ApiResponse<RetentionScopeResponse>> PostRetentionScopeAsync(
+        ApiEndpointConfiguration expected, string endpoint, RetentionScopeRequest body, CancellationToken ct)
+    {
+        using var lease = AcquireSession();
+        if (!ReferenceEquals(expected, lease.Session.Configuration))
+            throw new InvalidOperationException("The connected host changed. Run a new preview.");
+
+        using var client = lease.Session.Factory.CreateClient(HttpClientNames.RetentionScope);
+        client.Timeout = TimeSpan.FromSeconds(expected.TimeoutSeconds);
+        var url = BuildUrl(expected.BaseUrl, endpoint);
+        using var request = CreateMutationRequest(expected.BaseUrl, HttpMethod.Post, url, CreateJsonContent(body));
+        return await SendWithResponseAsync<RetentionScopeResponse>(() => client.SendAsync(request, ct), ct)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>Downloads a binary artifact with a GET through the current authenticated session.</summary>
     public async Task<ApiResponse<byte[]>> GetArtifactAsync(string endpoint, CancellationToken ct = default)
     {
@@ -699,6 +716,7 @@ public sealed class ApiClientService : IDisposable
             int timeoutSeconds,
             int backfillTimeoutMinutes,
             long revision,
+            IHttpClientFactory factory,
             HttpClient apiClient,
             HttpClient backfillClient)
         {
@@ -706,6 +724,7 @@ public sealed class ApiClientService : IDisposable
             TimeoutSeconds = timeoutSeconds;
             BackfillTimeoutMinutes = backfillTimeoutMinutes;
             Revision = revision;
+            Factory = factory;
             ApiClient = apiClient;
             BackfillClient = backfillClient;
             Configuration = new ApiEndpointConfiguration(
@@ -719,6 +738,7 @@ public sealed class ApiClientService : IDisposable
         public int TimeoutSeconds { get; }
         public int BackfillTimeoutMinutes { get; }
         public long Revision { get; }
+        public IHttpClientFactory Factory { get; }
         public HttpClient ApiClient { get; }
         public HttpClient BackfillClient { get; }
         public ApiEndpointConfiguration Configuration { get; }
@@ -742,6 +762,7 @@ public sealed class ApiClientService : IDisposable
                     timeoutSeconds,
                     backfillTimeoutMinutes,
                     revision,
+                    factory,
                     apiClient,
                     backfillClient);
             }

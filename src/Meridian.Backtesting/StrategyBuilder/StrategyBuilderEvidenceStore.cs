@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Meridian.Core.IO;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Lifecycle;
 
 namespace Meridian.Backtesting.StrategyBuilder;
 
@@ -46,13 +48,16 @@ public sealed partial class StrategyBuilderEvidenceStore
     private const string CheckPrefix = "check-";
 
     private readonly string _root;
+    private readonly RootedPathGuard _paths;
+    internal string StorageRoot => _paths.RootPath;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <param name="dataRoot">Data root under which research is kept.</param>
     public StrategyBuilderEvidenceStore(string dataRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
-        _root = Path.Combine(Path.GetFullPath(dataRoot), "strategies", "builder-research");
+        _paths = new RootedPathGuard(dataRoot);
+        _root = Path.Combine(StorageRoot, "strategies", "builder-research");
     }
 
     /// <summary>Reads everything retained for a definition. An unknown or unusable identifier reads as empty.</summary>
@@ -166,16 +171,25 @@ public sealed partial class StrategyBuilderEvidenceStore
             throw new ArgumentException("An evidence record must carry the definition it was run on, hashing to its revision.", nameof(record));
 
         var directory = RequireDirectory(tenantId, companyId, record.DefinitionId);
+        using var publication = await MarketDataEvidenceLock.AcquireAsync(StorageRoot, ct).ConfigureAwait(false);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            _paths.EnsurePath(directory);
             Directory.CreateDirectory(directory);
+            _paths.EnsurePath(directory);
             if (Directory.EnumerateFiles(directory, $"{EvidencePrefix}*.json").Take(MaxEvidencePerDefinition).Count() >= MaxEvidencePerDefinition)
                 return false;
 
-            await WriteNewAsync(
-                Path.Combine(directory, $"{EvidencePrefix}{record.EvidenceId}.json"),
-                record, StrategyBuilderJsonContext.Default.StrategyBuilderEvidenceRecord, ct).ConfigureAwait(false);
+            var path = Path.Combine(directory, $"{EvidencePrefix}{record.EvidenceId}.json");
+            _paths.EnsurePath(path);
+            if (EntryExists(path, directory: false))
+                throw new IOException($"The research record '{Path.GetFileName(path)}' already exists and is never overwritten.");
+
+            var json = JsonSerializer.SerializeToUtf8Bytes(record, StrategyBuilderJsonContext.Default.StrategyBuilderEvidenceRecord);
+            await RetainMembershipAsync(path, json, ct).ConfigureAwait(false);
+            // Once the membership entry is durable, finish publication even after client cancellation.
+            await AtomicFileWriter.WriteAsync(path, json, CancellationToken.None).ConfigureAwait(false);
             return true;
         }
         finally
