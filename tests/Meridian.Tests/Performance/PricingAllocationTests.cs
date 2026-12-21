@@ -104,7 +104,9 @@ public sealed class PricingAllocationTests
                 if (model.Gamma > 0 && model.Vega > 0 && fit.Volatility is double sigma && Math.Abs(sigma - 0.2) < 1e-7)
                     total++;
             }
-            return moments.SampleDeviation > 0 ? total : 0m;
+
+            var (sharpe, sortino) = moments.AnnualizedRatios(252, finiteOnly: true);
+            return moments.SampleDeviation > 0 && sharpe > 0 && sortino > 0 ? total : 0m;
         }
 
         AssertNoAllocation(Evaluate, 2m);

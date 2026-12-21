@@ -81,7 +81,11 @@ module BlackScholes =
     [<CompiledName("European")>]
     let european (spec: OptionSpec) =
         validate spec
-        let s, k, r, q, t = spec.Spot, spec.Strike, spec.Rate, spec.DividendYield, spec.Years
+        let s = spec.Spot
+        let k = spec.Strike
+        let r = spec.Rate
+        let q = spec.DividendYield
+        let t = spec.Years
         let sign = direction spec.Kind
         let discount = exp (-q * t)
         let spotPV = s * discount
@@ -143,6 +147,12 @@ module BlackScholes =
     let private solved sigma count =
         { Volatility = Nullable sigma; Status = CalibrationStatus.Solved; Iterations = count }
 
+    // Keep the calibration terms explicit so unoptimized callers need no closure.
+    let inline private calibrationError sign spotPV strikePV market moneyness carry deviation =
+        let x = d1 moneyness carry deviation
+        let struct (price, _, _) = priceAndDelta sign spotPV strikePV x deviation
+        struct (price - market, x)
+
     /// Safeguarded Newton on the European price. Tolerance is in price units.
     [<CompiledName("ImpliedVolatility")>]
     let impliedVolatility kind market spot strike rate dividendYield years tolerance maxIterations =
@@ -159,11 +169,6 @@ module BlackScholes =
             let rootT = sqrt years
             let moneyness = log (spot / strike)
             let carry = (rate - dividendYield) * years
-            let inline evaluate vol =
-                let deviation = vol * rootT
-                let x = d1 moneyness carry deviation
-                let struct (price, _, _) = priceAndDelta sign spotPV strikePV x deviation
-                struct (price - market, x)
             if not (Double.IsFinite spotPV && Double.IsFinite strikePV && Double.IsFinite carry)
                || spotPV <= 0.0 || strikePV <= 0.0 then
                 failed CalibrationStatus.InvalidInput 0
@@ -179,7 +184,8 @@ module BlackScholes =
                 let lowError =
                     if floorBound < market then floorBound - market
                     else
-                        let struct (error, _) = evaluate low
+                        let struct (error, _) =
+                            calibrationError sign spotPV strikePV market moneyness carry (low * rootT)
                         error
                 // When d1 >= 1 and d2 <= -1, N(d1) and N(-d2) exceed 0.8.
                 // In all other cases, or close to either endpoint, price exactly.
@@ -201,7 +207,8 @@ module BlackScholes =
                     let mutable answer = failed CalibrationStatus.IterationLimit 0
                     while count < maxIterations && not answer.Volatility.HasValue && low < high do
                         count <- count + 1
-                        let struct (error, x) = evaluate sigma
+                        let struct (error, x) =
+                            calibrationError sign spotPV strikePV market moneyness carry (sigma * rootT)
                         if abs error <= tolerance && sigma > MinVolatility && sigma < MaxVolatility then
                             answer <- solved sigma count
                         else

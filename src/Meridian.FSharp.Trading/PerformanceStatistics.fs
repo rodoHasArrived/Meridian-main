@@ -85,12 +85,12 @@ type ReturnMoments =
         if this.count < 2 then struct (0.0, 0.0)
         else
             let root = sqrt (float periodsPerYear)
-            let mean = this.mean
-            let inline ratio deviation = if deviation < 1e-10 then 0.0 else mean / deviation * root
+            let inline ratio mean scale deviation =
+                if deviation < 1e-10 then 0.0 else mean / deviation * scale
             let sortino =
                 if this.losses = 0 && not finiteOnly then Double.PositiveInfinity
-                else ratio this.DownsideDeviation
-            struct (ratio this.SampleDeviation, sortino)
+                else ratio this.mean root this.DownsideDeviation
+            struct (ratio this.mean root this.SampleDeviation, sortino)
 
 [<RequireQualifiedAccess>]
 module PerformanceStatistics =
