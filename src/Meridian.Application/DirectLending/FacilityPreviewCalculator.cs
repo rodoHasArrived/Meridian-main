@@ -55,9 +55,13 @@ public static class FacilityPreviewCalculator
             if (e.EventType is "loan.rate-reset-applied" or "loan.fee-assessed"
                 or "loan.prepayment-penalty-charged" or "CollateralAdded" or "CollateralRemoved" or "CollateralValueUpdated")
                 continue;
-            if (e.EffectiveDate is not DateOnly date || e.EventSchemaVersion != 1 || e.EventId == Guid.Empty)
+            // Terms amendments are recorded without an effective date; only servicing movements need one.
+            var isContractEvent = e.EventType is "loan.created" or "loan.terms-amended";
+            if (e.EventSchemaVersion != 1 || e.EventId == Guid.Empty ||
+                (!isContractEvent && e.EffectiveDate is null))
                 throw new ArgumentException("Missing servicing identity, effective date or unsupported schema.");
-            if (date > request.AsOf && e.EventType is not ("loan.created" or "loan.terms-amended"))
+            var date = e.EffectiveDate.GetValueOrDefault();
+            if (!isContractEvent && date > request.AsOf)
                 continue;
             using var document = JsonDocument.Parse(e.PayloadJson);
             var payload = document.RootElement;
