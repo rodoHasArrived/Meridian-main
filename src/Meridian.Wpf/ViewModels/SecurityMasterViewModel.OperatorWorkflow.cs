@@ -221,7 +221,12 @@ public sealed partial class SecurityMasterViewModel
             ImportSessionSummary =
                 $"Last ingest: {status.LastCompleted.Imported} imported • {status.LastCompleted.Skipped} skipped • {status.LastCompleted.Failed} failed."
                 + $" Conflicts attributed to import: {status.LastCompleted.ConflictsDetected?.ToString() ?? "unknown"}."
-                + (status.LastCompleted.ConflictComparisonAvailable == false ? " Refresh conflicts without resubmitting confirmed rows." : "")
+                + (status.LastCompleted.ConflictComparisonAvailable switch
+                {
+                    false => " Refresh conflicts without resubmitting confirmed rows.",
+                    null => " Conflict comparison unavailable.",
+                    true => ""
+                })
                 + (status.LastCompleted.UnconfirmedWrites > 0 ? $" Verify {status.LastCompleted.UnconfirmedWrites} unconfirmed writes." : "");
             return;
         }
