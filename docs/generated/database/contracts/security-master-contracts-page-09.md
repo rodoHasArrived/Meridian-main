@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 9 of 9
 
-Objects 641-677 of 677. References crossing pages remain available in the dependency manifest.
+Objects 641-678 of 678. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -106,6 +106,11 @@ classDiagram
         +decimal? InflationBaseIndexValue
         +string? InflationIndex
         +decimal? InflationIndexRatio
+    }
+    class Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsCoverage["StructuredCashFlowTermsCoverage"] {
+        +DateOnly? EarliestRowKey
+        +DateTimeOffset FirstValidFrom
+        +int RowsBeforeFirstValidFrom
     }
     class Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsFactorObservations["StructuredCashFlowTermsFactorObservations"] {
     }
@@ -320,6 +325,7 @@ classDiagram
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowSourceKind
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowStaleness
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms
+    Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsCoverage
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsPeriod
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredFactorScheduleEntry
     Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEntry --> Meridian_Contracts_SecurityMaster_StructuredCashFlowInterestSegment
