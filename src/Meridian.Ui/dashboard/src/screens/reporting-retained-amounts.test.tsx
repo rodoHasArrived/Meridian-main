@@ -31,6 +31,22 @@ const binding: ReportLedgerAmountBinding = {
   proofAvailable: true, amountPassport: proof.reference
 };
 
+function cashFigure(key: string, exactValue: string, options: {
+  id?: string; prior?: string; link?: string; measure?: string; label?: string
+} = {}): ReportLedgerAmountBinding {
+  const amountId = options.id ?? `${options.prior ?? "current"}-${key}`;
+  const subjectId = `report:${run.runId}:${amountId}`;
+  const statement = key === "cash-bridge" ? "Agreement Controls" : "Cash Bridge";
+  const measure = options.measure ?? (key === "cash-bridge" ? "Variance" : "Total");
+  const label = options.label ?? `${statement} / ${key} / ${measure}`;
+  return {
+    ...binding, amountId, subjectId, label, amount: Number(exactValue),
+    statementRow: { statement, rowKey: key, measure, comparisonPeriodId: options.prior },
+    comparativeAmountId: options.link,
+    amountPassport: createAmountPassport({ ...identity, subjectId }, label, exactValue).reference
+  };
+}
+
 describe("retained report amounts", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -135,6 +151,132 @@ describe("retained report amounts", () => {
     render(<ReportingRetainedAmountsPanel run={run} />);
     expect(await screen.findByRole("button", { name: "Inspect Cash balance 0.00 USD" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Inspect Capital balance -250.00 USD" })).toBeInTheDocument();
+  });
+
+  it("explains retained cash in ledger order, distinguishes missing support from zero and opens the linked close by keyboard", async () => {
+    const user = userEvent.setup();
+    const prior = cashFigure("ending-cash", "105", { prior: "period-0" });
+    const closing = cashFigure("ending-cash", "110", { link: prior.amountId });
+    vi.mocked(getReportAmountBindings).mockResolvedValue([
+      prior, cashFigure("financing-cash", "40.25"), cashFigure("cash-bridge", "0"), closing,
+      cashFigure("operating-cash", "-10.25"), cashFigure("investing-cash", "-25"),
+      cashFigure("opening-cash", "105"), cashFigure("dividend", "-10.25", { measure: "Operating" }),
+      cashFigure("prior-only", "2", { prior: "period-0", measure: "Operating" }), binding
+    ]);
+    const currentPacket = createAmountPassport(closing.amountPassport!.identity, closing.label, "110");
+    currentPacket.change = {
+      basis: "retained-comparative", priorExactValue: "105", changeExactValue: "5", priorPeriodId: "period-0",
+      priorStartDate: "2026-06-01", priorEndDate: "2026-06-30", closeSnapshotVersion: 3,
+      closeSnapshotHashSha256: "c".repeat(64), priorPassport: prior.amountPassport!.identity
+    };
+    vi.mocked(getAmountPassport).mockResolvedValueOnce(createAmountPassport(prior.amountPassport!.identity, prior.label, "105"))
+      .mockResolvedValueOnce(currentPacket);
+    const { container } = render(<ReportingRetainedAmountsPanel run={run} />);
+    const table = await screen.findByRole("table", { name: "Retained cash movement" });
+    expect(within(table).getAllByRole("rowheader").map(header => header.textContent)).toEqual([
+      "Opening cash", "Operating cash flow", "Investing cash flow", "Financing cash flow",
+      "Exchange-rate effects", "Ending cash", "Unexplained residual"
+    ]);
+    expect(screen.getByText(/6 of 7 report measures retained/)).toBeVisible();
+    expect(within(table).getByRole("row", { name: /^Exchange-rate effects/ })).toHaveTextContent("Not available");
+    expect(within(table).getByRole("row", { name: /^Unexplained residual/ })).toHaveTextContent("0.00 USD");
+    expect(within(table).getByRole("row", { name: /^Operating cash flow/ })).toHaveTextContent("-10.25 USD");
+    expect(screen.getByText(/Primary basis/)).toHaveTextContent("USD");
+    await user.click(screen.getByText("Cash scope and period IDs"));
+    expect(screen.getByText("period-0")).toBeVisible();
+    expect(screen.getByText("period-1")).toBeVisible();
+    expect(screen.getByText("book-1")).toBeVisible();
+    expect((await axe(container)).violations).toEqual([]);
+    const previous = within(table).getByRole("button", { name: "Inspect prior period · Ending cash 105.00 USD" });
+    previous.focus();
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("link", { name: /^Retained journal line/ });
+    expect(getAmountPassport).toHaveBeenCalledWith(prior.amountPassport!.identity, { signal: expect.any(AbortSignal) });
+    await user.keyboard("{Escape}");
+    expect(previous).toHaveFocus();
+    await user.click(within(table).getByRole("button", { name: "Inspect report period · Ending cash 110.00 USD" }));
+    const change = await screen.findByRole("region", { name: "Change from prior period" });
+    expect(change).toHaveTextContent("2026-06-01 to 2026-06-30");
+    expect(change).toHaveTextContent("Version 3");
+    expect(within(change).getByText("5")).toBeVisible();
+    await user.keyboard("{Escape}");
+    const toggle = screen.getByRole("button", { name: "Current cash-flow lines only (1)" });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    const filtered = screen.getByRole("table", { name: "Current cash-flow lines" });
+    expect(within(filtered).getAllByRole("rowheader")).toHaveLength(1);
+    expect(filtered).toHaveTextContent("dividend");
+    expect(screen.getByText(/Journal support spans all period cash activity/)).toBeVisible();
+    await user.click(toggle);
+    expect(screen.getByRole("table", { name: "Retained report amounts" })).toHaveTextContent("prior-only");
+    expect(getReportAmountBindings).toHaveBeenCalledOnce();
+  });
+
+  it("preserves the exact server digits and flags an unexpected retained residual without computing a replacement", async () => {
+    vi.mocked(getReportAmountBindings).mockResolvedValue([
+      cashFigure("ending-cash", "9007199254740993.125"),
+      cashFigure("cash-bridge", "-1E-05")
+    ]);
+    render(<ReportingRetainedAmountsPanel run={run} />);
+    const table = await screen.findByRole("table", { name: "Retained cash movement" });
+    expect(screen.getAllByText("9,007,199,254,740,993.125 USD")).toHaveLength(2);
+    expect(table).toHaveTextContent("-0.00001 USD");
+    expect(screen.getByRole("alert")).toHaveTextContent("Unexpected cash control difference");
+    expect(within(table).queryByRole("columnheader", { name: "Prior period" })).not.toBeInTheDocument();
+    expect(getAmountPassport).not.toHaveBeenCalled();
+  });
+
+  it.each(["missing link", "wrong measure", "same period", "duplicate", "currency", "basis", "cutoff", "stale"])(
+    "withholds a prior comparison with %s without suppressing the current amounts", async issue => {
+      const prior = cashFigure(issue === "wrong measure" ? "opening-cash" : "ending-cash", "120",
+        { prior: issue === "same period" ? run.scope.periodId : "period-0" });
+      const current = cashFigure("ending-cash", "210", { link: issue === "missing link" ? undefined : prior.amountId });
+      if (issue === "currency") prior.currency = prior.amountPassport!.currency = "EUR";
+      if (issue === "basis") prior.amountPassport!.identity.scope = { ...identity.scope, basis: "Tax" };
+      if (issue === "cutoff") prior.amountPassport!.identity.asOf = "2026-06-30T12:00:00Z";
+      if (issue === "stale") prior.amountPassport!.freshness = "stale";
+      const duplicate = cashFigure("ending-cash", "115", { prior: "period-0", id: "another-prior" });
+      vi.mocked(getReportAmountBindings).mockResolvedValue(issue === "duplicate" ? [current, prior, duplicate] : [current, prior]);
+      render(<ReportingRetainedAmountsPanel run={run} />);
+      const table = await screen.findByRole("table", { name: "Retained cash movement" });
+      expect(screen.getByText("Prior cash comparison withheld")).toBeVisible();
+      expect(table).toHaveTextContent("210.00 USD");
+      expect(table).not.toHaveTextContent("120.00");
+      expect(within(table).queryByRole("columnheader", { name: "Prior period" })).not.toBeInTheDocument();
+    }
+  );
+
+  it.each(["missing exact", "duplicate", "zero conflict", "value conflict", "unit"])("withholds a cash explanation with %s", async issue => {
+    const current = cashFigure("ending-cash", "210");
+    if (issue === "missing exact") current.amountPassport!.exactValue = null;
+    if (issue === "zero conflict") current.amountPassport!.isZero = true;
+    if (issue === "value conflict") current.amountPassport!.exactValue = "12";
+    if (issue === "unit") current.amountPassport!.unit = "shares";
+    const duplicate = cashFigure("ending-cash", "115", { id: "another-current" });
+    vi.mocked(getReportAmountBindings).mockResolvedValue(issue === "duplicate" ? [current, duplicate] : [current]);
+    render(<ReportingRetainedAmountsPanel run={run} />);
+    expect(await screen.findByText("Cash movement needs review")).toBeVisible();
+    expect(screen.queryByRole("table", { name: "Retained cash movement" })).not.toBeInTheDocument();
+    if (issue === "value conflict" || issue === "unit" || issue === "zero conflict") {
+      expect(screen.getByText("Conflicting amount evidence")).toBeVisible();
+      expect(screen.queryByRole("button", { name: /^Inspect/ })).not.toBeInTheDocument();
+    }
+    expect(getAmountPassport).not.toHaveBeenCalled();
+  });
+
+  it("does not infer cash from account labels, a zero control alone or a restricted proof", async () => {
+    const control = cashFigure("cash-bridge", "0");
+    vi.mocked(getReportAmountBindings).mockResolvedValueOnce([binding, control]);
+    const view = render(<ReportingRetainedAmountsPanel run={run} />);
+    expect(await screen.findByText("Cash movement unavailable")).toBeVisible();
+    expect(screen.queryByRole("table", { name: "Retained cash movement" })).not.toBeInTheDocument();
+    view.unmount();
+    vi.mocked(getReportAmountBindings).mockResolvedValue([{ ...cashFigure("opening-cash", "100"), proofAvailable: false, amountPassport: null }]);
+    render(<ReportingRetainedAmountsPanel run={run} />);
+    expect(await screen.findByText("Amount proof needs ledger report access")).toBeVisible();
+    expect(screen.queryByRole("table", { name: "Retained cash movement" })).not.toBeInTheDocument();
+    expect(getAmountPassport).not.toHaveBeenCalled();
   });
 
   it("discards an old selected amount and a late proof after a run and scope round trip", async () => {

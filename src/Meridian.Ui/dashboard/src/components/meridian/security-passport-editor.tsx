@@ -162,6 +162,8 @@ export function SecurityPassportEditor({
   const [impactReceiptId, setImpactReceiptId] = useState<string | null>(null);
   const [inspectedReceiptId, setInspectedReceiptId] = useState<string | null>(null);
   const [impactDate, setImpactDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [readingImpact, setReadingImpact] = useState(false);
+  const impactAsOf = `${impactDate}T00:00:00Z`;
   useEffect(() => setImpactReceiptId(null), [revision?.revisionId]);
   useEffect(() => setInspectedReceiptId(null), [impactReceiptId]);
   useEffect(() => {
@@ -391,7 +393,7 @@ export function SecurityPassportEditor({
         setResolvedConflictIds((ids) => (ids.includes(conflictId) ? ids : [...ids, conflictId]));
       });
     },
-    [run, client, securityId, expectedVersion]
+    [run, client, securityId, expectedVersion, draftFundProfileId]
   );
 
   const handleAcceptConflict = useCallback(
@@ -580,11 +582,17 @@ export function SecurityPassportEditor({
         ) : null}
 
         {revision && revision.state !== "Published" ? <section aria-label="Edit impact preview" className="space-y-2">
-          <label>Impact economic date<Input type="date" value={impactDate} onChange={event => setImpactDate(event.target.value)} /></label>
+          <label>Impact economic date (UTC)<Input type="date" value={impactDate} disabled={isBusy || readingImpact || revision.state === "Approved"}
+            onChange={event => {
+              setImpactReceiptId(null);
+              setInspectedReceiptId(null);
+              setImpactDate(event.target.value);
+            }} /></label>
           <Button type="button" variant="outline" disabled={isBusy || !impactDate || revision.state === "Approved"} onClick={() => {
             void run(async () => {
+              setImpactReceiptId(null);
               setInspectedReceiptId(null);
-              const receipt = await createSecurityImpactPreview(securityId, revision.revisionId, `${impactDate}T00:00:00Z`, revision.fundProfileId);
+              const receipt = await createSecurityImpactPreview(securityId, revision.revisionId, impactAsOf, revision.fundProfileId);
               setImpactReceiptId(receipt.contentSha256);
             });
           }}>Refresh impact preview</Button>
@@ -592,7 +600,8 @@ export function SecurityPassportEditor({
             setRevision(null); setApproval({ workflowId: "", expectedWorkflowVersion: 0, reviewer: "", reportPackId: "" });
             onReloadRequested?.(null);
           }}>Start a fresh governed draft</Button> : null}
-          {impactReceiptId ? <SecurityImpactPreview receiptId={impactReceiptId} expectedSecurityId={securityId} expectedRevisionId={revision.revisionId} onInspected={(receipt) => {
+          {impactReceiptId ? <SecurityImpactPreview receiptId={impactReceiptId} expectedSecurityId={securityId} expectedRevisionId={revision.revisionId}
+            expectedFundProfileId={revision.fundProfileId} expectedAsOf={impactAsOf} onReadingChange={setReadingImpact} onInspected={(receipt) => {
             if (receipt.contentSha256 === impactReceiptId && receipt.securityId.toLowerCase() === securityId.toLowerCase()
               && receipt.revisionId.toLowerCase() === revision.revisionId.toLowerCase() && receipt.fundProfileId === revision.fundProfileId)
               setInspectedReceiptId(receipt.contentSha256);

@@ -306,11 +306,17 @@ export interface PlaidPublicTokenExchangeResult {
     itemId: string;
     institutionId: string;
     institutionName: string;
-    status: string;
+    environment?: string | null;
+    status: string | number;
     linkedAt: string;
+    lastSyncedAt?: string | null;
+    consentExpiresAt?: string | null;
+    transactionsSyncIncomplete?: boolean;
   };
   accounts: Array<{
     plaidAccountId: string;
+    itemId?: string;
+    meridianAccountId?: string | null;
     name: string;
     mask?: string | null;
     type: string;

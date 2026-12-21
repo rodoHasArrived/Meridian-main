@@ -10,11 +10,15 @@ import type {
 // currency), so all money is rendered through the currency-aware Intl formatter rather than a
 // dollar-only prefix — otherwise a EUR ladder would misleadingly show "$" amounts.
 function formatLadderAmount(value: number, currency: string): string {
-  return formatCurrency(value, { currency, minimumFractionDigits: 0 });
+  // PortfolioCashLadderEngine.RoundCash retains four places. A sub-cent flow can cause a breach.
+  if (!currency?.trim()) return VALUE_STATE_LABELS.unavailable;
+  return formatCurrency(value, { currency, minimumFractionDigits: 2, maximumFractionDigits: 4 });
 }
 
 export function formatCashLadderThreshold(value: number, currency: string): string {
-  return formatLadderAmount(value, currency);
+  // The applied threshold is an input and need not be rounded to the engine's flow precision.
+  if (!currency?.trim()) return VALUE_STATE_LABELS.unavailable;
+  return formatCurrency(value, { currency, minimumFractionDigits: 2, maximumFractionDigits: 20 });
 }
 
 export function formatCashLadderDate(value: string): string {
@@ -32,14 +36,15 @@ export function formatCashLadderDate(value: string): string {
 }
 
 function formatLadderSigned(value: number, currency: string): string {
-  if (!Number.isFinite(value)) {
+  if (!Number.isFinite(value) || !currency?.trim()) {
     return VALUE_STATE_LABELS.unavailable;
   }
   const prefix = value > 0 ? "+" : "";
-  return `${prefix}${formatCurrency(value, { currency, minimumFractionDigits: 0 })}`;
+  return `${prefix}${formatLadderAmount(value, currency)}`;
 }
 
 function formatLadderCompact(value: number, currency: string): string {
+  if (!currency?.trim()) return VALUE_STATE_LABELS.unavailable;
   return formatCurrency(value, { currency, notation: "compact", maximumFractionDigits: 1 });
 }
 

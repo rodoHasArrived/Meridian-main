@@ -12,6 +12,38 @@ public sealed record StrategyBuilderEquityGap(
 }
 
 /// <summary>
+/// A daily close as read by each replay. A missing close stays null. Decimal strings on the wire
+/// keep the exact observations inspectable even when a browser number would round them together.
+/// </summary>
+public sealed record StrategyBuilderProviderCloseObservation(
+    [property: JsonRequired] DateOnly Date,
+    [property: JsonRequired] string Alias,
+    [property: JsonRequired] string Symbol,
+    [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? FirstClose,
+    [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] decimal? SecondClose);
+
+/// <summary>A rule decided to enter on just one source. This is not a fill.</summary>
+public sealed record StrategyBuilderProviderEntryObservation(
+    [property: JsonRequired] DateOnly Date,
+    [property: JsonRequired] string Rule,
+    [property: JsonRequired] string TakenBy);
+
+/// <summary>Different exit decisions for the same rule and entry session.</summary>
+public sealed record StrategyBuilderProviderExitObservation(
+    [property: JsonRequired] string Rule,
+    [property: JsonRequired] DateOnly EntryDate,
+    [property: JsonRequired] DateOnly? FirstExitDate,
+    [property: JsonRequired] string? FirstExitReason,
+    [property: JsonRequired] DateOnly? SecondExitDate,
+    [property: JsonRequired] string? SecondExitReason)
+{
+    /// <summary>The earlier recorded exit signal, independent of when either order filled.</summary>
+    public DateOnly? Date => FirstExitDate is { } first && SecondExitDate is { } second
+        ? (first < second ? first : second)
+        : FirstExitDate ?? SecondExitDate;
+}
+
+/// <summary>
 /// Bounded observations from two completed source runs. Drawdowns are full-run fractions from
 /// the engine. A null fill comparison means at least one list is missing or truncated.
 /// </summary>
@@ -38,6 +70,19 @@ public sealed record StrategyBuilderProviderImpact(
 
     [JsonRequired]
     public bool SecondRepeatedSessions { get; init; }
+
+    // At most one example from each earliest session. Older records have counts alone.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderProviderCloseObservation? FirstDisputedClose { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderProviderCloseObservation? FirstOneSidedClose { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderProviderEntryObservation? FirstOneSidedEntry { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderProviderExitObservation? FirstDifferentExit { get; init; }
 
     public bool Incomplete => FirstRepeatedSessions || SecondRepeatedSessions
         || SharedDates == 0 || FirstOnlyDates != 0 || SecondOnlyDates != 0

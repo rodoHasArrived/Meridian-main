@@ -136,6 +136,8 @@ const commitResult: StatementImportCommitResult = {
     }
   ],
   nextActions: ["Open retained statement evidence in Evidence Vault.", "Review reconciliation cases and linked statement evidence."],
+  statementReconciliationReportWorkflowId: "statement-reconciliation-report-0123456789abcdef0123456789abcdef",
+  statementReconciliationReportStatusRoute: "/api/workstation/reconciliation/statement-reconciliation-report/statement-reconciliation-report-0123456789abcdef0123456789abcdef",
   operationsWorkflowId: "35995e0d-4726-41c2-9b18-275129868c6a",
   accountingScope: {
     fundProfileId: "fund-profile-alpha",
@@ -368,6 +370,7 @@ describe("StatementImportPanel", () => {
     await user.click(commit);
     expect(await screen.findByText(/197 rows accepted/)).toBeInTheDocument();
     expect(screen.queryByText("Trusted close workflow ready")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Review statement report" })).not.toBeInTheDocument();
     expect(services.commitImport).toHaveBeenCalledWith(expect.objectContaining({ quarantineToken: "bound-review", reviewId: preview.reviewId }));
     await user.selectOptions(screen.getByLabelText("Mapping profile"), "builtin-generic");
     const retry = screen.getByRole("button", { name: "Retry quarantined rows and run matching" });
@@ -425,6 +428,7 @@ describe("StatementImportPanel", () => {
     await user.click(screen.getByRole("button", { name: "Commit statement import" }));
 
     await waitFor(() => expect(screen.getByText("Statement import committed")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Review statement report" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText("ev-1234567890abcdef12345678")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open Evidence Vault/ })).toHaveAttribute(
       "href",
@@ -485,6 +489,7 @@ describe("StatementImportPanel", () => {
 
     expect(await screen.findByText("Trusted close workflow unavailable")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Continue trusted close/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Review statement report" })).not.toBeInTheDocument();
   });
 
   it("opens the scheduled-fetch operator path from the Import statement route", async () => {

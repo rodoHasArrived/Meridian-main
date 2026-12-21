@@ -1,3 +1,4 @@
+import { PlaidConnectionEvidence, PlaidConnections } from "./data-screen.plaid-evidence";
 import { FinancialSyncPanel } from "./data-screen.financial-sync";
 import { ProviderRecovery } from "./data-screen.provider-recovery";
 import { PageHeading } from "@/components/ui/page-heading";
@@ -1089,6 +1090,9 @@ function ProviderDetailPanel({
       className="h-fit min-w-0"
     >
       <p className="text-sm leading-6 text-muted-foreground">{detail.description}</p>
+      {detail.qualityProfileProviderId.toLowerCase() === "plaid" ? (
+        <PlaidConnections key={JSON.stringify([detail.providerId, operatorUsername, session?.role, session?.environment])} />
+      ) : null}
       <Tabs
         aria-label={`${detail.title} provider detail tabs`}
         className="mt-3"
@@ -1702,7 +1706,7 @@ function ProviderSetupInstitutionSearch({
       <div
         className="mt-3 rounded-md border border-border/70 bg-background/55 px-3 py-3"
         role="region"
-        aria-label="Plaid sandbox bank connection"
+        aria-label={state.sandboxGuide ? "Plaid sandbox bank connection" : "Plaid bank connection"}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
@@ -1724,38 +1728,16 @@ function ProviderSetupInstitutionSearch({
         {state.linkTokenResult ? (
           <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
             <FieldTile field={{ id: "plaid-link-token", label: "Link token", value: state.linkTokenResult.linkTokenPreview }} />
-            <FieldTile field={{ id: "plaid-link-environment", label: "Environment", value: state.linkTokenResult.environmentLabel ?? "Sandbox" }} />
+            <FieldTile field={{ id: "plaid-link-environment", label: "Link environment", value: state.linkTokenResult.environmentLabel }} />
+            <FieldTile field={{ id: "plaid-requested-products", label: "Requested products", value: state.linkTokenResult.requestedProducts }} />
             <FieldTile field={{ id: "plaid-link-institution", label: "Institution", value: state.linkTokenResult.institutionLabel ?? "Selected bank" }} />
-            <FieldTile field={{ id: "plaid-link-expiration", label: "Expires", value: state.linkTokenResult.expirationLabel ?? "Temporary" }} />
+            <FieldTile field={{ id: "plaid-link-expiration", label: "Link token expiry", value: state.linkTokenResult.expirationLabel }} />
           </div>
         ) : null}
         {state.linkedEvidence ? (
-          <div
-            className="mt-3 rounded-md border border-success/30 bg-success/10 px-3 py-3 text-xs leading-5 text-[var(--severity-ready-fg)]"
-            role="status"
-            aria-label="Plaid linked account evidence"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="font-medium">
-                {state.linkedEvidence.institutionName} linked
-              </div>
-              <Badge variant="success">{state.linkedEvidence.accountCountLabel}</Badge>
-            </div>
-            <div className="mt-2 grid gap-2 sm:grid-cols-3">
-              <FieldTile field={{ id: "plaid-linked-item", label: "Item", value: state.linkedEvidence.itemId }} />
-              <FieldTile field={{ id: "plaid-linked-status", label: "Status", value: state.linkedEvidence.status }} />
-              <FieldTile field={{ id: "plaid-linked-request", label: "Request", value: state.linkedEvidence.requestId ?? "Recorded" }} />
-            </div>
-            {state.linkedEvidence.accounts.length > 0 ? (
-              <ul className="mt-3 grid gap-2" aria-label="Linked Plaid accounts">
-                {state.linkedEvidence.accounts.map((account) => (
-                  <li key={account.id} className="rounded-md border border-success/25 bg-background/65 px-3 py-2 text-foreground">
-                    <div className="font-medium">{account.name}</div>
-                    <div className="mt-1 text-muted-foreground">{account.detail || account.id}</div>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+          <div className="mt-3 rounded-md border border-border p-3" role="status" aria-label="Plaid linked account evidence">
+            <PlaidConnectionEvidence {...state.linkedEvidence} />
+            <p className="mt-2 text-xs leading-5">To check again, select Plaid under Data → Providers and choose Review Plaid connections.</p>
           </div>
         ) : null}
         {state.sandboxGuide ? (

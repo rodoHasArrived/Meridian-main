@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
 import { getPortfolioCashLadder } from "@/lib/api/portfolio-cash-ladder.api";
 import { getAssetOperations } from "@/lib/api";
+import { formatTimestamp } from "@/lib/format";
 import { CashLadderScreen } from "./cash-ladder-screen";
 import type { AssetOperationsDetail } from "@/types";
 import type { PortfolioCashLadder } from "@/types/portfolio-cash-ladder.types";
@@ -69,6 +70,100 @@ describe("Cash Ladder request scope", () => {
     expect(screen.queryByText("Bond A")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Week A/ }));
     expect(await screen.findByText("Bond A")).toBeInTheDocument();
+  });
+
+  it("follows a breach, minimum and recovery inside one solvent closing bucket without another read", async () => {
+    const projection = ladder("A");
+    projection.liquidity = {
+      minimumCash: "-1000.0001", minimumCashDate: "2026-07-07", minimumAtOpening: false,
+      additionalFundingRequired: "11000.0001", firstBreachDate: "2026-07-06", firstRecoveryDate: "2026-07-10"
+    };
+    Object.assign(projection.buckets[0], {
+      breachesMinimumBalance: true, inflows: 13250.5001, outflows: -52250.5001, netFlow: -39000, cumulativeCash: 11000,
+      sources: [{ source: "Capital activity", amount: -39000, flowCount: 4 }]
+    });
+    const flow = (displayName: string, dueDate: string, amount: number) => ({
+      securityId: "00000000-0000-0000-0000-000000000000", assetClass: "CapitalActivity",
+      displayName, dueDate, amount, baseAmount: amount, currency: "USD", sourceDomain: "PartnershipLedger",
+      sourceEntityId: displayName, sourceLane: "Capital activity", flowType: amount < 0 ? "Redemption" : "Contribution"
+    });
+    projection.contributions = [
+      flow("First redemption", "2026-07-06", -45000.0001), flow("Offsetting receipt", "2026-07-06", 1250.50),
+      flow("Second redemption", "2026-07-07", -7250.50), flow("Scheduled contribution", "2026-07-10", 12000.0001)
+    ];
+    getLadder.mockResolvedValue(projection);
+    const user = userEvent.setup();
+    const { container } = render(view());
+    const panel = await screen.findByRole("region", { name: "Daily liquidity" });
+    expect(panel).toHaveTextContent("Projected daily liquidity · Base projection");
+    expect(panel).toHaveTextContent("Portfolio as of Jul 5, 2026");
+    expect(panel).toHaveTextContent(formatTimestamp(projection.generatedAt, { precision: "second" }));
+    expect(panel).toHaveTextContent("Applied threshold · $10,000.00");
+    expect(panel).toHaveTextContent("11,000.0001 USD");
+    expect(panel).toHaveTextContent(/collateral restrictions and bank cutoffs/);
+    expect(panel).toHaveTextContent(/later breach remains possible/);
+    const inspectDay = async (event: string) => {
+      within(panel).getByRole("link", { name: `Inspect flows on the ${event} date` }).focus();
+      await user.keyboard("{Enter}");
+      const details = screen.getByRole("region", { name: /Contributing flows/ });
+      expect(details).toHaveFocus();
+      return details;
+    };
+    const details = await inspectDay("first breach");
+    expect(within(details).getByRole("region", { name: "Cash ladder contributing flows scroll area" }))
+      .toHaveAttribute("tabindex", "0");
+    expect(details).toHaveTextContent("First breach date · Base projection");
+    expect(details).toHaveTextContent("First redemption");
+    expect(details).toHaveTextContent("-$45,000.0001");
+    expect(details).toHaveTextContent("Offsetting receipt");
+    expect(details).toHaveTextContent("+$1,250.50");
+    expect(details).not.toHaveTextContent("Second redemption");
+    expect(details).not.toHaveTextContent("Scheduled contribution");
+    await inspectDay("minimum");
+    expect(details).toHaveTextContent("Second redemption");
+    expect(details).not.toHaveTextContent("First redemption");
+    await inspectDay("first recovery");
+    expect(details).toHaveTextContent("Scheduled contribution");
+    expect(details).not.toHaveTextContent("Second redemption");
+    expect(within(details).getByRole("link", { name: "Back to daily liquidity" })).toHaveAttribute("href", "#cash-ladder-liquidity");
+    await user.click(within(details).getByRole("button", { name: "Show full bucket" }));
+    expect(details).toHaveFocus();
+    expect(details).toHaveTextContent("First redemption");
+    expect(details).toHaveTextContent("Scheduled contribution");
+    expect(getLadder).toHaveBeenCalledTimes(1);
+    expect(getOperations).not.toHaveBeenCalled();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("keeps the opening shortfall separate from recovery flows on the same day", async () => {
+    const projection = ladder("A", 51000);
+    projection.liquidity = {
+      minimumCash: "50000", minimumCashDate: projection.asOfDate, minimumAtOpening: true,
+      additionalFundingRequired: "1000", firstBreachDate: projection.asOfDate, firstRecoveryDate: projection.asOfDate
+    };
+    projection.contributions[0].dueDate = projection.asOfDate;
+    projection.buckets[0].breachesMinimumBalance = true;
+    getLadder.mockResolvedValue(projection);
+    render(view());
+    const panel = await screen.findByRole("region", { name: "Daily liquidity" });
+    expect(panel).toHaveTextContent("At opening");
+    expect(panel).toHaveTextContent(/breach can precede that day/);
+    expect(within(panel).getAllByRole("link")).toHaveLength(1);
+    expect(within(panel).getByRole("link", { name: /first recovery date/ })).toBeVisible();
+  });
+
+  it("does not substitute a whole bucket when a dated row is missing", async () => {
+    const projection = ladder("A");
+    projection.liquidity = {
+      minimumCash: "9000", minimumCashDate: "2026-07-06", minimumAtOpening: false,
+      additionalFundingRequired: "1000", firstBreachDate: "2026-07-06", firstRecoveryDate: null
+    };
+    getLadder.mockResolvedValue(projection);
+    render(view());
+    const panel = await screen.findByRole("region", { name: "Daily liquidity" });
+    expect(panel).toHaveTextContent("No matching dated flows returned.");
+    expect(panel).toHaveTextContent("No recovery within horizon");
+    expect(within(panel).queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("suppresses placeholder figures and drill controls when projection evidence is blocked", async () => {

@@ -11,6 +11,41 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui/dashboard
 
+## Investigate a financial result
+
+Evidence reads for saved Plaid connections, statement reports, retained ledger figures
+and correction previews require a direct, uncached response from the authorized API.
+Check the configured host and sign-in state after a redirect. An empty response,
+a partial response or a development fixture cannot establish that a list is empty.
+
+- **Data → Providers** shows saved Plaid connections, consent and sync evidence. Inspect
+  the accounts for one connection. A unique mapped depository account can open bank
+  balance review. A link alone provides no assurance about available funds or authority
+  to transact. Other connections can still conflict at synchronization.
+- **Accounting → Reconciliation → Import statement** can reopen a retained workflow at
+  `/accounting/statement-import?statementReport=<workflowId>`. Check the institution,
+  period, generation and artifact digests. Follow the scoped cases and close workflow
+  separately. A workflow link follows the current comparison. An earlier receipt or
+  a link pinned to another run cannot display the replacement as its own. A pending,
+  inaccessible or mismatched report cannot certify a close.
+- **Reporting → Retained amounts** shows the cash movement components, residual and
+  any comparable earlier amounts supplied by the same report. Select a figure to
+  inspect its evidence. An unavailable flow or FX amount stays unavailable.
+- **Portfolio → Asset detail** lets you inspect the terms behind a published correction.
+  Rate repair uses the same evidence at review. Check the effective date, coverage,
+  book locks and released reports. Missing, null and zero have distinct meanings.
+  Browsers without raw JSON number support flag uncertain numerical precision.
+- **Strategy Builder → Studies → Data sources** separates the first close, entry, exit,
+  fill and equity differences. The [methodology](../../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk)
+  explains how to save and reopen a comparison.
+- **Portfolio → Cash ladder** links daily projected breaches, minima and recoveries
+  to contributing flows inside the selected bucket. Use **Show full bucket** to
+  restore the wider context. The projection excludes bank cutoff and withdrawal checks.
+
+Related [roadmap items](../../../docs/roadmap/data/roadmap-items.yml) cover connectivity
+(`W13-CONNECT-001`), statement onboarding (`W5X-STMT-ONBOARD-001`), ledger proofs
+(`W10-PROV-001`) and retained studies (`W6-BTSTUDIO-001`).
+
 Portfolio → Run attribution evidence can compare a selected run's historical month with its
 prior month. The date is local to the selected run and resets when the run changes. The service
 owns the comparison and may clamp the requested date to the last retained snapshot; the browser

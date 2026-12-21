@@ -133,6 +133,37 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
     }
 
     [Fact]
+    public async Task RetainedCashFigures_ExplainTheStatementControlAndUseTheApplicablePeriodDates()
+    {
+        var (fixture, prior, capture) = await CaptureWithComparisonAsync();
+        var retained = ReportingLedgerPopulationSnapshot.Decode(capture.Checkpoint);
+        var rows = ReportAmountBindingBuilder.DescribeStatementRows(retained);
+        ReportLedgerAmountBindingDto Amount(string key) => retained.ReportAmounts.Single(amount =>
+            rows.TryGetValue(amount.AmountId, out var row) && row.RowKey == key && row.ComparisonPeriodId is null);
+        (DateOnly EffectiveDate, string Calculation) Explain(ReportLedgerAmountBindingDto amount) =>
+            ReportLedgerAmountProvenanceService.RetainedCalculation(rows[amount.AmountId], capture.Checkpoint.AsOfDate, retained.Request);
+
+        Amount("opening-cash").Amount.Should().Be(125m);
+        Amount("financing-cash").Amount.Should().Be(125m);
+        Amount("ending-cash").Amount.Should().Be(250m);
+        Amount("cash-bridge").Amount.Should().Be(0m);
+        Explain(Amount("opening-cash")).EffectiveDate.Should().Be(fixture.Period.StartDate);
+        Explain(Amount("opening-cash")).Calculation.Should().Contain("start of the statement period");
+        Explain(Amount("financing-cash")).Calculation.Should().Contain("all period cash activity");
+        Explain(Amount("cash-bridge")).Calculation.Should().Contain("exchange-rate effects, less ending cash");
+        Explain(Amount("ending-cash")).EffectiveDate.Should().Be(fixture.Period.EndDate);
+        var previous = ReportLedgerAmountProvenanceService.Comparative(Amount("ending-cash"), retained, rows)!;
+        previous.Amount.Should().Be(125m);
+        Explain(previous).EffectiveDate.Should().Be(prior.EndDate);
+        Explain(previous).Calculation.Should().Contain("end of the statement period");
+        var missingClose = () => ReportLedgerAmountProvenanceService.RetainedCalculation(rows[previous.AmountId],
+            capture.Checkpoint.AsOfDate, retained.Request with { StatementControl = null });
+        missingClose.Should().Throw<ReportingGovernanceException>();
+        ReportLedgerAmountProvenanceService.RetainedCalculation(null, capture.Checkpoint.AsOfDate, retained.Request)
+            .Calculation.Should().Contain("trial-balance normal-side balance");
+    }
+
+    [Fact]
     public async Task ComparativeListIndex_AgreesWithSinglePassportAndRejectsAmbiguousOrForeignMatches()
     {
         var (_, _, capture) = await CaptureWithComparisonAsync();
@@ -209,6 +240,17 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
         CaptureWithComparisonAsync()
     {
         var fixture = CreateFixture();
+        // The general reporting fixture uses "Assets:Cash". The ledger recognizes cash accounts by a Cash prefix.
+        LedgerJournalEntryRecord Contribution(DateTimeOffset timestamp, long sequence)
+        {
+            var record = Record(fixture, timestamp, sequence);
+            var entry = record.Entry;
+            var line = entry.Lines[0];
+            var cash = new LedgerEntry(line.EntryId, line.JournalEntryId, line.Timestamp, new LedgerAccount("Cash", LedgerAccountType.Asset),
+                line.Debit, line.Credit, line.Description, line.Dimensions);
+            return record with { Entry = new JournalEntry(entry.JournalEntryId, timestamp, entry.Description, [cash, entry.Lines[1]]) };
+        }
+
         var prior = fixture.Period with
         {
             PeriodId = Guid.NewGuid(),
@@ -218,8 +260,8 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
             EndDate = new(2026, 6, 30),
             Version = 3
         };
-        var opening = Record(fixture, new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero), 1) with { PeriodId = prior.PeriodId };
-        fixture.JournalStore.Records.AddRange([opening, Record(fixture, new DateTimeOffset(2026, 7, 10, 12, 0, 0, TimeSpan.Zero), 2)]);
+        var opening = Contribution(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero), 1) with { PeriodId = prior.PeriodId };
+        fixture.JournalStore.Records.AddRange([opening, Contribution(new DateTimeOffset(2026, 7, 10, 12, 0, 0, TimeSpan.Zero), 2)]);
         fixture.JournalStore.ComparisonPeriod = prior;
         fixture.JournalStore.RetainedComparisonClose = Close(prior, [opening]);
         fixture.JournalStore.RetainedClose = Close(fixture.Period, fixture.JournalStore.Records);

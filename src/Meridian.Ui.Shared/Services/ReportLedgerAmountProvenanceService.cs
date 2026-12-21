@@ -54,6 +54,7 @@ public sealed partial class ReportLedgerAmountProvenanceService(
         ReportingLedgerPopulationSnapshot population;
         ReportLedgerAmountBindingDto amount;
         AmountPassportChangeDto? change = null;
+        (DateOnly EffectiveDate, string Calculation)? explanation = null;
         try
         {
             population = ReportingLedgerPopulationSnapshot.ReadCertified(manifest);
@@ -64,10 +65,14 @@ public sealed partial class ReportLedgerAmountProvenanceService(
                 return null;
             amount = amounts[0];
 
-            // Only carry the requested comparison across the asynchronous evidence reads.
-            if (passport is not null && population.Request.StatementControl?.Comparison is not null)
-                change = RetainedChange(runId, amount, population, source,
-                    ReportAmountBindingBuilder.DescribeStatementRows(population, pack));
+            // Resolve only this figure's explanation from the verified replay. Its label is display text.
+            if (passport is not null)
+            {
+                var rows = ReportAmountBindingBuilder.DescribeStatementRows(population, pack);
+                explanation = RetainedCalculation(rows.GetValueOrDefault(amountId), source.AsOfDate, population.Request);
+                if (population.Request.StatementControl?.Comparison is not null)
+                    change = RetainedChange(runId, amount, population, source, rows);
+            }
         }
         catch (Exception exception) when (exception is ReportingGovernanceException or InvalidDataException
             or ArgumentException or LedgerValidationException or InvalidOperationException)
@@ -164,7 +169,7 @@ public sealed partial class ReportLedgerAmountProvenanceService(
             return packet;
         var withPassport = WithPassport(packet, ReportReference(subjectId, amount, source),
             source, amount.Amount, passportSources, history ?? [],
-            amount.LedgerEntryIds.Count > 0 && passportSources.Count == amount.LedgerEntryIds.Count, staleSupport);
+            amount.LedgerEntryIds.Count > 0 && passportSources.Count == amount.LedgerEntryIds.Count, staleSupport, explanation);
         return WithRetainedChange(withPassport, change);
     }
 

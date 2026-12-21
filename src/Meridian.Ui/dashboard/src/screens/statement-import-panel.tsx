@@ -17,7 +17,7 @@ import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { WORKSTATION_ROUTE_CATALOG, workstationRouteWithQuery } from "@/lib/workspace";
+import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import {
   useStatementImportPanelViewModel,
   type StatementImportPanelViewModel,
@@ -26,6 +26,7 @@ import {
 import { StatementFetchPanel } from "@/screens/statement-fetch-panel";
 import type { StatementFetchPanelServices } from "@/screens/statement-fetch-panel.view-model";
 import { StatementImportPreviewDetails } from "@/screens/statement-import-preview";
+import { statementCloseRoute, StatementReportContinuation, StatementReportPage } from "./statement-import-panel.report";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 
 export interface StatementImportPanelProps extends UseStatementImportPanelOptions {
@@ -33,6 +34,11 @@ export interface StatementImportPanelProps extends UseStatementImportPanelOption
 }
 
 export function StatementImportPanel(options: StatementImportPanelProps = {}) {
+  const [search] = useSearchParams();
+  return search.has("statementReport") ? <StatementReportPage search={search} /> : <StatementImportForm {...options} />;
+}
+
+function StatementImportForm(options: StatementImportPanelProps) {
   const viewModel = useStatementImportPanelViewModel(options);
   const [search] = useSearchParams();
   const location = useLocation();
@@ -663,10 +669,11 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
           title="Duplicate statement detected"
           detail={`This statement was already imported as run ${result.runId}. No new records were committed. ${result.nextAction}`}
         />
-        <StatementImportOutcomes key={result.reviewId ?? result.runId} result={result} />
+        <StatementImportOutcomes key={`outcomes:${result.reviewId ?? result.runId}`} result={result} />
+        <StatementReportContinuation key={`report:${result.runId}:${result.statementReconciliationReportWorkflowId ?? ""}`} result={result} form={viewModel.commitForm} />
         <TrustedCloseHandoff result={result} />
         <CommitResultActions result={result} />
-        <MatchingPreview key={result.runId} runId={result.runId} />
+        <MatchingPreview key={`matches:${result.runId}`} runId={result.runId} />
       </PanelSurface>
     );
   }
@@ -701,11 +708,12 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
           ))}
         </ul>
       ) : null}
-      <StatementImportOutcomes key={result.reviewId ?? result.runId} result={result} />
+      <StatementImportOutcomes key={`outcomes:${result.reviewId ?? result.runId}`} result={result} />
       <CommitCaseLinks result={result} />
+      <StatementReportContinuation key={`report:${result.runId}:${result.statementReconciliationReportWorkflowId ?? ""}`} result={result} form={viewModel.commitForm} />
       <TrustedCloseHandoff result={result} />
       <CommitResultActions result={result} />
-      <MatchingPreview key={result.runId} runId={result.runId} />
+      <MatchingPreview key={`matches:${result.runId}`} runId={result.runId} />
     </PanelSurface>
   );
 }
@@ -751,16 +759,12 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
         role="alert"
         tone="warning"
         title="Trusted close workflow unavailable"
-        detail="The import result did not include an exact Operations Continuity workflow and accounting scope. Retry the import before continuing to close."
+        detail="The receipt lacks an exact Operations Continuity workflow and accounting scope. Verify the import with an authorized operator before continuing to close."
       />
     );
   }
 
-  const closeRoute = workstationRouteWithQuery("accountingOperationsContinuity", {
-    workflowId,
-    ledgerBookId: scope.ledgerBookId,
-    periodId: scope.accountingPeriodId
-  });
+  const closeRoute = statementCloseRoute(workflowId, scope);
 
   return (
     <div
@@ -774,7 +778,7 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
             <Badge variant="success">Scoped</Badge>
           </div>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Continue with the exact account-period workflow created by this statement import.
+            Review the linked account and period in Operations Continuity. Approval and close remain separate decisions.
           </p>
         </div>
         <Button asChild size="sm">

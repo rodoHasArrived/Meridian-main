@@ -171,6 +171,19 @@ describe("cash-ladder view model", () => {
     expect(selectBucketContributions(ladder, 99)).toHaveLength(0);
   });
 
+  it("keeps sub-cent flows, bucket closings and the applied threshold visible", () => {
+    const ladder = buildLadder();
+    Object.assign(ladder.buckets[0], { cumulativeCash: 9999.9999, netFlow: -40000.0001 });
+    Object.assign(ladder.contributions[0], { amount: 0.0001 });
+    const chart = buildCashLadderChart(ladder);
+    expect(chart?.bars[0].cumulativeLabel).toBe("$9,999.9999");
+    expect(chart?.bars[0].netFlowLabel).toBe("-$40,000.0001");
+    expect(selectBucketContributions(ladder, 0)[0].amountLabel).toBe("+$0.0001");
+    expect(formatCashLadderThreshold(10000.00001, "USD")).toBe("$10,000.00001");
+    expect(formatCashLadderThreshold(0, "EUR")).toBe("€0.00");
+    expect(formatCashLadderThreshold(0, "")).toBe("Not available");
+  });
+
   it("summarizes opening cash, flow totals, and breach status", () => {
     const cards = selectSummaryCards(buildLadder());
 
@@ -180,10 +193,10 @@ describe("cash-ladder view model", () => {
       "projected-outflows",
       "ending-cash"
     ]);
-    expect(cards[0].value).toBe("$50,000");
+    expect(cards[0].value).toBe("$50,000.00");
     expect(cards[0].detail).toBe("USD · as of Jul 5, 2026");
-    expect(cards[1].value).toBe("$3,500");
-    expect(cards[2].value).toBe("$49,000");
+    expect(cards[1].value).toBe("$3,500.00");
+    expect(cards[2].value).toBe("$49,000.00");
     expect(cards[3].tone).toBe("danger");
     expect(cards[3].detail).toContain("1 bucket with a breach");
   });

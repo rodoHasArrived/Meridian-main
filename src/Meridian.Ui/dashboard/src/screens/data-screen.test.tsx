@@ -553,6 +553,7 @@ describe("DataScreen", () => {
     expect(within(plaidTrustCell as HTMLElement).getByText("Never")).toBeInTheDocument();
     const plaidDetail = screen.getByRole("region", { name: /provider detail for Plaid/i });
     expect(plaidDetail).toHaveTextContent("Reason: Readiness blocked");
+    expect(within(plaidDetail).getByRole("button", { name: "Review Plaid connections" })).toHaveAttribute("aria-expanded", "false");
     expect(within(plaidDetail).getByText("READINESS_BLOCKED").closest("details")).not.toHaveAttribute("open");
     await user.click(screen.getByRole("tab", { name: "Credentials" }));
     expect(plaidDetail).toHaveTextContent("Client ID");
@@ -562,6 +563,8 @@ describe("DataScreen", () => {
     await user.click(screen.getByRole("tab", { name: "Diagnostics" }));
     expect(screen.getByRole("region", { name: /provider detail for Plaid/i }))
       .toHaveTextContent("Required Plaid client fields are missing.");
+    await user.click(screen.getByRole("row", { name: "Inspect provider Polygon.io" }));
+    expect(screen.queryByRole("region", { name: "Saved Plaid connections" })).not.toBeInTheDocument();
   });
 
   it("renders explicit empty guidance when provider, backfill, and export arrays are empty", () => {
@@ -914,6 +917,58 @@ describe("DataScreen", () => {
     setupProvider.mockRestore();
   });
 
+  describe("Plaid Link environment", () => {
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    async function selectBank(live = false) {
+      vi.spyOn(api, "searchPlaidInstitutions").mockResolvedValue({
+        query: "Sample",
+        institutions: [{ institutionId: "sample", name: "Sample", products: ["Transactions"], countryCodes: ["US"] }]
+      });
+      const user = userEvent.setup();
+      renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/providers"] });
+      await user.click(screen.getByRole("button", { name: /configure a new data provider/i }));
+      await user.click(screen.getByRole("button", { name: "Configure manually" }));
+      await user.selectOptions(screen.getByLabelText("Select provider type"), "plaid");
+      if (live) await user.selectOptions(screen.getByLabelText("Provider environment"), "live");
+      await user.type(screen.getByRole("searchbox", { name: "Search supported financial institutions" }), "Sample{Enter}");
+      await user.click(await screen.findByRole("row", { name: "Select Sample" }));
+      return user;
+    }
+
+    it.each(["Production", "Development", null])("keeps Sandbox closed for a %s token", async environment => {
+      vi.spyOn(api, "createPlaidLinkToken").mockResolvedValue({ linkToken: "private-test-link", products: [], environment });
+      const open = vi.spyOn(plaidLink, "openPlaidLink").mockRejectedValue(new Error("Unexpected Link call"));
+      const exchange = vi.spyOn(api, "exchangePlaidPublicToken").mockRejectedValue(new Error("Unexpected exchange"));
+      const user = await selectBank();
+      await user.click(screen.getByRole("button", { name: "Open secure bank connection for Sample" }));
+      expect((await screen.findAllByText(/Plaid Link stayed closed/))[0]).toHaveTextContent("Check the saved credentials for Sandbox");
+      expect(open).not.toHaveBeenCalled();
+      expect(exchange).not.toHaveBeenCalled();
+      expect(screen.queryByText(/private-test-link|user_good/)).not.toBeInTheDocument();
+    });
+
+    it("requires live acknowledgement and discards the callback after withdrawal", async () => {
+      const create = vi.spyOn(api, "createPlaidLinkToken").mockResolvedValue({
+        linkToken: "private-test-link", products: [], environment: "Production"
+      });
+      let resolve!: (result: plaidLink.PlaidLinkSuccessResult) => void;
+      const open = vi.spyOn(plaidLink, "openPlaidLink").mockImplementation(() => new Promise(done => { resolve = done; }));
+      const exchange = vi.spyOn(api, "exchangePlaidPublicToken").mockRejectedValue(new Error("Unexpected exchange"));
+      const user = await selectBank(true);
+      expect(screen.getByRole("button", { name: /Open secure bank connection unavailable: Acknowledge/ })).toBeDisabled();
+      expect(create).not.toHaveBeenCalled();
+      const consent = screen.getByLabelText("Acknowledge live provider access before setup");
+      await user.click(consent);
+      await user.click(screen.getByRole("button", { name: "Open secure bank connection for Sample" }));
+      await waitFor(() => expect(open).toHaveBeenCalledOnce());
+      await user.click(consent);
+      await act(async () => resolve({ publicToken: "private-test-return", metadata: {} }));
+      expect(exchange).not.toHaveBeenCalled();
+      expect(screen.queryByText(/private-test-return/)).not.toBeInTheDocument();
+    });
+  });
+
   it("searches Plaid-supported institutions from the bank connection setup flow", async () => {
     const user = userEvent.setup();
     const searchPlaidInstitutions = vi.spyOn(api, "searchPlaidInstitutions").mockResolvedValueOnce({
@@ -980,6 +1035,8 @@ describe("DataScreen", () => {
       accounts: [
         {
           plaidAccountId: "plaid-account-1",
+          itemId: "item-1",
+          meridianAccountId: null,
           name: "Plaid Checking",
           mask: "0000",
           type: "depository",
@@ -1004,8 +1061,8 @@ describe("DataScreen", () => {
     await user.click(screen.getByRole("button", { name: /configure a new data provider/i }));
     await user.click(screen.getByRole("button", { name: "Configure manually" }));
     await user.selectOptions(screen.getByLabelText("Select provider type"), "plaid");
-    await user.type(screen.getByLabelText("Plaid client ID"), "client-sandbox-123");
-    await user.type(screen.getByLabelText("Plaid secret"), "secret-sandbox-456");
+    fireEvent.change(screen.getByLabelText("Plaid client ID"), { target: { value: "client-sandbox-123" } });
+    fireEvent.change(screen.getByLabelText("Plaid secret"), { target: { value: "secret-sandbox-456" } });
 
     const bankSearch = screen.getByRole("searchbox", { name: "Search supported financial institutions" });
     await user.type(bankSearch, "Chase");
@@ -1071,6 +1128,15 @@ describe("DataScreen", () => {
       .toHaveTextContent("Plaid Checking");
     expect(screen.getByRole("status", { name: "Plaid linked account evidence" }))
       .toHaveTextContent("mask 0000 | depository | checking");
+
+    expect(screen.getByRole("status", { name: "Plaid linked account evidence" })).toHaveTextContent("Unmapped");
+    expect(screen.getByText("Requested products")).toBeInTheDocument();
+    expect(screen.getByText("Link token expiry")).toBeInTheDocument();
+    expect(screen.getByText("Consent expiry")).toBeInTheDocument();
+    expect(screen.queryByText(/1234567890abcdef/)).not.toBeInTheDocument();
+    fireEvent.change(bankSearch, { target: { value: "Chase Bank" } });
+    expect(screen.queryByRole("status", { name: "Plaid linked account evidence" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Supported financial institutions" })).not.toBeInTheDocument();
 
     searchPlaidInstitutions.mockRestore();
     createPlaidLinkToken.mockRestore();

@@ -109,14 +109,17 @@ describe("ReportRunGovernanceScreen", () => {
     });
     const errors = vi.spyOn(console, "error");
     try {
-      renderGovernance();
-      await screen.findByText("Materiality not assessed");
-      await waitFor(() => expect(getIncomeComparisonCandidates).toHaveBeenCalledTimes(1));
+      // Flush the run and its dependent, already-resolved review reads together.
+      // A parent edit must preserve the original assessment element and both reads.
+      await act(async () => { renderGovernance(); });
+      const assessment = screen.getByText("Materiality not assessed");
+      expect(assessment).toBeVisible();
+      expect(getIncomeComparisonCandidates).toHaveBeenCalledTimes(1);
       fireEvent.change(screen.getByRole("textbox", { name: "Approval decision note" }), {
         target: { value: "Review retained amounts before approval." }
       });
       expect(screen.getByRole("textbox", { name: "Approval decision note" })).toHaveValue("Review retained amounts before approval.");
-      expect(screen.getByText("Materiality not assessed")).toBeInTheDocument();
+      expect(screen.getByText("Materiality not assessed")).toBe(assessment);
       expect(getReportRunReview).toHaveBeenCalledTimes(1);
       expect(getIncomeComparisonCandidates).toHaveBeenCalledTimes(1);
       expect(errors.mock.calls.some((args) => /same key|Maximum update depth/.test(String(args[0])))).toBe(false);

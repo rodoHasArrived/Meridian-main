@@ -194,6 +194,15 @@ This last action reads the existing record without launching another run. The
 [decision review](../product/reviews/strategy-source-risk-2026-12-12.md) traces the study
 through portfolio planning, order controls and accounting boundaries.
 
+**First differences** shows separate observations for the earliest close beyond tolerance,
+the first date with a close on only one side, a rule entry present in one run and the first
+different exit for a shared entry. Check the instrument, source and trading date on each row.
+A missing price stays absent. Both closes retain the engine's decimal precision even when
+the displayed gap rounds to zero basis points. Compare those dates with the first different
+simulated fill and the first equity difference. The dates can occur in any order. This
+sequence cannot identify the cause of a trade. In a retained comparison, absent examples
+can mean that an older recording lacks the detail. Recording again creates new evidence.
+
 Suppose both runs buy 625 shares at 100 with starting cash of 100,000 and no fees. At closes of
 99 and 80 the portfolios are worth 99,375 and 87,500. The signed gap is −11,875. Selling at 99
 on both sources realizes the same loss of 625. Simulated maximum drawdown still differs,
@@ -231,7 +240,7 @@ differences in coverage, basis, event timing or volume before relying on either 
 
 `POST /api/workstation/strategy/builder/provider-sensitivity` and retained `SourceAgreement`
 share the bounded pair result. At most six sources produce fifteen pairs. Each pair keeps counts,
-up to three equity observations and summary measurements. No extra full series or fill store is
+up to three equity observations, four optional close and rule examples and summary measurements. No extra full series or fill store is
 created. A sealed working set supplies `datasetIdentity` from the verified manifest. Successful
 runs must agree on that identity. Within one sealed provider study, each source finishes
 before the next begins. This avoids checking a partition while another run in the same
@@ -242,8 +251,8 @@ and retry only after checking the dataset. Unsealed data can change between read
 guarantee identical providers, economically compatible inputs, or point-in-time availability of
 all external terms. Recording preserves the study assumptions and definition snapshot.
 
-Earlier files stay readable with their original advisory behavior. They have no path details
-and the browser says so. Older binaries reject unknown JSON fields and can count new files as
+Earlier files stay readable with their original advisory behavior. They can lack path details
+or individual close and rule observations. Older binaries reject unknown JSON fields and can count new files as
 unreadable. Upgrade readers together. Before rollback, preserve the research directory and use
 a compatible reader for the new records. Never strip evidence fields or rewrite historical files.
 No database migration is required.
