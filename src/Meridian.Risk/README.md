@@ -11,6 +11,17 @@ last_reviewed: 2026-12-07
 
 # src/Meridian.Risk
 
+Each portfolio rule takes one account snapshot and values the order once. The C# adapter
+fetches each leg's executable price on that leg's side. F# `OrderValuation` applies broker
+sizing, percentage-of-par and contract multipliers. A missing price that leaves any leg
+unmeasurable blocks a configured limit, including on amendment. Gross exposure and
+concentration use the reservation delta when available. Multi-leg amounts always add to
+gross because a package has no single direction. The per-order ceiling uses the full amount.
+
+F# `BracketRules` orders checks so an inverted pair needs no quote and a crossed stop
+takes precedence over its limit. The C# rule obtains the requested observations and emits
+the existing rejection codes. The parent and its exit legs use the same price bands.
+
 The drawdown guardrail has one implementation: `Meridian.Ui.Shared.Services.DrawdownGuardrailRule`, which reports under the rule name `DrawdownCircuitBreaker`. The unused loss-since-inception `Meridian.Risk.Rules.DrawdownCircuitBreaker` class was removed on 2026-12-15.
 
 The enforced guardrail measures drawdown from a persisted equity high-water mark, not loss since

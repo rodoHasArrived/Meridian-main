@@ -47,6 +47,105 @@ public sealed class PortfolioRiskRulesTests
             SymbolExposures: symbols.ToDictionary(static s => s.Symbol, StringComparer.OrdinalIgnoreCase),
             AsOf: DateTimeOffset.UtcNow));
 
+    [Fact]
+    public async Task EachRule_UsesTheSameObservationForValuationDirectionAndEvidence()
+    {
+        var provider = new MovingQuoteProvider();
+        var order = CreateOrder(quantity: 10m);
+        var gross = new GrossExposureRule(provider, () => 999m, NullLogger<GrossExposureRule>.Instance);
+        var concentration = new SymbolConcentrationRule(provider, () => 5m, NullLogger<SymbolConcentrationRule>.Instance);
+        var notional = new OrderNotionalRule(provider, () => 999m, () => null, NullLogger<OrderNotionalRule>.Instance);
+
+        var result = await gross.EvaluateAsync(order);
+        result.ObservedValue.Should().Be(1_000m);
+        provider.Reads.Should().Be(1);
+        (await concentration.EvaluateAsync(order)).IsApproved.Should().BeTrue();
+        provider.Reads.Should().Be(2);
+        (await notional.EvaluateAsync(order)).IsApproved.Should().BeFalse();
+        provider.Reads.Should().Be(3);
+    }
+
+    private sealed class MovingQuoteProvider : IPortfolioExposureProvider
+    {
+        public int Reads { get; private set; }
+        public PortfolioExposureSnapshot GetSnapshot() => PortfolioExposureSnapshot.Empty with { PortfolioValue = 10_000m };
+        public decimal? TryGetExecutablePrice(string symbol, OrderSide side) => ++Reads % 2 == 1 ? 100m : 1m;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingContractQuote_CannotUseALaterQuoteOrTheParentSide(bool package)
+    {
+        var provider = new MissingAskProvider();
+        var request = CreateOrder(symbol: "AAPL_C250", side: OrderSide.Buy) with { OptionContract = OptionIdentity("100") };
+        if (package)
+        {
+            request = CreateOrder(side: OrderSide.Sell) with
+            {
+                Legs =
+                [
+                    new OrderLeg { Symbol = "AAPL_C250", Side = OrderSide.Buy, RatioQuantity = 1m, OptionContract = OptionIdentity("100") },
+                    new OrderLeg { Symbol = "AAPL_C260", Side = OrderSide.Sell, RatioQuantity = 1m, OptionContract = OptionIdentity("100") }
+                ]
+            };
+        }
+
+        var rule = new OrderNotionalRule(provider, () => 100_000m, () => null, NullLogger<OrderNotionalRule>.Instance);
+        (await rule.EvaluateAsync(request)).RejectReason.Should().Contain("cannot be measured");
+        provider.Reads.Should().Equal(("AAPL_C250", OrderSide.Buy));
+    }
+
+    private sealed class MissingAskProvider : IPortfolioExposureProvider
+    {
+        public List<(string, OrderSide)> Reads { get; } = [];
+        public PortfolioExposureSnapshot GetSnapshot() => PortfolioExposureSnapshot.Empty;
+
+        public decimal? TryGetExecutablePrice(string symbol, OrderSide side)
+        {
+            Reads.Add((symbol, side));
+            return side == OrderSide.Buy && Reads.Count == 1 ? null : 1m;
+        }
+    }
+
+    [Theory]
+    [InlineData(null, 11_000)]
+    [InlineData("700", 10_700)]
+    public async Task MultiLegSell_CannotClaimToReduceALongPosition(string? amendment, int projectedGross)
+    {
+        var provider = Provider(grossExposure: 10_000m, symbols: new SymbolExposure("AAPL", 10_000m, 100m, 100m, 10_000m));
+        var order = CreateOrder(side: OrderSide.Sell, quantity: 1m, limitPrice: 5m) with
+        {
+            Legs =
+            [
+                new OrderLeg { Symbol = "AAPL_C250", Side = OrderSide.Buy, RatioQuantity = 1m, OptionContract = OptionIdentity("100") },
+                new OrderLeg { Symbol = "AAPL_C260", Side = OrderSide.Sell, RatioQuantity = 1m, OptionContract = OptionIdentity("100") }
+            ],
+            Metadata = amendment is null ? null : new Dictionary<string, string>
+            {
+                [RiskEscalationMetadata.IncrementalNotionalMetadataKey] = amendment
+            }
+        };
+        var gross = new GrossExposureRule(provider, () => 10_500m, NullLogger<GrossExposureRule>.Instance);
+        var concentration = new SymbolConcentrationRule(provider, () => 10.5m, NullLogger<SymbolConcentrationRule>.Instance);
+
+        OrderNotionalResolver.ResolveIncrementalSigned(order, provider.GetSnapshot()).Should().BeNull();
+        (await gross.EvaluateAsync(order)).ObservedValue.Should().Be(projectedGross);
+        (await concentration.EvaluateAsync(order)).IsApproved.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AmendmentDelta_CannotMakeAnUnpricedOrderMeasurable()
+    {
+        var order = CreateOrder() with
+        {
+            Metadata = new Dictionary<string, string> { [RiskEscalationMetadata.IncrementalNotionalMetadataKey] = "0" }
+        };
+        var gross = new GrossExposureRule(Provider(), () => 100_000m, NullLogger<GrossExposureRule>.Instance);
+
+        (await gross.EvaluateAsync(order)).RejectReason.Should().Contain("cannot be measured");
+    }
+
     // --- GrossExposureRule ---
 
     [Fact]

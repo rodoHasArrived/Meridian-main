@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Meridian.FSharp.Ledger;
 
 namespace Meridian.Ledger;
 
@@ -18,8 +19,8 @@ public sealed record SecurityTradePosting(
     [JsonIgnore]
     public decimal RealizedPnl => Kind switch
     {
-        SecurityTradePostingKind.CloseLong => GrossValue - RequiredCarryingValue,
-        SecurityTradePostingKind.CoverShort => RequiredCarryingValue - GrossValue,
+        SecurityTradePostingKind.CloseLong => TradeAccounting.RealizedPnl(isShort: false, GrossValue, RequiredCarryingValue),
+        SecurityTradePostingKind.CoverShort => TradeAccounting.RealizedPnl(isShort: true, GrossValue, RequiredCarryingValue),
         SecurityTradePostingKind.OpenLong or SecurityTradePostingKind.OpenShort => 0m,
         _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, "Unknown security trade posting kind.")
     };

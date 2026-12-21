@@ -1,3 +1,5 @@
+using Meridian.FSharp.Trading;
+
 namespace Meridian.Backtesting.Metrics;
 
 /// <summary>
@@ -30,7 +32,7 @@ internal static class BacktestMetricsEngine
         var netPnl = final - initial;
         var grossPnl = netPnl + totalCommissions + totalMarginInterest - totalShortRebates;
 
-        var datedDailyReturns = snapshots.Select(s => (Date: s.Date, Return: (double)s.DailyReturn)).ToList();
+        var datedDailyReturns = snapshots.Select(s => (s.Date, (double)s.DailyReturn)).ToArray();
         var years = Math.Max((snapshots[^1].Date.ToDateTime(TimeOnly.MinValue) - snapshots[0].Date.ToDateTime(TimeOnly.MinValue)).TotalDays / 365.0, 1.0 / 365.0);
 
         var totalReturn = initial == 0 ? 0m : (final - initial) / initial;
@@ -40,10 +42,12 @@ internal static class BacktestMetricsEngine
         var annualisedReturn = totalReturn <= -1m
             ? -1m
             : ReportedReturn.FromDouble(Math.Pow(1.0 + (double)totalReturn, 1.0 / years) - 1.0);
-        var sharpe = ComputeSharpe(datedDailyReturns, request.RiskFreeRate, request.RiskFreeRateSeries);
-        var sortino = ComputeSortino(datedDailyReturns, request.RiskFreeRate, request.RiskFreeRateSeries);
-        var (maxDrawdown, maxDrawdownPct, recoveryDays) = ComputeMaxDrawdown(snapshots, initial);
-        var calmar = maxDrawdown == 0 ? 0.0 : (double)annualisedReturn / (double)maxDrawdownPct;
+        var (sharpe, sortino) = PerformanceStatistics.RiskAdjustedReturns(
+            datedDailyReturns, request.RiskFreeRate, request.RiskFreeRateSeries);
+        var drawdown = PerformanceStatistics.MaxDrawdown(initial, snapshots.Select(s => s.TotalEquity));
+        var recoveryDays = drawdown.RecoveryIndex < 0 ? 0
+            : snapshots[drawdown.RecoveryIndex].Date.DayNumber - snapshots[drawdown.TroughIndex].Date.DayNumber;
+        var calmar = drawdown.CalmarRatio(annualisedReturn);
 
         var (winRate, profitFactor, totalTrades, wins, losses) = ComputeTradeStats(fills, snapshots[^1], allCashFlows, request);
         var attribution = ComputeAttribution(fills, snapshots[^1], allCashFlows);
@@ -59,8 +63,8 @@ internal static class BacktestMetricsEngine
             sharpe,
             sortino,
             calmar,
-            maxDrawdown,
-            maxDrawdownPct,
+            drawdown.Amount,
+            drawdown.Fraction,
             recoveryDays,
             profitFactor,
             winRate,
@@ -75,100 +79,6 @@ internal static class BacktestMetricsEngine
     }
 
     // ── Statistical helpers ──────────────────────────────────────────────────
-
-    private static double ComputeSharpe(
-        IReadOnlyList<(DateOnly Date, double Return)> dailyReturns,
-        double annualRfr,
-        IReadOnlyDictionary<DateOnly, double>? annualRfrSeries)
-    {
-        if (dailyReturns.Count < 2)
-            return 0.0;
-        var excess = dailyReturns
-            .Select(period => period.Return - ResolveDailyRiskFreeRate(period.Date, annualRfr, annualRfrSeries))
-            .ToList();
-        var mean = excess.Average();
-        var std = StdDev(excess);
-        return std < 1e-10 ? 0.0 : mean / std * Math.Sqrt(365.0);
-    }
-
-    private static double ComputeSortino(
-        IReadOnlyList<(DateOnly Date, double Return)> dailyReturns,
-        double annualRfr,
-        IReadOnlyDictionary<DateOnly, double>? annualRfrSeries)
-    {
-        if (dailyReturns.Count < 2)
-            return 0.0;
-        var excess = dailyReturns
-            .Select(period => period.Return - ResolveDailyRiskFreeRate(period.Date, annualRfr, annualRfrSeries))
-            .ToList();
-        var mean = excess.Average();
-        var downside = excess.Where(r => r < 0).ToList();
-        if (downside.Count == 0)
-            return double.PositiveInfinity;
-        var downsideDev = Math.Sqrt(downside.Select(r => r * r).Average());
-        return downsideDev < 1e-10 ? 0.0 : mean / downsideDev * Math.Sqrt(365.0);
-    }
-
-    private static double ResolveDailyRiskFreeRate(
-        DateOnly date,
-        double annualRfrFallback,
-        IReadOnlyDictionary<DateOnly, double>? annualRfrSeries)
-    {
-        var annualRate = annualRfrSeries is not null && annualRfrSeries.TryGetValue(date, out var value)
-            ? value
-            : annualRfrFallback;
-        return annualRate / 365.0;
-    }
-
-    private static (decimal maxDrawdown, decimal maxDrawdownPct, int recoveryDays) ComputeMaxDrawdown(
-        IReadOnlyList<PortfolioSnapshot> snapshots,
-        decimal initialEquity)
-    {
-        var peak = initialEquity;
-        var maxDd = 0m;
-        var maxDdPct = 0m;
-        var troughIdx = -1;
-        var peakAtTrough = initialEquity;  // peak preceding the worst percentage decline
-        var recoveryDays = 0;
-
-        for (var i = 0; i < snapshots.Count; i++)
-        {
-            var equity = snapshots[i].TotalEquity;
-            if (equity > peak)
-            {
-                peak = equity;
-            }
-            else
-            {
-                var dd = peak - equity;
-                var ddPct = peak > 0m ? dd / peak : 0m;
-                maxDd = Math.Max(maxDd, dd);
-                if (ddPct > maxDdPct)
-                {
-                    maxDdPct = ddPct;
-                    troughIdx = i;
-                    peakAtTrough = peak;  // record the peak that preceded this worst trough
-                }
-            }
-        }
-
-        // Count calendar days from trough back to the preceding peak level.
-        // Compare directly against the recorded peak — no algebraic reconstruction needed.
-        if (troughIdx >= 0)
-        {
-            for (var i = troughIdx + 1; i < snapshots.Count; i++)
-            {
-                if (snapshots[i].TotalEquity >= peakAtTrough)
-                {
-                    recoveryDays = (snapshots[i].Date.ToDateTime(TimeOnly.MinValue) -
-                                    snapshots[troughIdx].Date.ToDateTime(TimeOnly.MinValue)).Days;
-                    break;
-                }
-            }
-        }
-
-        return (maxDd, maxDdPct, recoveryDays);
-    }
 
     private static (double winRate, double profitFactor, int total, int wins, int losses) ComputeTradeStats(
         IReadOnlyList<FillEvent> fills,
@@ -281,15 +191,6 @@ internal static class BacktestMetricsEngine
             flows.Add((snapshots[^1].Timestamp, snapshots[^1].TotalEquity));
 
         return XirrCalculator.Calculate(flows);
-    }
-
-    private static double StdDev(IReadOnlyList<double> values)
-    {
-        if (values.Count < 2)
-            return 0.0;
-        var mean = values.Average();
-        var variance = values.Sum(v => (v - mean) * (v - mean)) / (values.Count - 1);
-        return Math.Sqrt(variance);
     }
 
     private static BacktestMetrics EmptyMetrics(decimal initial) =>
