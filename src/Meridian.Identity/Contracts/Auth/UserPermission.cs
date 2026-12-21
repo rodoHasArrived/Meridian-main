@@ -168,4 +168,7 @@ public enum UserPermission : long
 
     /// <summary>Import and correct evidence-backed broker option assessments.</summary>
     ManageOptionAssessments = 1L << 46,
+
+    /// <summary>Submit C# to an isolated research worker. No built-in role grants this.</summary>
+    ExecuteResearchCode = 1L << 47,
 }

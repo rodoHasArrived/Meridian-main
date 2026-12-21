@@ -15,6 +15,15 @@ namespace Meridian.Tests.Infrastructure.Providers;
 [Trait("Category", "Unit")]
 public sealed class EdgarReferenceDataProviderTests
 {
+    [Fact]
+    public void FundHoldings_RefusesDocumentTypeDeclarations()
+    {
+        var filing = new EdgarFilingSummary("1", "test", "NPORT-P", null, null, "filing.xml", null, null, null, null, null, null, null, []);
+        var xml = NportXml.Replace("<edgarSubmission>", "<!DOCTYPE edgarSubmission><edgarSubmission>");
+        EdgarSecurityDocumentParser.ParseFundHoldings(filing, "filing.xml", NportXml).Should().NotBeEmpty();
+        EdgarSecurityDocumentParser.ParseFundHoldings(filing, "filing.xml", xml).Should().BeEmpty();
+    }
+
     private const string CompanyTickers = """
         {
           "0": {"cik_str": 789019, "ticker": "MSFT", "title": "MICROSOFT CORP"}
