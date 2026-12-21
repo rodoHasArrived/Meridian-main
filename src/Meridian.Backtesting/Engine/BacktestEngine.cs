@@ -190,9 +190,10 @@ public sealed partial class BacktestEngine(
             };
         }
 
+        // Resolve explicit population before freezing the replay universe. Keep the original
+        // request intact so generated events are never fingerprinted as manual overrides.
         var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, ct).ConfigureAwait(false);
-        if (resolvedAssetEvents is not null && (storedActionSource is not null ||
-            (request.PopulateAssetEventsFromSecurityMaster && request.AssetEvents is null)))
+        if (resolvedAssetEvents is not null && (storedActionSource is not null || request.AssetEvents is null))
         {
             var successorSymbols = resolvedAssetEvents.Where(static item => item.TargetSymbol is not null)
                 .Select(static item => item.DestinationSymbol).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();

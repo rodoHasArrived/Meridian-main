@@ -39,6 +39,19 @@ public sealed class SecurityMasterAssetEventSourceTests
         events.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("MergerAbsorption", "resolvable successor")]
+    [InlineData("SymbolChange", "resolvable successor")]
+    [InlineData("StockSplit", "positive split ratio")]
+    public async Task GetAssetEventsAsync_ReportsUnmappableTerms(string type, string reason)
+    {
+        var date = new DateOnly(2024, 3, 1);
+        var action = Action(type, date);
+        var load = () => CreateSource(action).GetAssetEventsAsync(["SPY"], date, date);
+
+        await load.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{action.CorpActId:D}*{reason}*");
+    }
+
     [Fact]
     public async Task GetAssetEventsAsync_ReturnsNothing_WhenSymbolIsNotInSecurityMaster()
     {

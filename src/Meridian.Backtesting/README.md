@@ -110,9 +110,9 @@ optional arguments for existing compiled callers.
 
 `AddMeridianBacktesting` composes `CorporateActionAdjustmentService` from the corporate-action
 query and resolver when no adjustment service is registered, retaining adjusted-price support
-across browser, CLI and WPF hosts. Identity and corporate-action queries also enable the
+across browser, CLI and WPF hosts. Identity and corporate-action queries also enable the broader
 automatic portfolio-event source. The factory retains `SecurityMasterAssetEventSource` as the
-explicit opt-in compatibility source; request policy selects one population path before
+narrow explicit opt-in compatibility source; request policy selects one population path before
 replay. An unavailable Security Master remains visible in the run's bias disclosure.
 
 ## Key folders and files
@@ -631,11 +631,18 @@ and 365-day convention.
 - `PopulateAssetEventsFromSecurityMaster = true` selects the explicit compatibility path instead
   of broad automatic loading. A supplied `AssetEvents` list, including an empty list, takes
   precedence. Without that list, the path requires `AdjustForCorporateActions = false` and a
-  configured source. `SecurityMasterAssetEventSource` resolves the starting ticker through
-  `ISecurityResolver` at the start of the run. Both sources then use the same replay rules.
-  Cash distributions require USD. Return of capital uses `capitalReturnPerShare` from the
-  payload first, falling back to `DividendPerShare`. Mergers and ticker changes require
-  successor identity and ticker data as of the ex-date, plus historical bars for the target.
+  configured source. Its `SecurityMasterAssetEventSource` uses the same economic rules as the
+  automatic source. Selecting this path never also calls the broad source.
+- Both paths bind tickers at the start of the window and follow confirmed renames using as-of
+  successor details. Later reuse of a ticker does not transfer the original holding. The engine
+  still refuses a window with multiple proven owners of one price stream and requires
+  historical data for successor symbols. Missing
+  successor data or unsupported actions stop replay with an action-specific diagnostic.
+  Distributions require explicit USD. Return of capital uses `capitalReturnPerShare` before
+  the legacy dividend field. Name changes alone have no portfolio effect.
+- Existing evidence and descriptor fingerprints remain readable without migration. A fresh
+  rerun of an older explicit request can produce different returns or fail validation because
+  it now uses these stricter rules. Preserve the original evidence for comparison.
 - Portfolio action accounting requires explicitly raw prices, including when explicit `AssetEvents` are
   supplied. Adjusted and unknown-basis bars are refused for an event-bearing replay so splits and cash cannot
   be counted twice. Stored dividends credit ex-date holders on the ex-date; payable-date settlement

@@ -84,8 +84,7 @@ public static class BacktestingServiceCollectionExtensions
                 resolver,
                 sp.GetRequiredService<ILogger<SecurityMasterAssetEventSource>>(),
                 sp.GetService<ISecurityMasterQueryService>()
-                    ?? sp.GetService<ISecurityIdentityQueryService>() as ISecurityMasterQueryService
-                    ?? corporateActions as ISecurityMasterQueryService);
+                    ?? sp.GetService<ISecurityIdentityQueryService>() as ISecurityMasterQueryService);
     }
 
     /// <summary>

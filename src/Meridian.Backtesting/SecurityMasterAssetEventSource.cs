@@ -37,20 +37,21 @@ public interface IBacktestAssetEventSource
 /// run does not depend on a hand-maintained event list.
 /// </summary>
 /// <remarks>
-/// Adapts the ticker resolver to the same replay policy as the identity-query source.
+/// This adapter resolves the opening ticker through the host resolver. Both sources use the
+/// same economic rules and require raw prices. Successors require as-of Security Master data.
 /// </remarks>
 public sealed class SecurityMasterAssetEventSource : IBacktestAssetEventSource
 {
     private readonly ISecurityCorporateActionsQueryService _queryService;
     private readonly ISecurityResolver _resolver;
+    private readonly ISecurityMasterQueryService? _master;
     private readonly ILogger<SecurityMasterAssetEventSource> _logger;
-    private readonly ISecurityMasterQueryService? _successors;
 
     public SecurityMasterAssetEventSource(
         ISecurityCorporateActionsQueryService queryService,
         ISecurityResolver resolver,
         ILogger<SecurityMasterAssetEventSource> logger)
-        : this(queryService, resolver, logger, queryService as ISecurityMasterQueryService)
+        : this(queryService, resolver, logger, null)
     {
     }
 
@@ -58,7 +59,7 @@ public sealed class SecurityMasterAssetEventSource : IBacktestAssetEventSource
         ISecurityCorporateActionsQueryService queryService,
         ISecurityResolver resolver,
         ILogger<SecurityMasterAssetEventSource> logger,
-        ISecurityMasterQueryService? successors)
+        ISecurityMasterQueryService? master)
     {
         ArgumentNullException.ThrowIfNull(queryService);
         ArgumentNullException.ThrowIfNull(resolver);
@@ -67,7 +68,7 @@ public sealed class SecurityMasterAssetEventSource : IBacktestAssetEventSource
         _queryService = queryService;
         _resolver = resolver;
         _logger = logger;
-        _successors = successors;
+        _master = master;
     }
 
     public Task<IReadOnlyList<AssetEvent>> LoadAsync(
@@ -76,16 +77,16 @@ public sealed class SecurityMasterAssetEventSource : IBacktestAssetEventSource
 
     public Task<IReadOnlyList<AssetEvent>> GetAssetEventsAsync(
         IReadOnlyCollection<string> symbols, DateOnly from, DateOnly to, CancellationToken ct = default)
-        => SecurityMasterBacktestAssetEventSource.LoadCoreAsync(
-            symbols, from, to, ResolveAsync, _queryService, _successors, ct);
+        => SecurityMasterBacktestAssetEventSource.LoadResolvedAsync(
+            symbols, from, to, ResolveAsync, _queryService, _master, ct);
 
     private async Task<Guid?> ResolveAsync(string symbol, DateTimeOffset at, CancellationToken ct)
     {
-        var securityId = await _resolver.ResolveAsync(
-            new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, symbol, Provider: null, AsOfUtc: at), ct)
-            .ConfigureAwait(false);
-        if (securityId is null)
-            _logger.LogWarning("No Security Master record for {Symbol}; no asset events were generated for it", symbol);
-        return securityId;
+        var id = await _resolver.ResolveAsync(
+            new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, symbol, Provider: null, AsOfUtc: at),
+            ct).ConfigureAwait(false);
+        if (id is null)
+            _logger.LogWarning("No Security Master record for {Symbol} at {AsOf}; no asset events were generated for it", symbol, at);
+        return id;
     }
 }
