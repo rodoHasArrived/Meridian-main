@@ -639,10 +639,10 @@ public sealed class StrategyBuilderEvidenceService(
             {
                 { SelectedParameters: null } => (StrategyBuilderReadinessStatus.ReviewRequired,
                     $"None of the {Count(study.Runs, "run")} could be ranked."),
-                _ when differing.Length > 0 => (StrategyBuilderReadinessStatus.ReviewRequired,
-                    $"The sweep of {Count(trials, "variant")} chose different values for {string.Join(", ", differing)} than the saved revision uses, so its statistics describe another variant."),
                 { Selection.EarlierCountUnreadable: true } => (StrategyBuilderReadinessStatus.ReviewRequired,
                     $"The sweep allows for {Count(trials, "variant")}, but the record of variants tried earlier on this definition could not be read when it ran, so more were tried than it allows for. Restore the record and record the sweep again."),
+                _ when differing.Length > 0 => (StrategyBuilderReadinessStatus.ReviewRequired,
+                    $"The sweep of {Count(trials, "variant")} chose different values for {string.Join(", ", differing)} than the saved revision uses, so its statistics describe another variant."),
                 { Selection: { Status: StrategyBuilderSelectionStatus.Computed, DeflatedSharpe: { } deflated } } => (
                     deflated < 0.95 ? StrategyBuilderReadinessStatus.ReviewRequired : StrategyBuilderReadinessStatus.Satisfied,
                     FormattableString.Invariant($"The saved parameters are the best of {Count(trials, "variant")}. Allowing for that search, the probability its Sharpe ratio is above what chance alone would produce is {deflated:0.000}.")),
