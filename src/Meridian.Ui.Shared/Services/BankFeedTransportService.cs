@@ -339,7 +339,7 @@ internal static class BankStatementCsvImportMapper
                 statement = summary with { DriftDetected = false }
             }));
         var implicitDate = parse.Records.Select(r => r.BankSource?.StatementDate).FirstOrDefault(d => d.HasValue)
-            ?? parse.Records.Select(r => r.SettlementDate ?? r.TradeDate).Cast<DateOnly?>().Max();
+            ?? parse.Records.Select(r => r.SettlementDate > r.TradeDate ? r.SettlementDate.Value : r.TradeDate).Cast<DateOnly?>().Max();
         var batch = statementDate is { } declared && declared != implicitDate
             ? BuildGuid($"{LegacyBatchKey(fileBytes, account.AccountId, bankName)}|{declared:yyyyMMdd}")
             : BuildBatchId(fileBytes, account.AccountId, bankName);

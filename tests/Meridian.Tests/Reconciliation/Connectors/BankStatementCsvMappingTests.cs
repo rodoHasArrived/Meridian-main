@@ -47,6 +47,17 @@ public sealed class BankStatementCsvMappingTests : IDisposable
     }
 
     [Fact]
+    public async Task BankPreview_NeverClosesBeforeTheLastBooking()
+    {
+        const string csv = "transaction_date,amount,currency,transaction_type,description,value_date";
+        const string row = "2026-02-04,5.10,USD,ach,Transfer,2026-02-02";
+        (await Parse(csv + "\n" + row)).BankStatement!.StatementDate.Should().Be(new DateOnly(2026, 2, 4));
+        var conflict = await Parse(csv + ",statement_date\n" + row + ",2026-02-03");
+        conflict.Issues.Should().Contain(i => i.Code == "BANK_DATE_CONFLICT");
+        conflict.Records.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task BankProfile_DeduplicatesOnlyIdenticalExplicitIdsAndPreservesPhysicalLineage()
     {
         const string row = "2026-02-02,10,USD,wire,Transfer,";

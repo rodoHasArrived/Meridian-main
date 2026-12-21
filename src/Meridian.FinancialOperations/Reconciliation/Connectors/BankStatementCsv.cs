@@ -178,7 +178,10 @@ internal static partial class BankStatementCsv
         if (declaredRevision && !date.HasValue)
             return Refuse(StatementParseIssue.Error("BANK_DATE_REQUIRED", "A revision must identify its statement date."));
         if (records.Count > 0)
-            date ??= records.Max(r => r.SettlementDate ?? r.TradeDate);
+            date ??= records.Max(r => r.SettlementDate > r.TradeDate ? r.SettlementDate.Value : r.TradeDate);
+        if (records.Any(row => row.TradeDate > date))
+            return Refuse(StatementParseIssue.Error("BANK_DATE_CONFLICT",
+                "The statement cannot close before its last booking date."));
 
         var normalized = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
         {

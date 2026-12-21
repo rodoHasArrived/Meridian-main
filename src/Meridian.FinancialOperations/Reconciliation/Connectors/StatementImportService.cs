@@ -533,7 +533,8 @@ public sealed partial class StatementImportService(
                 ReconciliationCaseRoutes = retainedCaseLinks
                     .Select(static item => item.Route)
                     .ToArray(),
-                ReconciliationCaseLinks = retainedCaseLinks
+                ReconciliationCaseLinks = retainedCaseLinks,
+                RetainedCanonicalEvidencePath = relativeCanonicalEvidence
             };
         }
     }

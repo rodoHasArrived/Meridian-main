@@ -44,7 +44,7 @@ public sealed partial class StatementImportServiceTests
         nextReview.ReviewId.Should().NotBe(firstReview.ReviewId);
         nextReview.BankStatement!.ClosingBalance.Should().Be(105.50m);
         var next = await _service.CommitAsync(request with { ReviewId = nextReview.ReviewId });
-        next.RetainedCanonicalEvidencePath.Should().NotBe(first.RetainedCanonicalEvidencePath);
+        next.RetainedCanonicalEvidencePath.Should().NotBeNullOrWhiteSpace().And.NotBe(first.RetainedCanonicalEvidencePath);
         (await File.ReadAllBytesAsync(sidecar)).Should().Equal(original);
         var evidence = await new StatementCanonicalEvidenceReader(_root).ListAsync();
         evidence.Select(item => item.Artifact.BankStatement!.ClosingBalance).Should().BeEquivalentTo(new decimal?[] { 100m, 105.50m });
