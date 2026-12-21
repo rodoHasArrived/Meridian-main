@@ -70,6 +70,12 @@ public sealed class SecurityFactorObservationKnownAtTests
         // A larger October paydown (0.874 -> 0.861) pays 13,000 more principal on 1,000,000 face,
         // and the smaller balance earns less interest from November.
         diff.TotalPrincipalDelta.Should().Be(0m, "the principal only moves earlier; the total repaid is unchanged");
+        // Independent monthly 30/360 check. October brings 13,000 forward from maturity.
+        // The three subsequent coupons each lose 13,000 × 6% / 12 = 65.
+        var changed = diff.Periods.Where(p => p.Change != SecurityCashFlowPeriodChange.Unchanged).ToArray();
+        changed.Select(p => p.PaymentDate).Should().Equal(October, October.AddMonths(1), October.AddMonths(2), October.AddMonths(3));
+        changed.Select(p => p.ExactPrincipalDelta).Should().Equal(13_000m, 0m, 0m, -13_000m);
+        changed.Select(p => p.ExactInterestDelta).Should().Equal(0m, -65m, -65m, -65m);
         diff.Periods.Single(period => period.PaymentDate == October).PrincipalDelta.Should().Be(13_000m);
     }
 
