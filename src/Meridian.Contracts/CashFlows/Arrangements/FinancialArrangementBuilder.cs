@@ -272,6 +272,7 @@ public static class FinancialArrangementBuilder
             if (prepayment.FeeRate is not null && fees.Any(f => f is not null && string.Equals(f.FeeId, prepayment.EffectiveFeeId, StringComparison.Ordinal)))
                 Error("FeeIdDuplicate", "prepayment.feeId", $"The prepayment fee identifier {prepayment.EffectiveFeeId} is already used by another fee.");
         }
+        FinancialArrangementCapitalizedInterest.Validate(d, template, issues);
         return issues;
     }
 
@@ -328,6 +329,7 @@ public static class FinancialArrangementBuilder
             // The stated basis decides which engine bound carries the floor and cap; never both.
             Floor: d.Floating?.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate ? null : ToFraction(d.Floating?.Floor, unit),
             Cap: d.Floating?.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate ? null : ToFraction(d.Floating?.Cap, unit),
+            PikFraction: FinancialArrangementCapitalizedInterest.Fraction(d),
             Amortization: amortization,
             // The right and its fee are engine terms; with no selected prepayment neither changes cash.
             PrepaymentAllowed: d.Prepayment is not null,
@@ -481,6 +483,8 @@ public static class FinancialArrangementBuilder
             diagnostics.Add(new("FeePaidBeforeAccrualEnd", ArrangementDiagnosticSeverity.Unsupported, "fees", "Annual balance fees require payment on or after the accrual end."));
         if (feePeriods is not null && result.IsCalculated && asOf > d.MaturityDate && feePeriods.All(p => p.PaymentDate < asOf))
             diagnostics.Add(new("AsOfAfterMaturity", ArrangementDiagnosticSeverity.Error, "asOfDate", "No contractual payment remains on or after the as-of date."));
+        if (result.IsCalculated && d.CapitalizedInterest is not null)
+            FinancialArrangementCapitalizedInterest.ValidateResolvedSchedule(result, diagnostics);
         if (!result.IsCalculated || Blocking(diagnostics))
             return new(d, hash, asOf, diagnostics, Capabilities(d, diagnostics, contract, result), [], null, exportableContract, result, assumptions);
 
@@ -627,6 +631,8 @@ public static class FinancialArrangementBuilder
             list.Add(prepayment.FeeRate is { } feeRate
                 ? $"Voluntary prepayment right retained, with a {feeRate} {d.RateUnit} early-repayment fee on prepaid principal; no prepayment is assumed."
                 : "Voluntary prepayment right retained without an early-repayment fee; no prepayment is assumed.");
+        if (d.CapitalizedInterest is { } pik)
+            list.Add(FinancialArrangementCapitalizedInterest.Assumption(pik));
         return list;
     }
 
@@ -675,6 +681,8 @@ public static class FinancialArrangementBuilder
             list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), new("VoluntaryPrepayment", ArrangementSupportLevel.Partial,
                 "A prepayment right and its early-repayment fee are retained; the projection runs on the contractual schedule and never assumes prepayment. "
                 + "Hypothetical prepayment scenarios on scheduled payment dates are available separately; behavioural prepayment speeds and fee accounting are not."));
+        if (d.CapitalizedInterest is not null)
+            list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), FinancialArrangementCapitalizedInterest.Capability(calculated));
         return list;
     }
 

@@ -20,6 +20,7 @@ public interface IFinancialArrangementWorkbenchService
     FinancialArrangementCallScenarios CallScenarios(ArrangementCallScenarioRequest request, CancellationToken ct = default);
     Task<FinancialArrangementFixingInventory> FixingRequirementsAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     Task<FinancialArrangementPrepaymentScenario> PrepaymentScenarioAsync(ArrangementPrepaymentScenarioRequest request, CancellationToken ct = default);
+    Task<FinancialArrangementBreakEven> BreakEvenAsync(FinancialArrangementBreakEvenRequest request, CancellationToken ct = default);
     FinancialArrangementPutScenarios PutScenarios(ArrangementPutScenarioRequest request, CancellationToken ct = default);
     Task<FinancialArrangementRateShiftGrid> RateShiftGridAsync(FinancialArrangementRateShiftRequest request, CancellationToken ct = default);
 }
@@ -160,6 +161,23 @@ public sealed class FinancialArrangementWorkbenchService(
         ct.ThrowIfCancellationRequested();
         var scenario = FinancialArrangementPrepayments.Scenario(request, calendars, curves);
         return issues.Count == 0 ? scenario : scenario with { Diagnostics = [.. issues, .. scenario.Diagnostics] };
+    }
+
+    /// <summary>
+    /// Solves one alternative term against a baseline, with curves resolved as the comparison resolves
+    /// them (common start date, the arrangements' currency). Nothing is offered, recorded or priced.
+    /// </summary>
+    public async Task<FinancialArrangementBreakEven> BreakEvenAsync(FinancialArrangementBreakEvenRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        if (request.Baseline is null || request.Alternative is null)
+            return FinancialArrangementBreakEvenSolver.Solve(request, calendars);
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Alternative.Currency, request.Baseline.StartDate,
+            request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var result = FinancialArrangementBreakEvenSolver.Solve(request, calendars, curves);
+        return issues.Count == 0 ? result : result with { Diagnostics = [.. issues, .. result.Diagnostics] };
     }
 
     /// <summary>
