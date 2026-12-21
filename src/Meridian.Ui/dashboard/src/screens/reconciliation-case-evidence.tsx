@@ -138,6 +138,13 @@ function BankComparison({ bank }: { bank: BankActivityMatchEvidence }) {
       <CaseFact label="Statement less bank">{displayAmount(bank.residual, true, bank.currency)}</CaseFact>
       <CaseFact label="Bank candidates">{bank.candidateCount}</CaseFact>
     </dl>
+    {!!bank.classifications?.length && <ul aria-label="Statement classifications" className="space-y-2 text-xs">
+      {bank.classifications.map(row => <li key={row.lineId}>
+        <p className="font-semibold">{row.category} · {row.reviewRequired ? "Review required" : "Suggested classification"}</p>
+        <p>Booked {formatAccountingDate(row.bookingDate)} · Value {formatAccountingDate(row.valueDate)} · {displayAmount(row.amount, false, bank.currency)} {bank.currency}</p>
+        <p>{row.reason}</p>
+      </li>)}
+    </ul>}
     {bank.feed.length > 0 && <ul className="space-y-1 text-xs">
       {bank.feed.map(row => <li key={row.lineId}>
         {formatAccountingDate(row.bookingDate)} · {displayAmount(row.amount, false, bank.currency)} {bank.currency} · Revision {row.revision}
@@ -148,6 +155,7 @@ function BankComparison({ bank }: { bank: BankActivityMatchEvidence }) {
         <p>Rule {bank.rule} · Account {bank.accountId}</p>
         <p>Statement revision {bank.statementRevision} · Receipt {bank.statementReceiptId} · Batch {bank.statementBatchId}</p>
         {bank.statementLineIds.map(id => <p key={id}>Statement line {id}</p>)}
+        {bank.classifications?.map(row => <p key={row.lineId}>Classification rule {row.rule} · Line {row.lineId}</p>)}
         {bank.feed.map(row => <p key={row.lineId}>Bank line {row.lineId} · Batch {row.batchId} · Receipt {row.receiptId}</p>)}
         {bank.ledgerEntryIds.map(id => <p key={id}>Ledger entry {id}</p>)}
         <p>Evidence digest {bank.evidenceDigest}</p>

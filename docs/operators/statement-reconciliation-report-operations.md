@@ -2,7 +2,7 @@
 title: Statement Reconciliation Report Operations
 status: active
 owner: financial-operations
-reviewed: 2026-12-08
+reviewed: 2026-12-21
 audience: operators
 ---
 
@@ -12,6 +12,8 @@ Use this authoritative intake adapter for retained broker or custodian statement
 server-resolved accounting scope, Evidence Vault linkage, publication into the canonical
 reconciliation queue, Operations Continuity linkage, and hash-verifiable JSON/CSV reconciliation
 support artifacts. It is not end-to-end statement-to-delivery automation.
+For bank statements, start with the [bank statement lifecycle](#bank-statement-lifecycle-at-a-glance),
+which covers preview, publication, recovery, ledger comparison and casework.
 
 The adapter automatically starts or reuses the exact non-closed Operations Continuity workflow and
 publishes statement break/case obligations into the existing governed queue. It does not perform
@@ -156,6 +158,43 @@ first start: they list duplicate ids, unrecognized settings and thresholds that 
 refuse. After that import, edits to the old file are ignored and reported as a note. Include
 `tolerance-profile-store.json` in the coordinated recovery set.
 
+## Bank statement lifecycle at a glance
+
+Bank statements follow a longer path than the broker and custodian intake above. The sections
+below describe each step; this overview shows what each step records and what it does **not**
+establish. No step posts a journal, approves an item, resolves a break or certifies a close on
+its own.
+
+```mermaid
+flowchart LR
+    P["Preview mapping<br/>and control totals"] -->|commit with previewId| S["Staged<br/>file and mapping retained"]
+    S --> PUB["Published<br/>receipt, batch, movements"]
+    S --> RT["Retryable<br/>storage failure"]
+    S --> RO["Review only<br/>quarantined rows"]
+    S --> CF["Conflict<br/>differs from retained revision"]
+    RT -->|retry with reason<br/>and expectedVersion| PUB
+    PUB --> M["Compare with posted<br/>ledger activity"]
+    M --> C["Break casework<br/>category suggestions"]
+    C --> J["Suggested fee or<br/>interest journal (preview)"]
+    M -.->|payment, journal or<br/>statement changes| R["Resume comparison"]
+    R --> M
+```
+
+| Step | Where | Records | Does not establish |
+| --- | --- | --- | --- |
+| [Preview](#review-a-bank-statement-csv) | **Accounting → Statement import**; `POST /api/workstation/data/uploads/bank-statements/import` with `previewOnly=true` | Sample lines, issues and control totals for comparison with the bank's figures | Any run, movement or journal |
+| [Publish](#recover-a-retained-bank-statement) | Same route with `previewOnly=false` and the `previewId` | A delivery in one of five statuses: `Staged`, `Published`, `Retryable`, `ReviewOnly` or `Conflict`. A published receipt, batch, movements and affected dates commit together | A journal, a cleared case or close evidence. A balance observation never creates a cash movement |
+| [Recover](#recover-a-retained-bank-statement) | **Load bank statement history**; `GET /api/workstation/data/uploads/bank-statements/{accountId}/publications` and its `/{runId}/retry` route | A retry against the retained plan, file bytes and mapping, after rechecking account ownership and binding | A newer mapping or a fresh provider read |
+| [Compare](#reconcile-bank-activity-to-the-ledger) | **Accounting → Reconciliation** statement run | Matches to posted activity in the exact account, currency, book and period, and the breaks that remain | Missing ledger entries. The bank feed never adds cash to a journal |
+| [Classify](#review-a-proposed-bank-category) | Case detail, **Bank activity at reconciliation** | A suggested category, its rule and an explanation | A booking, approval or resolution |
+| [Suggest a journal](#review-a-missing-bank-fee-or-interest-entry) | Case detail, **Suggested bank journal** | A balanced two-line preview for a verified, uniquely identified fee or interest movement | Any ledger or case change; posting still goes through the governed journal workflow |
+| [Resume](#resume-a-bank-comparison-after-a-correction) | **Resume statement report** | A new comparison against the same receipt when evidence changed, or reuse of the existing run | Closure of casework from earlier comparisons |
+
+Bank statement import, history and retry require `AdminMaintenance` or `ManageDirectLending`.
+History and retry also require the workstation tenant and company scope and PostgreSQL
+fund-account storage; without that storage they return `501`. A suggested journal additionally
+requires journal and reconciliation casework access.
+
 ## Review a bank statement CSV
 
 In **Accounting → Statement import**, choose **Custodian or bank** (desktop and API
@@ -249,6 +288,48 @@ Use the statement booking date to determine which period contains a movement.
 A payment from outside the period cannot claim a movement through its value
 date. An FX conversion cannot make a different currency eligible for a bank
 match. A bank account may use a different currency from its reporting book.
+
+### Review a proposed bank category
+
+Open a statement run to see category counts across its matched and unmatched
+statement movements. A split counts once per statement line. Feed-only and
+ledger-only items have no statement category. Counts describe the retained
+comparison, even when the run is now stale. Earlier runs may have no categories.
+
+In the browser, open the case and read **Bank activity at reconciliation**.
+In Windows, select the break in the fund ledger. Check the signed amount,
+booking and value dates, rule and explanation against the source. The rule
+uses a mapped transaction type and checks the direction. For example, a
+negative fee with independent bank confirmation can suggest **Bank fee**.
+A positive fee needs review. An exact description alone can suggest a
+category for investigation. Free text stays with the original statement.
+
+Follow **Review required** back to the source. Identify both sides of transfers,
+link refunds to the original entry and check dividends against investment
+records. Generic rows, including those without a retained specific bank
+code, remain unclassified. A suggestion never books, approves or resolves an
+item. A classification review count is separate from the open break count.
+
+### Review a missing bank fee or interest entry
+
+Open an individual bank case in the reconciliation queue. Operators with
+casework and journal access can inspect a **Suggested bank journal** before
+deciding how to handle the break. The preview reads the verified statement
+run, original account, active chart and open primary period again. It makes
+no changes to the ledger or the case.
+
+The two lines use the statement booking date and exact amount in the book
+currency. A fee or interest expense credits cash and debits an expense.
+Interest income debits cash and credits revenue. The zero difference between
+the statement and the feed means they agree. It says nothing about whether
+the journal was recorded. The preview therefore requires an available ledger
+population, a missing entry and a unique matching bank transaction ID.
+
+Check the cash account and eligible offset accounts against the source.
+Split allocations, amount-only matches, conflicting ledger entries, unsupported
+types and foreign currency amounts require investigation. If evidence has
+changed, resume the report. If the chart is ambiguous, check the book's account
+setup. The free-form adjustment form cannot supply a bank journal.
 
 ### Resume a bank comparison after a correction
 

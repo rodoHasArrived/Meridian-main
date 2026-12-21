@@ -42,8 +42,16 @@ public interface ISecurityMasterChangeOutbox
     Task<IReadOnlyList<SecurityMasterChangeRecord>> ListAsync(Guid securityId, CancellationToken ct = default);
 }
 
+/// <summary>Retain routing after the handlers succeed, before the final publication transaction.
+/// A prepared decision remains unclaimable until the revision transitions to Published.</summary>
+public interface ISecurityMasterRestatementRecovery
+{
+    Task<(long Version, string DecisionJson)?> FindPreparedAsync(Guid securityId, Guid revisionId, CancellationToken ct);
+    Task<bool> PrepareAsync(Guid securityId, long streamVersion, string decisionJson, CancellationToken ct);
+}
+
 /// <summary>PostgreSQL change outbox.</summary>
-public sealed class PostgresSecurityMasterChangeOutbox : ISecurityMasterChangeOutbox
+public sealed class PostgresSecurityMasterChangeOutbox : ISecurityMasterChangeOutbox, ISecurityMasterRestatementRecovery
 {
     private const string Columns =
         "change_id, security_id, stream_version, event_type, actor, recorded_at, restatement_decision::text, processed_at";
@@ -138,6 +146,48 @@ public sealed class PostgresSecurityMasterChangeOutbox : ISecurityMasterChangeOu
         return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    public async Task<(long Version, string DecisionJson)?> FindPreparedAsync(Guid securityId, Guid revisionId, CancellationToken ct)
+    {
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
+        command.Transaction = lease.Transaction;
+        command.CommandText = $"""
+            select stream_version, (restatement_decision -> 'preparedDecision')::text
+            from {Table}
+            where security_id = @security_id
+              and restatement_decision ->> 'pendingRevisionId' = @revision_id
+              and restatement_decision ? 'preparedDecision';
+            """;
+        command.Parameters.AddWithValue("security_id", securityId);
+        command.Parameters.AddWithValue("revision_id", revisionId.ToString("D"));
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+            return null;
+        var result = (reader.GetInt64(0), reader.GetString(1));
+        if (await reader.ReadAsync(ct).ConfigureAwait(false))
+            throw new InvalidOperationException($"Multiple prepared changes for revision '{revisionId:D}'.");
+        return result;
+    }
+
+    public async Task<bool> PrepareAsync(Guid securityId, long streamVersion, string decisionJson, CancellationToken ct)
+    {
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
+        command.Transaction = lease.Transaction;
+        command.CommandText = $"""
+            update {Table}
+            set restatement_decision = restatement_decision || jsonb_build_object('preparedDecision', @decision)
+            where security_id = @security_id and stream_version = @stream_version
+              and processed_at is null and claimed_at is null
+              and restatement_decision ->> 'pendingRevisionId' = @decision ->> 'revisionId'
+              and (restatement_decision -> 'preparedDecision' is null or restatement_decision -> 'preparedDecision' = @decision);
+            """;
+        command.Parameters.AddWithValue("security_id", securityId);
+        command.Parameters.AddWithValue("stream_version", streamVersion);
+        command.Parameters.Add(new NpgsqlParameter("decision", NpgsqlDbType.Jsonb) { Value = decisionJson });
+        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
+    }
+
     public async Task<bool> RecordRestatementDecisionAsync(Guid securityId, long streamVersion, string decisionJson, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(decisionJson);
@@ -152,7 +202,8 @@ public sealed class PostgresSecurityMasterChangeOutbox : ISecurityMasterChangeOu
               and jsonb_typeof(@decision -> 'restatementRequired') = 'boolean'
               and (restatement_decision = @decision or (
                    processed_at is null and claimed_at is null
-                   and (restatement_decision is null
+                   and (restatement_decision -> 'preparedDecision' is null or (restatement_decision -> 'preparedDecision') - 'candidates' = @decision)
+                   and ((restatement_decision is null and not (@decision ? 'revisionId'))
                         or restatement_decision ->> 'pendingRevisionId' = @decision ->> 'revisionId')));
             """;
         command.Parameters.AddWithValue("security_id", securityId);

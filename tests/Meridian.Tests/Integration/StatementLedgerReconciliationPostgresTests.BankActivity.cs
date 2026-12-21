@@ -168,6 +168,12 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         proof.SelectMany(m => m.LedgerEntryIds).Should().HaveCount(3).And.OnlyHaveUniqueItems();
         var summary = (await services.Feed.ListStatementRunsAsync(AccessScope, ct)).Single();
         summary.BankReview!.CorroboratedMovements.Should().Be(2);
+        var unclassified = summary.BankReview.Categories!.Single();
+        unclassified.Category.Should().Be("Unclassified", "BAI2 generic transaction rows give no supported category");
+        unclassified.Movements.Should().Be(2);
+        unclassified.ReviewRequired.Should().Be(2);
+        proof.SelectMany(p => p.Classifications!).Select(m => m.LineId)
+            .Should().BeEquivalentTo(proof.SelectMany(p => p.StatementLineIds));
         summary.PositionMatches.Should().Be(0);
         summary.TransactionMatches.Should().Be(2);
         var initialHash = run.MatchArtifactSha256;

@@ -25,6 +25,46 @@ public sealed partial class AccountingPostingCandidateServiceTests
     // xUnit creates one instance per test, so each test gets its own ledger book.
     private readonly Guid _componentBook = Guid.NewGuid();
 
+    [Theory]
+    [InlineData(true, "posting.bond-purchase/v1", 4)]
+    [InlineData(false, "posting.loan-payment/v1", 3)]
+    public async Task EconomicComponents_ImportPreviewUsesConfiguredRuleAndRequiresSourceCash(
+        bool purchase, string ruleId, int count)
+    {
+        var config = await CreateComponentConfigurationAsync(_componentBook);
+        var workspace = await config.GetWorkspaceAsync("fund-alpha", _componentBook);
+        ActivityComponent Part(string id, decimal amount) => new(id, amount, "USD", id, "T-1", 1);
+        var draft = MeasuredActivityJournal.Preview(
+            purchase ? MeasuredActivityJournal.Purchase : MeasuredActivityJournal.Repayment,
+            Part("cash", purchase ? -10175m : 1200m),
+            [
+                Part(AccountingEconomicComponents.Principal, purchase ? 10000m : 1000m),
+                Part(AccountingEconomicComponents.AccruedInterest, purchase ? 150m : 0m),
+                purchase ? Part(AccountingEconomicComponents.Commission, 25m) : Part(AccountingEconomicComponents.Interest, 200m)
+            ]);
+        ActivityJournalPreview Run(AccountingConfigurationWorkspaceDto rules)
+            => AccountingConfigurationService.PreviewMeasuredActivity(rules, draft, new DateOnly(2026, 5, 31),
+                "operator", new LedgerDimensionSetDto(FundId: "fund-alpha", EntityId: "entity-master"), null, "stage/2");
+
+        var result = Run(workspace);
+        result.ReviewReason.Should().BeNull();
+        result.RuleId.Should().Be(ruleId);
+        result.JournalLines.Should().HaveCount(count);
+        result.JournalLines.Single(l => l.EconomicComponentId is null).AmountFormulaId
+            .Should().Be(purchase ? "cash-paid" : "cash-received");
+
+        var fixedCash = workspace with
+        {
+            PostingRules = workspace.PostingRules.Select(r => r with
+            {
+                Formulas = r.Formulas.Select(f => f.Kind == AccountingRuleFormulaKindDto.SourceAmount
+                    ? f with { Kind = AccountingRuleFormulaKindDto.FixedAmount, Value = Math.Abs(draft.Cash.Amount!.Value) }
+                    : f).ToArray()
+            }).ToArray()
+        };
+        Run(fixedCash).JournalLines.Should().BeEmpty();
+    }
+
     // Fixture C: $1,200 payment = $1,000 principal + $200 interest not previously accrued.
     [Fact]
     public async Task EconomicComponents_LoanPayment_WithUnaccruedInterest_SplitsPrincipalAndIncome()

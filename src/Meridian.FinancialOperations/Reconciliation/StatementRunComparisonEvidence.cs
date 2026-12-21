@@ -38,6 +38,30 @@ internal static class StatementRunComparisonEvidence
             Positions = populations.Positions.OrderBy(p => p.PositionId, StringComparer.Ordinal)
         }));
 
+    internal static StatementRunMatchArtifact ForClassificationReplay(StatementRunMatchArtifact expected,
+        StatementRunMatchArtifact retained)
+    {
+        if (retained.BankEvidenceDigest is null || retained.BankEvidenceDigest != expected.BankEvidenceDigest ||
+            retained.CaseMatchEvidence is null || retained.MatchGroupAllocations is null ||
+            retained.CaseMatchEvidence.Values.Concat(retained.MatchGroupAllocations.Values)
+                .Any(m => m.BankActivity?.Classifications is not null))
+            return expected;
+
+        // Only project the recomputed value for the byte comparison. Never rewrite an
+        // artifact, infer historical categories or accept a partially classified payload.
+        return expected with
+        {
+            CaseMatchEvidence = WithoutCategories(expected.CaseMatchEvidence),
+            MatchGroupAllocations = WithoutCategories(expected.MatchGroupAllocations)
+        };
+
+        static IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? WithoutCategories(
+            IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? rows) =>
+            rows?.ToDictionary(p => p.Key, p => p.Value.BankActivity is { } bank
+                ? p.Value with { BankActivity = bank with { Classifications = null } }
+                : p.Value, StringComparer.Ordinal);
+    }
+
     internal static async Task<BankReconciliationReview?> ReviewBankActivityAsync(StatementRunMatchArtifact? artifact,
         Func<Task<InternalReconciliationPopulations>> read, string? reportWorkflowId = null)
     {
@@ -53,12 +77,19 @@ internal static class StatementRunComparisonEvidence
             throw new InvalidDataException("An incomplete bank comparison cannot be certified.");
         var groups = artifact.MatchGroupAllocations.Values;
         var confirmed = groups.Select(m => m.BankActivity).OfType<BankActivityMatchEvidence>().ToArray();
-        var breaks = artifact.CaseMatchEvidence.Values.Select(m => m.BankActivity).OfType<BankActivityMatchEvidence>();
+        var breaks = artifact.CaseMatchEvidence.Values.Select(m => m.BankActivity).OfType<BankActivityMatchEvidence>().ToArray();
+        var categories = confirmed.Concat(breaks).SelectMany(m => m.Classifications ?? [])
+            .DistinctBy(m => m.LineId).GroupBy(m => m.Category, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => new BankMovementCategoryCount(g.Key, g.Count(), g.Count(m => m.ReviewRequired))).ToArray();
         return new(receipt, artifact.BankEvidenceDigest, current,
             confirmed.Sum(m => m.StatementLineIds.Count),
             confirmed.Where(m => m.Status == "Confirmed").Sum(m => m.StatementLineIds.Count),
             groups.Where(m => m.AmountMeasure == "Cash balance").Sum(m => m.SourceAllocations.Count),
-            breaks.Where(m => m.StatementLineIds.Count == 0).Sum(m => m.Feed.Count), reportWorkflowId);
+            breaks.Where(m => m.StatementLineIds.Count == 0).Sum(m => m.Feed.Count), reportWorkflowId)
+        {
+            Categories = categories.Length == 0 ? null : categories
+        };
     }
 
     public static StatementRunMatchArtifact Retain(StatementRunMatchArtifact artifact,

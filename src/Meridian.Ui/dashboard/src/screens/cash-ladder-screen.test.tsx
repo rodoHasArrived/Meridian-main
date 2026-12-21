@@ -61,6 +61,7 @@ describe("Cash Ladder request scope", () => {
     const user = userEvent.setup();
     render(view());
     const region = await screen.findByRole("region", { name: "Daily liquidity" });
+    expect(region).toHaveTextContent("Shortfall detail unavailable");
     expect(region).toHaveTextContent("-50,000.0001 USD");
     expect(region).toHaveTextContent("50,000.0001 USD");
     expect(region).toHaveTextContent(/Jul.*10.*2026/);
@@ -69,6 +70,59 @@ describe("Cash Ladder request scope", () => {
     expect(screen.queryByText("Bond A")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Week A/ }));
     expect(await screen.findByText("Bond A")).toBeInTheDocument();
+  });
+
+  it("follows recurring shortfalls to offsetting settlements, returns focus and isolates account evidence", async () => {
+    const projection = ladder("A", 51000);
+    projection.liquidity = {
+      minimumCash: "49999.9999", minimumCashDate: "2026-07-11", minimumAtOpening: false,
+      additionalFundingRequired: "1000.0001", firstBreachDate: "2026-07-05", firstRecoveryDate: "2026-07-10"
+    };
+    projection.liquidityEpisodes = [
+      { startDate: "2026-07-05", startsAtOpening: true, minimumCashDate: "2026-07-05", minimumAtOpening: true,
+        minimumCash: "50000", additionalFundingRequired: "1000", recoveryDate: "2026-07-10" },
+      { startDate: "2026-07-11", startsAtOpening: false, minimumCashDate: "2026-07-11", minimumAtOpening: false,
+        minimumCash: "49999.9999", additionalFundingRequired: "1000.0001", recoveryDate: null }
+    ];
+    Object.assign(projection.buckets[0], { breachesMinimumBalance: true, outflows: -3500.0001,
+      netFlow: -0.0001, cumulativeCash: 49999.9999 });
+    projection.contributions.push(
+      { ...projection.contributions[0], displayName: "Offset", amount: -2500, baseAmount: -2500, flowType: "Fee" },
+      { ...projection.contributions[0], displayName: "Final settlement", amount: -1000.0001,
+        baseAmount: -1000.0001, flowType: "Redemption", dueDate: "2026-07-11" });
+    getLadder.mockResolvedValueOnce(projection).mockResolvedValueOnce(ladder("B"));
+    const user = userEvent.setup();
+    const { rerender } = render(view("A"));
+    const region = await screen.findByRole("region", { name: "Daily liquidity" });
+    expect(region).toHaveTextContent("Projected shortfalls (2)");
+    expect(region).toHaveTextContent("Below threshold at horizon end");
+    const rows = within(region).getAllByRole("listitem");
+    expect(rows[1]).toHaveTextContent("1,000.0001 USD");
+    expect(within(rows[0]).getAllByRole("link")).toHaveLength(1);
+    await user.clear(screen.getByRole("spinbutton", { name: "Minimum cash balance threshold" }));
+    expect(region).toHaveTextContent("Applied threshold $51,000 USD");
+    const recovery = within(region).getByRole("link", { name: /Shortfall 1 recovery/ });
+    recovery.focus();
+    await user.keyboard("{Enter}");
+    const evidence = screen.getByRole("region", { name: "Settlement evidence" });
+    expect(evidence).toHaveFocus();
+    expect(evidence).toHaveTextContent("Bond A");
+    expect(evidence).toHaveTextContent("Offset");
+    expect(evidence).not.toHaveTextContent("Final settlement");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Return to daily liquidity" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(recovery).toHaveFocus();
+    await user.click(within(region).getByRole("link", { name: /Shortfall 2 start/ }));
+    expect(evidence).toHaveTextContent("Final settlement");
+    expect(evidence).not.toHaveTextContent("Offset");
+    expect(evidence).toHaveTextContent("1,000.0001");
+    expect(getLadder).toHaveBeenCalledTimes(1);
+    expect((await axe(region)).violations).toEqual([]);
+    rerender(view("B"));
+    expect(await screen.findByText("Daily minimum and funding requirement unavailable.")).toBeInTheDocument();
+    expect(screen.queryByText("Final settlement")).not.toBeInTheDocument();
+    expect(screen.queryByText("Return to daily liquidity")).not.toBeInTheDocument();
   });
 
   it("suppresses placeholder figures and drill controls when projection evidence is blocked", async () => {

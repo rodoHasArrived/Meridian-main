@@ -114,7 +114,8 @@ requests reject unavailable sets; partial adjusted OHLC never borrows primary co
 `SecurityRateRepairDtos` describe paged rate-unit repair discovery (candidates, blockers, scan
 issues and continuation), the frozen batch request with its accounting scope and evidence cohort,
 versioned batch commands and per-item outcomes. Action flags describe what the server currently
-permits; they never grant authority beyond the server's own checks.
+permits; they never grant authority beyond the server's own checks. The four fields in
+`SecurityRateRepairSummaryDto` label a picker option and grant no command authority.
 
 `SecurityMasterImpactPreviewReceipt` and its companions describe retained edit-impact evidence:
 tenant/company scope, exact revision and canonical version, previous and proposed terms, book

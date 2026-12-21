@@ -124,6 +124,27 @@ public sealed class SecurityMasterChangeOutboxPostgresTests : IClassFixture<Secu
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task PreparedRouting_CannotBeReplacedOrClaimedBeforeFinalization()
+    {
+        var outbox = new PostgresSecurityMasterChangeOutbox(_fixture.Options);
+        var security = Guid.NewGuid();
+        var revision = Guid.NewGuid();
+        await InsertGovernedChangeAsync(security, revision);
+        var prepared = JsonSerializer.Serialize(new { revisionId = revision, restatementRequired = true, candidates = Array.Empty<Guid>() });
+        var different = JsonSerializer.Serialize(new { revisionId = revision, restatementRequired = false });
+        var final = JsonSerializer.Serialize(new { revisionId = revision, restatementRequired = true });
+
+        (await outbox.PrepareAsync(security, 2, prepared, default)).Should().BeTrue();
+        (await outbox.PrepareAsync(security, 2, prepared, default)).Should().BeTrue();
+        (await outbox.PrepareAsync(security, 2, different, default)).Should().BeFalse();
+        (await outbox.RecordRestatementDecisionAsync(security, 2, different)).Should().BeFalse();
+        (await ClaimAllAsync(outbox, $"pending-{Guid.NewGuid():N}")).Should().NotContain(r => r.SecurityId == security);
+        (await outbox.RecordRestatementDecisionAsync(security, 2, final)).Should().BeTrue();
+        (await outbox.FindPreparedAsync(security, revision, default)).Should().BeNull();
+        (await outbox.PrepareAsync(security, 2, different, default)).Should().BeFalse();
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task Decision_JoinsUncommittedAppendAndRollsBackWithPublication()
     {
         var outbox = new PostgresSecurityMasterChangeOutbox(_fixture.Options);

@@ -101,7 +101,7 @@ export function TradingOrderTicketForm({ orderTicket, preview }: {
         {orderTicket.termsBlocker && (
           <p className="text-xs text-warning" role="status">{orderTicket.termsBlocker}</p>
         )}
-        <span className="sr-only" aria-live="polite">{orderTicket.statusAnnouncement}</span>
+        <span className="sr-only" aria-live="polite">{orderTicket.journalFeedback ? null : orderTicket.statusAnnouncement}</span>
 
         {orderTicket.phase !== "reconciliation" && preview}
 

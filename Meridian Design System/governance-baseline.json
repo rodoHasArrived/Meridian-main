@@ -15,7 +15,6 @@
     "components/**/*.prompt.md",
     "guidelines/*.card.html",
     "guidelines/*.md",
-    "src/Meridian.Ui/dashboard/src/styles/index.css",
     "templates/*/*.jsx",
     "tokens/*.css",
     "ui_kits/dashboard/components.jsx",
@@ -82,8 +81,7 @@
     "preview/design-standards.html",
     "preview/institutional-workstation.html",
     "preview/spacing-radii.html",
-    "preview/state-patterns.html",
-    "src/Meridian.Ui/dashboard/src/styles/index.css"
+    "preview/state-patterns.html"
   ],
   "gradient_allowed": [
     "colors_and_type.css",
@@ -94,7 +92,6 @@
     "preview/charts-heatmap.html",
     "preview/charts-volsurface.html",
     "ui_kits/plottool_workstation.html",
-    "src/Meridian.Ui/dashboard/src/styles/index.css",
     "ui_kits/security_master.html",
     "ui_kits/security_master-company.html",
     "ui_kits/security_master-print.html"

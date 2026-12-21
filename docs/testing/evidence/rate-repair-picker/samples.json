@@ -1,0 +1,214 @@
+{
+  "query": {
+    "full": {
+      "payload": 53425442,
+      "allocations": 83174800,
+      "durationMs": 1281.931
+    },
+    "summary": {
+      "payload": 3674,
+      "allocations": 0,
+      "durationMs": 306.9127
+    }
+  },
+  "api": [
+    {
+      "name": "full",
+      "run": 0,
+      "elapsed": 2671.2255,
+      "length": 8203675
+    },
+    {
+      "name": "summary",
+      "run": 0,
+      "elapsed": 152.7611,
+      "length": 7775
+    },
+    {
+      "name": "summary",
+      "run": 1,
+      "elapsed": 155.4415,
+      "length": 7775
+    },
+    {
+      "name": "full",
+      "run": 1,
+      "elapsed": 3197.4557,
+      "length": 8203675
+    },
+    {
+      "name": "full",
+      "run": 2,
+      "elapsed": 2426.7529,
+      "length": 8203675
+    },
+    {
+      "name": "summary",
+      "run": 2,
+      "elapsed": 209.3264,
+      "length": 7775
+    },
+    {
+      "name": "summary",
+      "run": 3,
+      "elapsed": 148.2377,
+      "length": 7775
+    },
+    {
+      "name": "full",
+      "run": 3,
+      "elapsed": 2505.2965,
+      "length": 8203675
+    },
+    {
+      "name": "full",
+      "run": 4,
+      "elapsed": 2022.4928,
+      "length": 8203675
+    },
+    {
+      "name": "summary",
+      "run": 4,
+      "elapsed": 230.7244,
+      "length": 7775
+    },
+    {
+      "name": "summary",
+      "run": 5,
+      "elapsed": 143.0552,
+      "length": 7775
+    },
+    {
+      "name": "full",
+      "run": 5,
+      "elapsed": 2287.6428,
+      "length": 8203675
+    },
+    {
+      "name": "full",
+      "run": 6,
+      "elapsed": 2228.1066,
+      "length": 8203675
+    },
+    {
+      "name": "summary",
+      "run": 6,
+      "elapsed": 190.4562,
+      "length": 7775
+    }
+  ],
+  "browser": [
+    {
+      "mode": "full",
+      "run": 0,
+      "ms": 707.5,
+      "bytes": 8204450,
+      "requests": 2
+    },
+    {
+      "mode": "full",
+      "run": 1,
+      "ms": 397.89999999990687,
+      "bytes": 8204450,
+      "requests": 2
+    },
+    {
+      "mode": "full",
+      "run": 2,
+      "ms": 290.3000000002794,
+      "bytes": 8204450,
+      "requests": 2
+    },
+    {
+      "mode": "full",
+      "run": 3,
+      "ms": 364,
+      "bytes": 8204450,
+      "requests": 2
+    },
+    {
+      "mode": "full",
+      "run": 4,
+      "ms": 591.1000000000931,
+      "bytes": 8204450,
+      "requests": 2
+    },
+    {
+      "mode": "full",
+      "run": 5,
+      "ms": 325.60000000009313,
+      "bytes": 8204450,
+      "requests": 2
+    },
+    {
+      "mode": "full",
+      "run": 6,
+      "ms": 384.3000000002794,
+      "bytes": 8204450,
+      "requests": 2
+    },
+    {
+      "mode": "full",
+      "run": 7,
+      "ms": 188.6999999997206,
+      "bytes": 8204450,
+      "requests": 2
+    },
+    {
+      "mode": "summary",
+      "run": 0,
+      "ms": 567.8999999999069,
+      "bytes": 8550,
+      "requests": 2
+    },
+    {
+      "mode": "summary",
+      "run": 1,
+      "ms": 52.39999999990687,
+      "bytes": 8550,
+      "requests": 2
+    },
+    {
+      "mode": "summary",
+      "run": 2,
+      "ms": 58.799999999813735,
+      "bytes": 8550,
+      "requests": 2
+    },
+    {
+      "mode": "summary",
+      "run": 3,
+      "ms": 85,
+      "bytes": 8550,
+      "requests": 2
+    },
+    {
+      "mode": "summary",
+      "run": 4,
+      "ms": 62,
+      "bytes": 8550,
+      "requests": 2
+    },
+    {
+      "mode": "summary",
+      "run": 5,
+      "ms": 56.299999999813735,
+      "bytes": 8550,
+      "requests": 2
+    },
+    {
+      "mode": "summary",
+      "run": 6,
+      "ms": 46.39999999990687,
+      "bytes": 8550,
+      "requests": 2
+    },
+    {
+      "mode": "summary",
+      "run": 7,
+      "ms": 40,
+      "bytes": 8550,
+      "requests": 2
+    }
+  ]
+}
