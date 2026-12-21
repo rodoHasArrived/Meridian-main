@@ -1,0 +1,287 @@
+// Client for the account-activity exchange (/api/portfolio/activity-exchange). Profiles, stages and
+// the activity register are retained evidence, so reads never fall back to development fixtures.
+// `retainAccountActivityStage` appends source observations to the register; nothing here posts.
+import { apiGetBlob, apiGetJson, apiPostFileBody, apiPostJson, apiPutJson, type ApiRequestOptions } from "@/lib/api/http-client";
+import type { HoldingsDiagnostic, HoldingsReconciliationStatus, HoldingsStageStatus } from "@/lib/api/holdings-migration.api";
+import {
+  activityExchangeJournalPreviewEndpoint,
+  activityExchangeProfileEndpoint,
+  activityExchangeProfilesEndpoint,
+  activityExchangeRegisterExportEndpoint,
+  activityExchangeRollForwardEndpoint,
+  activityExchangeStageEndpoint,
+  activityExchangeStageExportEndpoint,
+  activityExchangeStageRetainEndpoint,
+  activityExchangeStageRetentionEndpoint,
+  activityExchangeStagesEndpoint,
+  activityExchangeStageUploadEndpoint,
+  holdingsMigrationStagesEndpoint,
+  type ActivityCashDateBasis,
+  type ActivityStageExport,
+  type RollForwardActivitySource
+} from "@/lib/workstation-endpoints";
+
+export type { ActivityCashDateBasis, ActivityStageExport, RollForwardActivitySource };
+
+/** The canonical v1 profile the server always provides; it reads files already in Meridian's activity format. */
+export const CANONICAL_ACTIVITY_PROFILE_ID = "meridian-account-activity-v1";
+
+export type ActivityCashSign = "InflowPositive" | "OutflowPositive" | "UnsignedByActivityType";
+
+export interface AccountActivityProfile {
+  profileId: string;
+  sourceSystem: string;
+  columns: Record<string, string>;
+  /** Null is sent when the operator has not chosen; the server refuses it, because there is no default. */
+  cashSign: ActivityCashSign | null;
+  dateFormat: string;
+  decimalConvention: "Point" | "Comma";
+  constants?: Record<string, string> | null;
+  activityTypeValues?: Record<string, string> | null;
+  delimiter: string;
+}
+
+export interface AccountActivityProfileRecord {
+  profile: AccountActivityProfile;
+  revision: number;
+  profileHash: string;
+  savedBy: string;
+  savedAtUtc: string;
+}
+
+export interface AccountActivityProfileList {
+  profiles: AccountActivityProfileRecord[];
+  unreadable: number;
+}
+
+export type ActivityType =
+  | "Buy" | "Sell" | "Dividend" | "Interest" | "Fee" | "Deposit" | "Withdrawal" | "TransferIn" | "TransferOut" | "LoanRepayment";
+export type ActivityRowDisposition = "Accepted" | "Rejected" | "Duplicate" | "Superseded";
+export type ActivityClassification = "New" | "Unchanged" | "Revision" | "Conflict" | "Stale";
+export type ActivityStageStatus = "Ready" | "ReadyWithExclusions" | "Blocked";
+
+export interface ActivityComponent {
+  componentId: string;
+  amount: number | null;
+  currency: string | null;
+  sourceField: string;
+  sourceTransactionId: string | null;
+  sourceRevision: number;
+}
+
+export interface ActivityJournalLine {
+  lineId: string;
+  accountPath: string;
+  side: "Debit" | "Credit";
+  amount: number;
+  currency: string;
+  description?: string | null;
+  economicComponentId?: string | null;
+}
+
+export interface ActivityJournalPreview {
+  classification: string;
+  ruleId: string;
+  cash: ActivityComponent;
+  components: ActivityComponent[];
+  remainingCashDifference: number | null;
+  reviewReason: string | null;
+  journalLines: ActivityJournalLine[];
+}
+
+export interface StagedActivityRow {
+  rowNumber: number;
+  disposition: ActivityRowDisposition;
+  classification: ActivityClassification | null;
+  activityType: ActivityType | null;
+  accountId: string | null;
+  tradeDate: string | null;
+  settlementDate: string | null;
+  instrumentIdType: string | null;
+  instrumentId: string | null;
+  quantity: number | null;
+  price: number | null;
+  grossAmount: number | null;
+  fees: number | null;
+  netCashAmount: number | null;
+  currency: string | null;
+  sourceTransactionId: string | null;
+  sourceRevision: number;
+  supersedesContentHash: string | null;
+  sourceValues: string[];
+  journalPreview?: ActivityJournalPreview | null;
+}
+
+export interface ActivityCurrencyTotals {
+  currency: string;
+  cashRows: number;
+  inflows: number;
+  outflows: number;
+  netCash: number;
+  knownFees: number;
+  unknownFeeRows: number;
+}
+
+export interface AccountActivityStageSummary {
+  stageId: string;
+  profileId: string;
+  profileRevision: number;
+  sourceSystem: string;
+  sourceFileName: string;
+  accountId: string | null;
+  firstTradeDate: string | null;
+  lastTradeDate: string | null;
+  stagedBy: string;
+  stagedAtUtc: string;
+  status: ActivityStageStatus;
+}
+
+export interface AccountActivityStage extends AccountActivityStageSummary {
+  stageHash: string;
+  sourceBytes: number;
+  registerEntries: number;
+  historyClaim: string;
+  sourceHeaders: string[];
+  unmappedColumns: string[];
+  rows: StagedActivityRow[];
+  diagnostics: HoldingsDiagnostic[];
+  controlTotals: {
+    rows: number;
+    rowsByType: Record<string, number>;
+    currencies: ActivityCurrencyTotals[];
+    instruments: { instrumentKey: string; quantityIn: number; quantityOut: number; netQuantity: number }[];
+  };
+}
+
+export interface RetainedStageList<T> {
+  stages: T[];
+  truncated: boolean;
+  unreadable: number;
+}
+
+export interface HoldingsStageSummary {
+  stageId: string;
+  profileId: string;
+  profileRevision: number;
+  sourceSystem: string;
+  sourceFileName: string;
+  accountId: string | null;
+  asOfDate: string | null;
+  stagedBy: string;
+  stagedAtUtc: string;
+  status: HoldingsStageStatus;
+}
+
+export interface AccountActivityRetentionReceipt {
+  stageId: string;
+  stageHash: string;
+  sourceSystem: string;
+  accountId: string;
+  alreadyRetained: boolean;
+  newTransactions: number;
+  revisions: number;
+  unchanged: number;
+  excluded: number;
+  headHash: string;
+  registerEntries: number;
+  retainedBy: string;
+  retainedAtUtc: string;
+}
+
+export type AccountActivityRetentionState = "Open" | "NothingToRetain" | "Blocked" | "Outdated" | "Retained";
+
+export interface AccountActivityStageRetention {
+  stageId: string;
+  state: AccountActivityRetentionState;
+  detail: string;
+  registerEntries: number;
+  receipt: AccountActivityRetentionReceipt | null;
+}
+
+export type RollForwardLineStatus = "Matched" | "Break" | "NotComparable";
+
+export interface AccountActivityRollForwardReport {
+  openingLabel: string;
+  activityLabel: string;
+  closingLabel: string;
+  accountId: string;
+  openingAsOf: string;
+  closingAsOf: string;
+  cashDateBasis: ActivityCashDateBasis;
+  status: HoldingsReconciliationStatus;
+  activityRowsInWindow: number;
+  activityRowsOutsideWindow: number;
+  instruments: {
+    instrumentKey: string; opening: number; activityDelta: number; expectedClosing: number;
+    actualClosing: number | null; difference: number | null; status: RollForwardLineStatus;
+  }[];
+  cash: {
+    currency: string; opening: number | null; activityNet: number; activityRows: number; expectedClosing: number | null;
+    actualClosing: number | null; difference: number | null; status: RollForwardLineStatus; note: string | null;
+  }[];
+  notes: string[];
+  historyClaim: string;
+}
+
+/** The most the server lists in one call. */
+export const RETAINED_STAGE_LIST_LIMIT = 100;
+
+const evidenceRead = { allowDevelopmentFallback: false } as const;
+
+export function listAccountActivityProfiles(options: ApiRequestOptions = {}) {
+  return apiGetJson<AccountActivityProfileList>(activityExchangeProfilesEndpoint(), { ...options, ...evidenceRead });
+}
+
+export function saveAccountActivityProfile(profile: AccountActivityProfile, options: ApiRequestOptions = {}) {
+  return apiPutJson<AccountActivityProfileRecord>(activityExchangeProfileEndpoint(profile.profileId), profile, options);
+}
+
+export function listAccountActivityStages(options: ApiRequestOptions = {}) {
+  return apiGetJson<RetainedStageList<AccountActivityStageSummary>>(activityExchangeStagesEndpoint(), { ...options, ...evidenceRead });
+}
+
+/** Staged holdings snapshots: the opening and closing populations a roll-forward compares. */
+export function listHoldingsMigrationStages(limit?: number, options: ApiRequestOptions = {}) {
+  return apiGetJson<RetainedStageList<HoldingsStageSummary>>(holdingsMigrationStagesEndpoint(limit), { ...options, ...evidenceRead });
+}
+
+export function stageAccountActivityFile(profileId: string, file: File, options: ApiRequestOptions = {}) {
+  return apiPostFileBody<AccountActivityStage>(activityExchangeStageUploadEndpoint(profileId, file.name), file, options);
+}
+
+export function getAccountActivityStage(stageId: string, options: ApiRequestOptions = {}) {
+  return apiGetJson<AccountActivityStage>(activityExchangeStageEndpoint(stageId), { ...options, ...evidenceRead });
+}
+
+export function getAccountActivityRetention(stageId: string, options: ApiRequestOptions = {}) {
+  return apiGetJson<AccountActivityStageRetention>(activityExchangeStageRetentionEndpoint(stageId), { ...options, ...evidenceRead });
+}
+
+/** Appends exactly the previewed new transactions and corrections. Retrying a retained stage appends nothing. */
+export function retainAccountActivityStage(
+  stageId: string, request: { expectedStageHash: string; retainWithExclusions: boolean }, options: ApiRequestOptions = {}
+) {
+  return apiPostJson<AccountActivityRetentionReceipt>(activityExchangeStageRetainEndpoint(stageId), request, options);
+}
+
+export function downloadAccountActivityStage(stageId: string, kind: ActivityStageExport, options: ApiRequestOptions = {}) {
+  return apiGetBlob(activityExchangeStageExportEndpoint(stageId, kind), options);
+}
+
+export function downloadAccountActivityRegister(sourceSystem: string, accountId: string, format: "csv" | "xlsx", options: ApiRequestOptions = {}) {
+  return apiGetBlob(activityExchangeRegisterExportEndpoint(sourceSystem, accountId, format), options);
+}
+
+/** Evaluates one measured row against a fund's posting rules. Read-only: it creates no journal. */
+export function previewAccountActivityJournal(
+  stageId: string, rowNumber: number, query: { fundProfileId: string; ledgerBookId?: string | null }, options: ApiRequestOptions = {}
+) {
+  return apiPostJson<ActivityJournalPreview>(activityExchangeJournalPreviewEndpoint(stageId, rowNumber, query), undefined, options);
+}
+
+export function rollForwardAccountActivity(
+  query: { openingStageId: string; closingStageId: string; cashDateBasis: ActivityCashDateBasis } & RollForwardActivitySource,
+  options: ApiRequestOptions = {}
+) {
+  return apiGetJson<AccountActivityRollForwardReport>(activityExchangeRollForwardEndpoint(query), { ...options, ...evidenceRead });
+}

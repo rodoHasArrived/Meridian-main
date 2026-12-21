@@ -9,6 +9,7 @@ import {
   reconcileHoldingsMigration,
   stageHoldingsMigrationFile
 } from "@/lib/api/holdings-migration.api";
+import { listHoldingsMigrationStages } from "@/lib/api/account-activity.api";
 import { PortfolioHoldingsMigrationScreen } from "@/screens/portfolio-holdings-migration-screen";
 import { ACCOUNT_ID, BOOK_ID, PERIOD_ID, RUN_ID, profileRecord, reportFixture, runFixture, stageFixture } from "@/screens/portfolio-holdings-migration.fixtures";
 import { renderWithRouter } from "@/test/render";
@@ -28,6 +29,10 @@ vi.mock("@/lib/api/holdings-migration.api", async (importOriginal) => {
     downloadHoldingsMigrationRunHoldings: vi.fn()
   };
 });
+
+vi.mock("@/lib/api/account-activity.api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/account-activity.api")>()), listHoldingsMigrationStages: vi.fn()
+}));
 
 const route = "/portfolio/holdings-migration";
 
@@ -57,6 +62,7 @@ function fillAcceptForm() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(listHoldingsMigrationStages).mockResolvedValue({ stages: [], truncated: false, unreadable: 0 });
 });
 
 describe("PortfolioHoldingsMigrationScreen", () => {
@@ -212,5 +218,15 @@ describe("PortfolioHoldingsMigrationScreen", () => {
     expect(reconcileHoldingsMigration).toHaveBeenCalledWith({ sourceStageId: "stage-aaaa", destinationStageId: "stage-bbbb", destinationRunId: null });
     expect(within(report).getByText("Breaks detected")).toBeInTheDocument();
     expect(within(report).getByRole("table", { name: "Monetary breaks" })).toHaveTextContent("-100.25 USD");
+  });
+
+  it("opens a listed stage without its id and offers it as an opening snapshot", async () => {
+    vi.mocked(listHoldingsMigrationStages).mockResolvedValue({ stages: [stageFixture()], truncated: false, unreadable: 0 });
+    vi.mocked(getHoldingsMigrationStage).mockResolvedValue(stageFixture());
+    renderScreen();
+    fireEvent.click(await screen.findByRole("button", { name: /Open stage legacy\.csv/ }));
+    expect(await screen.findByLabelText("Stage summary")).toBeInTheDocument();
+    expect(getHoldingsMigrationStage).toHaveBeenCalledWith("stage-aaaa", expect.anything());
+    expect(screen.getByRole("link", { name: "Check them in Account activity" })).toHaveAttribute("href", "/portfolio/account-activity?openingStageId=stage-aaaa");
   });
 });
