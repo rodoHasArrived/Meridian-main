@@ -269,6 +269,16 @@ economic lines need distinct inverses and one reversal line cannot satisfy two p
 The camt.053 and BAI2 connectors emit the closing booked balance by default; only an explicit
 `StatementBalanceRole.Opening` (used by shadow onboarding) emits the opening balance instead.
 
+OFX/QFX imports decode UTF-8 strictly and block the entire import on invalid bytes. An OFX 1.x
+`ENCODING:USASCII` / `CHARSET:1252` header is accepted only with ASCII-only content; non-ASCII
+legacy encodings are unsupported. Other or incomplete OFX encoding declarations and non-UTF-8 or
+malformed, duplicate or misplaced XML declarations block rather than guess. Other processing
+instructions, including `xml-stylesheet`, are not XML declarations. An XML declaration without
+encoding defaults to UTF-8; undeclared input is also interpreted as
+UTF-8; valid UTF-8 bytes alone cannot identify a misdeclared legacy export. Synthetic regression
+fixtures cover the policy; live institution compatibility is untested. LibOFX informed the encoding
+research only: this implementation does not copy LibOFX source.
+
 All six shipped statement connectors capture executed mapping semantics at parse time. Display labels and review notes do not change that fingerprint; fields, activity mappings, culture, date formats and CSV options do. The retained import supplies comparison proof on replay. Legacy artifact upgrade verifies the original shape and adopts retained bytes without inventing mapping evidence.
 
 Configured reconciliation assignment ranks every available tolerated dimension by its own allowed variance: quantities, cash or market value, observed price, and settlement distance. Missing one-sided prices remain unavailable. Rule-list precedence and retained applied-rule evidence are unchanged.
@@ -815,6 +825,12 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   external-account scope before provider access.
 - `Banking/` - payment initiation, approval/rejection workflow, bank-side transaction records,
   deterministic transaction seeding, and PostgreSQL-backed banking persistence adapter.
+  `PaymentCommandRules` shares payment initiation, human-origin, rejection-reason and currency
+  remediation validation, plus pending-payment selection; atomic review and evidence writes remain
+  backend-owned.
+
+`ConfiguredLedgerAccountResolver` can be composed without accounting configuration, but refuses
+account resolution when its host has no authoritative configuration service.
 
 ## Important workflows
 
@@ -910,7 +926,7 @@ posting/approval/close gates; `IReconciliationBreakQueueRepository` and
 synchronization. The adapter and its casework handoff may attach retained evidence, but they do not
 post, approve, or close on an operator's behalf.
 
-The statement-run workflow reconciles each imported statement against Meridian's own book rather than against itself: `StatementRunWorkflowService` resolves internal positions, cash, and ledger transactions through `IInternalReconciliationPopulationProvider` (default: an empty book, so every row is a genuine unmatched break) and runs the shared `StatementMatchingEngine` across positions, cash, and transactions in exact / tolerance / candidate / unmatched tiers. Foreign-currency amounts normalize to the reporting base currency through a fail-closed `IReconciliationFxRateProvider` (identity-only by default, so cross-currency lines break unless a rate is configured); cash matching retains its original currency identity after conversion so distinct per-currency balances cannot cross-match. Both statement-only and internal-only records surface as breaks with a truthful tolerance-breached flag and engine-sourced confidence. A real `IFxRateProvider` implementation (`InMemoryFxRateProvider`, identity/inverse/triangulation with as-of selection) is available to the execution and ledger layers.
+The statement-run workflow reconciles each imported statement against Meridian's own book rather than against itself: `StatementRunWorkflowService` resolves internal positions, cash, and ledger transactions through `IInternalReconciliationPopulationProvider` (default: an empty book, so every row is a genuine unmatched break) and runs the shared `StatementMatchingEngine` across positions, cash, and transactions in exact / tolerance / candidate / unmatched tiers. Foreign-currency amounts normalize to the reporting base currency through a fail-closed `IReconciliationFxRateProvider` (identity-only by default, so cross-currency lines break unless a rate is configured); cash matching retains its original currency identity after conversion so distinct per-currency balances cannot cross-match. Both statement-only and internal-only records surface as breaks with a truthful tolerance-breached flag and engine-sourced confidence.
 Import services capture bounded raw and canonical bytes once, compute authoritative SHA-256 values
 from those snapshots, validate any caller-supplied hash only as an assertion, and parse the same
 captured bytes. Canonical CSV rendering uses reversible RFC-style quoting for commas, quotes, and

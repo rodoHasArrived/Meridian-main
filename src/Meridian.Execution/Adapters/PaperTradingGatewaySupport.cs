@@ -112,9 +112,8 @@ internal sealed class PaperTradingGatewayTradingParameters
                 return null;
             }
 
-            var result = await _securityMaster.GetTradingParametersAsync(
+            var result = await _securityMaster.GetCurrentTradingParametersAsync(
                 detail.SecurityId,
-                DateTimeOffset.UtcNow,
                 ct).ConfigureAwait(false);
 
             TryCache(cacheKey, result);

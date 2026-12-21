@@ -16,7 +16,28 @@ public sealed class AccountCashForecastService(IAccountCashForecastStore store) 
         // Reject it here as caller input so it surfaces as validation rather than unavailable evidence.
         if (request.RecordedAtUtc == default || request.RecordedAtUtc.Offset != TimeSpan.Zero)
             throw new ArgumentException("Forecast recording time must be an explicit UTC instant.", nameof(request));
-        return _store.AppendAsync(AccountCashForecastEngine.Build(request), ct);
+        var snapshot = AccountCashForecastEngine.Build(request);
+        foreach (var flow in snapshot.Inputs.Flows)
+        {
+            if (flow.FactorReceipt is not { } receipt)
+                continue;
+            var source = flow.Provenance;
+            var replay = AccountCashForecastProjectionAdapter.FromFactorPaydown(request.Scope, flow.FlowId,
+                new(flow.SecurityId.GetValueOrDefault(), receipt.PositionId, receipt.PositionVersion,
+                    receipt.PositionVersion, receipt.HeldFace, receipt.PriorFactor, receipt.CurrentFactor,
+                    flow.Currency, flow.EconomicDate.GetValueOrDefault(), receipt.OccurredAtUtc,
+                    source.SourceDomain, source.SourceEntityId, source.SourceContentHash, [source.Evidence.EvidenceUri]),
+                flow.SettlementDate.GetValueOrDefault(), flow.CashReceiptDate.GetValueOrDefault(), source, flow.SupersedesVersionId);
+            // Imported receipts have their own reviewed run/version identifiers. They cannot
+            // embed identifiers derived from the hash of the document containing them.
+            if (flow.Status != replay.Status || flow.FlowType != replay.FlowType ||
+                flow.ProjectionRunId.GetValueOrDefault() == Guid.Empty ||
+                flow.ProjectionEngineVersion != replay.ProjectionEngineVersion ||
+                flow.Amount != replay.Amount || receipt != replay.FactorReceipt ||
+                flow.EconomicDate != source.Evidence.EffectiveDate)
+                throw new ArgumentException("Factor receipt does not reproduce the retained expectation.", nameof(request));
+        }
+        return _store.AppendAsync(snapshot, ct);
     }
 
     public async Task<AccountCashForecastSnapshotDto?> GetAsync(AccountCashForecastScopeDto scope, string snapshotId, CancellationToken ct = default)

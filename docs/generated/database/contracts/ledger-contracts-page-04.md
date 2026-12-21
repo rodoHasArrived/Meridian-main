@@ -2,11 +2,33 @@
 
 # `ledger-contracts` data objects - page 4 of 9
 
-Objects 241-320 of 689. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 691. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_CertifyAccountingReportPackageRequestDto["CertifyAccountingReportPackageRequestDto"] {
+        +OperationsActionOriginDto ActionOrigin
+        +string Actor
+        +string? CompanyId
+        +string? CorrelationId
+        +IReadOnlyList~string~ EvidenceLinks
+        +string Notes
+        +string PackageId
+        +string? TenantId
+    }
+    class Meridian_Contracts_Ledger_ChartOfAccountsNodeDto["ChartOfAccountsNodeDto"] {
+        +string? AccountCode
+        +string AccountName
+        +string AccountType
+        +string? FinancialAccountId
+        +IntercompanyAccountRoleDto? IntercompanyRole
+        +bool IsArchived
+        +string NodeId
+        +string? ParentPath
+        +string Path
+        +string? Symbol
+    }
     class Meridian_Contracts_Ledger_CloseCalendarMilestoneDto["CloseCalendarMilestoneDto"] {
         +int ApprovedSignOffCount
         +string? BlockerReason
@@ -656,18 +678,6 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_DecideIntercompanyAccrualScheduleRequest["DecideIntercompanyAccrualScheduleRequest"] {
         +IntercompanyAccrualScheduleActionDto Action
-        +long ExpectedVersion
-        +string? Reason
-        +Guid RequestId
-    }
-    class Meridian_Contracts_Ledger_DecideIntercompanyConfirmationClosePolicyRequest["DecideIntercompanyConfirmationClosePolicyRequest"] {
-        +IntercompanyConfirmationClosePolicyActionDto Action
-        +long ExpectedVersion
-        +string? Reason
-        +Guid RequestId
-    }
-    class Meridian_Contracts_Ledger_DecideIntercompanyObligationHorizonRequest["DecideIntercompanyObligationHorizonRequest"] {
-        +IntercompanyObligationHorizonActionDto Action
         +long ExpectedVersion
         +string? Reason
         +Guid RequestId

@@ -1,6 +1,6 @@
 {
   "$schema": "venue-mapping-schema",
-  "version": 1,
+  "version": 2,
   "description": "Provider-specific venue identifiers to ISO 10383 MIC (Market Identifier Code) mapping. Key format: 'PROVIDER:raw_venue' -> ISO MIC.",
   "mappings": {
     "ALPACA": {
@@ -29,23 +29,27 @@
       "FINRA": "FINN"
     },
     "POLYGON": {
-      "1": "XNYS",
-      "2": "XASE",
-      "3": "ARCX",
-      "4": "XNAS",
-      "5": "XBOS",
-      "6": "XPHL",
-      "7": "BATY",
-      "8": "BATS",
-      "9": "IEXG",
-      "10": "EDGX",
-      "11": "EDGA",
-      "12": "XCHI",
-      "14": "FINN",
-      "15": "XCBO",
-      "16": "MEMX",
-      "17": "MIHI",
-      "19": "LTSE"
+      "1": "XASE",
+      "2": "XBOS",
+      "3": "XCIS",
+      "4": null,
+      "5": null,
+      "6": null,
+      "7": "EDGA",
+      "8": "EDGX",
+      "9": "XCHI",
+      "10": "XNYS",
+      "11": "ARCX",
+      "12": "XNAS",
+      "13": null,
+      "14": "LTSE",
+      "15": "IEXG",
+      "16": null,
+      "17": "XPHL",
+      "18": "BATY",
+      "19": "BATS",
+      "20": "EPRL",
+      "21": "MEMX"
     },
     "IB": {
       "ISLAND": "XNAS",

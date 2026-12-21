@@ -94,6 +94,46 @@ public sealed class StorageLifecycleEndpointsTests : TempDirectoryTestBase
     }
 
     [Fact]
+    public async Task OrphanPreview_ExplainsEachCandidate_AndDeletesNothing()
+    {
+        var marked = Path.Combine(StorageRoot, "DELETED_SPY", "Trade", "2024-01-02.jsonl");
+        var journal = Path.Combine(StorageRoot, "ledger", "_temp", "journal.jsonl");
+        foreach (var path in new[] { marked, journal })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, "{\"price\":472.65}\n");
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-400));
+        }
+
+        await using var app = await CreateAppAsync(UserPermission.ViewDiagnostics, actor: "viewer");
+        app.Services.GetRequiredService<IFileMaintenanceService>().FindOrphansAsync(Arg.Any<CancellationToken>())
+            .Returns(new OrphanReport(DateTime.UtcNow,
+                [
+                    new OrphanedFile(marked, "symbol_marked_deleted", 18, DateTime.UtcNow.AddDays(-400)),
+                    new OrphanedFile(journal, "temporary_file", 18, DateTime.UtcNow.AddDays(-400))
+                ], 36));
+        using var client = app.GetTestClient();
+
+        using var invalid = await client.GetAsync($"{UiApiRoutes.StorageLifecycleOrphanPreview}?orphanAgeDays=0");
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        using var response = await client.GetAsync(UiApiRoutes.StorageLifecycleOrphanPreview);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var preview = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        preview.GetProperty("orphanCount").GetInt32().Should().Be(2);
+        preview.GetProperty("orphanAgeDays").GetInt32().Should().Be(7);
+        preview.GetProperty("eligibleCount").GetInt32().Should().Be(0, "no dependency source is registered in this host");
+        var decisions = preview.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("assessment").GetProperty("decision").GetString())
+            .ToArray();
+        decisions.Should().BeEquivalentTo(
+            nameof(MarketDataDispositionDecision.BlockedByIncompleteCoverage),
+            nameof(MarketDataDispositionDecision.BlockedByUnidentifiedScope));
+        File.Exists(marked).Should().BeTrue();
+        File.Exists(journal).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task ArchiveIntegrity_ReportsAnAlteredArchive_AndRefusesAnUnreadableLog()
     {
         var log = new MarketDataTierTransitionLog(StorageRoot);

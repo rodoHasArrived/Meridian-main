@@ -7,6 +7,15 @@ namespace Meridian.Tests.FinancialOperations.Ledger;
 
 public sealed class ConfiguredLedgerAccountResolverTests
 {
+    [Fact]
+    public async Task Resolve_without_accounting_configuration_refuses_to_guess_a_mapping()
+    {
+        var resolver = new ConfiguredLedgerAccountResolver();
+        var request = new ConfiguredLedgerAccountRequestDto("tenant", null, "fund", Guid.NewGuid(), "Assets:Cash", "Asset", "v1");
+        var resolve = () => resolver.ResolveAsync(request);
+        await resolve.Should().ThrowAsync<InvalidOperationException>().WithMessage("*configuration is unavailable*");
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("duplicate")]

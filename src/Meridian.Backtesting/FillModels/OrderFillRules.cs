@@ -1,28 +1,50 @@
 using Meridian.Backtesting.Sdk;
+using Meridian.Contracts.Domain.Models;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Backtesting.FillModels;
 
-/// <summary>
-/// Order rules that do not depend on the kind of market data a fill model reads: what a stop
-/// order becomes once triggered, and how a fill price is placed on an instrument's tick grid.
-/// </summary>
+/// <summary>Maps SDK orders and market observations to the pure F# fill rules.</summary>
 internal static class OrderFillRules
 {
-    /// <summary>
-    /// The order type to execute as on this event: a triggered stop-market executes as a market
-    /// order and a triggered stop-limit as a limit order. An untriggered stop is not executable
-    /// and returns <c>null</c>.
-    /// </summary>
-    public static OrderType? GetExecutableType(OrderType originalType, bool triggered)
+    private static FillOrderKind Kind(OrderType type) => type switch
     {
-        return originalType switch
+        OrderType.Market => FillOrderKind.Market,
+        OrderType.Limit => FillOrderKind.Limit,
+        OrderType.StopMarket => FillOrderKind.StopMarket,
+        OrderType.StopLimit => FillOrderKind.StopLimit,
+        _ => FillOrderKind.Unsupported
+    };
+
+    internal static TriggerDecision EvaluateBook(Order order, LOBSnapshot book)
+    {
+        var isBuy = order.Quantity > 0;
+        decimal? bestPrice = null;
+        if (!order.IsTriggered && order.StopPrice.HasValue)
         {
-            OrderType.Market => OrderType.Market,
-            OrderType.Limit => OrderType.Limit,
-            OrderType.StopMarket when triggered => OrderType.Market,
-            OrderType.StopLimit when triggered => OrderType.Limit,
-            _ => null
-        };
+            if (isBuy && book.Asks.Count > 0)
+                bestPrice = book.Asks.Min(static level => level.Price);
+            else if (!isBuy && book.Bids.Count > 0)
+                bestPrice = book.Bids.Max(static level => level.Price);
+        }
+
+        return FillRules.ResolveTrigger(Kind(order.Type), isBuy, order.IsTriggered, order.StopPrice, bestPrice);
+    }
+
+    internal static (TriggerDecision Trigger, decimal? Price) EvaluateBar(
+        Order order, HistoricalBar bar, FillConservatism conservatism) =>
+        FillRules.EvaluateBar(Kind(order.Type), order.Quantity > 0, order.IsTriggered,
+            conservatism == FillConservatism.Conservative, order.StopPrice, order.LimitPrice,
+            bar.Open, bar.High, bar.Low, bar.Close);
+
+    /// <summary>
+    /// Moves <paramref name="price"/> against the order by <paramref name="slippageBasisPoints"/>:
+    /// up for a buy, down for a sell.
+    /// </summary>
+    public static decimal ApplySlippage(decimal price, decimal slippageBasisPoints, bool isBuy)
+    {
+        var slip = price * (slippageBasisPoints / 10_000m);
+        return isBuy ? price + slip : price - slip;
     }
 
     /// <summary>
@@ -30,9 +52,11 @@ internal static class OrderFillRules
     /// exact half-ticks going to the even multiple. A symbol with no positive tick size is
     /// returned unchanged.
     /// </summary>
-    public static decimal SnapToTick(decimal price, string symbol, IReadOnlyDictionary<string, decimal>? tickSizes)
+    public static decimal SnapToTick(decimal price, string symbol, IReadOnlyDictionary<string, decimal>? tickSizes,
+        ReplayTickHistory? history, DateTimeOffset at)
     {
-        if (tickSizes is null || !tickSizes.TryGetValue(symbol, out var tickSize) || tickSize <= 0m)
+        var tickSize = history is null ? tickSizes?.GetValueOrDefault(symbol) ?? 0m : history.TickAt(symbol, at);
+        if (tickSize <= 0m)
             return price;
         return Math.Round(price / tickSize, MidpointRounding.ToEven) * tickSize;
     }

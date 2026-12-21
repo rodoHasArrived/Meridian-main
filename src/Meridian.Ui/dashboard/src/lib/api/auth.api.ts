@@ -17,9 +17,11 @@ export async function getSignedInUsername(options: ApiRequestOptions = {}): Prom
 
 export interface SignedInOperator {
   username: string;
+  companyId?: string;
   /** In-memory comparison only. Never send a client-selected actor with a command. */
   identity: string;
   canManageCredentials?: boolean;
+  canManageProviders?: boolean;
 }
 
 export async function getSignedInOperator(options: ApiRequestOptions = {}): Promise<SignedInOperator | null> {
@@ -28,7 +30,13 @@ export async function getSignedInOperator(options: ApiRequestOptions = {}): Prom
     const username = typeof caller?.username === "string" ? caller.username.trim() : "";
     if (!username) return null;
     const permissions = Array.isArray(caller.permissionNames) ? [...caller.permissionNames].sort() : caller.permissions;
-    return { username, canManageCredentials: Array.isArray(permissions) && permissions.includes("ManageCredentials"), identity: JSON.stringify([username, caller.companyId, caller.role, permissions]) };
+    return {
+      username,
+      companyId: caller.companyId,
+      canManageCredentials: Array.isArray(permissions) && permissions.includes("ManageCredentials"),
+      canManageProviders: Array.isArray(permissions) && permissions.includes("ManageProviders"),
+      identity: JSON.stringify([username, caller.companyId, caller.role, permissions])
+    };
   } catch (error: unknown) {
     if (isApiError(error) && (error.status === 401 || error.status === 403 || error.status === 404)) return null;
     throw error;

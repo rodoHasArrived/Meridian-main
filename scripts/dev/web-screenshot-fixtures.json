@@ -2,6 +2,48 @@
   "version": 1,
   "description": "Static fixture responses served by Playwright page.route() during web screenshot capture. Keeps screenshots independent of a running Meridian API backend. Update when API response shapes change.",
   "routes": {
+    "/api/workstation/obligation-agenda": {
+      "asOf": "2026-10-15",
+      "horizonDays": 90,
+      "dueSoonDays": 7,
+      "ledgerBookId": null,
+      "status": "Partial",
+      "statusDetail": "1 item from 2 of 5 sources; 1 past due.",
+      "sources": [
+        { "source": "Loans", "label": "Loan debt service", "status": "Included", "detail": "Loan obligations.", "itemCount": 1, "authority": "synthetic" },
+        { "source": "BondIncome", "label": "Bond coupon and principal income", "status": "RequiresLedgerBook", "detail": "Choose a ledger book.", "itemCount": 0, "authority": "synthetic" },
+        { "source": "Dividends", "label": "Cash dividends", "status": "Included", "detail": "Calendar dates.", "itemCount": 0, "authority": "synthetic" },
+        { "source": "Settlements", "label": "Unsettled trades", "status": "NoAuthority", "detail": "No settlement lifecycle record.", "itemCount": 0, "authority": "synthetic" },
+        { "source": "Intercompany", "label": "Intercompany deadlines", "status": "RequiresLedgerBook", "detail": "Choose a ledger book.", "itemCount": 0, "authority": "synthetic" }
+      ],
+      "items": [
+        {
+          "itemId": "loan:facility-a:interest",
+          "source": "Loans",
+          "category": "DebtService",
+          "eventKind": "Interest",
+          "subject": "Senior Term Facility A",
+          "subjectId": "facility-a",
+          "dueDate": "2026-10-01",
+          "dateKind": "DueDate",
+          "direction": "Receivable",
+          "currency": "USD",
+          "expectedAmount": 100,
+          "settledAmount": 60,
+          "outstandingAmount": 40,
+          "amountBasis": "Loan obligation.",
+          "sourceStatus": "Unfulfilled",
+          "attention": "PastDue",
+          "detail": "Partially covered.",
+          "drillThrough": "/portfolio/loan-book"
+        }
+      ],
+      "totals": [
+        { "category": "DebtService", "currency": "USD", "itemCount": 1, "expectedAmount": 100, "settledAmount": 60, "outstandingAmount": 40, "pastDueOutstandingAmount": 40 }
+      ],
+      "warnings": ["Missing sources are not zero."],
+      "generatedAt": "2026-10-15T12:00:00Z"
+    },
     "/api/workstation/first-run/": {
       "isComplete": true,
       "goal": "operate-fund",
@@ -462,7 +504,21 @@
       ],
       "aliases": []
     },
-    "/api/security-master/sec-dev-001/corporate-actions": [],
+    "/api/security-master/sec-dev-001/cashflow-projections/runs": [],
+    "/api/security-master/sec-dev-001/corporate-actions": [
+      {
+        "corpActId": "dividend-june",
+        "securityId": "sec-dev-001",
+        "eventType": "Dividend",
+        "exDate": "2026-06-01",
+        "recordDate": "2026-06-02",
+        "payDate": "2026-06-15",
+        "dividendPerShare": 0.25,
+        "currency": "USD",
+        "lifecycleState": "Announced",
+        "payloadSchemaVersion": 1
+      }
+    ],
     "/api/security-master/sec-dev-001/trading-parameters": {
       "securityId": "sec-dev-001",
       "lotSize": 100,
@@ -1044,6 +1100,31 @@
         "accounting": "/api/workstation/accounting",
         "coverage": "/api/workstation/portfolio/multi-asset-coverage"
       }
+    },
+    "/api/portfolio/symbols/MSFT/exposure": {
+      "symbol": "MSFT",
+      "netQuantity": 6.125,
+      "grossQuantity": 6.125
+    },
+    "/api/workstation/run-reviews/queue": {
+      "asOf": "2026-12-16T08:00:00Z",
+      "maxAgeDays": null,
+      "items": [],
+      "totalItemCount": 0,
+      "counts": {
+        "deployedRuns": 0,
+        "notEnded": 0,
+        "adverseReview": 0,
+        "reviewSuperseded": 0,
+        "awaitingReview": 0,
+        "reviewStale": 0,
+        "observing": 0,
+        "reviewedCurrent": 0,
+        "earlierUnreviewed": 0
+      },
+      "storeUnreadableReason": null,
+      "method": "run-review-queue/1",
+      "authorityStatement": "The queue is a reading of retained runs and retained reviews."
     },
     "/api/workstation/strategy": {
       "metrics": [
@@ -3583,6 +3664,13 @@
           "disabledReason": null
         }
       ]
+    },
+    "/api/providers/instrument-availability": {
+      "asOf": "2026-12-15T10:00:00Z",
+      "readinessAsOf": null,
+      "knownInstrumentTypes": ["Equity"],
+      "limitations": ["Provider availability is not included in this screenshot fixture."],
+      "instrumentTypes": []
     },
     "/api/providers/connections": [
       {

@@ -2,7 +2,7 @@
 title: Environment Variable Reference
 status: active
 owner: core-team
-reviewed: 2026-11-21
+reviewed: 2026-12-16
 audience: developers-and-operators
 ---
 
@@ -11,6 +11,30 @@ audience: developers-and-operators
 The variables below configure supported runtime settings and override the corresponding
 `appsettings.json` values. Complex settings without a listed override still require configuration
 files or their owning setup surface.
+
+**This page is not exhaustive.** It covers the `AppConfig` overrides, authentication and
+deployment controls, provider credentials, and database connections an operator usually needs.
+The code reads further variables that are not listed here, including:
+
+- per-domain PostgreSQL schema names (`MERIDIAN_*_SCHEMA`);
+- reporting delivery secrets and relay endpoints (`MERIDIAN_REPORTING_*`; see
+  [Accounting report packs](accounting-report-packs.md));
+- ledger, Security Master, and Direct Lending feature and tuning flags
+  (`MERIDIAN_LEDGER_*`, `MERIDIAN_SECURITY_MASTER_*`, `MERIDIAN_DIRECT_LENDING_*`);
+- declarative connector secrets (`MERIDIAN_CONNECTOR_SECRET__*`), install, upload, and
+  diagnostics paths, and the external-engine Python path;
+- variables read only by the MCP server, the WPF desktop, or the launcher and lifecycle
+  supervisor.
+
+Search `src/` for the exact name before relying on one of these.
+
+Any other `MDC_` variable is passed through a generic fallback in `ConfigEnvironmentOverride`:
+the name after `MDC_` is split on `_` and each segment is title-cased to form a config path
+(`MDC_SYNTHETIC_ENABLED` → `Synthetic:Enabled`). The value is applied only when that path names a
+setting the override code already handles; otherwise it is ignored, with at most a debug log
+entry. Because each segment is title-cased, multi-word keys (`DataRoot`, `IB`, `RetentionDays`)
+cannot be reached this way, so in practice the fallback adds no setting beyond the names listed
+below. It does not reach any other `appsettings.json` section; use the listed names.
 
 ## Naming Convention
 
@@ -21,7 +45,7 @@ files or their owning setup surface.
   spelling per setting rather than relying on which takes effect.
 - Use double underscore (`__`) for .NET configuration binding: `ALPACA__KEYID` maps to `Alpaca:KeyId`
 
-## High-Risk Runtime and Security Controls (`MDC_*`)
+## High-Risk Runtime and Security Controls (`MDC_*` and `MERIDIAN_*`)
 
 These variables control auth, mutation safety, runtime mode, and diagnostics behavior. Treat them as operator-only controls.
 
@@ -32,13 +56,14 @@ These variables control auth, mutation safety, runtime mode, and diagnostics beh
 | `MDC_API_KEY` | Runtime auth middleware | Enables API-key enforcement for `/api/*` routes. | Leaving unset in shared/non-local environments can expose mutation endpoints. |
 | `MDC_API_KEY_ROLE` | Runtime auth middleware | Role a validated API key carries. `ReadOnly` (explicit or defaulted), `Analysis`, and `Executive` hold no `Manage`, `Modify`, `Execute`, or `Admin` permission, so all three are limited to `GET`, `HEAD`, and `OPTIONS`, plus routes declaring `ExportData` and the few `POST` routes carrying an explicit non-mutating declaration (each still enforces its own permission). See the method cap in `docs/reference/api-reference.md`. | Naming a broad role turns a single shared key into that role's full reach; an unknown value fails requests closed. |
 | `MDC_AUTH_MODE` | Runtime auth middleware | `optional`, `required`, or `auto`; any other value stops startup. Unset or `auto`: `required` for packaged/customer builds and outside Development/Test, `optional` in Development/Test. The lifecycle supervisor starts the host with `required`; the seeded demo sets `optional` when unset. | Incorrect mode can disable expected permission checks. |
-| `MERIDIAN_DEMO` | Demo serve mode | Set to `true` by `--seed-demo` and `--demo` so the host pins `Seeded` provenance and the seeded tenant. Not intended to be set by hand. | Setting it outside the demo makes a host present itself as the demo. |
+| `MERIDIAN_DEMO` | Demo serve mode | Set to `true` by `--seed-demo` and `--demo` so the host pins `Seeded` provenance and the seeded tenant. Not intended to be set by hand. Any truthy value (`DemoWorkspaceLayout.IsDemoModeRequested`) also routes **every** launch, whatever its arguments (including command flags such as `--show-config`), into the demo verb before command dispatch (`Program.Main` → `DemoWorkspaceCli`): the host serves the seeded demo root, or exits with code `3` when no demo has been seeded. | Setting it outside the demo makes a host present itself as the demo, and a left-over value silently replaces ordinary launches and CLI commands with the demo (or exit code `3`). |
 | `MDC_ANONYMOUS_ROLE` | Runtime auth middleware | Role an unauthenticated caller carries when `MDC_AUTH_MODE=optional`; unset means no authorization, so governed routes refuse anonymous callers. `ReadOnly`, `Analysis`, and `Executive` are additionally limited to `GET`, `HEAD`, and `OPTIONS`, plus routes declaring `ExportData` and the few `POST` routes carrying an explicit non-mutating declaration, matching the API-key rule. It does not create a login session: session-owned mutations remain unavailable, while an explicitly scoped local/demo operator can use read-only workstation bootstrap routes. | Setting it grants every anonymous caller that role on permission-gated routes — appropriate for a single-operator local deployment, not for a shared host. |
 | `MDC_ANONYMOUS_TENANT` | Runtime auth middleware | Tenant and company authority an anonymous caller carries in optional mode. Without it the `/api/workstation/*` group still refuses a non-demo caller; the seeded demo host supplies its own tenant. | Names which stored records the anonymous caller reads and writes; point it at the deployment's own tenant, not a shared one. |
 | `MDC_USERS` | Runtime auth bootstrap | JSON array of operator accounts using `passwordHash` values. | Missing hashes leave required auth unconfigured; plaintext `password` values are ignored. |
 | `MDC_DEMO_USERS` | Runtime auth bootstrap | Development/Test-only JSON array of demo accounts using `passwordHash` values. | Must not be used as a production credential source. |
 | `MDC_USERNAME` | Runtime auth bootstrap | Legacy single-user bootstrap username used with `MDC_PASSWORD_HASH`. | Intended only for bootstrap/local use; prefer governed accounts. |
 | `MDC_BOOTSTRAP_TOKEN` | Runtime auth bootstrap | One-time token that authorizes creating the first operator account when no credential exists yet. The lifecycle supervisor generates one and passes it to the host it starts; a from-source launch must set it explicitly, or the login surface has no route to a first credential. | Treat as a credential: anyone holding it can create the initial account. Do not reuse or persist it beyond first-run. |
+| `MDC_SESSION_STORE_PATH` | Login session store (`LoginSessionStoreOptions.PathEnvironmentVariable`) | File path for persisted login sessions, used only when the host registers no explicit store path. The desktop API host always registers `<DataRoot>/identity/sessions.json`, which takes precedence; the variable applies to hosts that register `LoginSessionService` without that option (for example the WPF desktop). With neither, sessions are held in process memory only. | A path shared between unrelated installations shares their session tokens; a path outside the protected data root exposes session state. |
 | `MDC_PASSWORD_HASH` | Runtime auth bootstrap | Legacy single-user bootstrap password hash. | Unsupported or missing hashes fail closed when auth is required. |
 | `MDC_PACKAGED_BUILD` | Runtime auth/credential policy | Marks packaged installs; auth is required by default and provider env fallback is disabled. | Leaving unset in customer packaging can permit development defaults. |
 | `MERIDIAN_CUSTOMER_BUILD` | Runtime auth/credential policy | Marks customer builds; auth is required by default and provider env fallback is disabled. | Leaving unset in customer packaging can permit development defaults. |
@@ -52,14 +77,32 @@ These variables control auth, mutation safety, runtime mode, and diagnostics beh
 | `MDC_SHUTDOWN_TOKEN` | Internal host shutdown guard | Supervisor-to-host fallback capability. Installed releases generate it, store it only in a current-user DPAPI sidecar, and never expose it through runtime JSON. It is not user configuration. | Manually setting, logging, or sharing it breaks the intended current-user capability boundary. |
 | `MDC_LIFECYCLE_PIPE` | Internal supervisor bridge | Per-install current-user named-pipe name injected into the host by the lifecycle supervisor. It is not user configuration. | Pointing a host at an unrelated pipe breaks status/restart coordination and session evidence. |
 
+## API Host Deployment
+
+These variables are read by the desktop API host (`ApiHostOptions.FromConfiguration`) and the
+production registration policy (`ProductionServiceRegistrationPolicy`). An `ApiHost:*` value in
+configuration wins over the variable where both exist.
+
+| Variable | Config Path | Description | Risk if misconfigured |
+|----------|-------------|-------------|-----------------------|
+| `MERIDIAN_API_DEPLOYMENT_MODE` | `ApiHost:DeploymentMode` | `LocalWorkstation` (default), `ProductionApi`, `Worker`, or `Migration` (case-insensitive). An unrecognised or numeric value stops startup. `ProductionApi` also makes the production registration policy treat the host as production, even beside `ASPNETCORE_ENVIRONMENT=Development`. | `ProductionApi` makes composition omit or refuse non-production-only services and requires HTTPS when auth is required; leaving the default on a remote host keeps the local-workstation posture. |
+| `MERIDIAN_API_URLS` | `ApiHost:Urls` | `;`- or `,`-separated listen URLs, used when `ApiHost:Urls` is empty; falls back to `ASPNETCORE_URLS`, then `http://localhost:<port>`. Outside Development/Test, with auth required, startup is refused unless a URL is HTTPS, the host is a `LocalWorkstation` bound only to loopback HTTP, or the reverse-proxy override below is set. | A non-loopback HTTP binding exposes credentials in transit. |
+| `MERIDIAN_WORKSTATION_ALLOWED_ORIGINS` | `ApiHost:AllowedOrigins` | `;`- or `,`-separated CORS origins for the browser workstation, used when `ApiHost:AllowedOrigins` is empty. | Listing an untrusted origin lets that site call the API from a signed-in browser. |
+| `MERIDIAN_ALLOW_INSECURE_REVERSE_PROXY_TRANSPORT` | `ApiHost:AllowInsecureTransportForReverseProxy` | `true` skips the HTTPS-binding startup check, for a host that only listens behind a TLS-terminating reverse proxy. Either the config value or the variable turns it on. | Without a TLS proxy in front, credentials travel in plain HTTP. |
+| `MERIDIAN_MODE` | — | `Production` or `Live` makes the production registration policy treat the host as production. | Same effect as a production environment name; see below. |
+| `MERIDIAN_ENVIRONMENT`, `MERIDIAN_DEPLOYMENT_ENVIRONMENT` | — | Environment names the production registration policy reads after `ASPNETCORE_ENVIRONMENT` and `DOTNET_ENVIRONMENT`; the first one set decides, and `Production` selects production posture. They do not select an `appsettings.{Environment}.json` overlay (see `MDC_ENVIRONMENT`). | A production value makes composition omit or refuse services marked non-production-only and requires explicit provider credential ownership. |
+
 ## Core Configuration
 
 | Variable | Config Path | Description | Required | Default |
 |----------|------------|-------------|----------|---------|
 | `MDC_DATA_ROOT` | `DataRoot` | Root directory for data storage | No | `data` |
 | `MDC_COMPRESS` | `Compress` | Enable gzip compression (`true`/`false`) | No | `false` |
-| `MDC_DATASOURCE` | `DataSource` | Real-time streaming provider: `IB`, `Alpaca`, `NYSE`, `Synthetic`. `ConfigEnvironmentOverride.ParseDataSource` accepts **any** defined `DataSourceKind`, rejecting only undefined values, so a backfill-only kind such as `Yahoo` is *not* refused here — it is accepted and then fails later, when `CollectorModeRunner` asks `ProviderRegistry` for a streaming client that `ProviderFeatureRegistration.Registry.cs` never registered. `Polygon` parses and registers a streaming factory, but that factory constructs `PolygonMarketDataClient` without passing `PolygonOptions`, so it always runs with an empty API key; no environment variable reaches it. | No | `Synthetic` |
+| `MDC_DATASOURCE` | `DataSource` | Real-time streaming provider: `IB`, `Alpaca`, `NYSE`, `Synthetic`. `ConfigEnvironmentOverride.ParseDataSource` accepts **any** defined `DataSourceKind`, rejecting only undefined values, so a backfill-only kind such as `Yahoo` is *not* refused here — it is accepted and then fails later, when `CollectorModeRunner` asks `ProviderRegistry` for a streaming client that `ProviderCapabilityDescriptorCatalog` never registered. `Polygon` parses and registers a streaming factory (`ProviderFactory.CreatePolygonStreamingClient`) whose API key resolves through the provider credential context from `Polygon:ApiKey` or `Backfill:Providers:Polygon:ApiKey`, or from the `POLYGON_API_KEY` / `POLYGON__APIKEY` credential (environment fallback rules apply); with no key the client refuses to connect. | No | `Synthetic` |
 | `MDC_SYMBOLS` | `Symbols` | Comma-separated symbols to subscribe, replacing the configured list (`SPY,QQQ`). Values are uppercased because `SymbolConfigValidator` matches `^[A-Z0-9\-\.\/]+$`. The new entries inherit `SubscribeTrades`, `SubscribeDepth`, and `DepthLevels` from the first configured symbol, so this changes *which* symbols are collected, not *how* — a config that disabled depth is not silently re-enabled. With nothing configured, trades are on and **depth is off**, because the environment cannot know whether the selected provider advertises `Level2Book`. Contract identity is never inherited: symbols needing per-symbol fields (options, preferreds with a `LocalSymbol`) must be configured in JSON instead. Unset **or empty** leaves the configured list alone — `ApplyOverrides` treats an empty value as absent for every variable. A non-empty value that yields no symbols (`" , , "`) fails startup rather than silently subscribing to nothing. | No | config file |
+| `MDC_CONFIG_PATH` | — | Configuration file path, used when `--config` is not given (`SharedStartupHelpers.ResolveConfigPath`: `--config` > `MDC_CONFIG_PATH` > default `appsettings.json` lookup). | No | default lookup |
+| `MDC_ENVIRONMENT` | — | Environment name that selects the `appsettings.{Environment}.json` overlay next to the base file; falls back to `DOTNET_ENVIRONMENT`. See [Precedence Order](#precedence-order). | No | unset (no overlay) |
+| `MDC_CONFIG_STRICTNESS` | — | Self-healing strictness for the configuration pipeline. `production`, `prod`, or `strict` applies only cosmetic auto-fixes and stops startup on fixes that would change behaviour; any other value, or unset, applies all fixes and logs the significant ones as warnings. | No | Development behaviour |
 
 Installed releases do not require users to set `MDC_DATA_ROOT`: the lifecycle supervisor injects the
 resolved manifest data root, defaulting to `%LOCALAPPDATA%\Meridian\Data`.
@@ -107,7 +150,7 @@ packaged/customer builds; a stored or scoped credential record is not overwritte
 
 | Variable | Config Path | Description | Required | Default |
 |----------|------------|-------------|----------|---------|
-| `POLYGON_API_KEY` | `Backfill:Providers:Polygon:ApiKey` | Polygon.io API key | When using Polygon | — |
+| `POLYGON_API_KEY` | `Backfill:Providers:Polygon:ApiKey` | Polygon.io API key; also reaches the Polygon streaming client (`MDC_DATASOURCE=Polygon`) | When using Polygon | — |
 | `POLYGON__APIKEY` | `Polygon:ApiKey` | .NET config binding format | — | — |
 
 ## Robinhood Execution Gateway
@@ -182,9 +225,19 @@ historical data, and order routing.
 | `NASDAQ_DATA_LINK_API_KEY` | `Backfill:Providers:Nasdaq:ApiKey` | Nasdaq Data Link API key (optional; raises rate limits) | When using Nasdaq Data Link | — |
 | `NASDAQ__APIKEY` | — | .NET config binding alias for the Nasdaq Data Link key | — | — |
 
-`NASDAQ_API_KEY` is accepted only by the Nasdaq Data Link symbol-search and corporate-action
-adapters. The historical backfill adapter reads `NASDAQ_DATA_LINK_API_KEY` or `NASDAQ__APIKEY`, so
-set one of those for backfill.
+`NASDAQ_API_KEY` is read directly by the Nasdaq Data Link symbol-search and corporate-action
+adapters, and the provider credential catalog also lists it for backfill status. The historical
+backfill adapter itself reads `NASDAQ_DATA_LINK_API_KEY` or `NASDAQ__APIKEY` (auto-configuration
+copies `NASDAQ_API_KEY` into `Backfill:Providers:Nasdaq:ApiKey` when it generates a config), so
+set one of the first two for backfill.
+
+Some adapters, the setup wizard, and auto-configuration also accept alternative credential names:
+`APCA_API_KEY_ID` / `APCA_API_SECRET_KEY` (Alpaca), `MDC_POLYGON_API_KEY` and
+`MERIDIAN_POLYGON_API_KEY` (Polygon), `MDC_FINNHUB_API_KEY`, `MDC_FRED_API_KEY`,
+`TIINGO_API_KEY`, `TIINGO_TOKEN`, and `MDC_TIINGO_TOKEN` (Tiingo), `TWELVEDATA_API_KEY` and
+`MDC_TWELVEDATA_API_KEY`, `MDC_NYSE_API_KEY`, `MDC_NASDAQ_API_KEY` and `QUANDL_API_KEY`
+(Nasdaq Data Link), and `ALPHAVANTAGE_API_KEY` and `MDC_ALPHA_VANTAGE_API_KEY`. Each is honoured
+only by the components that name it, not uniformly; prefer the names in the tables above.
 
 ## Database Persistence
 
@@ -210,7 +263,7 @@ for launch procedures and [Failover and Recovery](../operators/failover-and-reco
 
 | Variable | Description | Required | Default |
 |----------|-------------|----------|---------|
-| `MERIDIAN_DATABASE_URL` | Unified PostgreSQL connection for **all** store domains. Accepts `postgres://user:pass@host:port/db` URLs or Npgsql keyword form. Propagated at startup into every unset `MERIDIAN_*_CONNECTION_STRING`. | Required unless using individual connections or the explicit local profile | Unset; no automatic database connection |
+| `MERIDIAN_DATABASE_URL` | Unified PostgreSQL connection. Accepts `postgres://user:pass@host:port/db` URLs or Npgsql keyword form. Propagated at startup (`MeridianDatabaseEnvironment.ApplyUnifiedDatabaseUrl`) into exactly these eight variables when they are unset: ledger, Security Master, fund accounts, fund structure, asset operations, banking, money market, and scoped access (`MERIDIAN_LEDGER_`, `_SECURITY_MASTER_`, `_FUND_ACCOUNTS_`, `_FUND_STRUCTURE_`, `_ASSET_OPERATIONS_`, `_BANKING_`, `_MONEY_MARKET_`, `_SCOPED_ACCESS_CONNECTION_STRING`). Reporting, Direct Lending, and operator triage inherit it indirectly through the ledger or Security Master connection; the reconciliation break queue does not inherit it. | Required unless using individual connections or the explicit local profile | Unset; no automatic database connection |
 | `MERIDIAN_USE_INMEMORY_GOVERNANCE` | Permits file-backed governance fallback when the corresponding PostgreSQL connections are absent. Without it, missing fund-accounts or fund-structure connections fail startup with a diagnostic naming the variables (`StorageFeatureRegistration.EnsureGovernancePersistenceProfile`). Rejected when the environment resolves to Production. Local and development scenarios only; `--seed-demo` and `--demo` set it for you. | No | unset (persistence required) |
 | `MERIDIAN_LEDGER_CONNECTION_STRING` | Ledger journal store (per-domain override; wins over `MERIDIAN_DATABASE_URL`). | No | inherits `MERIDIAN_DATABASE_URL` |
 | `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING` | Security Master store (also inherited by Direct Lending unless its dedicated variable is set). | No | inherits `MERIDIAN_DATABASE_URL` |
@@ -224,6 +277,8 @@ for launch procedures and [Failover and Recovery](../operators/failover-and-reco
 | `MERIDIAN_SCOPED_ACCESS_CONNECTION_STRING` | Scoped access assignment store. | No | inherits `MERIDIAN_DATABASE_URL` |
 | `MERIDIAN_REPORTING_CONNECTION_STRING` | Reporting stores. | No | inherits the ledger connection |
 | `MERIDIAN_DIRECT_LENDING_CONNECTION_STRING` | Direct lending store (dedicated/test databases only). | No | inherits the Security Master connection |
+| `MERIDIAN_OPERATOR_TRIAGE_CONNECTION_STRING` | Operator triage store. Without it or a ledger connection, non-production hosts use a file store under the data root and production reports the store as unavailable. | No | inherits the ledger connection |
+| `MERIDIAN_RECONCILIATION_CONNECTION_STRING` | Reconciliation break queue. Set, the queue uses PostgreSQL rows that several hosts can work on at once. Unset, it keeps the file store under the workstation data directory, in production too. Deliberately has no fallback: existing file casework is not imported, so switching stores is an explicit operator decision. | No | unset (file store; never inherits `MERIDIAN_DATABASE_URL` or the ledger connection) |
 
 ## Storage Configuration
 

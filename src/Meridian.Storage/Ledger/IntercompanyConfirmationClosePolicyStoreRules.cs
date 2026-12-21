@@ -6,10 +6,6 @@ namespace Meridian.Storage.Ledger;
 /// <summary>Append-only checks shared by the file and PostgreSQL confirmation close-policy stores.</summary>
 public static class IntercompanyConfirmationClosePolicyStoreRules
 {
-    public static string Tenant(string tenantId) => string.IsNullOrWhiteSpace(tenantId) || tenantId.Trim().Equals("all", StringComparison.OrdinalIgnoreCase)
-        ? throw new UnauthorizedAccessException("A single tenant scope is required.")
-        : tenantId.Trim().ToLowerInvariant();
-
     /// <summary>True for an identical retry of the current version; otherwise <paramref name="next"/> must append exactly one step.</summary>
     public static bool IsIdenticalRetry(IntercompanyConfirmationClosePolicyDto? current, IntercompanyConfirmationClosePolicyDto next, long expectedVersion)
     {
@@ -28,7 +24,7 @@ public static class IntercompanyConfirmationClosePolicyStoreRules
 
     public static void RequireTenant(string tenant, IntercompanyConfirmationClosePolicyDto policy)
     {
-        if (!string.Equals(Tenant(policy.TenantId), tenant, StringComparison.Ordinal))
+        if (!string.Equals(IntercompanyTenantScope.RequireSingle(policy.TenantId), tenant, StringComparison.Ordinal))
             throw new UnauthorizedAccessException("The close policy belongs to a different tenant.");
     }
 

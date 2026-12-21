@@ -22,7 +22,7 @@ public sealed class PackageManifest
     /// Package manifest version.
     /// </summary>
     [JsonPropertyName("packageVersion")]
-    public string PackageVersion { get; set; } = "1.0.0";
+    public string PackageVersion { get; set; } = PackageFormatCompatibility.CurrentFormatVersion;
 
     /// <summary>
     /// Unique identifier for this package.
@@ -52,7 +52,7 @@ public sealed class PackageManifest
     /// Version of Meridian that created the package.
     /// </summary>
     [JsonPropertyName("creatorVersion")]
-    public string CreatorVersion { get; set; } = "1.6.1";
+    public string CreatorVersion { get; set; } = PackageFormatCompatibility.ReaderVersion;
 
     /// <summary>
     /// Machine/hostname that created the package.

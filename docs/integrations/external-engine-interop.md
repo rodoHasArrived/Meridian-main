@@ -2,13 +2,14 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-13
-**Governance:** Level 2 (financially consequential: commission schedules and simulation results)
+**Reviewed:** 2026-12-16
+**Governance:** Level 2 (financially consequential: commission schedules, simulation results and research indicators)
 
 This is the technical integration assessment for reusing code from QuantConnect LEAN and
 NautilusTrader in Meridian, and the record of the first four implementation batches (batch 2,
 limit orders across engines, is §5a; batch 3, stop orders, is §5b; batch 4, bar liquidity and
-participation-limited fills, is §5c; batch 5, day and immediate-or-cancel time in force, is §5d). It covers what was
+participation-limited fills, is §5c; batch 5, day and immediate-or-cancel time in force, is §5d;
+the indicator batch, LEAN indicator and market-breadth ports with an indicator catalog, is §5e). It covers what was
 inspected, what was adopted and how, what was rejected and why, and how to extend the integration
 without creating a second provider, accounting or execution architecture.
 
@@ -558,6 +559,116 @@ at-the-open and at-the-close orders are not in the scenario contract. IOC is sup
 limits only. The native engine still has no "IOC at submission" mode, so the two IOC readings
 cannot be compared on one engine. The NautilusTrader day expiry is the adapter's, not the venue's.
 
+## 5e. Indicator batch — LEAN indicator and market-breadth ports, indicator catalog
+
+**Date and baseline:** 2026-12-16, `origin/main` @ `fed90d9b089b92e471bfd3816b8eadadfd139fff`.
+**Upstream inspected:** QuantConnect/Lean `8d37eb82315f2c806a82cf467a72e335c78bdda8` (master,
+2026-12-15): `Indicators/*` (172 files), `Tests/Indicators/*` and `Tests/TestData/*`. Skender.Stock.Indicators
+2.7.4 (already pinned) was enumerated from the shipped assembly to find what it lacks.
+**Overlap:** PR #4427 (open) is the fee-schedule batch from §14 item 1. This batch does not touch fee
+schedules, the backtest engine or presets; it shares only `ExternalComponentCatalog.cs` (one new entry).
+
+This batch implements opportunities #20 and #21 (§7), which were the fourth recommended batch.
+Batch 1 rejected the `QuantConnect.Indicators` package (#19) because of its dependency closure and
+recommended porting the indicators Skender does not provide, with their upstream tests. It does that
+for seven single-series indicators and LEAN's cross-sectional market-breadth family. It also adds the
+catalog that makes every QuantScript indicator discoverable with its warm-up, inputs and provenance.
+
+### What was selected, and why these
+
+Skender 2.7.4's public `Get*` indicator methods were listed from the shipped assembly. Of LEAN's 172 indicator files, the ones with no Skender
+equivalent, a self-contained implementation (no `MathNet`, option-model or consolidator dependency)
+and an upstream test vector were chosen:
+
+| Meridian method | LEAN source | LEAN vector (rows compared) | Tolerance |
+|---|---|---|---|
+| `series.MassIndex(9, 25)` | `MassIndex.cs` | `spy_mass_index_25.txt` (406) | 1e-3 |
+| `series.KnowSureThing(...)` (KST and signal) | `KnowSureThing.cs` | `spy_with_kst.csv` (466, 458) | 1e-3 |
+| `series.RogersSatchellVolatility(n)` | `RogersSatchellVolatility.cs` | `spy_with_rsv.csv` (492) | 1e-3 |
+| `series.InternalBarStrength()` | `InternalBarStrength.cs` | `spy_with_ibs.csv` (500) | 1e-3 |
+| `series.NormalizedAverageTrueRange(n)` | `NormalizedAverageTrueRange.cs` | `spy_natr.txt` (495) | 1e-3 |
+| `series.TimeSeriesForecast(n)` | `TimeSeriesForecast.cs` | `spy_tsf.csv` (396 of the first 400 rows), and LEAN's Tulip case | 1e-3, cents |
+| `series.TargetDownsideDeviation(n, mar)` | `TargetDownsideDeviation.cs` | `spy_tdd.csv` (397 of the first 400 rows) | 1e-6 |
+| `MarketBreadth.AdvanceDeclineDifference/Ratio/VolumeRatio`, `ArmsIndex` | `AdvanceDecline*.cs`, `ArmsIndex.cs` | `arms_data.txt` (251 dates after the first) | 1e-3 |
+| `MarketBreadth.McClellanOscillator`, `McClellanSummationIndex` | `McClellanOscillator.cs`, `McClellanSummationIndex.cs` | Not replayed; see finding 3 | Independent EMA calculation |
+
+Not selected: indicators Skender already has (Hurst, ALMA, KAMA, STC, Vortex, Chop and others), so
+Meridian keeps one implementation of each; `NewHighsNewLows` (needs rolling highs per constituent; a
+follow-on); `RelativeDailyVolume` and `IntradayVwap` (intraday, while QuantScript series are daily);
+option greeks and implied volatility (#18, rejected); ARIMA, `LeastSquaresMovingAverage` and
+`CrossSectionalInformationCoefficient` (MathNet regression paths; Meridian already pins Math.NET, so
+these are a separate, larger port).
+
+### What shipped
+
+- **LEAN source port (Apache-2.0, modified):** `src/Meridian.QuantScript/Api/LeanIndicatorExtensions.cs`
+  and `MarketBreadth.cs`. Each keeps LEAN's header and a dated modification notice that lists the
+  ported files. The arithmetic, smoothing, readiness rules and defaults are LEAN's, in decimal where
+  LEAN uses decimal. The building blocks they compose (LEAN's SMA-seeded EMA, rolling `Sum`,
+  `RateOfChange`, `TrueRange`) are ported as two small internal helpers.
+- **Component record:** `ExternalComponentCatalog.LeanIndicators` (`quantconnect.lean.indicators`,
+  pinned to `8d37eb82315f`), so `--external-engines` lists it beside the fee and fill ports.
+- **Indicator catalog:** `IndicatorCatalog.All` describes all 29 QuantScript indicators (16 Skender, 7
+  LEAN single-series, 6 breadth). Each entry has its script call, family, inputs, parameters with
+  defaults and minimums, outputs, warm-up at defaults and as a rule, frequency, and the component that
+  computes it: the Skender version read from the loaded assembly, or the LEAN commit and upstream file.
+  Notes record each deliberate difference from upstream.
+- **Operator workflow:** `GET /api/quant/indicators` (strategy view or manage permission) returns the
+  catalog. It does not need the QuantScript worker, so it answers when Quant Lab execution is off. A
+  new Quant Lab template, **Market breadth (LEAN indicators)**, computes advance/decline, TRIN and the
+  McClellan oscillator over a synthetic universe and plots them with LEAN's Mass Index. Scripts call
+  the ports directly (`spy.MassIndex()`, `MarketBreadth.Observe(universe)`); no new import is needed.
+- **Vendored vectors:** eight LEAN `Tests/TestData` files under
+  `tests/Meridian.QuantScript.Tests/Indicators/LeanVectors/` with a README naming the commit, license
+  and truncation. They are test inputs only.
+
+### Financial-integrity rules (deliberate differences from LEAN)
+
+| Situation | LEAN at `8d37eb82315f` | Meridian port |
+|---|---|---|
+| Before the indicator is ready | Sentinel values: Mass Index returns its sum period; KST, RSV and TSF return 0; NATR and TDD return partial values | `null` until ready, at exactly the warm-up the catalog declares |
+| Undefined value | 0 for a zero price (RSV skips the bar, NATR divides by 0 → 0), 0 for a zero ROC base, 0 for a zero EMA ratio | `null`. A rolling window containing an undefined term stays `null` until the term leaves it |
+| A/D ratio with no decliners | Returns the advancer count (volume ratio: the advancing volume) | `null` |
+| TRIN with no advancers (0 / 0) | 0 | `null` |
+| Breadth date with a missing constituent | Not computed; LEAN keeps showing its previous value | `null`, and the observation names the missing symbols |
+| Constituent listed or delisted mid-history | Counts as missing until `Remove` is called | `BreadthConstituent(series, From, To)` membership windows; delisted names stay in history (no survivorship filter) |
+| Out-of-order or duplicate bars | Indicator state silently mixes them | `ArgumentException` naming the index; nothing is reordered or de-duplicated |
+| McClellan Summation start | Adds the oscillator's pre-ready output (fast EMA − 0) to a starting value | Starts on the first ready oscillator value from an explicit `startingLevel` (default 0) |
+| Internal bar strength of a zero-range bar | 0.5 | 0.5 (kept: it is the indicator's convention, not a substitute for missing data) |
+
+These are refusals to substitute a number for missing information. They never change a value LEAN
+defines: on every row where both have a value, the port matches LEAN's vector within LEAN's tolerance.
+
+### Findings
+
+1. **The parity tests found two more LEAN substitutions.** The A/D ratio with zero decliners returns
+   the advancer count, and TRIN on an all-declining date is 0 where it is 0 / 0. Both occur in LEAN's
+   own vector (all-advancing and all-declining dates of a three-stock universe). Treated as numbers, they
+   would put extreme readings into a breadth signal on exactly the days breadth is most one-sided. The
+   test asserts that LEAN's value is the substitute on those dates, so an upstream fix will be noticed.
+2. **Warm-up sentinels are a look-ahead-free but signal-corrupting hazard.** LEAN's Mass Index reports
+   25 for its first 40 bars, which a threshold rule ("reversal bulge above 27") would read as a real
+   value. The catalog test measures each indicator's first non-null bar and requires it to equal the
+   declared warm-up, for the Skender entries too, so a Skender upgrade that changes warm-up is caught.
+   The first measurement corrected one declaration (SuperTrend needs 11 bars, not 10).
+3. **LEAN's McClellan vector cannot be replayed through a public API.** `TestMcClellanOscillator`
+   injects prior EMA values (−209.85, −186.41) into the EMAs as their first samples and sets the
+   summation to −606.25 before replaying `mcclellan_data.csv`. A prototype confirmed that with those
+   injected samples the oscillator matches the file within 5e-8, and that the file's summation is a
+   running sum of the oscillator from an external starting level. Meridian exposes the starting level
+   (`startingLevel`) but not EMA sample injection, and the McClellan tests check against an
+   independent EMA calculation instead.
+4. **No look-ahead.** For every LEAN port, the value on each bar equals the value computed on the
+   series truncated at that bar (four cut points, including inside warm-up).
+
+### Limits of this batch
+
+QuantScript price series are daily, so every indicator is daily-only (the catalog says so). No
+Strategy Designer block uses the catalog yet; it is exposed to scripts, the endpoint and the
+template. The browser and WPF workstations do not yet render the catalog. Breadth reads closes and
+volumes as supplied: it does not adjust for splits, so a universe must use one consistent price
+basis. Nothing here touches execution, the ledger or Security Master.
+
 ## 6. Findings by investigative pass
 
 **A — Direct code reuse.** LEAN's 170+ indicator files (`Indicators/`) depend on `IndicatorBase`,
@@ -679,8 +790,12 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | 17 | Limit order scenarios (stop orders remain #37) | Both engines | Scenario contract | Worker + native | M / low | — | Market only | 58 | ✓ (batch 2) |
 | 18 | Option pricing parity (LEAN QLNet-based models) | LEAN `Common/Securities/Option/*`, `QLNet` | Instruments | Package | L / high | Apache-2.0 + QLNet BSD | Existing pricing | 40 | X |
 | 19 | LEAN indicators via `QuantConnect.Indicators` package | `Indicators/*`, NuGet 2.5.17414 | QuantScript | Package | M / high | Apache-2.0, heavy closure | Skender | 35 | X |
-| 20 | Selective port of LEAN indicators missing from Skender (e.g. `HurstExponent`, `CrossSectionalInformationCoefficient`, breadth indicators) | `Indicators/*.cs` + `Tests/Indicators` | Indicator registry | Source port | M / medium | Apache-2.0 | Skender only | 57 | R |
-| 21 | Indicator registry with warm-up/output metadata | Meridian over Skender (+#20) | Strategy designer | Native | M / low | — | Ad-hoc calls | 61 | R |
+| 20 | Selective port of LEAN indicators missing from Skender (breadth, Mass Index, KST, Rogers–Satchell, IBS, NATR, TSF, TDD) | `Indicators/*.cs` + `Tests/Indicators`, `Tests/TestData` | Indicator registry | Source port | M / medium | Apache-2.0 | Skender only | 57 | ✓ (indicator batch, §5e; `HurstExponent` is already in Skender) |
+| 21 | Indicator registry with warm-up/output metadata | Meridian over Skender (+#20) | QuantScript, `/api/quant/indicators` | Native | M / low | — | Ad-hoc calls | 61 | ✓ (indicator batch, §5e; Strategy Designer blocks are #49) |
+| 47 | Port `NewHighsNewLows` (difference, ratio, volume ratio) with LEAN's `nhnl_data.csv` | LEAN `Indicators/NewHighsNewLows.cs` | `MarketBreadth` | Source port | S / low | Apache-2.0 | None | 50 | R |
+| 48 | Render the indicator catalog in the browser and WPF Quant Lab (picker with warm-up and source) | Meridian | `/api/quant/indicators` | Native | S–M / low | — | Read the endpoint | 52 | R |
+| 49 | Strategy Designer indicator blocks driven by the catalog | Meridian | Strategy Designer field catalog | Native | M / medium | — | Scripts only | 50 | R |
+| 50 | MathNet-based LEAN ports (`LeastSquaresMovingAverage`, `CrossSectionalInformationCoefficient`, ARIMA) | LEAN `Indicators/*.cs` | QuantScript | Source port | M / medium | Apache-2.0 | Skender `Slope` | 44 | D |
 | 22 | Run LEAN algorithms (C#/Python) out of process | LEAN `Launcher`, Docker image | Research | Isolated process/container | L / high | Apache-2.0 | Rewrite strategy | 45 | D |
 | 23 | Run NautilusTrader strategies out of process | NautilusTrader `Strategy` | Research | Worker | L / high | LGPL | Rewrite | 44 | D |
 | 24 | Live brokerage via NautilusTrader `TradingNode` | NautilusTrader adapters | `IBrokerageGateway` | Isolated process | L / very high | LGPL | Meridian's own adapters | 30 | X (governance) |
@@ -718,6 +833,8 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | QuantConnect LEAN equity stop-fill rules (2 methods, ported; batch 3) | `0ab297a8e6fe` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanEquityStopFillRule.cs`; this inventory | None beyond the fee-model port |
 | QuantConnect LEAN equity limit-fill rule (1 method, ported; batch 2) | `0ab297a8e6fe` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanEquityLimitFillRule.cs`; this inventory | None beyond the fee-model port |
 | QuantConnect LEAN day time-in-force expiry (1 method plus the session-search rule, ported; batch 5) | `ae2f7e1d9e38` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanDayTimeInForceRule.cs`; catalogued as `quantconnect.lean.day-time-in-force`; the existing `THIRD-PARTY-NOTICES.LEAN.txt` covers it | LEAN still has no `NOTICE` file at `ae2f7e1d9e38`; recheck on upgrade |
+| QuantConnect LEAN indicators (14 indicator files plus EMA/SMA/Sum/ROC/TrueRange building blocks, ported; indicator batch) | `8d37eb82315f` | Apache-2.0 | Selective source port, modified | Yes (as modified source in `Meridian.QuantScript`) | Upstream header and dated modification notice in `LeanIndicatorExtensions.cs` and `MarketBreadth.cs`; catalogued as `quantconnect.lean.indicators`; `THIRD-PARTY-NOTICES.LEAN.txt` ships with `Meridian.Backtesting`, which every QuantScript output includes | No `NOTICE` file at `8d37eb82315f` |
+| LEAN indicator test vectors (8 `Tests/TestData` files, two truncated) | `8d37eb82315f` | Apache-2.0 (LEAN repository) | Test fixtures only | No (test project only) | README in `LeanVectors/` names commit, license and truncation | They contain historical SPY and large-cap prices as LEAN publishes them; reviewer to confirm test-only use of those price rows is acceptable |
 
 Process separation does not by itself settle LGPL questions; it is chosen here because Meridian
 neither ships nor modifies NautilusTrader. No commercial datasets, credentials or restricted
@@ -790,7 +907,7 @@ branch (other work had added interop tests since batch 4), and brings the worker
 
 | Scenario from the brief | Coverage |
 |---|---|
-| 1 Indicator equivalence | Not applicable: indicators not adopted (Pass A); fee-model parity with LEAN's upstream test values instead (`LeanBrokerFeeScheduleTests`) |
+| 1 Indicator equivalence | Indicator batch: `LeanIndicatorParityTests` replays eight LEAN vectors (warm-up, values, ordering by date, tolerance 1e-3 or LEAN's 1e-6) and LEAN's Tulip TSF case; `IndicatorCatalogAndIntegrityTests` checks declared versus measured warm-up for all 29 indicators, no look-ahead (truncation), out-of-order and duplicate refusal, undefined-value propagation, breadth membership and missing constituents, and McClellan against an independent EMA. Earlier batches: fee-model parity with LEAN's upstream test values (`LeanBrokerFeeScheduleTests`) |
 | 2 Deterministic external simulation | `NautilusWorkerIntegrationTests` (real engine): fill timing, quantities, prices, fees, ending cash, empty positions, byte-identical reproduction; batch 2 adds the limit ladder on the real engine (exact agreement with the reference for the observed convention, 70,163 USD, position 300, reproducible) |
 | 3 Cross-engine comparison | Native vs reference (exact), native vs submission-close (all attributed), deliberate fee change identified and attributed, same-assumption drift flagged unexplained, tolerance handling; batch 2: native limit ladder vs reference under both conservatism modes (exact), native vs LEAN rule (one order differs, attributed to `limitFillConvention`, cash Δ 100), same-convention limit price drift flagged unexplained, undeclared limit convention never presumed equal |
 | 4 Provider data identity | Scenario validation rejects malformed bars/short sales; fee schedules refuse currency mismatches; request carries no canonical id. Provider-observation quarantine itself is out of scope for this batch |
@@ -826,6 +943,9 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
   setting maps to `unknown` until it is observed and named.
 - Fee schedules are not yet selectable from backtest presets or the workstation (opportunity #7).
 - Rates are LEAN's model of broker pricing at the pinned commit, not verified current broker pricing.
+- Indicator batch: indicators are daily-only (QuantScript series are daily); the catalog is not yet
+  rendered by either workstation or used by the Strategy Designer; LEAN's McClellan vector is not
+  replayed (§5e finding 3); breadth does not adjust prices, so a universe needs one price basis.
 - Linux and macOS containment of the worker is lifecycle containment, not a security sandbox
   (see `ContainedProcess` remarks); Windows adds Job Object containment.
 - Python start-up dominates worker run time; no throughput benchmark was performed.
@@ -834,6 +954,9 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
 
 - Licensing review of the Apache-2.0 port notice and of any future packaging that would include
   NautilusTrader (LGPL).
+- Indicator batch: confirm the LEAN test vectors (historical SPY and large-cap prices) may be kept
+  as test fixtures, and review the deliberate differences from LEAN in §5e (nulls instead of
+  sentinels and substituted ratios) as the research behaviour Meridian wants.
 - Financial review that LEAN's fee models are acceptable as *modelled* broker costs and that the
   unsupported branches are the right refusals.
 - Operator acceptance of the CLI workflow and exit-code semantics.
@@ -856,7 +979,9 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
    book scenarios through the worker for matching-engine comparison (#9). Participation-limited
    market fills (#38) shipped in batch 4; day and IOC time in force (#41) shipped in batch 5, with
    good-til-date (#44) the natural follow-on once the native engine has a GTD time in force.
-4. Indicator registry over Skender, then selective LEAN indicator ports with upstream tests (#21, #20).
+4. ~~Indicator registry over Skender, then selective LEAN indicator ports with upstream tests (#21, #20).~~
+   Shipped in the indicator batch (§5e). Follow-ons: `NewHighsNewLows` (#47), catalog rendering in
+   the browser and WPF Quant Lab (#48), Strategy Designer blocks (#49).
 ## December 11 assessment and implementation
 
 The available checkout was on `work` at `86a1689f20a6590c1e7f8310d742fd2bc1dd72ed`. The implementation branch starts from a fresh checkout of `origin/main` at `e6a5f794be583abea1ecffafd88c94f31b9f84e2`. PRs #4062 and #4075 delivered the engine bridge and order scenarios. Open #4094 covers volume-limited fills and #4110 shares backtest engine construction. The change here advances portfolio items 30 and 33 without modifying either workstream. Sections 2–14 above retain the earlier investigation and validation in their original time context.

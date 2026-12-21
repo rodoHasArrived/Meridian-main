@@ -1,10 +1,14 @@
 """Evidence-tool regressions: exact scope, mandatory outcomes and untracked inputs."""
 import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
+import contextlib
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("provider_certification_runner", ROOT / "scripts/dev/run-provider-certification.py")
@@ -158,6 +162,20 @@ class ProviderCertificationRunnerTests(unittest.TestCase):
             RUNNER.untracked_source_files(["tests/NewCase.cs", "tests/fixtures/new.json", "build/Directory.props",
                                            "Directory.Build.rsp", "local.props", "src/.editorconfig", "tests/fixture.resx", "tests/fixtures/new.csv",
                                            "artifacts/result.json", "notes.txt"]))
+
+    def test_dirty_revision_refuses_certification_and_names_the_inputs(self):
+        error = io.StringIO()
+        with patch.object(sys, "argv", ["runner", "--output", "unused"]), \
+             patch.object(RUNNER.subprocess, "check_output",
+                          side_effect=[REVISION, " M src/Existing.cs\n", "tests/NewCase.cs\nnotes.txt\n"]), \
+             patch.object(RUNNER.subprocess, "run") as build, contextlib.redirect_stderr(error):
+            with self.assertRaises(SystemExit) as stopped:
+                RUNNER.main()
+        self.assertEqual(2, stopped.exception.code)
+        self.assertIn("tracked: ' M src/Existing.cs'", error.getvalue())
+        self.assertIn("untracked source: 'tests/NewCase.cs'", error.getvalue())
+        self.assertNotIn("notes.txt", error.getvalue())
+        build.assert_not_called()
 
     def test_self_hashed_packets_cannot_drop_scope_or_evidence_requirements(self):
         defects = {

@@ -4,7 +4,7 @@
 > architecture when a Codex skill needs repository grounding without repeating the same facts in
 > every `SKILL.md`.
 >
-> **Last verified:** 2026-09-28
+> **Last verified:** 2026-12-16
 > **Primary grounding docs:** `README.md`, `docs/roadmap/data/*.yml`,
 > `docs/roadmap/generated/ROADMAP_SUMMARY.md`, `docs/product/meridian-design-document.md`,
 > `docs/architecture/meridian-development-intelligence-framework.md`
@@ -221,10 +221,10 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   posts. A "not found or not visible" answer is not evidence that a record does not exist. The
   question-to-tool table is under "Operations tool routing" in `src/Meridian.Mcp/README.md`.
 - Capability reads over MCP: before proposing an order or a data, pricing or accounting action, use
-  `get_execution_order_terms`, `get_execution_gateway_health`, `get_provider_capability_matrix` or
-  `get_multi_asset_coverage` to check what the routed gateway accepts, whether it is connected, which
-  provider implements a capability for an instrument type, and which workflows an asset class is
-  ready for. Declared support is not configuration, entitlement, connection or authority; use
+  `get_execution_order_terms`, `get_execution_gateway_health`, `get_provider_capability_matrix`,
+  `get_instrument_capability_availability` or `get_multi_asset_coverage` to check what the routed
+  gateway accepts, whether it is connected, which provider implements a capability for an instrument
+  type, whether that capability is usable here now, and which workflows an asset class is ready for. Declared support is not configuration, entitlement, connection or authority; use
   `get_setup_readiness` for prerequisites. The table is under "Capability tool routing" in
   `src/Meridian.Mcp/README.md`.
 - Portfolio reads over MCP: to answer what the operator's accounts hold, how exposed they are, whether
@@ -236,10 +236,17 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
 - Strategy-run reads over MCP: to find runs or ask whether a paper or live run is behaving like its
   research, use `list_strategy_runs`, `compare_run_with_research`,
   `get_strategy_revision_assessment`, `get_strategy_version_diff`, `get_strategy_run_attribution` or
-  `get_strategy_run_review_packet`. They are GET-only through the operator's session; none starts,
+  `get_strategy_run_review_packet`. To read the reviews retained for a run or ask which deployed runs
+  need a reviewer, use `get_strategy_run_reviews` or `get_strategy_run_review_queue`; neither can
+  record a review. They are GET-only through the operator's session; none starts,
   stops, promotes or approves a run. Comparison readings are observations, not a statistical test or
   a cause. The question-to-tool table is under "Strategy-run tool routing" in
   `src/Meridian.Mcp/README.md`.
+- Paper-session reads over MCP: to list paper sessions or explain what a session's fills cost, use
+  `list_paper_sessions` or `get_paper_session_tca`. They are GET-only through the operator's
+  session. Relay the commission rate over fills that reported a commission when coverage is
+  partial; the analysis has no arrival-price or market-impact benchmark. The table is under
+  "Paper-session tool routing" in `src/Meridian.Mcp/README.md`.
 - Web workstation dashboard: `src/Meridian.Ui/dashboard`
 - Host-served workstation route: `http://localhost:8080/workstation/`
 - Active WPF desktop workstation: `src/Meridian.Wpf/Meridian.Wpf.csproj`

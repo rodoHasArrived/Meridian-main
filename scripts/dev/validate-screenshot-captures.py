@@ -115,18 +115,24 @@ def paeth_predictor(left: int, up: int, upper_left: int) -> int:
 
 
 def unfilter_scanline(filter_type: int, current: bytearray, previous: bytes, bytes_per_pixel: int) -> bytes:
-    if filter_type == 0:
+    if filter_type == 0 or (filter_type == 2 and not previous):
+        return bytes(current)
+    if filter_type == 2:
+        # PNG Up stores byte deltas. Flat UI backgrounds often repeat
+        # the entire previous row, so reuse its immutable bytes directly.
+        if current.count(0) == len(current):
+            return previous
+        return bytes((delta + up) & 0xFF for delta, up in zip(current, previous, strict=True))
+    if filter_type == 1:
+        for index in range(bytes_per_pixel, len(current)):
+            current[index] = (current[index] + current[index - bytes_per_pixel]) & 0xFF
         return bytes(current)
 
     for index in range(len(current)):
         left = current[index - bytes_per_pixel] if index >= bytes_per_pixel else 0
         up = previous[index] if previous else 0
         upper_left = previous[index - bytes_per_pixel] if previous and index >= bytes_per_pixel else 0
-        if filter_type == 1:
-            current[index] = (current[index] + left) & 0xFF
-        elif filter_type == 2:
-            current[index] = (current[index] + up) & 0xFF
-        elif filter_type == 3:
+        if filter_type == 3:
             current[index] = (current[index] + ((left + up) // 2)) & 0xFF
         elif filter_type == 4:
             current[index] = (current[index] + paeth_predictor(left, up, upper_left)) & 0xFF
@@ -138,9 +144,10 @@ def unfilter_scanline(filter_type: int, current: bytearray, previous: bytes, byt
 def read_png_metrics(path: Path, max_samples: int = 5000) -> PngMetrics:
     if Image is not None:
         with Image.open(path) as image:
-            rgb = image.convert("RGB")
-            width, height = rgb.size
-            sample = rgb.copy()
+            if image.format != "PNG":
+                raise ValueError("file is not a PNG image")
+            sample = image.convert("RGB")
+            width, height = sample.size
             sample.thumbnail((96, 96))
             pixel_reader = getattr(sample, "get_flattened_data", sample.getdata)
             pixels = list(pixel_reader())

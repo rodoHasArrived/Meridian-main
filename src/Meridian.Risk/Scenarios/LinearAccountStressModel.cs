@@ -32,7 +32,7 @@ namespace Meridian.Risk.Scenarios;
 public static partial class LinearAccountStressModel
 {
     public const string ModelId = "meridian-linear-account-stress";
-    public const string ModelVersion = "2";
+    public const string ModelVersion = "3";
 
     public const int MaxScenarios = 8;
     public const int MaxSymbolShocks = 200;
@@ -50,7 +50,10 @@ public static partial class LinearAccountStressModel
         "Financing: margin loan x annual simple rate x horizon days / day-count basis, at the base and the stressed rate. Loan principal is held constant and prices stay at the stressed level for the horizon.",
         "Reverse stress: the uniform price change m with H0 + m(S - A) = 0, where S is the net and A the rate-weighted absolute linear market value. Exact within this linear model; per-symbol overrides do not apply to it.",
         "Maximum financing rate: the annual rate at which stressed headroom less horizon financing reaches zero.",
-        "Totals are formed only within one reporting currency."
+        "Totals are formed only within one reporting currency.",
+        "Minimum cure (model v3): the basis is headroom after horizon financing when the loan and stressed rate are known, otherwise headroom before financing. A cash deposit D repays the loan first: D = (L f - H) / (1 + f) while D <= L, else D = -H, where H is stressed headroom, L the loan and f the stressed rate x horizon / basis.",
+        "Pro-rata long reduction (model v3): selling fraction k of every revalued long beforehand, at its reported value with proceeds repaying the loan, changes stressed headroom by -k G with G = sum over longs of v c - v (1 + c) r, and lowers the loan by k V. k is solved exactly on the piece where the loan is or is not fully repaid; shorts, options and unvalued rows are unchanged.",
+        "Proposals (model v3): hypothetical deposits, withdrawals, reductions and additions are applied to a copy of the baseline and evaluated under the same scenarios. Trades happen at reported value with no costs, taxes or slippage; deposits and long-sale proceeds repay the loan first; withdrawals and purchases use positive reported cash first and are otherwise assumed borrowed."
     ];
 
     public static IReadOnlyList<string> Limitations { get; } =
@@ -61,7 +64,8 @@ public static partial class LinearAccountStressModel
         "A position with quantity but no reported market value is unvalued: its value is unknown, modeled maintenance and headroom are unavailable for that account.",
         "Asset class is not retained on statement position rows; futures and other contracts with multipliers are treated as linear at their reported value.",
         "Broker house requirements, concentration add-ons and borrow availability under stress are not modeled.",
-        "Financing uses simple interest on a constant loan; fees, compounding and changes in borrowing capacity are excluded."
+        "Financing uses simple interest on a constant loan; fees, compounding and changes in borrowing capacity are excluded.",
+        "Cure amounts and proposals are hypothetical. They are not recommendations, not broker cure requirements, and Meridian does not confirm that borrowing assumed by a proposal is available."
     ];
 
     /// <summary>Returns problems with a scenario; empty when it can be evaluated.</summary>
@@ -178,6 +182,8 @@ public static partial class LinearAccountStressModel
         decimal weightedLinear = 0m;
         decimal grossBaseline = 0m;
         decimal grossStressed = 0m;
+        decimal longLinearValue = 0m;
+        decimal longHeadroomSensitivity = 0m;
         decimal? maintenanceBaseline = rates is null ? null : 0m;
         decimal? maintenanceStressed = rates is null ? null : 0m;
         decimal notModeledValue = 0m;
@@ -226,6 +232,13 @@ public static partial class LinearAccountStressModel
                 grossBaseline += Math.Abs(value.Value);
                 grossStressed += Math.Abs(stressed);
                 decimal? positionMaintenance = null;
+                if (value.Value > 0m && rate.HasValue)
+                {
+                    // Headroom this long contributes under the scenario: its value change less its stressed maintenance.
+                    longLinearValue += value.Value;
+                    longHeadroomSensitivity += delta - stressed * rate.Value;
+                }
+
                 if (rate.HasValue)
                 {
                     weightedLinear += Math.Abs(value.Value) * rate.Value;
@@ -279,6 +292,7 @@ public static partial class LinearAccountStressModel
 
         var financing = EvaluateFinancing(baseline, scenario, headroomStressed, warnings);
         var reverse = SolveUniformMove(headroomBaseline, netLinear, weightedLinear, linearCount);
+        var cure = SolveCure(headroomStressed, financing, scenario, longLinearValue, longHeadroomSensitivity);
         if (overrides.Count > 0 && linearCount > 0)
             warnings.Add("The reverse-stress move is uniform across linear positions and ignores this scenario's symbol overrides.");
         if (baselineEquity <= 0m)
@@ -319,7 +333,8 @@ public static partial class LinearAccountStressModel
             NotModeledMarketValue: Money(notModeledValue)!.Value,
             NotModeledPositionCount: notModeledCount + unvaluedCount + foreignCount,
             Positions: positions,
-            Warnings: warnings);
+            Warnings: warnings,
+            Cure: cure);
     }
 
     /// <summary>Totals accounts within each reporting currency; never across currencies.</summary>
@@ -391,6 +406,117 @@ public static partial class LinearAccountStressModel
         return new FinancingOutcome(loan, baseCost, stressedCost, maximumRate);
     }
 
+    /// <summary>
+    /// Smallest hypothetical deposit and pro-rata long reduction at which the scenario's basis
+    /// headroom is zero. Both are exact within the linear model; see <see cref="Methodology"/>.
+    /// </summary>
+    internal static MarginStressCureDto SolveCure(
+        decimal? headroomStressed,
+        FinancingOutcome financing,
+        MarginStressScenarioDto scenario,
+        decimal longValue,
+        decimal longSensitivity)
+    {
+        if (headroomStressed is not { } h)
+            return new MarginStressCureDto("Unavailable", LongReductionStatus: "Unavailable");
+
+        // Financing joins the basis only when its cost is known; otherwise it is left out, and said so.
+        var withFinancing = financing.Loan is > 0m && financing.StressedCost.HasValue;
+        var loan = withFinancing ? financing.Loan!.Value : 0m;
+        var f = withFinancing ? scenario.StressedFinancingRatePercent!.Value / 100m * scenario.HorizonDays / scenario.DayCountBasis : 0m;
+        var basis = withFinancing ? "AfterFinancing" : "BeforeFinancing";
+        var basisHeadroom = h - loan * f;
+        if (basisHeadroom >= 0m)
+            return new MarginStressCureDto(basis, 0m, 0m, "NoDeficit", 0m, 0m);
+
+        // Deposit D: H + D - max(L - D, 0) f = 0.
+        // While the loan is outstanding the piece has slope 1 + f; once repaid it has slope 1. Each
+        // piece is solved on its own, so a factor at or below -1 still reaches the repaid piece.
+        decimal? deposit = null;
+        if (!withFinancing)
+        {
+            deposit = -h;
+        }
+        else
+        {
+            if (1m + f > 0m)
+            {
+                var onLoan = (loan * f - h) / (1m + f);
+                if (onLoan <= loan)
+                    deposit = onLoan;
+            }
+
+            if (deposit is null && -h >= loan)
+                deposit = -h;
+        }
+
+        // Fraction k of longs: H - k G - max(L - k V, 0) f = 0.
+        string status;
+        decimal? fraction = null;
+        if (longValue <= 0m)
+        {
+            status = "NoLinearLongs";
+        }
+        else
+        {
+            decimal? solved = null;
+            var slopeWhileLoan = longValue * f - longSensitivity;
+            if (withFinancing && slopeWhileLoan > 0m)
+            {
+                var k = (loan * f - h) / slopeWhileLoan;
+                if (k >= 0m && k * longValue <= loan)
+                    solved = k;
+            }
+
+            if (solved is null && longSensitivity < 0m)
+            {
+                var k = h / longSensitivity;
+                if (k >= 0m && (!withFinancing || k * longValue >= loan))
+                    solved = k;
+            }
+
+            if (solved is null)
+                status = "ReductionDoesNotHelp";
+            else if (solved.Value > 1m)
+                status = "ExceedsLongHoldings";
+            else
+            {
+                status = "Solved";
+                fraction = solved;
+            }
+        }
+
+        // Cure amounts round toward curing: applying the reported deposit or percentage must close the
+        // deficit, and the sale value is the value of exactly that reported percentage.
+        var percent = fraction.HasValue ? CeilingTo(fraction.Value * 100m, PercentDecimals) : (decimal?)null;
+
+        // Rounding up can cross the point where the loan is fully repaid. Beyond it, selling longs only
+        // lowers headroom when the scenario makes longs add headroom, so check the reported percentage
+        // against both pieces and never report a sale that does not cure.
+        if (percent is { } reported)
+        {
+            var k = reported / 100m;
+            if (h - k * longSensitivity - Math.Max(loan - k * longValue, 0m) * f < 0m)
+            {
+                status = "PrecisionUnrepresentable";
+                percent = null;
+            }
+        }
+        return new MarginStressCureDto(
+            Basis: basis,
+            HeadroomDeficit: Money(-basisHeadroom),
+            CashDepositToRestoreHeadroom: deposit.HasValue ? CeilingTo(deposit.Value, MoneyDecimals) : null,
+            LongReductionStatus: status,
+            ProRataLongReductionPercent: percent,
+            LongValueToSell: percent.HasValue ? CeilingTo(percent.Value / 100m * longValue, MoneyDecimals) : null);
+    }
+
+    private static decimal CeilingTo(decimal value, int decimals)
+    {
+        var scale = decimals switch { 2 => 100m, 6 => 1_000_000m, _ => throw new ArgumentOutOfRangeException(nameof(decimals)) };
+        return Math.Ceiling(value * scale) / scale;
+    }
+
     private static ReverseOutcome SolveUniformMove(decimal? headroomBaseline, decimal netLinear, decimal weightedLinear, int linearCount)
     {
         if (headroomBaseline is not { } h0)
@@ -446,7 +572,7 @@ public static partial class LinearAccountStressModel
     [GeneratedRegex(@"^[A-Z0-9.]{1,6}\s*\d{6}[CP]\d{8}$", RegexOptions.CultureInvariant)]
     private static partial Regex OccOptionSymbol();
 
-    private sealed record FinancingOutcome(decimal? Loan, decimal? BaseCost, decimal? StressedCost, decimal? MaximumRate);
+    internal sealed record FinancingOutcome(decimal? Loan, decimal? BaseCost, decimal? StressedCost, decimal? MaximumRate);
 
     private sealed record ReverseOutcome(string Status, decimal? Change);
 }

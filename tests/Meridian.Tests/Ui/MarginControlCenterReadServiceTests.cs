@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FluentAssertions;
+using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Ui.Shared.Endpoints;
@@ -353,6 +354,152 @@ public sealed class MarginControlCenterReadServiceTests : IDisposable
 
         result.Status.Should().Be("Certified");
     }
+
+    [Fact]
+    public async Task GetAsync_PublishesTheCertificationRuleTheCommandEnforces()
+    {
+        var endOfDay = new DateTimeOffset(DateTimeOffset.UtcNow.UtcDateTime.Date.AddDays(-1), TimeSpan.Zero);
+        await WriteArtifactAsync("ready", Artifact("ib-flex", "U-READY", endOfDay, 2500m, 20000m,
+            positions: [Position("U-READY", "MSFT", 25m, 10000m)]));
+        // A negative provider excess is a provider margin deficit: Critical, yet still awaiting EOD certification.
+        await WriteArtifactAsync("deficit", Artifact("ib-flex", "U-DEFICIT", endOfDay, 2500m, -1200m,
+            positions: [Position("U-DEFICIT", "MSFT", 25m, 10000m)]));
+        await WriteArtifactAsync("paging", Artifact("ib-flex", "U-PAGING", endOfDay, 2500m, 20000m,
+            positions: [Position("U-PAGING", "MSFT", 25m, 10000m)]) with
+        {
+            ActivityCursors = [new BrokerageActivityCursorDto("event-1", endOfDay, 1, 50, false)]
+        });
+        await WriteArtifactAsync("intraday", Artifact("alpaca", "A-NOW", DateTimeOffset.UtcNow, 2500m, 20000m,
+            positions: [Position("A-NOW", "MSFT", 25m, 10000m)]));
+        await WriteArtifactAsync("stale", Artifact("alpaca", "A-OLD", DateTimeOffset.UtcNow.AddDays(-4), 2500m, 20000m,
+            positions: [Position("A-OLD", "MSFT", 25m, 10000m)]));
+        var service = CreateService();
+
+        var center = await service.GetAsync();
+
+        Readiness(center, "U-READY").Should().Match<MarginCertificationReadinessDto>(r =>
+            r.CanCertify && r.Code == MarginCertificationReadinessCodes.Ready);
+        Readiness(center, "U-DEFICIT").Should().Match<MarginCertificationReadinessDto>(r =>
+            !r.CanCertify && r.Code == MarginCertificationReadinessCodes.CriticalProviderCondition && r.NextStep.Length > 0);
+        Readiness(center, "U-PAGING").Code.Should().Be(MarginCertificationReadinessCodes.IncompleteActivity);
+        Readiness(center, "A-NOW").Code.Should().Be(MarginCertificationReadinessCodes.IntradayProvisional);
+        Readiness(center, "A-OLD").Code.Should().Be(MarginCertificationReadinessCodes.StaleEvidence);
+        center.Accounts.Single(a => a.AccountId == "U-DEFICIT").CertificationState.Should()
+            .Be("AwaitingOperatorCertification", "the deficit account is an EOD snapshot, yet the rule still blocks it");
+        center.EndOfDayCertificationCandidateCount.Should().Be(2, "U-READY and U-DEFICIT are both awaiting EOD certification");
+        center.CertificationReadyAccountCount.Should().Be(1, "only U-READY would be accepted");
+
+        foreach (var blocked in center.Accounts.Where(a => a.CertificationReadiness!.CanCertify == false))
+        {
+            var act = () => service.CertifyAsync(
+                new MarginCertificationRequestDto(blocked.ProviderId, blocked.AccountId, blocked.AsOf, blocked.EvidencePath, "Attempted."),
+                "fund-controller");
+            (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should()
+                .Be(blocked.CertificationReadiness!.Reason, $"{blocked.AccountId} must be refused with the reason it was shown");
+        }
+
+        (await service.GetAsync()).Accounts.Should().NotContain(a => a.CertificationState == "Certified",
+            "no refused attempt may retain a certification");
+    }
+
+    [Fact]
+    public async Task CertifyAsync_AlreadyCertifiedSnapshot_IsRefusedAndKeepsTheOriginalCertification()
+    {
+        var endOfDay = new DateTimeOffset(DateTimeOffset.UtcNow.UtcDateTime.Date.AddDays(-1), TimeSpan.Zero);
+        await WriteArtifactAsync("ready", Artifact("ib-flex", "U-ONCE", endOfDay, 2500m, 20000m,
+            positions: [Position("U-ONCE", "MSFT", 25m, 10000m)]));
+        var service = CreateService();
+        var account = (await service.GetAsync()).Accounts.Single();
+        await service.CertifyAsync(
+            new MarginCertificationRequestDto(account.ProviderId, account.AccountId, account.AsOf, account.EvidencePath, "First review."),
+            "fund-controller");
+
+        var certified = (await service.GetAsync()).Accounts.Single();
+        certified.CertificationReadiness!.Code.Should().Be(MarginCertificationReadinessCodes.AlreadyCertified);
+        var again = () => service.CertifyAsync(
+            new MarginCertificationRequestDto(account.ProviderId, account.AccountId, account.AsOf, account.EvidencePath, "Second review."),
+            "another-operator");
+
+        await again.Should().ThrowAsync<InvalidOperationException>().WithMessage("*already certified*");
+        var retained = (await service.GetAsync()).Accounts.Single();
+        retained.CertifiedBy.Should().Be("fund-controller");
+        retained.CertificationNote.Should().Be("First review.");
+    }
+
+    [Fact]
+    public async Task GetAsync_NoAuxiliaryEvidence_PreservesContributionsAndOrdering()
+    {
+        var artifact = Artifact("ib-flex", "U1", DateTimeOffset.UtcNow, 500m, 1000m,
+            [Position("U1", "B", 1m, 100m), Position("U1", "A", 1m, 100m), Position("U1", "C", 1m, 200m)]);
+        await WriteArtifactAsync("ib", artifact with { TaxLots = [], ActivityEvents = [], BorrowPositions = [] });
+
+        var account = (await CreateService().GetAsync()).Accounts.Single();
+
+        account.PositionContributions.Select(item => item.Symbol).Should().Equal("C", "A", "B");
+        account.PositionContributions.Should().OnlyContain(item =>
+            item.TaxLotCount == 0 && item.OptionLifecycleEventCount == 0 &&
+            item.BorrowStatus == null && item.BorrowRate == null);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(8)]
+    public async Task GetAsync_ContributionEvidence_PreservesAccountScopeMultiplicityAndFirstBorrow(int extraSymbols)
+    {
+        var positions = new List<StatementCanonicalRecord>
+        {
+            Position("U1", "AaPl", -8m, -810m),
+            Position("u1", "AAPL", -2m, -202.50m),
+            Position("other", "AAPL", 10m, 1000m)
+        };
+        for (var i = 0; i < extraSymbols; i++)
+            positions.Add(Position("U1", $"OTHER{i}", 1m, 10m));
+
+        var artifact = Artifact("ib-flex", "U1", DateTimeOffset.UtcNow, 500m, 1000m, positions);
+        var lot = artifact.TaxLots!.Single() with { Symbol = "aapl" };
+        var activity = artifact.ActivityEvents!.Single();
+        var borrow = artifact.BorrowPositions!.Single() with { Symbol = "Aapl" };
+        await WriteArtifactAsync("ib", artifact with
+        {
+            TaxLots = [lot, lot, lot with { AccountId = "other" }, lot with { Symbol = "UNHELD" }],
+            ActivityEvents =
+            [
+                activity, activity with { Metadata = null }, activity with { Option = null },
+                activity with { Metadata = new Dictionary<string, string> { ["accountId"] = "other" } }
+            ],
+            BorrowPositions =
+            [
+                borrow with { AccountId = "other" },
+                borrow with { AccountId = " ", BorrowRate = null },
+                borrow
+            ]
+        });
+
+        var account = (await CreateService().GetAsync()).Accounts.Single();
+        account.TaxLotCount.Should().Be(3);
+        account.BorrowPositionCount.Should().Be(2);
+        account.OptionLifecycleEventCount.Should().Be(2);
+        account.PositionContributions.Should().HaveCount(extraSymbols + 1);
+        var first = account.PositionContributions.First();
+        first.Symbol.Should().Be("AaPl");
+        first.Quantity.Should().Be(-10m);
+        first.ShadowInitialMargin.Should().Be(1518.75m);
+        first.ShadowMaintenanceMargin.Should().Be(1316.25m);
+        first.TaxLotCount.Should().Be(2);
+        first.OptionLifecycleEventCount.Should().Be(2);
+        first.BorrowStatus.Should().Be("HardToBorrow");
+        first.BorrowRate.Should().BeNull();
+        foreach (var other in account.PositionContributions.Skip(1))
+        {
+            other.TaxLotCount.Should().Be(0);
+            other.OptionLifecycleEventCount.Should().Be(0);
+            other.BorrowStatus.Should().BeNull();
+        }
+    }
+
+    private static MarginCertificationReadinessDto Readiness(MarginControlCenterDto center, string accountId)
+        => center.Accounts.Single(a => a.AccountId == accountId).CertificationReadiness!;
 
     private static BrokerageBorrowPositionSnapshotDto Borrow(
         string symbol, decimal quantity, BrokerageBorrowStatus status, decimal? dailyCost, decimal? collateral,

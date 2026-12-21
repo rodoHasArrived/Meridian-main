@@ -438,6 +438,14 @@ public sealed class ReconciliationRunServiceTests
             item.EventKind == ExpectedAccountingEventKindDto.AccrueInterestIncome);
         detail.Summary.SecurityMasterAccountingIssueCount.Should().BeGreaterThan(0);
         detail.SecurityMasterAccountingIssues.Should().Contain(issue => issue.Code == "FACTOR_SCHEDULE_MISSING");
+        detail.Summary.UnsupportedHistoricalPreviewCount.Should().Be(1);
+        var strict = await service.RunAsync(new ReconciliationRunRequest("run-real-sm-accounting") { StrictHistoricalPreview = true });
+        strict!.Summary.StrictHistoricalPreview.Should().BeTrue();
+        strict.Summary.UnsupportedHistoricalPreviewCount.Should().Be(1);
+        strict.TermsCoverage.Should().ContainSingle(row => row.SecurityId == securityId &&
+            row.History == SecurityTermsHistoryStatus.MissingReader && row.UsedCompatibilityFallback);
+        strict.ExpectedAccountingEvents.Should().BeNullOrEmpty();
+        strict.ExpectedJournalPreviews.Should().BeNullOrEmpty();
     }
 
     [Fact]

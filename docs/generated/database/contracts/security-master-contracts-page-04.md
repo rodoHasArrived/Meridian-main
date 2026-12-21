@@ -2,11 +2,15 @@
 
 # `security-master-contracts` data objects - page 4 of 9
 
-Objects 241-320 of 672. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 677. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_ISecurityTradingParametersQueryService["ISecurityTradingParametersQueryService"] {
+    }
+    class Meridian_Contracts_SecurityMaster_ISecurityUnderlyingGraphStore["ISecurityUnderlyingGraphStore"] {
+    }
     class Meridian_Contracts_SecurityMaster_ISecurityValuationModel["ISecurityValuationModel"] {
     }
     class Meridian_Contracts_SecurityMaster_ISecurityValuationService["ISecurityValuationService"] {
@@ -488,11 +492,6 @@ classDiagram
         +string Provider
         +ProviderAssetClassCodeRoles Roles
         +ProviderAssetClassCodeTraits Traits
-    }
-    class Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeCatalog["ProviderAssetClassCodeCatalog"] {
-    }
-    class Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeProviders["ProviderAssetClassCodeProviders"] {
-        +IReadOnlyList~string~ All
     }
     Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorCatalog --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException
     Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelField

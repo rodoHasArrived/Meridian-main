@@ -85,7 +85,10 @@ internal static class DirectLendingServiceSupport
             : null;
 
     public static DirectLendingCommandError? EnsureActive(LoanContractDetailDto contract)
-        => contract.Status == LoanStatus.Active
+        => EnsureActive(contract.Status);
+
+    public static DirectLendingCommandError? EnsureActive(LoanStatus status)
+        => status == LoanStatus.Active
             ? null
             : new DirectLendingCommandError(DirectLendingErrorCode.Validation, "Loan must be active before servicing actions can be applied.");
 
@@ -160,35 +163,66 @@ internal static class DirectLendingServiceSupport
         };
     }
 
-    /// <summary>
-    /// PRD-115: whether a command id is already recorded on a loan's history. A retry of an Apply or
-    /// Refund that committed carries the same id; recomputing it against the updated balances would
-    /// describe a second movement. Only the same request (same mutation, amount, effective date and
-    /// external reference) is a replay; any other reuse of the id is a conflict.
-    /// </summary>
-    public static CommittedCommandMatch FindCommittedCommand(
-        IEnumerable<LoanEventLineageDto> history,
-        Guid? commandId,
-        string eventType,
-        decimal amount,
-        DateOnly effectiveDate,
-        string? externalRef)
+    public static bool LifecycleRequestMatches(Guid loanId, LoanEventLineageDto entry, object request)
     {
-        if (commandId is not Guid id || id == Guid.Empty)
+        try
         {
-            return CommittedCommandMatch.None;
-        }
+            using var document = JsonDocument.Parse(entry.PayloadJson);
+            var fields = document.RootElement.EnumerateObject()
+                .ToDictionary(static property => property.Name, static property => property.Value, StringComparer.OrdinalIgnoreCase);
+            if (fields.TryGetValue("loanId", out var retainedLoanId) && retainedLoanId.GetGuid() != loanId)
+                return false;
 
-        var committed = history.FirstOrDefault(entry => entry.CommandId == id);
-        if (committed is null)
+            IReadOnlyDictionary<string, JsonElement> requestFields = fields;
+            if (entry.EventType == "loan.collateral-added")
+            {
+                if (!fields.TryGetValue("collateral", out var collateral))
+                    return false;
+                requestFields = collateral.EnumerateObject()
+                    .ToDictionary(static property => property.Name, static property => property.Value, StringComparer.OrdinalIgnoreCase);
+            }
+            if (entry.EventType == "loan.mixed-payment-applied" &&
+                (!fields.ContainsKey("breakdown") || !fields.ContainsKey("externalRef")))
+                return false;
+            if (entry.EventType == "loan.unapplied-cash-applied" && !fields.ContainsKey("requestedBreakdown"))
+                return false;
+            if (entry.EventType == "loan.rate-reset-applied" && !fields.ContainsKey("requestedSpreadBps"))
+                return false;
+
+            var expected = JsonSerializer.SerializeToElement(request, request.GetType(), EventJsonOptions);
+            foreach (var property in expected.EnumerateObject())
+            {
+                // Applied-only legacy events cannot prove the original requested amount.
+                var name = (entry.EventType is "loan.write-off-applied" or "loan.principal-payment-applied")
+                    && property.Name == "amount"
+                    ? "requestedAmount"
+                    : entry.EventType == "loan.unapplied-cash-applied" && property.Name == "breakdown"
+                        ? "requestedBreakdown"
+                        : entry.EventType == "loan.rate-reset-applied" && property.Name == "spreadBps"
+                            ? "requestedSpreadBps" : property.Name;
+                if (!requestFields.TryGetValue(name, out var actual))
+                {
+                    if (property.Value.ValueKind == JsonValueKind.Null)
+                        continue;
+                    return false;
+                }
+                if (entry.EventType == "loan.unapplied-cash-refunded" && property.Name == "externalRef" &&
+                    property.Value.ValueKind == JsonValueKind.String && actual.ValueKind == JsonValueKind.String)
+                {
+                    if (!string.Equals(TextPrimitives.NormalizeOptional(actual.GetString()),
+                            TextPrimitives.NormalizeOptional(property.Value.GetString()), StringComparison.Ordinal))
+                        return false;
+                    continue;
+                }
+                if (!JsonElement.DeepEquals(actual, property.Value))
+                    return false;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException)
         {
-            return CommittedCommandMatch.None;
+            return false;
         }
-
-        return string.Equals(committed.EventType, eventType, StringComparison.Ordinal)
-            && RecordedRequestMatches(committed.PayloadJson, amount, effectiveDate, externalRef)
-                ? CommittedCommandMatch.Replay
-                : CommittedCommandMatch.Conflict;
     }
 
     /// <summary>
@@ -321,45 +355,6 @@ internal static class DirectLendingServiceSupport
             Balances = servicing.Balances with { PrincipalOutstanding = servicing.Balances.PrincipalOutstanding - appliedHaircut },
             DrawdownLots = lots
         };
-    }
-
-    private static bool RecordedRequestMatches(string payloadJson, decimal amount, DateOnly effectiveDate, string? externalRef)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(payloadJson);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                return false;
-            }
-
-            JsonElement? Find(string name)
-            {
-                foreach (var property in root.EnumerateObject())
-                {
-                    if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return property.Value;
-                    }
-                }
-
-                return null;
-            }
-
-            var recordedRef = Find("externalRef");
-            return Find("amount") is { ValueKind: JsonValueKind.Number } recordedAmount && recordedAmount.GetDecimal() == amount
-                && Find("effectiveDate") is { ValueKind: JsonValueKind.String } recordedDate
-                && DateOnly.TryParse(recordedDate.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var date) && date == effectiveDate
-                && string.Equals(
-                    TextPrimitives.NormalizeOptional(recordedRef is { ValueKind: JsonValueKind.String } reference ? reference.GetString() : null),
-                    TextPrimitives.NormalizeOptional(externalRef),
-                    StringComparison.Ordinal);
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
     }
 
     /// <summary>Cash transaction type for an outgoing refund of unapplied cash (PRD-115).</summary>
@@ -590,8 +585,10 @@ internal static class DirectLendingServiceSupport
     {
         var updated = lots.ToArray();
         var remaining = appliedAmount;
-        for (var i = 0; i < updated.Length && remaining > 0m; i++)
+        foreach (var i in Enumerable.Range(0, updated.Length).OrderBy(index => updated[index].DrawdownDate))
         {
+            if (remaining <= 0m)
+                break;
             var lot = updated[i];
             if (lot.RemainingPrincipal <= 0m)
             {
@@ -631,6 +628,11 @@ internal static class DirectLendingServiceSupport
         => result.IsSuccess
             ? result.Value!
             : throw new DirectLendingCommandException(result.Error!);
+
+    public static T? RequireSuccessOrNotFound<T>(DirectLendingCommandResult<T> result) where T : class
+        => result.Error?.Code == DirectLendingErrorCode.NotFound
+            ? null
+            : RequireSuccess(result);
 
     public static System.Nullable<decimal> ToNullable(decimal? value) =>
         value.HasValue ? new System.Nullable<decimal>(value.Value) : new System.Nullable<decimal>();

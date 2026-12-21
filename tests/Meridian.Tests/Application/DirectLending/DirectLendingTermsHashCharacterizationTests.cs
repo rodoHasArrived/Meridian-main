@@ -102,6 +102,17 @@ public sealed class DirectLendingTermsHashCharacterizationTests
                 1, FixedBulletTerms(), "loan.created", null, DateTimeOffset.Parse("2026-01-15T00:00:00Z"))
             .TermsHash.Should().Be(FixedBulletHash);
 
+    [Fact]
+    public async Task InMemoryLoanCreation_StampsTheRetainedTermsHash()
+    {
+        var terms = FixedBulletTerms();
+        var loan = await new InMemoryDirectLendingService().CreateLoanAsync(new CreateLoanRequest(
+            Guid.NewGuid(), "Fixed facility", new BorrowerInfoDto(Guid.NewGuid(), "Borrower", null),
+            terms.OriginationDate, terms));
+
+        loan.TermsVersions.Should().ContainSingle().Which.TermsHash.Should().Be(FixedBulletHash);
+    }
+
     /// <summary>Fixed-rate bullet facility with a commitment fee and a covenant document.</summary>
     internal static DirectLendingTermsDto FixedBulletTerms()
         => new(

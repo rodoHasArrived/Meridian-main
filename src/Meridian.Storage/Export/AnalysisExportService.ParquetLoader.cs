@@ -68,7 +68,9 @@ def _load(events, symbol):
             continue
         table = _read(item, path, split)
         if not split and symbol is not None:
-            key = next(name for name in table.column_names if name.casefold() == "symbol")
+            key = next((name for name in table.column_names if name.casefold() == "effectivesymbol"), None)
+            if key is None:
+                raise ValueError(f"Missing effective symbol column: {path.name}")
             table = table.filter(pa.array([s.casefold() == symbol.casefold() for s in table[key].to_pylist()]))
             if not table.num_rows:
                 continue

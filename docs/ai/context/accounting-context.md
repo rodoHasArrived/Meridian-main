@@ -36,6 +36,8 @@
 - Migration 042 owns successor posting. Forward migration 043 permits an approved amortization reversal to restore the latest original mutation's retained null prior basis in the same scope/date; exact snapshot and inverse-journal validation, new version/batch requirements and ordinary removal refusal remain enforced.
 - Payment-related work starts as payment intent, cash expectation, approval evidence, bank confirmation, ledger intent, reconciliation, and report linkage. Full live payment execution remains deferred unless roadmap evidence reopens it.
 
+- [Forecast correction investigations](../../operators/account-oversight.md#investigate-a-correction) are read-only. Trace exact input identities separately from possible same-security consumers. Never treat source review or a proposed replacement as accounting approval.
+
 ## AI Usage
 
 External GL provider work also follows [External GL Providers](../../operators/external-gl-providers.md).

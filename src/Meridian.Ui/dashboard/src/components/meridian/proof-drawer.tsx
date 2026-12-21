@@ -1,3 +1,4 @@
+import { ValueInspector } from "./value-inspector";
 import { Link2 } from "lucide-react";
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -105,6 +106,7 @@ function LedgerAmountProofContent({ selection }: { selection: LedgerAmountSelect
   return (
     <div className="space-y-3" aria-label="Selected amount evidence">
       <p role="status"><Badge variant={blocked ? "danger" : ready ? "success" : "warning"}>{posture}</Badge></p>
+      <ValueInspector amount={proof.amountExact ?? proof.amount} currency={proof.currency} period={proof.scope.periodId} />
       {proof.warnings.length > 0 ? <ul aria-label="Evidence warnings" className="list-disc pl-5 text-sm">{proof.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul> : null}
       <section aria-label="Retained supporting evidence" className="space-y-2">
         <h3 className="text-sm font-semibold">Retained supporting evidence</h3>

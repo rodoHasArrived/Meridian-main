@@ -1,11 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "jest-axe";
-import { listSecurityCurves, listSecurityCurveVersions } from "@/lib/api/security-curves.api";
+import { listSecurityCurves, listCurveVersionHeaders } from "@/lib/api/security-curves.api";
 import { calculateSecurityCurveValuation, SecurityCurveValuationPanel } from "./security-curve-valuation-panel";
-vi.mock("@/lib/api/security-curves.api", () => ({ listSecurityCurves: vi.fn(), listSecurityCurveVersions: vi.fn() }));
+vi.mock("@/lib/api/security-curves.api", () => ({ listSecurityCurves: vi.fn(), listCurveVersionHeaders: vi.fn() }));
 const result = { securityId: "bond", modelKey: "discounted-cash-flow", modelVersion: "v2", currency: "USD", asOf: "2026-11-01T00:00:00Z", knowledgeAsOf: "2026-11-02T00:00:00Z", presentValue: "123456.123456789012345678", price: "99.12", priceUnit: "Per100Face", observability: "ObservableInputs", inputs: [{ kind: "DiscountCurveVersion", reference: "USD OIS", id: "version-1", contentSha256: "retained-hash" }], blockers: [], diagnostics: [], isBlocked: false };
-beforeEach(() => { vi.clearAllMocks(); vi.mocked(listSecurityCurves).mockResolvedValue([{ curveId: "curve-1", curveKey: "USD OIS", kind: "Discount", currency: "USD" }] as never); vi.mocked(listSecurityCurveVersions).mockResolvedValue([{ curveId: "curve-1", curveVersionId: "version-1", version: 1, asOf: "2026-11-01", recordedAt: "2026-11-01T00:00:00Z", contentSha256: "retained-hash" }] as never); });
+beforeEach(() => { vi.clearAllMocks(); vi.mocked(listSecurityCurves).mockResolvedValue([{ curveId: "curve-1", curveKey: "USD OIS", kind: "Discount", currency: "USD" }] as never); vi.mocked(listCurveVersionHeaders).mockResolvedValue([{ curveId: "curve-1", curveVersionId: "version-1", version: 1, asOf: "2026-11-01", recordedAt: "2026-11-01T00:00:00Z", contentSha256: "retained-hash" }] as never); });
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 async function selectDiscount() {
   fireEvent.click(screen.getByRole("button", { name: "Add curve pin" }));

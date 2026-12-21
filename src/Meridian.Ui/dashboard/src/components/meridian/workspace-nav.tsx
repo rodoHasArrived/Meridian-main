@@ -1,3 +1,6 @@
+import { usePersonalDesk } from "./personal-workstation";
+import { ordered } from "@/lib/workstation-personalization";
+import { Star } from "lucide-react";
 import React from "react";
 import { CalendarCheck, ChevronRight } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
@@ -28,6 +31,7 @@ import type { AppShellOperatorFocusItem } from "@/app-shell.workflow-continuity-
  * taxonomy, with matching `.operator-nav-status-*` visual modifiers.
  */
 interface WorkspaceNavProps {
+  rootsOnly?: boolean;
   className?: string;
   density?: "compact" | "detailed";
   onNavigate?: () => void;
@@ -37,6 +41,7 @@ interface WorkspaceNavProps {
 }
 
 export function WorkspaceNav({
+  rootsOnly = false,
   className,
   density = "detailed",
   onNavigate,
@@ -45,6 +50,7 @@ export function WorkspaceNav({
   attentionItems = []
 }: WorkspaceNavProps) {
   const location = useLocation();
+  const desk = usePersonalDesk();
   const viewModel = buildWorkspaceNavViewModel(location.pathname, undefined, location.search, operatingContextScope, attention, attentionItems);
   // scrollIntoView changes Chromium's first Tab destination on direct entry.
   // Scroll just the navigation container so the skip link stays first.
@@ -56,6 +62,10 @@ export function WorkspaceNav({
     if (row.top < frame.top) rail.scrollTop += row.top - frame.top;
     else if (row.bottom > frame.bottom) rail.scrollTop += row.bottom - frame.bottom;
   }, []);
+  const items = ordered(viewModel.items, desk?.arrangement.order, item => item.key);
+  const pinned = ordered(items.flatMap(item => item.subItems
+    .filter(page => desk?.favorites.includes(page.destination))
+    .map(page => ({ ...page, workspace: item.label }))), desk?.favorites, page => page.destination);
   const compact = density === "compact";
   const activeWorkspaceKey = viewModel.activeWorkspaceKey ?? undefined;
   const { expandedWorkspaces, toggleWorkspace } = useWorkspaceExpansion(activeWorkspaceKey, location.pathname);
@@ -92,16 +102,30 @@ export function WorkspaceNav({
           <AttentionCount count={viewModel.today.attentionCount} />
         </div>
       </div>
-      <div className={designSystemNavRailClasses.section}>{viewModel.navEyebrow}</div>
+      {desk && !rootsOnly && <div className={designSystemNavRailClasses.group}>
+        <button type="button" className={cn(designSystemNavRailClasses.item, FOCUS_VISIBLE_RING_CLASS)}
+          aria-label="Favorites and recent records" title="Favorites and recent records"
+          onClick={() => { onNavigate?.(); desk.setPanel("favorites"); }}>
+          <Star className={designSystemNavRailClasses.itemIcon} width={16} height={16} aria-hidden="true" />
+          <span className="operator-nav-label truncate">Favorites</span>
+        </button>
+        {pinned.map(page =>
+          <Link key={page.destination} to={page.route} onClick={onNavigate}
+            aria-label={`Favorite ${page.workspace} / ${page.label}`} title={`${page.workspace} / ${page.label}`}
+            className={cn(designSystemNavRailClasses.subItem, FOCUS_VISIBLE_RING_CLASS)}>
+            <span className="operator-nav-label truncate">{page.label}</span>
+          </Link>)}
+      </div>}
+      {!rootsOnly && <div className={designSystemNavRailClasses.section}>{viewModel.navEyebrow}</div>}
       {!compact && viewModel.operatingScopeLabel ? (
         <div className={designSystemNavRailClasses.scope} aria-label={viewModel.operatingScopeAriaLabel ?? undefined}>
           <span>Context</span>
           <span>{viewModel.operatingScopeLabel}</span>
         </div>
       ) : null}
-      {viewModel.items.map((item) => {
+      {items.map((item) => {
         const iconSrc = meridianWorkspaceIconAssets[item.key];
-        const expanded = expandedWorkspaces.has(item.key);
+        const expanded = !rootsOnly && expandedWorkspaces.has(item.key);
         const subMenuId = `workspace-nav-${density}-${item.key}-sections`;
         const renderSubItem = (sub: (typeof item.subItems)[number]) => (
           <Link
@@ -126,8 +150,11 @@ export function WorkspaceNav({
             <div className={designSystemNavRailClasses.group}>
               <div className={designSystemNavRailClasses.row}>
                 <Link
+                  ref={rootsOnly && item.active ? revealActive : undefined}
                   to={item.route}
-                  aria-current={expanded && item.railSubItems.some(sub => sub.active) ? undefined : item.ariaCurrent}
+                  aria-current={expanded && item.railSubItems.some(sub => sub.active)
+                    ? undefined
+                    : item.ariaCurrent ?? (rootsOnly && item.active ? "location" : undefined)}
                   aria-label={item.ariaLabel}
                   // Product maturity moved from a rail pill into the tooltip; the link's name
                   // already states it. The tooltip also names the badge's unit.
@@ -150,7 +177,7 @@ export function WorkspaceNav({
                   <span className="operator-nav-label truncate font-medium">{item.label}</span>
                 </Link>
                 <AttentionCount count={item.attentionCount} />
-                {item.subItems.length > 0 ? (
+                {!rootsOnly && item.subItems.length > 0 ? (
                   <button
                     type="button"
                     className={cn(
@@ -168,7 +195,7 @@ export function WorkspaceNav({
                 ) : null}
               </div>
             </div>
-            {item.subItems.length > 0 && (
+            {!rootsOnly && item.subItems.length > 0 && (
               <div
                 id={subMenuId}
                 className={cn(designSystemNavRailClasses.subItems, !expanded && designSystemNavRailClasses.subItemsCollapsed)}
@@ -177,7 +204,7 @@ export function WorkspaceNav({
                 aria-hidden={!expanded}
               >
                 {/* Accounting's rail rows are its groups; each page carries its group's own menu. */}
-                {expanded ? item.railSubItems.map(renderSubItem) : null}
+                {expanded ? ordered(item.railSubItems, desk?.arrangement.pages[item.key], page => page.destination).map(renderSubItem) : null}
               </div>
             )}
           </React.Fragment>

@@ -29,6 +29,43 @@ public sealed class SecurityMasterCurveEndpointsTests
     private static readonly DateTimeOffset AsOfInstant = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task History_HeadersOmitPointsAndPreserveIdentityWithoutFetchingVersions()
+    {
+        var definition = Definition();
+        var row = Version(definition, 1);
+        var store = Substitute.For<ISecurityCurveStore>();
+        store.GetDefinitionAsync(definition.CurveId, Arg.Any<CancellationToken>()).Returns(definition);
+        store.ListVersionHeadersAsync(definition.CurveId, Arg.Any<CancellationToken>()).Returns(new[]
+        {
+            new SecurityCurveVersionHeaderDto(row.CurveVersionId, row.CurveId, row.Version, row.AsOf, row.RecordedAt, row.ContentSha256)
+        });
+        await using var app = await CreateAppAsync(store);
+        var client = app.GetTestClient();
+        var url = $"/api/security-master/curves/{definition.CurveId}/versions?headersOnly=true";
+        using var response = await client.GetAsync(url);
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        using var json = await response.Content.ReadFromJsonAsync<JsonDocument>();
+        var header = json!.RootElement[0];
+        header.GetProperty("curveVersionId").GetGuid().Should().Be(row.CurveVersionId);
+        header.GetProperty("contentSha256").GetString().Should().Be(row.ContentSha256);
+        header.TryGetProperty("points", out _).Should().BeFalse();
+        (await client.GetAsync(url + "&asOf=2026-01-01")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetAsync(url + "&knownAt=2026-01-01T00:00:00Z")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await store.DidNotReceiveWithAnyArgs().ListVersionsAsync(default, default);
+    }
+
+    [Fact]
+    public async Task History_DeniedSessionCannotReadHeadersOrSelectedEvidence()
+    {
+        var store = Substitute.For<ISecurityCurveStore>();
+        await using var denied = await CreateAppAsync(store, permissions: (UserPermission)0);
+        var path = $"/api/security-master/curves/{Guid.NewGuid()}/versions";
+        (await denied.GetTestClient().GetAsync(path + "?headersOnly=true")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await denied.GetTestClient().GetAsync(path + "/1")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        store.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task History_EncodesPillarDecimalsAsExactStringsForBrowserComparison()
     {
         var definition = Definition();

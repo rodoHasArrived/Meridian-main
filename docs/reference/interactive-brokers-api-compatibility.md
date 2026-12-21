@@ -2,7 +2,7 @@
 
 **Status:** active runtime release evidence
 **Owner:** core-team
-**Reviewed:** 2026-07-22
+**Reviewed:** 2026-12-16
 
 ## Supported release configuration
 
@@ -14,8 +14,23 @@ not load an IB API assembly or claim live broker connectivity. The supported rel
 - `IBApiProjectPath` pointing to the official `CSharpAPI.csproj`, or
 - `IBApiDllPath` pointing to the official `CSharpAPI.dll`.
 
-The project fails closed when vendor mode is requested without an official project or DLL. The
-compile-only `EnableIbApiSmoke=true` path is separate and must never be used as runtime evidence.
+The "exactly one" rule is enforced by the `IB API Official Runtime` workflow, not by the build.
+`src/Meridian.Infrastructure/Meridian.Infrastructure.csproj` resolves the SDK in this order when
+runtime mode is on:
+
+1. `IBApiProjectPath`, if set (it wins silently when both inputs are set);
+2. `IBApiDllPath`, if set;
+3. a `CSharpAPI.dll` built under `IBApiRoot` (default `external\IBApi`), `net8.0` before `netstandard2.0`;
+4. the `CSharpAPI.csproj` under `IBApiRoot`.
+
+Runtime mode is on when `EnableIbApiVendor=true` or, for legacy builds, when `DefineConstants`
+already contains `IBAPI`. The project fails closed when runtime mode is on and none of these
+resolves, or when an explicitly supplied path does not exist. The compile-only
+`EnableIbApiSmoke=true` path is separate and must never be used as runtime evidence; combining it
+with runtime mode is a build error.
+
+Build symbols: smoke and runtime builds both define `IBAPI`; only runtime builds (without smoke)
+also define `IBAPI_VENDOR`.
 
 ## Compatibility evidence
 

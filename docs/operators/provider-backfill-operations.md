@@ -151,6 +151,17 @@ queued job has committed 700. A 500-request plan is refused because only 300 rem
 
 ### Modeled acquisition cost
 
+In Data → Backfills, preview a request. With **Manage providers** permission, open
+**Manage pricing terms** and choose **Add period** or **Edit period**. Terms apply
+to the provider across the host. Effective dates are inclusive in UTC. End the earlier
+period before the next starts. Enter the usage reading and its UTC timestamp.
+Choose **Preview estimate** to compare both schedules using the same request count.
+Today uses the current instant and other dates use the end of the selected UTC day.
+
+Choose **Save revision** and preview the backfill again. After a conflicting edit,
+**Reload periods** keeps the draft for comparison. Review the updated terms and
+preview again. All amounts are estimates and no invoice is generated.
+
 Operators can declare each provider account's commercial terms in `Backfill.PricingPlans`, keyed by
 runtime historical provider ID. The backfill preview, the estimate retained at submission, and the
 completion receipt then show a modeled cost for the planned and observed requests. Meridian never
@@ -346,6 +357,28 @@ dotnet run --project src/Meridian/Meridian.csproj -- --dry-run --offline
 `--dry-run --offline` validates local configuration/resources; it does not produce a backfill
 fetch plan or prove provider access. Use the workstation preview/cost-estimate operation for the
 exact symbols and dates, and `--help backfill` for supported CLI options.
+
+## Inspect an acquisition
+
+In **Data**, open **Review declarative connectors and source resolution**. Enter the
+symbol, dates, price basis, currency and intended use. Choose **Acquisition evidence**
+and resolve sources. Resolution checks eligibility without contacting a provider.
+**Backfill from** contacts only the selected source and saves admitted daily bars.
+
+Expand **Provider provenance** in the result or retained receipt. Each attempt shows
+its scope, permitted use, admission decision, response counts, issues and receipt
+retention. Private source names appear as stable aliases. A partial response can have
+full calendar coverage, for example when a duplicate row was refused. A complete
+response can lack an expected trading session. Missing dates alone do not explain why.
+
+- **Partial** means refused rows or an unresolved instrument window. Inspect the issue
+  dates, correct the mapping or narrow the dates and resolve again.
+- **Empty** means no rows were returned. **Unattested** means the adapter gives no
+  completeness guarantee. Select **Require complete and retained** for sealed evidence.
+- **Failed** means the request or response failed. Check provider access and retry.
+  If retention failed, restore receipt storage before retrying a retained-evidence request.
+- An eligible alternative requires a fresh acquisition. The workflow never patches
+  one source's observations with another's.
 
 ## Expected result
 

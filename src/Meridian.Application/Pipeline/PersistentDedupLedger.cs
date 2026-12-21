@@ -683,6 +683,15 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
 
         return evt.Payload switch
         {
+            Contracts.Domain.Models.TradeAmendment amendment => resolvedPrefix + amendment.Identity(),
+
+            Contracts.Domain.Models.OrderFlowStatistics { CauseId: { } cause } when Sha256Digest.IsCanonical(cause) =>
+                resolvedPrefix + "flow:v1:" + cause,
+
+            Contracts.Domain.Models.HistoricalTrade { Origin: { } native } print => resolvedPrefix +
+                Sha256Digest.ComputeUtf8(FormattableString.Invariant(
+                    $"tick:v1|{native.Feed}|{native.TradingDate:yyyyMMdd}|{native.Exchange?.Id}|{native.ReportingFacilityId}|{print.TradeId.Length}:{print.TradeId}|{native.SipNanoseconds}|{print.SequenceNumber}|{print.Price:G29}|{print.Size}|{print.ExactSize:G29}")),
+
             Contracts.Domain.Models.Trade trade => CreateTradeKey(resolvedPrefix, trade),
 
             Contracts.Domain.Models.BboQuotePayload quote => CreateQuoteKey(resolvedPrefix, quote),
@@ -691,15 +700,17 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
                 // L2: use sequence + timestamp
                 resolvedPrefix + $"seq:{snap.SequenceNumber}",
 
-            Contracts.Domain.Models.HistoricalBar when evt.Sequence <= 0 =>
+            Contracts.Domain.Models.HistoricalBar historical when evt.Sequence <= 0 ||
+                historical.AggregateWindow?.MeasurementIdentitySuffix().Length > 0 =>
                 resolvedPrefix + $"daily:{BackfillBatchRevision.HashRow(evt)}",
 
-            Contracts.Domain.Models.AggregateBarPayload agg =>
-                // Aggregates: identity is the bar window itself (timeframe + start time),
-                // which is deterministic and replay-stable. Streaming aggregate feeds carry
-                // no provider sequence (Polygon A/AM), so sequence identity would either
-                // collide (constant 0) or defeat dedup entirely (fabricated counters).
-                resolvedPrefix + $"agg:{(byte)agg.Timeframe}:{agg.StartTime.UtcTicks}",
+            Contracts.Domain.Models.AggregateBarPayload bar when !AggregateRevision.IsStreaming(evt) =>
+                resolvedPrefix + "unverified:" + bar.ContentHash(),
+
+            Contracts.Domain.Models.AggregateBarPayload =>
+                // Old window-only lines prove neither the content nor its durability.
+                // Reservations, WAL recovery and compaction use the same revision identity.
+                resolvedPrefix + "agg:v2:" + AggregateRevision.From(evt).RevisionId,
 
             _ when evt.Sequence > 0 =>
                 // Fallback: sequence-number identity (see the scope remarks above) — only
@@ -732,6 +743,8 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
 
     private static string CreateTradeKey(string prefix, Contracts.Domain.Models.Trade trade)
     {
+        if (trade.Origin is not null || trade.ExactSize.HasValue)
+            return prefix + "native:" + trade.NativeIdentity();
         Span<byte> hashBuf = stackalloc byte[32];
         HashTradeIdentityCore(trade, hashBuf);
         return CreateHashedKey(prefix, hashBuf[..16]);
@@ -758,6 +771,12 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
 
     private static string CreateQuoteKey(string prefix, Contracts.Domain.Models.BboQuotePayload quote)
     {
+        if (quote.Origin is { } origin)
+        {
+            var indicators = origin.Indicators is { } codes ? string.Join(',', codes) : null;
+            return prefix + "native:" + Sha256Digest.ComputeUtf8(FormattableString.Invariant(
+                $"v3|{origin.Feed}|{quote.Timestamp.UtcTicks}|{(quote.IsProviderSequence ? quote.SequenceNumber : 0)}|{quote.BidPrice:G29}|{quote.BidSize}|{quote.AskPrice:G29}|{quote.AskSize}|{origin.BidExchange?.Id}|{origin.AskExchange?.Id}|{origin.ParticipantTime?.UtcTicks}|{origin.Condition}|{indicators}|{origin.Tape}|{origin.SizeUnit}|{origin.BidExchangeCode?.Length}:{origin.BidExchangeCode}|{origin.AskExchangeCode?.Length}:{origin.AskExchangeCode}"));
+        }
         Span<byte> hashBuf = stackalloc byte[32];
         HashQuoteIdentityCore(quote, hashBuf);
         return CreateHashedKey(prefix, hashBuf[..16]);

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.WebSockets;
 using System.Threading.RateLimiting;
 using FluentAssertions;
 using Meridian.Core.Config;
@@ -11,6 +12,8 @@ using Meridian.Identity.Auth;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Plaid;
 using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Infrastructure;
+using Meridian.Infrastructure.Resilience;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
@@ -19,12 +22,106 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
 
 public sealed class ProviderReadinessEndpointTests
 {
+    [Theory]
+    [InlineData(false, false, InstrumentWorkflowProviderStates.Disabled)]
+    [InlineData(false, true, InstrumentWorkflowProviderStates.NotConnected)]
+    [InlineData(true, true, InstrumentWorkflowProviderStates.Disabled)]
+    public async Task GetInstrumentAvailability_CollectionSourceOnlyControlsStreaming(
+        bool disableModule, bool enableSecondSource, string expectedStreaming)
+    {
+        using var env = ProviderConnectionEnvironmentScope.Clear();
+        await using var app = await CreateAppAsync();
+        var configuration = app.Services.GetRequiredService<ConfigStore>();
+        await configuration.SaveAsync(configuration.Load() with
+        {
+            DataSources = new DataSourcesConfig(Sources:
+            [
+                new DataSourceConfig("alpaca-disabled", "Disabled collection", DataSourceKind.Alpaca, Enabled: false),
+                new DataSourceConfig("alpaca-secondary", "Secondary collection", DataSourceKind.Alpaca, Enabled: enableSecondSource)
+            ]),
+            Backfill = new BackfillConfig(Providers: new BackfillProvidersConfig(Alpaca: new AlpacaBackfillConfig(Enabled: true))),
+            ProviderModules = disableModule ? new ProviderModulesConfig(new() { ["alpaca"] = new(Enabled: false) }) : null
+        });
+        var credentials = app.Services.GetRequiredService<IProviderCredentialStore>();
+        await credentials.SaveAsync(new ProviderCredentialSaveRequest("alpaca",
+            new Dictionary<string, string?> { ["KeyId"] = "test-key", ["SecretKey"] = "test-secret" },
+            Environment: "paper", Actor: "test"));
+
+        using var client = app.GetTestClient();
+        var report = await client.GetFromJsonAsync<InstrumentCapabilityAvailabilityReportDto>(UiApiRoutes.ProviderInstrumentAvailability, JsonOptions);
+        var workflows = report!.InstrumentTypes.Single(type => type.InstrumentType == "Equity").Workflows;
+        workflows.Single(w => w.Workflow == InstrumentWorkflowNames.Streaming).Providers
+            .Should().ContainSingle(p => p.ProviderId == "alpaca").Which.State.Should().Be(expectedStreaming);
+        var expectedRequestResponse = disableModule ? InstrumentWorkflowProviderStates.Disabled : InstrumentWorkflowProviderStates.Ready;
+        foreach (var workflow in new[] { InstrumentWorkflowNames.Backfill, InstrumentWorkflowNames.SymbolSearch })
+        {
+            workflows.Single(w => w.Workflow == workflow).Providers.Should().ContainSingle(p => p.ProviderId == "alpaca")
+                .Which.State.Should().Be(expectedRequestResponse);
+        }
+        report.InstrumentTypes.Single(type => type.InstrumentType == "EquityOption").Workflows
+            .Single(w => w.Workflow == InstrumentWorkflowNames.OptionsChain).Providers.Should()
+            .ContainSingle(p => p.ProviderId == "alpaca").Which.State.Should().Be(expectedRequestResponse);
+    }
+
+    [Theory]
+    [InlineData(true, null, InstrumentWorkflowProviderStates.Ready)]
+    [InlineData(true, false, InstrumentWorkflowProviderStates.Ready)]
+    [InlineData(false, true, InstrumentWorkflowProviderStates.NotConnected)]
+    public async Task GetInstrumentAvailability_PrefersLiveDiagnosticsForTheRegisteredProvider(
+        bool connected, bool? retainedConnected, string expected)
+    {
+        using var env = ProviderConnectionEnvironmentScope.Clear();
+        var live = Substitute.For<IProviderMetadata, IProviderConnectionDiagnosticsSource>();
+        live.ProviderId.Returns("synthetic");
+        live.ProviderDisplayName.Returns("ibkr");
+        live.ProviderCapabilities.Returns(ProviderCapabilities.Streaming());
+        ((IProviderConnectionDiagnosticsSource)live).GetConnectionDiagnosticsSnapshot().Returns(
+            new WebSocketConnectionDiagnostics("ibkr",
+                connected ? ProviderConnectionLifecycleState.Connected : ProviderConnectionLifecycleState.Disconnected,
+                WebSocketState.None, connected, false, 0, null, null, null, null, null, null, null, null, null));
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(_ =>
+            {
+                var registry = new ProviderRegistry();
+                registry.Register(live);
+                return registry;
+            });
+        });
+        var statusDirectory = Path.Combine(app.Services.GetRequiredService<ConfigStore>().GetDataRoot(), "_status");
+        if (retainedConnected is { } retained)
+        {
+            var observedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+            var metrics = new ProviderMetricsStatus(observedAt,
+            [
+                new ProviderMetrics("synthetic", "Streaming", retained,
+                    TradesReceived: 0, DepthUpdatesReceived: 0, QuotesReceived: 0,
+                    ConnectionAttempts: 1, ConnectionFailures: retained ? 0 : 1, MessagesDropped: 0,
+                    ActiveSubscriptions: 0, AverageLatencyMs: 0, MinLatencyMs: 0, MaxLatencyMs: 0,
+                    DataQualityScore: 0, ConnectionSuccessRate: 0, Timestamp: observedAt)
+            ], TotalProviders: 1, HealthyProviders: retained ? 1 : 0);
+            Directory.CreateDirectory(statusDirectory);
+            await File.WriteAllTextAsync(Path.Combine(statusDirectory, "providers.json"),
+                System.Text.Json.JsonSerializer.Serialize(metrics, JsonOptions));
+        }
+
+        using var client = app.GetTestClient();
+        var report = await client.GetFromJsonAsync<InstrumentCapabilityAvailabilityReportDto>(
+            UiApiRoutes.ProviderInstrumentAvailability + "?instrumentType=Equity", JsonOptions);
+
+        var streaming = report!.InstrumentTypes.Single().Workflows.Single(w => w.Workflow == InstrumentWorkflowNames.Streaming);
+        streaming.Providers.Should().ContainSingle(p => p.ProviderId == "synthetic").Which.State.Should().Be(expected);
+        streaming.Providers.Should().ContainSingle(p => p.ProviderId == "ibkr").Which.State
+            .Should().Be(InstrumentWorkflowProviderStates.NotConnected);
+    }
+
     [Fact]
     public async Task GetProviderCatalog_UsesRegisteredInventoryEvenWhenFamilyCatalogContainsMoreProviders()
     {
@@ -45,6 +142,100 @@ public sealed class ProviderReadinessEndpointTests
 
         using var detail = await client.GetAsync(UiApiRoutes.ProviderCatalog + "/yahoo");
         detail.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData(null, InstrumentWorkflowProviderStates.NotConnected)]
+    [InlineData(false, InstrumentWorkflowProviderStates.NotConnected)]
+    [InlineData(true, InstrumentWorkflowProviderStates.Ready)]
+    public async Task GetInstrumentAvailability_StreamingRequiresRuntimeConnectionEvidence(bool? connected, string expected)
+    {
+        using var env = ProviderConnectionEnvironmentScope.Clear();
+        await using var app = await CreateAppAsync();
+        if (connected is { } isConnected)
+        {
+            var observedAt = DateTimeOffset.UtcNow;
+            var metrics = new ProviderMetricsStatus(observedAt,
+            [
+                new ProviderMetrics("synthetic", "Streaming", isConnected,
+                    TradesReceived: 0, DepthUpdatesReceived: 0, QuotesReceived: 0,
+                    ConnectionAttempts: 1, ConnectionFailures: 0, MessagesDropped: 0,
+                    ActiveSubscriptions: 0, AverageLatencyMs: 0, MinLatencyMs: 0, MaxLatencyMs: 0,
+                    DataQualityScore: 0, ConnectionSuccessRate: 0, Timestamp: observedAt)
+            ], TotalProviders: 1, HealthyProviders: isConnected ? 1 : 0);
+            var statusDirectory = Path.Combine(app.Services.GetRequiredService<ConfigStore>().GetDataRoot(), "_status");
+            Directory.CreateDirectory(statusDirectory);
+            await File.WriteAllTextAsync(Path.Combine(statusDirectory, "providers.json"),
+                System.Text.Json.JsonSerializer.Serialize(metrics, JsonOptions));
+        }
+
+        using var client = app.GetTestClient();
+        var report = await client.GetFromJsonAsync<InstrumentCapabilityAvailabilityReportDto>(
+            UiApiRoutes.ProviderInstrumentAvailability + "?instrumentType=Equity", JsonOptions);
+
+        var streaming = report!.InstrumentTypes.Single().Workflows.Single(w => w.Workflow == InstrumentWorkflowNames.Streaming);
+        streaming.Providers.Should().ContainSingle(p => p.ProviderId == "synthetic").Which.State.Should().Be(expected);
+        streaming.Providers.Should().ContainSingle(p => p.ProviderId == "ibkr").Which.State
+            .Should().Be(InstrumentWorkflowProviderStates.NotConnected);
+    }
+
+    [Fact]
+    public async Task GetInstrumentAvailability_JoinsTheMatrixWithReadiness_AndRejectsAnUnknownTypeWithTheKnownList()
+    {
+        using var env = ProviderConnectionEnvironmentScope.Clear();
+        await using var app = await CreateAppAsync();
+        using var client = app.GetTestClient();
+
+        var report = await client.GetFromJsonAsync<InstrumentCapabilityAvailabilityReportDto>(
+            UiApiRoutes.ProviderInstrumentAvailability + "?instrumentType=equity", JsonOptions);
+
+        var equity = report!.InstrumentTypes.Should().ContainSingle().Subject;
+        equity.InstrumentType.Should().Be("Equity");
+        equity.Workflows.Select(w => w.Workflow).Should().Equal(InstrumentWorkflowNames.All);
+        report.ReadinessAsOf.Should().NotBeNull();
+        var backfill = equity.Workflows.Single(w => w.Workflow == InstrumentWorkflowNames.Backfill);
+        backfill.Providers.Should().Contain(p => p.ProviderId == "synthetic" && p.State == InstrumentWorkflowProviderStates.Disabled,
+            "the default configuration does not opt into synthetic backfill");
+        backfill.Providers.Should().Contain(p => p.ProviderId == "alpaca" && p.State == InstrumentWorkflowProviderStates.CredentialsMissing,
+            "a cleared environment leaves Alpaca without keys");
+        backfill.Providers.Where(p => p.State == InstrumentWorkflowProviderStates.Ready).Should().NotContain(p => p.ProviderId == "alpaca");
+
+        using var unknown = await client.GetAsync(UiApiRoutes.ProviderInstrumentAvailability + "?instrumentType=Spaceship");
+        unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await unknown.Content.ReadAsStringAsync()).Should().Contain("Known instrument types").And.Contain("Bond");
+    }
+
+    [Theory]
+    [InlineData(false, InstrumentWorkflowAvailabilityStates.Available, InstrumentWorkflowProviderStates.Ready)]
+    [InlineData(true, InstrumentWorkflowAvailabilityStates.NotConfigured, InstrumentWorkflowProviderStates.Disabled)]
+    public async Task GetInstrumentAvailability_ReportsPublicEdgarSearchAndHonorsModuleDisable(
+        bool disableModule, string expectedWorkflow, string expectedProvider)
+    {
+        using var env = ProviderConnectionEnvironmentScope.Clear();
+        await using var app = await CreateAppAsync();
+        if (disableModule)
+        {
+            var store = app.Services.GetRequiredService<ConfigStore>();
+            await store.SaveAsync(store.Load() with
+            {
+                ProviderModules = new ProviderModulesConfig(new() { ["edgar"] = new(Enabled: false) })
+            });
+        }
+
+        using var client = app.GetTestClient();
+        var report = await client.GetFromJsonAsync<InstrumentCapabilityAvailabilityReportDto>(
+            UiApiRoutes.ProviderInstrumentAvailability + "?instrumentType=Equity", JsonOptions);
+        var equity = report!.InstrumentTypes.Single();
+        var search = equity.Workflows.Single(w => w.Workflow == InstrumentWorkflowNames.SymbolSearch);
+        search.State.Should().Be(expectedWorkflow);
+        search.SyntheticOnly.Should().BeFalse();
+        search.Providers.Should().ContainSingle(p => p.ProviderId == "edgar").Which.State.Should().Be(expectedProvider);
+
+        var streaming = equity.Workflows.Single(w => w.Workflow == InstrumentWorkflowNames.Streaming);
+        streaming.Providers.Should().ContainSingle(p => p.ProviderId == "nyse").Which.State
+            .Should().Be(InstrumentWorkflowProviderStates.NotReported);
+        var readiness = await client.GetFromJsonAsync<ProviderReadinessSummaryDto>(UiApiRoutes.ProviderReadiness, JsonOptions);
+        readiness!.Providers.Should().NotContain(provider => provider.ProviderId == "edgar");
     }
 
     [Theory]

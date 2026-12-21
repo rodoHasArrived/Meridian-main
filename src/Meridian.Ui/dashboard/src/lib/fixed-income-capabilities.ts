@@ -163,8 +163,8 @@ export const FIXED_INCOME_CAPABILITIES = [
       {
         id: "inspect-and-select-curves", label: "Browse retained curve versions and pin calculation inputs",
         service: trace("src/Meridian.Contracts/SecurityMaster/SecurityCurves.cs", "ISecurityCurveStore"),
-        api: [api("SecurityMasterCurves", "GET", "SecurityMasterEndpoints.Curves.cs"), api("SecurityMasterCurves", "POST", "SecurityMasterEndpoints.Curves.cs"), api("SecurityMasterCurveVersions", "GET", "SecurityMasterEndpoints.Curves.cs"), api("SecurityMasterCurveVersions", "POST", "SecurityMasterEndpoints.Curves.cs")],
-        client: ui("lib/api/security-curves.api.ts", "listSecurityCurveVersions"),
+        api: [api("SecurityMasterCurves", "GET", "SecurityMasterEndpoints.Curves.cs"), api("SecurityMasterCurves", "POST", "SecurityMasterEndpoints.Curves.cs"), api("SecurityMasterCurveVersions", "GET", "SecurityMasterEndpoints.Curves.cs"), api("SecurityMasterCurveVersion", "GET", "SecurityMasterEndpoints.Curves.cs"), api("SecurityMasterCurveVersions", "POST", "SecurityMasterEndpoints.Curves.cs")],
+        client: ui("lib/api/security-curves.api.ts", "listCurveVersionHeaders"),
         screenAction: ui("components/meridian/security-curve-workbench.tsx", "SecurityCurveWorkbench"),
         permission: "ViewSecurityMaster or ModifySecurityMaster to inspect; ModifySecurityMaster and authenticated actor to define/publish. Routes require a registered ISecurityCurveStore.",
         browserAcceptance: acceptance("Before selecting a security, browse or create a curve definition, publish reviewed dated pillars, inspect and compare immutable versions with source/timestamp/hash evidence, then select an exact version in a calculation; explain missing configuration.", "components/meridian/security-curve-workbench.test.tsx"),

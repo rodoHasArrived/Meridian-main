@@ -80,9 +80,6 @@ public sealed record ExecutionPosition(
     /// <summary>Absolute number of shares without sign.</summary>
     public long AbsoluteQuantity => Math.Abs(Quantity);
 
-    /// <summary>Signed notional market value at <paramref name="lastPrice"/>.</summary>
-    public decimal NotionalValue(decimal lastPrice) => Quantity * lastPrice;
-
     // ── IPosition explicit implementations ──────────────────────────────────
     // ExecutionPosition uses the British spelling (UnrealisedPnl / RealisedPnl) while
     // IPosition standardises on the American spelling (UnrealizedPnl / RealizedPnl).

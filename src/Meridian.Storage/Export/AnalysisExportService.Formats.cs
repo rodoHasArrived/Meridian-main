@@ -1,7 +1,12 @@
 using System.Globalization;
+using Meridian.Contracts.Integrity;
 using System.Text;
 using System.Text.Json;
 using Meridian.Storage.Replay;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Serialization;
+using Meridian.Domain.Events;
+using Meridian.Storage.Policies;
 
 namespace Meridian.Storage.Export;
 
@@ -15,8 +20,12 @@ public sealed partial class AnalysisExportService
         List<SourceFile> sourceFiles,
         ExportRequest request,
         ExportProfile profile,
+        OutputArtifactSnapshot? outputSnapshot,
         CancellationToken ct)
     {
+        if (string.Equals(profile.TargetTool, "PostgreSQL", StringComparison.OrdinalIgnoreCase))
+            return await ExportToSqlAsync(sourceFiles, request, profile, outputSnapshot, ct).ConfigureAwait(false);
+
         var exportedFiles = new List<ExportedFile>();
         var hasFeatures = request.Features is not null && HasAnyFeature(request.Features);
 
@@ -187,7 +196,7 @@ public sealed partial class AnalysisExportService
         };
     }
 
-    private static bool TryParseTimestamp(object value, out DateTimeOffset timestamp)
+    internal static bool TryParseTimestamp(object value, out DateTimeOffset timestamp)
     {
         switch (value)
         {
@@ -296,157 +305,282 @@ public sealed partial class AnalysisExportService
         List<SourceFile> sourceFiles,
         ExportRequest request,
         ExportProfile profile,
+        OutputArtifactSnapshot? outputSnapshot,
         CancellationToken ct)
     {
-        // Lean format: data/{security_type}/{market}/{resolution}/{symbol}/{date}_{type}.zip
         var exportedFiles = new List<ExportedFile>();
-
-        var grouped = sourceFiles.GroupBy(f => f.Symbol);
-
-        foreach (var symbolGroup in grouped)
+        var lifecycle = new TradeLifecycle();
+        foreach (var file in sourceFiles.Where(f => string.Equals(f.EventType, "TradeAmendment", StringComparison.OrdinalIgnoreCase)))
         {
-            var symbol = symbolGroup.Key?.ToLowerInvariant() ?? "unknown";
-            var symbolDir = Path.Combine(request.OutputDirectory, "equity", "usa", "tick", symbol);
-            Directory.CreateDirectory(symbolDir);
-
-            foreach (var sourceFile in symbolGroup)
+            await foreach (var row in ReadLeanRowsAsync(file, ct))
             {
-                var date = sourceFile.Date ?? DateTime.UtcNow;
-                var eventType = sourceFile.EventType?.ToLowerInvariant() ?? "trade";
-                var zipFileName = $"{date:yyyyMMdd}_{eventType}.zip";
-                var zipPath = Path.Combine(symbolDir, zipFileName);
-
-                await using var zipStream = File.Create(zipPath);
-                using var archive = new System.IO.Compression.ZipArchive(zipStream, System.IO.Compression.ZipArchiveMode.Create);
-
-                var entry = archive.CreateEntry($"{date:yyyyMMdd}_{eventType}.csv");
-                await using var entryStream = entry.Open();
-                await using var writer = new StreamWriter(entryStream);
-
-                var recordCount = 0L;
-                await foreach (var record in ReadJsonlRecordsAsync(sourceFile.ReadPath, ct))
-                {
-                    // Convert to Lean format: Timestamp,Price,Size
-                    if (record.TryGetValue("Timestamp", out var ts) &&
-                        record.TryGetValue("Price", out var price) &&
-                        record.TryGetValue("Size", out var size))
-                    {
-                        await writer.WriteLineAsync($"{ts},{price},{size}");
-                        recordCount++;
-                    }
-                }
-
-                exportedFiles.Add(new ExportedFile
-                {
-                    Path = zipPath,
-                    RelativePath = Path.GetRelativePath(request.OutputDirectory, zipPath),
-                    Symbol = symbol,
-                    EventType = eventType,
-                    Format = "lean",
-                    SizeBytes = new FileInfo(zipPath).Length,
-                    RecordCount = recordCount
-                });
+                if (row.Event?.Payload is not TradeAmendment amendment)
+                    throw new InvalidDataException("An amendment partition contained a different payload.");
+                lifecycle.Add(row.Event.Source, amendment, row.Event.ReceivedAtUtc);
             }
         }
 
+        // Rotations, monthly and unpartitioned archives can all contribute to a day.
+        // Stage by observation time with one open writer, then commit one ZIP per UTC day.
+        var groups = sourceFiles.Where(f => f.EventType?.ToLowerInvariant() is "trade" or "historicaltrade")
+            .GroupBy(f => (Symbol: f.Symbol?.ToLowerInvariant() ?? "unknown", Type: f.EventType!.ToLowerInvariant()));
+        foreach (var group in groups)
+        {
+            var (symbol, eventType) = group.Key;
+            var scratch = Directory.CreateTempSubdirectory("meridian-lean-");
+            try
+            {
+                var days = await StageLeanDaysAsync(group, request, scratch.FullName, ct);
+                foreach (var day in days)
+                {
+                    long count;
+                    var directory = Path.Combine(request.OutputDirectory, "equity", "usa", "tick", StoragePathSegmentCodec.Encode(symbol));
+                    Directory.CreateDirectory(directory);
+                    var name = FormattableString.Invariant($"{day:yyyyMMdd}_{eventType}");
+                    var zipPath = Path.Combine(directory, name + ".zip");
+                    var staged = CreateExportArtifactStagingPath(zipPath);
+                    try
+                    {
+                        await using (var zip = File.Create(staged))
+                        using (var archive = new System.IO.Compression.ZipArchive(zip, System.IO.Compression.ZipArchiveMode.Create))
+                        await using (var writer = new StreamWriter(archive.CreateEntry(name + ".csv").Open(), new UTF8Encoding(false)))
+                        {
+                            var daily = new SourceFile { Path = LeanDayFile(scratch.FullName, day) };
+                            count = await WriteLeanDayAsync(daily, writer, lifecycle, ct);
+                        }
+                        ct.ThrowIfCancellationRequested();
+                        CommitStagedExportArtifact(staged, zipPath, request.OverwriteExisting, outputSnapshot);
+                    }
+                    finally
+                    {
+                        DeleteStagedExportArtifact(staged);
+                    }
+                    exportedFiles.Add(new ExportedFile
+                    {
+                        Path = zipPath,
+                        RelativePath = Path.GetRelativePath(request.OutputDirectory, zipPath),
+                        Symbol = symbol,
+                        EventType = eventType,
+                        Format = "lean",
+                        SizeBytes = new FileInfo(zipPath).Length,
+                        RecordCount = count
+                    });
+                }
+            }
+            finally
+            {
+                scratch.Delete(recursive: true);
+            }
+        }
+        if (exportedFiles.Count == 0)
+            throw new InvalidDataException("No trade observations in the requested UTC date range.");
         return exportedFiles;
     }
+
+    private static string LeanDayFile(string root, DateTime date) =>
+        Path.Combine(root, date.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".jsonl");
+
+    private static async Task<SortedSet<DateTime>> StageLeanDaysAsync(IEnumerable<SourceFile> files, ExportRequest request,
+        string root, CancellationToken ct)
+    {
+        var days = new SortedSet<DateTime>();
+        DateTime? active = null;
+        StreamWriter? writer = null;
+        try
+        {
+            foreach (var file in files)
+            {
+                await foreach (var (day, line) in ReadDatedObservationsAsync(file, request, ct))
+                {
+                    if (writer is null || day != active)
+                    {
+                        if (writer is not null)
+                            await writer.DisposeAsync();
+                        writer = new StreamWriter(LeanDayFile(root, day), append: true, new UTF8Encoding(false));
+                        active = day;
+                        days.Add(day);
+                    }
+                    await writer.WriteLineAsync(line.AsMemory(), ct);
+                }
+            }
+            return days;
+        }
+        finally
+        {
+            if (writer is not null)
+                await writer.DisposeAsync();
+        }
+    }
+
+    private static async Task<long> WriteLeanDayAsync(SourceFile file, StreamWriter writer, TradeLifecycle lifecycle,
+        CancellationToken ct)
+    {
+        // Partition before using the chronological redelivery guard. Interleaved
+        // rotations can otherwise evict an older session before its final copy.
+        var seen = new NativeTradeIndex();
+        long count = 0;
+        await foreach (var (at, rawPrice, rawQuantity, item) in ReadLeanRowsAsync(file, ct))
+        {
+            var (price, quantity) = (rawPrice, rawQuantity);
+            if (item?.Payload is Trade trade)
+            {
+                if (!seen.Add(item.Source, trade) || lifecycle.Resolve(item.Source, trade).Effective is not { } effective)
+                    continue;
+                (price, quantity) = (effective.Price, effective.Quantity);
+            }
+            else if (item?.Payload is HistoricalTrade historical)
+                (price, quantity) = (historical.Price, historical.Quantity);
+            else if (item is not null)
+                throw new InvalidDataException("Unexpected observation in a trade partition.");
+
+            if (price <= 0 || quantity <= 0)
+                throw new InvalidDataException("A trade must have positive price and quantity.");
+            var line = FormattableString.Invariant($"{at},{price:G29},{quantity:G29}");
+            await writer.WriteLineAsync(line.AsMemory(), ct);
+            count++;
+        }
+        return count;
+    }
+
+    private static async IAsyncEnumerable<(DateTime Day, string Line)> ReadDatedObservationsAsync(
+        SourceFile file, ExportRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        await using var source = File.OpenRead(file.ReadPath);
+        using var reader = new StreamReader(CompressedJsonlStream.Decompress(source, file.ReadPath), new UTF8Encoding(false, true));
+        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        {
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+            using var doc = JsonDocument.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Export requires observation objects.");
+            var time = doc.RootElement.TryGetProperty("timestamp", out var at)
+                ? at : doc.RootElement.GetProperty("Timestamp");
+            var day = ObservationDate(time.ToString());
+            if (day >= request.StartDate.Date && day <= request.EndDate.Date)
+                yield return (day, line);
+        }
+    }
+
+    private static DateTime ObservationDate(string timestamp)
+    {
+        if (timestamp.Length >= 10 && timestamp[4] == '-' && timestamp[7] == '-' &&
+            TryParseTimestamp(timestamp, out var time))
+            return time.UtcDateTime.Date;
+        throw new InvalidDataException("Date-scoped observation exports require an ISO timestamp with a known UTC day.");
+    }
+
+    private static async IAsyncEnumerable<(string Timestamp, decimal Price, decimal Quantity, MarketEvent? Event)> ReadLeanRowsAsync(
+        SourceFile file, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        await using var input = File.OpenRead(file.ReadPath);
+        using var reader = new StreamReader(CompressedJsonlStream.Decompress(input, file.ReadPath), new UTF8Encoding(false, true));
+        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        {
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+            using var doc = JsonDocument.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            var root = doc.RootElement;
+            JsonElement Property(string name, string legacy) => root.TryGetProperty(name, out var value) ? value : root.GetProperty(legacy);
+            var timestamp = Property("timestamp", "Timestamp").ToString();
+            if (root.TryGetProperty("payload", out _) || root.TryGetProperty("Payload", out _))
+            {
+                var item = root.Deserialize<MarketEvent>(MarketDataJsonContext.HighPerformanceOptions)
+                    ?? throw new InvalidDataException("Missing trade envelope.");
+                yield return (timestamp, 0, 0, item);
+                continue;
+            }
+
+            var size = (root.TryGetProperty("exactSize", out var exact) || root.TryGetProperty("ExactSize", out exact)) &&
+                exact.ValueKind != JsonValueKind.Null ? exact : Property("size", "Size");
+            yield return (timestamp, Property("price", "Price").GetDecimal(), size.GetDecimal(), null);
+        }
+    }
+
+    // A single versioned archive table works across mixed schemas. Preserve the exact
+    // input line for replay. Cast from JSON directly to NUMERIC, never through double.
+    internal const string ObservationDdl = """
+        CREATE TABLE IF NOT EXISTS meridian_observation_v2 (
+            line_sha256 text PRIMARY KEY CHECK (line_sha256 ~ '^[a-f0-9]{64}$'),
+            event_json text NOT NULL CHECK (jsonb_typeof(event_json::jsonb) = 'object'),
+            CHECK (line_sha256 = encode(sha256(convert_to(event_json, 'UTF8')), 'hex'))
+        );
+        CREATE OR REPLACE VIEW meridian_observation_measurements_v2 AS
+        WITH raw AS (SELECT line_sha256, event_json::jsonb AS envelope FROM meridian_observation_v2),
+          unpacked AS (
+            SELECT *, COALESCE(envelope->'payload', envelope->'Payload', envelope) AS p,
+                COALESCE(envelope->>'timestamp', envelope->>'Timestamp') AS observed FROM raw
+          ), quantities AS (
+            SELECT *, COALESCE(p->>'exactSize', p->>'ExactSize', p->>'exactVolume', p->>'ExactVolume')::numeric AS exact_quantity,
+                COALESCE(p->>'size', p->>'Size', p->>'volume', p->>'Volume')::numeric AS legacy_quantity FROM unpacked
+          )
+        SELECT line_sha256, COALESCE(envelope->>'symbol', envelope->>'Symbol') AS symbol,
+            COALESCE(envelope->>'source', envelope->>'Source') AS source,
+            COALESCE(envelope->>'type', envelope->>'Type') AS event_type,
+            CASE WHEN observed ~* '(Z|[T ][0-9:.]+[+-][0-9]{2}(:?[0-9]{2})?)$'
+                THEN observed::timestamptz
+                ELSE observed::timestamp AT TIME ZONE 'UTC' END AS event_time,
+            COALESCE(p->>'price', p->>'Price')::numeric AS price,
+            COALESCE(p->>'close', p->>'Close')::numeric AS close,
+            legacy_quantity, exact_quantity, COALESCE(exact_quantity, legacy_quantity) AS quantity,
+            COALESCE(p->>'exactAccumulatedVolume', p->>'ExactAccumulatedVolume')::numeric AS exact_accumulated_volume,
+            COALESCE(p->'origin', p->'Origin') AS origin, envelope
+        FROM quantities;
+        """;
 
     private async Task<List<ExportedFile>> ExportToSqlAsync(
-        List<SourceFile> sourceFiles,
-        ExportRequest request,
-        ExportProfile profile,
+        List<SourceFile> sourceFiles, ExportRequest request, ExportProfile profile, OutputArtifactSnapshot? outputSnapshot,
         CancellationToken ct)
     {
-        var exportedFiles = new List<ExportedFile>();
+        if (profile.IncludeFields is { Length: > 0 } || profile.ExcludeFields is { Length: > 0 } ||
+            request.Features is not null && HasAnyFeature(request.Features))
+            throw new InvalidOperationException("PostgreSQL evidence export requires whole observations without transformations.");
 
-        // Generate DDL
-        var ddlPath = Path.Combine(request.OutputDirectory, "create_tables.sql");
-        await File.WriteAllTextAsync(ddlPath, GenerateDdl(request.EventTypes), ct);
-
-        // Generate INSERT statements
-        foreach (var sourceFile in sourceFiles)
+        var csv = profile.Format == ExportFormat.Csv;
+        var name = csv ? "observations.csv" : "observations.sql";
+        var path = Path.Combine(request.OutputDirectory, name);
+        var ddl = Path.Combine(request.OutputDirectory, "create_tables.sql");
+        EnsureExportArtifactMayBeWritten(ddl, request.OverwriteExisting);
+        EnsureExportArtifactMayBeWritten(path, request.OverwriteExisting);
+        var stagedDdl = CreateExportArtifactStagingPath(ddl);
+        var stagedRows = CreateExportArtifactStagingPath(path);
+        long count = 0;
+        try
         {
-            var tableName = $"market_{sourceFile.EventType?.ToLowerInvariant() ?? "data"}";
-            var sqlPath = Path.Combine(
-                request.OutputDirectory,
-                $"{sourceFile.Symbol}_{sourceFile.EventType}.sql");
-
-            await using var writer = new StreamWriter(sqlPath);
-            var recordCount = 0L;
-
-            await foreach (var record in ReadJsonlRecordsAsync(sourceFile.ReadPath, ct))
+            await File.WriteAllTextAsync(stagedDdl, ObservationDdl, ct).ConfigureAwait(false);
+            await using (var writer = new StreamWriter(stagedRows, false, new UTF8Encoding(false)))
             {
-                var columns = string.Join(", ", record.Keys);
-                var values = string.Join(", ", record.Values.Select(v => SqlEscape(v)));
-                await writer.WriteLineAsync($"INSERT INTO {tableName} ({columns}) VALUES ({values});");
-                recordCount++;
+                await writer.WriteLineAsync(csv ? "line_sha256,event_json" : "SET standard_conforming_strings = on;");
+                foreach (var sourceFile in sourceFiles)
+                {
+                    await foreach (var (_, line) in ReadDatedObservationsAsync(sourceFile, request, ct))
+                    {
+                        var digest = Sha256Digest.ComputeUtf8(line);
+                        var row = csv
+                            ? $"{digest},\"{line.Replace("\"", "\"\"", StringComparison.Ordinal)}\""
+                            : $"INSERT INTO meridian_observation_v2 VALUES ('{digest}', '{line.Replace("'", "''", StringComparison.Ordinal)}') ON CONFLICT DO NOTHING;";
+                        await writer.WriteLineAsync(row.AsMemory(), ct);
+                        count++;
+                    }
+                }
             }
-
-            exportedFiles.Add(new ExportedFile
-            {
-                Path = sqlPath,
-                RelativePath = Path.GetFileName(sqlPath),
-                Symbol = sourceFile.Symbol,
-                EventType = sourceFile.EventType,
-                Format = "sql",
-                SizeBytes = new FileInfo(sqlPath).Length,
-                RecordCount = recordCount
-            });
+            ct.ThrowIfCancellationRequested();
+            if (count == 0)
+                throw new InvalidDataException("No observations in the requested UTC date range.");
+            CommitStagedExportArtifact(stagedDdl, ddl, request.OverwriteExisting, outputSnapshot);
+            CommitStagedExportArtifact(stagedRows, path, request.OverwriteExisting, outputSnapshot);
         }
-
-        return exportedFiles;
-    }
-
-    private string GenerateDdl(string[] eventTypes)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("-- Market Data Tables");
-        sb.AppendLine("-- Generated by Meridian AnalysisExportService");
-        sb.AppendLine();
-
-        foreach (var eventType in eventTypes)
+        finally
         {
-            switch (eventType.ToLowerInvariant())
-            {
-                case "trade":
-                    sb.AppendLine(@"
-CREATE TABLE IF NOT EXISTS market_trade (
-    id SERIAL PRIMARY KEY,
-    timestamp TIMESTAMPTZ NOT NULL,
-    symbol VARCHAR(20) NOT NULL,
-    price DECIMAL(18,8) NOT NULL,
-    size BIGINT NOT NULL,
-    side VARCHAR(10),
-    exchange VARCHAR(20),
-    trade_id VARCHAR(50),
-    conditions TEXT[],
-    created_at TIMESTAMPTZ DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS idx_trade_symbol_time ON market_trade(symbol, timestamp);
-");
-                    break;
-                case "bbo":
-                case "bboquote":
-                case "quote":
-                    sb.AppendLine(@"
-CREATE TABLE IF NOT EXISTS market_quote (
-    id SERIAL PRIMARY KEY,
-    timestamp TIMESTAMPTZ NOT NULL,
-    symbol VARCHAR(20) NOT NULL,
-    bid_price DECIMAL(18,8),
-    bid_size BIGINT,
-    ask_price DECIMAL(18,8),
-    ask_size BIGINT,
-    exchange VARCHAR(20),
-    created_at TIMESTAMPTZ DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS idx_quote_symbol_time ON market_quote(symbol, timestamp);
-");
-                    break;
-            }
+            DeleteStagedExportArtifact(stagedRows);
+            DeleteStagedExportArtifact(stagedDdl);
         }
-
-        return sb.ToString();
+        return [new ExportedFile
+        {
+            Path = path, RelativePath = name, Format = csv ? "csv" : "sql",
+            MemberSymbols = sourceFiles.Select(f => f.Symbol).OfType<string>().Distinct().ToArray(),
+            RecordCount = count, SizeBytes = new FileInfo(path).Length,
+            ChecksumSha256 = await ComputeChecksumAsync(path, ct).ConfigureAwait(false)
+        }];
     }
 }

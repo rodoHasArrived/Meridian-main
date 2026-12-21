@@ -1,3 +1,4 @@
+import { PricingEditor } from "./data-screen.pricing-editor";
 import { Button } from "@/components/ui/button";
 import { TimeText } from "@/components/ui/time-text";
 import { formatCount, formatCurrency, formatNumber, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
@@ -59,6 +60,10 @@ export function BackfillModeledCost({ cost, title }: { cost: AcquisitionCostEsti
     : `${formatCount(cost.unitsBeyondAllowanceMinimum)} – ${unit(cost.unitsBeyondAllowanceMaximum)}`;
   const fields: [string, string][] = [
     ["Plan", `${cost.planName} · ${cost.billingPeriod}`],
+    ["Currency", cost.currency],
+    ["Included units", cost.includedUnitsPerPeriod == null ? VALUE_STATE_LABELS.unavailable : unit(cost.includedUnitsPerPeriod)],
+    ["Usage as of", cost.usageAsOf ?? VALUE_STATE_LABELS.unavailable],
+    ["Overage", cost.overageAllowed ? "Per unit" : "Refused"],
     ["Proposed usage", cost.usageUnit === "credits"
       ? `${unit(cost.proposedUnits)} (${pluralizeCount(cost.proposedRequests, "request", { localizeCount: true })})`
       : unit(cost.proposedUnits)],
@@ -161,6 +166,10 @@ export function BackfillQuotaPanel({ preview, submissionEstimate, busy, selectAl
         <p role="alert" className="border-l-2 border-destructive pl-3 text-sm font-medium text-foreground">
           The provider administrator enforces this daily allowance. This plan would be refused at submission.
         </p>
+      )}
+      {!submissionEstimate && preview.canManagePricing && (
+        <PricingEditor key={preview.provider} provider={preview.provider}
+          requests={quota?.modeledCost?.proposedRequests ?? quota?.expectedRequests ?? 1} />
       )}
       {quota?.modeledCost && (
         <BackfillModeledCost cost={quota.modeledCost} title={submissionEstimate ? "Modeled cost at submission" : "Modeled acquisition cost"} />

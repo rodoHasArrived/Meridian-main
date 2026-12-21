@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import { Menu, Search } from "lucide-react";
+import { Menu, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { Link } from "react-router-dom";
 import { DesignSystemTrustStrip, trustStripProvenance } from "@/design-system/trust-strip";
 import type { AppShellAttentionState, AppShellTrustStripState, AppShellWorkflowContinuityViewModel } from "@/app-shell.view-model";
@@ -21,6 +21,8 @@ export interface DesignSystemMastheadProps {
   homeRoute?: string;
   workspaceLabel: string;
   navOpen: boolean;
+  compactRail?: boolean;
+  onToggleRail?: () => void;
   onOpenNavigation: () => void;
   commandTrigger: DesignSystemMastheadCommandTrigger;
   onOpenCommandPalette: () => void;
@@ -47,6 +49,8 @@ export function DesignSystemMasthead({
   homeRoute = "/",
   workspaceLabel,
   navOpen,
+  compactRail = false,
+  onToggleRail,
   onOpenNavigation,
   commandTrigger,
   onOpenCommandPalette,
@@ -61,6 +65,7 @@ export function DesignSystemMasthead({
   attention
 }: DesignSystemMastheadProps) {
   const commandDescriptionId = useId();
+  const RailIcon = compactRail ? PanelLeftOpen : PanelLeftClose;
   return (
     <header
       className="workstation-masthead mds-masthead ws-masthead"
@@ -69,6 +74,18 @@ export function DesignSystemMasthead({
       data-environment={trustStrip.environment.variant}
     >
       <div className="workstation-brand-group mds-masthead__brand-group ws-brand">
+        {onToggleRail && (
+          <button
+            type="button"
+            className="workstation-rail-toggle"
+            aria-label="Compact workspace navigation"
+            aria-pressed={compactRail}
+            title={compactRail ? "Show workspace pages" : "Show workspaces only"}
+            onClick={onToggleRail}
+          >
+            <RailIcon size={18} aria-hidden="true" />
+          </button>
+        )}
         <button
           type="button"
           className="workstation-nav-toggle mds-masthead__nav-toggle focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--interaction-focus)]"
@@ -100,7 +117,7 @@ export function DesignSystemMasthead({
         aria-expanded={commandTrigger.expanded}
         aria-haspopup={commandTrigger.hasPopup}
       >
-        <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="workstation-search-placeholder ws-search__txt">{commandTrigger.placeholder}</span>
         <span className="workstation-search-kbd ws-kbd" aria-hidden="true">{commandTrigger.shortcutLabel}</span>
       </button>

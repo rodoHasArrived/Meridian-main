@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, StrictMode, type PropsWithChildren } from "react";
 import { describe, expect, it, vi } from "vitest";
+import * as stream from "@/hooks/use-quotes-stream";
 import { ApiError, createApiErrorFromResponseBody } from "@/lib/api-errors";
 import {
   buildBulkAddFeedback,
@@ -25,7 +26,7 @@ import {
   WATCHLIST_EMPTY_VALUE,
   WATCHLIST_NO_QUOTE_LABEL
 } from "@/screens/watchlist-screen.view-model";
-import type { QuotesSnapshotItem, SymbolRecord, SymbolStatistics } from "@/types";
+import type { QuotesSnapshotItem, QuotesSnapshotResponse, SymbolRecord, SymbolStatistics } from "@/types";
 import type { WatchlistApi, WatchlistSortState } from "@/screens/watchlist-screen.view-model";
 
 const symbols: SymbolRecord[] = [
@@ -87,7 +88,7 @@ describe("watchlist-screen view model", () => {
       quoteHref: "/data/quotes?symbol=AAPL",
       inspectLabel: "Inspect",
       inspectAriaLabel: "Inspect AAPL watchlist detail",
-      rowSelectAriaLabel: "Select AAPL watchlist row. AAPL. Status Active.",
+      rowSelectAriaLabel: "Select AAPL watchlist row. AAPL. Status Active. No quote.",
       removeLabel: "Removing…",
       removeButtonVariant: "outline",
       removeStatusId: "watchlist-remove-aapl-status",
@@ -119,6 +120,21 @@ describe("watchlist-screen view model", () => {
     expect(rows[1].ariaLabel).toContain("Remove confirmation pending.");
   });
 
+  it("withdraws missing sides and excludes an empty book from coverage and spread sorting", () => {
+    const half = { ...quote, askPrice: 0, askSize: 0 };
+    const [bid] = buildWatchlistRows(symbols, {}, { AAPL: half });
+    expect(bid).toMatchObject({
+      hasQuote: true, bidLabel: "188.05 x 200", askLabel: WATCHLIST_EMPTY_VALUE,
+      spreadLabel: WATCHLIST_EMPTY_VALUE, spreadValue: null
+    });
+    const [empty] = buildWatchlistRows(symbols, {}, { AAPL: { ...half, bidPrice: 0, bidSize: 0 } });
+    expect(empty).toMatchObject({
+      hasQuote: false, bidLabel: WATCHLIST_EMPTY_VALUE, askLabel: WATCHLIST_EMPTY_VALUE,
+      quoteAgeLabel: "Empty market", quoteAgeMs: null, quoteStale: false, spreadValue: null
+    });
+    expect(buildWatchlistSelectedDetail(empty)?.description).toContain("withdrew both sides");
+  });
+
   it("derives live quote coverage, stale age, and price movement state", () => {
     const now = Date.parse("2026-05-09T01:00:00.000Z");
     const rows = buildWatchlistRows(symbols, {}, { AAPL: quote }, { AAPL: 187 }, now);
@@ -142,6 +158,27 @@ describe("watchlist-screen view model", () => {
       quoteAgeLabel: WATCHLIST_NO_QUOTE_LABEL
     });
   });
+
+  it("measures provider observations with an explicit offset against the same instant", () => {
+    const now = Date.parse("2026-05-09T01:00:00Z");
+    const timestamp = "2026-05-08T20:59:50.0000000-04:00";
+    const [row] = buildWatchlistRows(symbols, {}, { AAPL: { ...quote, timestamp } }, {}, now);
+    expect(row).toMatchObject({ quoteAgeMs: 10_000, quoteStale: false, quoteAgeLabel: "10s ago" });
+  });
+
+  it.each(["", null, "not-a-date", "2026-02-30T01:00:00Z", "2026-05-09T00:59:50", "2026-05-09T01:00:01Z"])(
+    "keeps an unverified observation (%s) distinct from missing, fresh and stale quotes",
+    (timestamp) => {
+      const now = Date.parse("2026-05-09T01:00:00Z");
+      const [row] = buildWatchlistRows(symbols, {}, { AAPL: { ...quote, timestamp: timestamp as string } }, {}, now);
+      expect(row).toMatchObject({
+        hasQuote: true, quoteAgeLabel: "Age unknown", quoteAgeMs: null, quoteStale: false, bidLabel: "188.05 x 200"
+      });
+      const detail = buildWatchlistSelectedDetail(row);
+      expect(detail?.description).toContain("cannot be verified");
+      expect(detail?.fields).toContainEqual({ label: "Quote age", value: "Age unknown", tone: "warning" });
+    }
+  );
 
   it("derives stat cards with danger tone for symbol errors", () => {
     const stats: SymbolStatistics = {
@@ -333,10 +370,10 @@ describe("watchlist-screen view model", () => {
       staleCount: 1,
       quoteError: null,
       quoteFetchedAt: now,
-      now
+      unknownAgeCount: 0
     })).toEqual({
       tone: "warning",
-      label: "Live prices for 1 of 3 symbols; 1 stale; updated 0s ago.",
+      label: "Quotes for 1 of 3 symbols · 1 stale",
       details: []
     });
 
@@ -347,10 +384,10 @@ describe("watchlist-screen view model", () => {
       staleCount: 0,
       quoteError: null,
       quoteFetchedAt: now,
-      now
+      unknownAgeCount: 0
     })).toEqual({
       tone: "default",
-      label: "Live prices for 2 symbols; updated 0s ago.",
+      label: "Quotes for 2 symbols",
       details: []
     });
   });
@@ -368,7 +405,8 @@ describe("watchlist-screen view model", () => {
           "Service unavailable"
         ]
       },
-      quoteFetchedAt: null
+      quoteFetchedAt: null,
+      unknownAgeCount: 0
     })).toEqual({
       tone: "danger",
       label: "Live prices unavailable: collector offline",
@@ -382,7 +420,7 @@ describe("watchlist-screen view model", () => {
   it("derives the live-price refresh command state", () => {
     expect(buildQuoteRefreshCommand("ready", 2, false)).toEqual({
       label: "Fetch latest prices",
-      ariaLabel: "Fetch latest live prices",
+      ariaLabel: "Fetch latest prices",
       disabled: false,
       disabledReason: null,
       busy: false
@@ -395,7 +433,7 @@ describe("watchlist-screen view model", () => {
 
     expect(buildQuoteRefreshCommand("ready", 2, true)).toEqual({
       label: "Fetching prices…",
-      ariaLabel: "Fetching latest live prices",
+      ariaLabel: "Fetching prices…",
       disabled: true,
       disabledReason: "Live prices are already being fetched.",
       busy: true
@@ -434,6 +472,175 @@ describe("watchlist-screen view model", () => {
     await waitFor(() => expect(result.current.listState).toBe("ready"));
     expect(result.current.refreshing).toBe(false);
     expect(result.current.rows).toHaveLength(symbols.length);
+  });
+
+  it("keeps the last print withdrawn across late snapshots with the same book", async () => {
+    const cancelled = { ...quote, lastPrice: null, lastSize: null, lastTradeTimestamp: null };
+    const snapshot = { timestamp: "2026-05-09T01:00:05.0000002Z", count: 1, quotes: [cancelled] };
+    const channel = vi.spyOn(stream, "useQuotesStream").mockImplementation((subscribed) => subscribed.length
+      ? { healthy: true, snapshot } : { healthy: false, snapshot: null });
+    const api = createWatchlistApi();
+    api.getSymbols = vi.fn().mockResolvedValue([symbols[1]]);
+    api.getLiveQuotesSnapshot = vi.fn().mockResolvedValue({ timestamp: "2026-05-09T01:00:05.0000001Z", quotes: [quote] });
+    const { result, unmount } = renderHook(() => useWatchlistScreenViewModel(api));
+    try {
+      await waitFor(() => expect(result.current.rows[0]?.hasQuote).toBe(true));
+      await act(async () => result.current.refreshQuotes());
+      expect(result.current.rows[0].lastPriceValue).toBeNull();
+      expect(result.current.rows[0].bidLabel).toBe("188.05 x 200");
+    } finally {
+      unmount();
+      channel.mockRestore();
+    }
+  });
+
+  it("ages silent stream observations without polling, rejects late HTTP and recovers through a stale filter", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date(quote.timestamp));
+    const channel = vi.spyOn(stream, "useQuotesStream").mockReturnValue({ healthy: false, snapshot: null });
+    const pending = deferred<{ quotes: QuotesSnapshotItem[] }>();
+    const api = createWatchlistApi();
+    api.getSymbols = vi.fn().mockResolvedValue([symbols[1]]);
+    api.getLiveQuotesSnapshot = vi.fn().mockReturnValueOnce(pending.promise)
+      .mockImplementation(() => Promise.resolve({ timestamp: new Date().toISOString(), quotes: [{ ...quote, timestamp: new Date().toISOString() }] }));
+    const { result, rerender, unmount } = renderHook(() => useWatchlistScreenViewModel(api));
+    try {
+      await act(async () => {});
+      expect(api.getLiveQuotesSnapshot).toHaveBeenCalledTimes(1);
+      channel.mockReturnValue({ healthy: true, snapshot: { timestamp: quote.timestamp, count: 1, quotes: [quote] } });
+      rerender();
+      await act(async () => {
+        pending.resolve({ quotes: [] });
+        await pending.promise;
+      });
+      act(() => vi.advanceTimersByTime(15_000));
+      expect(result.current.rows[0]).toMatchObject({ quoteAgeLabel: "15s ago", quoteStale: false });
+      act(() => vi.advanceTimersByTime(1000));
+      expect(api.getLiveQuotesSnapshot).toHaveBeenCalledTimes(1);
+      expect(result.current.rows[0]).toMatchObject({ quoteAgeLabel: "16s ago", quoteStale: true });
+      expect(result.current.quoteStatusLabel).toBe("Quotes for 1 symbol · 1 stale");
+      expect(result.current.quoteStatusTone).toBe("warning");
+      expect(result.current.selectedDetail?.description).toContain("stale");
+      expect(result.current.selectedDetail?.fields).toContainEqual({ label: "Quote age", value: "16s ago", tone: "warning" });
+      act(() => result.current.setHideStale(true));
+      expect(result.current.rows).toHaveLength(0);
+      expect(result.current.quoteRefreshCommand.disabled).toBe(false);
+      expect(result.current.oldestQuoteTimestamp).toBe(quote.timestamp);
+      await act(async () => result.current.refreshQuotes());
+      expect(api.getLiveQuotesSnapshot).toHaveBeenCalledTimes(2);
+      expect(result.current.rows[0]).toMatchObject({ quoteAgeLabel: "0s ago", quoteStale: false });
+      expect(result.current.quoteStatusTone).toBe("default");
+    } finally {
+      unmount();
+      channel.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    null, {}, { quotes: null }, { quotes: [null] }, { quotes: [{}] }, { quotes: [{ symbol: " " }] },
+    { quotes: [{ symbol: quote.symbol, timestamp: quote.timestamp }] },
+    { quotes: [{ ...quote, askSize: "150" }] }
+  ])(
+    "rejects malformed stream and HTTP snapshots (%j) while keeping recovery available",
+    async (snapshot) => {
+      const malformed = snapshot as unknown as QuotesSnapshotResponse;
+      const channel = vi.spyOn(stream, "useQuotesStream").mockImplementation((subscribed) => subscribed.length
+        ? { healthy: true, snapshot: malformed }
+        : { healthy: false, snapshot: null });
+      const api = createWatchlistApi();
+      api.getLiveQuotesSnapshot = vi.fn().mockResolvedValueOnce(malformed).mockResolvedValue({ quotes: [quote] });
+      const { result, unmount } = renderHook(() => useWatchlistScreenViewModel(api));
+      try {
+        await waitFor(() => expect(result.current.quoteStatusTone).toBe("danger"));
+        expect(result.current.quoteStreamHealthy).toBe(false);
+        expect(result.current.snapshotReceivedAt).toBeNull();
+        expect(result.current.quoteStatusLabel).toContain("Invalid quote snapshot");
+        expect(result.current.quoteRefreshCommand.disabled).toBe(false);
+        await act(async () => result.current.refreshQuotes());
+        expect(api.getLiveQuotesSnapshot).toHaveBeenCalledTimes(2);
+        expect(result.current.oldestQuoteTimestamp).toBe(quote.timestamp);
+        expect(result.current.quoteFreshnessError).toBeNull();
+      } finally {
+        unmount();
+        channel.mockRestore();
+      }
+    }
+  );
+
+  it("cancels manual reads across A to B to A on a healthy stream without releasing the new request", async () => {
+    const frameA = { timestamp: quote.timestamp, count: 1, quotes: [quote] };
+    const frameB = { ...frameA, quotes: [{ ...quote, symbol: "MSFT" }] };
+    const channel = vi.spyOn(stream, "useQuotesStream").mockImplementation(([symbol]) => symbol
+      ? { healthy: true, snapshot: symbol === "AAPL" ? frameA : frameB }
+      : { healthy: false, snapshot: null });
+    const first = deferred<{ quotes: QuotesSnapshotItem[] }>();
+    const replacement = deferred<{ timestamp?: string; quotes: QuotesSnapshotItem[] }>();
+    const api = createWatchlistApi();
+    api.getSymbols = vi.fn().mockResolvedValueOnce([symbols[1]]).mockResolvedValueOnce([symbols[0]]).mockResolvedValue([symbols[1]]);
+    api.getLiveQuotesSnapshot = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(replacement.promise);
+    const { result, unmount } = renderHook(() => useWatchlistScreenViewModel(api));
+    try {
+      await waitFor(() => expect(result.current.rows[0]?.symbol).toBe("AAPL"));
+      act(() => { void result.current.refreshQuotes(); });
+      const firstSignal = vi.mocked(api.getLiveQuotesSnapshot).mock.calls[0][1]?.signal;
+      expect(firstSignal?.aborted).toBe(false);
+      await act(async () => result.current.refresh());
+      expect(result.current.rows[0].symbol).toBe("MSFT");
+      expect(firstSignal?.aborted).toBe(true);
+      await act(async () => result.current.refresh());
+      expect(result.current.rows[0].symbol).toBe("AAPL");
+      act(() => { void result.current.refreshQuotes(); });
+      expect(api.getLiveQuotesSnapshot).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        first.resolve({ quotes: [] });
+        await first.promise;
+      });
+      expect(result.current.quoteRefreshCommand.busy).toBe(true);
+      expect(result.current.rows[0].hasQuote).toBe(true);
+      await act(async () => {
+        replacement.resolve({ timestamp: "2026-05-09T01:00:05Z", quotes: [{ ...quote, lastPrice: 204 }] });
+        await replacement.promise;
+      });
+      expect(result.current.quoteRefreshCommand.busy).toBe(false);
+      expect(result.current.rows[0].lastPriceValue).toBe(204);
+    } finally {
+      unmount();
+      channel.mockRestore();
+    }
+  });
+
+  it("lets a manual retry overtake a stalled poll and ignores its late failure", async () => {
+    const poll = deferred<{ quotes: QuotesSnapshotItem[] }>();
+    const api = createWatchlistApi();
+    api.getLiveQuotesSnapshot = vi.fn().mockReturnValueOnce(poll.promise).mockResolvedValue({ quotes: [quote] });
+    const { result } = renderHook(() => useWatchlistScreenViewModel(api));
+    await waitFor(() => expect(api.getLiveQuotesSnapshot).toHaveBeenCalledTimes(1));
+    await act(async () => result.current.refreshQuotes());
+    expect(vi.mocked(api.getLiveQuotesSnapshot).mock.calls[0][1]?.signal?.aborted).toBe(true);
+    expect(result.current.oldestQuoteTimestamp).toBe(quote.timestamp);
+    await act(async () => { poll.reject(new Error("Old poll failed")); });
+    expect(result.current.quoteFreshnessError).toBeNull();
+    expect(result.current.oldestQuoteTimestamp).toBe(quote.timestamp);
+  });
+
+  it("clears old observation and receipt times while a replacement subscription is loading", async () => {
+    const pending = deferred<{ quotes: QuotesSnapshotItem[] }>();
+    const api = createWatchlistApi();
+    api.getSymbols = vi.fn().mockResolvedValueOnce([symbols[1]]).mockResolvedValueOnce(symbols);
+    api.getLiveQuotesSnapshot = vi.fn().mockResolvedValueOnce({ quotes: [quote] }).mockReturnValue(pending.promise);
+    const { result } = renderHook(() => useWatchlistScreenViewModel(api));
+    await waitFor(() => expect(result.current.oldestQuoteTimestamp).toBe(quote.timestamp));
+    expect(result.current.snapshotReceivedAt).not.toBeNull();
+    await act(async () => result.current.refresh());
+    expect(result.current.oldestQuoteTimestamp).toBeNull();
+    expect(result.current.snapshotReceivedAt).toBeNull();
+    expect(result.current.rows.every((row) => !row.hasQuote)).toBe(true);
+    await act(async () => {
+      pending.resolve({ quotes: [{ ...quote, symbol: "MSFT" }] });
+      await pending.promise;
+    });
+    expect(result.current.rows.filter((row) => row.hasQuote).map((row) => row.symbol)).toEqual(["MSFT"]);
   });
 
   it("ignores stale quote snapshots after the subscribed symbol set changes", async () => {
@@ -767,15 +974,15 @@ describe("watchlist sort and filter", () => {
     });
     expect(buildStaleFilterCommand(5, 2, false)).toEqual({
       label: "Hide stale (2)",
-      ariaLabel: "Hide 2 stale quotes.",
+      ariaLabel: "Hide stale (2). Hide stale quotes.",
       pressed: false,
       disabled: false,
       disabledReason: null,
       hiddenCount: 0
     });
     expect(buildStaleFilterCommand(5, 2, true)).toEqual({
-      label: "Showing fresh only (2 hidden)",
-      ariaLabel: "Showing fresh quotes only. 2 stale rows hidden. Click to show all rows.",
+      label: "Show all (2 hidden)",
+      ariaLabel: "Show all (2 hidden). Stale quotes hidden.",
       pressed: true,
       disabled: false,
       disabledReason: null,

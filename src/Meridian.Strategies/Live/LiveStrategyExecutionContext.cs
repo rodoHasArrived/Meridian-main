@@ -233,7 +233,7 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
             return trade.Price;
         }
 
-        if (_feed.GetLastQuote(symbol) is { } quote)
+        if (_feed.GetLastQuote(symbol) is { IsTwoSided: true } quote)
         {
             var mid = quote.MidPrice ?? (quote.BidPrice + quote.AskPrice) / 2m;
             if (mid > 0m)

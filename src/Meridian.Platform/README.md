@@ -77,7 +77,8 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 - `Scheduling/TradingCalendar.cs` - US-market trading-day, holiday, half-day, session-status, and
   deterministic `IOperationalTradingCalendar` implementation used by runtime scheduling and calendar
   endpoints. Historical and future holiday/half-day years are populated lazily under synchronized
-  access; provider-supplied calendar data uses the ProviderSdk contract.
+  access; provider-supplied calendar data uses the ProviderSdk contract. The explicit 2025-01-09
+  NYSE national-mourning closure is included; exceptional historical closures are not exhaustive.
 - `Tracing/EventTraceContext.cs` - cross-thread activity context capture used by the Application
   event pipeline to preserve trace parent/correlation IDs across queued market events.
 - `Tracing/OpenTelemetrySetup.cs` - host OpenTelemetry setup, exporter configuration, and

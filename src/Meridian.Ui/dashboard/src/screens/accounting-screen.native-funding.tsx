@@ -7,10 +7,10 @@ import type { AccountCashForecastLadder, AccountCashForecastSnapshot, AccountFun
 function FundingResult({ ladder }: { ladder: AccountCashForecastLadder }) {
   const summary = ladder.isDecisionReady && ladder.liquidity;
   return <div className="space-y-1 text-sm tabular-nums">
-    <h4 className="font-semibold">{ladder.baseCurrency} · Opening {ladder.openingCash} · Reserve {ladder.minimumCashThreshold}</h4>
+    <h4 className="font-semibold">{ladder.baseCurrency} · Opening {ladder.isDecisionReady ? ladder.openingCash : "unavailable"} · Reserve {ladder.minimumCashThreshold}</h4>
     {summary ? <>
       <p>Minimum {summary.minimumCash} on {summary.minimumCashDate} · Funding required {summary.additionalFundingRequired}</p>
-      <p>First breach {summary.firstBreachDate ?? "None"} · Recovery {summary.firstRecoveryDate ?? "None within horizon"}</p>
+      <p>First breach {summary.firstBreachDate ?? "None"} · Recovery {summary.firstBreachDate ? summary.firstRecoveryDate ?? "None within horizon" : "Not applicable"}</p>
     </> : <p>{ladder.blockingReasons.join(" ") || "Daily funding unavailable for this forecast."}</p>}
     {ladder.isDecisionReady && <details><summary>Bucket balances</summary>
       {ladder.buckets.map(row => <p key={row.bucketEnd}>{row.bucketEnd} · {row.cumulativeCash}</p>)}

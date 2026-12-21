@@ -141,4 +141,107 @@ describe("Bond opportunity research", () => {
     expect(screen.getByLabelText("Screen currency")).toHaveValue("USD");
     expect(lookup).not.toHaveBeenCalled();
   });
+
+  it("uses only the explicitly selected peer observation and preserves cutoffs and original settlement", async () => {
+    const requests: BondWorkflowRequest[] = [];
+    let saved: BondComparisonRequest | undefined;
+    const quote = { observationId: "peer-quote", recordedAtUtc: "2026-01-06T10:00:00Z", contentSha256: "hash",
+      input: { observationKey: "peer-price", revision: 2, kind: "Quote", providerId: "synthetic", seriesKey: peer,
+        economicDate: "2026-01-05", unit: "PercentOfPar", value: "97.25", sourceName: "Peer source", securityId: peer, currency: "EUR",
+        quote: { category: "IndicativeQuote", priceBasis: "Dirty", settlementDate: "2026-01-09", observedAtUtc: "2026-01-05T10:00:00Z" } } };
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(url);
+      if (path.endsWith("/screen")) return Response.json(page);
+      if (path.includes("market-observations")) {
+        expect(path).toContain(`securityId=${peer}`);
+        return Response.json([quote]);
+      }
+      if (path.endsWith("/workflow")) {
+        const request = JSON.parse(String(init?.body)) as BondWorkflowRequest;
+        requests.push(request);
+        return Response.json(request.securityId === peer && requests.filter((item) => item.securityId === peer).length === 1
+          ? { ...calculation(request), isBlocked: true, issues: [{ operation: "Quote", code: "RetainedQuoteUnavailable", reason: "Quote outside cutoff", blocksCalculation: true }] }
+          : calculation(request));
+      }
+      if (path.endsWith("/bond-comparisons")) {
+        saved = JSON.parse(String(init?.body)) as BondComparisonRequest;
+        return Response.json({ runId: saved.runId, modelVersion: "bond-comparison-v1", context: saved.context,
+          isComplete: true, issues: [], bonds: saved.bonds.map(calculation) });
+      }
+      return new Response(null, { status: 404 });
+    }));
+    render(<BondOpportunityResearch />);
+    await selectResearchPopulation();
+    expect(screen.getByText(`Quote input for ${peer}: Missing`)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Calculate purchase and comparison" }));
+    expect(requests).toHaveLength(0);
+    const peerEvidence = within(screen.getByRole("region", { name: `Market evidence for ${peer}` }));
+    fireEvent.click(peerEvidence.getByRole("button", { name: "Load retained market inputs" }));
+    expect(await peerEvidence.findByText(/Peer source · revision 2/)).toBeInTheDocument();
+    expect(peerEvidence.getByText(/Observed/).querySelector("time")).toHaveAttribute("datetime", "2026-01-05T10:00:00Z");
+    fireEvent.click(peerEvidence.getByRole("button", { name: "Use retained quote" }));
+    expect(screen.getByText(/Retained observation peer-quote · Peer source · economic date 2026-01-05 · original settlement 2026-01-09/)).toBeInTheDocument();
+    fill("Comparison settlement", "2026-01-07");
+    fireEvent.click(screen.getByRole("button", { name: "Calculate purchase and comparison" }));
+    expect(screen.getByText("Choose the nominal or real price basis for each selected comparison bond.")).toBeInTheDocument();
+    expect(requests).toHaveLength(0);
+    fill(`Quote basis for ${peer}`, "RealClean");
+    fireEvent.click(screen.getByRole("button", { name: "Calculate purchase and comparison" }));
+    await screen.findByText("Comparison coverage is incomplete");
+    fireEvent.click(screen.getByRole("button", { name: `Inspect calculation for ${peer}` }));
+    expect(screen.getByText(/Quote outside cutoff/)).toBeInTheDocument();
+    expect(requests.find((request) => request.securityId === peer)).toMatchObject({
+      securityId: peer, cleanPricePer100: null, quoteObservationId: "peer-quote", quoteSettlementDate: "2026-01-09", priceBasis: "RealClean",
+      context: { asOf: "2026-01-05T23:59:59Z", knownAt: cutoff, settlementDate: "2026-01-07" }
+    });
+    expect(screen.getByRole("button", { name: "Retain calculated comparison" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Calculate purchase and comparison" }));
+    await screen.findByRole("table", { name: /Bond comparison/ });
+    await screen.findByRole("button", { name: "Retain calculated comparison" });
+    fill("Comparison account ID", "synthetic-account");
+    fill("Comparison book ID", "synthetic-book");
+    fill("Retained comparison ID", "peer-study");
+    fireEvent.click(screen.getByRole("button", { name: "Retain calculated comparison" }));
+    await screen.findByRole("region", { name: "Retained bond comparison" });
+    expect(saved?.bonds.find((bond) => bond.securityId === peer)).toMatchObject({
+      quoteObservationId: "peer-quote", cleanPricePer100: null, quoteSettlementDate: "2026-01-09"
+    });
+    fill(`Clean quote for ${peer}`, "98.125");
+    expect(screen.getByText(`Quote input for ${peer}: Manual assumption (not verified)`)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Calculate purchase and comparison" }));
+    await screen.findByRole("table", { name: /Bond comparison/ });
+    expect(requests.filter((request) => request.securityId === peer)[2]).toMatchObject({
+      cleanPricePer100: "98.125", quoteObservationId: null, quoteSettlementDate: "2026-01-07"
+    });
+  });
+
+  it("requires a fresh basis for each observation and clears peer selections on pricing scope changes", async () => {
+    const quote = { observationId: "peer-quote", recordedAtUtc: "2026-01-06T10:00:00Z", contentSha256: "hash",
+      input: { observationKey: "peer-price", revision: 1, kind: "Quote", providerId: "synthetic", seriesKey: peer,
+        economicDate: "2026-01-05", unit: "PercentOfPar", value: "97", sourceName: "Peer source", securityId: peer, currency: "EUR",
+        quote: { category: "IndicativeQuote", priceBasis: "Clean", settlementDate: "2026-01-09", observedAtUtc: "2026-01-05T10:00:00Z" } } };
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL) =>
+      String(url).endsWith("/screen") ? Response.json(page) : Response.json([quote])));
+    render(<BondOpportunityResearch />);
+    await selectResearchPopulation();
+    expect(screen.getByLabelText("Economic date and time (UTC)")).toHaveAttribute("readonly");
+    expect(screen.getByLabelText("Knowledge cutoff (UTC, optional)")).toHaveAttribute("readonly");
+    let evidence = within(screen.getByRole("region", { name: `Market evidence for ${peer}` }));
+    fireEvent.click(evidence.getByRole("button", { name: "Load retained market inputs" }));
+    fireEvent.click(await evidence.findByRole("button", { name: "Use retained quote" }));
+    fill(`Quote basis for ${peer}`, "NominalClean");
+    fireEvent.click(evidence.getByRole("button", { name: "Use retained quote" }));
+    expect(screen.getByLabelText(`Quote basis for ${peer}`)).toHaveValue("");
+    fill(`Quote basis for ${peer}`, "RealClean");
+    fill("Pricing account ID (optional)", "account-a");
+    expect(screen.getByText(`Quote input for ${peer}: Missing`)).toBeInTheDocument();
+    expect(screen.getByLabelText(`Quote basis for ${peer}`)).toHaveValue("");
+    evidence = within(screen.getByRole("region", { name: `Market evidence for ${peer}` }));
+    fireEvent.click(evidence.getByRole("button", { name: "Load retained market inputs" }));
+    fireEvent.click(await evidence.findByRole("button", { name: "Use retained quote" }));
+    fill(`Quote basis for ${peer}`, "NominalClean");
+    fill("Pricing ledger book ID (required with account)", "book-a");
+    expect(screen.getByText(`Quote input for ${peer}: Missing`)).toBeInTheDocument();
+    expect(screen.getByLabelText(`Quote basis for ${peer}`)).toHaveValue("");
+  });
 });
