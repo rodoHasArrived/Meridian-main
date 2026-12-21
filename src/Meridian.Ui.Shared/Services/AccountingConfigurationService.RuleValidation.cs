@@ -6,6 +6,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.Ledger;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Ledger;
 using Meridian.Storage.Archival;
@@ -410,62 +411,19 @@ public sealed partial class AccountingConfigurationService
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-    private static bool MatchesScope(LedgerDimensionSetDto? ruleScope, LedgerDimensionSetDto? eventScope, string? counterpartyId)
-    {
-        if (ruleScope is null)
-        {
-            return true;
-        }
+    /// <summary>
+    /// Scope applicability is owned by <see cref="PostingRuleScope"/>, which evaluates every dimension
+    /// of <see cref="LedgerDimensionSetDto"/>; the event's book falls back to the dry run's ledger book
+    /// and its counterparty to the request's counterparty.
+    /// </summary>
+    private static IReadOnlyList<string> ScopeMismatches(
+        LedgerDimensionSetDto? ruleScope,
+        RuleDryRunRequestDto request,
+        Guid? workspaceLedgerBookId)
+        => PostingRuleScope.Mismatches(ruleScope, request.Dimensions, ScopeFallbacks(request, workspaceLedgerBookId));
 
-        return MatchesScopeValue(ruleScope.FundId, eventScope?.FundId) &&
-               MatchesScopeValue(ruleScope.EntityId, eventScope?.EntityId) &&
-               MatchesScopeValue(ruleScope.SleeveId, eventScope?.SleeveId) &&
-               MatchesScopeValue(ruleScope.StrategyId, eventScope?.StrategyId) &&
-               MatchesScopeValue(ruleScope.InvestorId, eventScope?.InvestorId) &&
-               MatchesScopeValue(ruleScope.CapitalAccountId, eventScope?.CapitalAccountId) &&
-               (!ruleScope.InstrumentId.HasValue || ruleScope.InstrumentId == eventScope?.InstrumentId) &&
-               (!ruleScope.PositionId.HasValue || ruleScope.PositionId == eventScope?.PositionId) &&
-               (!ruleScope.IntercompanyAgreementId.HasValue || ruleScope.IntercompanyAgreementId == eventScope?.IntercompanyAgreementId) &&
-               (!ruleScope.IntercompanyAgreementVersion.HasValue || ruleScope.IntercompanyAgreementVersion == eventScope?.IntercompanyAgreementVersion) &&
-               MatchesScopeValue(ruleScope.TaxLotId, eventScope?.TaxLotId) &&
-               MatchesScopeValue(ruleScope.CostCenterId, eventScope?.CostCenterId) &&
-               MatchesScopeValue(ruleScope.CounterpartyId, eventScope?.CounterpartyId ?? counterpartyId) &&
-               MatchesExternalGlScope(ruleScope.ExternalGlDimensions, eventScope?.ExternalGlDimensions);
-    }
-
-    private static bool MatchesScopeValue(string? expected, string? actual)
-        => string.IsNullOrWhiteSpace(expected) || string.Equals(expected.Trim(), actual?.Trim(), StringComparison.OrdinalIgnoreCase);
-
-    private static bool MatchesExternalGlScope(
-        IReadOnlyDictionary<string, string> expected,
-        IReadOnlyDictionary<string, string>? actual)
-    {
-        if (expected.Count == 0)
-        {
-            return true;
-        }
-
-        if (actual is null || actual.Count == 0)
-        {
-            return false;
-        }
-
-        foreach (var pair in expected)
-        {
-            if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value))
-            {
-                continue;
-            }
-
-            if (!actual.TryGetValue(pair.Key, out var actualValue) ||
-                !string.Equals(pair.Value.Trim(), actualValue?.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    private static PostingRuleScope.EventFallbacks ScopeFallbacks(RuleDryRunRequestDto request, Guid? workspaceLedgerBookId)
+        => new(request.CounterpartyId, request.LedgerBookId ?? workspaceLedgerBookId);
 
     private static bool EvaluateConditions(
         PostingRuleDto rule,
@@ -572,7 +530,9 @@ public sealed partial class AccountingConfigurationService
         return condition.Operator switch
         {
             AccountingRuleConditionOperatorDto.Equals => string.Equals(actual, condition.Value, StringComparison.OrdinalIgnoreCase),
-            AccountingRuleConditionOperatorDto.NotEquals => !string.Equals(actual, condition.Value, StringComparison.OrdinalIgnoreCase),
+            // An absent field is unknown, not "different": NotEquals cannot be established without a value.
+            AccountingRuleConditionOperatorDto.NotEquals => !string.IsNullOrWhiteSpace(actual)
+                && !string.Equals(actual.Trim(), condition.Value?.Trim(), StringComparison.OrdinalIgnoreCase),
             AccountingRuleConditionOperatorDto.Contains => actual?.Contains(condition.Value ?? string.Empty, StringComparison.OrdinalIgnoreCase) == true,
             AccountingRuleConditionOperatorDto.AmountGreaterThanOrEqual => TryParseDecimal(condition.Value, out var minimum) && request.EventAmount >= minimum,
             AccountingRuleConditionOperatorDto.AmountLessThanOrEqual => TryParseDecimal(condition.Value, out var maximum) && request.EventAmount <= maximum,
@@ -604,9 +564,20 @@ public sealed partial class AccountingConfigurationService
             "taxlot" or "taxlotid" or "tax_lot_id" => dimensions?.TaxLotId,
             "costcenter" or "costcenterid" or "cost_center_id" => dimensions?.CostCenterId,
             "instrumentsymbol" or "instrument_symbol" => request.InstrumentSymbol,
-            _ => ResolveExternalGlConditionField(normalizedField, dimensions?.ExternalGlDimensions)
+            _ => ResolveScopeOrExternalGlConditionField(normalizedField, request)
         };
     }
+
+    /// <summary>
+    /// Any other <see cref="PostingRuleScope"/> dimension (portfolio, book, account, project, ...) is a
+    /// condition field too. When the event lacks that dimension the field keeps its earlier meaning: an
+    /// external GL dimension of the same name.
+    /// </summary>
+    private static string? ResolveScopeOrExternalGlConditionField(string field, RuleDryRunRequestDto request)
+        => PostingRuleScope.TryResolveConditionField(field, request.Dimensions, ScopeFallbacks(request, workspaceLedgerBookId: null), out var value)
+           && value is not null
+            ? value
+            : ResolveExternalGlConditionField(field, request.Dimensions?.ExternalGlDimensions);
 
     private static string? ResolveExternalGlConditionField(
         string field,

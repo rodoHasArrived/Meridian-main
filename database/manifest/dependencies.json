@@ -4498,6 +4498,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementSpreadStep"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementSupportLevel"
     },
     {
@@ -4943,6 +4949,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.ContractualSchedulePeriodView"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualSpreadStep"
     },
     {
       "kind": "contract-set-member",
@@ -6952,6 +6964,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.ExchangeReference"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.GreeksSnapshot"
     },
     {
@@ -7132,6 +7150,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.QuoteSizeUnit"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.SessionStats"
     },
     {
@@ -7139,6 +7169,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Domain.Models.Trade"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.TradeAmendment"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.TradeOrigin"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Domain.Models.UsEquityTradeDate"
     },
     {
       "kind": "contract-set-member",
@@ -43503,6 +43551,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.BboResponse",
+      "target": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.CanonicalSymbolRegistryEntryResponse",
       "target": "contract:Meridian.Contracts.Api.CanonicalProviderAliasResponse"
     },
@@ -44319,6 +44373,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.QuoteDataResponse",
+      "target": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.QuotesResponse",
       "target": "contract:Meridian.Contracts.Api.QuoteDataResponse"
     },
@@ -44327,6 +44387,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.QuotesSnapshotItem",
       "target": "contract:Meridian.Contracts.Api.SessionStatsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.QuotesSnapshotItem",
+      "target": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin"
     },
     {
       "kind": "contract-reference",
@@ -44423,6 +44489,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.TimeSeriesAlignmentSummary",
       "target": "contract:Meridian.Contracts.Api.TimeSeriesAlignmentSeries"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.TradeDataResponse",
+      "target": "contract:Meridian.Contracts.Domain.Models.TradeOrigin"
     },
     {
       "kind": "contract-reference",
@@ -46197,6 +46269,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFloatingRateTerms",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementSpreadStep"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementGoverningRevision",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementCashFlowComponent"
     },
@@ -47129,6 +47207,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowStream",
       "target": "contract:Meridian.Contracts.CashFlows.ContractualCouponAmount"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowStream",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualSpreadStep"
     },
     {
       "kind": "contract-reference",
@@ -48681,6 +48765,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.BboQuotePayload",
+      "target": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.DepthIntegrityEvent",
       "target": "contract:Meridian.Contracts.Domain.Enums.DepthIntegrityKind"
     },
@@ -48759,6 +48849,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.HistoricalQuote",
+      "target": "contract:Meridian.Contracts.Domain.Models.QuoteSizeUnit"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.HistoricalTrade",
       "target": "contract:Meridian.Contracts.Domain.Events.MarketEventPayload"
     },
@@ -48767,6 +48863,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.HistoricalTrade",
       "target": "contract:Meridian.Contracts.Domain.Models.HistoricalTradeIdSource"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.HistoricalTrade",
+      "target": "contract:Meridian.Contracts.Domain.Models.TradeOrigin"
     },
     {
       "kind": "contract-reference",
@@ -48809,6 +48911,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.LOBSnapshot",
       "target": "contract:Meridian.Contracts.Domain.Models.OrderBookLevel"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.MarketQuoteUpdate",
+      "target": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin"
     },
     {
       "kind": "contract-reference",
@@ -48987,6 +49095,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin",
+      "target": "contract:Meridian.Contracts.Domain.Models.ExchangeReference"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin",
+      "target": "contract:Meridian.Contracts.Domain.Models.QuoteSizeUnit"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.Trade",
       "target": "contract:Meridian.Contracts.Domain.Enums.AggressorSide"
     },
@@ -49001,6 +49121,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.Models.Trade",
       "target": "contract:Meridian.Contracts.Domain.Events.MarketEventPayload"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.Trade",
+      "target": "contract:Meridian.Contracts.Domain.Models.TradeOrigin"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.TradeAmendment",
+      "target": "contract:Meridian.Contracts.Domain.Events.MarketEventPayload"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Domain.Models.TradeOrigin",
+      "target": "contract:Meridian.Contracts.Domain.Models.ExchangeReference"
     },
     {
       "kind": "contract-reference",
@@ -89410,6 +89548,12 @@
       "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementRevision"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementSpreadStep",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementSpreadStep"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementSupportLevel",
       "kind": "contract-type",
@@ -89858,6 +90002,12 @@
       "id": "contract:Meridian.Contracts.CashFlows.ContractualSchedulePeriodView",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.ContractualSchedulePeriodView"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.ContractualSpreadStep",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.ContractualSpreadStep"
     },
     {
       "classification": "request",
@@ -91865,6 +92015,12 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Domain.Models.ExchangeReference",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.ExchangeReference"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Domain.Models.GreeksSnapshot",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.GreeksSnapshot"
@@ -92045,6 +92201,18 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Domain.Models.QuoteOrigin",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.QuoteOrigin"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Domain.Models.QuoteSizeUnit",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.QuoteSizeUnit"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Domain.Models.SessionStats",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.SessionStats"
@@ -92054,6 +92222,24 @@
       "id": "contract:Meridian.Contracts.Domain.Models.Trade",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Domain.Models.Trade"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Domain.Models.TradeAmendment",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.TradeAmendment"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Domain.Models.TradeOrigin",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.TradeOrigin"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Domain.Models.UsEquityTradeDate",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Domain.Models.UsEquityTradeDate"
     },
     {
       "classification": "dto",

@@ -99,7 +99,17 @@ public sealed record MarketEvent(
             Timeframe: (Contracts.Domain.Models.AggregateTimeframe)bar.Timeframe,
             Source: bar.Source,
             SequenceNumber: seq == 0 ? bar.SequenceNumber : seq
-        );
+        )
+        {
+            ExactVolume = bar.ExactVolume,
+            VwapUnavailable = bar.VwapUnavailable,
+            TradeCountUnavailable = bar.TradeCountUnavailable,
+            AccumulatedVolume = bar.AccumulatedVolume,
+            ExactAccumulatedVolume = bar.ExactAccumulatedVolume,
+            Feed = bar.Feed,
+            IsPartial = bar.IsPartial,
+            ProviderRevision = bar.ProviderRevision
+        };
         return new(ts, symbol, MarketEventType.AggregateBar, payload, seq == 0 ? bar.SequenceNumber : seq, source);
     }
 

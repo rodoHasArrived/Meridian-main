@@ -1178,6 +1178,13 @@ accepts older numeric status payloads; persisted queue records already use text 
 
 ## Important workflows
 
+Streaming trade and aggregate payloads retain the provider's integer fields and optional decimal
+observations side by side. Consumers use `Quantity` for arithmetic. A null `ExactSize` or
+`ExactVolume` means the source supplied no exact measurement. The unchanged JSON of legacy
+observations preserves old receipts. `TradeAmendment` records a native lifecycle edge. A quote's
+`HasAsk`, `HasBid` and `IsTwoSided` determine which measurements a consumer can use.
+`UsEquityTradeDate` owns the Massive equity cutover and split boundary.
+
 Treat additive and breaking changes as cross-module compatibility work. Operations Continuity
 workflow DTOs publish the shared broker intake, Security Master, ledger posting, reconciliation,
 reconciliation-break assignment/escalation, approval, close, and audit vocabulary consumed by both

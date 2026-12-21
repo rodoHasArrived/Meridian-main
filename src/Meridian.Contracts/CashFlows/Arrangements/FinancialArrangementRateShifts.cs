@@ -14,7 +14,7 @@ public sealed record FinancialArrangementRateShiftRequest(
     DateTimeOffset? KnowledgeCutoff = null,
     IReadOnlyList<CashFlowCurvePin>? CurvePins = null);
 
-/// <summary>Which contractual all-in bound changed a period's interest under a shift.</summary>
+/// <summary>Which contractual bound (on the basis the definition states) changed a period's interest under a shift.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ArrangementRateBound>))]
 public enum ArrangementRateBound { None, Floor, Cap }
 
@@ -58,7 +58,7 @@ public sealed record ArrangementRateShiftScenario(
 
 /// <summary>
 /// A floating arrangement's contractual interest under the shared engine's parallel reference-rate
-/// shifts, with the effect of its all-in floor and cap separated period by period. It is a
+/// shifts, with the effect of its floor and cap (on the stated basis) separated period by period. It is a
 /// deterministic what-if over contractual terms: not a risk measure, not a probability, not fair value.
 /// </summary>
 public sealed record FinancialArrangementRateShiftGrid(
@@ -95,8 +95,9 @@ public static class FinancialArrangementRateShifts
 
     public const string Methodology =
         "Each shift adds a parallel amount to the pinned forward-curve value at every reset on or after the as-of date, before the "
-        + "contractual spread is added and before the all-in floor and cap are applied, exactly as the shared engine projects rate "
-        + "scenarios. Observed fixings dated on or before the as-of date never move. Shifted reference rates are not truncated at zero; "
+        + "contractual spread is added and before the stated floor and cap are applied, exactly as the shared engine projects rate "
+        + "scenarios. A reference-rate floor or cap bounds the shifted reference before the spread (in force on each reset date) is added; "
+        + "an all-in floor or cap bounds reference plus spread. Observed fixings dated on or before the as-of date never move. Shifted reference rates are not truncated at zero; "
         + "only the contractual floor bounds the rate. The floor and cap effect of each period is the engine's interest with the "
         + "stated bounds less the engine's interest for the same terms with both bounds removed: positive means the floor raised "
         + "interest, negative means the cap lowered it. Principal does not depend on the rate in floating templates, so periods and "

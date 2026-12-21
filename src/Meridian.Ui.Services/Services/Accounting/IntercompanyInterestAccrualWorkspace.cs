@@ -182,9 +182,9 @@ public sealed partial class IntercompanyInterestAccrualWorkspace : ObservableObj
 
     private Task PreviewAsync() => RunAsync(async token =>
     {
-        var request = new IntercompanyAccrualRequestDto(ParseId(SourceBook, "Source ledger book"),
-            ParseId(InterestProfile, "Loan-interest accounting profile"), ParseId(PrincipalProfile, "Loan principal accounting profile"),
-            Date(AccrualFrom, "First accrued day"), Date(AccrualTo, "Accrue-up-to date"));
+        var request = new IntercompanyAccrualRequestDto(IntercompanyWorkspaceInput.ParseId(SourceBook, "Source ledger book"),
+            IntercompanyWorkspaceInput.ParseId(InterestProfile, "Loan-interest accounting profile"), IntercompanyWorkspaceInput.ParseId(PrincipalProfile, "Loan principal accounting profile"),
+            IntercompanyWorkspaceInput.Date(AccrualFrom, "First accrued day"), IntercompanyWorkspaceInput.Date(AccrualTo, "Accrue-up-to date"));
         ClearPreview();
         StatusText = "Resolving approved terms and posted principal…";
         var capabilities = await _client.GetIntercompanyCapabilitiesAsync(token);
@@ -315,8 +315,6 @@ public sealed partial class IntercompanyInterestAccrualWorkspace : ObservableObj
         => response.StatusCode == 409 ? response.ErrorMessage ?? "The approved terms, profile, principal or FX inputs changed. Preview the accrual again."
             : response.StatusCode is 401 or 403 ? "Your signed-in account cannot accrue interest in this book."
             : response.ErrorMessage ?? "The governed intercompany accrual service is unavailable.";
-    private static Guid ParseId(string value, string label) => Guid.TryParse(value?.Trim(), out var id) && id != Guid.Empty ? id : throw new InvalidOperationException($"{label} must be a valid nonempty ID.");
-    private static DateOnly Date(string value, string label) => DateOnly.TryParseExact(value?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : throw new InvalidOperationException($"{label} must use yyyy-MM-dd.");
 
     private void NotifyCommands()
     {

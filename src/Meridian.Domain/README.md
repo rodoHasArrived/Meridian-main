@@ -57,6 +57,13 @@ This layer owns domain concepts without depending on application orchestration, 
 
 ## Important workflows
 
+`AggregateRevision.Current` selects one observation per provider, feed, symbol and window at a
+specified receipt cutoff. `TradeLifecycle` resolves native amendment chains without changing the
+original print. The active Alpaca session indexes executions in timestamp and arrival order,
+updates volume and notional by the effective difference, and retains unmatched changes for a later
+original. `QuoteCollector` accepts one-sided and empty replacements. An older quote from a delayed
+backup cannot undo a newer withdrawal.
+
 Use this module for domain behavior that should remain stable across providers, storage, execution, and UI projections.
 
 ## API contract notes

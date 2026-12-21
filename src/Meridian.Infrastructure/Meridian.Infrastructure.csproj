@@ -39,6 +39,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Adapters/Polygon/stock-exchanges.json" LogicalName="Meridian.Polygon.StockExchanges" />
+
     <!-- Resilience and Retry -->
     <PackageReference Include="Polly" />
 

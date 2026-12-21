@@ -54,7 +54,7 @@ public sealed class OperationsTools(LedgerApiClient api)
     {
         var query = new Dictionary<string, string?>
         {
-            ["status"] = status is null ? null : RequireOneOf(status, BreakStatuses, nameof(status)),
+            ["status"] = string.IsNullOrWhiteSpace(status) ? null : RequireOneOf(status, BreakStatuses, nameof(status)),
             ["fundAccountId"] = OptionalBoundedFilter(fundAccountId, nameof(fundAccountId)),
             ["ledgerBookId"] = string.IsNullOrWhiteSpace(ledgerBookId) ? null : RequireGuid(ledgerBookId, nameof(ledgerBookId)).ToString("D"),
             ["team"] = OptionalBoundedFilter(team, nameof(team)),
@@ -89,7 +89,7 @@ public sealed class OperationsTools(LedgerApiClient api)
             new Dictionary<string, string> { ["accountId"] = RequireGuid(accountId, nameof(accountId)).ToString("D") }, null, ct);
 
     [McpServerTool(Name = "search_security_master")]
-    [Description("Search the Security Master by ticker, name or identifier. Returns matching securities with display name, status, classification (asset class, primary and matched identifier) and economic definition (currency, version, effective window). Active securities only unless activeOnly is false.")]
+    [Description("Search the Security Master by ticker, name or identifier. Returns matching securities with display name, status, classification (asset class, primary and matched identifier) and economic definition (currency, version, effective window). Active securities only unless activeOnly is false. The result is a bare list capped at the requested maximum: a result with exactly that many items may be cut short, so raise the maximum or narrow the filter before treating it as complete.")]
     public Task<string> SearchSecurityMasterAsync(
         [Description("Search text: ticker, name or identifier")] string query,
         [Description("Maximum results, 1 to 100 (default 25)")] int take = 25,
@@ -115,7 +115,7 @@ public sealed class OperationsTools(LedgerApiClient api)
             new Dictionary<string, string> { ["securityId"] = RequireGuid(securityId, nameof(securityId)).ToString("D") }, null, ct);
 
     [McpServerTool(Name = "get_security_master_history")]
-    [Description("Read the retained change history of one Security Master record, each event with its type, stream version, timestamp, actor, correlation and payload. Use it to see whether a term changed after a result was calculated.")]
+    [Description("Read the retained change history of one Security Master record, each event with its type, stream version, timestamp, actor, correlation and payload. Use it to see whether a term changed after a result was calculated. The result is a bare list capped at the requested maximum: a result with exactly that many items may be cut short, so raise the maximum or narrow the filter before treating it as complete.")]
     public Task<string> GetSecurityMasterHistoryAsync(
         [Description("Security identifier (GUID)")] string securityId,
         [Description("Maximum events, 1 to 500 (default 50)")] int take = 50,
@@ -150,7 +150,7 @@ public sealed class OperationsTools(LedgerApiClient api)
         {
             ["searchText"] = OptionalBoundedFilter(searchText, nameof(searchText)),
             ["orderId"] = OptionalBoundedFilter(orderId, nameof(orderId)),
-            ["objectKind"] = objectKind is null ? null : RequireOneOf(objectKind, AuditObjectKinds, nameof(objectKind)),
+            ["objectKind"] = string.IsNullOrWhiteSpace(objectKind) ? null : RequireOneOf(objectKind, AuditObjectKinds, nameof(objectKind)),
             ["objectId"] = OptionalBoundedFilter(objectId, nameof(objectId)),
             ["actor"] = OptionalBoundedFilter(actor, nameof(actor)),
             ["runId"] = OptionalBoundedFilter(runId, nameof(runId)),

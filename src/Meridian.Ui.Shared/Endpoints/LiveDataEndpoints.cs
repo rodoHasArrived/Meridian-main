@@ -43,11 +43,13 @@ public static class LiveDataEndpoints
                     Symbol: t.Symbol,
                     Timestamp: t.Timestamp,
                     Price: t.Price,
-                    Size: t.Size,
+                    Size: t.Quantity,
                     Aggressor: t.Aggressor.ToString(),
                     SequenceNumber: t.SequenceNumber,
                     StreamId: t.StreamId,
-                    Venue: t.Venue));
+                    Venue: t.Venue,
+                    Origin: t.Origin,
+                    ExactSize: t.ExactSize));
             }
 
             var response = new TradesResponse(
@@ -91,7 +93,8 @@ public static class LiveDataEndpoints
                     SequenceNumber: bbo.SequenceNumber,
                     StreamId: bbo.StreamId,
                     Venue: bbo.Venue,
-                    Session: ToSessionDto(sessionStats?.TryGet(bbo.Symbol)));
+                    Session: ToSessionDto(sessionStats?.TryGet(bbo.Symbol)),
+                    Origin: bbo.Origin);
             }
 
             var response = new QuotesResponse(
@@ -297,7 +300,8 @@ public static class LiveDataEndpoints
                 Spread: bbo.Spread,
                 SequenceNumber: bbo.SequenceNumber,
                 StreamId: bbo.StreamId,
-                Venue: bbo.Venue);
+                Venue: bbo.Venue,
+                Origin: bbo.Origin);
 
             return Results.Json(response, jsonOptions);
         })
@@ -358,7 +362,7 @@ public static class LiveDataEndpoints
 
             // Gather quote state
             var quoteSnapshot = quoteCollector?.Snapshot();
-            var symbolsWithQuotes = quoteSnapshot?.Count ?? 0;
+            var symbolsWithQuotes = quoteSnapshot?.Values.Count(q => q.HasBid || q.HasAsk) ?? 0;
 
             // Gather depth state
             var depthSymbols = depthCollector?.GetTrackedSymbols() ?? Array.Empty<string>();
@@ -380,13 +384,12 @@ public static class LiveDataEndpoints
             var symbolHealth = new List<SymbolDataHealthDto>();
             foreach (var sym in allSymbols.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))
             {
-                var hasQuotes = quoteSnapshot is not null && quoteSnapshot.ContainsKey(sym);
+                var latest = quoteSnapshot?.GetValueOrDefault(sym);
+                var hasQuotes = latest is { HasBid: true } or { HasAsk: true };
                 var hasDepth = depthSymbols.Contains(sym);
                 var isDepthStale = depthCollector?.IsSymbolStreamStale(sym) ?? false;
 
-                DateTimeOffset? lastQuoteTs = null;
-                if (hasQuotes && quoteSnapshot!.TryGetValue(sym, out var q))
-                    lastQuoteTs = q.Timestamp;
+                DateTimeOffset? lastQuoteTs = latest?.Timestamp;
 
                 DateTimeOffset? lastBookTs = null;
                 if (hasDepth)
@@ -456,7 +459,7 @@ public static class LiveDataEndpoints
                 continue;
 
             decimal? lastPrice = null;
-            long? lastSize = null;
+            decimal? lastSize = null;
             DateTimeOffset? lastTs = null;
             if (tradeCollector is not null)
             {
@@ -465,7 +468,7 @@ public static class LiveDataEndpoints
                 {
                     var last = recent[0];
                     lastPrice = last.Price;
-                    lastSize = last.Size;
+                    lastSize = last.Quantity;
                     lastTs = last.Timestamp;
                 }
             }
@@ -485,7 +488,8 @@ public static class LiveDataEndpoints
                 SequenceNumber: bbo.SequenceNumber,
                 StreamId: bbo.StreamId,
                 Venue: bbo.Venue,
-                Session: ToSessionDto(sessionStats?.TryGet(bbo.Symbol))));
+                Session: ToSessionDto(sessionStats?.TryGet(bbo.Symbol)),
+                    Origin: bbo.Origin));
         }
 
         items.Sort(static (a, b) => string.Compare(a.Symbol, b.Symbol, StringComparison.OrdinalIgnoreCase));
