@@ -306,6 +306,35 @@ public static partial class SecurityMasterEndpoints
         .Produces<SecurityDetailDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status404NotFound);
 
+        // One recorded cutoff and one effective instant for the entire research universe.
+        group.MapPost(UiApiRoutes.SecurityMasterResolveRecorded, async (
+            [FromBody] RecordedIdentifierBatchRequest request,
+            [FromServices] ISecurityMasterQueryService queryService, CancellationToken ct) =>
+        {
+            if (queryService is not IRecordedIdentifierBatchReader reader)
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+            try
+            {
+                var result = await reader.ResolveRecordedIdentifiersAsync(request, ct).ConfigureAwait(false);
+                return Results.Json(result, jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (NotSupportedException)
+            {
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+        })
+        .WithName("ResolveRecordedSecurityMasterIdentifiers")
+        .DeclareNonMutating("Resolves a bounded identifier batch from retained events and alias revisions at shared cutoffs. This reader does not write projections or claims.")
+        .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
+        .Produces<RecordedIdentifierBatch>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status503ServiceUnavailable);
+
         /// <summary>
         /// Full-text searches for securities by display name, issuer, identifiers, or profile fields.
         /// Supports active-only filtering, pagination, and profile-backed custom asset filters.

@@ -229,7 +229,17 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            results.Add(new SecurityMasterEventEnvelope(
+            results.Add(ReadEvent(reader));
+        }
+
+        return results;
+    }
+
+    internal bool SharesDatabase(SecurityMasterOptions options)
+        => PostgresSecurityMasterMutation.SameDatabase(options, _options);
+
+    internal static SecurityMasterEventEnvelope ReadEvent(NpgsqlDataReader reader)
+        => new(
                 reader.IsDBNull(0) ? null : reader.GetInt64(0),
                 reader.GetGuid(1),
                 reader.GetInt64(2),
@@ -241,11 +251,7 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
                 JsonDocument.Parse(reader.GetString(8)).RootElement.Clone(),
                 JsonDocument.Parse(reader.GetString(9)).RootElement.Clone(),
                 reader.IsDBNull(10) ? null : reader.GetString(10),
-                reader.IsDBNull(11) ? null : reader.GetInt32(11)));
-        }
-
-        return results;
-    }
+                reader.IsDBNull(11) ? null : reader.GetInt32(11));
 
     private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken ct)
     {

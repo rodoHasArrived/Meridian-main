@@ -125,6 +125,102 @@ public sealed class SecurityMasterRecordedIdentifierQueryTests
         await _events.Received(1).LoadSinceSequenceAsync(1000, 1000, Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Batch_OneSnapshot_PreservesOrderAndAmbiguityAcrossAliasesAndRepeatedKeys()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var cutoff = T0.AddDays(5);
+        var effective = T0.AddDays(2);
+        var store = Substitute.For<ISecurityMasterStore, IRecordedSecuritySnapshotSource>();
+        var snapshots = (IRecordedSecuritySnapshotSource)store;
+        var reads = 0;
+        async IAsyncEnumerable<(SecurityMasterEventEnvelope, IReadOnlyList<SecurityAliasDto>)> Read()
+        {
+            reads++;
+            await Task.Yield();
+            yield return (Event(first, 2, T0, "AB"),
+                [Alias(first, "AB"), Alias(first, "OLD", validTo: effective), Alias(first, "ONLY")]);
+            yield return (Event(second, 8, T0, "CD", provider: "Vendor"),
+                [Alias(second, "AB"), Alias(second, "ONLY") with { IsEnabled = false }]);
+        }
+        snapshots.SupportsSnapshot(_events).Returns(true);
+        snapshots.ReadRecordedStatesAsync(_events, cutoff, Arg.Any<CancellationToken>()).Returns(Read());
+        var service = new SecurityMasterQueryService(_events, store,
+            new SecurityMasterAggregateRebuilder(_events, Substitute.For<ISecurityMasterSnapshotStore>()));
+        RecordedIdentifierLookup[] lookups = [
+            new(SecurityIdentifierKind.Ticker, "ab"), new(SecurityIdentifierKind.Ticker, "ONLY"),
+            new(SecurityIdentifierKind.Ticker, "old"), new(SecurityIdentifierKind.Ticker, " cd ", " VENDOR "),
+            new(SecurityIdentifierKind.Ticker, "AB"), new(SecurityIdentifierKind.Ticker, "CD")];
+
+        var batch = await service.ResolveRecordedIdentifiersAsync(new(cutoff, lookups, effective));
+
+        reads.Should().Be(1);
+        batch.EffectiveAsOfUtc.Should().Be(effective);
+        batch.RecordedAsOfUtc.Should().Be(cutoff);
+        batch.Results.Select(row => row.Lookup).Should().Equal(lookups);
+        var rows = batch.Results;
+        rows[0].Status.Should().Be(RecordedIdentifierStatus.Ambiguous);
+        rows[0].Security.Should().BeNull();
+        rows[0].Candidates.Should().Equal(new[] { new RecordedIdentifierCandidate(first, 2), new(second, 8) }.OrderBy(c => c.SecurityId));
+        rows[1].Status.Should().Be(RecordedIdentifierStatus.Unique);
+        rows[1].Security!.SecurityId.Should().Be(first);
+        rows[1].Security!.Aliases.Should().NotContain(a => a.AliasValue == "OLD");
+        rows[2].Status.Should().Be(RecordedIdentifierStatus.NoMatch);
+        rows[3].Security!.SecurityId.Should().Be(second);
+        rows[4].Candidates.Should().Equal(rows[0].Candidates);
+        rows[5].Status.Should().Be(RecordedIdentifierStatus.NoMatch);
+        _events.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Batch_RejectsInvalidInputCancellationAndMissingSnapshotCapabilityBeforeReplay()
+    {
+        var lookup = new RecordedIdentifierLookup(SecurityIdentifierKind.Ticker, "AB");
+        var valid = new RecordedIdentifierBatchRequest(T0, [lookup]);
+        var service = Service();
+        foreach (var bad in new[] { valid with { Identifiers = [] }, valid with { RecordedAsOfUtc = default },
+            valid with { Identifiers = [lookup with { IdentifierValue = " " }] },
+            valid with { Identifiers = [lookup with { IdentifierKind = SecurityIdentifierKind.Unknown }] },
+            valid with { Identifiers = [lookup with { IdentifierKind = (SecurityIdentifierKind)123456 }] },
+            valid with { Identifiers = [lookup with { IdentifierValue = new string('a', 257) }] },
+            valid with { Identifiers = Enumerable.Repeat(lookup, IRecordedIdentifierBatchReader.MaxBatchSize + 1).ToArray() } })
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => service.ResolveRecordedIdentifiersAsync(bad));
+        }
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.ResolveRecordedIdentifiersAsync(valid, new CancellationToken(true)));
+        await Assert.ThrowsAsync<NotSupportedException>(() => service.ResolveRecordedIdentifiersAsync(valid));
+        _events.ReceivedCalls().Should().BeEmpty();
+        _store.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RecordedLookup_DivergentPayloadAndEnvelopeCannotSupplyTerms(bool wrongId)
+    {
+        var envelope = Event(Guid.NewGuid(), 8, T0, "BAD");
+        Retain(wrongId ? envelope with { SecurityId = Guid.NewGuid() } : envelope with { StreamVersion = 9 });
+        await Assert.ThrowsAsync<InvalidDataException>(() => Service().GetRecordedByIdentifierAsOfAsync(
+            SecurityIdentifierKind.Ticker, "BAD", null, T0));
+    }
+
+    [Fact]
+    public async Task MixedSources_AllowSingleRetainedLookupButCannotSupplyABatch()
+    {
+        var store = Substitute.For<ISecurityMasterStore, IRecordedSecuritySnapshotSource>();
+        var service = new SecurityMasterQueryService(_events, store,
+            new SecurityMasterAggregateRebuilder(_events, Substitute.For<ISecurityMasterSnapshotStore>()));
+        var id = Guid.NewGuid();
+        Retain(Event(id, 3, T0, "ABC"));
+        var single = await service.GetRecordedByIdentifierAsOfAsync(SecurityIdentifierKind.Ticker, "ABC", null, T0);
+        single!.SecurityId.Should().Be(id);
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            service.ResolveRecordedIdentifiersAsync(new(T0, [new(SecurityIdentifierKind.Ticker, "ABC")])));
+    }
+
     private SecurityMasterQueryService Service()
         => new(_events, _store, new SecurityMasterAggregateRebuilder(_events, Substitute.For<ISecurityMasterSnapshotStore>()));
 

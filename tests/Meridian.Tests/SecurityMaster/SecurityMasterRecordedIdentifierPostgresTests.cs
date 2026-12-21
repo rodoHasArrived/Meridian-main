@@ -39,6 +39,68 @@ public sealed class SecurityMasterRecordedIdentifierPostgresTests(SecurityMaster
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task RecordedBatch_UsesEligibleAliasesAndEventsFromOneStatement()
+    {
+        var (service, store, id, recordedAt) = await CreateRecordedSecurityAsync();
+        var cutoff = recordedAt.AddDays(2);
+        var original = new SecurityAliasDto(Guid.NewGuid(), id, "Ticker", $"OLD-{id:N}", "Vendor",
+            SecurityAliasScope.Operations, "original", "first.operator", recordedAt, recordedAt, null, true);
+        await store.UpsertAliasAsync(original);
+        var corrected = original with { CreatedAt = DateTimeOffset.UtcNow, AliasValue = $"NEW-{id:N}" };
+        await store.UpsertAliasAsync(corrected);
+        RecordedIdentifierLookup[] lookups = [
+            new(SecurityIdentifierKind.Ticker, $"PRIMARY-{id:N}"),
+            new(SecurityIdentifierKind.Ticker, original.AliasValue, "vendor"),
+            new(SecurityIdentifierKind.Ticker, corrected.AliasValue, "vendor")];
+
+        var historical = await service.ResolveRecordedIdentifiersAsync(new(cutoff, lookups));
+        var later = await service.ResolveRecordedIdentifiersAsync(new(DateTimeOffset.UtcNow.AddMinutes(1), lookups, cutoff));
+
+        historical.Results.Select(r => r.Security?.SecurityId).Should().Equal(id, id, null);
+        later.Results.Select(r => r.Security?.SecurityId).Should().Equal(id, null, id);
+        historical.Results[1].Security!.Aliases.Should().ContainSingle(a => a.AliasId == original.AliasId
+            && a.AliasValue == original.AliasValue && a.CreatedBy == original.CreatedBy);
+        foreach (var row in historical.Results)
+        {
+            var single = await service.GetRecordedByIdentifierAsOfAsync(row.Lookup.IdentifierKind, row.Lookup.IdentifierValue,
+                row.Lookup.Provider, cutoff);
+            (row.Security?.SecurityId).Should().Be(single?.SecurityId);
+            (row.Security?.Version).Should().Be(single?.Version);
+        }
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task RecordedSnapshot_ConcurrentAliasCorrection_IsVisibleOnlyOnNextRead()
+    {
+        var (_, store, first, recorded) = await CreateRecordedSecurityAsync();
+        var (_, _, second, _) = await CreateRecordedSecurityAsync();
+        var later = first.CompareTo(second) > 0 ? first : second;
+        var events = new PostgresSecurityMasterEventStore(fixture.Options);
+        var alias = new SecurityAliasDto(Guid.NewGuid(), later, "Ticker", $"OLD-{later:N}", "Vendor",
+            SecurityAliasScope.Operations, "before", "first", recorded, recorded, null, true);
+        await store.UpsertAliasAsync(alias);
+        var cutoff = DateTimeOffset.UtcNow.AddMinutes(5);
+
+        await using (var rows = store.ReadRecordedStatesAsync(events, cutoff).GetAsyncEnumerator())
+        {
+            (await rows.MoveNextAsync()).Should().BeTrue();
+            rows.Current.Event.SecurityId.Should().NotBe(later);
+            await store.UpsertAliasAsync(alias with { AliasValue = $"NEW-{later:N}", CreatedAt = DateTimeOffset.UtcNow });
+            var observed = false;
+            while (await rows.MoveNextAsync())
+            {
+                if (rows.Current.Event.SecurityId != later)
+                    continue;
+                observed = true;
+                rows.Current.Aliases.Should().ContainSingle(a => a.AliasId == alias.AliasId && a.AliasValue == alias.AliasValue);
+            }
+            observed.Should().BeTrue();
+        }
+        var nextRead = await store.GetAliasesRecordedAsOfAsync(later, cutoff);
+        nextRead.Should().ContainSingle(a => a.AliasId == alias.AliasId && a.AliasValue != alias.AliasValue);
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task RecordedLookup_DoesNotBackdateMigrationBaselineOrSubsequentCorrection()
     {
         var (service, store, id, recordedAt) = await CreateRecordedSecurityAsync();
