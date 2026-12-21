@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatNumber } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import type { SecurityCashFlowReceiptDiff } from "@/lib/api/security-impact-preview.api";
 
@@ -55,7 +56,7 @@ export function SecurityImpactInvestigation({ diff, currency }: { diff: Security
     }
     const total = changed.length + expected.size;
     for (const date of expected.keys()) exceptions.push(date + " · No corresponding change in the preview");
-    setResult({ seconds: ((performance.now() - start) / 1000).toFixed(1), matched: total - exceptions.length, total, exceptions });
+    setResult({ seconds: formatNumber((performance.now() - start) / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }), matched: total - exceptions.length, total, exceptions });
     setError("");
     setStart(null);
   }
