@@ -657,6 +657,30 @@ public static partial class WorkstationEndpoints
         .AddEndpointFilter(RequireStrategyRunReadAccessAsync)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
+        // Which paper and live runs need a reviewer. It reads the retained runs and reviews of the
+        // caller's tenant and company and writes nothing.
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunReviewQueue), async (int? maxAgeDays, int? limit, HttpContext context) =>
+        {
+            var queue = context.RequestServices.GetService<StrategyRunReviewQueueService>();
+            if (queue is null)
+                return Results.Problem("Strategy run review queue service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            if (maxAgeDays is < 1 or > 3650)
+                return Results.BadRequest(new { error = "maxAgeDays must be between 1 and 3650." });
+            if (limit is < 1 or > StrategyRunReviewQueueService.MaxLimit)
+                return Results.BadRequest(new { error = $"limit must be between 1 and {StrategyRunReviewQueueService.MaxLimit}." });
+
+            var result = await queue
+                .GetAsync(ResolveStrategyRunReadScope(context), maxAgeDays, limit ?? StrategyRunReviewQueueService.DefaultLimit, context.RequestAborted)
+                .ConfigureAwait(false);
+            return Results.Json(result, jsonOptions);
+        })
+        .WithName("GetRunReviewQueue")
+        .Produces<StrategyRunReviewQueueDto>(200)
+        .Produces(400)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyEngineDefinitions), (HttpContext context) =>
         {
             var registry = context.RequestServices.GetService<StrategyEngineRegistry>();

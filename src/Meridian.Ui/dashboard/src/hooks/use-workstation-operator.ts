@@ -66,6 +66,7 @@ export function useWorkstationOperator() {
     canManageProviders: operator.caller?.canManageProviders === true,
     canManageCredentials: operator.caller?.canManageCredentials === true,
     ready: operator.caller !== undefined,
+    companyId: operator.caller?.companyId,
     username: operator.caller?.username ?? null,
     generation: operator.generation,
     storage,

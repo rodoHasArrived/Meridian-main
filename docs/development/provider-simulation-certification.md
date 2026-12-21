@@ -242,7 +242,8 @@ python scripts/dev/run-provider-certification.py --output artifacts/oss01
 python scripts/dev/run-provider-certification.py --output artifacts/oss01-reproduced --reproduce artifacts/oss01/run-1/<packet-digest>.json
 ```
 
-The runner refuses tracked changes and untracked source inputs, always builds both test hosts, and
+The runner refuses tracked changes and untracked source inputs, identifies the offending paths in
+its error, always builds both test hosts, and
 then runs each suite two to five times. The old runner-level `--no-build` option was removed because
 stale binaries must not inherit the current HEAD's identity. Internal test invocations reuse only
 the binaries just built. `--configuration` selects Debug/Release; `--repeats` defaults to two.

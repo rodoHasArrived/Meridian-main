@@ -193,6 +193,20 @@ decisions:
     related_roadmap_items:
       - W7-LIVE-001
 
+  - id: DEC-PRD104-SFTP-001
+    title: Include SFTP in the v1 production support envelope
+    status: accepted
+    decided_on: 2026-12-18
+    owner_lane: Andrew (decision owner)
+    summary: >-
+      Decision owner Andrew approved SFTP inclusion in the v1 production support envelope and
+      amended the provider row in ADR-019, superseding its earlier SFTP exclusion. This is a scope
+      decision, not adapter certification: PRD-104 remains in progress for shared vault credential
+      resolution, pinned host-key validation, cancellation, timeout/retry, real-adapter packaging,
+      integration evidence, and release-commit verification. Fail-closed behavior remains required
+      until those gates pass; no release is certified by this decision.
+    related_roadmap_items: []
+
 
   - id: DEC-PRD014-FIRST-ENVELOPE-001
     title: Bound v0.1.0 and its release candidates to Windows x64

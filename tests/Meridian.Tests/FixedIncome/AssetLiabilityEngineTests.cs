@@ -62,6 +62,42 @@ public sealed class AssetLiabilityEngineTests
     }
 
     [Fact]
+    public void TwoBreachesInOneBucket_ExactReserveRecoveryAndSignedFlowsSplitEpisodes()
+    {
+        var profile = Profile(Flow("first", Start.AddDays(1), "USD", 15m),
+            Flow("second", Start.AddDays(5), "USD", 4m));
+        var asset = Asset("USD", null, null, [
+            Receipt("USD", Start.AddDays(2), -3m),
+            Receipt("USD", Start.AddDays(3), 8m),
+            Receipt("USD", Start.AddDays(6), 4m)]);
+        var ladder = AssetLiabilityEngine.Build(Inputs(profile, [asset], [new("USD", 20m, "statement", 10m)],
+            horizon: Start.AddDays(10))).Ladders.Single();
+
+        // Day-end balances 20, 5, 2, 10, 6, 10. Both breaches disappear from the close.
+        ladder.Buckets.Single().BelowMinimum.Should().BeFalse();
+        ladder.ReserveBreachEpisodes.Should().Equal(
+            new AlmReserveBreachEpisodeDto(Start.AddDays(1), 8m, Start.AddDays(2), Start.AddDays(3), AlmReserveBreachStatus.Recovered),
+            new AlmReserveBreachEpisodeDto(Start.AddDays(5), 4m, Start.AddDays(5), Start.AddDays(6), AlmReserveBreachStatus.Recovered));
+    }
+
+    [Fact]
+    public void MissingPayment_InterruptsOnlyTheActiveCurrency_EvenWithLaterReceipts()
+    {
+        var day = Start.AddDays(1);
+        var profile = Profile(Flow("usd", day, "USD", 15m), Flow("eur", day, "EUR", 18m),
+            Flow("unknown", day.AddDays(1), "USD", null));
+        var later = Start.AddMonths(1);
+        var result = AssetLiabilityEngine.Build(Inputs(profile,
+            [Asset("USD", null, null, [Receipt("USD", later, 100m)]), Asset("EUR", null, null, [Receipt("EUR", later, 8m)])],
+            [new("USD", 10m, "statement"), new("EUR", 10m, "statement")], horizon: later));
+
+        result.Ladders.Single(l => l.Currency == "USD").ReserveBreachEpisodes.Should().Equal(
+            new AlmReserveBreachEpisodeDto(day, 5m, day, null, AlmReserveBreachStatus.Indeterminate));
+        result.Ladders.Single(l => l.Currency == "EUR").ReserveBreachEpisodes.Should().Equal(
+            new AlmReserveBreachEpisodeDto(day, 8m, day, later, AlmReserveBreachStatus.Recovered));
+    }
+
+    [Fact]
     public void SameDateReceiptsAndPayments_AreNettedAtDayEndAgainstTheReserve()
     {
         var day = Start.AddDays(7);
@@ -72,6 +108,7 @@ public sealed class AssetLiabilityEngineTests
         var ladder = result.Ladders.Single();
         ladder.FirstShortfallDate.Should().BeNull();
         ladder.LargestShortfall.Should().BeNull();
+        ladder.ReserveBreachEpisodes.Should().BeEmpty();
         ladder.ClosingLiquidity.Should().Be(10m);
     }
 
@@ -115,6 +152,8 @@ public sealed class AssetLiabilityEngineTests
         var ladder = result.Ladders.Single();
         ladder.FirstShortfallDate.Should().Be(Start);
         ladder.LargestShortfall.Should().Be(5m);
+        ladder.ReserveBreachEpisodes.Should().Equal(
+            new AlmReserveBreachEpisodeDto(Start, 5m, Start, null, AlmReserveBreachStatus.Open));
         ladder.Buckets.Single().AssetContractualReceipts.Should().Be(0m);
         ladder.Issues.Should().Contain(issue => issue.Contains("settled", StringComparison.Ordinal));
     }
@@ -412,6 +451,7 @@ public sealed class AssetLiabilityEngineTests
 
         var ladder = result.Ladders.Single();
         ladder.ClosingLiquidity.Should().Be(-5_000m);
+        ladder.ReserveBreachEpisodes.Should().ContainSingle().Which.Status.Should().Be(AlmReserveBreachStatus.Open);
         ladder.LargestShortfall.Should().Be(5_000m);
         var path = ladder.Reinvestment!;
         path.Label.Should().Be("Synthetic 10% reinvestment assumption");

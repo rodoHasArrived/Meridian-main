@@ -15,6 +15,12 @@ The scoped retention API binds symbols, desktop policy categories, relative file
 byte lengths and SHA-256 digests to a single local storage root. Clients must handle an absent preview token, a stale selection
 and a warning following partial execution. A preview alone grants no storage permission.
 
+`Workstation/StrategyRunPortfolioStudyDtos.cs` adds an optional empirical interval-tail result
+without changing the original positional study constructor. A missing result is not zero; a null
+percentile is unavailable. Counts, sample reading and interval lengths accompany its binary64
+fraction; currency-excluded intervals are counted separately. It is an unadjusted descriptive
+value change, not a VaR or accounting valuation.
+
 The broker cash review in `Reconciliation/BrokerStatementCashDtos.cs` keeps signed decimal
 amounts as strings on the wire. Each row retains nullable statement and broker legs, independent
 dates and a nullable broker-minus-statement difference. Claiming a row preserves its classification.
@@ -1175,6 +1181,13 @@ accepts older numeric status payloads; persisted queue records already use text 
 - Project metadata - serialization and package references for contract consumers.
 
 ## Important workflows
+
+Streaming trade and aggregate payloads retain the provider's integer fields and optional decimal
+observations side by side. Consumers use `Quantity` for arithmetic. A null `ExactSize` or
+`ExactVolume` means the source supplied no exact measurement. The unchanged JSON of legacy
+observations preserves old receipts. `TradeAmendment` records a native lifecycle edge. A quote's
+`HasAsk`, `HasBid` and `IsTwoSided` determine which measurements a consumer can use.
+`UsEquityTradeDate` owns the Massive equity cutover and split boundary.
 
 Treat additive and breaking changes as cross-module compatibility work. Operations Continuity
 workflow DTOs publish the shared broker intake, Security Master, ledger posting, reconciliation,

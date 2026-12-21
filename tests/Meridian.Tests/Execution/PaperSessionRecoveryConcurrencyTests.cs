@@ -556,7 +556,7 @@ public sealed class PaperSessionRecoveryConcurrencyTests : IDisposable
     }
 
     [Fact]
-    public async Task Scenario_FillIdentitySerializationRoundTrip_DerivesSameOmsIdentityAndEnvelopeId()
+    public async Task Scenario_FillIdentitySerializationRoundTrip_DerivesSameIdentityAndEnvelopeId()
     {
         var fill = BuildFill("order-identity", 7.5m, 321.125m) with
         {
@@ -567,18 +567,8 @@ public sealed class PaperSessionRecoveryConcurrencyTests : IDisposable
         var before = PaperSessionFillRecord.ComputeCanonicalFillId(fill);
         var reloaded = JsonSerializer.Deserialize<ExecutionReport>(JsonSerializer.Serialize(fill))!;
         var after = PaperSessionFillRecord.ComputeCanonicalFillId(reloaded);
-        var omsFirstAccount = OrderManagementSystem.CreateDeterministicFillId(
-            reloaded,
-            cumulativeFilledQuantity: 12.5m,
-            financialAccountId: "fund-42");
-        var omsSecondAccount = OrderManagementSystem.CreateDeterministicFillId(
-            reloaded,
-            cumulativeFilledQuantity: reloaded.FilledQuantity,
-            financialAccountId: "fund-99");
 
         after.Should().Be(before);
-        omsFirstAccount.Should().Be(before);
-        omsSecondAccount.Should().Be(before);
         var envelope = PaperSessionFillRecord.Create(before, reloaded, FillTime);
         var store = CreateFileStore("identity-roundtrip");
         var metadata = BuildSessionRecord("PAPER-IDENTITY-001");

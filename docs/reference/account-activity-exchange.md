@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-14
+**Reviewed:** 2026-12-16
 
 This contract moves one external account's transaction history (trades, income, fees, external
 cash movements and security transfers) into or out of Meridian as a plain CSV file. Use it to:
@@ -29,8 +29,8 @@ Routes: `src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs`.
 | `account_id` | Required. External account identifier. One account per file. |
 | `trade_date` | Required. Trade (or booking) date, in the profile's exact date format. |
 | `settlement_date` | Optional. Must not precede the trade date. Empty means unknown. |
-| `instrument_id_type`, `instrument_id` | Required for trades, dividends and transfers; optional for interest and fees; must be empty for deposits and withdrawals. |
-| `quantity` | Required for trades and transfers; a magnitude (the type states direction). A sell may be written negative; a buy may not. Ignored with a warning on income and fee rows. |
+| `instrument_id_type`, `instrument_id` | Required for trades, dividends and transfers; optional for interest and fees. On deposits and withdrawals a populated `instrument_id` blocks the row (`FieldNotApplicable`); `instrument_id_type` is not read there. |
+| `quantity` | Required for trades and transfers; a magnitude (the type states direction). A sell may be written negative; a buy may not. Ignored with a warning on income and fee rows; a populated value on a deposit or withdrawal blocks the row (`FieldNotApplicable`). |
 | `price` | Optional on trades; an observation. When `quantity x price` differs from `gross_amount` the row warns (multiplier, accrued interest or price basis) and the gross amount is used. |
 | `gross_amount` | Required for trades, dividends and interest; a magnitude. |
 | `fees` | Optional magnitude on trades and income. **Empty means unknown, never zero.** |
@@ -101,10 +101,12 @@ instrument.
 | Step | Route | Effect |
 | --- | --- | --- |
 | Save profile | `PUT /api/portfolio/activity-exchange/profiles/{profileId}` | Retains a profile revision. No financial effect. |
+| Read profile | `GET …/profiles/{profileId}` (optional `revision`) | Returns the current revision, or the requested earlier one. |
 | Stage | `POST /api/portfolio/activity-exchange/stages?profileId=…&fileName=…` (body: file bytes, ≤ 16 MiB, ≤ 200,000 rows) | Retains a read-only preview: rows, classifications, row and field diagnostics, unmapped columns and per-currency control totals. The stage records the register head it was classified against. |
+| Read stage | `GET …/stages/{stageId}` | Returns the retained stage. |
 | Rejected rows | `GET …/stages/{stageId}/rejections.csv` | Rejected, duplicate, conflicting and stale rows with codes, messages and original values, formula-neutralized. Correct only those rows and restage; retained rows come back `Unchanged`. |
 | Retain | `POST …/stages/{stageId}/retain` `{ "expectedStageHash": "…", "retainWithExclusions": false }` | Appends the `New` and `Revision` rows to the register. Requires the previewed stage hash, the profile's unchanged revision, and the register head the preview was classified against; otherwise restage. A stage with rejected or conflicting rows needs `retainWithExclusions: true`. Retrying a retained stage appends nothing. Human operators only. |
-| Export | `GET …/stages/{stageId}/activity.csv`, `GET …/registers/activity.csv?sourceSystem=…&accountId=…` | Canonical v1 CSV (inflow-positive). The register export carries the latest revision of each transaction. Headers `X-Meridian-Exchange-Schema`, `X-Meridian-Exchange-Content-Hash`, `X-Meridian-Exchange-Omitted-Fields` and, for registers, `X-Meridian-Exchange-Register-Head`. |
+| Export | `GET …/stages/{stageId}/activity.csv`, `GET …/registers/activity.csv?sourceSystem=…&accountId=…`, or `activity.xlsx` on either route ([Exchange Workbooks](exchange-workbooks.md)) | Canonical v1 CSV (inflow-positive). The register export carries the latest revision of each transaction. Headers `X-Meridian-Exchange-Schema`, `X-Meridian-Exchange-Content-Hash`, `X-Meridian-Exchange-Omitted-Fields` and, for registers, `X-Meridian-Exchange-Register-Head`. |
 | Roll forward | `GET …/roll-forwards?openingStageId=…&closingStageId=…&cashDateBasis=TradeDate\|SettlementDate` and either `&activityStageId=…` or `&activitySourceSystem=…` | Read-only. See below. |
 
 Retention never changes a position, a cash balance, a ledger journal or a closed period. Posting
@@ -140,4 +142,4 @@ snapshot.
 Posting retained activity to a ledger, lot-level cost relief, corporate actions (splits, mergers,
 spin-offs), contract multipliers and bond accrued interest, FX conversion, multi-account files,
 deletions or tombstones from the source (a transaction missing from a later file is not treated as
-reversed), and spreadsheet workbook (`.xlsx`) input.
+reversed), and workbook sheets other than the first visible one.

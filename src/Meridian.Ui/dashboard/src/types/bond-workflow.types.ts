@@ -151,7 +151,7 @@ export interface BondPortfolioRiskResult {
 export interface BondMarketObservation {
   observationId: string; recordedAtUtc: string; contentSha256: string;
   input: { observationKey: string; revision: number; kind: string; providerId: string; seriesKey: string; economicDate: string; unit: string; value: BondDecimal | null; sourceName: string; securityId?: string | null; currency?: string | null; rating?: string | null; ratingAgency?: string | null;
-    quote?: { category: string; priceBasis: string; settlementDate: string; availableFace?: BondDecimal | null; providerYield?: BondDecimal | null; providerYieldConvention?: string | null } | null };
+    quote?: { category: string; priceBasis: string; settlementDate: string; observedAtUtc?: string | null; availableFace?: BondDecimal | null; providerYield?: BondDecimal | null; providerYieldConvention?: string | null } | null };
 }
 export interface BondConnectionCapability {
   connectionId: string; providerId: string; capability: string; implemented: boolean; configured: boolean;

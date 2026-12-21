@@ -2,6 +2,7 @@ using System.Text;
 using Meridian.Contracts.Integrity;
 using Meridian.Storage.Policies;
 using Meridian.Core.IO;
+using Meridian.Storage.Services;
 
 namespace Meridian.Storage.Lifecycle;
 
@@ -24,7 +25,14 @@ public enum MarketDataRetentionPolicyAuthority : byte
     /// A period an operator typed into a preview. It describes what would happen under that period;
     /// it is not the host's policy and changes nothing the sweep does.
     /// </summary>
-    OperatorWhatIf
+    OperatorWhatIf,
+
+    /// <summary>
+    /// Orphan cleanup on a maintenance schedule: files marked <c>DELETED_</c> or under a
+    /// <c>_temp</c> folder and older than the schedule's orphan age. The age is a minimum quiet
+    /// period, not a retention period, and the marker is not a disposition decision.
+    /// </summary>
+    OrphanCleanup
 }
 
 /// <summary>The retention period an assessment applies and how it is attested.</summary>
@@ -131,6 +139,39 @@ public sealed record MarketDataDispositionPreview(
 /// <summary>Physical file lengths, including sidecars. Never an authority to dispose.</summary>
 public sealed record RetentionCapacityAssessment(
     long BudgetBytes, long ObservedBytes, long ProtectedBytes, long ExcessBytes, long MinimumExcessBytes);
+
+/// <summary>One orphan candidate and its disposition assessment.</summary>
+/// <param name="OrphanReason">Why file maintenance reported it, such as <c>symbol_marked_deleted</c>.</param>
+/// <param name="MeetsAgeThreshold">True when the file has not been written for the schedule's orphan age.</param>
+/// <param name="Assessment">The hold, dependency and scope assessment.</param>
+public sealed record MarketDataOrphanAssessment(
+    string OrphanReason,
+    bool MeetsAgeThreshold,
+    MarketDataDispositionItem Assessment)
+{
+    /// <summary>True when guarded cleanup may dispose of the file, subject to revalidation.</summary>
+    public bool IsEligible => MeetsAgeThreshold && Assessment.Decision == MarketDataDispositionDecision.Eligible;
+}
+
+/// <summary>Read-only view of what guarded orphan cleanup would dispose of and preserve.</summary>
+public sealed record MarketDataOrphanDispositionPreview(
+    DateTimeOffset GeneratedAtUtc,
+    int OrphanAgeDays,
+    DateTimeOffset CutoffUtc,
+    long? HoldRevision,
+    string? HoldRegisterProblem,
+    int ActiveHoldCount,
+    IReadOnlyList<MarketDataDependencyCoverageReport> Coverage,
+    bool DependencyCoverageComplete,
+    string BasisFingerprint,
+    int OrphanCount,
+    bool Truncated,
+    int EligibleCount,
+    long EligibleBytes,
+    int PreservedCount,
+    long PreservedBytes,
+    IReadOnlyList<MarketDataOrphanAssessment> Items,
+    IReadOnlyList<string> Limitations);
 
 /// <summary>
 /// Decides which expired market-data files retention may dispose of. It never deletes, moves or
@@ -260,6 +301,10 @@ public sealed class MarketDataDispositionAssessor
         var root = Path.GetFullPath(_options.RootPath);
         var relative = Path.GetRelativePath(root, file.FullName).Replace('\\', '/');
         var scope = MarketDataPartitionScope.FromPath(_options, _pathPolicy, file.FullName);
+        // A DELETED_ rename is an operator marker, not a disposition decision: a hold or dependent on
+        // the original symbol must still reach the renamed partition.
+        var unmarked = UnmarkedScope(root, file.FullName);
+        MarketDataPartitionScope[] scopes = unmarked is null ? [scope] : [scope, unmarked];
         var size = file.Exists ? file.Length : 0;
         var lastWrite = file.Exists ? new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero) : DateTimeOffset.MinValue;
         var fingerprint = SnapshotFingerprint(file);
@@ -277,7 +322,7 @@ public sealed class MarketDataDispositionAssessor
                 $"The preservation-hold register could not be read ({basis.HoldRegisterProblem}), so no hold can be shown not to apply.");
         }
 
-        var holds = basis.ActiveHolds.Where(hold => hold.Covers(scope)).Select(static hold => hold.HoldId).ToArray();
+        var holds = basis.ActiveHolds.Where(hold => scopes.Any(hold.Covers)).Select(static hold => hold.HoldId).ToArray();
         if (holds.Length > 0)
         {
             return Item(MarketDataDispositionDecision.BlockedByPreservationHold, holds,
@@ -286,7 +331,7 @@ public sealed class MarketDataDispositionAssessor
 
         var dependents = basis.Scans
             .SelectMany(static scan => scan.Dependencies)
-            .Where(dependency => dependency.Covers(scope))
+            .Where(dependency => scopes.Any(dependency.Covers))
             .Select(static dependency => dependency.DependencyId)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
@@ -300,7 +345,7 @@ public sealed class MarketDataDispositionAssessor
                 $"Dependency coverage is incomplete ({missing}); absence of dependents is unknown, not established.");
         }
 
-        if (!scope.IsIdentified)
+        if (scopes.Any(static candidate => !candidate.IsIdentified))
         {
             return Item(MarketDataDispositionDecision.BlockedByUnidentifiedScope, [],
                 "The file's symbol or observation period cannot be identified from its path, so dependents cannot be ruled out.");
@@ -325,6 +370,98 @@ public sealed class MarketDataDispositionAssessor
         var basis = await CaptureBasisAsync(ct).ConfigureAwait(false);
         return Assess(file, basis);
     }
+
+    /// <summary>
+    /// Assesses one orphan candidate reported by file maintenance. Quarantine stays retained
+    /// recovery evidence; anything else is assessed like any market-data file, so a path outside the
+    /// market-data scope (a ledger, strategy or reporting record) is never eligible.
+    /// </summary>
+    public MarketDataOrphanAssessment AssessOrphan(OrphanedFile orphan, MarketDataDispositionBasis basis, DateTime cutoffUtc)
+    {
+        ArgumentNullException.ThrowIfNull(orphan);
+        var file = new FileInfo(orphan.Path);
+        var item = Assess(file, basis);
+        if (IsQuarantined(Path.GetFullPath(_options.RootPath), file.FullName))
+        {
+            item = item with
+            {
+                Decision = MarketDataDispositionDecision.BlockedByUnidentifiedScope,
+                BlockingReferences = [],
+                Explanation = "Quarantine is retained recovery evidence and is never orphan cleanup's to dispose of."
+            };
+        }
+
+        // The file's current stamp decides age: a file rewritten since the scan is no longer quiet.
+        var meetsAge = file.Exists && file.LastWriteTimeUtc < cutoffUtc;
+        return new MarketDataOrphanAssessment(orphan.Reason, meetsAge, item);
+    }
+
+    /// <summary>
+    /// Read-only view of what guarded orphan cleanup would do with the given candidates. Nothing is
+    /// deleted, moved or changed.
+    /// </summary>
+    public async Task<MarketDataOrphanDispositionPreview> PreviewOrphansAsync(
+        IReadOnlyList<OrphanedFile> orphans,
+        int orphanAgeDays,
+        int maxItems = 500,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(orphans);
+        if (orphanAgeDays < 1)
+            throw new ArgumentOutOfRangeException(nameof(orphanAgeDays), "The orphan age must be at least one day.");
+        maxItems = Math.Clamp(maxItems, 1, MaxPreviewItems);
+
+        var now = _time.GetUtcNow();
+        var cutoff = now.AddDays(-orphanAgeDays).UtcDateTime;
+        var basis = await CaptureBasisAsync(ct).ConfigureAwait(false);
+        var assessed = new List<MarketDataOrphanAssessment>(Math.Min(orphans.Count, maxItems));
+        foreach (var orphan in orphans.Take(maxItems))
+        {
+            ct.ThrowIfCancellationRequested();
+            assessed.Add(AssessOrphan(orphan, basis, cutoff));
+        }
+
+        var eligible = assessed.Where(static entry => entry.IsEligible).ToArray();
+        var preserved = assessed.Where(static entry => !entry.IsEligible).ToArray();
+        var limitations = new List<string>
+        {
+            "Preview only: nothing was deleted, moved or changed.",
+            "A DELETED_ or _temp name marks a candidate; it is not a decision to dispose of the data.",
+            "Only market-data partitions can be eligible. Records in ledger, strategy, reporting and other record stores are always preserved.",
+            "Dependencies are those reported by the registered sources; records held elsewhere are not seen.",
+            "Cleanup reassesses every file when it runs and revalidates it immediately before deletion; this preview is not authority to delete.",
+            "A deleted file cannot be recovered from Meridian; only an independent backup can restore it."
+        };
+        if (!basis.DependencyCoverageComplete)
+            limitations.Add("Dependency coverage is incomplete, so every candidate is preserved until coverage is restored.");
+        var truncated = orphans.Count > maxItems;
+        if (truncated)
+            limitations.Add($"Only the first {maxItems} of {orphans.Count} orphan candidates are listed.");
+
+        return new MarketDataOrphanDispositionPreview(
+            now,
+            orphanAgeDays,
+            new DateTimeOffset(cutoff, TimeSpan.Zero),
+            basis.HoldRevision,
+            basis.HoldRegisterProblem,
+            basis.ActiveHolds.Count,
+            basis.Coverage,
+            basis.DependencyCoverageComplete,
+            basis.Fingerprint,
+            orphans.Count,
+            truncated,
+            eligible.Length,
+            eligible.Sum(static entry => entry.Assessment.SizeBytes),
+            preserved.Length,
+            preserved.Sum(static entry => entry.Assessment.SizeBytes),
+            assessed,
+            limitations);
+    }
+
+    private static bool IsQuarantined(string root, string fullPath) =>
+        Path.GetRelativePath(root, fullPath)
+            .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Any(static segment => segment.StartsWith("_quarantine", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Lists expired market-data files and assesses each one. Nothing is deleted, moved or changed.
@@ -462,6 +599,35 @@ public sealed class MarketDataDispositionAssessor
             if (info.Exists)
                 yield return info;
         }
+    }
+
+    /// <summary>Directory or file-name prefix operators use to mark a symbol's data as deleted.</summary>
+    public const string DeletedMarkerPrefix = "DELETED_";
+
+    /// <summary>
+    /// The scope the path would have without its <see cref="DeletedMarkerPrefix"/> markers, or null
+    /// when no segment inside the root carries one.
+    /// </summary>
+    private MarketDataPartitionScope? UnmarkedScope(string root, string fullPath)
+    {
+        var relative = Path.GetRelativePath(root, fullPath);
+        if (Path.IsPathRooted(relative) || relative.StartsWith("..", StringComparison.Ordinal))
+            return null;
+        var segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var marked = false;
+        for (var i = 0; i < segments.Length; i++)
+        {
+            while (segments[i].Length > DeletedMarkerPrefix.Length
+                && segments[i].StartsWith(DeletedMarkerPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                segments[i] = segments[i][DeletedMarkerPrefix.Length..];
+                marked = true;
+            }
+        }
+
+        return marked
+            ? MarketDataPartitionScope.FromPath(_options, _pathPolicy, Path.Combine([root, .. segments]))
+            : null;
     }
 
     /// <summary>Length and last-write stamp; changes when the file is rewritten.</summary>

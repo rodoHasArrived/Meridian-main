@@ -32,8 +32,11 @@ public sealed class StrategyRunToolsTests
         await tools.GetStrategyVersionDiffAsync("paper-1");
         await tools.GetStrategyRunAttributionAsync("paper-1");
         await tools.GetStrategyRunReviewPacketAsync("paper-1", fundAccountId: Account.ToString().ToUpperInvariant());
+        await tools.GetStrategyRunReviewsAsync("paper-1", maxAgeDays: 30);
+        await tools.GetStrategyRunReviewQueueAsync();
+        await tools.GetStrategyRunReviewQueueAsync(maxAgeDays: 90, limit: 10);
 
-        handler.Requests.Should().HaveCount(7);
+        handler.Requests.Should().HaveCount(10);
         handler.Requests.Should().OnlyContain(request => request.Method == HttpMethod.Get);
         handler.Requests.Should().OnlyContain(request => request.Cookie.StartsWith("mdc-session=", StringComparison.Ordinal));
         handler.Requests.Select(request => request.Uri.PathAndQuery).Should().Equal(
@@ -43,7 +46,10 @@ public sealed class StrategyRunToolsTests
             "/api/workstation/runs/paper-1/revision-assessment?againstRunId=bt-9",
             "/api/workstation/runs/paper-1/strategy-version-diff",
             "/api/workstation/runs/paper-1/attribution",
-            $"/api/workstation/runs/paper-1/review-packet?fundAccountId={Account:D}");
+            $"/api/workstation/runs/paper-1/review-packet?fundAccountId={Account:D}",
+            "/api/workstation/runs/paper-1/reviews?maxAgeDays=30",
+            "/api/workstation/run-reviews/queue?limit=50",
+            "/api/workstation/run-reviews/queue?maxAgeDays=90&limit=10");
     }
 
     [Fact]
@@ -65,6 +71,10 @@ public sealed class StrategyRunToolsTests
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetStrategyVersionDiffAsync("paper-1", againstRunId: "bt\n9"));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetStrategyRunAttributionAsync("run\n1"));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetStrategyRunReviewPacketAsync("paper-1", fundAccountId: "acct-7"));
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetStrategyRunReviewsAsync("../other"));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => tools.GetStrategyRunReviewsAsync("paper-1", maxAgeDays: 0));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => tools.GetStrategyRunReviewQueueAsync(maxAgeDays: 3651));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => tools.GetStrategyRunReviewQueueAsync(limit: 201));
 
         handler.Requests.Should().BeEmpty();
     }
@@ -93,7 +103,7 @@ public sealed class StrategyRunToolsTests
     [Fact]
     public void StrategyRunRoutes_AreReadOnlyAndAllowlisted()
     {
-        var routes = LedgerApiClient.OperationsReadRoutes.Where(route => route.StartsWith("api/workstation/runs", StringComparison.Ordinal)).ToArray();
+        var routes = LedgerApiClient.OperationsReadRoutes.Where(route => route.StartsWith("api/workstation/run", StringComparison.Ordinal)).ToArray();
 
         routes.Should().BeEquivalentTo(
             "api/workstation/runs/history",
@@ -101,7 +111,10 @@ public sealed class StrategyRunToolsTests
             "api/workstation/runs/{runId}/revision-assessment",
             "api/workstation/runs/{runId}/strategy-version-diff",
             "api/workstation/runs/{runId}/review-packet",
-            "api/workstation/runs/{runId}/attribution");
+            "api/workstation/runs/{runId}/attribution",
+            // GET reads the retained reviews. Recording one is a POST, which this client cannot issue.
+            "api/workstation/runs/{runId}/reviews",
+            "api/workstation/run-reviews/queue");
         routes.Should().NotContain(route => route.Contains("promot", StringComparison.OrdinalIgnoreCase)
             || route.Contains("stop", StringComparison.OrdinalIgnoreCase) || route.Contains("approve", StringComparison.OrdinalIgnoreCase));
     }
@@ -115,7 +128,8 @@ public sealed class StrategyRunToolsTests
             .ToArray();
         names.Should().BeEquivalentTo(
             "list_strategy_runs", "compare_run_with_research", "get_strategy_revision_assessment",
-            "get_strategy_version_diff", "get_strategy_run_attribution", "get_strategy_run_review_packet");
+            "get_strategy_version_diff", "get_strategy_run_attribution", "get_strategy_run_review_packet",
+            "get_strategy_run_reviews", "get_strategy_run_review_queue");
 
         var root = FindRepoRoot();
         var readme = File.ReadAllText(Path.Combine(root, "src/Meridian.Mcp/README.md"));

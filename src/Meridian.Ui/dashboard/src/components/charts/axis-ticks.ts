@@ -52,6 +52,15 @@ export function timeLabelSpanDays(labels: readonly string[]): number {
   return Number.isFinite(first) && Number.isFinite(last) ? Math.abs(last - first) / 86_400_000 : 0;
 }
 
+/** Use day precision if month labels would repeat within the same calendar year. */
+export function timeTickFormatter(labels: readonly string[], indices: Iterable<number>) {
+  const span = timeLabelSpanDays(labels);
+  const ticks = Array.from(indices, index => labels[index] ?? "");
+  const sameYear = ticks.every(tick => tick.slice(0, 4) === ticks[0]?.slice(0, 4));
+  const repeated = new Set(ticks.map(tick => formatTimeTickLabel(tick, span))).size < ticks.length;
+  return (label: string) => formatTimeTickLabel(label, sameYear && repeated ? 0 : span);
+}
+
 /** Minimum vertical distance between two value labels, in CSS pixels. */
 export const MIN_VALUE_TICK_GAP_PX = 24;
 

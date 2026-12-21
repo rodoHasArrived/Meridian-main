@@ -4,6 +4,7 @@ using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Operations;
 using Meridian.Identity.Auth;
+using Meridian.QuantScript.Api;
 using Meridian.QuantScript.Compilation;
 using Meridian.QuantScript.Plotting;
 using Meridian.Storage;
@@ -157,6 +158,35 @@ public static class QuantLabEndpoints
             return Results.Json(new QuantTemplatesResponse(QuantLabTemplates.All), jsonOptions);
         })
         .WithName("GetQuantTemplates").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces(200);
+
+        // GET /api/quant/indicators — the indicators scripts can call, with warm-up, inputs and
+        // provenance (Skender package version or pinned LEAN commit). Static metadata: it does not
+        // need the QuantScript worker, so it answers even when Quant Lab execution is unavailable.
+        group.MapGet(UiApiRoutes.QuantIndicators, () =>
+        {
+            var indicators = IndicatorCatalog.All
+                .Select(static d => new QuantIndicatorDto(
+                    d.Id,
+                    d.DisplayName,
+                    d.Family,
+                    d.ScriptCall,
+                    d.Source.ToString(),
+                    d.Inputs.ToString(),
+                    d.Parameters.Select(static p => new QuantIndicatorParameterDto(p.Name, p.DefaultValue, p.Minimum, p.IsInteger)).ToArray(),
+                    d.Outputs,
+                    d.WarmUpBarsAtDefaults,
+                    d.WarmUpRule,
+                    d.Frequency,
+                    d.ComponentId,
+                    d.ComponentVersion,
+                    d.UpstreamPath,
+                    d.License,
+                    d.Notes))
+                .ToArray();
+            return Results.Json(new QuantIndicatorsResponse(indicators), jsonOptions);
+        })
+        .WithName("GetQuantIndicators").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
         .Produces(200);
     }
 
@@ -420,6 +450,35 @@ public sealed record QuantTemplateDto(string Id, string Title, string Descriptio
 /// <summary>Response returned by <c>/api/quant/templates</c>.</summary>
 public sealed record QuantTemplatesResponse(IReadOnlyList<QuantTemplateDto> Templates);
 
+/// <summary>One parameter of a Quant Lab indicator.</summary>
+public sealed record QuantIndicatorParameterDto(string Name, double DefaultValue, double Minimum, bool IsInteger);
+
+/// <summary>
+/// One indicator scripts can call, as listed by <c>/api/quant/indicators</c>. <c>Source</c> is
+/// <c>SkenderPackage</c> or <c>LeanSourcePort</c>; <c>ComponentVersion</c> is the package version or
+/// the pinned LEAN commit, so a result can be traced to the code that computed it.
+/// </summary>
+public sealed record QuantIndicatorDto(
+    string Id,
+    string DisplayName,
+    string Family,
+    string ScriptCall,
+    string Source,
+    string Inputs,
+    IReadOnlyList<QuantIndicatorParameterDto> Parameters,
+    IReadOnlyList<string> Outputs,
+    int WarmUpBarsAtDefaults,
+    string WarmUpRule,
+    string Frequency,
+    string ComponentId,
+    string ComponentVersion,
+    string? UpstreamPath,
+    string License,
+    string? Notes);
+
+/// <summary>Response returned by <c>/api/quant/indicators</c>.</summary>
+public sealed record QuantIndicatorsResponse(IReadOnlyList<QuantIndicatorDto> Indicators);
+
 /// <summary>Response returned by <c>/api/quant/run</c>.</summary>
 public sealed record QuantRunResponse(
     bool Success,
@@ -608,6 +667,51 @@ internal static class QuantLabTemplates
 
                 PrintMetric("A final", a[^1].Value);
                 PrintMetric("B final", b[^1].Value);
+                """),
+        new QuantTemplateDto(
+            Id: "market-breadth",
+            Title: "Market breadth (LEAN indicators)",
+            Description: "Advance/decline, Arms Index and McClellan oscillator over a synthetic universe, plus LEAN's Mass Index on one member. GET /api/quant/indicators lists every indicator with its warm-up and source.",
+            Source: """
+                using System;
+                using System.Collections.Generic;
+                using System.Linq;
+                using Meridian.QuantScript.Plotting;
+
+                // Synthetic universe: replace with Data series for real research. Breadth needs every
+                // expected member on every date; give BreadthConstituent a From/To for listings and
+                // delistings so they are not reported as missing.
+                static PriceSeries Walk(string symbol, int seed)
+                {
+                    var rng = new Random(seed);
+                    var bars = new List<PriceBar>();
+                    var close = 100m;
+                    var date = new DateOnly(2026, 1, 2);
+                    for (var i = 0; i < 120; i++)
+                    {
+                        var open = close;
+                        close = Math.Round(close * (1m + (decimal)((rng.NextDouble() - 0.49) * 0.04)), 2);
+                        bars.Add(new PriceBar(date, open, Math.Max(open, close) + 0.5m, Math.Min(open, close) - 0.5m, close, 1_000_000 + rng.Next(250_000)));
+                        date = date.AddDays(1);
+                    }
+                    return new PriceSeries(symbol, bars);
+                }
+
+                var universe = Enumerable.Range(1, 25).Select(i => Walk($"S{i:00}", i)).ToList();
+                var breadth = MarketBreadth.Observe(universe);
+                var oscillator = MarketBreadth.McClellanOscillator(breadth);   // null for the first 39 complete dates
+                var trin = MarketBreadth.ArmsIndex(breadth);                   // null when undefined (no decliners)
+
+                static List<(DateOnly, double)> Ready(IEnumerable<(DateOnly Date, double? Value)> values) =>
+                    values.Where(v => v.Value is not null).Select(v => (v.Date, v.Value!.Value)).ToList();
+
+                PlotQueue.Current?.Enqueue(new PlotRequest("McClellan oscillator", PlotType.Line, Ready(oscillator)));
+                PlotQueue.Current?.Enqueue(new PlotRequest("Arms Index (TRIN)", PlotType.Line, Ready(trin)));
+                PlotQueue.Current?.Enqueue(new PlotRequest("S01 Mass Index (LEAN)", PlotType.Line,
+                    Ready(universe[0].MassIndex().Select(r => (r.Date, r.MassIndex)))));
+
+                PrintMetric("Complete breadth dates", breadth.Count(o => o.IsComplete));
+                PrintMetric("Latest McClellan", oscillator[^1].Oscillator ?? double.NaN);
                 """),
     };
 }

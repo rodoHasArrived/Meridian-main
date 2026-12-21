@@ -620,7 +620,7 @@ public sealed class PortablePackagerService
 - **Event Types**: {string.Join(", ", manifest.EventTypes ?? new[] { "All" })}
 - **Date Range**: {(manifest.DateRange?.Start?.ToString(FormatHelpers.IsoDateFormat) ?? "N/A")} to {(manifest.DateRange?.End?.ToString(FormatHelpers.IsoDateFormat) ?? "N/A")}
 - **Total Files**: {manifest.TotalFiles:N0}
-- **Original Size**: {FormatBytes(manifest.TotalBytesOriginal)}
+- **Original Size**: {FormatHelpers.FormatBytes(manifest.TotalBytesOriginal)}
 
 ## Directory Structure
 ```
@@ -762,9 +762,7 @@ Refer to your data provider's terms of service for data usage rights.
         return originalSize > 0 ? (double)originalSize / compressedSize : 1;
     }
 
-    private static string FormatBytes(long bytes) => FormatHelpers.FormatBytes(bytes);
 }
-
 
 public sealed record PackageRequest
 {

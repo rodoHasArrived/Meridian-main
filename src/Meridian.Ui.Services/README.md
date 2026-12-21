@@ -311,6 +311,9 @@ selection and consumes its in-memory token once. Changed bytes or policy, missin
 incomplete host evidence cannot produce a clean success. `RetentionScopeClientTests` exercise
 transport, stale selections, scope and receipt handling with synthetic files.
 
+Live trade and quote models carry feed provenance and the reported venues for each quote side.
+Missing spread, midpoint or relative spread stays null. The last trade size is decimal.
+
 UI logging accepts named message placeholders with the existing string tuple properties, for
 example `LogError("Failed to load {Symbol}", exception, ("Symbol", symbol))`. The shared formatter
 retains property fields and renders the message for desktop Activity Log consumers. Unknown

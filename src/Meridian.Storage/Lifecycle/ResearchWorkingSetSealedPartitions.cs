@@ -1,3 +1,6 @@
+using Meridian.Storage.Archival;
+using Meridian.Storage.Replay;
+
 namespace Meridian.Storage.Lifecycle;
 
 /// <summary>
@@ -23,6 +26,7 @@ public sealed record ResearchWorkingSetSealedPartitionSnapshot(
 public sealed class ResearchWorkingSetSealedPartitions
 {
     private readonly FileResearchWorkingSetStore _store;
+    private readonly string _root;
     private readonly string _directory;
     private readonly string _checkpoint;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -31,6 +35,7 @@ public sealed class ResearchWorkingSetSealedPartitions
 
     public ResearchWorkingSetSealedPartitions(StorageOptions options)
     {
+        _root = Path.GetFullPath(options.RootPath);
         _store = new FileResearchWorkingSetStore(options);
         _directory = FileResearchWorkingSetStore.DirectoryFor(options.RootPath);
         _checkpoint = Path.Combine(Path.GetFullPath(options.RootPath), MarketDataEvidenceContinuity.WorkingSets);
@@ -76,6 +81,45 @@ public sealed class ResearchWorkingSetSealedPartitions
         finally
         {
             _gate.Release();
+        }
+    }
+
+    // One shared lease per physical write. An exclusive seal spans discovery, hashing
+    // and manifest publication so a first seal cannot race an append in another process.
+    internal static Task<FileStream> AcquireAsync(string root, bool sealing, CancellationToken ct)
+    {
+        var directory = Path.Combine(root, MarketDataLifecyclePaths.DirectoryName);
+        if (!LifecycleEvidencePath.Exists(directory, directory: true))
+            Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "research-partitions.lock");
+        _ = LifecycleEvidencePath.Exists(path, directory: false);
+        return ArchiveAppendLock.AcquireLockFileAsync(path, sealing ? FileShare.None : FileShare.ReadWrite,
+            TimeSpan.FromMinutes(5), ct);
+    }
+
+    internal Task<FileStream> EnterWriteAsync(CancellationToken ct) => AcquireAsync(_root, false, ct);
+
+    // Called under the shared lease, immediately before writing (including delayed
+    // buffers and orphan-part compaction). Plain and archived forms share a seal.
+    internal async ValueTask<string> WritablePathAsync(string path, CancellationToken ct, List<string>? sealedPaths = null)
+    {
+        var snapshot = await ReadAsync(ct).ConfigureAwait(false);
+        if (!snapshot.IsComplete)
+            throw new InvalidDataException("Cannot verify sealed research partitions.");
+        if (snapshot.SealedBy.Count == 0)
+            return path;
+
+        var logical = JsonlArchiveFiles.LogicalPath(path);
+        var suffix = Path.GetExtension(logical) + path[logical.Length..];
+        var prefix = path[..^suffix.Length];
+        var candidate = path;
+        for (var revision = 1; ; revision++)
+        {
+            var relative = Path.GetRelativePath(_root, JsonlArchiveFiles.LogicalPath(candidate)).Replace('\\', '/');
+            if (!snapshot.SealedBy.ContainsKey(relative) && !snapshot.SealedBy.ContainsKey(relative + ".gz"))
+                return candidate;
+            sealedPaths?.Add(candidate);
+            candidate = FormattableString.Invariant($"{prefix}.revision-{revision:D6}{suffix}");
         }
     }
 

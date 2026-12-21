@@ -92,6 +92,40 @@ describe("portfolio study helpers", () => {
 });
 
 describe("StrategyRunPortfolioStudyPanel", () => {
+  it.each([
+    ["small-sample", -0.10, "-10%", "Small sample"],
+    ["measured", 0.02, "+2%", "Measured"],
+    ["unavailable", null, "Unavailable", "fewer than 20 valid intervals"]
+  ] as const)("shows the empirical interval tail as %s", async (reading, fifthPercentile, value, label) => {
+    respondWith({
+      ...studied,
+      empiricalTail: { reading, fifthPercentile, observationCount: reading === "unavailable" ? 19 : reading === "small-sample" ? 20 : 100, excludedCount: 2, minIntervalDays: 1, maxIntervalDays: 3 }
+    } satisfies StrategyRunPortfolioStudy);
+    const user = userEvent.setup();
+    renderPanel();
+    await pickBoth(user);
+    await user.click(screen.getByRole("button", { name: "Add 2 runs together" }));
+    const tail = await screen.findByRole("region", { name: "Empirical interval tail" });
+    expect(tail).toHaveTextContent(value);
+    expect(tail).toHaveTextContent(label);
+    expect(tail).toHaveTextContent("2 excluded");
+    expect(tail).toHaveTextContent("1–3 calendar days");
+    expect(tail).toHaveTextContent("Not cash-flow adjusted");
+  });
+
+  it("explains exclusions caused by missing reporting currency", async () => {
+    respondWith({
+      ...studied,
+      empiricalTail: { reading: "unavailable", fifthPercentile: null, observationCount: 0, excludedCount: 4, currencyExcludedCount: 3, minIntervalDays: null, maxIntervalDays: null }
+    } satisfies StrategyRunPortfolioStudy);
+    const user = userEvent.setup();
+    renderPanel();
+    await pickBoth(user);
+    await user.click(screen.getByRole("button", { name: "Add 2 runs together" }));
+    expect(await screen.findByRole("region", { name: "Empirical interval tail" }))
+      .toHaveTextContent("3 lacked consistent reporting-currency evidence");
+  });
+
   it("stays out of the way until two runs are in the set, and requests nothing on its own", async () => {
     const fetchMock = respondWith(studied);
     const user = userEvent.setup();

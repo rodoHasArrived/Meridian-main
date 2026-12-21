@@ -63,6 +63,8 @@ public sealed class LiveDataService
                 Symbol = trade.Symbol,
                 Price = trade.Price,
                 Size = trade.Size,
+                ExactSize = trade.ExactSize,
+                Origin = trade.Origin,
                 Timestamp = trade.Timestamp.UtcDateTime,
                 Exchange = trade.Venue ?? string.Empty,
                 SequenceNumber = trade.SequenceNumber,
@@ -75,7 +77,10 @@ public sealed class LiveDataService
         if (response.Quote is not { } quote || limit <= 0)
             return [];
 
-        var venue = quote.Venue ?? string.Empty;
+        var origin = quote.Origin;
+        string SideVenue(Meridian.Contracts.Domain.Models.ExchangeReference? venue, string? code) =>
+            origin is null ? quote.Venue ?? string.Empty :
+                venue?.Mic ?? code ?? venue?.Id.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         return
         [
             new QuoteEvent
@@ -86,10 +91,11 @@ public sealed class LiveDataService
                 AskPrice = quote.AskPrice,
                 AskSize = quote.AskSize,
                 Timestamp = quote.Timestamp.UtcDateTime,
-                BidExchange = venue,
-                AskExchange = venue,
-                Spread = quote.Spread ?? 0m,
-                MidPrice = quote.MidPrice ?? 0m
+                Origin = origin,
+                BidExchange = quote.HasBid ? SideVenue(origin?.BidExchange, origin?.BidExchangeCode) : string.Empty,
+                AskExchange = quote.HasAsk ? SideVenue(origin?.AskExchange, origin?.AskExchangeCode) : string.Empty,
+                Spread = quote.Spread,
+                MidPrice = quote.MidPrice
             }
         ];
     }
@@ -187,6 +193,8 @@ public sealed class LiveDataService
 /// </summary>
 public sealed class TradeEvent
 {
+    public Meridian.Contracts.Domain.Models.TradeOrigin? Origin { get; set; }
+    public decimal? ExactSize { get; set; }
     public string Symbol { get; set; } = string.Empty;
     public decimal Price { get; set; }
     public decimal Size { get; set; }
@@ -210,8 +218,9 @@ public sealed class QuoteEvent
     public DateTime Timestamp { get; set; }
     public string BidExchange { get; set; } = string.Empty;
     public string AskExchange { get; set; } = string.Empty;
-    public decimal Spread { get; set; }
-    public decimal MidPrice { get; set; }
+    public Meridian.Contracts.Domain.Models.QuoteOrigin? Origin { get; set; }
+    public decimal? Spread { get; set; }
+    public decimal? MidPrice { get; set; }
 }
 
 /// <summary>
@@ -253,9 +262,10 @@ public sealed class BboQuote
     public decimal BidSize { get; set; }
     public decimal AskPrice { get; set; }
     public decimal AskSize { get; set; }
-    public decimal Spread { get; set; }
-    public decimal SpreadBps { get; set; }
-    public decimal MidPrice { get; set; }
+    public Meridian.Contracts.Domain.Models.QuoteOrigin? Origin { get; set; }
+    public decimal? Spread { get; set; }
+    public decimal? MidPrice { get; set; }
+    public decimal? SpreadBps => MidPrice > 0 ? Spread * 10000m / MidPrice : null;
     public DateTime Timestamp { get; set; }
 }
 

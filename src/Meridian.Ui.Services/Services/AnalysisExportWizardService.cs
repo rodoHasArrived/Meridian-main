@@ -1165,10 +1165,8 @@ public sealed class ExportEstimate
     public int EstimatedDurationSeconds { get; set; }
     public List<string> Warnings { get; set; } = new();
 
-    public string EstimatedSizeFormatted => FormatBytes(EstimatedSizeBytes);
+    public string EstimatedSizeFormatted => FormatHelpers.FormatBytes(EstimatedSizeBytes);
     public string EstimatedDurationFormatted => FormatDuration(EstimatedDurationSeconds);
-
-    private static string FormatBytes(long bytes) => FormatHelpers.FormatBytes(bytes);
 
     private static string FormatDuration(int seconds)
     {

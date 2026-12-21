@@ -168,7 +168,9 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
         var eventTypes = Normalize(request.EventTypes, upper: false);
         var layout = new ResearchWorkingSetLayout(_options.NamingConvention, _options.DatePartition);
         // A sweep must see the seal or the seal must see the sweep's final inventory.
+        // Lock order: market-data evidence first, then the research-partition seal (writers take only the latter).
         await using var evidence = await MarketDataEvidenceLock.AcquireAsync(_root, ct).ConfigureAwait(false);
+        await using var seal = await ResearchWorkingSetSealedPartitions.AcquireAsync(_root, true, ct).ConfigureAwait(false);
         var selection = Select(_root, layout, symbols, request.From, request.To, eventTypes);
         if (selection.Files.Count == 0)
         {
@@ -351,7 +353,8 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
                 manifest);
         }
 
-        var verification = await VerifyScopeAsync(Path.GetFullPath(dataRoot), manifest, requested, from, to, eventTypes: [], time, ct)
+        var verified = new List<ResearchWorkingSetEntry>();
+        var verification = await VerifyScopeAsync(Path.GetFullPath(dataRoot), manifest, requested, from, to, eventTypes: [], time, ct, verified)
             .ConfigureAwait(false);
         if (verification.Integrity != ResearchWorkingSetIntegrity.Intact)
         {
@@ -369,7 +372,8 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
 
         return new ResearchWorkingSetReplayDecision(true,
             $"Every partition this run can read is sealed in working set '{manifest.Name}' and unchanged.",
-            manifest, verification, gaps);
+            manifest, verification, gaps)
+        { VerifiedPartitions = verified.AsReadOnly() };
 
         static ResearchWorkingSetReplayDecision Refuse(string reason, ResearchWorkingSetManifest? manifest = null) =>
             new(false, reason, manifest, null, []);
@@ -383,7 +387,8 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
         DateOnly to,
         IReadOnlyList<string> eventTypes,
         TimeProvider time,
-        CancellationToken ct)
+        CancellationToken ct,
+        List<ResearchWorkingSetEntry>? verified = null)
     {
         var symbolSet = symbols.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var stored = Select(root, manifest.Layout, symbols, from, to, eventTypes).Files;
@@ -391,11 +396,16 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
 
         // Sealed partitions a replay of this scope could read: those overlapping the range, and a sealed
         // earlier partition that is still the one carrying into the range.
+        var carryDates = manifest.Entries.Where(e => e.PeriodEnd < from)
+            .GroupBy(e => (e.Symbol, e.EventType, e.Source))
+            .ToDictionary(g => g.Key, g => g.Max(e => e.PeriodStart));
         var sealedInScope = manifest.Entries
             .Where(entry => symbolSet.Contains(entry.Symbol) &&
                             (eventTypes.Count == 0 || MatchesEventType(entry.EventType, eventTypes)) &&
                             (MarketDataPartitionScope.Overlaps(entry.PeriodStart, entry.PeriodEnd, from, to) ||
-                             storedPaths.Contains(entry.RelativePath)))
+                             storedPaths.Contains(entry.RelativePath) ||
+                             carryDates.TryGetValue((entry.Symbol, entry.EventType, entry.Source), out var date) &&
+                                 entry.PeriodStart == date))
             .ToArray();
         var sealedPaths = sealedInScope.Select(static entry => entry.RelativePath).ToHashSet(StringComparer.Ordinal);
 
@@ -430,6 +440,8 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
 
         var truncated = missing.Count > MaxListedPaths || modified.Count > MaxListedPaths || unsealed.Count > MaxListedPaths;
         var intact = missing.Count == 0 && modified.Count == 0 && unsealed.Count == 0;
+        if (intact)
+            verified?.AddRange(sealedInScope);
         var explanation = intact
             ? $"All {sealedInScope.Length} sealed partition(s) in scope are present with their sealed size and hash, and no unsealed partition is in scope."
             : string.Join(" ", new[]
@@ -503,7 +515,7 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
 
         // Latest partition per symbol and event type that ends before the range: it may still hold
         // observations inside the range (an imported multi-session file is named for its first session).
-        var carryIn = new Dictionary<(string Symbol, string EventType), SelectedFile>();
+        var carryIn = new Dictionary<(string Symbol, string EventType, string? Source), List<SelectedFile>>();
         foreach (var path in paths)
         {
             var scope = MarketDataPartitionScope.FromPath(options, policy, path);
@@ -527,17 +539,15 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
 
             if (scope.PeriodEnd is { } end && end < from)
             {
-                var key = (scope.Symbol, scope.EventType ?? string.Empty);
-                if (!carryIn.TryGetValue(key, out var current) ||
-                    current.Scope.PeriodStart < scope.PeriodStart ||
-                    (current.Scope.PeriodStart == scope.PeriodStart && string.CompareOrdinal(current.RelativePath, file.RelativePath) < 0))
-                {
-                    carryIn[key] = file;
-                }
+                var key = (scope.Symbol, scope.EventType ?? string.Empty, file.Source);
+                if (!carryIn.TryGetValue(key, out var current) || current[0].Scope.PeriodStart < scope.PeriodStart)
+                    carryIn[key] = [file];
+                else if (current[0].Scope.PeriodStart == scope.PeriodStart)
+                    current.Add(file); // All rotations of the same day can carry into the next one.
             }
         }
 
-        files.AddRange(carryIn.Values);
+        files.AddRange(carryIn.Values.SelectMany(static group => group));
         files.Sort(static (left, right) => string.CompareOrdinal(left.RelativePath, right.RelativePath));
         return new Selection(files, unidentified);
     }
@@ -732,7 +742,7 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
 
     private string PathFor(string workingSetId) => Path.Combine(_directory, $"{workingSetId}.json");
 
-    private static async Task<(long Size, string Hash)> HashAsync(string path, CancellationToken ct)
+    internal static async Task<(long Size, string Hash)> HashAsync(string path, CancellationToken ct)
     {
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
         var hash = await Sha256Digest.ComputeAsync(stream, ct).ConfigureAwait(false);

@@ -164,6 +164,11 @@ To check a local statement before import, run Meridian with
 `--statement-validate --statement-broker <institution> --statement-source-path <file> --statement-external-account-id <account>`.
 A successful validation checks the document. Import still requires the appropriate account scope.
 
+OFX/QFX import blocks invalid UTF-8 bytes and unsupported or ambiguous encoding declarations
+before producing statement rows. If blocked, obtain a UTF-8 export from the institution; Meridian
+does not convert legacy non-ASCII encodings automatically. ASCII-only OFX 1.x exports declaring
+`USASCII` and `1252` remain supported.
+
 ### Selecting one statement from a camt.053 delivery
 
 Split mixed-account files by account at the source. For a delivery containing multiple statements
@@ -263,11 +268,24 @@ mapping profile, or uploaded file.
    the shadow is an operator diagnostic and must not drive liquidation or accounting entries.
 4. Inspect activity-cursor alerts, short/borrow evidence, option lifecycle counts, tax-lot counts,
    and position-level shadow contributions before clearing a variance.
-5. Treat intraday snapshots as provisional. At end of day, certify only when the surface reports an
-   EOD candidate and has no stale, incomplete, or critical evidence. Certification is durable,
-   permission checked, actor attributed, and scoped to the exact provider/account/as-of snapshot.
-   Margin Control treats evidence older than 72 hours, or materially future-dated evidence, as stale
-   and requires a fresh fetch before certification.
+5. Treat intraday snapshots as provisional. Each account states whether the server would accept an
+   end-of-day certification now. When it would not, the account shows **Not ready to certify** with
+   the blocking prerequisite and the next step; the certify form appears only for a ready snapshot.
+   The server checks, in order: already certified, intraday snapshot, stale evidence, incomplete
+   provider activity, then a critical provider condition (a margin deficit or an account or trading
+   block). The certification command applies the same rule, so it refuses (409) for the reason the
+   account already showed. Certification is durable, permission checked, actor attributed, and
+   scoped to the exact provider/account/as-of snapshot. A certified snapshot is not re-certified:
+   the original certifier, time and note are kept. Margin Control treats evidence older than 72
+   hours, or materially future-dated evidence, as stale and requires a fresh fetch before
+   certification. The summary shows **EOD certification candidates** (snapshots awaiting
+   certification) beside **Ready to certify** (those the server would accept now).
+6. The Windows desktop workstation has the same review and certification under
+   `Accounting` -> `Fund Ops` -> `Margin control`, over the same routes and readiness. Its account
+   detail shows the provider-reported securities borrow; the **Financing costs** tab reads the same
+   provider charges by account and currency; the **Stress (hypothetical)** tab runs one scenario
+   against the retained snapshots and never retains it. Multi-scenario stress, stress proposals and
+   retaining or verifying runs are browser-only.
 
 ### Securities borrow on each account
 
@@ -726,8 +744,59 @@ Invoke-RestMethod "$meridianBaseUrl/api/loans/obligations/agenda?asOf=2026-10-15
 
 Expected result: a horizon outside 0–3660 days or a due-soon window outside 0–90 days returns `400`.
 Reading requires `ViewDirectLending` or `ManageDirectLending`; it requests no projection, runs no
-reconciliation, opens no case and posts nothing. The desktop client does not show the agenda yet;
-use the per-facility `Direct Lending → Obligations` tab there.
+reconciliation, opens no case and posts nothing.
+
+**Desktop.** `Direct Lending → Debt service` reads the same route for the next 90 days with a
+7-day due-soon window and presents it through the shared `LoanObligationAgendaPresentation`
+(`src/Meridian.Ui.Services/Services/DirectLending/`), so the desktop adds no figure of its own. It
+offers the same three filters, shows each amount in the obligation's own ISO currency, lists totals
+per component and currency, and lists facilities that could not be read, receipts held back as
+possible duplicates, obligations retired by amended terms and open reconciliation exceptions as
+notices. A refused (`403`), unconfigured (`503`) or unreachable read says so and never reads as
+"nothing due". Selecting a row selects that loan (clearing list filters that hide it) and switches
+to its `Obligations` tab; it changes no record. The agenda reloads with each portfolio refresh or
+with **Refresh agenda**.
+
+### Obligation Agenda Across Domains
+
+`Portfolio → Obligations` in the browser and the desktop `Obligations` page (Portfolio workspace) read
+`GET /api/workstation/obligation-agenda?asOf=YYYY-MM-DD&horizonDays=90&dueSoonDays=7&ledgerBookId=<optional>`.
+The route places dated expectations and deadlines from several owning domains on one list. Each source
+keeps its own figures and status vocabulary, and the page shows every source's availability.
+
+| Source | Owning read model | Rows | Amounts |
+| --- | --- | --- | --- |
+| Loan debt service | The debt-service agenda above (`/api/loans/obligations/agenda`) | Every projected obligation in the window | Expected, covered by retained receipts, outstanding |
+| Bond coupon and principal income | The latest **retained** book receipt run on or before `asOf` for the chosen ledger book | Coupon, interest and principal expectations | Expected, received (allocated receipts), remaining; the run's status is kept |
+| Cash dividends | The corporate-action calendar (retained proposals and cases) | Ex, record and payment dates and election deadlines for dividend actions | Not established: the calendar holds no holding-level amount or receipt status |
+| Intercompany deadlines | The intercompany obligation monitor for the chosen ledger book | Findings that carry a due date (agreement expiry, pending amendment effective dates, coverage gaps) | None: deadlines only; posted balances stay in the monitor |
+| Unsettled trades | None | None | Meridian keeps no per-trade record of expected settlement, confirmation or failure, so this source is always reported as having no source record. Account-level pending-settlement balances are not used to invent trade obligations. |
+
+- **Reading changes nothing.** The agenda never runs the receipt queue (running it captures evidence and can
+  open receipt exceptions), never requests a projection or reconciliation, and posts nothing. A stale receipt
+  run is shown as `Partial` with the run's date; run the queue in Accounting → Reconciliation to refresh it.
+- **Each source keeps its own permission.** Loans need `ViewDirectLending`; bond income and intercompany
+  deadlines need a ledger book the operator can read with `ViewLedgerReports` (scoped to the book's
+  entity); dividends need `ViewCorporateActions`. A source the operator cannot read is listed as
+  `NotAuthorized`, not hidden.
+- **Attention.** `Past due` (an amount outstanding, or a deadline the source still reports as open, after its
+  date), `Needs review` (the receipt queue reports a dispute, an unposted receipt or incomplete evidence),
+  `Due today`, `Due soon`, `Covered`, `Scheduled`, and `Date passed, outcome not tracked` for a dividend date
+  the calendar does not follow to receipt. A passed date never makes a row covered.
+- **Missing is not zero.** A missing amount reads `Not established`. Totals include only rows with an
+  established amount and are per category and currency; currencies are never combined. A source that is
+  not authorized, not configured, needs a ledger book, has no retained run or failed to read is listed with
+  that status and contributes no rows. The agenda `status` is `Current`, `Partial` or `Unavailable`.
+- **Drill-through.** Each row opens its owning screen: the loan book facility, Accounting → Reconciliation
+  for the receipt queue, Data for corporate actions, or the monitor's own drill-through for intercompany.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/workstation/obligation-agenda?asOf=2026-10-15&horizonDays=90&ledgerBookId=$ledgerBookId" -WebSession $operatorSession
+```
+
+Expected result: a horizon outside 0–3660 days, a due-soon window outside 0–90 days or an empty ledger
+book id returns `400`. The dividend calendar is read for at most 367 days from 30 days before `asOf`; a
+longer horizon marks dividends `Partial`.
 
 ## Mandatory Checks
 

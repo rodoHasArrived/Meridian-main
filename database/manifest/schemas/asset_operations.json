@@ -359,13 +359,37 @@
       "target_kind": "index",
       "target_name": "ux_book_position_projection_scope",
       "target_schema": "asset_operations"
+    },
+    {
+      "fingerprint": "d32b01752f65117fc64d99438abe5d392222b3327f5a32c41e1f17b42d0f8439",
+      "kind": "normal",
+      "source": "asset_operations.position_projection_lineages_position_id_fkey on asset_operations.position_projection_lineages",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "asset_operations",
+      "target": "asset_operations.book_position_projections.position_id",
+      "target_kind": "table column",
+      "target_name": "book_position_projections",
+      "target_schema": "asset_operations"
+    },
+    {
+      "fingerprint": "dd92e5f6596b72fffe4a6498e1294510f5a5c93fa2bec49b4f9fbe33a23bcf0e",
+      "kind": "normal",
+      "source": "asset_operations.position_projection_lineages_position_id_fkey on asset_operations.position_projection_lineages",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "asset_operations",
+      "target": "asset_operations.book_position_projections_pkey",
+      "target_kind": "index",
+      "target_name": "book_position_projections_pkey",
+      "target_schema": "asset_operations"
     }
   ],
   "domains": [],
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "c9c7114b8157b870e9bbc3899c624a8bdde4718961189d649a389dcc4ff7cce4",
+  "fingerprint": "b1cd0c2a6865a24f1f2a24070a6929cc0c758ef169272a3975085e93c618898e",
   "foreign_tables": [],
   "functions": [
     {
@@ -427,6 +451,37 @@
       "security_definer": false,
       "security_labels": [],
       "signature": "reject_asset_operations_write_event_mutation()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "f9565224ceb880f3ce7033d0a7b882decd11f666cf7e5b6640c64fdb515204b2",
+      "fingerprint": "fa9ea497808f7b1c04076943a994d1cadb752826d2ab1786ea1d10efb81af64c",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "reject_position_projection_lineage_mutation",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "asset_operations",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "reject_position_projection_lineage_mutation()",
       "strict": false,
       "volatility": "volatile"
     }
@@ -6108,6 +6163,265 @@
       "security_labels": [],
       "sequence": null,
       "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "9bc0d0ec812bbba8c258bb7e90ee684819ff716722780b02d7cf2bc9fb2515c7",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "projection_run_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "2b827f13bec745b9b0de030807941b89dbc534406940ce3a73d91e812895d915",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "position_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "e988e4bf19de3dfb78b42967420948ec42dbff51ed46edf4b244d8866d68f615",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "projection_as_of_date",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "95e556a964ceb9cd1c23a29c7ce2fd3bdac57e31871d04979c3476e1e8ea1290",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "payload",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "position_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (position_id) REFERENCES asset_operations.book_position_projections(position_id)",
+          "delete_action": "no_action",
+          "fingerprint": "72bf64f61437e26f91e0faabcd5e976cea5187ec09bd67763c2619d3c68071e3",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "position_projection_lineages_position_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "position_id"
+          ],
+          "referenced_schema": "asset_operations",
+          "referenced_table": "book_position_projections",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "projection_run_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (projection_run_id)",
+          "delete_action": null,
+          "fingerprint": "d8fc2946865d04f4c28e9f3273f936dc8be716597fea4f20c94e6c1e055ab31f",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "position_projection_lineages_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "4288eca677a69185ff6f6346c899712bfe9c744de9510a929085262ff6b96465",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_position_projection_lineages_position_date ON asset_operations.position_projection_lineages USING btree (position_id, projection_as_of_date)",
+          "expression": null,
+          "fingerprint": "c225b5565be32e292395d68202e5f6950fa104d78512b0a53243eef0fa7904d7",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "position_id",
+            "projection_as_of_date"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_position_projection_lineages_position_date",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX position_projection_lineages_pkey ON asset_operations.position_projection_lineages USING btree (projection_run_id)",
+          "expression": null,
+          "fingerprint": "1ee781101da9a17114470a95de115922cf0160529c19ba9564afa53ec1461c4e",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "projection_run_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "position_projection_lineages_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "position_projection_lineages",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "asset_operations",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER trg_position_projection_lineages_no_truncate BEFORE TRUNCATE ON asset_operations.position_projection_lineages FOR EACH STATEMENT EXECUTE FUNCTION asset_operations.reject_position_projection_lineage_mutation()",
+          "definition_hash": "6f699c8feb792b924092edcda7ac368ef07a43fe042fc24504ad8c5fd0a9c172",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "c44a98cd427348fce8f9cee1319bf9f871361b2b5f08747a2565326ebf111575",
+          "function_schema": "asset_operations",
+          "function_signature": "reject_position_projection_lineage_mutation()",
+          "level": "statement",
+          "name": "trg_position_projection_lineages_no_truncate",
+          "relation": "position_projection_lineages",
+          "schema": "asset_operations",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER trg_position_projection_lineages_no_update_delete BEFORE DELETE OR UPDATE ON asset_operations.position_projection_lineages FOR EACH ROW EXECUTE FUNCTION asset_operations.reject_position_projection_lineage_mutation()",
+          "definition_hash": "346fe83e84bfbaaa37cfc438f79c7bba21caf13f568decbd7d6ee3f9e5901d08",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "4b1c7eab43ac03798737c730075375dbddbcf65bf96e93a2eac9baa2f7845fa0",
+          "function_schema": "asset_operations",
+          "function_signature": "reject_position_projection_lineage_mutation()",
+          "level": "row",
+          "name": "trg_position_projection_lineages_no_update_delete",
+          "relation": "position_projection_lineages",
+          "schema": "asset_operations",
+          "timing": "before"
+        }
+      ]
     }
   ],
   "row_level_security": [
@@ -6245,6 +6559,14 @@
       "forced": false,
       "policies": [],
       "relation": "position_economic_state_projections",
+      "schema": "asset_operations"
+    },
+    {
+      "enabled": false,
+      "fingerprint": "511d84a0e76f0bcce1c52ebe0e5ece58652ea6df36960703f2f63b097a42d633",
+      "forced": false,
+      "policies": [],
+      "relation": "position_projection_lineages",
       "schema": "asset_operations"
     }
   ],
@@ -11919,6 +12241,265 @@
       "security_labels": [],
       "sequence": null,
       "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "9bc0d0ec812bbba8c258bb7e90ee684819ff716722780b02d7cf2bc9fb2515c7",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "projection_run_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "2b827f13bec745b9b0de030807941b89dbc534406940ce3a73d91e812895d915",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "position_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "date",
+          "default": null,
+          "fingerprint": "e988e4bf19de3dfb78b42967420948ec42dbff51ed46edf4b244d8866d68f615",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "projection_as_of_date",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "date",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "95e556a964ceb9cd1c23a29c7ce2fd3bdac57e31871d04979c3476e1e8ea1290",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "payload",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "position_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (position_id) REFERENCES asset_operations.book_position_projections(position_id)",
+          "delete_action": "no_action",
+          "fingerprint": "72bf64f61437e26f91e0faabcd5e976cea5187ec09bd67763c2619d3c68071e3",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "position_projection_lineages_position_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "position_id"
+          ],
+          "referenced_schema": "asset_operations",
+          "referenced_table": "book_position_projections",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "projection_run_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (projection_run_id)",
+          "delete_action": null,
+          "fingerprint": "d8fc2946865d04f4c28e9f3273f936dc8be716597fea4f20c94e6c1e055ab31f",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "position_projection_lineages_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "4288eca677a69185ff6f6346c899712bfe9c744de9510a929085262ff6b96465",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_position_projection_lineages_position_date ON asset_operations.position_projection_lineages USING btree (position_id, projection_as_of_date)",
+          "expression": null,
+          "fingerprint": "c225b5565be32e292395d68202e5f6950fa104d78512b0a53243eef0fa7904d7",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "position_id",
+            "projection_as_of_date"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_position_projection_lineages_position_date",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX position_projection_lineages_pkey ON asset_operations.position_projection_lineages USING btree (projection_run_id)",
+          "expression": null,
+          "fingerprint": "1ee781101da9a17114470a95de115922cf0160529c19ba9564afa53ec1461c4e",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "projection_run_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "position_projection_lineages_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "position_projection_lineages",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "asset_operations",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER trg_position_projection_lineages_no_truncate BEFORE TRUNCATE ON asset_operations.position_projection_lineages FOR EACH STATEMENT EXECUTE FUNCTION asset_operations.reject_position_projection_lineage_mutation()",
+          "definition_hash": "6f699c8feb792b924092edcda7ac368ef07a43fe042fc24504ad8c5fd0a9c172",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "c44a98cd427348fce8f9cee1319bf9f871361b2b5f08747a2565326ebf111575",
+          "function_schema": "asset_operations",
+          "function_signature": "reject_position_projection_lineage_mutation()",
+          "level": "statement",
+          "name": "trg_position_projection_lineages_no_truncate",
+          "relation": "position_projection_lineages",
+          "schema": "asset_operations",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER trg_position_projection_lineages_no_update_delete BEFORE DELETE OR UPDATE ON asset_operations.position_projection_lineages FOR EACH ROW EXECUTE FUNCTION asset_operations.reject_position_projection_lineage_mutation()",
+          "definition_hash": "346fe83e84bfbaaa37cfc438f79c7bba21caf13f568decbd7d6ee3f9e5901d08",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "4b1c7eab43ac03798737c730075375dbddbcf65bf96e93a2eac9baa2f7845fa0",
+          "function_schema": "asset_operations",
+          "function_signature": "reject_position_projection_lineage_mutation()",
+          "level": "row",
+          "name": "trg_position_projection_lineages_no_update_delete",
+          "relation": "position_projection_lineages",
+          "schema": "asset_operations",
+          "timing": "before"
+        }
+      ]
     }
   ],
   "triggers": [
@@ -12004,6 +12585,41 @@
       "level": "row",
       "name": "trg_asset_operations_write_event_no_update",
       "relation": "asset_operations_write_events",
+      "schema": "asset_operations",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER trg_position_projection_lineages_no_truncate BEFORE TRUNCATE ON asset_operations.position_projection_lineages FOR EACH STATEMENT EXECUTE FUNCTION asset_operations.reject_position_projection_lineage_mutation()",
+      "definition_hash": "6f699c8feb792b924092edcda7ac368ef07a43fe042fc24504ad8c5fd0a9c172",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "c44a98cd427348fce8f9cee1319bf9f871361b2b5f08747a2565326ebf111575",
+      "function_schema": "asset_operations",
+      "function_signature": "reject_position_projection_lineage_mutation()",
+      "level": "statement",
+      "name": "trg_position_projection_lineages_no_truncate",
+      "relation": "position_projection_lineages",
+      "schema": "asset_operations",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER trg_position_projection_lineages_no_update_delete BEFORE DELETE OR UPDATE ON asset_operations.position_projection_lineages FOR EACH ROW EXECUTE FUNCTION asset_operations.reject_position_projection_lineage_mutation()",
+      "definition_hash": "346fe83e84bfbaaa37cfc438f79c7bba21caf13f568decbd7d6ee3f9e5901d08",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "4b1c7eab43ac03798737c730075375dbddbcf65bf96e93a2eac9baa2f7845fa0",
+      "function_schema": "asset_operations",
+      "function_signature": "reject_position_projection_lineage_mutation()",
+      "level": "row",
+      "name": "trg_position_projection_lineages_no_update_delete",
+      "relation": "position_projection_lineages",
       "schema": "asset_operations",
       "timing": "before"
     }

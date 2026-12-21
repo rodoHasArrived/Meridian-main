@@ -21,6 +21,8 @@ internal sealed class OrderBookFillModel(
     IReadOnlyDictionary<string, decimal>? tickSizes = null,
     decimal queueAheadFraction = 0m) : IFillModel
 {
+    internal ReplayTickHistory? TickHistory { get; init; }
+
     private readonly decimal _queueAheadFraction = Math.Clamp(queueAheadFraction, 0m, 1m);
 
     public OrderFillResult TryFill(Order order, MarketEvent evt)
@@ -33,33 +35,21 @@ internal sealed class OrderBookFillModel(
             return new OrderFillResult(order, [], RemoveOrder: true);
 
         var isBuy = order.Quantity > 0;
-        var triggered = order.IsTriggered || IsTriggered(order, lob, isBuy);
-        var executableType = OrderFillRules.GetExecutableType(order.Type, triggered);
-        if (executableType is null)
-        {
-            return new OrderFillResult(
-                order with { IsTriggered = triggered },
-                [],
-                RemoveOrder: false,
-                WasTriggered: triggered && !order.IsTriggered);
-        }
+        var trigger = OrderFillRules.EvaluateBook(order, lob);
+        if (trigger.Action.IsResting)
+            return BarTimeInForce.NoFillThisBar(order, trigger);
 
-        var remainingSigned = order.RemainingSignedQuantity;
         var remainingAbsolute = order.RemainingQuantity;
 
         var levels = isBuy
             ? lob.Asks.OrderBy(l => l.Price).ToList()
             : lob.Bids.OrderByDescending(l => l.Price).ToList();
 
-        var executableLevels = FilterExecutableLevels(levels, executableType.Value, order, isBuy);
+        var executableLevels = FilterExecutableLevels(levels, trigger.Action.IsMarket, order, isBuy);
         if (order.TimeInForce == TimeInForce.FillOrKill &&
             SumQueueAdjustedQuantity(executableLevels, _queueAheadFraction) < remainingAbsolute)
         {
-            return new OrderFillResult(
-                order with { Status = OrderStatus.Cancelled, IsTriggered = triggered },
-                [],
-                RemoveOrder: true,
-                WasTriggered: triggered && !order.IsTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
         // A fill-or-kill order that got past the depth check above is covered by the executable
@@ -86,7 +76,7 @@ internal sealed class OrderBookFillModel(
                 break;
 
             var signedQuantity = isBuy ? fillQuantity : -fillQuantity;
-            var fillPrice = OrderFillRules.SnapToTick(level.Price, order.Symbol, tickSizes);
+            var fillPrice = OrderFillRules.SnapToTick(level.Price, order.Symbol, tickSizes, TickHistory, evt.Timestamp);
             var commission = OrderCommission.CalculateIncrement(commissionModel, commissionOrder, signedQuantity, fillPrice);
             commissionOrder = commissionOrder with
             {
@@ -109,30 +99,12 @@ internal sealed class OrderBookFillModel(
 
         if (fills.Count == 0)
         {
-            return BarTimeInForce.NoFillThisBar(order, triggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
-        var totalFilled = fills.Sum(static fill => fill.FilledQuantity);
-        var updatedOrder = order with
-        {
-            FilledQuantity = order.FilledQuantity + totalFilled,
-            CommissionCharged = commissionOrder.CommissionCharged,
-            FilledNotional = commissionOrder.FilledNotional,
-            Status = remainingAbsolute == 0 ? OrderStatus.Filled : OrderStatus.PartiallyFilled,
-            IsTriggered = triggered
-        };
-
-        var removeOrder = updatedOrder.IsComplete || order.TimeInForce == TimeInForce.ImmediateOrCancel;
-        if (order.TimeInForce == TimeInForce.ImmediateOrCancel && !updatedOrder.IsComplete)
-        {
-            updatedOrder = updatedOrder with { Status = OrderStatus.Cancelled };
-        }
-
-        return new OrderFillResult(
-            updatedOrder,
-            fills,
-            removeOrder,
-            WasTriggered: triggered && !order.IsTriggered);
+        return BarTimeInForce.AfterAttempt(order, trigger, fills,
+            commissionOrder.FilledQuantity - order.FilledQuantity,
+            commissionOrder.CommissionCharged, commissionOrder.FilledNotional);
     }
 
     private static long SumQueueAdjustedQuantity(
@@ -168,11 +140,11 @@ internal sealed class OrderBookFillModel(
 
     private static IReadOnlyList<OrderBookLevel> FilterExecutableLevels(
         IReadOnlyList<OrderBookLevel> levels,
-        OrderType executableType,
+        bool isMarket,
         Order order,
         bool isBuy)
     {
-        if (executableType == OrderType.Market)
+        if (isMarket)
         {
             // All levels are executable — return the input directly, no allocation.
             return levels;
@@ -186,23 +158,5 @@ internal sealed class OrderBookFillModel(
                 filtered.Add(level);
         }
         return filtered;
-    }
-
-    private static bool IsTriggered(Order order, LOBSnapshot lob, bool isBuy)
-    {
-        if (order.StopPrice is null)
-            return order.Type is OrderType.Market or OrderType.Limit;
-
-        // Use O(n) min/max scan instead of sorting the whole order book.
-        if (isBuy)
-        {
-            var bestAsk = lob.Asks.Count > 0 ? lob.Asks.Min(static l => l.Price) : (decimal?)null;
-            return bestAsk.HasValue && bestAsk.Value >= order.StopPrice.Value;
-        }
-        else
-        {
-            var bestBid = lob.Bids.Count > 0 ? lob.Bids.Max(static l => l.Price) : (decimal?)null;
-            return bestBid.HasValue && bestBid.Value <= order.StopPrice.Value;
-        }
     }
 }

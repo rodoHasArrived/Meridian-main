@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-10-30
+**Reviewed:** 2026-12-16
 
 [`build/scripts/ai-repo-updater.py`](../../../build/scripts/ai-repo-updater.py) is a diagnostic
 assistant, not the repository's acceptance gate. Its findings, exit codes, and limited verification
@@ -101,13 +101,13 @@ working tree says nothing about the correctness of already committed changes.
 | `known-errors`, `diff-summary` | Inspect recorded errors or uncommitted changes. |
 | `report` | Runs the combined audit and writes Markdown; explicit output is recommended. |
 | `verify` | Limited legacy build/test/format sequence described above. |
-| `maintenance-light`, `maintenance-full` | Execute maintenance steps and emit status artifacts; inspect their individual steps and resulting working-tree changes. |
 
 ## Common Flags
 
 `--root`/`-r`, `--output`/`-o`, `--json-output`/`-j`, and `--summary`/`-s` are supported.
-Maintenance additionally accepts `--status-file` and `--summary-file`; its default outputs are
-`.ai/maintenance-status.json` and `.ai/MAINTENANCE_STATUS.md`. Use `--help` on the checked-out
+The maintenance lanes are not updater commands: run `make ai-maintenance-light` or
+`make ai-maintenance-full` (the `scripts/ai/maintenance-light.sh` and `maintenance-full.sh` lanes),
+which write `.ai/maintenance-status.json` and `.ai/MAINTENANCE_STATUS.md`. Use `--help` on the checked-out
 script before automating arguments. Relative output paths are safest when invoked from the repo root.
 
 ## What Each Auditor Checks

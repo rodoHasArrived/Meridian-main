@@ -201,6 +201,8 @@ describe("Strategy Builder retained research", () => {
     inspect.focus();
     await user.keyboard("{Enter}");
     const detail = within(panel().getByRole("region", { name: "Recorded walk-forward study" }));
+    expect(detail.getByRole("region", { name: "Parameter stability" })).toHaveTextContent("Selection changed in 1 of 1");
+    expect(detail.queryByRole("button", { name: /Copy .* to editor/ })).not.toBeInTheDocument();
     expect(detail.getByText(/Revision rev-0-ab · Earlier revision/)).toBeInTheDocument();
     expect(detail.getByText("Sealed dataset source-v1")).toBeInTheDocument();
     expect(detail.getByRole("list", { name: "Recorded study warnings" })).toHaveTextContent("BBB has missing days.");

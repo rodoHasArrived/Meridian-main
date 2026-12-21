@@ -1,10 +1,12 @@
+import { VALUE_STATE_LABELS } from "@/lib/format";
+import { CommonDeposits } from "@/screens/margin-control-center-screen.common-deposit";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/lib/api";
 import { MarginStressPanel } from "@/screens/margin-control-center-screen.stress";
-import { cureLabel, parseProposals, proposalDraft, adjustmentDraft } from "@/screens/margin-control-center-screen.stress-proposals";
+import { ProposalResults, cureLabel, parseProposals, proposalDraft, adjustmentDraft } from "@/screens/margin-control-center-screen.stress-proposals";
 import { renderWithRouter } from "@/test/render";
 import type { MarginStressAccountResult, MarginStressRun } from "@/types";
 
@@ -47,7 +49,7 @@ const run: MarginStressRun = {
     appliedAdjustments: ["Deposit 10,000.00 USD; repays 10,000.00 USD of the margin loan."],
     comparisons: [{
       scenarioName: scenario.name,
-      proposed: current({ stressedEquity: 20000, stressedModeledHeadroom: 5000, modeledBreach: false, horizonFinancingCostAtStressedRate: 4000, stressedHeadroomAfterFinancing: 1000 }),
+      proposed: current({ cure: { ...current().cure!, headroomDeficit: 0, cashDepositToRestoreHeadroom: 0, longReductionStatus: "NoDeficit", proRataLongReductionPercent: 0, longValueToSell: 0 }, stressedEquity: 20000, stressedModeledHeadroom: 5000, modeledBreach: false, horizonFinancingCostAtStressedRate: 4000, stressedHeadroomAfterFinancing: 1000 }),
       currentModeledBreach: true, proposedModeledBreach: false, stressedEquityChange: 10000, stressedHeadroomChange: 10000,
       headroomAfterFinancingChange: 11000, stressedFinancingCostChange: -1000, uniformMoveToZeroHeadroomChangePoints: -8.888888
     }],
@@ -117,6 +119,43 @@ describe("MarginStressPanel proposals", () => {
 });
 
 describe("ProposalResults basis", () => {
+  function renderComparison(before: MarginStressAccountResult, after = run.proposals![0].comparisons[0].proposed) {
+    const base = run.proposals![0];
+    renderWithRouter(<ProposalResults run={{
+      ...run,
+      scenarios: [{ ...run.scenarios[0], accounts: [before] }],
+      proposals: [{ ...base, comparisons: [{ ...base.comparisons[0], currentModeledBreach: before.modeledBreach, proposed: after }] }]
+    }} />);
+    return within(screen.getByRole("table", { name: "Scenario comparison for Deposit 10k" })).getAllByRole("row")[1];
+  }
+
+  it("shows a financing-only deficit cured by a deposit despite two passing maintenance checks", () => {
+    const row = renderComparison(
+      current({ stressedModeledHeadroom: 6250, modeledBreach: false, horizonFinancingCostAtStressedRate: 7500, stressedHeadroomAfterFinancing: -1250,
+        cure: { ...current().cure!, headroomDeficit: 1250, cashDepositToRestoreHeadroom: 1086.96 } }),
+      { ...run.proposals![0].comparisons[0].proposed, stressedModeledHeadroom: 16250, marginLoan: 40000, horizonFinancingCostAtStressedRate: 6000, stressedHeadroomAfterFinancing: 10250 }
+    );
+    expect(row).toHaveTextContent("-$1,250.00 → $10,250.00");
+    expect(row).toHaveTextContent("Yes → No");
+  });
+
+  it.each(["Solved", "ExceedsLongHoldings", "PrecisionUnrepresentable", "ReductionDoesNotHelp", "NoLinearLongs"])(
+    "keeps sub-cent deficits for %s", (longReductionStatus) => {
+      expect(renderComparison(current({ modeledBreach: false, stressedHeadroomAfterFinancing: 0,
+        cure: { ...current().cure!, headroomDeficit: 0, longReductionStatus } }))).toHaveTextContent("Yes → No");
+    }
+  );
+
+  it.each([null, { ...current().cure!, basis: "BeforeFinancing" }, { ...current().cure!, longReductionStatus: "Future" }])(
+    "leaves insufficient financing evidence unavailable (%j)", (cure) => {
+      expect(renderComparison(current({ cure }))).toHaveTextContent(`${VALUE_STATE_LABELS.unavailable} → No`);
+    }
+  );
+
+  it("preserves the maintenance verdict with zero debt and zero cost", () => {
+    expect(renderComparison(current({ marginLoan: 0, horizonFinancingCostAtStressedRate: 0, cure: null }))).toHaveTextContent("Yes → No");
+  });
+
   it("falls back to before-financing headroom on both sides and says so when financing was not computed", async () => {
     const noFinancing = { stressedHeadroomAfterFinancing: null, horizonFinancingCostAtStressedRate: null };
     const base = run.proposals![0];
@@ -133,6 +172,7 @@ describe("ProposalResults basis", () => {
     const row = within(await screen.findByRole("table", { name: "Scenario comparison for Deposit 10k" })).getAllByRole("row")[1];
     expect(row).toHaveTextContent("-$5,000.00 → $5,000.00");
     expect(row).toHaveTextContent("+$10,000.00");
+    expect(row).toHaveTextContent("Yes → No");
     expect(row).toHaveTextContent("Before financing (financing not computed)");
   });
 });
@@ -162,5 +202,63 @@ describe("cureLabel", () => {
       .toBe("deposit $69,750.00; selling every long is not enough (before financing)");
     expect(cureLabel(current({ cure: { basis: "AfterFinancing", headroomDeficit: 3750, cashDepositToRestoreHeadroom: 3125, longReductionStatus: "PrecisionUnrepresentable", proRataLongReductionPercent: null, longValueToSell: null } })))
       .toBe("deposit $3,125.00; no sale percentage at six decimals cures exactly");
+  });
+});
+
+describe("Common modeled deposits", () => {
+  function fourScenarios(): MarginStressRun {
+    const baseline = { ...run.proposals![0].adjustedBaseline, reportedEquity: 100000, reportedCash: -50000, providerMarginLoan: 50000 };
+    const scenarios = [
+      [-40, 10, 12500, 0],
+      [-50, 15, -1250, 1086.96],
+      [-60, 10, -10000, 9090.91],
+      [-70, 20, -26250, 21875]
+    ].map(([shock, rate, headroom, deposit]) => ({
+      scenario: { ...scenario, name: "Shock " + shock, equityPriceChangePercent: shock, stressedFinancingRatePercent: rate },
+      accounts: [current({
+        stressedHeadroomAfterFinancing: headroom, horizonFinancingCostAtStressedRate: rate * 500,
+        cure: { ...current().cure!, headroomDeficit: Math.max(0, -headroom), cashDepositToRestoreHeadroom: deposit, longReductionStatus: deposit ? "Solved" : "NoDeficit" }
+      })],
+      currencyTotals: []
+    }));
+    return { ...run, retained: true, baselines: [baseline], scenarios, proposals: [] };
+  }
+
+  it("identifies the limiting scenario from one retained account", () => {
+    renderWithRouter(<CommonDeposits run={fourScenarios()} />);
+    expect(screen.getByLabelText("Common modeled deposits")).toHaveTextContent("$21,875.00 · Binding scenarios — Shock -70");
+  });
+
+  it("preserves solver precision even for currencies normally shown as whole units", () => {
+    const data = fourScenarios();
+    data.baselines[0].currency = "JPY";
+    for (const item of data.scenarios) item.accounts[0].currency = "JPY";
+    data.scenarios[3].accounts[0].cure!.cashDepositToRestoreHeadroom = 21875.24;
+    renderWithRouter(<CommonDeposits run={data} />);
+    expect(screen.getByLabelText("Common modeled deposits")).toHaveTextContent("21,875.24");
+    expect(cureLabel(data.scenarios[3].accounts[0])).toContain("21,875.24");
+  });
+
+  it("shows every tie", () => {
+    const data = fourScenarios();
+    data.scenarios.push({ ...data.scenarios[3], scenario: { ...data.scenarios[3].scenario, name: "Tie" } });
+    renderWithRouter(<CommonDeposits run={data} />);
+    expect(screen.getByLabelText("Common modeled deposits")).toHaveTextContent("Shock -70, Tie");
+  });
+
+  it.each([{ currency: "EUR" }, { coverage: "Partial" }, { cure: null }, { accountId: "other" }, { marginLoan: 1000 }])(
+    "withholds the common amount for incompatible evidence %j", (change) => {
+      const data = fourScenarios();
+      Object.assign(data.scenarios[0].accounts[0], change);
+      renderWithRouter(<CommonDeposits run={data} />);
+      expect(screen.getByLabelText("Common modeled deposits")).toHaveTextContent(VALUE_STATE_LABELS.unavailable);
+    }
+  );
+
+  it("excludes negative financing rates", () => {
+    const data = fourScenarios();
+    data.scenarios[0].scenario.stressedFinancingRatePercent = -1;
+    renderWithRouter(<CommonDeposits run={data} />);
+    expect(screen.getByLabelText("Common modeled deposits")).toHaveTextContent(VALUE_STATE_LABELS.unavailable);
   });
 });

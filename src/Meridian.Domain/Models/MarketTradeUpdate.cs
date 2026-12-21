@@ -42,4 +42,8 @@ public sealed record MarketTradeUpdate(
     bool SequenceIsContiguous = true,
     string? SequenceStreamId = null,
     DateOnly? SequenceSessionDate = null
-);
+)
+{
+    public decimal? ExactSize { get; init; }
+    public Meridian.Contracts.Domain.Models.TradeOrigin? Origin { get; init; }
+}

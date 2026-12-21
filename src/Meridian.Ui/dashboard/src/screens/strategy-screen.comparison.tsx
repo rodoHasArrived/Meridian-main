@@ -1,6 +1,9 @@
 // Strategy run comparison UI (UX Phase E): the selection tray and the overlaid equity and drawdown
 // charts for up to four runs. Split out of strategy-screen.tsx as it was touched.
-import { useState } from "react";
+import { Select } from "@/components/ui/select";
+import { seriesPattern } from "@/components/charts/series-pattern";
+import { relativePlots, widestObservedGap } from "./strategy-screen.gaps";
+import { useMemo, useRef, useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { X } from "lucide-react";
@@ -65,14 +68,21 @@ export function RunComparisonOverlayCharts({ overlay, loading }: {
       </div>
     );
   }
-  return <WindowInvestigation overlay={overlay} />;
+  return <WindowInvestigation key={JSON.stringify([overlay.paths.map(path => path.runId), overlay.window, overlay.days.length])} overlay={overlay} />;
 }
 
 function WindowInvestigation({ overlay }: { overlay: RunComparisonOverlay }) {
   const { days, paths, plotted, labels } = overlay;
   const [selected, setSelected] = useState(days.length - 1);
   const [preview, setPreview] = useState<number | null>(null);
+  const dateSlider = useRef<HTMLInputElement>(null);
+  const [baselineId, setBaselineId] = useState(paths[0]!.runId);
+  const [relative, setRelative] = useState(false);
+  const baseline = paths.find(path => path.runId === baselineId)!;
+  const plots = useMemo(() => relative ? relativePlots(overlay, baseline) : overlay, [overlay, baseline, relative]);
+  const gaps = useMemo(() => paths.map(path => path === baseline ? null : widestObservedGap(path, baseline, days)), [paths, baseline, days]);
   const day = days[selected]!;
+  const cursor = preview === null ? selected : plotted[preview] ?? selected;
   const selectedSlot = plotted.indexOf(selected);
   const crosshair = {
     crosshairIndex: preview ?? (selectedSlot < 0 ? null : selectedSlot),
@@ -91,13 +101,20 @@ function WindowInvestigation({ overlay }: { overlay: RunComparisonOverlay }) {
     return (
       <Button type="button" size="sm" variant={index === selected ? "secondary" : "ghost"}
         aria-label={`Inspect ${path.label} ${stage} on ${days[index]}`} aria-pressed={index === selected}
-        onClick={() => { setPreview(null); setSelected(index); }}>
+        onClick={() => { setPreview(null); setSelected(index); dateSlider.current?.focus(); }}>
         {days[index]}
       </Button>
     );
   }
   const columns: DenseDataTableColumn<WindowPath>[] = [
     { id: "run", label: "Run", rowHeader: true, render: (path) => <span className="break-all">{path.label}</span> },
+    { id: "gap", label: "Widest index gap", render: (path) => {
+      if (path === baseline) return "Baseline";
+      const widest = gaps[paths.indexOf(path)];
+      return widest ? <span className="flex flex-wrap items-center gap-1">
+        {signed(widest.gap)} {jump(path, "widest index gap", widest.index)}
+      </span> : "No common observations";
+    } },
     { id: "coverage", label: "Observed dates", align: "right", render: (path) => `${days.length - path.carries} of ${days.length}` },
     { id: "worst", label: "Worst decline", align: "right", render: (path) => path.decline
       ? percentDetail(path.values[path.decline.trough]!.drawdown) : "No observed decline" },
@@ -111,6 +128,8 @@ function WindowInvestigation({ overlay }: { overlay: RunComparisonOverlay }) {
     { id: "date", label: "Equity source", render: (path) => path.values[selected]!.observed === day
       ? "Observed on date" : `Carried from ${path.values[selected]!.observed}` },
     { id: "index", label: "Index", align: "right", render: (path) => formatDecimal(path.values[selected]!.index, 2) },
+    { id: "gap", label: "Index gap", align: "right", render: path => signed(path.values[selected]!.index - baseline.values[selected]!.index) },
+    { id: "loss-gap", label: "Drawdown gap (pp)", align: "right", render: path => signed(path.values[selected]!.drawdown - baseline.values[selected]!.drawdown) },
     { id: "peak", label: "Peak index", align: "right", render: (path) => formatDecimal(path.values[path.values[selected]!.peakIndex]!.index, 2) },
     { id: "loss", label: "Drawdown", align: "right", render: (path) => percentDetail(path.values[selected]!.drawdown) }
   ];
@@ -127,21 +146,49 @@ function WindowInvestigation({ overlay }: { overlay: RunComparisonOverlay }) {
         <strong>Comparison limits</strong>
         <ul>{[...warnings].map(([message, names]) => <li key={message}>{names.join(", ")} · {message}</li>)}</ul>
       </div>}
-      <DenseDataTable columns={columns} rows={paths} getRowId={(path) => path.runId}
-        ariaLabel="Worst drawdowns in the shared window" emptyText="No paths available." />
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <label className="flex min-w-0 flex-wrap items-center gap-2">Baseline
+          <Select className="max-w-full sm:max-w-xs" value={baselineId} onChange={event => setBaselineId(event.target.value)}>
+            {paths.map(path => <option key={path.runId} value={path.runId}>{path.label}</option>)}
+          </Select>
+        </label>
+        <div role="group" aria-label="Chart values" className="flex flex-wrap gap-1">
+          <Button size="sm" variant={relative ? "outline" : "default"} aria-pressed={!relative} onClick={() => setRelative(false)}>Levels</Button>
+          <Button size="sm" variant={relative ? "default" : "outline"} aria-pressed={relative} onClick={() => setRelative(true)}>Difference from baseline</Button>
+        </div>
+        <span className="ml-auto tabular-nums">{preview === null ? "Selected" : "Preview"} · {days[cursor]}</span>
+      </div>
+      {relative && <p className="text-xs text-muted-foreground">Run minus baseline. A positive drawdown gap means a smaller decline. A carried baseline affects every gap.</p>}
+      <ul className="comparison-key text-xs" aria-label="Comparison values">
+        {paths.map((path, i) => {
+          const point = path.values[cursor]!;
+          const base = baseline.values[cursor]!;
+          return <li key={path.runId} data-baseline={path === baseline || undefined}>
+            <div className="flex items-center gap-2">
+              <svg aria-hidden="true" width="28" height="8" className="shrink-0">
+                <line x1="0" x2="28" y1="4" y2="4" stroke={SERIES_COLORS[overlay.equity[i]!.slot]} strokeWidth="2" strokeDasharray={seriesPattern({}, i)} />
+              </svg>
+              {path.label}{path === baseline && " · Baseline"}
+            </div>
+            <strong className="text-sm">{relative ? signed(point.index - base.index) + " pts" : index100(point.index)}
+              {" · "}{relative ? signed(point.drawdown - base.drawdown) + " pp" : percentDetail(point.drawdown)}</strong>
+            {point.observed !== days[cursor] && <div>Carried from {point.observed}</div>}
+          </li>;
+        })}
+      </ul>
       <div className="grid gap-4 xl:grid-cols-2">
-        <figure className="min-w-0 space-y-1">
-          <figcaption className="text-sm font-semibold">Equity, rebased to 100</figcaption>
+        <figure className="financial-chart p-2">
+          <figcaption className="text-sm font-semibold">{relative ? "Equity gap (index points)" : "Equity, rebased to 100"}</figcaption>
           <div className="h-64">
-            <EquityCurve {...crosshair} series={series(overlay.equity)} labels={overlay.labels} fill={false} valueFmt={index100} minValuePadding={0.1} crosshairLabel="Move crosshair: Equity index"
-              ariaLabel="Equity of the compared runs, rebased to 100" accessibleData={overlay.equityTable} />
+            <EquityCurve {...crosshair} showLegend={false} series={series(plots.equity)} labels={overlay.labels} fill={false} valueFmt={index100} minValuePadding={0.1} crosshairLabel={relative ? "Move crosshair: Equity gap" : "Move crosshair: Equity index"}
+              ariaLabel={relative ? `Equity gap (index points) vs ${baseline.label}` : "Equity of the compared runs, rebased to 100"} accessibleData={plots.equityTable} />
           </div>
         </figure>
-        <figure className="min-w-0 space-y-1">
-          <figcaption className="text-sm font-semibold">Drawdown from peak</figcaption>
+        <figure className="financial-chart p-2">
+          <figcaption className="text-sm font-semibold">{relative ? "Drawdown gap (percentage points)" : "Drawdown from peak"}</figcaption>
           <div className="h-64">
-            <EquityCurve {...crosshair} series={series(overlay.drawdown)} labels={overlay.labels} fill={false} valueFmt={percent} minValuePadding={0.5} crosshairLabel="Move crosshair: Drawdown"
-              ariaLabel="Drawdown of the compared runs, percent from peak" accessibleData={overlay.drawdownTable} />
+            <EquityCurve {...crosshair} showLegend={false} series={series(plots.drawdown)} labels={overlay.labels} fill={false} valueFmt={relative ? index100 : percent} minValuePadding={0.5} crosshairLabel={relative ? "Move crosshair: Drawdown gap" : "Move crosshair: Drawdown"}
+              ariaLabel={relative ? `Drawdown gap (percentage points) vs ${baseline.label}` : "Drawdown of the compared runs, percent from peak"} accessibleData={plots.drawdownTable} />
           </div>
         </figure>
       </div>
@@ -151,13 +198,16 @@ function WindowInvestigation({ overlay }: { overlay: RunComparisonOverlay }) {
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <span role="status" className="text-sm font-semibold tabular-nums">Inspecting {day}{selectedSlot < 0 ? " · between plotted dates" : ""}</span>
-        <input className="h-7 min-w-32 flex-1 accent-primary focus-visible:ring-2 focus-visible:ring-primary"
+        <input ref={dateSlider} className="h-7 min-w-32 flex-1 accent-primary focus-visible:ring-2 focus-visible:ring-primary"
           aria-label="Inspect all comparison dates" type="range" min={0} max={days.length - 1}
           value={selected} aria-valuetext={day}
           onChange={(event) => { setPreview(null); setSelected(event.currentTarget.valueAsNumber); }} />
       </div>
       <DenseDataTable columns={inspection} rows={paths} getRowId={(path) => path.runId}
         ariaLabel={`Run evidence on ${day}`} emptyText="No observations available." />
+      <p className="text-xs text-muted-foreground">Gaps subtract the baseline at the same date. Widest index gap uses the largest absolute difference across all dates observed by both runs. Drawdown episodes use each run’s own peak.</p>
+      <DenseDataTable columns={columns} rows={paths} getRowId={(path) => path.runId}
+        ariaLabel="Worst drawdowns in the shared window" emptyText="No paths available." />
       <TechnicalDetails label="Run sources and calculation basis">
         <p className="text-xs">These are relative equity paths, including any cash movements. No FX adjustment or cash-flow adjustment is applied.
           A carried value uses an earlier observation. Source mix hashes identify inputs but cannot establish equivalent assumptions.
@@ -178,4 +228,9 @@ function WindowInvestigation({ overlay }: { overlay: RunComparisonOverlay }) {
 
 function percentDetail(value: number) {
   return value < 0 && value > -0.005 ? "Less than 0.01% decline" : `${formatDecimal(value, 2)}%`;
+}
+
+function signed(value: number) {
+  if (value !== 0 && Math.abs(value) < 0.005) return value < 0 ? "Between −0.01 and 0" : "Between 0 and +0.01";
+  return (value > 0 ? "+" : "") + formatDecimal(value, 2);
 }

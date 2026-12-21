@@ -91,7 +91,7 @@ public sealed class MeridianTradeData : BaseData
                 Time = marketEvent.Timestamp.UtcDateTime,
                 Value = trade.Price,
                 TradePrice = trade.Price,
-                TradeSize = (decimal)trade.Size,
+                TradeSize = trade.Quantity,
                 Exchange = trade.Venue ?? string.Empty,
                 Conditions = new List<string>(),
                 SequenceNumber = trade.SequenceNumber,

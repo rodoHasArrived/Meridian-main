@@ -92,7 +92,7 @@ public class PolygonSequenceIntegrityTests
         client.ProcessTestMessage(
             """[{"ev":"T","sym":"AAPL","p":150.25,"s":100,"t":1704067200000,"i":"trade-1","x":4,"q":100}]""");
         client.ProcessTestMessage(
-            """[{"ev":"T","sym":"AAPL","p":150.30,"s":50,"t":1704067201000,"i":"trade-2","x":11,"q":100}]""");
+            """[{"ev":"T","sym":"AAPL","p":150.30,"s":50,"t":1704067201000,"i":"trade-2","x":7,"q":100}]""");
 
         _publishedEvents.Where(e => e.Type == MarketEventType.Trade).Should().ContainSingle(
             "Polygon q is unique per ticker, so a duplicate cannot become a fresh stream through i or x");
@@ -114,7 +114,7 @@ public class PolygonSequenceIntegrityTests
         client.ProcessTestMessage(
             """[{"ev":"T","sym":"AAPL","p":150.25,"s":100,"t":1704067200000,"i":"trade-1","x":4,"q":101}]""");
         client.ProcessTestMessage(
-            """[{"ev":"T","sym":"AAPL","p":150.30,"s":50,"t":1704067201000,"i":"trade-2","x":11,"q":99}]""");
+            """[{"ev":"T","sym":"AAPL","p":150.30,"s":50,"t":1704067201000,"i":"trade-2","x":7,"q":99}]""");
 
         _publishedEvents.Where(e => e.Type == MarketEventType.Trade).Should().ContainSingle(
             "Polygon q must be compared across changing trade ids and execution venues for one ticker");

@@ -77,10 +77,14 @@ public sealed class JsonlAppendStreamTests : TempDirectoryTestBase
         new FileInfo(dayFile).Length.Should().BeGreaterThan(prefixLength, "later batches append new bytes");
         HashPrefix(dayFile, prefixLength).Should().Equal(prefixHash,
             "appending must never rewrite previously written bytes");
-        // The only other file is the stateless cross-process writer lock beside the source.
+        // Writers share a seal lease in addition to the per-partition append lock.
         Directory.GetFiles(TestDataRoot, "*", SearchOption.AllDirectories)
             .Where(f => !f.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
-            .Should().Equal([JsonlWriterLock.PathFor(dayFile)], "append-stream mode must not create copy-on-write temp files");
+            .Should().BeEquivalentTo(new[]
+            {
+                JsonlWriterLock.PathFor(dayFile),
+                Path.Combine(TestDataRoot, "_lifecycle", "research-partitions.lock")
+            }, "append-stream mode must not create copy-on-write temp files");
     }
 
     [Fact]

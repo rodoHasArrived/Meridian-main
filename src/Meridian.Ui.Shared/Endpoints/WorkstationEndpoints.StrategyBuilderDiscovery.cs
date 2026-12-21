@@ -32,7 +32,7 @@ public static partial class WorkstationEndpoints
                 statusCode: result.Rows is null ? StatusCodes.Status400BadRequest : StatusCodes.Status200OK);
         })
         .WithName("RunStrategyBuilderDiscoveryScreen")
-        .DeclareNonMutating("Reads stored daily bars and the Security Master through read-only paths and evaluates the posted screen in memory; nothing is stored, no run is recorded and no trading authority is granted. Saving a screen or freezing a population are separate routes.")
+        .DeclareNonMutating("Reads stored daily bars, the Security Master and retained EDGAR research datasets through read-only paths and evaluates the posted screen in memory; nothing is stored, no run is recorded and no trading authority is granted. Saving a screen or freezing a population are separate routes.")
         .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<StrategyBuilderDiscoveryResponse>(200)

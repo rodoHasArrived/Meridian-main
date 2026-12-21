@@ -90,6 +90,7 @@ public sealed class AccountingFeatureModuleTests
             "FundTrialBalance",
             "PostedLedger",
             "LedgerExplorer",
+            "MarginControl",
             "FundReconciliation",
             "FundAuditTrail",
             "SecurityInstrumentExplorer");

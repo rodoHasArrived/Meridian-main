@@ -1,9 +1,9 @@
 # ADR-019: Production Support Matrix and Typed Deployment Posture
 
-**Status:** Accepted (core-team sign-off 2026-10-20; this signature is the `PRD-000` "signed support matrix" artifact, recorded as `DEC-PRD000-SUPPORT-MATRIX-001`)
+**Status:** Accepted (core-team sign-off 2026-10-20; SFTP scope amended 2026-12-18 by decision owner Andrew, recorded as `DEC-PRD104-SFTP-001`)
 **Date:** 2026-07-12
 **Owner:** core-team
-**Reviewed:** 2026-10-20
+**Reviewed:** 2026-12-18
 **First-release scope amendment:** 2026-11-14 (`DEC-PRD014-FIRST-ENVELOPE-001`; Windows x64 only for v0.1.0 and its release candidates)
 **Deciders:** core-team
 **Supersedes:** —
@@ -51,7 +51,7 @@ remote multi-node topology is close to certifiable.
 | UI | Browser workstation served over loopback by the local host, plus the WPF desktop shell (co-equal lanes over shared contracts) | Any remotely served workstation origin |
 | Auth / tenancy | `AuthenticationMode.Required` (packaged/customer builds already default to it); one company per isolated deployment | `Optional` auth outside dev/test; cross-tenant shared deployments (until `PRD-001` tenant partitioning completes) |
 | Storage | Local WAL / atomic-file stores under the resolved `DataRoot`; supervisor-managed dedicated **local** PostgreSQL for the domains that require it (fund accounts, fund structure, security master, direct lending). An explicitly configured `external` local PostgreSQL mode is supported as a non-owning compatibility posture. | Remote/managed database topologies; any in-memory, null, or no-op store in a production posture |
-| Providers | Approved HTTPS provider connections through the existing connection registry | SFTP (`PRD-104`), QuantLab in-process script execution (`PRD-012`) |
+| Providers | Approved HTTPS provider connections through the existing connection registry; SFTP ETL through the real, certified adapter (`PRD-104`) | QuantLab in-process script execution (`PRD-012`) |
 
 Everything in the right-hand column stays in the repository as labeled experimental material and
 must be rejected — not silently degraded — when a production posture selects it. `PRD-013`
@@ -62,6 +62,16 @@ Under this decision the `PRD-000` completion evidence item "a `ProductionApi` in
 that starts successfully" is re-scoped to: the **supported local-workstation posture composes and
 starts**, and every experimental posture **fails closed with a diagnostic naming the prohibited
 bindings**. Sign-off on this ADR ratifies that amendment.
+
+#### SFTP production-envelope amendment (2026-12-18)
+
+Decision owner Andrew approved including SFTP in the v1 production envelope, recorded as
+`DEC-PRD104-SFTP-001`. This supersedes the earlier SFTP exclusion in the provider row above:
+SFTP is now in scope, not an experimental topology. Inclusion is not a claim that the real adapter
+is already packaged or certified. `PRD-104` remains open for shared vault credential resolution,
+host-key validation, cancellation, timeout/retry, real-adapter packaging, integration evidence,
+and release-commit verification. Until those gates pass, builds must retain the existing
+fail-closed behavior and no release may claim certified SFTP support.
 
 #### First-release architecture scope (2026-11-14)
 

@@ -182,6 +182,44 @@ class CurrentRepositoryNavigationTests(unittest.TestCase):
             self.assertTrue(set(route) == set(existing[0]))
         self.assertIn("docs/domain/contractual-cash-flow-projection.md", actual["instrument-economics"]["authoritativeDocs"])
 
+    def test_every_route_points_at_assets_that_exist(self):
+        """A route that names a missing doc, project, symbol, skill or agent sends an assistant nowhere."""
+        projects = {item["name"] for item in self.data["projects"]}
+        subsystems = {item["id"] for item in self.data["subsystems"]}
+        for seed in nav.TASK_ROUTE_SEEDS:
+            # build_routes drops an unknown symbol silently, so check the seed itself.
+            unknown = set(seed["startSymbols"]) - {item["name"] for item in nav.SYMBOL_CATALOG}
+            self.assertFalse(unknown, f"{seed['id']} names symbols missing from SYMBOL_CATALOG: {sorted(unknown)}")
+        for route in self.data["taskRoutes"]:
+            with self.subTest(route=route["id"]):
+                missing_docs = [path for path in route["authoritativeDocs"] if not (ROOT / path).is_file()]
+                self.assertFalse(missing_docs, f"missing authoritative docs: {missing_docs}")
+                self.assertTrue(route["authoritativeDocs"], "a route must name at least one authoritative doc")
+                self.assertFalse(set(route["startProjects"]) - projects)
+                self.assertFalse(set(route["subsystems"]) - subsystems)
+                for symbol in route["startSymbols"]:
+                    self.assertTrue((ROOT / symbol["path"]).is_file(), symbol["path"])
+                skill = route["recommendedSkill"]
+                self.assertTrue((ROOT / ".claude/skills" / skill / "SKILL.md").is_file(), f"unknown skill {skill}")
+                agent = route["recommendedAgent"]
+                self.assertTrue(any((ROOT / ".github/agents" / f"{agent}{suffix}").is_file()
+                                    for suffix in (".md", ".agent.md")), f"unknown agent {agent}")
+                keywords = route["keywords"]
+                self.assertEqual(len(keywords), len({item.strip().lower() for item in keywords}), "duplicate keyword")
+
+    def test_every_seeded_subsystem_is_reachable_through_a_task_route(self):
+        """Execution/risk and backtesting had a subsystem but no route, so tasks there got no docs or skill."""
+        routed = {subsystem for route in self.data["taskRoutes"] for subsystem in route["subsystems"]}
+        self.assertFalse(set(nav.SUBSYSTEM_SEEDS) - routed,
+                         "Add a TASK_ROUTE_SEEDS entry for each subsystem without a route.")
+
+    def test_removing_a_route_leaves_its_subsystem_unreachable_and_is_detected(self):
+        seeds = [seed for seed in nav.TASK_ROUTE_SEEDS if seed["id"] != "backtesting-work"]
+        with patch.object(nav, "TASK_ROUTE_SEEDS", seeds):
+            routes = nav.build_routes(self.data["subsystems"], self.data["symbols"])
+        routed = {subsystem for route in routes for subsystem in route["subsystems"]}
+        self.assertIn("backtesting-research", set(nav.SUBSYSTEM_SEEDS) - routed)
+
     def test_task_routing_consumer_recognizes_financial_work_and_source_paths(self):
         cases = [("Review accounting preparation and reconciliation close", "accounting-operations", "Meridian.FinancialOperations"),
                  ("Review instrument economics cash-flow and reference data", "instrument-economics", "Meridian.Instruments"),

@@ -7,10 +7,8 @@ namespace Meridian.FinancialOperations.Reconciliation;
 /// and surfaces as a break rather than being silently (mis)matched against a base-currency balance.
 /// </summary>
 /// <remarks>
-/// This lives inside the financial-operations layer so the reconciliation pipeline does not take a
-/// dependency on the execution layer's async <c>IFxRateProvider</c>. The two seams are intentionally
-/// distinct: execution/ledger translation is async and quote-timestamped, while reconciliation needs
-/// a synchronous, fail-closed lookup during row mapping.
+/// This lives inside the financial-operations layer, next to the reconciliation pipeline that
+/// consumes it: row mapping needs a synchronous, fail-closed lookup.
 /// </remarks>
 public interface IReconciliationFxRateProvider
 {

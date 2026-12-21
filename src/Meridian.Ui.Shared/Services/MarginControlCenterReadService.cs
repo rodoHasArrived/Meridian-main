@@ -50,7 +50,10 @@ public sealed class MarginControlCenterReadService(
             .ThenBy(static item => item.Snapshot.AccountId, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        var accounts = latestAccounts.Select(item => BuildAccount(item, now, certifications)).ToArray();
+        var accounts = latestAccounts
+            .Select(item => BuildAccount(item, now, certifications))
+            .Select(static account => account with { CertificationReadiness = MarginCertificationReadiness.Evaluate(account) })
+            .ToArray();
         var providerGroups = accounts.ToLookup(static account => account.ProviderId, StringComparer.OrdinalIgnoreCase);
         var primes = providerGroups
             .SelectMany(provider => provider
@@ -85,7 +88,8 @@ public sealed class MarginControlCenterReadService(
                 ? "Import or schedule an Alpaca or IB Flex statement containing account and position sections."
                 : alerts.Any(static alert => alert.Severity == "Critical")
                     ? "Review critical provider margin restrictions and contact the broker before changing exposure."
-                    : "Review provider-versus-shadow variance, then certify eligible end-of-day account snapshots.");
+                    : "Review provider-versus-shadow variance, then certify eligible end-of-day account snapshots.",
+            CertificationReadyAccountCount: accounts.Count(static account => account.CertificationReadiness?.CanCertify == true));
     }
 
     public async Task<MarginCertificationResultDto> CertifyAsync(
@@ -110,14 +114,12 @@ public sealed class MarginControlCenterReadService(
             throw new KeyNotFoundException("The margin account snapshot is not available.");
         if (account.AsOf != request.AsOf || !string.Equals(account.EvidencePath, request.EvidencePath, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The margin snapshot changed; refresh before certifying it.");
-        if (account.SnapshotPhase != "EndOfDay")
-            throw new InvalidOperationException("Intraday snapshots are provisional and cannot be certified as end of day.");
-        if (account.CertificationState == "StaleEvidence")
-            throw new InvalidOperationException("The margin snapshot is stale; fetch current provider evidence before certification.");
-        if (account.ActivityComplete == false)
-            throw new InvalidOperationException("The activity cursor is incomplete; fetch the account again before certification.");
-        if (account.RiskLevel == "Critical")
-            throw new InvalidOperationException("Critical provider margin conditions must be resolved before certification.");
+        // Enforce the same rule the read view publishes, so a refusal here is always the reason the
+        // operator was already shown. A certified snapshot is refused rather than re-stamped, which
+        // keeps the original certifier, time and note as retained evidence.
+        var readiness = account.CertificationReadiness ?? MarginCertificationReadiness.Evaluate(account);
+        if (!readiness.CanCertify)
+            throw new InvalidOperationException(readiness.Reason);
 
         var result = new MarginCertificationResultDto(
             ProviderId: account.ProviderId,
@@ -184,8 +186,32 @@ public sealed class MarginControlCenterReadService(
         if (riskLevel == "Normal" && borrowFinancing?.RecallsAndUnavailable.Any(static recall => recall.Urgency == "Due") == true)
             riskLevel = "Warning";
 
-        var positionContributions = records
-            .GroupBy(static record => record.Symbol, StringComparer.OrdinalIgnoreCase)
+        var groups = records.ToLookup(static record => record.Symbol, StringComparer.OrdinalIgnoreCase);
+        // Direct scans cost less for one or two symbols. Avoid indexing empty statements.
+        var empty = taxLots.Length == 0 && activities.Length == 0 && borrowPositions.Length == 0
+            ? new PositionEvidence()
+            : null;
+        var bySymbol = groups.Count > 2 && empty is null
+            ? IndexPositionEvidence(groups, taxLots, activities, borrowPositions)
+            : null;
+
+        PositionEvidence EvidenceFor(string symbol)
+        {
+            if (empty is not null)
+                return empty;
+            if (bySymbol is not null)
+                return bySymbol[symbol];
+
+            return new PositionEvidence
+            {
+                Borrow = borrowPositions.FirstOrDefault(position => string.Equals(position.Symbol, symbol, StringComparison.OrdinalIgnoreCase)),
+                Lots = taxLots.Count(lot => string.Equals(lot.Symbol, symbol, StringComparison.OrdinalIgnoreCase)),
+                Options = activities.Count(activity => activity.Option is not null &&
+                                                       string.Equals(activity.Symbol, symbol, StringComparison.OrdinalIgnoreCase))
+            };
+        }
+
+        var positionContributions = groups
             .Select(group => BuildPositionContribution(
                 group.Key,
                 group.Sum(static record => record.Quantity),
@@ -194,10 +220,7 @@ public sealed class MarginControlCenterReadService(
                 group.Sum(static record => record.CashAmount != 0m ? record.CashAmount : record.Quantity * record.Price),
                 ResolvePositionCurrency(group),
                 snapshot.MarginRegime,
-                borrowPositions.FirstOrDefault(position => string.Equals(position.Symbol, group.Key, StringComparison.OrdinalIgnoreCase)),
-                taxLots.Count(lot => string.Equals(lot.Symbol, group.Key, StringComparison.OrdinalIgnoreCase)),
-                activities.Count(activity => activity.Option is not null &&
-                                             string.Equals(activity.Symbol, group.Key, StringComparison.OrdinalIgnoreCase))))
+                EvidenceFor(group.Key)))
             .OrderByDescending(static contribution => Math.Abs(contribution.ShadowMaintenanceMargin))
             .ThenBy(static contribution => contribution.Symbol, StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -277,15 +300,53 @@ public sealed class MarginControlCenterReadService(
             : new ShadowRequirement("Meridian standard Reg T estimate", initial, maintenance);
     }
 
+    private sealed class PositionEvidence
+    {
+        public BrokerageBorrowPositionSnapshotDto? Borrow { get; set; }
+        public int Lots { get; set; }
+        public int Options { get; set; }
+    }
+
+    private static Dictionary<string, PositionEvidence> IndexPositionEvidence(
+        ILookup<string, StatementCanonicalRecord> groups,
+        BrokerageTaxLotSnapshotDto[] lots,
+        BrokerageActivityEventDto[] activities,
+        BrokerageBorrowPositionSnapshotDto[] borrows)
+    {
+        // Limit the index to held symbols. Account totals still include all admitted evidence.
+        var index = new Dictionary<string, PositionEvidence>(groups.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var group in groups)
+            index.Add(group.Key, new PositionEvidence());
+
+        foreach (var lot in lots)
+        {
+            if (lot.Symbol is not null && index.TryGetValue(lot.Symbol, out var evidence))
+                evidence.Lots++;
+        }
+
+        foreach (var activity in activities)
+        {
+            if (activity.Option is not null && activity.Symbol is not null && index.TryGetValue(activity.Symbol, out var evidence))
+                evidence.Options++;
+        }
+
+        foreach (var borrow in borrows)
+        {
+            // The first matching record wins even when its rate is missing.
+            if (borrow.Symbol is not null && index.TryGetValue(borrow.Symbol, out var evidence))
+                evidence.Borrow ??= borrow;
+        }
+
+        return index;
+    }
+
     private static MarginPositionContributionDto BuildPositionContribution(
         string symbol,
         decimal quantity,
         decimal marketValue,
         string? currency,
         BrokerageMarginRegime regime,
-        BrokerageBorrowPositionSnapshotDto? borrow,
-        int taxLotCount,
-        int optionCount)
+        PositionEvidence evidence)
     {
         var absoluteValue = Math.Abs(marketValue);
         var (initialRate, maintenanceRate) = regime switch
@@ -301,10 +362,10 @@ public sealed class MarginControlCenterReadService(
             MarketValue: marketValue,
             ShadowInitialMargin: absoluteValue * initialRate,
             ShadowMaintenanceMargin: absoluteValue * maintenanceRate,
-            BorrowStatus: borrow?.Status.ToString(),
-            BorrowRate: borrow?.BorrowRate,
-            TaxLotCount: taxLotCount,
-            OptionLifecycleEventCount: optionCount,
+            BorrowStatus: evidence.Borrow?.Status.ToString(),
+            BorrowRate: evidence.Borrow?.BorrowRate,
+            TaxLotCount: evidence.Lots,
+            OptionLifecycleEventCount: evidence.Options,
             SecurityId: null,
             SecurityMasterSource: "ProviderStatementSymbolUnresolved",
             Currency: currency);

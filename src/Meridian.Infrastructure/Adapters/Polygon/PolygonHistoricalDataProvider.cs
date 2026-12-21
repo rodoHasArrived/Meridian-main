@@ -35,7 +35,7 @@ namespace Meridian.Infrastructure.Adapters.Polygon;
     EnvironmentVariables = new[] { "POLYGON_API_KEY", "POLYGON__APIKEY" },
     DisplayName = "API Key",
     Description = "Polygon.io API key from https://polygon.io/dashboard/api-keys")]
-public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataProvider, IHistoricalAcquisitionEvidenceProvider
+public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataProvider, IHistoricalDataProvider, IHistoricalAcquisitionEvidenceProvider
 {
     private const string BaseUrl = PolygonEndpoints.RestBase;
 
@@ -61,7 +61,8 @@ public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataPr
     /// </summary>
     public override HistoricalDataCapabilities Capabilities { get; } = HistoricalDataCapabilities.BarsOnly with
     {
-        Intraday = true
+        Intraday = true,
+        Trades = true
     };
 
 
@@ -187,7 +188,7 @@ public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataPr
 
     private async Task<IReadOnlyList<T>> GetAllPagesAsync<T>(
         string url, string symbol, string dataType, CancellationToken ct,
-        PageBudget? budget = null, Action<PolygonResponse<T>, string>? inspect = null)
+        PageBudget? budget = null, Action<PolygonResponse<T>, string>? inspect = null, int? stopAfter = null)
     {
         budget ??= new PageBudget();
         var results = new List<T>();
@@ -258,6 +259,8 @@ public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataPr
             }
             if (page.Results is not null)
                 results.AddRange(page.Results);
+            if (stopAfter is { } count && results.Count >= count)
+                break;
             nextUrl = page.NextUrl;
         }
 
@@ -334,6 +337,9 @@ public sealed partial class PolygonHistoricalDataProvider : BaseHistoricalDataPr
 
         [JsonPropertyName("status")]
         public string? Status { get; set; }
+
+        [JsonPropertyName("count")]
+        public int? Count { get; set; }
 
         [JsonPropertyName("resultsCount")]
         public int? ResultsCount { get; set; }

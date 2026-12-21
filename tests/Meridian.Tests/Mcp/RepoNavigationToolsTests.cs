@@ -249,8 +249,11 @@ public sealed class RepoNavigationToolsTests : IDisposable
     {
         var result = ToolsForCommittedCatalog().RouteTask(task);
 
-        if (subsystem is null)
+        // A route can match on its own keywords when no subsystem does (CI, docs and test tasks).
+        if (subsystem is null && route is null)
             result.Should().Contain("No subsystem or task route matched").And.NotContain("**Subsystem:**");
+        else if (subsystem is null)
+            result.Should().NotContain("**Subsystem:**").And.NotContain("No subsystem or task route matched");
         else
             result.Should().MatchRegex($@"\*\*Subsystem:\*\* [^\r\n]+ \(`{subsystem}`, score {subsystemScore}\)");
         if (route is null)

@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import type { QuotesSnapshotItem } from "@/types/market-data";
+import { isNewerPublication, isOlderSnapshot, quoteFeedLabel, retainLatestQuote } from "./quote-publication";
+
+const quote: QuotesSnapshotItem = {
+  symbol: "PREF", streamId: "POLYGON", sequenceNumber: 900,
+  timestamp: "2026-12-07T14:30:04.001Z", bidPrice: 24.80, bidSize: 300, askPrice: 25.20, askSize: 100,
+  midPrice: 25, spread: 0.40, lastTradeTimestamp: null, lastPrice: null, lastSize: null, session: null, venue: null,
+  origin: { feed: "stocks:live", sizeUnit: "Shares", bidExchange: null, askExchange: null,
+    participantTime: null, indicators: null, condition: null, tape: 1 }
+};
+
+describe("quote receipt ordering", () => {
+  it("keeps a withdrawal when a delayed response brings a newer print and an older BBO", () => {
+    const empty = { ...quote, timestamp: "2026-12-07T14:30:04.002Z", sequenceNumber: 901,
+      bidPrice: 0, bidSize: 0, askPrice: 0, askSize: 0, midPrice: null, spread: null };
+    const print = { ...quote, lastTradeTimestamp: "2026-12-07T14:30:05.000Z", lastPrice: 25, lastSize: 0.5 };
+    expect(retainLatestQuote(print, empty)).toMatchObject({ bidPrice: 0, askPrice: 0, lastPrice: 25, lastSize: 0.5 });
+    expect(retainLatestQuote(quote, empty)).toEqual(empty);
+    expect(retainLatestQuote({ ...quote, timestamp: "2026-12-07T14:30:04.003Z" }, empty)).toMatchObject({ askPrice: 25.20 });
+  });
+
+  it("orders snapshots to 100 ns while keeping execution time independent of publication time", () => {
+    const current = "2026-12-07T14:30:04.0020002+00:00";
+    expect(isOlderSnapshot("2026-12-07T09:30:04.0020001-05:00", current)).toBe(true);
+    expect(isOlderSnapshot("2026-12-07T14:30:04.0020003Z", current)).toBe(false);
+    expect(isOlderSnapshot("invalid", current)).toBe(true);
+    const newerBook = { ...quote, timestamp: current, lastPrice: 25, lastTradeTimestamp: quote.timestamp, lastSize: 1000 };
+    expect(retainLatestQuote(quote, newerBook)).toMatchObject({ timestamp: current, lastPrice: null, lastSize: null });
+    const correction = { ...quote, lastPrice: 24.75, lastSize: 800, lastTradeTimestamp: quote.timestamp };
+    expect(retainLatestQuote(correction, newerBook)).toMatchObject({ timestamp: current, lastPrice: 24.75, lastSize: 800 });
+    const fallback = { ...correction, lastTradeTimestamp: "2026-12-07T14:30:00Z" };
+    expect(retainLatestQuote(fallback, newerBook).lastTradeTimestamp).toBe(fallback.lastTradeTimestamp);
+  });
+
+  it("only uses sequences from the same feed to reopen a side at the same instant", () => {
+    const bidOnly = { ...quote, askPrice: 0, askSize: 0, midPrice: null, spread: null, sequenceNumber: 1 };
+    const delayed = { ...quote, origin: { ...quote.origin!, feed: "stocks:delayed" } };
+    expect(isNewerPublication(delayed, bidOnly)).toBe(false);
+    expect(isNewerPublication(quote, bidOnly)).toBe(true);
+    expect(quoteFeedLabel(delayed, "Unknown")).toBe("POLYGON · stocks:delayed");
+  });
+});

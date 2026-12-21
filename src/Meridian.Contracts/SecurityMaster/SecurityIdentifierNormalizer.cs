@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Linq;
 using System.Text;
 
@@ -10,6 +11,8 @@ namespace Meridian.Contracts.SecurityMaster;
 /// </summary>
 public static class SecurityIdentifierNormalizer
 {
+    private static readonly SearchValues<char> AsciiAlphaNumeric = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+
     /// <summary>
     /// Identifiers whose value is meaningful only inside the supplied provider namespace.
     /// Provider distinguishes only ProviderSymbol identities, matching validation's duplicate
@@ -189,10 +192,15 @@ public static class SecurityIdentifierNormalizer
     // either side of the backfill.
     private static string StripNonAlphanumeric(string value)
     {
+        // Order valuation checks even ordinary equity tickers for OCC routing.
+        // Keep the normalized input when there are no separators to strip.
+        if (IsAsciiAlphaNumeric(value))
+            return value;
+
         var builder = new StringBuilder(value.Length);
         foreach (var character in value)
         {
-            if (character is (>= 'A' and <= 'Z') or (>= '0' and <= '9'))
+            if (AsciiAlphaNumeric.Contains(character))
             {
                 builder.Append(character);
             }
@@ -370,14 +378,14 @@ public static class SecurityIdentifierNormalizer
             return false;
         }
 
-        var root = normalized[..rootLength];
-        if (!root.All(static character => character is >= 'A' and <= 'Z'))
+        var root = normalized.AsSpan(0, rootLength);
+        if (root.ContainsAnyExceptInRange('A', 'Z'))
         {
             return false;
         }
 
-        var expiry = normalized.Substring(rootLength, 6);
-        if (!expiry.All(static character => character is >= '0' and <= '9'))
+        var expiry = normalized.AsSpan(rootLength, 6);
+        if (expiry.ContainsAnyExceptInRange('0', '9'))
         {
             return false;
         }
@@ -388,8 +396,8 @@ public static class SecurityIdentifierNormalizer
             return false;
         }
 
-        var strike = normalized[(rootLength + 7)..];
-        return strike.Length == 8 && strike.All(static character => character is >= '0' and <= '9');
+        var strike = normalized.AsSpan(rootLength + 7);
+        return strike.Length == 8 && !strike.ContainsAnyExceptInRange('0', '9');
     }
 
     private static bool ValidateLei(string normalized)
@@ -465,7 +473,7 @@ public static class SecurityIdentifierNormalizer
     }
 
     private static bool IsAsciiAlphaNumeric(string value)
-        => value.All(static character => character is (>= 'A' and <= 'Z') or (>= '0' and <= '9'));
+        => !value.AsSpan().ContainsAnyExcept(AsciiAlphaNumeric);
 
     private static bool ValidateUti(string normalized)
     {

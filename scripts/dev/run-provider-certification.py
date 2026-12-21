@@ -356,8 +356,12 @@ def main() -> int:
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     dirty = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True)
     untracked = subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard"], cwd=ROOT, text=True).splitlines()
-    if dirty or untracked_source_files(untracked):
-        parser.error("Source changes are not committed; certification requires an exact clean revision, including untracked source inputs.")
+    untracked_sources = untracked_source_files(untracked)
+    if dirty or untracked_sources:
+        details = [f"tracked: {line!r}" for line in dirty.splitlines()]
+        details.extend(f"untracked source: {path!r}" for path in untracked_sources)
+        parser.error("Source changes are not committed; certification requires an exact clean revision, "
+                     "including untracked source inputs.\n" + "\n".join(details))
     replay = packet_summary(args.reproduce.resolve(), revision) if args.reproduce else None
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)

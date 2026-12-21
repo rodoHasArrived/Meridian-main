@@ -153,6 +153,9 @@ public sealed class InMemoryFundAccountServiceContractTests : FundAccountService
     public Task GetReadinessAsync_MarginAccountWithoutSnapshot_FlagsCriticalMarginIssue() => GetReadinessAsync_MarginAccountWithoutSnapshot_FlagsCriticalMarginIssue_Core();
 
     [Fact]
+    public Task GetReadinessAsync_UnsafeMarginSnapshot_RetainsRiskAndEvidence() => GetReadinessAsync_UnsafeMarginSnapshot_RetainsRiskAndEvidence_Core();
+
+    [Fact]
     public Task RecordMarginSnapshotAsync_LowercaseCurrency_NormalizesToUppercase() => RecordMarginSnapshotAsync_LowercaseCurrency_NormalizesToUppercase_Core();
 
     [Fact]
@@ -202,6 +205,18 @@ public sealed class InMemoryFundAccountServiceContractTests : FundAccountService
 
     [Fact]
     public Task RecordMarginSnapshotAsync_CorrectedEffectiveTimeAlreadyOccupied_RejectsWithoutReplacing() => RecordMarginSnapshotAsync_CorrectedEffectiveTimeAlreadyOccupied_RejectsWithoutReplacing_Core();
+
+    [Fact]
+    public Task RecordMarginSnapshotAsync_DifferentCorrelationAtSameTime_RejectsWithoutReplacing() => RecordMarginSnapshotAsync_DifferentCorrelationAtSameTime_RejectsWithoutReplacing_Core();
+
+    [Fact]
+    public Task RecordMarginSnapshotAsync_ConcurrentDifferentCorrelationsAtSameTime_RetainsOne() => RecordMarginSnapshotAsync_ConcurrentDifferentCorrelationsAtSameTime_RetainsOne_Core();
+
+    [Fact]
+    public Task IngestStatements_ReusedIdentityAcrossAccounts_RejectsWithoutWriting() => IngestStatements_ReusedIdentityAcrossAccounts_RejectsWithoutWriting_Core();
+
+    [Fact]
+    public Task IngestBankStatementAsync_FeedReceiptFreezesSupersededAuthority() => IngestBankStatementAsync_FeedReceiptFreezesSupersededAuthority_Core();
     [Fact]
     public Task Reconciliation_CorrectedEvidenceClearsOnlyMatchingActiveScopeAndRetainsHistory()
         => Reconciliation_CorrectedEvidenceClearsOnlyMatchingActiveScopeAndRetainsHistory_Core();
