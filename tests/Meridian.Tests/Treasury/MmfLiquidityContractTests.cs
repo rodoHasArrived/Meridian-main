@@ -10,7 +10,8 @@ namespace Meridian.Tests.Treasury;
 public sealed class MmfLiquidityContractTests
 {
     private sealed record Fund(
-        string Name, int? Wam, bool Active, MmfLiquidityState? Override, MmfLiquidityState Expected)
+        string Name, int? Wam, bool Active, MmfLiquidityState? Override, MmfLiquidityState Expected,
+        string? Family = "TREASURY", bool SweepEligible = false, bool LiquidityFee = true)
     {
         public Guid Id { get; } = Guid.NewGuid();
     }
@@ -19,15 +20,17 @@ public sealed class MmfLiquidityContractTests
     // by either backend. A hold and a maturity cap answer different questions.
     private readonly Fund[] _funds =
     [
-        new("At limit", 60, true, null, MmfLiquidityState.Liquid),
-        new("Beyond limit", 61, true, null, MmfLiquidityState.Restricted),
-        new("Missing maturity", null, true, null, MmfLiquidityState.Liquid),
+        new("At limit", 60, true, null, MmfLiquidityState.Liquid, SweepEligible: true),
+        new("Beyond limit", 61, true, null, MmfLiquidityState.Restricted, Family: "OTHER", LiquidityFee: false),
+        new("Missing maturity", null, true, null, MmfLiquidityState.Liquid, Family: null),
         new("Redemptions suspended", 12, true, MmfLiquidityState.Suspended, MmfLiquidityState.Suspended),
         new("Restricted despite short maturity", 5, true, MmfLiquidityState.Restricted, MmfLiquidityState.Restricted),
         new("Restricted pending data", null, true, MmfLiquidityState.Restricted, MmfLiquidityState.Restricted),
         new("Explicit release", 90, true, MmfLiquidityState.Liquid, MmfLiquidityState.Liquid),
         new("Deactivated after release", 15, false, MmfLiquidityState.Liquid, MmfLiquidityState.Inactive),
-        new("Operationally inactive", 30, true, MmfLiquidityState.Inactive, MmfLiquidityState.Inactive)
+        new("Operationally inactive", 30, true, MmfLiquidityState.Inactive, MmfLiquidityState.Inactive),
+        new("Identical", 15, false, null, MmfLiquidityState.Inactive),
+        new("Identical", 15, false, null, MmfLiquidityState.Inactive)
     ];
 
     [Fact]
@@ -36,8 +39,8 @@ public sealed class MmfLiquidityContractTests
         var service = new InMemoryMoneyMarketFundService();
         foreach (var fund in _funds)
         {
-            await service.RegisterAsync(fund.Id, fund.Name, "USD", "TREASURY", false, fund.Wam,
-                hasLiquidityFee: true, isActive: fund.Active, liquidityStateOverride: fund.Override);
+            await service.RegisterAsync(fund.Id, fund.Name, "USD", fund.Family, fund.SweepEligible, fund.Wam,
+                hasLiquidityFee: fund.LiquidityFee, isActive: fund.Active, liquidityStateOverride: fund.Override);
         }
 
         await AssertLiquidityContractAsync(service, service);
@@ -57,8 +60,8 @@ public sealed class MmfLiquidityContractTests
         var writer = new PostgresMoneyMarketFundStore(options);
         foreach (var fund in _funds)
         {
-            await writer.UpsertFundAsync(fund.Id, fund.Name, "USD", "TREASURY", false, fund.Wam,
-                true, fund.Active, DateTimeOffset.UnixEpoch, null, 1);
+            await writer.UpsertFundAsync(fund.Id, fund.Name, "USD", fund.Family, fund.SweepEligible, fund.Wam,
+                fund.LiquidityFee, fund.Active, DateTimeOffset.UnixEpoch, null, 1);
             if (fund.Override is { } state)
                 await writer.UpsertLiquidityOverrideAsync(fund.Id, state);
         }
@@ -107,5 +110,24 @@ public sealed class MmfLiquidityContractTests
         var suspended = await funds.SearchAsync(new MmfSearchQuery(
             LiquidityState: MmfLiquidityState.Suspended, MaxWamDays: 60));
         suspended.Should().ContainSingle().Which.DisplayName.Should().Be("Redemptions suspended");
+
+        var sweep = await funds.SearchAsync(new MmfSearchQuery(
+            FundFamily: " treasury ", IsSweepEligible: true, HasLiquidityFee: true,
+            LiquidityState: MmfLiquidityState.Liquid));
+        sweep.Should().ContainSingle().Which.DisplayName.Should().Be("At limit");
+
+        var noFee = await funds.SearchAsync(new MmfSearchQuery(
+            FundFamily: "OTHER", IsSweepEligible: false, HasLiquidityFee: false));
+        noFee.Should().ContainSingle().Which.DisplayName.Should().Be("Beyond limit");
+        var noFamily = await funds.SearchAsync(new MmfSearchQuery(FundFamily: "  "));
+        noFamily.Should().ContainSingle().Which.DisplayName.Should().Be("Missing maturity");
+        (await funds.SearchAsync(new MmfSearchQuery(FundFamily: "missing"))).Should().BeEmpty();
+
+        var page = await funds.SearchAsync(new MmfSearchQuery(Skip: 1, Take: 3));
+        page.Select(f => f.DisplayName).Should().Equal("Beyond limit", "Explicit release", "Missing maturity");
+        var all = await funds.SearchAsync(new MmfSearchQuery(ActiveOnly: false));
+        all.Select(f => (f.DisplayName, f.SecurityId)).Should().Equal(_funds
+            .OrderBy(f => f.Name, StringComparer.Ordinal).ThenBy(f => f.Id)
+            .Select(f => (f.Name, f.Id)));
     }
 }

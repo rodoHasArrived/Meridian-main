@@ -55,6 +55,8 @@ public interface IFundAccountStore
     // Statement ingestion
     Task InsertCustodianStatementBatchAsync(CustodianStatementBatchDto batch, IReadOnlyList<CustodianPositionLineDto> lines, CancellationToken ct = default);
     Task InsertBankStatementBatchAsync(BankStatementBatchDto batch, IReadOnlyList<BankStatementLineDto> lines, CancellationToken ct = default);
+    Task<BankStatementBatchDto?> GetBankStatementBatchAsync(Guid accountId, Guid batchId, CancellationToken ct = default)
+        => Task.FromException<BankStatementBatchDto?>(new NotSupportedException("Retained bank statement batches are unavailable."));
     Task<IReadOnlyList<CustodianPositionLineDto>> GetCustodianPositionsAsync(Guid accountId, DateOnly asOfDate, CancellationToken ct = default);
     Task<IReadOnlyList<CustodianStatementBatchDto>> GetCustodianStatementBatchesAsync(Guid accountId, DateOnly asOfDate, CancellationToken ct = default);
     Task<CustodianHoldingSnapshotDto?> GetCustodianSnapshotAsync(Guid accountId, DateOnly asOf,
@@ -84,6 +86,10 @@ public interface IFundAccountStore
     Task<IReadOnlyList<AccountSyncHistoryEntryDto>> GetSyncHistoryAsync(Guid accountId, string? capability, CancellationToken ct = default);
 
     // Margin snapshots
-    Task UpsertMarginSnapshotAsync(MarginSnapshotDto snapshot, CancellationToken ct = default);
+    /// <summary>Writes a margin snapshot keyed by account and effective time and returns the retained
+    /// snapshot ID. A row already at that time is replaced only by the same snapshot identity or the same
+    /// correlation ID (case-insensitive), so a concurrent correlated first delivery converges on the row
+    /// that won; any other occupant is rejected.</summary>
+    Task<Guid> UpsertMarginSnapshotAsync(MarginSnapshotDto snapshot, CancellationToken ct = default);
     Task<IReadOnlyList<MarginSnapshotDto>> GetMarginSnapshotsAsync(Guid accountId, CancellationToken ct = default);
 }
