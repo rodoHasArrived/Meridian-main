@@ -15,6 +15,118 @@ public sealed class SecurityMasterBacktestAssetEventSourceTests
     private static readonly DateOnly From = new(2024, 1, 2);
     private static readonly DateOnly Through = new(2024, 1, 5);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BothSources_MapUsdAndPreferCapitalReturnPayload(bool resolverPath)
+    {
+        var query = new Queries();
+        var id = query.Add("ABC");
+        query.Actions[id] =
+        [
+            Action(id, "Dividend", From, cash: 0.25m),
+            Action(id, "ReturnOfCapital", From.AddDays(1), cash: 99m) with
+            {
+                Payload = JsonSerializer.SerializeToElement(new { capitalReturnPerShare = 1.5m })
+            },
+            Action(id, "ReturnOfCapital", Through) with
+            {
+                Payload = JsonSerializer.SerializeToElement(new { capitalReturnPerShare = 2m })
+            }
+        ];
+
+        var events = await Source(query, resolverPath).GetAssetEventsAsync([" abc "], From, Through);
+
+        events.Select(e => (e.Symbol, e.EventType, e.CashPerShare)).Should().Equal(
+            ("ABC", AssetEventType.Dividend, 0.25m),
+            ("ABC", AssetEventType.ReturnOfCapital, 1.5m),
+            ("ABC", AssetEventType.ReturnOfCapital, 2m));
+        events.Select(e => e.EvidenceReferences!.Single().SubjectId).Should().OnlyContain(subject => subject == id.ToString("D"));
+    }
+
+    [Theory]
+    [InlineData(false, "EUR")]
+    [InlineData(true, "EUR")]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    public async Task BothSources_RejectImplicitUsd(bool resolverPath, string? currency)
+    {
+        var query = new Queries();
+        var id = query.Add("ABC");
+        var action = Action(id, "Dividend", From, cash: 1m) with { Currency = currency };
+        query.Actions[id] = [action];
+
+        var load = () => Source(query, resolverPath).LoadAsync(["ABC"], From, Through);
+
+        await load.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{action.CorpActId:D}*USD distribution*");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BothSources_FollowOriginalIdentityAcrossRenameAndTickerReuse(bool resolverPath)
+    {
+        var query = new Queries();
+        var original = query.Add("OLD");
+        var replacement = query.Add("OLD");
+        query.Original = original;
+        query.Details[original] = query.Details[original] with
+        {
+            Identifiers = [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "NEW", true,
+                new DateTimeOffset(2024, 1, 3, 0, 0, 0, TimeSpan.Zero))]
+        };
+        query.Actions[original] =
+        [
+            Action(original, "SymbolChange", From.AddDays(1)),
+            Action(original, "Dividend", Through, cash: 1m)
+        ];
+        query.Actions[replacement] = [Action(replacement, "Dividend", Through, cash: 99m)];
+        var source = Source(query, resolverPath);
+
+        var events = await source.LoadAsync(["OLD"], From, Through);
+        events.Select(e => (e.Symbol, e.TargetSymbol, e.CashPerShare)).Should().Equal(
+            ("OLD", "NEW", 0m), ("NEW", (string?)null, 1m));
+        events.Select(e => e.EvidenceReferences!.Single().SubjectId).Should().OnlyContain(subject => subject == original.ToString("D"));
+
+        var later = await source.GetAssetEventsAsync(["OLD"], Through, Through);
+        later.Single().EvidenceReferences!.Single().SubjectId.Should().Be(replacement.ToString("D"));
+        later.Single().CashPerShare.Should().Be(99m);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BothSources_IdentifyUnsupportedActionBeforeReplay(bool resolverPath)
+    {
+        var query = new Queries();
+        var id = query.Add("ABC");
+        var action = Action(id, "SpinOff", Through);
+        query.Actions[id] = [action];
+
+        var load = () => Source(query, resolverPath).GetAssetEventsAsync(["ABC"], From, Through);
+
+        await load.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{action.CorpActId:D}*SpinOff*not supported*");
+    }
+
+    [Fact]
+    public void StoredEvidence_WithoutSourceOptionsOrReferences_RemainsReadable()
+    {
+        const string descriptorJson = """{"AdjustForCorporateActions":false,"FillTiming":0,"CommissionRate":0.005}""";
+        const string eventJson = """{"EffectiveAt":"2024-01-02T00:00:00Z","Symbol":"ABC","EventType":0,"CashPerShare":0.25}""";
+        var descriptor = JsonSerializer.Deserialize<ExecutionRealismDescriptor>(descriptorJson)!;
+        var dividend = JsonSerializer.Deserialize<AssetEvent>(eventJson)!;
+
+        descriptor.CommissionRate.Should().Be(0.005m);
+        descriptor.ToCanonicalString().Should().NotContain("ApplyStoredCorporateActions=")
+            .And.NotContain("PopulateAssetEventsFromSecurityMaster=");
+        dividend.CashPerShare.Should().Be(0.25m);
+        dividend.EvidenceReferences.Should().BeNull();
+    }
+
+    private static IBacktestAssetEventSource Source(Queries query, bool resolverPath) => resolverPath
+        ? new SecurityMasterAssetEventSource(query, query, NullLogger<SecurityMasterAssetEventSource>.Instance)
+        : new SecurityMasterBacktestAssetEventSource(query, query, query);
+
     [Fact]
     public async Task LoadAsync_ConsumesOnlyConfirmedEffectiveRevisions_AndDeduplicatesEconomics()
     {
@@ -367,8 +479,12 @@ public sealed class SecurityMasterBacktestAssetEventSourceTests
         new(Guid.NewGuid(), security, type, date, null, cash, "USD", ratio, null, null, null, null, null, null,
             LifecycleState: CorporateActionLifecycleStates.Confirmed);
 
-    private sealed class Queries : ISecurityMasterQueryService
+    private sealed class Queries : ISecurityMasterQueryService, ISecurityResolver
     {
+        public Guid? Original { get; set; }
+        public async Task<Guid?> ResolveAsync(ResolveSecurityRequest request, CancellationToken ct = default)
+            => (await GetByIdentifierAsync(request.IdentifierKind, request.IdentifierValue, null, ct, request.AsOfUtc))?.SecurityId;
+
         public Dictionary<Guid, SecurityDetailDto> Details { get; } = [];
         public Dictionary<string, Guid> Symbols { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<Guid, IReadOnlyList<CorporateActionDto>> Actions { get; } = [];
@@ -384,7 +500,8 @@ public sealed class SecurityMasterBacktestAssetEventSourceTests
         }
         public Task<SecurityDetailDto?> GetByIdentifierAsync(SecurityIdentifierKind kind, string value, string? provider,
             CancellationToken ct = default, DateTimeOffset? asOfUtc = null) =>
-            Task.FromResult(Symbols.TryGetValue(value, out var id) ? Details[id] : null);
+            Task.FromResult(Original is Guid prior && asOfUtc < new DateTimeOffset(2024, 1, 4, 0, 0, 0, TimeSpan.Zero)
+                ? Details[prior] : Symbols.TryGetValue(value, out var id) ? Details[id] : null);
         public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionsAsync(Guid securityId, CancellationToken ct = default)
         {
             ActionReads++;
