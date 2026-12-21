@@ -23,6 +23,23 @@ it("offers only server-permitted row decisions and retains source identity uncer
   expect((await axe(container)).violations).toEqual([]);
 });
 
+it("shows bank sequence, source line and running balance on the same reviewed row", () => {
+  const item = preview.rows![0];
+  const bankPreview: StatementImportPreview = { ...preview, rows: [{
+    ...item, sourceRowNumber: 42, record: {
+      ...item.record, tradeDate: "2026-02-01", settlementDate: "2026-02-02", bankSource: {
+        sequence: 99, rowNumber: 42, reference: "REF-12", counterparty: "Test Vendor", runningBalance: "11.000005",
+        statementDate: "2026-02-28", revision: 3, rowDigest: "row-hash"
+      }
+    }
+  }] };
+  render(<StatementImportRows preview={bankPreview} decisions={{}} onChange={vi.fn()} disabled={false} />);
+  const row = screen.getByText("Source line 42").closest("tr");
+  expect(row).toHaveTextContent("Sequence 99 · REF-12");
+  expect(row).toHaveTextContent("11.000005");
+  expect(row).toHaveTextContent("Test Vendor");
+});
+
 it("shows excluded and failed row outcomes directly", () => {
   const result = { runId: "run-1", totalRows: 2, rowOutcomes: [
     { rowId: "one", normalizedIndex: 0, disposition: "Exclude", reason: "Duplicate source", status: "Excluded" },

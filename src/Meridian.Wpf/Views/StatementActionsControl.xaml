@@ -110,11 +110,16 @@
                             <DataGridTextColumn Header="Issue" Binding="{Binding Message}" Width="*" />
                         </DataGrid.Columns>
                     </DataGrid>
+                    <TextBlock Text="{Binding BankSummary}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                     <DataGrid ItemsSource="{Binding Rows}" Style="{StaticResource OptionalGrid}" AutomationProperties.Name="Normalized statement rows">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Index" Binding="{Binding Row.NormalizedIndex}" IsReadOnly="True" />
                             <DataGridTextColumn Header="Account" Binding="{Binding Row.Record.Account}" IsReadOnly="True" />
                             <DataGridTextColumn Header="Date" Binding="{Binding Row.Record.TradeDate}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Value date" Binding="{Binding Row.Record.SettlementDate}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Reference" Binding="{Binding Row.Record.BankSource.Reference}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Counterparty" Binding="{Binding Row.Record.BankSource.Counterparty}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Running balance" Binding="{Binding Row.Record.BankSource.RunningBalance}" IsReadOnly="True" />
                             <DataGridTextColumn Header="Type" Binding="{Binding Row.Record.ActivityType}" IsReadOnly="True" />
                             <DataGridTextColumn Header="Symbol" Binding="{Binding Row.Record.Symbol}" IsReadOnly="True" />
                             <DataGridTextColumn Header="Quantity" Binding="{Binding Row.Record.Quantity}" IsReadOnly="True" />

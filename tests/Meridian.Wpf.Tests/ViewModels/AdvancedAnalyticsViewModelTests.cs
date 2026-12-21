@@ -110,7 +110,7 @@ public sealed class AdvancedAnalyticsViewModelTests
     [Fact]
     public async Task CompareProvidersCommand_ShowsRecordedEvidenceForSelectedSymbolUtcDayAndEvent()
     {
-        var api = Substitute.For<IDataQualityApiClient>();
+        var api = CreateComparisonClient();
         var agreement = QuoteAgreement();
         api.GetSourceAgreementAsync("SPY", agreement.UtcDate, "Quote", Arg.Any<CancellationToken>()).Returns(agreement);
         var viewModel = new AdvancedAnalyticsViewModel(new AdvancedAnalyticsServiceBase(api))
@@ -152,7 +152,7 @@ public sealed class AdvancedAnalyticsViewModelTests
     public async Task CompareProvidersCommand_ChangingScopeCancelsAndDiscardsLateResponseEvenWhenRestored(bool signOut)
     {
         var auth = global::Meridian.Wpf.Tests.Services.DesktopAuthenticationSessionTests.CreateSession("Development");
-        var api = Substitute.For<IDataQualityApiClient>();
+        var api = CreateComparisonClient();
         var reply = new TaskCompletionSource<SourceAgreementResponse?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var token = CancellationToken.None;
         api.GetSourceAgreementAsync("SPY", Arg.Any<DateOnly?>(), "Quote", Arg.Do<CancellationToken>(ct => token = ct))
@@ -187,6 +187,39 @@ public sealed class AdvancedAnalyticsViewModelTests
         viewModel.IsComparisonBusy.Should().BeFalse();
         viewModel.IsStatusVisible.Should().BeFalse();
         viewModel.StopObservingComparisonService();
+    }
+
+    [Fact]
+    public async Task ObserveComparisonService_DropsEvidenceWhenTheSameHostHasANewRevision()
+    {
+        var api = CreateComparisonClient();
+        var agreement = QuoteAgreement();
+        api.GetSourceAgreementAsync("SPY", agreement.UtcDate, "Quote", Arg.Any<CancellationToken>()).Returns(agreement);
+        var viewModel = new AdvancedAnalyticsViewModel(new AdvancedAnalyticsServiceBase(api))
+        {
+            CompareSymbol = "SPY",
+            CompareDate = new DateTime(2026, 4, 28),
+            CompareEventType = "Quote"
+        };
+
+        await viewModel.CompareProvidersCommand.ExecuteAsync(null);
+        viewModel.IsComparisonResultsVisible.Should().BeTrue();
+
+        var previous = api.Configuration;
+        var next = previous with { Revision = previous.Revision + 1 };
+        api.Configuration.Returns(next);
+        viewModel.ObserveComparisonService();
+
+        viewModel.IsComparisonResultsVisible.Should().BeFalse();
+        viewModel.Comparison.Should().BeNull();
+        viewModel.StopObservingComparisonService();
+    }
+
+    private static IDataQualityApiClient CreateComparisonClient()
+    {
+        var api = Substitute.For<IDataQualityApiClient>();
+        api.Configuration.Returns(new ApiEndpointConfiguration("https://quality.invalid", 30, 60, 1));
+        return api;
     }
 
     private static SourceAgreementResponse QuoteAgreement()

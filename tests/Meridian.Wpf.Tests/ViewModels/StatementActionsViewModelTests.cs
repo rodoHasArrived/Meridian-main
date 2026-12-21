@@ -122,7 +122,9 @@ public sealed class StatementActionsViewModelTests
                     return Json(new StatementImportPreviewDto("csv", "CSV", "mapping", "statement.csv", 8, [], [], 197, [],
                         [new("bad-mapping", "Error", 52, "activity", "Unknown activity")], [], "NeedsAttention")
                     {
-                        ReviewId = "review-1", QuarantineToken = "signed-token", QuarantinedRows = [52, 53, 54]
+                        ReviewId = "review-1", QuarantineToken = "signed-token", QuarantinedRows = [52, 53, 54],
+                        BankStatement = new("bank", 2, "profile", "file", "normalized", new(2026, 5, 1), 1,
+                            "USD", 200, 197, 0, 3, 200m, 15m, null, true)
                     });
                 return Json(new StatementImportCommitResultDto("", false, 197, [], 0, 0, "source", "canonical",
                     "Quarantined", "Correct the mapping.") { ReviewId = "review-1", QuarantinedRows = [52, 53, 54] });
@@ -136,11 +138,13 @@ public sealed class StatementActionsViewModelTests
             vm.Start = vm.End = new DateTime(2026, 5, 1);
             await vm.PreviewStatementCommand.ExecuteAsync(null);
             vm.HasQuarantine.Should().BeTrue(vm.Feedback);
+            vm.BankSummary.Should().Contain("Received 200").And.Contain("Rejected 3").And.Contain("Bank columns changed");
             vm.CanCommit.Should().BeFalse();
             vm.ConfirmQuarantine = true;
             vm.CanCommit.Should().BeTrue();
 
             vm.End = new DateTime(2026, 5, 31);
+            vm.BankSummary.Should().BeEmpty();
             vm.CanCommit.Should().BeFalse("changing scope invalidates the prior preview");
             await vm.PreviewStatementCommand.ExecuteAsync(null);
             vm.ConfirmQuarantine.Should().BeFalse();
