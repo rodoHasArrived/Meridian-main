@@ -185,6 +185,15 @@ def run_modules(modules: dict[str, list[str]], start_dir: str, verbosity: int, w
     return totals
 
 
+# Written for pytest, which the lane does not install: unittest cannot import them where
+# pytest is absent and finds no tests in them where it is present. Named here and printed on
+# every run so they are not mistaken for gated suites.
+PYTEST_ONLY_MODULES = {
+    "test_audit_provider_integration_actors": "runs in no lane",
+    "test_validate_budget": "run by the pipeline-benchmark workflow",
+}
+
+
 def run_additional_start_dirs(verbosity: int, workers: int) -> bool:
     """Run each ADDITIONAL_START_DIRS suite in its own runner process; True when all pass."""
     successful = True
@@ -234,6 +243,9 @@ def main() -> int:
 
     quarantined = load_quarantine(Path(args.quarantine))
     discovered = unittest.TestLoader().discover(start_dir=args.start_dir, pattern="test_*.py")
+    discovered, pytest_only = partition_suite(discovered, PYTEST_ONLY_MODULES)
+    for module_name in sorted(pytest_only):
+        print(f"PYTEST-ONLY (not run here): {module_name} — {PYTEST_ONLY_MODULES[module_name]}", flush=True)
     suite, excluded = partition_suite(discovered, quarantined)
 
     for module_name in sorted(excluded):

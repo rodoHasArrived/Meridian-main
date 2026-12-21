@@ -583,6 +583,42 @@ class RunScriptTestsTests(unittest.TestCase):
         )
         self.assertEqual([], stray, "add the directory to ADDITIONAL_START_DIRS or move the suite")
 
+    def test_pytest_only_modules_are_exactly_the_lane_modules_that_import_pytest(self):
+        # The lane has no pytest. A module that needs it must be named, not silently empty.
+        importing = sorted(
+            path.stem
+            for start_dir in (MODULE.DEFAULT_START_DIR, *MODULE.ADDITIONAL_START_DIRS)
+            for path in start_dir.glob("test_*.py")
+            if any(
+                line.startswith(("import pytest", "from pytest"))
+                for line in path.read_text(encoding="utf-8").splitlines()
+            )
+        )
+        self.assertEqual(importing, sorted(MODULE.PYTEST_ONLY_MODULES))
+
+    def test_pytest_only_module_is_reported_and_not_run(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            fixture = Path(tmp)
+            (fixture / "test_validate_budget.py").write_text(
+                "import a_module_the_lane_does_not_install\n", encoding="utf-8"
+            )
+            (fixture / "test_kept.py").write_text(
+                textwrap.dedent(
+                    """
+                    import unittest
+
+                    class KeptTests(unittest.TestCase):
+                        def test_kept(self):
+                            pass
+                    """
+                ),
+                encoding="utf-8",
+            )
+            result = self.run_fixture(fixture)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("PYTEST-ONLY (not run here): test_validate_budget", result.stdout)
+        self.assertIn("ran 1 tests", result.stdout)
+
     def test_default_run_visits_each_additional_directory_and_reports_any_failure(self):
         calls = []
 
