@@ -4,6 +4,7 @@ using Meridian.FinancialOperations.Banking;
 using Meridian.Application.Config.Credentials;
 using Meridian.DataIntegration.Credentials;
 using Meridian.PortfolioRecords.FundAccounts;
+using Meridian.Storage.FundAccounts;
 using Meridian.Contracts.Banking;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Plaid;
@@ -20,6 +21,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
     private const string ProviderId = "plaid";
 
     private readonly PlaidSyncScopeResolver? _scopes;
+    private readonly IFinancialSyncStore? _syncStore;
     private readonly IPlaidClient _client;
     private readonly IPlaidConnectionRepository _repository;
     private readonly IProviderCredentialStore _credentialStore;
@@ -36,9 +38,10 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         ILogger<PlaidWorkstationService> logger,
         IFundAccountService? fundAccountService = null,
         IBankingService? bankingService = null,
-        PlaidSyncScopeResolver? scopes = null)
+        PlaidSyncScopeResolver? scopes = null, IFinancialSyncStore? syncStore = null)
     {
         _scopes = scopes;
+        _syncStore = syncStore;
         _client = client;
         _repository = repository;
         _credentialStore = credentialStore;
@@ -232,6 +235,8 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
     public async Task<PlaidSyncResult> SyncItemAsync(PlaidSyncRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (_scopes?.Governed == true)
+            return await SyncGovernedAsync(request, false, null, ct).ConfigureAwait(false);
         await using var lease = await _repository.AcquireItemSyncLeaseAsync(request.ItemId, ct).ConfigureAwait(false);
         var item = await _repository.GetItemAsync(request.ItemId, ct).ConfigureAwait(false)
                    ?? throw new InvalidOperationException($"Plaid item '{request.ItemId}' is not linked.");
@@ -574,7 +579,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         IReadOnlyList<PlaidIdentitySnapshot> identities,
         CancellationToken ct)
     {
-        var identityLookup = identities.ToDictionary(static identity => identity.PlaidAccountId, StringComparer.OrdinalIgnoreCase);
+        var identityLookup = identities.ToDictionary(static identity => identity.PlaidAccountId, StringComparer.Ordinal);
         var updated = accounts.Select(account =>
             identityLookup.TryGetValue(account.PlaidAccountId, out var identity)
                 ? account with

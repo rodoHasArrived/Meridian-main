@@ -176,8 +176,10 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
         var context = http.HttpContext ?? throw Denied();
         if (EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance))
             return true;
-        foreach (var permission in new[] { UserPermission.ManageDirectLending, UserPermission.ManageCredentials,
-                     UserPermission.ViewTrades, UserPermission.ViewDirectLending })
+        var permissions = HttpMethods.IsGet(context.Request.Method)
+            ? new[] { UserPermission.ManageDirectLending, UserPermission.ManageCredentials, UserPermission.ViewTrades, UserPermission.ViewDirectLending }
+            : new[] { UserPermission.ManageDirectLending, UserPermission.ManageCredentials };
+        foreach (var permission in permissions)
         {
             if (await EndpointAuthorization.HasScopedPermissionAsync(context, permission, AccessScopeKindDto.Account, id, ct).ConfigureAwait(false))
                 return true;

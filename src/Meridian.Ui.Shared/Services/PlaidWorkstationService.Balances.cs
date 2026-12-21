@@ -13,7 +13,8 @@ public sealed partial class PlaidWorkstationService
         IReadOnlyList<PlaidBalanceDto> balances,
         string actor,
         List<string> warnings,
-        CancellationToken ct)
+        CancellationToken ct,
+        List<AccountBalanceSnapshotDto>? prepared = null)
     {
         if (_fundAccountService is null)
         {
@@ -50,7 +51,7 @@ public sealed partial class PlaidWorkstationService
                 status = matches.Length switch
                 {
                     0 => PlaidBalanceOutcomeStatusDto.NoObservation,
-                    1 => await RecordBalanceAsync(_fundAccountService, link, binding.Key, matches[0], item.Environment, actor, ct).ConfigureAwait(false),
+                    1 => await RecordBalanceAsync(_fundAccountService, link, binding.Key, matches[0], item.Environment, actor, ct, prepared).ConfigureAwait(false),
                     _ => PlaidBalanceOutcomeStatusDto.DuplicateObservation
                 };
             }
@@ -70,7 +71,8 @@ public sealed partial class PlaidWorkstationService
         PlaidBalanceDto balance,
         PlaidEnvironmentDto environment,
         string actor,
-        CancellationToken ct)
+        CancellationToken ct,
+        List<AccountBalanceSnapshotDto>? prepared)
     {
         if (balance.AccountType != "depository")
             return PlaidBalanceOutcomeStatusDto.UnsupportedAccountType;
@@ -98,6 +100,12 @@ public sealed partial class PlaidWorkstationService
             (true, PlaidEnvironmentDto.Production) => BankBalanceEvidence.ValidatedPlaidSource,
             _ => BankBalanceEvidence.ValidatedPlaidTestSource
         };
+        if (prepared is not null)
+        {
+            prepared.Add(new(Guid.NewGuid(), accountId, account.FundId, DateOnly.FromDateTime(balance.AsOf.UtcDateTime),
+                currency, current, null, null, null, source, DateTimeOffset.UtcNow, balance.PlaidAccountId));
+            return PlaidBalanceOutcomeStatusDto.Recorded;
+        }
         await fundAccounts.RecordBalanceSnapshotAsync(
             new RecordAccountBalanceSnapshotRequest(
                 accountId,
