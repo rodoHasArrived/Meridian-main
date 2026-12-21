@@ -23,6 +23,168 @@ public sealed class OrderManagementSystemReportStreamTests
 {
     private const string HandoffPostingScope = "book-a/period-open";
 
+    [Theory]
+    [InlineData("symbol")]
+    [InlineData("side")]
+    [InlineData("client")]
+    [InlineData("late-client")]
+    [InlineData("missing")]
+    [InlineData("zero")]
+    [InlineData("negative")]
+    public async Task InvalidExecutionInAcknowledgement_RequiresReconciliationBeforeAdvancing(string defect)
+    {
+        var portfolio = new PaperTradingPortfolio(100_000m);
+        var gateway = new StreamingGateway
+        {
+            SubmitAck = BuildReport("pending", OrderStatus.Accepted, ExecutionReportType.New, 4m, 150m, orderQuantity: 10m),
+            TransformAck = ack => defect switch
+            {
+                "symbol" => ack with { Symbol = "MSFT" },
+                "side" => ack with { Side = OrderSide.Sell },
+                "client" or "late-client" => ack with { ClientOrderId = "other" },
+                "missing" => ack with { FillPrice = null },
+                "zero" => ack with { FillPrice = 0m },
+                "negative" => ack with { FillPrice = -1m },
+                _ => throw new ArgumentOutOfRangeException(nameof(defect))
+            }
+        };
+        using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance, portfolioState: portfolio);
+        await oms.StartAsync();
+        if (defect == "late-client")
+        {
+            gateway.BeforeSubmitAck = async ack =>
+            {
+                await gateway.PublishAsync(BuildReport(ack.OrderId, OrderStatus.Cancelled, ExecutionReportType.Cancelled,
+                    0m, null, orderQuantity: 10m));
+                await WaitUntilAsync(() => oms.GetOrder(ack.OrderId)?.Status == OrderStatus.Cancelled,
+                    "the cancellation must precede the late acknowledgement");
+            };
+        }
+        var result = await oms.PlaceOrderAsync(new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Market,
+            Quantity = 10m
+        });
+
+        result.Success.Should().BeFalse();
+        result.RequiresOrderReconciliation.Should().BeTrue();
+        oms.GetOrder(result.OrderId)!.FilledQuantity.Should().Be(0m);
+        portfolio.Cash.Should().Be(100_000m);
+        portfolio.Positions.Should().BeEmpty();
+        oms.ExecutionReports.TryRead(out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SubmitExecution_ReservesExposureBetweenOrderUpdateAndPortfolioApplication()
+    {
+        var portfolio = new PaperTradingPortfolio(100_000m);
+        var gateway = new StreamingGateway
+        {
+            SubmitAck = BuildReport("pending", OrderStatus.Accepted, ExecutionReportType.New, 4m, 150m, orderQuantity: 10m)
+        };
+        var logger = new PauseAfterTerminalUpdateLogger("Order reserve-ack submitted");
+        using var oms = new OrderManagementSystem(gateway, logger, portfolioState: portfolio);
+        await oms.StartAsync();
+        var placement = Task.Run(() => oms.PlaceOrderAsync(new OrderRequest
+        {
+            ClientOrderId = "reserve-ack",
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Market,
+            Quantity = 10m
+        }));
+        try
+        {
+            await logger.ChildRegistered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            portfolio.Cash.Should().Be(100_000m);
+            oms.GetExposureReservingOrders().Sum(order => order.Quantity - order.FilledQuantity).Should().Be(10m);
+        }
+        finally
+        {
+            logger.ResumeFill.TrySetResult();
+            await placement;
+        }
+
+        (await placement).Success.Should().BeTrue();
+        oms.GetExposureReservingOrders().Should().ContainSingle().Which.FilledQuantity.Should().Be(4m);
+        portfolio.Cash.Should().Be(99_400m);
+    }
+
+    [Fact]
+    public async Task CumulativeAverageOnSubmitAfterStreamFill_UsesOnlyUnbookedEconomics()
+    {
+        var portfolio = new PaperTradingPortfolio(100_000m);
+        var gateway = new StreamingGateway
+        {
+            SubmitAck = BuildReport("pending", OrderStatus.Filled, ExecutionReportType.Fill, 10m, 165m)
+                with
+            { FillPriceIsCumulativeAverage = true }
+        };
+        using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance, portfolioState: portfolio);
+        await oms.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        gateway.BeforeSubmitAck = async ack =>
+        {
+            await gateway.PublishAsync(BuildReport(ack.OrderId, OrderStatus.PartiallyFilled,
+                ExecutionReportType.PartialFill, 4m, 150m, orderQuantity: 10m));
+            await oms.ExecutionReports.ReadAsync(timeout.Token);
+        };
+
+        var result = await oms.PlaceOrderAsync(new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Market,
+            Quantity = 10m
+        });
+
+        result.Success.Should().BeTrue();
+        var final = await oms.ExecutionReports.ReadAsync(timeout.Token);
+        final.FilledQuantity.Should().Be(6m);
+        final.FillPrice.Should().Be(175m);
+        final.FillPriceIsCumulativeAverage.Should().BeFalse();
+        oms.GetOrder(result.OrderId)!.AverageFillPrice.Should().Be(165m);
+        portfolio.Cash.Should().Be(98_350m);
+    }
+
+    [Fact]
+    public async Task AcceptedSubmitWithExecution_BooksOnlyTheAdvanceAcrossAckReplayAndFinalFill()
+    {
+        var portfolio = new PaperTradingPortfolio(100_000m);
+        var gateway = new StreamingGateway
+        {
+            SubmitAck = BuildReport("pending", OrderStatus.Accepted, ExecutionReportType.New, 4m, 150m, orderQuantity: 10m)
+        };
+        using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance, portfolioState: portfolio);
+        await oms.StartAsync();
+        var result = await oms.PlaceOrderAsync(new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Market,
+            Quantity = 10m
+        });
+
+        result.Success.Should().BeTrue();
+        oms.GetOrder(result.OrderId)!.FilledQuantity.Should().Be(4m);
+        portfolio.Cash.Should().Be(99_400m, "the priced execution in the acknowledgement must reach the portfolio");
+        await gateway.PublishAsync(BuildReport(result.OrderId, OrderStatus.PartiallyFilled,
+            ExecutionReportType.PartialFill, 4m, 150m, orderQuantity: 10m));
+        await gateway.PublishAsync(BuildReport(result.OrderId, OrderStatus.Filled,
+            ExecutionReportType.Fill, 10m, 165m) with
+        { FillPriceIsCumulativeAverage = true });
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var fills = await ReadReportsAsync(oms.ExecutionReports, 2, timeout.Token);
+        fills.Select(fill => fill.FilledQuantity).Should().Equal(4m, 6m);
+        fills.Select(fill => fill.FillPrice).Should().Equal(150m, 175m);
+        portfolio.Positions["AAPL"].Quantity.Should().Be(10L);
+        portfolio.Cash.Should().Be(98_350m);
+        oms.GetOrder(result.OrderId)!.AverageFillPrice.Should().Be(165m);
+    }
+
     [Fact]
     public async Task AsyncFillReport_UpdatesOrderState_AndPublishesFill()
     {
@@ -1246,7 +1408,8 @@ public sealed class OrderManagementSystemReportStreamTests
         return await oms.GetAccountingHandoffFailuresAsync();
     }
 
-    private sealed class PauseAfterTerminalUpdateLogger : ILogger<OrderManagementSystem>
+    private sealed class PauseAfterTerminalUpdateLogger(string prefix = "Registered broker child order original-child")
+        : ILogger<OrderManagementSystem>
     {
         public TaskCompletionSource ChildRegistered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ResumeFill { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1258,10 +1421,10 @@ public sealed class OrderManagementSystemReportStreamTests
             Func<TState, Exception?, string> formatter)
         {
             if (logLevel != LogLevel.Information ||
-                !formatter(state, exception).StartsWith("Registered broker child order original-child", StringComparison.Ordinal))
+                !formatter(state, exception).StartsWith(prefix, StringComparison.Ordinal))
                 return;
 
-            // Child registration logs after the terminal update and before the fill handoff.
+            // Submission and child registration log after the order update and before the fill handoff.
             ChildRegistered.TrySetResult();
             ResumeFill.Task.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
         }
@@ -1276,6 +1439,8 @@ public sealed class OrderManagementSystemReportStreamTests
         private readonly Channel<ExecutionReport> _reports = Channel.CreateUnbounded<ExecutionReport>();
 
         public required ExecutionReport SubmitAck { get; set; }
+        public Func<ExecutionReport, ExecutionReport>? TransformAck { get; init; }
+        public Func<ExecutionReport, Task>? BeforeSubmitAck { get; set; }
         public ExecutionReport? ModifyAck { get; set; }
         public bool PublishAckOnStream { get; set; }
 
@@ -1295,6 +1460,9 @@ public sealed class OrderManagementSystemReportStreamTests
                 Symbol = request.Symbol
             };
 
+            ack = TransformAck?.Invoke(ack) ?? ack;
+            if (BeforeSubmitAck is not null)
+                await BeforeSubmitAck(ack);
             if (PublishAckOnStream)
                 await _reports.Writer.WriteAsync(ack, ct);
 

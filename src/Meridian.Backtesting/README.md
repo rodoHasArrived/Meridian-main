@@ -119,9 +119,12 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
   coverage, execution-model compatibility, and optional Security Master validation.
 - `Engine/` - `BacktestEngine`, the multi-symbol merge, contingent orders, delisting and universe
   discovery.
-- `FillModels/` - `IFillModel` with bar-midpoint, market-impact and order-book fill models and the
-  shared order fill rules.
-- `Portfolio/` - `SimulatedPortfolio` and commission models.
+- `FillModels/` - bar-midpoint, market-impact and order-book models apply the shared F# rules
+  for triggers and time in force. The engine reconciles only admitted fills, creates child
+  identifiers and applies the sibling changes returned by `SimulatedOrderRules`.
+- `Portfolio/` - `SimulatedPortfolio` and commission models. One F# fill allocation supplies
+  opening and closing quantities to both lot accounting and journal evidence. Reversals
+  split fees in proportion to the closed quantity and assign the remainder to the new lot.
 - `Metrics/` - `BacktestMetricsEngine`, `XirrCalculator` and post-simulation TCA.
 - `StrategyBuilder/` - Strategy Builder backtest, evidence and reference services behind the
   strategy-builder routes.
@@ -691,7 +694,9 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
 
 - Drawdown currency and percentage maxima are tracked independently, including the decline from
   initial capital to the first snapshot. Recovery days and Calmar follow the worst percentage
-  episode, matching live-run metrics and the promotion threshold contract.
+  episode. Calmar is zero when no percentage drawdown can be measured. Backtests and portfolio
+  studies both use `Meridian.FSharp.Trading.PerformanceStatistics` for drawdown. Sharpe and Sortino
+  share a dated excess-return series with a 365-day year and the configured fallback rate.
 - `BacktestRequest.OrderBookQueueAheadFraction` feeds `OrderBookFillModel` when order-book
   execution is selected. The model infers a bounded queue-ahead quantity from each visible L2
   level, reducing fillable depth without retaining per-order book state across large replay windows.

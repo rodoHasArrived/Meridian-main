@@ -47,17 +47,11 @@ internal sealed class BarMidpointFillModel(
         var isBuy = order.Quantity > 0;
         var (trigger, price) = OrderFillRules.EvaluateBar(order, bar, conservatism);
         if (trigger.Action.IsResting)
-        {
-            return new OrderFillResult(
-                order with { IsTriggered = trigger.IsTriggered },
-                [],
-                RemoveOrder: false,
-                WasTriggered: trigger.NewlyTriggered);
-        }
+            return BarTimeInForce.NoFillThisBar(order, trigger);
 
         if (price is not { } fillPrice)
         {
-            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
         if (trigger.Action.IsMarket)
@@ -73,13 +67,13 @@ internal sealed class BarMidpointFillModel(
         if (fillableAbsolute == 0)
         {
             // Volume cap prevents any fill this bar — leave the order working.
-            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
         if (fillableAbsolute < remainingAbsolute && !BarTimeInForce.AllowsPartialFill(order))
         {
             // Volume cap would produce a partial fill but the order disallows it.
-            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
         var fillQuantitySigned = isBuy ? fillableAbsolute : -fillableAbsolute;
@@ -94,27 +88,9 @@ internal sealed class BarMidpointFillModel(
             evt.Timestamp,
             order.AccountId);
 
-        var newFilledQuantity = order.FilledQuantity + fillQuantitySigned;
-        var isFullyFilled = Math.Abs(newFilledQuantity) >= Math.Abs(order.Quantity);
-        // An immediate-or-cancel order keeps what filled and cancels the unfilled remainder
-        // instead of staying working across later bars.
-        var cancelRemainder = !isFullyFilled && BarTimeInForce.IsImmediate(order);
-        var updated = order with
-        {
-            FilledQuantity = newFilledQuantity,
-            CommissionCharged = order.CommissionCharged + commission,
-            FilledNotional = order.FilledNotional + Math.Abs(fillQuantitySigned) * fillPrice,
-            Status = isFullyFilled
-                ? OrderStatus.Filled
-                : cancelRemainder ? OrderStatus.Cancelled : OrderStatus.PartiallyFilled,
-            IsTriggered = trigger.IsTriggered
-        };
-
-        return new OrderFillResult(
-            updated,
-            [fill],
-            RemoveOrder: isFullyFilled || cancelRemainder,
-            WasTriggered: trigger.NewlyTriggered);
+        return BarTimeInForce.AfterAttempt(order, trigger, [fill], fillQuantitySigned,
+            order.CommissionCharged + commission,
+            order.FilledNotional + Math.Abs(fillQuantitySigned) * fillPrice);
     }
 
     /// <summary>
