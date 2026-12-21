@@ -27748,6 +27748,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityRateRepairSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityReleasedReportImpact"
     },
     {
@@ -115414,6 +115420,12 @@
       "id": "contract:Meridian.Contracts.Workstation.SecurityRateRepairSelectionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SecurityRateRepairSelectionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityRateRepairSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityRateRepairSummaryDto"
     },
     {
       "classification": "record",
