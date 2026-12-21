@@ -45,6 +45,48 @@ function fixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Bank activity sync", () => {
+  it("separates later comparisons from original controls and exposes both revisions", async () => {
+    const { api, detail } = fixture();
+    api.detail.mockResolvedValue({ ...detail, detail: { ...detail.detail, balanceAssessments: [{
+      assessmentId: "new-proof", previousAssessmentId: "prior-proof", recordedAt: timestamp,
+      feedReceiptId: "feed-receipt", checkpointVersion: 3, openingRevision: 1, closingRevision: 2,
+      movementCount: 2, evidenceDigest: "digest", reason: "Compared",
+      control: { accountId: "checking", currency: "USD", from: "2026-01-01", through: "2026-01-31",
+        opening: "100", inflows: "12", outflows: "2", expectedClosing: "110", observedClosing: "109.999999",
+        variance: "-0.000001", verification: "Variance", openingBatchId: "opening-v1", closingBatchId: "closing-v2" }
+    }] } });
+    render(<FinancialSyncPanel services={api} />);
+    expect(await screen.findByText("Current statement comparisons")).toBeVisible();
+    expect(screen.getByText("Original run controls")).toBeVisible();
+    expect(screen.getByText("-0.000001")).toBeVisible();
+    fireEvent.click(screen.getByText("Statement and feed evidence"));
+    expect(screen.getByText(/closing-v2/)).toHaveTextContent("Revision 2");
+    expect(screen.getByText(/prior-proof/)).toBeVisible();
+    expect(screen.getByText(/feed-receipt/)).toBeVisible();
+  });
+
+  it("rejects an unverified comparison that also claims a zero variance", async () => {
+    const { api, detail } = fixture();
+    api.detail.mockResolvedValue({ ...detail, detail: { ...detail.detail, balanceAssessments: [{
+      assessmentId: "missing", previousAssessmentId: null, recordedAt: timestamp,
+      feedReceiptId: "feed-receipt", checkpointVersion: 4, openingRevision: null, closingRevision: null,
+      movementCount: 0, evidenceDigest: "digest", reason: "MissingClosing",
+      control: { ...detail.detail.controls[0], variance: "0" }
+    }] } });
+    render(<FinancialSyncPanel services={api} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
+    expect(screen.queryByText("Current statement comparisons")).not.toBeInTheDocument();
+  });
+
+  it("keeps stale comparisons out of the current results while refresh is pending", async () => {
+    const { api, detail } = fixture();
+    api.detail.mockResolvedValue({ ...detail, detail: { ...detail.detail, balanceRefreshPending: true } });
+    render(<FinancialSyncPanel services={api} />);
+    expect(await screen.findByText(/Bank evidence changed/)).toBeVisible();
+    expect(screen.queryByRole("table", { name: "Current balances by statement window" })).toBeNull();
+    expect(api.sync).not.toHaveBeenCalled();
+  });
+
   it("only retries delivery for the account and cycle shown by the server", async () => {
     const { api, detail } = fixture();
     const failure = { accountId: "checking", currency: "USD", code: "worker-expired", attempts: 5, cycle: 2 };

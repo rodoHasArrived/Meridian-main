@@ -46,6 +46,18 @@
       "object_type": "table"
     },
     {
+      "comment": "Immutable bank comparisons with opening and closing statement revisions, posted movement lineage and prior assessment.",
+      "fingerprint": "ee1fabff50e9a1ab5470c5abefeda95920db9ea2fee8397ef966ba71444f99fe",
+      "object": "fund_accounts.financial_balance_assessment",
+      "object_type": "table"
+    },
+    {
+      "comment": "One current assessment set per financial account and currency, invalidated by feed or statement changes.",
+      "fingerprint": "36de017b39d042442a9576e62ca248e8dff8c9c71fe35cc6967cece8cac76957",
+      "object": "fund_accounts.financial_balance_refresh",
+      "object_type": "table"
+    },
+    {
       "comment": "Individual source or balance concern linked to the assessment that first identified it.",
       "fingerprint": "e836c04dfc77886c7dcc86d005cb62fe5d36621ebd7ec670452c269fbb09cda6",
       "object": "fund_accounts.financial_import_exception",
@@ -889,6 +901,186 @@
       "target_schema": "fund_accounts"
     },
     {
+      "fingerprint": "4c1c56a85a63c78dab6f2649e660a801316225eff820d6a7236ba5a70630b92d",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_assessment_account_id_fkey on fund_accounts.financial_balance_assessment",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_definition.account_id",
+      "target_kind": "table column",
+      "target_name": "account_definition",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "020161125d34f9bd2f66ac461f34229489f98e41d0f1121ab20c8156b9670b01",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_assessment_account_id_fkey on fund_accounts.financial_balance_assessment",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_definition_pkey",
+      "target_kind": "index",
+      "target_name": "account_definition_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "b84d41560aa5b44b5408b6b7ef986eb77bed43b6ebbbf7b079020817236c2d22",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_assessment_checkpoint_version_check on fund_accounts.financial_balance_assessment",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.financial_balance_assessment.checkpoint_version",
+      "target_kind": "table column",
+      "target_name": "financial_balance_assessment",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "ba2ebbee05f943dd955e7856f2291dc1fe97e6385afb307a405951e71529101f",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_assessment_feed_receipt_id_fkey on fund_accounts.financial_balance_assessment",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.financial_sync_receipt.receipt_id",
+      "target_kind": "table column",
+      "target_name": "financial_sync_receipt",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "1bf4890a8f070fe6047fbad55dab19582f9d832b8dffc9a1ace16312311df74c",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_assessment_feed_receipt_id_fkey on fund_accounts.financial_balance_assessment",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.financial_sync_receipt_pkey",
+      "target_kind": "index",
+      "target_name": "financial_sync_receipt_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "1ef03ad41d758d5dce9896e08e101c34167fdefe8753150c13561bc5c0d92303",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_assessment_previous_assessment_id_fkey on fund_accounts.financial_balance_assessment",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.financial_balance_assessment.assessment_id",
+      "target_kind": "table column",
+      "target_name": "financial_balance_assessment",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "119d791ba056cf0fa0c6c0aa872708cc4a1582a7a82c447dee3e5d12c82671e0",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_assessment_previous_assessment_id_fkey on fund_accounts.financial_balance_assessment",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.financial_balance_assessment_pkey",
+      "target_kind": "index",
+      "target_name": "financial_balance_assessment_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "008973850e2a3c4de90acdcdbb4dc047d2d1e1ab84b28a853adc33386f1aacc3",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_assessment_scope_key_fkey on fund_accounts.financial_balance_assessment",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.financial_sync_checkpoint.scope_key",
+      "target_kind": "table column",
+      "target_name": "financial_sync_checkpoint",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "b783c28774c2c71bc3323a34491a7ccd2e73fc0b2b9a94e38980d7a98471de29",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_assessment_scope_key_fkey on fund_accounts.financial_balance_assessment",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.financial_sync_checkpoint_pkey",
+      "target_kind": "index",
+      "target_name": "financial_sync_checkpoint_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "e006a5abbf035f443e7691ef265a7539bd3d261d25e729222818c22d8eb4c0ce",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_refresh_account_id_fkey on fund_accounts.financial_balance_refresh",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_definition.account_id",
+      "target_kind": "table column",
+      "target_name": "account_definition",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "cdf0a800175de0c70e1a41e9179e6d5505fc568cb0fbdaf56e61b6b07be583d6",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_refresh_account_id_fkey on fund_accounts.financial_balance_refresh",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_definition_pkey",
+      "target_kind": "index",
+      "target_name": "account_definition_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "13da487e4a9c5366cd9e43e56d335b2f57a3d7287249712cf06aa338e61cde2a",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_refresh_assessment_ids_check on fund_accounts.financial_balance_refresh",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.financial_balance_refresh.assessment_ids",
+      "target_kind": "table column",
+      "target_name": "financial_balance_refresh",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "7e51961de3bf3c17a98671b7f3bd6bfe8c76ee69a292b60e5cdb440989858b62",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_refresh_checkpoint_version_check on fund_accounts.financial_balance_refresh",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.financial_balance_refresh.checkpoint_version",
+      "target_kind": "table column",
+      "target_name": "financial_balance_refresh",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "32108e24d5381f6310b24f3e85d7350112fc8b0b0ddfbd4aea77429ee4449fae",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_refresh_scope_key_fkey on fund_accounts.financial_balance_refresh",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.financial_sync_checkpoint.scope_key",
+      "target_kind": "table column",
+      "target_name": "financial_sync_checkpoint",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "d00149baac64c59c686e43ef64fef34922868d1069a33abebfd1bace656b0475",
+      "kind": "normal",
+      "source": "fund_accounts.financial_balance_refresh_scope_key_fkey on fund_accounts.financial_balance_refresh",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.financial_sync_checkpoint_pkey",
+      "target_kind": "index",
+      "target_name": "financial_sync_checkpoint_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
       "fingerprint": "d16dc72ee722ecc857f2363b5320539d27119e74612713a33712ecc730643c6b",
       "kind": "normal",
       "source": "fund_accounts.financial_import_exception_decision_issue_id_fkey on fund_accounts.financial_import_exception_decision",
@@ -1721,7 +1913,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "21f0bc595f2309c92ac7678e1519b0fe4e8db9b21819839e7abb9abd39a00265",
+  "fingerprint": "cbaaca7153088957f536f8a8c9bb020809a89f7c820b34499e53c5ff1485a767",
   "foreign_tables": [],
   "functions": [],
   "logical_modules": [
@@ -8470,6 +8662,864 @@
           "comment": null,
           "data_type": "uuid",
           "default": null,
+          "fingerprint": "5390e837194ab525ff1e918940893017ab0caf5689b8decc561279bf064d7955",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "assessment_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "333d40cc7054e228edaf45cee23fd21cb566d1568bff74098b998eac9e56283c",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "scope_key",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "c6305039fc4ab129f5dc7621d0af22b8d78cbb80f3d3be2cddb642ec1c6f8da6",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_id",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "3c4856544ee6a4af52e763e3919841657d128751706a7e2e6e0424951b5d749d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "currency",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "475ebaabd31a4565bcd0f4d548905ccf146ca63ffd5998b3242bca7c24e8e1ae",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "window_key",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "84cb1a472f2669c205f0be28f1f616d077f750cd3760934f0be6c200cd22e900",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "previous_assessment_id",
+          "nullable": true,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "eddf019344ef97053f1458c15b2a15bfd78e121d41e6e7217b2df6003e531636",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "feed_receipt_id",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "f05b532036b7fa8c5d3e070a338b620501488e3164ac5c16ebc1bcd83256ddd0",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "checkpoint_version",
+          "nullable": false,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "db4d6514bbb090f972071fea9616129f82d70fd486599a2db648ced046620c53",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "evidence_digest",
+          "nullable": false,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "35460fee1f34c02242bea6ae7f836bf6b807f9ae0984243935031313b443b2bc",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "evidence",
+          "nullable": false,
+          "ordinal_position": 10,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "37cad61a5b4af0280ad2231feaac28f873d85a4095d66545806104b4f4c77b84",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "assessment",
+          "nullable": false,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "e6093fdb0c575d74d774893d1f90dfdd86772589c860f5e357b0f19647f201a8",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "actor",
+          "nullable": false,
+          "ordinal_position": 12,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "e36d0d4f805a88dac940c80a2f21870c44179cae361b2349fb97959a0714f7f6",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "recorded_at",
+          "nullable": false,
+          "ordinal_position": 13,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Immutable bank comparisons with opening and closing statement revisions, posted movement lineage and prior assessment.",
+      "constraints": [
+        {
+          "columns": [
+            "checkpoint_version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (checkpoint_version > 0)",
+          "delete_action": null,
+          "fingerprint": "59f7b8e878b08bd1a3c1edc026b034571e4a7922a420dddf1d1193c63c3d9bbe",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "financial_balance_assessment_checkpoint_version_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "account_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (account_id) REFERENCES fund_accounts.account_definition(account_id)",
+          "delete_action": "no_action",
+          "fingerprint": "5df4e7462a1d8010faa1d4e25b9d1000a5f189c66754951f4de9b60c3a2dfcd5",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "financial_balance_assessment_account_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "account_id"
+          ],
+          "referenced_schema": "fund_accounts",
+          "referenced_table": "account_definition",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "feed_receipt_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (feed_receipt_id) REFERENCES fund_accounts.financial_sync_receipt(receipt_id)",
+          "delete_action": "no_action",
+          "fingerprint": "07f1a960e390b606cc9954ea0f806eb43e089b10756b5b3425766dfcd56aee1c",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "financial_balance_assessment_feed_receipt_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "receipt_id"
+          ],
+          "referenced_schema": "fund_accounts",
+          "referenced_table": "financial_sync_receipt",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "previous_assessment_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (previous_assessment_id) REFERENCES fund_accounts.financial_balance_assessment(assessment_id)",
+          "delete_action": "no_action",
+          "fingerprint": "7b5d7ae471277dd84997f623736aceab0731203778bd2ad811306ca69e48ea50",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "financial_balance_assessment_previous_assessment_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "assessment_id"
+          ],
+          "referenced_schema": "fund_accounts",
+          "referenced_table": "financial_balance_assessment",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "scope_key"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (scope_key) REFERENCES fund_accounts.financial_sync_checkpoint(scope_key)",
+          "delete_action": "no_action",
+          "fingerprint": "4f3bd42e92fd0970a38c94c7a49f16d48c5b3d51aa7f9cadfac8f2b79490f411",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "financial_balance_assessment_scope_key_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "scope_key"
+          ],
+          "referenced_schema": "fund_accounts",
+          "referenced_table": "financial_sync_checkpoint",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "assessment_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (assessment_id)",
+          "delete_action": null,
+          "fingerprint": "32286e7c5e3a97723a123b5aeb93155bed4ca2b93c75bc0136c92f46f18f545c",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "financial_balance_assessment_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "1cde56b8a2a4e3f5f02e8f70d44308ed88a574350eee4f57349a8124bfca4b2e",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX financial_balance_assessment_pkey ON fund_accounts.financial_balance_assessment USING btree (assessment_id)",
+          "expression": null,
+          "fingerprint": "d11de31a7de0ee6a843b0855cb565f16c884105f88a5a71d753ce03767c5c7c5",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "assessment_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "financial_balance_assessment_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_balance_assessment_account ON fund_accounts.financial_balance_assessment USING btree (account_id)",
+          "expression": null,
+          "fingerprint": "fcd2d6faa3c1082196cf0ebd3ea1ab32318c6257d431776bb31eef9102935f08",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "account_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_balance_assessment_account",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_balance_assessment_history ON fund_accounts.financial_balance_assessment USING btree (scope_key, account_id, currency, window_key, recorded_at DESC)",
+          "expression": null,
+          "fingerprint": "8b0f564fb69b6fb99f57b8d58770d79f0e9b5c1c9657a1a4cd5043cc8d78af44",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "scope_key",
+            "account_id",
+            "currency",
+            "window_key",
+            "recorded_at"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_balance_assessment_history",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ix_balance_assessment_previous ON fund_accounts.financial_balance_assessment USING btree (previous_assessment_id)",
+          "expression": null,
+          "fingerprint": "db9a00e24e004c3c557552a30e3807b02122534bdf96e4e6edbd757d9e6740d9",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "previous_assessment_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_balance_assessment_previous",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_balance_assessment_receipt ON fund_accounts.financial_balance_assessment USING btree (feed_receipt_id)",
+          "expression": null,
+          "fingerprint": "3e37e649ffcb6851985907f4bac6fb8954767cdde2cf58ebcdeb382f4eee8a41",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "feed_receipt_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_balance_assessment_receipt",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "financial_balance_assessment",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "fund_accounts",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "0195bcab718b529b152061682cfbd67fc952774d6b9136adf3f12f1de4b2f8db",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "scope_key",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "3a3b30edaba6861a4dfd671904739ef241fcbcd883a5b0f69f7ec79df5703c98",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "d102a811e96c23130a499c96ce5a70b4c810b79ef53a6ae60e80d57788f6ff49",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "currency",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "1fb089ca034fd1376cde04707e13a6d5f5799b729597d9bcd5506a68421802fc",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "checkpoint_version",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "2ee1ff761d33c90abb514a7caf314a90fc2fc9ba7aa7c97ac7bfc4dff58aac29",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "statement_version",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid[]",
+          "default": null,
+          "fingerprint": "807754b22a8ed3ae9571d04cc0df072331f01865417a5952469b084ec0db7c8e",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "assessment_ids",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "_uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": "clock_timestamp()",
+          "fingerprint": "7493b82c6fb68faef44eaf4800ae9f28fa36c1adea6b33784db3e5dff17a66b6",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "refreshed_at",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "One current assessment set per financial account and currency, invalidated by feed or statement changes.",
+      "constraints": [
+        {
+          "columns": [
+            "assessment_ids"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (cardinality(assessment_ids) > 0)",
+          "delete_action": null,
+          "fingerprint": "f8c5834a5ede8e3c6d69919476c67fd0a8b7f78dbd55635e15d5d6ae528f0d51",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "financial_balance_refresh_assessment_ids_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "checkpoint_version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (checkpoint_version > 0)",
+          "delete_action": null,
+          "fingerprint": "0a87e240949389c14efd70bd01047a2497647492456afd2496f73992c56b2931",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "financial_balance_refresh_checkpoint_version_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "account_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (account_id) REFERENCES fund_accounts.account_definition(account_id)",
+          "delete_action": "no_action",
+          "fingerprint": "105879d4ee0aff226410977ddcdc907bd27b857885cc74552c83e52e8c19c10d",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "financial_balance_refresh_account_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "account_id"
+          ],
+          "referenced_schema": "fund_accounts",
+          "referenced_table": "account_definition",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "scope_key"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (scope_key) REFERENCES fund_accounts.financial_sync_checkpoint(scope_key)",
+          "delete_action": "no_action",
+          "fingerprint": "0a5deaabd89cb040e59b3147cbd72e846c4241cd41496eb4b3c849af57f6513e",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "financial_balance_refresh_scope_key_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "scope_key"
+          ],
+          "referenced_schema": "fund_accounts",
+          "referenced_table": "financial_sync_checkpoint",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "scope_key",
+            "account_id",
+            "currency"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (scope_key, account_id, currency)",
+          "delete_action": null,
+          "fingerprint": "907eecdb259fc4e1c5f378b43d37693000e869ed1fbbd811608cf9080b3c9464",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "financial_balance_refresh_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "a145df4528bd804a5e33d666c6394e0c8c19ae894504e582ed91a9f783262957",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX financial_balance_refresh_pkey ON fund_accounts.financial_balance_refresh USING btree (scope_key, account_id, currency)",
+          "expression": null,
+          "fingerprint": "2deddff6594016a4371cb349fd4b37a289760e42d151df7de42ecc0c6898a04b",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "scope_key",
+            "account_id",
+            "currency"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "financial_balance_refresh_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_balance_refresh_account ON fund_accounts.financial_balance_refresh USING btree (account_id)",
+          "expression": null,
+          "fingerprint": "a902f77426bb144cf0249804a12e3096d1d0851c44640dfefff97e836605ca0b",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "account_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_balance_refresh_account",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "financial_balance_refresh",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "fund_accounts",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
           "fingerprint": "f3520bbb8d8018a550f6aed304cf631dce6494e584a6d0c9312ec0b2e7dd6948",
           "generated": null,
           "generated_expression": null,
@@ -14437,6 +15487,22 @@
       "forced": false,
       "policies": [],
       "relation": "financial_activity_impact",
+      "schema": "fund_accounts"
+    },
+    {
+      "enabled": false,
+      "fingerprint": "eb2c1c8ff4a9dc78535a1506bd0c8b2f209cbf5c320758f11a5ad6632e5c5528",
+      "forced": false,
+      "policies": [],
+      "relation": "financial_balance_assessment",
+      "schema": "fund_accounts"
+    },
+    {
+      "enabled": false,
+      "fingerprint": "f1570eb90a13a315ac240bb2535f3ba7d1485ced336dd509a900d2e75c888040",
+      "forced": false,
+      "policies": [],
+      "relation": "financial_balance_refresh",
       "schema": "fund_accounts"
     },
     {
@@ -21292,6 +22358,864 @@
       "is_partition": false,
       "kind": "table",
       "name": "financial_activity_impact",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "fund_accounts",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "5390e837194ab525ff1e918940893017ab0caf5689b8decc561279bf064d7955",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "assessment_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "333d40cc7054e228edaf45cee23fd21cb566d1568bff74098b998eac9e56283c",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "scope_key",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "c6305039fc4ab129f5dc7621d0af22b8d78cbb80f3d3be2cddb642ec1c6f8da6",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_id",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "3c4856544ee6a4af52e763e3919841657d128751706a7e2e6e0424951b5d749d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "currency",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "475ebaabd31a4565bcd0f4d548905ccf146ca63ffd5998b3242bca7c24e8e1ae",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "window_key",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "84cb1a472f2669c205f0be28f1f616d077f750cd3760934f0be6c200cd22e900",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "previous_assessment_id",
+          "nullable": true,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "eddf019344ef97053f1458c15b2a15bfd78e121d41e6e7217b2df6003e531636",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "feed_receipt_id",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "f05b532036b7fa8c5d3e070a338b620501488e3164ac5c16ebc1bcd83256ddd0",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "checkpoint_version",
+          "nullable": false,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "db4d6514bbb090f972071fea9616129f82d70fd486599a2db648ced046620c53",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "evidence_digest",
+          "nullable": false,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "35460fee1f34c02242bea6ae7f836bf6b807f9ae0984243935031313b443b2bc",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "evidence",
+          "nullable": false,
+          "ordinal_position": 10,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "37cad61a5b4af0280ad2231feaac28f873d85a4095d66545806104b4f4c77b84",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "assessment",
+          "nullable": false,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "e6093fdb0c575d74d774893d1f90dfdd86772589c860f5e357b0f19647f201a8",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "actor",
+          "nullable": false,
+          "ordinal_position": 12,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": null,
+          "fingerprint": "e36d0d4f805a88dac940c80a2f21870c44179cae361b2349fb97959a0714f7f6",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "recorded_at",
+          "nullable": false,
+          "ordinal_position": 13,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Immutable bank comparisons with opening and closing statement revisions, posted movement lineage and prior assessment.",
+      "constraints": [
+        {
+          "columns": [
+            "checkpoint_version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (checkpoint_version > 0)",
+          "delete_action": null,
+          "fingerprint": "59f7b8e878b08bd1a3c1edc026b034571e4a7922a420dddf1d1193c63c3d9bbe",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "financial_balance_assessment_checkpoint_version_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "account_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (account_id) REFERENCES fund_accounts.account_definition(account_id)",
+          "delete_action": "no_action",
+          "fingerprint": "5df4e7462a1d8010faa1d4e25b9d1000a5f189c66754951f4de9b60c3a2dfcd5",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "financial_balance_assessment_account_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "account_id"
+          ],
+          "referenced_schema": "fund_accounts",
+          "referenced_table": "account_definition",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "feed_receipt_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (feed_receipt_id) REFERENCES fund_accounts.financial_sync_receipt(receipt_id)",
+          "delete_action": "no_action",
+          "fingerprint": "07f1a960e390b606cc9954ea0f806eb43e089b10756b5b3425766dfcd56aee1c",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "financial_balance_assessment_feed_receipt_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "receipt_id"
+          ],
+          "referenced_schema": "fund_accounts",
+          "referenced_table": "financial_sync_receipt",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "previous_assessment_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (previous_assessment_id) REFERENCES fund_accounts.financial_balance_assessment(assessment_id)",
+          "delete_action": "no_action",
+          "fingerprint": "7b5d7ae471277dd84997f623736aceab0731203778bd2ad811306ca69e48ea50",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "financial_balance_assessment_previous_assessment_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "assessment_id"
+          ],
+          "referenced_schema": "fund_accounts",
+          "referenced_table": "financial_balance_assessment",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "scope_key"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (scope_key) REFERENCES fund_accounts.financial_sync_checkpoint(scope_key)",
+          "delete_action": "no_action",
+          "fingerprint": "4f3bd42e92fd0970a38c94c7a49f16d48c5b3d51aa7f9cadfac8f2b79490f411",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "financial_balance_assessment_scope_key_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "scope_key"
+          ],
+          "referenced_schema": "fund_accounts",
+          "referenced_table": "financial_sync_checkpoint",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "assessment_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (assessment_id)",
+          "delete_action": null,
+          "fingerprint": "32286e7c5e3a97723a123b5aeb93155bed4ca2b93c75bc0136c92f46f18f545c",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "financial_balance_assessment_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "1cde56b8a2a4e3f5f02e8f70d44308ed88a574350eee4f57349a8124bfca4b2e",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX financial_balance_assessment_pkey ON fund_accounts.financial_balance_assessment USING btree (assessment_id)",
+          "expression": null,
+          "fingerprint": "d11de31a7de0ee6a843b0855cb565f16c884105f88a5a71d753ce03767c5c7c5",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "assessment_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "financial_balance_assessment_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_balance_assessment_account ON fund_accounts.financial_balance_assessment USING btree (account_id)",
+          "expression": null,
+          "fingerprint": "fcd2d6faa3c1082196cf0ebd3ea1ab32318c6257d431776bb31eef9102935f08",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "account_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_balance_assessment_account",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_balance_assessment_history ON fund_accounts.financial_balance_assessment USING btree (scope_key, account_id, currency, window_key, recorded_at DESC)",
+          "expression": null,
+          "fingerprint": "8b0f564fb69b6fb99f57b8d58770d79f0e9b5c1c9657a1a4cd5043cc8d78af44",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "scope_key",
+            "account_id",
+            "currency",
+            "window_key",
+            "recorded_at"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_balance_assessment_history",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ix_balance_assessment_previous ON fund_accounts.financial_balance_assessment USING btree (previous_assessment_id)",
+          "expression": null,
+          "fingerprint": "db9a00e24e004c3c557552a30e3807b02122534bdf96e4e6edbd757d9e6740d9",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "previous_assessment_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_balance_assessment_previous",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_balance_assessment_receipt ON fund_accounts.financial_balance_assessment USING btree (feed_receipt_id)",
+          "expression": null,
+          "fingerprint": "3e37e649ffcb6851985907f4bac6fb8954767cdde2cf58ebcdeb382f4eee8a41",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "feed_receipt_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_balance_assessment_receipt",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "financial_balance_assessment",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "fund_accounts",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": []
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "0195bcab718b529b152061682cfbd67fc952774d6b9136adf3f12f1de4b2f8db",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "scope_key",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "3a3b30edaba6861a4dfd671904739ef241fcbcd883a5b0f69f7ec79df5703c98",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "d102a811e96c23130a499c96ce5a70b4c810b79ef53a6ae60e80d57788f6ff49",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "currency",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "1fb089ca034fd1376cde04707e13a6d5f5799b729597d9bcd5506a68421802fc",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "checkpoint_version",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "2ee1ff761d33c90abb514a7caf314a90fc2fc9ba7aa7c97ac7bfc4dff58aac29",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "statement_version",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid[]",
+          "default": null,
+          "fingerprint": "807754b22a8ed3ae9571d04cc0df072331f01865417a5952469b084ec0db7c8e",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "assessment_ids",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "_uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": "clock_timestamp()",
+          "fingerprint": "7493b82c6fb68faef44eaf4800ae9f28fa36c1adea6b33784db3e5dff17a66b6",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "refreshed_at",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "One current assessment set per financial account and currency, invalidated by feed or statement changes.",
+      "constraints": [
+        {
+          "columns": [
+            "assessment_ids"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (cardinality(assessment_ids) > 0)",
+          "delete_action": null,
+          "fingerprint": "f8c5834a5ede8e3c6d69919476c67fd0a8b7f78dbd55635e15d5d6ae528f0d51",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "financial_balance_refresh_assessment_ids_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "checkpoint_version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (checkpoint_version > 0)",
+          "delete_action": null,
+          "fingerprint": "0a87e240949389c14efd70bd01047a2497647492456afd2496f73992c56b2931",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "financial_balance_refresh_checkpoint_version_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "account_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (account_id) REFERENCES fund_accounts.account_definition(account_id)",
+          "delete_action": "no_action",
+          "fingerprint": "105879d4ee0aff226410977ddcdc907bd27b857885cc74552c83e52e8c19c10d",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "financial_balance_refresh_account_id_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "account_id"
+          ],
+          "referenced_schema": "fund_accounts",
+          "referenced_table": "account_definition",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "scope_key"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "FOREIGN KEY (scope_key) REFERENCES fund_accounts.financial_sync_checkpoint(scope_key)",
+          "delete_action": "no_action",
+          "fingerprint": "0a5deaabd89cb040e59b3147cbd72e846c4241cd41496eb4b3c849af57f6513e",
+          "initially_deferred": false,
+          "match_type": "simple",
+          "name": "financial_balance_refresh_scope_key_fkey",
+          "no_inherit": true,
+          "referenced_columns": [
+            "scope_key"
+          ],
+          "referenced_schema": "fund_accounts",
+          "referenced_table": "financial_sync_checkpoint",
+          "type": "foreign_key",
+          "update_action": "no_action",
+          "validated": true
+        },
+        {
+          "columns": [
+            "scope_key",
+            "account_id",
+            "currency"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (scope_key, account_id, currency)",
+          "delete_action": null,
+          "fingerprint": "907eecdb259fc4e1c5f378b43d37693000e869ed1fbbd811608cf9080b3c9464",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "financial_balance_refresh_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "a145df4528bd804a5e33d666c6394e0c8c19ae894504e582ed91a9f783262957",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX financial_balance_refresh_pkey ON fund_accounts.financial_balance_refresh USING btree (scope_key, account_id, currency)",
+          "expression": null,
+          "fingerprint": "2deddff6594016a4371cb349fd4b37a289760e42d151df7de42ecc0c6898a04b",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "scope_key",
+            "account_id",
+            "currency"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "financial_balance_refresh_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_balance_refresh_account ON fund_accounts.financial_balance_refresh USING btree (account_id)",
+          "expression": null,
+          "fingerprint": "a902f77426bb144cf0249804a12e3096d1d0851c44640dfefff97e836605ca0b",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "account_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_balance_refresh_account",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "financial_balance_refresh",
       "options": [],
       "owner": "meridian",
       "persistence": "permanent",

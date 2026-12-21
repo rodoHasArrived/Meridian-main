@@ -108,6 +108,17 @@
                             </ComboBox>
                         </DockPanel>
                         <TextBlock Text="{Binding RunSummary}" TextWrapping="Wrap" Margin="0,6"/>
+                        <ItemsControl ItemsSource="{Binding CurrentBalances}" AutomationProperties.Name="Current statement comparisons">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,4">
+                                        <TextBlock Text="Current statement comparison" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="Original run controls" FontWeight="SemiBold" Margin="0,6,0,0"/>
                         <ItemsControl ItemsSource="{Binding ControlTotals}" AutomationProperties.Name="Balance controls by account and currency">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,4"/></DataTemplate>

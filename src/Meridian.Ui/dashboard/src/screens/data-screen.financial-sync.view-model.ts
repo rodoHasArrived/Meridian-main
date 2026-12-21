@@ -17,13 +17,24 @@ interface Snapshot {
   view?: FinancialRunView;
 }
 
-function validateDetail(view: FinancialRunView, selected: FinancialRun) {
+function validateDetail(view: FinancialRunView, selected: FinancialRun, accounts: string[]) {
   const { run, controls, revisions, attempts, pages, exceptions, decisions } = view.detail;
+  const current = view.detail.balanceAssessments ?? [];
   const decimal = (value: string | null) => value == null || (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value));
   if (run.runId !== selected.runId || run.itemId !== selected.itemId || run.connectionId !== selected.connectionId ||
       !Number.isSafeInteger(run.version) || run.version < selected.version || !run.counts ||
       ![controls, revisions, attempts, pages, exceptions, decisions, view.excludableIssueIds].every(Array.isArray) ||
-      controls.some(c => c.inflows == null || c.outflows == null ||
+      !Array.isArray(current) || current.some(a => !a.assessmentId || !a.feedReceiptId || !a.evidenceDigest ||
+        !accounts.includes(a.control.accountId) || !Number.isSafeInteger(a.checkpointVersion) || a.checkpointVersion < 1 ||
+        !Number.isSafeInteger(a.movementCount) || a.movementCount < 0 || !a.reason || !a.control.currency ||
+        (a.control.verification === "Unavailable" && (a.reason === "Compared" || a.control.variance != null ||
+          a.control.expectedClosing != null)) ||
+        (a.control.verification !== "Unavailable" && (a.reason !== "Compared" || !a.control.openingBatchId ||
+          !a.control.closingBatchId || !a.control.from || !a.control.through || a.control.opening == null ||
+          a.control.expectedClosing == null || a.control.observedClosing == null || a.control.variance == null ||
+          (a.control.verification === "Verified") !== /^-?0+(\.0+)?$/.test(a.control.variance)))) ||
+      [...controls, ...current.map(a => a.control)].some(c => c.inflows == null || c.outflows == null ||
+        (c.verification !== "Verified" && c.verification !== "Variance" && c.verification !== "Unavailable") ||
         ![c.opening, c.inflows, c.outflows, c.expectedClosing, c.observedClosing, c.variance].every(decimal)) ||
       revisions.some(r => !decimal(r.cashMovement))) {
     throw new Error("Incomplete synchronization evidence.");
@@ -60,7 +71,7 @@ export function useFinancialSync(services: typeof financialSync) {
       const view = selected ? await services.detail(selected.itemId, selected.runId, signal) : undefined;
       if (selected) {
         if (!view) throw new Error("Missing run details.");
-        validateDetail(view, selected);
+        validateDetail(view, selected, connection?.accountIds ?? []);
       }
       if (!token.isCurrent()) return;
       setSnapshot({ connections, connection, offset, hasMore: page.length > historySize, runs, view });

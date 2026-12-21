@@ -22,7 +22,7 @@ const runs: DenseDataTableColumn<FinancialRun>[] = [
   { id: "pages", label: "Pages", numeric: true, render: r => r.pageCount },
   { id: "rows", label: "Received", numeric: true, render: r => r.retrievalComplete ? r.counts.received : "Incomplete" },
   { id: "published", label: "Published", render: r => r.receiptId ? "Yes" : "No" },
-  { id: "check", label: "Balance check", render: r => verification(r.verification) }
+  { id: "check", label: "At import", render: r => verification(r.verification) }
 ];
 
 type ControlColumn = DenseDataTableColumn<FinancialControl>;
@@ -103,6 +103,7 @@ function RunEvidence({ view, names, busy, services, apply }: {
   view: FinancialRunView; busy: boolean; services: typeof financialSync; apply: (action: SyncAction) => Promise<void>;
 }) {
   const { run, controls, attempts, pages, exceptions, decisions, revisions } = view.detail;
+  const current = view.detail.balanceAssessments ?? [];
   const [reason, setReason] = useState("");
   const retry = view.retryableDelivery;
   const counts = run.counts;
@@ -114,7 +115,7 @@ function RunEvidence({ view, names, busy, services, apply }: {
       <h3 className="font-semibold">Selected run · {label(run.status)}</h3>
       <Badge variant="outline">{run.retrievalComplete ? "Retrieval complete" : "Retrieval incomplete"}</Badge>
       <Badge variant={run.receiptId ? "success" : "warning"}>{run.receiptId ? "Published" : "Unpublished"}</Badge>
-      <Badge variant={run.verification === "Verified" ? "success" : "warning"}>{verification(run.verification)}</Badge>
+      <Badge variant="outline">At import · {verification(run.verification)}</Badge>
     </div>
     <p role="status">{view.guidance}</p>
     {run.failureCode && <p>Failure · {run.failureCode.replaceAll("-", " ")}</p>}
@@ -123,6 +124,28 @@ function RunEvidence({ view, names, busy, services, apply }: {
       Received {counts.received} · Accepted {counts.accepted} · Duplicates {counts.duplicates} · Quarantined {counts.quarantined} · Excluded {counts.excluded}
       <br />Booked at bank {counts.posted} · Pending {counts.pending} · Removals {counts.removed}
     </p>}
+    {(current.length > 0 || view.detail.balanceRefreshPending) && <section className="space-y-2" aria-label="Current balance checks">
+      <h4 className="font-semibold">Current statement comparisons</h4>
+      {view.detail.balanceRefreshPending && <p role="status">
+        Bank evidence changed. Refresh shortly to see the updated comparisons.
+      </p>}
+      {current.length > 0 && <DenseDataTable ariaLabel="Current balances by statement window"
+        columns={totals(names)} rows={current.map(a => a.control)}
+        getRowId={c => c.accountId + c.currency + c.through} emptyText="No comparable statements."
+        caption="Each window starts after the previous booked close. Only posted bank movements count. A variance equals the bank close less the expected close." />}
+      {current.map(a => <div key={a.assessmentId} className="space-y-1">
+        <p>{names[a.control.accountId] || a.control.accountId} · {a.control.through || "No closing statement"} · {a.movementCount} booked movements · {instant(a.recordedAt)}</p>
+        {a.reason !== "Compared" && <p>Unverified · {label(a.reason)}. Check coverage and the latest bank statement revisions.</p>}
+        <TechnicalDetails label="Statement and feed evidence">
+          <p>Opening batch {a.control.openingBatchId || VALUE_STATE_LABELS.unavailable} · Revision {a.openingRevision ?? VALUE_STATE_LABELS.unavailable}</p>
+          <p>Closing batch {a.control.closingBatchId || VALUE_STATE_LABELS.unavailable} · Revision {a.closingRevision ?? VALUE_STATE_LABELS.unavailable}</p>
+          <p>Checkpoint {a.checkpointVersion} · Feed receipt {a.feedReceiptId}</p>
+          <p>Assessment {a.assessmentId} · Evidence digest {a.evidenceDigest}</p>
+          {a.previousAssessmentId && <p>Previous assessment {a.previousAssessmentId}</p>}
+        </TechnicalDetails>
+      </div>)}
+    </section>}
+    {controls.length > 0 && <h4 className="font-semibold">Original run controls</h4>}
     {controls.length > 0 && <DenseDataTable ariaLabel="Balance controls by account and currency" columns={totals(names)} rows={controls}
       getRowId={c => c.accountId + c.currency} emptyText="No control totals available."
       caption="Variance equals the statement close less the expected close. Without a comparable window, flows cover retained booked activity. Missing balances remain unknown." />}

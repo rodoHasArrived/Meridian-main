@@ -388,6 +388,46 @@ The date count groups repeated changes to the same account, currency and day. De
    worker version and the original publication. Keep reconciliation open pending investigation.
    Another provider sync cannot repair that delivery.
 
+### Checking corrected and late bank statements
+
+Open **Bank activity**, select the governed connection, and inspect a run.
+**Original run controls** show the balances and revisions available when that
+run was evaluated. **Current statement comparisons** cover the connection's
+current account and currency mappings, even when you inspect an older run.
+
+The financial activity worker checks for changed evidence every 15 seconds.
+If a refresh is pending, reload the view after the worker finishes. A pending
+account has no current result until the entire update commits. Repeated checks
+of the same inputs leave the retained assessment IDs unchanged. No additional
+provider call, cursor advancement or journal entry is required.
+
+Each comparison uses adjacent statement dates. Movements booked after the
+opening date and through the closing date contribute once. Credits increase
+cash and debits reduce it. Pending transactions and removed or superseded
+versions contribute zero. The variance is the observed close less the expected
+close. Keep the checkpoint, receipt, statement batch IDs, revision numbers
+and assessment ID with any investigation.
+
+* **Verified** means the two independently booked balances agree with the
+  retained movements at full precision. It does not sign off a close.
+* **Variance** requires investigation of the source dates, amounts and
+  corrections. Acknowledging the original run leaves the calculation intact.
+* **Unverified** means evidence is missing, incomplete, conflicting or lacks
+  comparable booked activity. Check the most recent revision for each date.
+  A feed balance, available cash or a prior running balance cannot substitute
+  for a missing booked close. A statement with only a booked balance can
+  supply a close without adding any cash movement.
+  An excluded removal has no reliable booking date. For that account,
+  comparisons remain unverified until the opening statement closes on or
+  after the exclusion's publication date in UTC. Other accounts remain
+  independently comparable.
+
+A re-dated payment can change both windows. A statement inserted between two
+previously consecutive statements divides the comparison. Use the prior
+assessment reference to trace changes. If a refresh fails, restore database
+access and verify current account ownership before the next worker pass.
+The prior comparisons and original sync receipts remain available for audit.
+
 ### Cutover and recovery
 
 1. Back up connection metadata, retained transaction windows, key ring and the fund-account database together.
