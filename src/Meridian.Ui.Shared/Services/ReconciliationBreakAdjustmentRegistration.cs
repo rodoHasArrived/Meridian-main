@@ -1,4 +1,5 @@
 using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Strategies.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -13,6 +14,10 @@ public static class ReconciliationBreakAdjustmentRegistration
 {
     public static IServiceCollection AddReconciliationBreakAdjustment(this IServiceCollection services)
     {
+        services.TryAddSingleton(sp => new BankJournalReviewAdapter(
+            sp.GetService<IStatementRunWorkflowService>(),
+            sp.GetService<IStatementReconciliationIntakeAuthority>(),
+            sp.GetService<IAccountingConfigurationService>()));
         services.TryAddSingleton(sp =>
         {
             var workbench = sp.GetRequiredService<IManualJournalEntryWorkbenchService>();

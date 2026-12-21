@@ -27,6 +27,8 @@ public sealed class ReconciliationBreakAdjustmentService
     /// <summary>A typed comparison always takes precedence over a legacy aggregate variance.</summary>
     public static string? AdjustmentUnavailableReason(ReconciliationBreakQueueItem item)
     {
+        if (item.StatementEvidence?.Match.BankActivity is not null)
+            return "Review the supported bank journal proposal. A free-form adjustment cannot use a bank comparison.";
         if (string.IsNullOrWhiteSpace(item.FundProfileId) || item.LedgerBookId is null)
             return "A retained fund profile and ledger book are required.";
         if (item.StatementEvidence is { } evidence)

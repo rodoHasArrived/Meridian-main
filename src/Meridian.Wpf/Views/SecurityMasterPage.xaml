@@ -221,7 +221,7 @@
                                 Command="{Binding RefreshWorkflowCommand}"
                                 Style="{StaticResource GhostButtonStyle}"
                                 Margin="0,0,8,8" />
-                        <Button Content="Backfill Trading Parameters"
+                        <Button Content="Backfill Polygon Round Lots"
                                 Command="{Binding BackfillTradingParamsCommand}"
                                 IsEnabled="{Binding IsBackfillingTradingParams, Converter={StaticResource InvertBoolConverter}}"
                                 Style="{StaticResource SecondaryButtonStyle}"
@@ -273,10 +273,12 @@
                             Width="32"
                             Height="32"
                             Margin="12,0,0,0" />
-                    <TextBlock Text="{Binding ImportResultSummary}"
-                               Style="{StaticResource CardDescriptionStyle}"
-                               TextWrapping="Wrap"
-                               Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                    <TextBox Text="{Binding ImportResultSummary, Mode=OneWay}"
+                             AutomationProperties.Name="Security Master import receipt"
+                             IsReadOnly="True" AcceptsReturn="True"
+                             MaxHeight="240" VerticalScrollBarVisibility="Auto"
+                             TextWrapping="Wrap" Background="Transparent" BorderThickness="0"
+                             Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
                 </DockPanel>
             </Border>
 
@@ -1690,7 +1692,7 @@
                                     HorizontalAlignment="Stretch"
                                     Margin="0,0,0,8"
                                     Visibility="{Binding HasSelectedSecurity, Converter={StaticResource BoolToVisibilityConverter}}" />
-                            <Button Content="Backfill Trading Parameters"
+                            <Button Content="Backfill Polygon Round Lots"
                                     Command="{Binding BackfillTradingParamsCommand}"
                                     Style="{StaticResource GhostButtonStyle}"
                                     HorizontalAlignment="Stretch"

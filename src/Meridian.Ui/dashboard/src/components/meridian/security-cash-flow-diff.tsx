@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { SecurityImpactInvestigation } from "./security-impact-investigation";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { getSecurityCashFlowDiff, type SecurityAccrualWindow, type SecurityWindowInterest, type SecurityCashFlowTiming, type SecurityCashFlowWindow, type SecurityCashFlowPeriodDiff, type SecurityCashFlowReceiptDiff } from "@/lib/api/security-impact-preview.api";
 import { formatEnumLabel } from "@/lib/display-labels";
@@ -79,6 +80,8 @@ const columns: DenseDataTableColumn<SecurityCashFlowPeriodDiff>[] = [
   { id: "beforeInterest", label: "Old interest", numeric: true, render: row => amount(row.beforeInterest) },
   { id: "afterInterest", label: "New interest", numeric: true, render: row => amount(row.afterInterest) },
   { id: "interestDelta", label: "Interest change", numeric: true, render: row => delta(row.interestDelta) },
+  { id: "beforePrincipal", label: "Old principal", numeric: true, render: row => amount(row.beforePrincipal) },
+  { id: "afterPrincipal", label: "New principal", numeric: true, render: row => amount(row.afterPrincipal) },
   { id: "principalDelta", label: "Principal change", numeric: true, render: row => delta(row.principalDelta) },
   { id: "running", label: "Cumulative principal change", numeric: true, render: row => row.cumulativePrincipalDelta == null ? VALUE_STATE_LABELS.unavailable : delta(row.cumulativePrincipalDelta) },
   { id: "change", label: "Change", render: row => formatEnumLabel(row.change) }
@@ -110,11 +113,13 @@ function ReceiptComparison({ receiptId }: { receiptId: string }) {
   if (!diff) return <p role="status">Loading the cash-flow comparison…</p>;
   if (diff.status !== "Available")
     return <section aria-label="Cash-flow comparison"><h4>Cash-flow comparison</h4><p>{diff.reason ?? "The comparison is unavailable."} The impact is unknown.</p></section>;
-  if (!diff.timing) return <p role="status">The server did not return comparable schedule and currency evidence. Refresh after updating the server.</p>;
+  if (!diff.timing) return <p role="status">Unknown impact. The server did not return comparable schedule and currency evidence. Refresh after updating the server.</p>;
   const unchanged = diff.periods.length - diff.changedPeriodCount;
   return <section aria-label="Cash-flow comparison" className="space-y-2">
-    <h4>Cash-flow comparison</h4>
+    <h4 className="font-semibold">Contractual cash flows · Before and proposed</h4>
+    <p>Changes are proposed minus before. A missing payment on one side is shown as unavailable.</p>
     <ScheduleTiming timing={diff.timing} />
+    <SecurityImpactInvestigation diff={diff} currency={diff.timing.currency} />
     <p>{diff.changedPeriodCount} of {diff.periods.length} payment dates change. Total interest change {delta(diff.totalInterestDelta)}. Total principal change {delta(diff.totalPrincipalDelta)}.</p>
     {diff.periods.some(period => !period.interestChanges) && <p role="status">Window-level interest comparison unavailable. Date totals can hide offsetting changes.</p>}
     {basisOnly.length > 0 && <label className="flex items-center gap-2">

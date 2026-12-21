@@ -26,7 +26,7 @@ namespace Meridian.Tests.Reconciliation.Connectors;
 /// workflow into breaks and reconciliation cases, duplicate idempotency, deterministic
 /// canonical artifacts, and scheduled fetch execution.
 /// </summary>
-public sealed class StatementImportServiceTests : IDisposable
+public sealed partial class StatementImportServiceTests : IDisposable
 {
     [Fact]
     public async Task OfxInvalidUtf8_BlocksPreviewValidationAndCommit()

@@ -142,18 +142,35 @@ public sealed partial class BackfillCoordinator : IDisposable
             .Select(provider => new BackfillRoutingProvider(provider, provider.Priority)).ToArray();
         return providers
             .Where(entry => BackfillProvenanceCapture.CanUseProviderForTenant(entry.Provider, tenantId))
-            .Select(entry => new
-            {
-                entry.Provider.Name,
-                entry.Provider.DisplayName,
-                entry.Provider.Description,
-                entry.Priority,
-                entry.Provider.SupportsAdjustedPrices,
-                entry.Provider.SupportsDividends,
-                entry.Provider.SupportsIntraday,
-                SupportedGranularities = GetSupportedGranularityValues(entry.Provider)
-            }).ToArray();
+            .Select(entry => DescribeProvider(entry.Provider, entry.Priority)).ToArray();
     }
+
+    /// <summary>
+    /// Lists selectable routes, including the composite only when this tenant's
+    /// normal request service constructs it. Discovery does not test credentials,
+    /// reserve quota or contact the providers.
+    /// </summary>
+    public IEnumerable<object> DescribeRequestProviders(string? tenantId)
+    {
+        var routing = _routingRuntime?.Current?.ForTenant(tenantId);
+        using var service = CreateService(tenantId: tenantId, routing: routing);
+        return service.Providers
+            .Where(provider => provider is not CompositeHistoricalDataProvider { Providers.Count: 0 })
+            .Select(provider => DescribeProvider(provider, routing?.GetPriority(provider) ?? provider.Priority))
+            .ToArray();
+    }
+
+    private static object DescribeProvider(IHistoricalDataProvider provider, int priority) => new
+    {
+        provider.Name,
+        provider.DisplayName,
+        provider.Description,
+        Priority = priority,
+        provider.SupportsAdjustedPrices,
+        provider.SupportsDividends,
+        provider.SupportsIntraday,
+        SupportedGranularities = GetSupportedGranularityValues(provider)
+    };
 
     public void ValidateRequest(BackfillRequest request) => ValidateRequest(request, null);
 

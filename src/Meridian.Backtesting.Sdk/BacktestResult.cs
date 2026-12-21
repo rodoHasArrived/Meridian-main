@@ -150,7 +150,8 @@ public sealed record BacktestResult(
     public ExecutionRealismDescriptor ToResolvedRealismDescriptor() => Request.ToRealismDescriptor() with
     {
         CorporateActionSnapshotHash = CanonicalCorporateActions?.ContentHash,
-        SourceMixHash = EngineMetadata?.InputCoverage?.SourceMixHash
+        SourceMixHash = EngineMetadata?.InputCoverage?.SourceMixHash,
+        SecurityInputsHash = EngineMetadata?.InputCoverage?.SecurityInputsHash
     };
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

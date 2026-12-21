@@ -12,6 +12,54 @@ last_reviewed: 2026-11-23
 
 # src/Meridian.Wpf
 
+## Review financial evidence and recover interrupted work
+
+These desktop workflows support `W8-WPF-PARITY-001`. The shared contracts cover
+provider selection and quota (`W1-DATA-PROVCFG-001`), observation agreement
+(`W1-DATA-OBS-001`) and order controls (`W13-OMS-001`).
+
+- **Backfill** lists providers and intervals from the current host. If a saved
+  provider is missing, choose one explicitly. **Add configured symbols** merges
+  unqualified stock symbols from the local list with your draft. For a repeated
+  symbol or a specific currency, venue or contract, type the provider’s exact
+  symbols to avoid losing that distinction. **Prepare latest** uses entered symbols first
+  and reads local configuration only for an empty list. Each leaves the request
+  for review. Quick fill uses a daily window ending on the current UTC date and
+  requests missing coverage through the same backfill endpoint.
+- **Backfill → Preview request** shows the host estimate, file dates and quota for
+  the selected provider, interval, symbols and range. File dates cannot prove that
+  every session is present. Host checks can pass without an exchange calendar.
+  Review the receipt and session gaps before relying on the data.
+  The host controls provider fallback. **View schedules**
+  opens the schedule reader. **Recent executions** shows earlier attempts.
+- **Backfill** keeps host status separate from the submitted request. Resume asks the
+  same host to fill gaps for unconfirmed symbols with the saved interval, provider
+  and dates. Start a new request to refresh retained bars. A cancelled wait can leave
+  durable host writes. **Stop waiting** requires confirmation from the button or the
+  command palette. Inspect coverage before retrying. Recovery lists only local
+  requests saved for this operator and company. Saved form fields use the same
+  scope. For older unscoped files, verify
+  coverage and prepare a new request. The original files remain on disk.
+- **Advanced Analytics** and **Data Quality** compare retained trades or quotes by
+  symbol and UTC date. Agreement depends on sampling and tolerance. Acknowledge
+  only the visible anomalies and check the remaining rows after partial completion.
+  Acknowledgement leaves the underlying observations unchanged.
+  Review the exact provider, UTC interval and dashboard revision before repairing
+  gaps. The first changed row or unconfirmed receipt stops the remaining requests.
+  A completed backfill leaves the reported gap visible for verification. Only a
+  subsequent dashboard snapshot can remove it.
+  Stopping the batch or signing out cannot undo a request already received by
+  the host. Check coverage before trying again.
+- **Aggregate Portfolio** distinguishes contract-adjusted exposure at cost from
+  market valuation. On older hosts, or when monetary evidence is incomplete, use the
+  scoped position quantities. An unavailable amount cannot be treated as zero.
+  Signing out stops position polling and clears portfolio rows and provider
+  comparisons while the sign-in dialog is open.
+- **Trading** presents the Stop breaker state separately from the cancellation sweep.
+  Stop displays aggregate evidence. Cancel All can show authorized order and incident
+  references. After an unconfirmed response, verify working orders and fills with the
+  broker and review the incident before deciding whether to try again.
+
 The Fund Accounts inspector includes the [decision study editor](../../docs/reference/decision-studies.md#connected-workstations). Its account-specific templates use decimal fractions and the shared host for valuation and confirmation.
 
 Archive Health composes the shared `AuditChainService` for its configured storage root and
@@ -496,6 +544,19 @@ scope fails before any provider rows are read.
 - `Shell/` and `Services/` - navigation, route, launch, and desktop service seams.
 
 ## Important workflows
+
+**Retention Assurance** scans the configured desktop root for a local selection. Offline results
+are for planning only. Cleanup requires a signed-in operator with Manage storage permission on a
+loopback host using that same root. Desktop age thresholds, the per-batch file ceiling and legacy
+holds can narrow the selection. Encoded or ambiguous symbol paths stay in place. The compression
+option selects existing gzip partitions. The trading-hours preference is informational.
+
+Review the exact files before confirming. The desktop never removes them directly. The
+[host retention workflow](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented)
+checks its configured policy, holds, dependencies and file contents. If a response is lost or the
+host reports incomplete evidence, inspect the host disposition receipts before a new dry run.
+A desktop audit copy includes the host receipt ID when returned. Native workflow tests live in
+`RetentionAssuranceServiceTests` and `RetentionAssuranceViewModelTests` and require Windows.
 
 Time Series Alignment compares selected providers or discovers providers in the stored archive.
 Operators choose symbols, dates, frequency, archived record type, calendar, price basis, gaps and
@@ -1449,6 +1510,7 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 <!-- source-roadmap-traceability:begin module=SRC-WPF -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
 | `W4-RECON-001` | Portfolio ledger reconciliation readiness |

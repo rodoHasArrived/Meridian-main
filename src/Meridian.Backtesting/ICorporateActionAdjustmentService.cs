@@ -1,3 +1,5 @@
+using Actions = Meridian.FSharp.Ledger.CorporateActions;
+
 namespace Meridian.Backtesting;
 
 /// <summary>
@@ -88,14 +90,15 @@ public sealed class CorporateActionAdjustmentPlan
 
         // Every row belongs to the same declared adjustment regime, including rows whose
         // factor is one on/after the last action and histories whose split ratios net to one.
+        var adjustedBar = Actions.AdjustBar(bar.Open, bar.High, bar.Low, bar.Close, bar.Volume, splitDivisor, dividendFactor);
         return new HistoricalBar(
             Symbol: bar.Symbol,
             SessionDate: bar.SessionDate,
-            Open: bar.Open * dividendFactor / splitDivisor,
-            High: bar.High * dividendFactor / splitDivisor,
-            Low: bar.Low * dividendFactor / splitDivisor,
-            Close: bar.Close * dividendFactor / splitDivisor,
-            Volume: (long)Math.Round(bar.Volume * splitDivisor, MidpointRounding.AwayFromZero),
+            Open: adjustedBar.Open,
+            High: adjustedBar.High,
+            Low: adjustedBar.Low,
+            Close: adjustedBar.Close,
+            Volume: adjustedBar.Volume,
             Source: bar.Source,
             SequenceNumber: bar.SequenceNumber,
             PriceBasis: _outputPriceBasis);

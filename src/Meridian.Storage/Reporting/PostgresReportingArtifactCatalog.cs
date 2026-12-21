@@ -25,7 +25,7 @@ public sealed class PostgresReportingArtifactCatalog : IReportingArtifactCatalog
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         ArgumentException.ThrowIfNullOrWhiteSpace(_options.ConnectionString);
-        ValidateDatabaseIdentifier(_options.Schema, nameof(options.Schema));
+        PostgresIdentifier.Require(_options.Schema, nameof(options.Schema));
         _packageTable = $"\"{_options.Schema}\".\"reporting_artifact_packages\"";
         _artifactTable = $"\"{_options.Schema}\".\"reporting_artifact_catalog\"";
     }
@@ -743,18 +743,6 @@ public sealed class PostgresReportingArtifactCatalog : IReportingArtifactCatalog
         value is { Length: 64 }
         && value.All(Uri.IsHexDigit)
         && string.Equals(value, value.ToLowerInvariant(), StringComparison.Ordinal);
-
-    private static void ValidateDatabaseIdentifier(string value, string parameterName)
-    {
-        if (string.IsNullOrWhiteSpace(value)
-            || !(char.IsAsciiLetter(value[0]) || value[0] == '_')
-            || !value.All(static character => char.IsAsciiLetterOrDigit(character) || character == '_'))
-        {
-            throw new ArgumentException(
-                $"PostgreSQL identifier '{value}' is not supported. Use letters, digits, and underscores, and start with a letter or underscore.",
-                parameterName);
-        }
-    }
 
     private sealed record SerializedArtifact(string ArtifactId, string Payload, string Hash);
 }

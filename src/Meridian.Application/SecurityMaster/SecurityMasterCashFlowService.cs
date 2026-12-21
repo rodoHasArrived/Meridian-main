@@ -169,7 +169,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             var forwardCurves = await LoadForwardCurvesAsync(security, DateOnly.FromDateTime(asOf.UtcDateTime.Date), ct).ConfigureAwait(false);
             StructuredCashFlowProjectionDto Project(SecurityDetailDto terms)
                 => SecurityCashFlowScheduleRowCodec.Current(BuildCalculatedProjectionCore(
-                    terms, assignment.SourceKind, scenario, staleness, assignment.LastUpdatedUtc, asOf, _calendars, forwardCurves));
+                    terms, assignment.SourceKind, scenario, staleness, assignment.LastUpdatedUtc, asOf, _calendars, forwardCurves, retainLegIntervals: _validTime is not null));
             var projection = await ComposeValidTimeProjectionAsync(security, Project(security), asOf, Project, ct)
                 .ConfigureAwait(false);
             if (projection.BlockedReason is not null && projection.TermsUsed is null)
@@ -186,10 +186,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                     firstGap.FirstDate);
             }
 
-            var terms = projection.TermsUsed!;
-            var usesNormalizedBasis = terms.PrincipalFace is not > 0m
-                && (!terms.HasLegs || terms.Legs!.Any(leg => leg.Notional is not > 0m));
-            return usesNormalizedBasis ? projection with
+            return UsesNormalizedBasis(projection.TermsUsed!) ? projection with
             {
                 IsNormalizedPer100 = true,
                 BlockedReason = projection.BlockedReason ?? "Schedule is normalized per 100 units; retained principal or leg notional is required before ledger posting."
@@ -272,6 +269,9 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         return curves;
     }
 
+    private static bool UsesNormalizedBasis(StructuredCashFlowTerms terms)
+        => terms.PrincipalFace is not > 0m && (!terms.HasLegs || terms.Legs!.Any(leg => leg.Notional is not > 0m));
+
     private static StructuredCashFlowProjectionDto BuildCalculatedProjection(
         SecurityDetailDto security,
         StructuredCashFlowSourceKind sourceKind,
@@ -296,7 +296,8 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         IBusinessDayCalendarSource? calendars,
         IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves = null,
         StructuredCashFlowTerms? resolvedTerms = null, bool unifiedEconomics = true, bool rejectNegativeInterest = true,
-        bool factorAwareEconomics = true, bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true)
+        bool factorAwareEconomics = true, bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true,
+        bool retainLegIntervals = false)
     {
         var terms = resolvedTerms ?? StructuredCashFlowTermsResolver.Resolve(security);
         if (!unifiedEconomics && terms.Legs is not null)
@@ -359,12 +360,14 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         // coupon walk below cannot represent them and previously produced a meaningless bullet.
         if (terms.HasLegs)
         {
+            if (refuseMixedCurrencyLegs && CheckLegCurrencies(security.Currency, terms.Legs!) is { } blocker)
+                return Empty(blocker.Reason) with { Blocker = blocker };
             if (declared.IsDeclared)
                 return BuildDeclaredBondLegProjection(security, sourceKind, scenario, staleness, sourceLastUpdatedUtc,
                     terms, declared, asOf, asOfDate, forwardCurves, unifiedEconomics, rejectNegativeInterest);
             return BuildLegBasedProjection(
                 security, sourceKind, scenario, staleness, sourceLastUpdatedUtc,
-                terms, factorSchedule, issueDate, maturity, asOf, asOfDate, forwardCurves, rejectNegativeInterest, refuseMixedCurrencyLegs);
+                terms, factorSchedule, issueDate, maturity, asOf, asOfDate, forwardCurves, rejectNegativeInterest, retainLegIntervals);
         }
 
         if (terms.HasStepCouponSchedule || terms.InflationIndex is not null)
@@ -595,6 +598,24 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         return entries;
     }
 
+    // The projection carries no row currency. A leg without an explicit denomination inherits
+    // the security's. Replay only requests this check when the receipt retained the refusal.
+    private static SecurityCashFlowBlockerDto? CheckLegCurrencies(string currency, IReadOnlyList<StructuredCashFlowLeg> legs)
+    {
+        var denomination = currency.Trim().ToUpperInvariant();
+        if (legs.All(leg => string.IsNullOrWhiteSpace(leg.Currency) || string.Equals(leg.Currency.Trim(), denomination, StringComparison.OrdinalIgnoreCase)))
+            return null;
+
+        var legCurrencies = legs
+            .Select(leg => (leg.LegId, Currency: (string.IsNullOrWhiteSpace(leg.Currency) ? denomination : leg.Currency).Trim().ToUpperInvariant()))
+            .ToArray();
+        // Keep historical mixed-leg refusal text stable for retained receipts.
+        return legCurrencies.Select(static leg => leg.Currency).Distinct(StringComparer.Ordinal).Count() > 1
+            ? SecurityLegCurrencySupport.MixedCurrencyLegsBlocker(legCurrencies)
+            : new SecurityCashFlowBlockerDto(SecurityLegCurrencySupport.MixedCurrencyLegs,
+                $"Cash-flow legs in {legCurrencies[0].Currency} cannot be reported in security currency {denomination} without FX conversion.");
+    }
+
     private static StructuredCashFlowProjectionDto BuildLegBasedProjection(
         SecurityDetailDto security,
         StructuredCashFlowSourceKind sourceKind,
@@ -608,24 +629,9 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         DateTimeOffset asOf,
         DateOnly asOfDate,
         IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves, bool rejectNegativeInterest,
-        bool refuseMixedCurrencyLegs = true)
+        bool retainLegIntervals)
     {
         var legs = terms.Legs!;
-        // Leg schedules carry amounts without a currency, so legs in different currencies can be
-        // neither netted nor posted. A leg without its own currency is in the security's. Only the
-        // replay of a receipt retained before this refusal existed turns it off.
-        var legCurrencies = legs
-            .Select(leg => (leg.LegId, Currency: (string.IsNullOrWhiteSpace(leg.Currency) ? security.Currency : leg.Currency).Trim().ToUpperInvariant()))
-            .ToArray();
-        if (refuseMixedCurrencyLegs && legCurrencies.Select(static leg => leg.Currency).Distinct(StringComparer.Ordinal).Count() > 1)
-        {
-            var blocker = SecurityLegCurrencySupport.MixedCurrencyLegsBlocker(legCurrencies);
-            return new StructuredCashFlowProjectionDto(
-                security.SecurityId, sourceKind, scenario, asOf, [], staleness,
-                sourceLastUpdatedUtc, factorSchedule, terms, BlockedReason: blocker.Reason)
-            { Blocker = blocker };
-        }
-
         var missingLegRate = legs.Any(leg => IsLegRateMissing(leg, ResolveCurve(leg, forwardCurves)));
         var legSchedules = new List<StructuredCashFlowLegSchedule>(legs.Count);
         try
@@ -635,7 +641,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                 var curve = ResolveCurve(leg, forwardCurves);
                 legSchedules.Add(new StructuredCashFlowLegSchedule(
                     leg.LegId, leg.RateKind, leg.Direction,
-                    BuildLegSchedule(security.AssetClass, leg, terms, scenario, issueDate, maturity, asOfDate, curve, rejectNegativeInterest),
+                    BuildLegSchedule(security.AssetClass, leg, terms, scenario, issueDate, maturity, asOfDate, curve, rejectNegativeInterest, retainLegIntervals),
                     DescribeRateSource(leg, curve)));
             }
         }
@@ -674,7 +680,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         // netted honestly, so the flat schedule stays empty (never posted) and consumers read the
         // per-leg schedules instead.
         var netSchedule = !missingLegRate && (legs.Count == 1 || legs.All(static leg => leg.Direction is not null))
-            ? BuildNetSchedule(legs, legSchedules)
+            ? BuildNetSchedule(legSchedules)
             : [];
 
         return new StructuredCashFlowProjectionDto(
@@ -713,7 +719,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         DateOnly issueDate,
         DateOnly maturity,
         DateOnly asOfDate,
-        SecurityForwardCurve? curve = null, bool rejectNegativeInterest = true)
+        SecurityForwardCurve? curve, bool rejectNegativeInterest, bool retainLegIntervals)
     {
         if (IsLegRateMissing(leg, curve))
             return [];
@@ -757,7 +763,13 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                 ToUtcDateTimeOffset(date),
                 principal,
                 interest,
-                leg.ExchangesPrincipal && isLast ? 0m : 1m));
+                leg.ExchangesPrincipal && isLast ? 0m : 1m)
+            {
+                // Current valid-time composition needs the accrual key before netting. Frozen
+                // receipt models continue to emit their original unmeasured leg rows.
+                InterestMeasuredFrom = retainLegIntervals ? accrualStart : null,
+                InterestMeasuredTo = retainLegIntervals ? date : null
+            });
         }
 
         return entries;
@@ -826,13 +838,12 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
     }
 
     private static IReadOnlyList<StructuredCashFlowScheduleEntry> BuildNetSchedule(
-        IReadOnlyList<StructuredCashFlowLeg> legs,
         IReadOnlyList<StructuredCashFlowLegSchedule> legSchedules)
     {
         var byDate = new SortedDictionary<DateTimeOffset, (decimal Principal, decimal Interest)>();
         for (var i = 0; i < legSchedules.Count; i++)
         {
-            var sign = legs[i].Direction == CashFlowLegDirection.Pay ? -1m : 1m;
+            var sign = legSchedules[i].Direction == CashFlowLegDirection.Pay ? -1m : 1m;
             foreach (var entry in legSchedules[i].Schedule)
             {
                 var current = byDate.TryGetValue(entry.PeriodDate, out var existing) ? existing : (0m, 0m);

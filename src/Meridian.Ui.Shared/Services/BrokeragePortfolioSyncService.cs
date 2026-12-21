@@ -41,7 +41,7 @@ public sealed partial class BrokeragePortfolioSyncService
 {
     // Keep the accounting-boundary tolerance aligned with ProviderDataQualityValidator:
     // small provider clock drift is accepted, but timestamps beyond five minutes fail closed.
-    private static readonly TimeSpan MaximumProviderFutureSkew = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan MaximumProviderFutureSkew = TimeSpan.FromMinutes(5);
     private const string BrokerageBalanceSourcePrefix = "brokerage-sync:";
     private const string DisjointBalanceSourceSuffix = ":disjoint-components-v2";
 
@@ -52,6 +52,9 @@ public sealed partial class BrokeragePortfolioSyncService
     };
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> _accountGates = new();
+    /// <summary>How old a broker observation may be before this service treats it as stale.</summary>
+    public TimeSpan StaleAfter => _options.StaleAfter;
+
     private readonly BrokeragePortfolioSyncOptions _options;
     private readonly IReadOnlyDictionary<string, IBrokerageAccountCatalog> _catalogs;
     private readonly IReadOnlyDictionary<string, IBrokeragePortfolioSync> _portfolioAdapters;
@@ -1325,7 +1328,10 @@ public sealed partial class BrokeragePortfolioSyncService
             Currency: transaction.Currency,
             PostedAt: transaction.PostedAt,
             Symbol: transaction.Symbol,
-            Description: transaction.Description);
+            Description: transaction.Description)
+        {
+            CategoryInferredFromText = transaction.CanonicalCategory is null
+        };
 
     private static string CategorizeCashTransaction(string transactionType, string? description)
     {
@@ -1677,6 +1683,19 @@ public sealed partial class BrokeragePortfolioSyncService
             AccountSyncFailureKindDto.Unsupported => "Unsupported provider capability.",
             _ => "Unable to verify provider evidence. Check account identity, currency and source availability."
         };
+    }
+
+    internal async Task<bool> MatchesStudyLinkAsync(WorkstationBrokerageSyncStatusDto expected,
+        BrokeragePortfolioSnapshotDto? observation, CancellationToken ct)
+    {
+        var link = await LoadLinkAsync(expected.FundAccountId, ct).ConfigureAwait(false);
+        if (link is null || link.LinkId is null || link.LinkId == Guid.Empty || link.LinkId != expected.LinkId ||
+            link.FundAccountId != expected.FundAccountId || link.ProviderId != expected.ProviderId ||
+            link.ExternalAccountId != expected.ExternalAccountId || link.Environment != expected.Environment)
+            return false;
+        if (observation != null)
+            ValidatePortfolioSnapshot(link, observation, _timeProvider.GetUtcNow());
+        return true;
     }
 
     // Read-only observations do not import accounting rows or establish execution readiness.

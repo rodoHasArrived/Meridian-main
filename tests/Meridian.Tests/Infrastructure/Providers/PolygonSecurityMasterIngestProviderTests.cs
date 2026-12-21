@@ -1,5 +1,9 @@
 using FluentAssertions;
 using System.Net;
+using Meridian.Application.Commands;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.Platform.Results;
+using NSubstitute;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Polygon;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -9,6 +13,106 @@ namespace Meridian.Tests.Infrastructure.Providers;
 [Collection("Sequential")]
 public sealed class PolygonSecurityMasterIngestProviderTests
 {
+    [Fact]
+    public async Task PolygonCommand_MissingKey_ReturnsConfigurationErrorWithoutWrites()
+    {
+        using var environment = new EnvironmentVariableScope().Set("POLYGON_API_KEY", null).Set("POLYGON__APIKEY", null);
+        var service = Substitute.For<ISecurityMasterService>();
+        var command = new SecurityMasterCommands(null, Serilog.Core.Logger.None, service);
+
+        var result = await command.ExecuteAsync(["--security-master-ingest", "--provider", "polygon"]);
+
+        result.Error.Should().Be(ErrorCode.ConfigurationInvalid);
+        service.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("CS", "Equity")]
+    [InlineData("OS", "Equity")]
+    [InlineData("ETF", "ETF")]
+    [InlineData("ETV", "ETF")]
+    [InlineData("PFD", "PreferredEquity")]
+    [InlineData("ADRC", "ADR")]
+    [InlineData("WARRANT", "Warrant")]
+    [InlineData("RIGHT", "Right")]
+    [InlineData("INDEX", "Index")]
+    [InlineData("FUND", "Fund")]
+    public async Task FetchAllAsync_PreservesSupportedTypesAndExcludesNotes(string type, string expected)
+    {
+        using var environment = new EnvironmentVariableScope().Set("POLYGON_API_KEY", "synthetic-key");
+        using var handler = new StubHandler((_, _) => Json($$"""
+            {"status":"OK","results":[
+              {"ticker":"GOOD","type":"{{type}}","currency_name":"usd"},
+              {"ticker":"NOTE","type":"ETN","currency_name":"usd"}
+            ]}
+            """));
+        using var client = new HttpClient(handler);
+        using var provider = new PolygonSecurityMasterIngestProvider(NullLogger<PolygonSecurityMasterIngestProvider>.Instance, client);
+
+        var request = (await provider.FetchAllAsync()).Single();
+        request.AssetClass.Should().Be(expected);
+        request.SourceRecordId.Should().Be("GOOD");
+        request.AssetSpecificTerms.GetProperty("polygonType").GetString().Should().Be(type);
+    }
+
+    [Fact]
+    public async Task FetchMappingsAsync_MixedPages_OnlyKnownCompleteRecordsCanBeAdmitted()
+    {
+        using var environment = new EnvironmentVariableScope().Set("POLYGON_API_KEY", "synthetic-key");
+        using var handler = new StubHandler((_, index) => Json(index == 1 ? """
+            {"status":"OK","results":[
+              {"ticker":"NOTE","type":"ETN","primary_exchange":"XNAS","composite_figi":"FIGI1","currency_name":"eur"},
+              {"ticker":"OTHER","type":" Mystery ","currency_name":"usd"},
+              {"ticker":"ABSENT","type":"CS"},
+              {"ticker":"NULL","type":"ETF","currency_name":null}
+            ],"next_url":"https://api.polygon.io/v3/reference/tickers?cursor=next"}
+            """ : """
+            {"status":"OK","results":[
+              {"ticker":"BLANK","type":"CS","currency_name":" "},
+              {"ticker":"UNTYPED","currency_name":"usd"},
+              {"type":"CS","currency_name":"usd"},
+              {"ticker":"VALID","type":"ETF","currency_name":"cad","primary_exchange":"XTSE","composite_figi":"FIGI2","share_class_figi":"CLASS2"}
+            ]}
+            """));
+        using var client = new HttpClient(handler);
+        using var limiter = new RateLimiter(1000, TimeSpan.FromHours(1));
+        using var provider = new PolygonSecurityMasterIngestProvider(NullLogger<PolygonSecurityMasterIngestProvider>.Instance, client, limiter);
+
+        var rows = await provider.FetchMappingsAsync();
+
+        rows.Select(row => row.Status.ToString()).Should().Equal("Unsupported", "Unsupported",
+            "Incomplete", "Incomplete", "Incomplete", "Incomplete", "Incomplete", "Supported");
+        rows[0].Source.Should().Be(new PolygonReferenceSource("NOTE", "ETN", true, "eur", "XNAS", "FIGI1"));
+        rows[1].Source.Type.Should().Be(" Mystery ");
+        rows[2].Source.CurrencyPresent.Should().BeFalse();
+        rows[3].Source.CurrencyPresent.Should().BeTrue();
+        rows[4].Source.Currency.Should().Be(" ");
+        rows.Take(7).Should().OnlyContain(row => row.Request == null && !string.IsNullOrEmpty(row.ReviewAction));
+        var request = rows.Single(row => row.Request != null).Request!;
+        rows.Last().Source.ShareClassFigi.Should().Be("CLASS2");
+        request.AssetClass.Should().Be("ETF");
+        request.CommonTerms.GetProperty("currency").GetString().Should().Be("cad");
+        request.CommonTerms.GetProperty("exchangeCode").GetString().Should().Be("XTSE");
+        request.Identifiers.Select(id => id.Value).Should().Equal("VALID", "FIGI2");
+        request.AssetSpecificTerms.GetProperty("polygonType").GetString().Should().Be("ETF");
+    }
+
+    [Fact]
+    public async Task FetchAllAsync_MissingConfigurationDoesNotLookLikeEmptySuccess()
+    {
+        using var environment = new EnvironmentVariableScope().Set("POLYGON_API_KEY", " ").Set("POLYGON__APIKEY", null);
+        using var handler = new StubHandler((_, _) => Json("""{"status":"OK","results":[]}"""));
+        using var client = new HttpClient(handler);
+        using var missing = new PolygonSecurityMasterIngestProvider(NullLogger<PolygonSecurityMasterIngestProvider>.Instance, client);
+        await Assert.ThrowsAsync<PolygonConfigurationException>(() => missing.FetchAllAsync());
+        handler.Requests.Should().Be(0);
+
+        environment.Set("POLYGON__APIKEY", "synthetic-key");
+        using var configured = new PolygonSecurityMasterIngestProvider(NullLogger<PolygonSecurityMasterIngestProvider>.Instance, client);
+        (await configured.FetchMappingsAsync()).Should().BeEmpty();
+        handler.Requests.Should().Be(1);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

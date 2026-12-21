@@ -11,6 +11,15 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Contracts
 
+The scoped retention API binds symbols, desktop policy categories, relative file names,
+byte lengths and SHA-256 digests to a single local storage root. Clients must handle an absent preview token, a stale selection
+and a warning following partial execution. A preview alone grants no storage permission.
+
+`Api/StatusModels.cs` reads the historical service's inclusive dates, skipped symbols,
+validation signals and batch receipts in `BackfillResultDto`. `BarsWritten` is a 64-bit
+run total. A symbol signal can include earlier retained rows. Consumers need a matching
+request and per-symbol evidence before they can advance a recovery checkpoint.
+
 `Workstation/StrategyRunPortfolioStudyDtos.cs` adds an optional empirical interval-tail result
 without changing the original positional study constructor. A missing result is not zero; a null
 percentile is unavailable. Counts, sample reading and interval lengths accompany its binary64
@@ -110,7 +119,8 @@ requests reject unavailable sets; partial adjusted OHLC never borrows primary co
 `SecurityRateRepairDtos` describe paged rate-unit repair discovery (candidates, blockers, scan
 issues and continuation), the frozen batch request with its accounting scope and evidence cohort,
 versioned batch commands and per-item outcomes. Action flags describe what the server currently
-permits; they never grant authority beyond the server's own checks.
+permits; they never grant authority beyond the server's own checks. The four fields in
+`SecurityRateRepairSummaryDto` label a picker option and grant no command authority.
 
 `SecurityMasterImpactPreviewReceipt` and its companions describe retained edit-impact evidence:
 tenant/company scope, exact revision and canonical version, previous and proposed terms, book
@@ -2586,6 +2596,7 @@ optionality and undated index rates remain refused. See
 <!-- source-roadmap-traceability:begin module=SRC-CONTRACTS -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |

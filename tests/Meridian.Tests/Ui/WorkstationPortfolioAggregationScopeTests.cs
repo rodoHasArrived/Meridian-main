@@ -1,10 +1,17 @@
+using System.Net;
+using System.Text.Json;
 using FluentAssertions;
+using Meridian.Contracts.Api;
+using Meridian.Contracts.Workstation;
 using Meridian.Identity;
 using Meridian.Identity.Auth;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Endpoints;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -50,6 +57,48 @@ public sealed class WorkstationPortfolioAggregationScopeTests
 
     private static RunPositionContribution Contribution(string accountId, decimal quantity, decimal costBasis = 100m) =>
         new(RunId: $"run-{accountId}", AccountId: accountId, Quantity: quantity, CostBasis: costBasis, UnrealisedPnl: quantity);
+
+    [Fact]
+    public async Task ExposureRoute_OptInSnapshot_UsesOneReadAndEnforcesTheSameScopeAsAggregate()
+    {
+        var allowed = Contribution(AllowedAccountId.ToString("D"), 2m) with { CostBasisCurrency = "CAD" };
+        var denied = Contribution(DeniedAccountId.ToString("D"), 5m) with { CostBasisCurrency = "EUR" };
+        var service = Substitute.For<IAggregatePortfolioService>();
+        service.GetAggregatedPositions().Returns([PositionWith(allowed, denied)]);
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton(service);
+        builder.Services.AddSingleton<IScopedAuthorizationService>(new ViewTradesScopedAuthorizationService(AllowedAccountId));
+        await using var app = builder.Build();
+        var permissions = UserPermission.ViewTrades;
+        app.Use(async (context, next) =>
+        {
+            context.Items[LoginSessionMiddleware.CurrentUserKey] = "fund-viewer";
+            context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
+            await next();
+        });
+        app.MapWorkstationEndpoints(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await app.StartAsync();
+        using var client = app.GetTestClient();
+
+        var path = UiApiRoutes.PortfolioExposure + "?includePositions=true";
+        var payload = await client.GetStringAsync(path);
+        service.Received(1).GetAggregatedPositions();
+        payload.Should().NotContain(DeniedAccountId.ToString("D")).And.NotContain("EUR");
+        using var snapshot = JsonDocument.Parse(payload);
+        var gross = snapshot.RootElement.GetProperty("grossCostExposure");
+        gross.GetProperty("currency").GetString().Should().Be("CAD");
+        gross.GetProperty("exactValue").GetString().Should().Be("200");
+        gross.GetProperty("totalCount").GetInt32().Should().Be(1);
+        snapshot.RootElement.GetProperty("positions").GetRawText()
+            .Should().Be(await client.GetStringAsync(UiApiRoutes.PortfolioAggregate));
+        (await client.GetStringAsync(UiApiRoutes.PortfolioExposure)).Should().NotContain("\"positions\"");
+
+        permissions = UserPermission.None;
+        using var refused = await client.GetAsync(path);
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        service.Received(3).GetAggregatedPositions();
+    }
 
     [Fact]
     public async Task Filter_RemovesUnauthorizedFundContributions_AndRecomputesAggregates()
@@ -169,8 +218,8 @@ public sealed class WorkstationPortfolioAggregationScopeTests
         var positions = new[]
         {
             PositionWith(
-                Contribution("paper-run", quantity: 100m, costBasis: 100m),
-                Contribution("other-run", quantity: -90m, costBasis: 200m))
+                Contribution("paper-run", quantity: 100m, costBasis: 100m) with { CostBasisCurrency = "usd" },
+                Contribution("other-run", quantity: -90m, costBasis: 200m) with { CostBasisCurrency = "USD" })
         };
 
         var report = WorkstationEndpoints.BuildExposureReport(positions);
@@ -178,6 +227,62 @@ public sealed class WorkstationPortfolioAggregationScopeTests
         report.GrossExposure.Should().Be(28_000m);
         report.NetExposure.Should().Be(-8_000m);
         report.Top5Concentrations.Should().ContainSingle().Which.Should().Be("AAPL");
+        report.GrossCostExposure.Should().Be(new WorkstationFinancialValueDto(
+            "28000", "USD", "GrossCostExposure", null, WorkstationFinancialAvailability.Complete, 2, 2));
+        report.NetCostExposure.Should().Be(new WorkstationFinancialValueDto(
+            "-8000", "USD", "NetCostExposure", null, WorkstationFinancialAvailability.Complete, 2, 2));
+        report.Positions.Should().BeNull();
+        JsonSerializer.Serialize(report, JsonSerializerOptions.Web).Should().NotContain("\"positions\"");
+    }
+
+    [Fact]
+    public void ExposureReport_UsesContractMultiplierAndPreservesAnObservedZero()
+    {
+        var longOption = Contribution("options", 2m, 1.25m) with { CostBasisCurrency = "CAD", ContractMultiplier = 100m };
+        var shortOption = longOption with { Quantity = -2m };
+        var report = WorkstationEndpoints.BuildExposureReport([PositionWith(longOption, shortOption)]);
+
+        report.GrossCostExposure!.ExactValue.Should().Be("500.00");
+        report.NetCostExposure!.ExactValue.Should().Be("0.00");
+        report.NetCostExposure.Currency.Should().Be("CAD");
+    }
+
+    [Theory]
+    [InlineData(null, 1, 1, "missing")]
+    [InlineData("XXX", 1, 1, "missing")]
+    [InlineData("USD", 0, 1, "invalid")]
+    [InlineData("USD", -1, 1, "invalid")]
+    [InlineData("EUR", 1, 2, "differ")]
+    public void ExposureReport_WithholdsIncomparableTotalsButKeepsLegacyRiskInputs(
+        string? code, int multiplier, int covered, string reason)
+    {
+        var first = Contribution("a", 1m) with { CostBasisCurrency = "USD" };
+        var second = Contribution("b", 1m) with { CostBasisCurrency = code, ContractMultiplier = multiplier };
+        var report = WorkstationEndpoints.BuildExposureReport([PositionWith(first, second)], includePositions: true);
+
+        report.GrossExposure.Should().Be(200m);
+        report.NetExposure.Should().Be(200m);
+        report.Positions.Should().ContainSingle();
+        foreach (var evidence in new[] { report.GrossCostExposure!, report.NetCostExposure! })
+        {
+            evidence.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+            evidence.Currency.Should().BeNull();
+            evidence.ExactValue.Should().BeNull();
+            evidence.CoveredCount.Should().Be(covered);
+            evidence.TotalCount.Should().Be(2);
+            evidence.UnavailableReason.Should().Contain(reason);
+        }
+    }
+
+    [Fact]
+    public void ExposureReport_NoAuthorizedRows_IsEmptyWithoutAnInferredCurrencyOrValue()
+    {
+        var report = WorkstationEndpoints.BuildExposureReport([], includePositions: true);
+        report.Positions.Should().BeEmpty();
+        report.NetCostExposure!.Availability.Should().Be(WorkstationFinancialAvailability.Unavailable);
+        report.NetCostExposure.TotalCount.Should().Be(0);
+        report.NetCostExposure.Currency.Should().BeNull();
+        report.NetCostExposure.ExactValue.Should().BeNull();
     }
 
     [Fact]
@@ -186,16 +291,22 @@ public sealed class WorkstationPortfolioAggregationScopeTests
         var positions = new[]
         {
             PositionWith(
-                Contribution(AllowedAccountId.ToString("D"), quantity: 100m, costBasis: 100m),
-                Contribution(DeniedAccountId.ToString("D"), quantity: 500m, costBasis: 100m))
+                Contribution(AllowedAccountId.ToString("D"), quantity: 100m, costBasis: 100m) with { CostBasisCurrency = "USD" },
+                Contribution(DeniedAccountId.ToString("D"), quantity: 500m, costBasis: 100m) with { CostBasisCurrency = "EUR" })
         };
 
         var scoped = await WorkstationEndpoints.FilterToAuthorizedAccountsAsync(
             CreateContext(UserPermission.ViewTrades), positions);
-        var report = WorkstationEndpoints.BuildExposureReport(scoped);
+        var report = WorkstationEndpoints.BuildExposureReport(scoped, includePositions: true);
 
         report.GrossExposure.Should().Be(10_000m, "the denied fund's $50k must not appear in the summary");
         report.NetExposure.Should().Be(10_000m);
+        report.Positions.Should().ContainSingle().Which.TotalQuantity.Should().Be(100m);
+        report.GrossCostExposure!.ExactValue.Should().Be("10000");
+        report.GrossCostExposure.TotalCount.Should().Be(1);
+        report.GrossCostExposure.Currency.Should().Be("USD");
+        JsonSerializer.Serialize(report, JsonSerializerOptions.Web)
+            .Should().Contain("\"positions\"").And.NotContain(DeniedAccountId.ToString("D")).And.NotContain("EUR");
     }
 
     private sealed class ViewTradesScopedAuthorizationService(Guid allowedAccountId) : IScopedAuthorizationService

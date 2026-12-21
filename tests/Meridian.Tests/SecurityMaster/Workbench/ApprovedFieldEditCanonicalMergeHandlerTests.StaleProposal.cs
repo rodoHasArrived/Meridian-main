@@ -98,6 +98,33 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
     }
 
     [Fact]
+    public async Task RetryAfterRestorationOfDraftBase_RefusesToApplyOneRevisionTwice()
+    {
+        SetProjectionAt(3, BondTerms(par: 900m));
+        var revisionId = await SeedApprovedRevisionWithBaseAsync("assetSpecificTerms.par", "1000", baseVersion: 3);
+        var canonical = new CanonicalAmendHarness(_projectionStore, revisionStore: _revisions);
+        var handler = CreateCanonicalMergeHandler(canonical.Service);
+        var publication = Event(revisionId, "assetSpecificTerms.par") with { EffectiveFrom = DateTimeOffset.UtcNow };
+        await handler.HandleAsync(publication);
+        var original = canonical.Appended.Should().ContainSingle().Subject;
+        original.StreamVersion.Should().Be(4);
+        canonical.Retained.Add(original);
+
+        // The first merge committed, but the final publication did not. Another writer
+        // subsequently restored the draft's 900 face value before the approval was retried.
+        SetProjectionAt(5, BondTerms(par: 900m));
+        var restored = await _projectionStore.GetProjectionAsync(SecurityId);
+        canonical.Retained.Add(SecurityMasterMapping.ToEventEnvelope(
+            SecurityEconomicDefinitionAdapter.ToEconomicRecord(restored!), "TermsAmended", "provider", "provider", null, 5));
+        var retry = () => handler.HandleAsync(publication);
+
+        await retry.Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*already committed at version 4*");
+        canonical.Appended.Should().ContainSingle();
+        canonical.Upserted.Should().ContainSingle();
+        handler.TakeOutcome(revisionId).Should().BeNull();
+    }
+
+    [Fact]
     public async Task RevisionWithoutARecordedBase_MergesAsBefore()
     {
         SetProjectionAt(4, BondTerms(par: 950m));

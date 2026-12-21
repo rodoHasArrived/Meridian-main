@@ -2,11 +2,78 @@
 
 # `security-master-contracts` data objects - page 9 of 9
 
-Objects 641-676 of 676. References crossing pages remain available in the dependency manifest.
+Objects 641-690 of 690. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityValuationCurveInput["SecurityValuationCurveInput"] {
+        +Guid CurveId
+        +Guid? CurveVersionId
+        +string Role
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityValuationInputDto["SecurityValuationInputDto"] {
+        +DateTimeOffset? AsOf
+        +string? ContentSha256
+        +Guid? Id
+        +string Kind
+        +DateTimeOffset? RecordedAt
+        +string Reference
+        +long? Version
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityValuationModelKind["SecurityValuationModelKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityValuationObservability["SecurityValuationObservability"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityValuationRequest["SecurityValuationRequest"] {
+        +string? AccountId
+        +DateTimeOffset AsOf
+        +IReadOnlyList~SecurityValuationCurveInput~? Curves
+        +DateTimeOffset? KnownAt
+        +SecurityValuationModelKind? Model
+        +IReadOnlyDictionary~string__string~? Parameters
+        +decimal? Quantity
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityValuationResult["SecurityValuationResult"] {
+        +DateTimeOffset AsOf
+        +IReadOnlyList~SecurityValuationBlockerDto~ Blockers
+        +string Currency
+        +IReadOnlyList~string~ Diagnostics
+        +IReadOnlyList~SecurityValuationInputDto~ Inputs
+        +DateTimeOffset KnowledgeAsOf
+        +decimal? MarketValue
+        +SecurityValuationModelKind Model
+        +string ModelKey
+        +string ModelVersion
+        +SecurityValuationObservability Observability
+        +DateTimeOffset? ObservedAsOf
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityVanillaSwapProfile["SecurityVanillaSwapProfile"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityVersionedScalarTerms["SecurityVersionedScalarTerms"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityVersionedTermDecoding["SecurityVersionedTermDecoding"] {
+        +bool ProfileGoverned
+        +int Through
+        +bool WriteMode
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityVersionedTerms["SecurityVersionedTerms"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SplitCorporateActionTerms["SplitCorporateActionTerms"] {
+        +string EventType
+        +decimal? Ratio
+    }
+    class Meridian_Contracts_SecurityMaster_StructuredCashFlowCalendarEvidence["StructuredCashFlowCalendarEvidence"] {
+        +string CalendarId
+        +string ContentHash
+        +string Purpose
+    }
+    class Meridian_Contracts_SecurityMaster_StructuredCashFlowCoverageGap["StructuredCashFlowCoverageGap"] {
+        +string CalendarId
+        +DateOnly FirstDate
+        +DateOnly LastDate
+    }
     class Meridian_Contracts_SecurityMaster_StructuredCashFlowInterestSegment["StructuredCashFlowInterestSegment"] {
         +DateOnly End
         +decimal Factor
@@ -101,6 +168,11 @@ classDiagram
         +decimal? InflationBaseIndexValue
         +string? InflationIndex
         +decimal? InflationIndexRatio
+    }
+    class Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsCoverage["StructuredCashFlowTermsCoverage"] {
+        +DateOnly? EarliestRowKey
+        +DateTimeOffset FirstValidFrom
+        +int RowsBeforeFirstValidFrom
     }
     class Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsFactorObservations["StructuredCashFlowTermsFactorObservations"] {
     }
@@ -305,6 +377,11 @@ classDiagram
         +DateTimeOffset ValidFrom
         +DateTimeOffset? ValidTo
     }
+    Meridian_Contracts_SecurityMaster_SecurityValuationRequest --> Meridian_Contracts_SecurityMaster_SecurityValuationCurveInput
+    Meridian_Contracts_SecurityMaster_SecurityValuationRequest --> Meridian_Contracts_SecurityMaster_SecurityValuationModelKind
+    Meridian_Contracts_SecurityMaster_SecurityValuationResult --> Meridian_Contracts_SecurityMaster_SecurityValuationInputDto
+    Meridian_Contracts_SecurityMaster_SecurityValuationResult --> Meridian_Contracts_SecurityMaster_SecurityValuationModelKind
+    Meridian_Contracts_SecurityMaster_SecurityValuationResult --> Meridian_Contracts_SecurityMaster_SecurityValuationObservability
     Meridian_Contracts_SecurityMaster_StructuredCashFlowLeg --> Meridian_Contracts_SecurityMaster_StructuredCashFlowNotionalStep
     Meridian_Contracts_SecurityMaster_StructuredCashFlowLeg --> Meridian_Contracts_SecurityMaster_StructuredCashFlowResetFixing
     Meridian_Contracts_SecurityMaster_StructuredCashFlowLegSchedule --> Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEntry
@@ -315,9 +392,12 @@ classDiagram
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowSourceKind
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowStaleness
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms
+    Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsCoverage
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsPeriod
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredFactorScheduleEntry
     Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEntry --> Meridian_Contracts_SecurityMaster_StructuredCashFlowInterestSegment
+    Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEvidence --> Meridian_Contracts_SecurityMaster_StructuredCashFlowCalendarEvidence
+    Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEvidence --> Meridian_Contracts_SecurityMaster_StructuredCashFlowCoverageGap
     Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms --> Meridian_Contracts_SecurityMaster_StructuredCashFlowLeg
     Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms --> Meridian_Contracts_SecurityMaster_StructuredFactorScheduleEntry
     Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms --> Meridian_Contracts_SecurityMaster_StructuredPrincipalScheduleEntry

@@ -213,8 +213,14 @@ already there).
 | `GET /api/storage/lifecycle/archive-integrity` | `data-operations-archive-integrity.tsx` | Same card: problems first, failed migrations listed |
 | `GET …/archive-retrieval/preview`, `POST …/archive-retrieval` | `data-operations-archive-retrieval.tsx` | Same card: preview of the selected archive, reason required, sends the previewed receipt id; shows the host's refusal and refreshed assessment |
 | `GET /api/storage/lifecycle/storage-usage` | `data-operations-storage-usage.tsx` | Same card: classes with share, market data by tier and age |
+| `POST …/scope/preview`, `POST …/scope/execute` | The browser retains its host-wide age preview. | **Desktop selection policy** uses `RetentionScopeClient` for the reviewed files only. Offline planning cannot authorize cleanup. |
 
-Not ported: the browser's disposal-receipt list (the desktop keeps its local audit reports).
+The desktop records returned receipt IDs and host warnings in its local audit reports. Use the
+browser to inspect recent host disposition receipts. See the
+[retention contract](../../architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented).
+`RetentionScopeClientTests` cover the shared transport and decisions. Native confirmation,
+blocked states and audit presentation require the Windows validation lane with
+`RetentionAssuranceServiceTests` and `RetentionAssuranceViewModelTests`.
 
 ## Reactivation Summary
 

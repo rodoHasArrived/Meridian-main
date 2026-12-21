@@ -216,13 +216,21 @@ public sealed class ProviderReadinessService
     private async Task<IReadOnlyList<PlaidItemDto>> GetPlaidItemsAsync(CancellationToken ct)
     {
         var repository = _services.GetService<IPlaidConnectionRepository>();
-        return repository is null ? [] : await repository.ListItemsAsync(ct).ConfigureAwait(false);
+        if (repository is null)
+            return [];
+        var ingestion = _services.GetService<IPlaidIngestionService>();
+        return ingestion is not null ? await ingestion.ListItemsAsync(ct).ConfigureAwait(false)
+            : await repository.ListItemsAsync(ct).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyList<PlaidAccountDto>> GetPlaidAccountsAsync(CancellationToken ct)
     {
         var repository = _services.GetService<IPlaidConnectionRepository>();
-        return repository is null ? [] : await repository.ListAccountsAsync(null, ct).ConfigureAwait(false);
+        if (repository is null)
+            return [];
+        var ingestion = _services.GetService<IPlaidIngestionService>();
+        return ingestion is not null ? await ingestion.ListAccountsAsync(null, ct).ConfigureAwait(false)
+            : await repository.ListAccountsAsync(null, ct).ConfigureAwait(false);
     }
 
     private static ProviderConnectionRowDto? FindConnection(IReadOnlyList<ProviderConnectionRowDto> rows, string providerId)

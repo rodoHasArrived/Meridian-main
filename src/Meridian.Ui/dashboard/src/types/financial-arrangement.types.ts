@@ -22,6 +22,8 @@ export interface FinancialArrangementTemplate {
   allowsCalls: boolean;
   /** Whether a voluntary prepayment right and its early-repayment fee are accepted. */
   allowsPrepayment: boolean;
+  /** Whether payment-in-kind (capitalized) interest is accepted, with bullet repayment only. */
+  allowsCapitalizedInterest?: boolean;
   /** Whether holder put rights are accepted. */
   allowsPuts?: boolean;
   limitations: string[];
@@ -34,6 +36,7 @@ export interface ArrangementPutProvision { firstPutDate: string; cleanPricePerce
 export interface ArrangementFee { feeId: string; kind: ArrangementFeeKind; basis: ArrangementFeeBasis; amount: string | number }
 /** Voluntary prepayment right on scheduled payment dates; feeRate is on prepaid principal in the definition's rate unit. Never assumed exercised. */
 export interface ArrangementPrepaymentTerms { feeRate?: string | number | null; feeId?: string | null }
+export interface ArrangementCapitalizedInterestTerms { capitalizedSharePercent: string | number }
 export interface ArrangementRateFixing { resetDate: string; rate: string | number; source: string }
 /** What a stated floor and cap bound: reference plus spread, or the reference rate alone before the spread is added. */
 export type ArrangementFloorCapBasis = "AllInRate" | "ReferenceRate";
@@ -50,6 +53,9 @@ export interface ArrangementFloatingRateTerms {
   spreadSteps?: ArrangementSpreadStep[];
 }
 
+/** One explicit scheduled principal repayment; the amount stays an exact decimal string. */
+export interface ArrangementPrincipalRepayment { paymentDate: string; amount: string | number }
+
 export interface FinancialArrangementDefinition {
   templateId: string;
   name: string;
@@ -60,13 +66,16 @@ export interface FinancialArrangementDefinition {
   paymentMonths: number;
   dayCount: string;
   rateUnit: ArrangementRateUnit | null;
-  repayment: { kind: ArrangementRepaymentKind; interestOnlyPeriods?: number | null };
+  /** `schedule` lists explicit principal repayments (ExplicitSchedule only); any unscheduled principal is a balloon at maturity. */
+  repayment: { kind: ArrangementRepaymentKind; interestOnlyPeriods?: number | null; schedule?: ArrangementPrincipalRepayment[] | null };
   fixedRate?: string | number | null;
   floating?: ArrangementFloatingRateTerms | null;
   fees?: ArrangementFee[] | null;
   calls?: ArrangementCallProvision[] | null;
   /** Omitted when no prepayment right is stated, so earlier definitions keep their hashes. */
   prepayment?: ArrangementPrepaymentTerms | null;
+  /** Payment-in-kind: percent (above 0, at most 100) of each period's interest added to principal. Omitted when absent. */
+  capitalizedInterest?: ArrangementCapitalizedInterestTerms | null;
   /** Omitted when no put right is stated, so earlier definitions keep their hashes. */
   puts?: ArrangementPutProvision[] | null;
   perspective?: ArrangementPerspective;

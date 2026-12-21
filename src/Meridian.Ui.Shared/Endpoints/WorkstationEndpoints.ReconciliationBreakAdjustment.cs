@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Identity.Auth;
 using Meridian.Strategies.Services;
 using Meridian.Storage.Ledger;
@@ -29,15 +30,20 @@ public static partial class WorkstationEndpoints
         var commands = (detail.PermittedCommands ?? []).Select(command =>
             blocked is not null && command.Enabled && command.Action is ("Resolve" or "SignOff" or "Waive")
                 ? command with { Enabled = false, DisabledReason = blocked } : command).ToList();
+        BankJournalReview? bank = null;
         if (!linked && detail.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview)
         {
-            var reason = !canRead || !CanMutateReconciliationBreakQueue(context) || !TryResolveCurrentUser(context, out _)
+            var permitted = canRead && CanMutateReconciliationBreakQueue(context) && TryResolveCurrentUser(context, out _);
+            if (permitted && service is not null && detail.StatementEvidence?.Match.BankActivity is not null &&
+                context.RequestServices.GetService<BankJournalReviewAdapter>() is { } proposals)
+                bank = await proposals.ReviewAsync(detail, context.RequestAborted).ConfigureAwait(false);
+            var reason = !permitted
                 ? "Journal and reconciliation access are required."
                 : service is null ? "The journal workbench is unavailable."
-                : ReconciliationBreakAdjustmentService.AdjustmentUnavailableReason(detail);
+                : bank?.BlockedReason ?? ReconciliationBreakAdjustmentService.AdjustmentUnavailableReason(detail);
             commands.Add(new("PrepareAdjustment", reason is null, reason));
         }
-        return detail with { AdjustmentReview = review, PermittedCommands = commands };
+        return detail with { AdjustmentReview = review, BankProposal = bank?.Proposal, PermittedCommands = commands };
     }
 
     private static void MapReconciliationBreakAdjustmentEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)

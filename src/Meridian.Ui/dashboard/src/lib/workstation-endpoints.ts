@@ -1802,6 +1802,13 @@ export function reconciliationStatementRunManualMatchEndpoint(runId: string): st
   return routeWithParam(UI_API_ROUTES.ReconciliationStatementRunManualMatch, "runId", runId);
 }
 
+export function bankStatementReportEndpoint(workflowId: string, resume = false): string {
+  const route = resume
+    ? UI_API_ROUTES.ReconciliationStatementReconciliationReportResume
+    : UI_API_ROUTES.ReconciliationStatementReconciliationReportById;
+  return routeWithParam(route, "workflowId", workflowId);
+}
+
 export function reconciliationStatementRunReconcileEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.ReconciliationStatementRunReconcile, "runId", runId);
 }

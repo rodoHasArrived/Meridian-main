@@ -1,4 +1,5 @@
 using Meridian.Contracts.Workstation;
+using Meridian.FSharp.Ledger;
 
 namespace Meridian.Ledger;
 
@@ -40,16 +41,20 @@ public sealed record ValuationFreshnessPolicy
         DailyPortfolioPriceConfidence? confidence,
         decimal? price)
     {
-        int? age = observedOn is { } observed ? valuationDate.DayNumber - observed.DayNumber : null;
-        var reason = price is null ? "No closing mark was available."
-            : price <= 0m ? "Closing mark price must be positive."
-            : !observedOn.HasValue ? "Mark observation date is required."
-            : age < 0 ? $"Mark observation date {observedOn:yyyy-MM-dd} is after valuation date {valuationDate:yyyy-MM-dd}."
-            : age > MaximumAgeDays ? $"Mark is {age} days old; maximum allowed age is {MaximumAgeDays} days."
-            : confidence is null || !Enum.IsDefined(confidence.Value) || confidence < MinimumConfidence
-                ? $"Mark confidence {confidence?.ToString() ?? "unknown"} is below required {MinimumConfidence}."
-            : null;
+        var meetsConfidence = confidence is { } grade && Enum.IsDefined(grade) && grade >= MinimumConfidence;
+        var assessment = ClosingMarks.Assess(valuationDate, observedOn, price, MaximumAgeDays, meetsConfidence);
+        var reason = assessment.Status switch
+        {
+            MarkStatus.Current => null,
+            MarkStatus.MissingPrice => "No closing mark was available.",
+            MarkStatus.NonPositivePrice => "Closing mark price must be positive.",
+            MarkStatus.Undated => "Mark observation date is required.",
+            MarkStatus.Future => $"Mark observation date {observedOn:yyyy-MM-dd} is after valuation date {valuationDate:yyyy-MM-dd}.",
+            MarkStatus.Stale => $"Mark is {assessment.AgeDays} days old; maximum allowed age is {MaximumAgeDays} days.",
+            MarkStatus.InsufficientConfidence => $"Mark confidence {confidence?.ToString() ?? "unknown"} is below required {MinimumConfidence}.",
+            _ => "Unrecognized closing mark status."
+        };
         return new MarkFreshnessAssessmentDto(symbol, securityId, financialAccountId, valuationDate,
-            observedOn, age, Version, reason is null ? "Current" : "ReviewRequired", reason);
+            observedOn, assessment.AgeDays, Version, reason is null ? "Current" : "ReviewRequired", reason);
     }
 }

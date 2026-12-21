@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-14
+**Reviewed:** 2026-12-21
 
 Use this guide to connect a broker or bank account, attach it to a Meridian fund account, pull its
 positions, cash and activity, and judge whether the result is current. It also explains what the
@@ -158,8 +158,42 @@ environment from the credentials, or has expired consent. Provider or parse fail
 | `GET` | `/api/fund-accounts/{accountId}/brokerage-sync/positions` | Broker-reported positions |
 | `GET` | `/api/fund-accounts/{accountId}/brokerage-sync/activity` | Orders, fills and cash activity (`404` until a projection exists) |
 | `GET` | `/api/portfolio/broker-reported-accounts` | What each linked broker last reported, from retained views. No broker is contacted. |
+| `GET` | `/api/portfolio/broker-financing-capacity` | Each linked account's reported borrowing, cash and margin room, with borrowing totalled per environment and currency. Retained views only. |
 | `GET` | `/api/fund-accounts/{accountId}/cash-flow` | Native amounts and retained transactions by UTC posting date. |
 | `GET` | `/api/fund-accounts/{accountId}/performance` | Cash-adjusted change and labeled return conventions where comparable. |
+
+### Read borrowing and margin room across accounts
+
+`GET /api/portfolio/broker-financing-capacity` (trade-view permission and a company scope) sets what
+each linked broker last reported as borrowed beside the equity and maintenance requirement it
+reported. The browser shows it on **Margin Control Center** as **Borrowing and margin room by broker
+account**. Read it with these rules:
+
+- **Each figure is the broker's, at the broker's time.** A report older than the sync's staleness
+  limit (30 minutes by default), or dated more than five minutes in the future, is marked **Stale**. Its figures still count in the totals as the
+  last known, and the totals say how many are stale. Run a sync for present figures.
+- **Not reported is not zero.** An account with no retained report, or with no reported currency,
+  is listed and is in no total. A total says how many accounts reported the figure it sums.
+- **Nothing is converted or combined across environments.** There is one total per environment
+  (paper, live, or unknown when the link states none) and currency.
+- **Headroom is equity above the maintenance requirement.** The row says whether the account sync
+  supplied it as excess liquidity or Meridian calculated it from reported equity less reported
+  maintenance margin. Excess liquidity from the sync is the broker's own figure for Interactive
+  Brokers (equity with loan value less maintenance) and is calculated by the adapter for Alpaca. Headroom is never summed: room at one broker does not meet a requirement at another without
+  a transfer. The total shows the smallest headroom and how many accounts are below maintenance.
+- **Buying power is capacity.** It is shown per account and is never treated as cash, as a debt or
+  as approval to borrow.
+- **One broker account is one debt.** When the same broker account number is linked to two fund
+  accounts in the same environment, or one of the links states no environment, the newest report
+  that has a currency stands for it and the other row says so. Two links that name one account by
+  different identifiers are not recognized as the same account here; the household view flags those.
+
+The same sync now also retains settled cash, unsettled cash, initial margin, Regulation T buying
+power, the special memorandum account and long and short market value when the broker reports
+them. Views retained before this change show them as not reported until the next sync.
+
+This read places no order, changes no limit and posts nothing. A margin deficit shown here is the
+broker's last report, not a margin call notice.
 
 ### Review the selected account
 

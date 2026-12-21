@@ -48,6 +48,13 @@ public sealed record SecurityCashFlowPeriodDiff(
     public IReadOnlyList<SecurityAccrualWindow> AfterAccruals { get; init; } = [];
     public IReadOnlyList<SecurityInterestChange> InterestChanges { get; init; } = [];
     public decimal CumulativePrincipalDelta { get; init; }
+
+    // Preserve the decimal deltas for independent checks in clients that parse JSON numbers as doubles.
+    [JsonNumberHandling(JsonNumberHandling.WriteAsString)]
+    public decimal ExactInterestDelta => InterestDelta;
+
+    [JsonNumberHandling(JsonNumberHandling.WriteAsString)]
+    public decimal ExactPrincipalDelta => PrincipalDelta;
 }
 
 /// <summary>Distinct retained row bounds. Missing endpoints are never inferred from another row.</summary>

@@ -189,6 +189,7 @@ public sealed partial class FundLedgerViewModel
 
         SelectedStatementRun = runRows.FirstOrDefault(row => string.Equals(row.RunId, previousRunId, StringComparison.OrdinalIgnoreCase))
             ?? runRows.FirstOrDefault();
+        BindBankReport();
         SelectedStatementBreak = breakRows.FirstOrDefault(row => string.Equals(row.BreakId, previousBreakId, StringComparison.OrdinalIgnoreCase))
             ?? breakRows.FirstOrDefault();
 
@@ -198,8 +199,15 @@ public sealed partial class FundLedgerViewModel
         }
     }
 
+    private void BindBankReport()
+    {
+        var review = _statementSnapshot?.StatementRuns.FirstOrDefault(row => row.RunId == SelectedStatementRun?.RunId)?.BankReview;
+        StatementActions?.SetBankReport(review is { Current: false } ? review.ReportWorkflowId : null);
+    }
+
     private void ApplySelectedStatementRunDetail()
     {
+        BindBankReport();
         if (SelectedStatementRun is null)
         {
             ApplyEmptyStatementDetail();
@@ -208,6 +216,8 @@ public sealed partial class FundLedgerViewModel
 
         StatementDetailTitle = $"Statement run {SelectedStatementRun.RunId}";
         StatementDetailSubtitle = $"Import {SelectedStatementRun.ImportId} · {SelectedStatementRun.StatusText} · {SelectedStatementRun.OpenExceptionCount:N0} open item(s).";
+        if (_statementSnapshot?.StatementRuns.FirstOrDefault(r => r.RunId == SelectedStatementRun.RunId)?.BankReview is { } review)
+            StatementDetailSubtitle += DescribeBankReview(review);
         if (SelectedStatementBreak is null)
         {
             StatementDisabledReasonText = "Select an unresolved statement break to enable case-action recovery links.";
@@ -230,6 +240,8 @@ public sealed partial class FundLedgerViewModel
 
         StatementDetailTitle = $"Break {SelectedStatementBreak.BreakId}";
         StatementDetailSubtitle = $"{SelectedStatementBreak.BreakTypeLabel} · {SelectedStatementBreak.StatusLabel} · {SelectedStatementBreak.DeltaText} · {SelectedStatementBreak.SlaLabel}.";
+        if (_statementSnapshot?.UnresolvedBreaks.FirstOrDefault(b => b.BreakId == SelectedStatementBreak.BreakId)?.BankActivity is { } evidence)
+            StatementDetailSubtitle += DescribeBankEvidence(evidence);
         StatementDisabledReasonText = string.IsNullOrWhiteSpace(SelectedStatementBreak.OwnerLabel) || SelectedStatementBreak.OwnerLabel == "Unassigned"
             ? "Assign an owner before close sign-off; evidence and comment actions remain available."
             : "Case actions are available from the shared reconciliation break endpoints.";
@@ -269,9 +281,45 @@ public sealed partial class FundLedgerViewModel
         ApplyEmptyStatementDetail();
     }
 
+    internal static string DescribeBankReview(BankReconciliationReview review) =>
+        $"\n{(review.Current ? "Current comparison" : "Bank evidence changed or is incomplete. Resume the statement report.")} · " +
+        $"{review.MatchedMovements} matched to the ledger · {review.CorroboratedMovements} also confirmed by the bank · " +
+        $"{review.UnallocatedFeedMovements} bank movements without a statement match. Receipt {review.ReceiptId:D}" +
+        string.Concat((review.Categories ?? []).Select(row =>
+            $"\n{row.Category} · {row.Movements} total · {row.ReviewRequired} for classification review"));
+
+    internal static string DescribeBankEvidence(BankActivityMatchEvidence bank)
+    {
+        var status = bank.Status switch
+        {
+            "Confirmed" => "Confirmed by bank",
+            "StatementOnly" => "No connected bank feed",
+            "Ambiguous" => "Competing bank movements",
+            "DateConflict" => "Dates disagree",
+            "AmountConflict" => "Amounts disagree",
+            "CurrencyConflict" => "Currencies disagree",
+            "LedgerOnly" => "Ledger entry only",
+            "FeedOnly" => "Bank movement only",
+            "Stale" => "Bank evidence changed",
+            _ => "No matching bank movement"
+        };
+        var summary = $"\n{status} · {bank.Currency} · Statement {bank.StatementTotal ?? "Unavailable"} · " +
+            $"Booked {bank.FeedTotal ?? "Unavailable"} · Difference {bank.Residual ?? "Unavailable"}\n" +
+            $"Statement revision {bank.StatementRevision} · Receipt {bank.StatementReceiptId:D} · {bank.Rule}";
+        return string.Join("\n", new[] { summary }
+            .Concat((bank.Classifications ?? []).Select(row =>
+                $"{row.Category} · {(row.ReviewRequired ? "Review required" : "Suggested classification")} · " +
+                $"{row.Amount} {bank.Currency} · Booked {row.BookingDate:yyyy-MM-dd} · Value {row.ValueDate:yyyy-MM-dd}\n" +
+                $"{row.Reason} · {row.Rule} · Line {row.LineId:D}"))
+            .Concat(bank.StatementLineIds.Select(id => $"Statement line {id:D}"))
+            .Concat(bank.Feed.Select(row => $"Bank line {row.LineId:D} · Revision {row.Revision} · {row.Amount} · Receipt {row.ReceiptId:D}"))
+            .Concat(bank.LedgerEntryIds.Select(id => $"Ledger entry {id:D}")));
+    }
+
     private static StatementRunWorkbenchRow MapStatementRun(StatementRunSummaryDto run)
     {
         var open = run.OpenExceptionCount;
+        var review = open > 0 || run.BankReview is { Current: false };
         return new StatementRunWorkbenchRow(
             run.RunId,
             run.ImportId,
@@ -281,9 +329,9 @@ public sealed partial class FundLedgerViewModel
             run.CashMatches,
             run.TransactionMatches,
             open,
-            open > 0 ? "Review required" : "Matched",
-            open > 0 ? WorkstationReadinessTone.Blocked : WorkstationReadinessTone.Ready,
-            open > 0 ? WorkspaceTone.Danger : WorkspaceTone.Success);
+            review ? "Review required" : "Matched",
+            review ? WorkstationReadinessTone.Blocked : WorkstationReadinessTone.Ready,
+            review ? WorkspaceTone.Danger : WorkspaceTone.Success);
     }
 
     private static StatementValidationIssueRow MapValidationIssue(StatementRunExceptionDto issue)

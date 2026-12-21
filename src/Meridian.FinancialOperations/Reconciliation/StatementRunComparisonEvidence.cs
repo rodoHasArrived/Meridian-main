@@ -14,13 +14,82 @@ internal static class StatementRunComparisonEvidence
     private const string CurrentMatcherRevision = "statement-run-matcher-v4";
     private const string PreviousMatcherRevision = "statement-run-matcher-v3";
 
-    internal static string PolicyFingerprint(StatementToleranceProfile tolerance, string? mapping, bool legacy = false)
+    internal static string PolicyFingerprint(StatementToleranceProfile tolerance, string? mapping,
+        bool legacy = false, bool? bankFeed = null)
     {
         var revision = legacy ? PreviousMatcherRevision : CurrentMatcherRevision;
+        if (bankFeed.HasValue)
+            revision += bankFeed.Value ? "+booked-bank-v1" : "+statement-bank-v1";
         return mapping is null
             ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { MatcherRevision = revision, Tolerance = tolerance }))
             : Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
             { MatcherRevision = revision, Tolerance = tolerance, ExecutedMappingFingerprint = mapping }));
+    }
+
+    // This is a fingerprint of the executed population, independent of query ordering and
+    // unrelated new deliveries outside the accounting period. Details stay in their own stores.
+    internal static string? BankDigest(InternalReconciliationPopulations populations) =>
+        populations.BankActivity is not { } bank ? null : Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+        {
+            bank.Digest,
+            Ledger = populations.LedgerTransactions.OrderBy(t => t.TransactionId, StringComparer.Ordinal)
+                .Select(t => new { Transaction = t, EntryIds = t.LedgerEntryIds.Order() }),
+            Cash = populations.CashBalances.OrderBy(c => c.CashBalanceId, StringComparer.Ordinal),
+            Positions = populations.Positions.OrderBy(p => p.PositionId, StringComparer.Ordinal)
+        }));
+
+    internal static StatementRunMatchArtifact ForClassificationReplay(StatementRunMatchArtifact expected,
+        StatementRunMatchArtifact retained)
+    {
+        if (retained.BankEvidenceDigest is null || retained.BankEvidenceDigest != expected.BankEvidenceDigest ||
+            retained.CaseMatchEvidence is null || retained.MatchGroupAllocations is null ||
+            retained.CaseMatchEvidence.Values.Concat(retained.MatchGroupAllocations.Values)
+                .Any(m => m.BankActivity?.Classifications is not null))
+            return expected;
+
+        // Only project the recomputed value for the byte comparison. Never rewrite an
+        // artifact, infer historical categories or accept a partially classified payload.
+        return expected with
+        {
+            CaseMatchEvidence = WithoutCategories(expected.CaseMatchEvidence),
+            MatchGroupAllocations = WithoutCategories(expected.MatchGroupAllocations)
+        };
+
+        static IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? WithoutCategories(
+            IReadOnlyDictionary<string, RetainedStatementMatchEvidence>? rows) =>
+            rows?.ToDictionary(p => p.Key, p => p.Value.BankActivity is { } bank
+                ? p.Value with { BankActivity = bank with { Classifications = null } }
+                : p.Value, StringComparer.Ordinal);
+    }
+
+    internal static async Task<BankReconciliationReview?> ReviewBankActivityAsync(StatementRunMatchArtifact? artifact,
+        Func<Task<InternalReconciliationPopulations>> read, string? reportWorkflowId = null)
+    {
+        if (artifact?.BankEvidenceDigest is null)
+            return null;
+        var populations = await read().ConfigureAwait(false);
+        var current = populations.BankActivity is { Current: true } bank &&
+            bank.ReceiptId == artifact.BankStatementReceiptId &&
+            (bank.Movements.Count == 0 || populations.LedgerTransactions.Count > 0) &&
+            Sha256Digest.FixedEquals(artifact.BankEvidenceDigest, BankDigest(populations));
+        if (artifact.BankStatementReceiptId is not { } receipt || artifact.MatchGroupAllocations is null ||
+            artifact.CaseMatchEvidence is null)
+            throw new InvalidDataException("An incomplete bank comparison cannot be certified.");
+        var groups = artifact.MatchGroupAllocations.Values;
+        var confirmed = groups.Select(m => m.BankActivity).OfType<BankActivityMatchEvidence>().ToArray();
+        var breaks = artifact.CaseMatchEvidence.Values.Select(m => m.BankActivity).OfType<BankActivityMatchEvidence>().ToArray();
+        var categories = confirmed.Concat(breaks).SelectMany(m => m.Classifications ?? [])
+            .DistinctBy(m => m.LineId).GroupBy(m => m.Category, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => new BankMovementCategoryCount(g.Key, g.Count(), g.Count(m => m.ReviewRequired))).ToArray();
+        return new(receipt, artifact.BankEvidenceDigest, current,
+            confirmed.Sum(m => m.StatementLineIds.Count),
+            confirmed.Where(m => m.Status == "Confirmed").Sum(m => m.StatementLineIds.Count),
+            groups.Where(m => m.AmountMeasure == "Cash balance").Sum(m => m.SourceAllocations.Count),
+            breaks.Where(m => m.StatementLineIds.Count == 0).Sum(m => m.Feed.Count), reportWorkflowId)
+        {
+            Categories = categories.Length == 0 ? null : categories
+        };
     }
 
     public static StatementRunMatchArtifact Retain(StatementRunMatchArtifact artifact,
@@ -42,9 +111,15 @@ internal static class StatementRunComparisonEvidence
             "cash" => populations.CashBalances.Count > 0,
             _ => populations.LedgerTransactions.Count > 0
         });
-        var policyFingerprint = PolicyFingerprint(tolerance, executedMappingFingerprint);
+        var bank = populations.BankActivity;
+        if (bank is not null)
+            complete = complete && bank.Current && artifact.CaseMatchEvidence?.Values.All(match =>
+                match.BankActivity is null or { Status: "Confirmed" or "StatementOnly" or "LedgerOnly" }) == true;
+        var policyFingerprint = PolicyFingerprint(tolerance, executedMappingFingerprint, bankFeed: bank?.FeedConnected);
         return artifact with
         {
+            BankEvidenceDigest = BankDigest(populations),
+            BankStatementReceiptId = bank?.ReceiptId,
             SourceComparisonComplete = complete,
             SourceComparisonMappingFingerprint = executedMappingFingerprint,
             SourceComparisonPopulationKinds = kinds,
