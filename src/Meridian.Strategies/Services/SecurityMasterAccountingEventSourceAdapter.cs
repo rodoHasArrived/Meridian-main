@@ -137,12 +137,13 @@ public sealed partial class SecurityMasterAccountingEventSourceAdapter : ISecuri
 
         // Cash sources use an inclusive last day. A null source and an empty successful
         // response are distinct, including for partially covered multi-account runs.
+        var lastCashDateInclusive = periodEnd.AddDays(-1);
         var cash = _actualCashActivitySource is ICoveredSecurityActualCashActivitySource covered
-            ? await covered.GetEvidenceAsync(resolvedPositions, periodStart, periodEnd.AddDays(-1), ct).ConfigureAwait(false)
+            ? await covered.GetEvidenceAsync(resolvedPositions, periodStart, lastCashDateInclusive, ct).ConfigureAwait(false)
             : null;
         var actualActivity = cash?.Rows ?? (_actualCashActivitySource is null
             ? null
-            : await _actualCashActivitySource.GetActualActivityAsync(resolvedPositions, periodStart, periodEnd.AddDays(-1), ct)
+            : await _actualCashActivitySource.GetActualActivityAsync(resolvedPositions, periodStart, lastCashDateInclusive, ct)
                 .ConfigureAwait(false));
 
         return new SecurityMasterAccountingEventRequest(
