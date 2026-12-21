@@ -21682,6 +21682,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerFinancingAccountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerFinancingCapacityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerFinancingCurrencyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerHeadroomBasisDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerObservationFreshnessDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerReportedAccountStateDto"
     },
     {
@@ -63689,6 +63719,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BiasDisclosureDto",
       "target": "contract:Meridian.Contracts.Workstation.BiasDisclosureItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerFinancingAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerHeadroomBasisDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerFinancingAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerObservationFreshnessDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerFinancingCapacityDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerFinancingAccountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerFinancingCapacityDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerFinancingCurrencyDto"
     },
     {
       "kind": "contract-reference",
@@ -107948,6 +108002,36 @@
       "id": "contract:Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerFinancingAccountDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerFinancingAccountDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerFinancingCapacityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerFinancingCapacityDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerFinancingCurrencyDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerFinancingCurrencyDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerHeadroomBasisDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerHeadroomBasisDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerObservationFreshnessDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerObservationFreshnessDto"
     },
     {
       "classification": "dto",

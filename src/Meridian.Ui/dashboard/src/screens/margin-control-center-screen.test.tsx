@@ -18,6 +18,12 @@ vi.mock("@/lib/csv", async importOriginal => ({
   downloadCsv: vi.fn(() => true)
 }));
 
+// The broker borrowing panel loads on its own; see margin-control-center-screen.broker-financing.test.tsx.
+vi.mock("@/lib/api/provider-ownership.api", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/api/provider-ownership.api")>(),
+  getBrokerFinancingCapacity: vi.fn(() => new Promise(() => {}))
+}));
+
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
   return {
