@@ -1672,6 +1672,7 @@ describe("ReportingScreen", () => {
         ...accounting.reporting,
         recentRuns: [recentRun({
           status: "Published",
+          lineageLinkedSections: 1,
           asOfDate: null
         })]
       }
@@ -1684,6 +1685,9 @@ describe("ReportingScreen", () => {
     expect(freshness).toHaveTextContent("Needs review");
     expect(freshness).toHaveTextContent("No as-of date retained");
     expect(screen.getAllByText("Investor Monthly Statement").length).toBeGreaterThan(0);
+    const queue = screen.getByRole("list", { name: "Report run review queue" });
+    expect(within(queue).getByText("Published")).toBeVisible();
+    expect(within(queue).getByText("Incomplete evidence · 1/2 sections linked")).toBeVisible();
     expect(screen.getByText("Period confirmation required")).toBeInTheDocument();
     expect(screen.getByText("The workflow state is retained, but this run has no as-of date. Confirm the report period before treating the output as approved or published.")).toBeInTheDocument();
     expect(screen.queryByText(/As of As-of date unavailable/i)).not.toBeInTheDocument();

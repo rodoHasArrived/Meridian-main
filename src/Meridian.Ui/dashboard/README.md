@@ -1092,9 +1092,20 @@ Workflow features (UX Phase E):
   `components/meridian/variance-columns.tsx` adds Prior, Variance and Variance % with materiality
   flags; `components/meridian/period-comparison-panel.tsx` renders any `PeriodComparisonDto`
   (NAV at `/portfolio/nav`, run attribution, cash ladder) from `lib/api/period-comparison.api.ts`.
-- `components/meridian/nav-trend-chart.tsx` draws ledger NAV at the last 12 month-ends above the NAV
-  comparison, and securities exposure (long, short, gross) when the ledger holds any, each with a
-  data table. Reporting P&L slices tagged `no-prior` show "—" for Prior and Change.
+- At `/portfolio/nav` the ledger comparison precedes observed account snapshots and history.
+  Choose a prior date or use **Compare from** in ledger history to select an available earlier
+  observation. The request uses the last tick of the UTC date. Both windows, the source note,
+  partial periods and incompatible comparisons stay visible. Account balances never fill NAV gaps.
+  **Show ledger NAV data** and **Show securities exposure data** expose the shared chart tables
+  to keyboard users. Missing components or exposures stay unavailable. Reporting P&L slices
+  tagged `no-prior` show "—" for Prior and Change.
+- NAV and report review show lifecycle, freshness and completeness separately. A published
+  workflow can still have incomplete evidence. A snapshot identifies a review, while amount
+  inspection requires an authorized reference matching the retained ledger scope and checkpoint.
+- In bank statement delivery history, select a published receipt, choose **Compare revisions**
+  and select another published revision for the same account, date and currency, including on
+  another page. The read-only comparison shows retained metadata and the exact change in closing
+  balance. The receipt contract does not expose authoritative row differences.
 
 Rendering (UX Phase F):
 - The SVG charts measure their box with `useChartSize` (`components/charts/use-chart-size.ts`) and
