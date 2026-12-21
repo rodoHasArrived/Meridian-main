@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { reconcileStatementRun } from "@/lib/api/statement-run-detail.api";
 import { StatementImportRows, StatementImportOutcomes } from "./statement-import-rows";
+import { StatementPublicationHistory } from "./statement-publication-history";
 import { ArrowRight, Plus, Trash2 } from "lucide-react";
 
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -85,6 +86,8 @@ export function StatementImportPanel(options: StatementImportPanelProps = {}) {
             {viewModel.preview ? <StatementImportRows key={viewModel.preview.reviewId ?? "legacy"} preview={viewModel.preview} decisions={viewModel.rowDispositions} onChange={viewModel.setRowDisposition} disabled={viewModel.commitBusy || viewModel.previewBusy} /> : null}
             <ProfileEditorSection viewModel={viewModel} />
             <CommitSection viewModel={viewModel} />
+            {viewModel.accounts.some(account => account.accountId === viewModel.commitForm.fundAccountId && account.supportsBankPublication) &&
+              <StatementPublicationHistory key={viewModel.commitForm.fundAccountId} accountId={viewModel.commitForm.fundAccountId} />}
           </div>
           </fieldset>
         </TabPanel>

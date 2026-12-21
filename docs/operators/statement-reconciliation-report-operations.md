@@ -185,6 +185,38 @@ control totals and issues. Send the same file and account fields with
 changed input or stale mapping requires another preview. Omitting all three
 review fields retains the original one-step CSV interface.
 
+## Recover a retained bank statement
+
+With PostgreSQL fund-account storage, select the bank account in **Statement import**
+and choose **Load bank statement history**. In Fund Ledger use **Refresh statements**.
+Check the source, statement date, revision, row counts and closing balance. Open the
+delivery to compare the source digest and receipt with your records.
+
+| Status | Next step |
+| --- | --- |
+| Staged | The file and reviewed mapping were retained. Refresh before acting in case publication is still running. |
+| Retryable | Correct the storage problem, enter a reason and choose **Retry publication**. |
+| Published | Keep the receipt and batch IDs. Resume any interrupted reconciliation separately. |
+| Review only | Repair quarantined rows or review the complete file again. Excluded rows prevent the bank statement from completing matching. |
+| Conflict | Verify the prior statement with the bank. An actual correction requires a new statement revision. |
+
+The history endpoint is `GET /api/workstation/data/uploads/bank-statements/{accountId}/publications`.
+It accepts `offset` and `limit` (up to 100). To recover a staged or retryable delivery,
+send `expectedVersion` from the current history and a nonempty `reason` of up to 500
+characters to `POST /api/workstation/data/uploads/bank-statements/{accountId}/publications/{runId}/retry`.
+Refresh after an interrupted response or version conflict. Recovery rechecks account
+ownership and binding, file bytes, mapping evidence, totals and all row outcomes.
+It uses the retained plan without reading the provider or applying a newer mapping.
+
+The receipt, batch, movements and affected dates commit together. A bank balance
+observation never creates a cash movement. BAI2 available cash (045) cannot prove a
+booked closing balance (015). A published statement does not post a journal, clear a
+case or certify a close. Local and SFTP schedules require the owning fund, tenant and
+company and an approved mapping version. A changed layout needs a fresh review.
+When local removal is configured, a failed publication or changed file stays in place.
+Treat retained source bytes and the database backups containing them as sensitive
+financial records. Standalone in-memory sessions have no durable recovery history.
+
 ## Repair a partial CSV import
 
 In **Accounting → Statement import**, select the authorized fund account, verify the source

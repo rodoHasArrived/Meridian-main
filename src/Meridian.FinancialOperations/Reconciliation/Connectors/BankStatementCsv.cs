@@ -213,15 +213,5 @@ internal static partial class BankStatementCsv
     // Each accepted movement fits numeric(24,6). A long statement can exceed decimal precision
     // even when a rounded decimal sum would still be in range.
     internal static bool TryTotal(IEnumerable<StatementCanonicalRecord> records, bool positive, out decimal result)
-    {
-        const int scale = 1_000_000;
-        Int128 total = 0;
-        foreach (var row in records)
-            if ((row.CashAmount > 0) == positive)
-                total += (Int128)(Math.Abs(row.CashAmount) * scale);
-        var whole = (decimal)(total / scale);
-        var fraction = (decimal)(total % scale) / scale;
-        result = whole + fraction;
-        return result - whole == fraction;
-    }
+        => Meridian.Contracts.Integrations.StatementPublicationValidation.TryTotal(records.Select(row => row.CashAmount), positive, out result);
 }

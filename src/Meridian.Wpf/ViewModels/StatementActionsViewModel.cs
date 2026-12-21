@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Wpf.Services;
@@ -21,6 +22,14 @@ public sealed partial class StatementActionsViewModel(
     [ObservableProperty] private StatementImportAccountDto[] _accounts = [];
     [ObservableProperty] private StatementMappingProfileDto[] _profiles = [];
     [ObservableProperty] private StatementImportAccountDto? _account;
+    [ObservableProperty] private StatementPublicationRun[] _deliveries = [];
+    [ObservableProperty] private StatementPublicationRun? _delivery;
+    [ObservableProperty] private string _retryReason = "";
+    [ObservableProperty] private bool _hasOlderDeliveries;
+
+    public bool CanRetryPublication => Delivery is { Status: StatementPublicationStatus.Staged or StatementPublicationStatus.Retryable }
+        && Account?.SupportsBankPublication == true && Delivery.AccountId == Account.AccountId
+        && !string.IsNullOrWhiteSpace(RetryReason) && RetryReason.Length <= 500;
     [ObservableProperty] private StatementMappingProfileDto? _profile;
     [ObservableProperty] private string _sourceKind = "custodian";
     [ObservableProperty] private string _sourceInstitution = "";
@@ -82,6 +91,11 @@ public sealed partial class StatementActionsViewModel(
         switch (e.PropertyName)
         {
             case nameof(Account):
+                Deliveries = [];
+                Delivery = null;
+                HasOlderDeliveries = false;
+                RetryReason = "";
+                OnPropertyChanged(nameof(CanRetryPublication));
                 SourceInstitution = Account?.Institution ?? "";
                 ExternalAccount = Account?.AccountCode ?? "";
                 goto case nameof(ExternalAccount);
@@ -127,6 +141,57 @@ public sealed partial class StatementActionsViewModel(
         OnPropertyChanged(nameof(CanCommit));
         OnPropertyChanged(nameof(HasMore));
         OnPropertyChanged(nameof(RowSummary));
+    }
+
+    partial void OnDeliveryChanged(StatementPublicationRun? value)
+    {
+        RetryReason = "";
+        OnPropertyChanged(nameof(CanRetryPublication));
+    }
+
+    partial void OnRetryReasonChanged(string value) => OnPropertyChanged(nameof(CanRetryPublication));
+
+    [RelayCommand]
+    private Task LoadDeliveriesAsync() => ExecuteAsync(ct => LoadDeliveryPageAsync(0, ct));
+
+    [RelayCommand]
+    private Task OlderDeliveriesAsync() => ExecuteAsync(ct => LoadDeliveryPageAsync(Deliveries.Length, ct));
+
+    [RelayCommand]
+    private Task RetryPublicationAsync() => ExecuteAsync(async ct =>
+    {
+        if (!CanRetryPublication || Delivery is not { } selected || !Deliveries.Contains(selected))
+            return;
+        var reason = RetryReason.Trim();
+        Delivery = null;
+        Deliveries = [];
+        HasOlderDeliveries = false;
+        var result = await api.RetryPublicationAsync(selected, reason, ct);
+        ct.ThrowIfCancellationRequested();
+        if (result.AccountId != Account?.AccountId || result.RunId != selected.RunId)
+            throw new InvalidOperationException("Recovery is unconfirmed. Refresh statement history.");
+        await LoadDeliveryPageAsync(0, ct);
+        Feedback = result.Status == StatementPublicationStatus.Published
+            ? "Statement published. Resume any interrupted reconciliation."
+            : "The statement is still blocked. Check the retained revision.";
+    });
+
+    private async Task LoadDeliveryPageAsync(int offset, CancellationToken ct)
+    {
+        if (Account is not { SupportsBankPublication: true } account)
+            return;
+        var previous = offset == 0 ? [] : Deliveries;
+        Delivery = null;
+        Deliveries = [];
+        HasOlderDeliveries = false;
+        var page = await api.PublicationsAsync(account.AccountId, offset, ct);
+        ct.ThrowIfCancellationRequested();
+        if (Account != account || page.Any(r => r.AccountId != account.AccountId || !r.Counts.Balanced ||
+            r.Status == StatementPublicationStatus.Published && (r.ReceiptId is null || r.BatchId is null)))
+            throw new InvalidOperationException("The account or evidence changed. Refresh statement history.");
+        Deliveries = previous.Concat(page).DistinctBy(r => r.RunId).ToArray();
+        HasOlderDeliveries = page.Length == 10;
+        Feedback = $"Loaded {Deliveries.Length} bank statement deliveries.";
     }
 
     [RelayCommand]

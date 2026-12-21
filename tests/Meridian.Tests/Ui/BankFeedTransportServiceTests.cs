@@ -1,7 +1,12 @@
 using FluentAssertions;
+using Meridian.Application.Integrations;
+using Meridian.Contracts.Integrations;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
+using Meridian.Storage.FundAccounts;
 using Meridian.Contracts.Etl;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Plaid;
+using Meridian.Contracts.Tenancy;
 using Meridian.Infrastructure.Etl;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Storage.Etl;
@@ -13,6 +18,69 @@ namespace Meridian.Tests.Ui;
 public sealed class BankFeedTransportServiceTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-bank-feed-transport-tests", Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task ScheduledBankFile_NeverDeletesBeforePublicationOrOnMappingDrift()
+    {
+        var input = Path.Combine(_root, "delivery");
+        Directory.CreateDirectory(input);
+        var path = Path.Combine(input, "statement.csv");
+        await File.WriteAllTextAsync(path, """
+            transaction_date,amount,currency,transaction_type,description,transaction_id,closing_balance
+            2026-06-03,4.25,USD,ach,Transfer,ID,32.25
+            """);
+        var accounts = new InMemoryFundAccountService();
+        var fund = Guid.NewGuid();
+        var account = await accounts.CreateAccountAsync(CreateBankAccountRequest() with { FundId = fund });
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync(fund.ToString("D"), Arg.Any<CancellationToken>()).Returns(
+            Task.FromResult<FundProfileOwnership?>(new(fund.ToString("D"), "tenant", "company")));
+        var store = Substitute.For<IStatementPublicationStore>();
+        var bank = Substitute.For<IFundAccountStore>();
+        var catalog = new StatementMappingProfileCatalog(new FileStatementMappingProfileStore(_root));
+        var service = new BankFeedTransportService(accounts, [new LocalFileSourceReader(new EtlStagingStore(_root))],
+            statements: new StatementPublicationCoordinator(store, accounts, bank), profiles: catalog, tenancy: tenancy);
+        var schedule = new BankFeedScheduleDefinition("daily", BankFeedTransportKind.LocalFile, TimeSpan.Zero, null,
+            account.AccountId, "JPMorgan", new EtlSourceDefinition
+            {
+                Kind = EtlSourceKind.Local,
+                Location = input,
+                FilePattern = "*.csv",
+                DeleteAfterSuccess = true
+            }, TenantId: "tenant", CompanyId: "company", MappingProfileId: StatementBuiltInProfiles.BankCsvV1ProfileId);
+        var reader = Substitute.For<IEtlSourceReader>();
+        reader.Kind.Returns(EtlSourceKind.Local);
+        var guarded = new BankFeedTransportService(accounts, [reader],
+            statements: new StatementPublicationCoordinator(store, accounts, bank), profiles: catalog, tenancy: tenancy);
+        (await guarded.RunIfDueAsync(schedule with { CompanyId = "other" }, DateTimeOffset.UtcNow)).Success.Should().BeFalse();
+        await reader.DidNotReceive().ListFilesAsync(Arg.Any<EtlSourceDefinition>(), Arg.Any<CancellationToken>());
+        var digest = Meridian.Contracts.Integrity.Sha256Digest.Compute(await File.ReadAllBytesAsync(path));
+        var batch = BankStatementLineIdentity.Batch(account.AccountId, "JPMorgan", digest);
+        var run = new StatementPublicationRun(Guid.NewGuid(), account.AccountId, new(2026, 6, 3), 1, "USD", "LocalFile",
+            schedule.MappingProfileId!, 1, digest, StatementPublicationStatus.Retryable, 2, new(1, 1), DateTimeOffset.UtcNow);
+        store.StageStatementAsync(Arg.Any<StatementPublicationPlan>(), Arg.Any<ReadOnlyMemory<byte>>(),
+                "LocalFile", schedule.RequestedBy, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(run), Task.FromResult(run with
+            {
+                Status = StatementPublicationStatus.Published,
+                BatchId = batch,
+                ReceiptId = Guid.NewGuid()
+            }));
+        bank.GetBankStatementBatchAsync(account.AccountId, batch, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<BankStatementBatchDto?>(new(batch, account.AccountId, run.StatementDate, "JPMorgan", 1,
+                run.UpdatedAt, "manager", 1, false)));
+        (await service.RunIfDueAsync(schedule with { ProfileVersion = 2 }, DateTimeOffset.UtcNow)).Success.Should().BeFalse();
+        File.Exists(path).Should().BeTrue();
+        (await service.RunIfDueAsync(schedule, DateTimeOffset.UtcNow)).Success.Should().BeFalse();
+        File.Exists(path).Should().BeTrue();
+        var recovered = await service.RunIfDueAsync(schedule, DateTimeOffset.UtcNow);
+        recovered.Success.Should().BeTrue();
+        recovered.BankStatementLinesImported.Should().Be(1);
+        File.Exists(path).Should().BeFalse();
+        await store.Received(2).StageStatementAsync(Arg.Is<StatementPublicationPlan>(p =>
+            p.BatchId == batch && p.Scope.AccountId == account.AccountId && p.ClosingBalance == 32.25m),
+            Arg.Any<ReadOnlyMemory<byte>>(), "LocalFile", schedule.RequestedBy, Arg.Any<CancellationToken>());
+    }
 
     [Fact]
     public async Task RunIfDueAsync_LocalFileSchedule_ShouldImportBankStatementEvidenceWithoutLedgerMutation()

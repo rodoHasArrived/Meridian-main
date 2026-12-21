@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "9ba61864fa5d7d9793bc5d0446707f743d305a4849289de7a0f2f6f40744efe9",
+  "database_fingerprint": "4003f18288feb848d5b693e68f23040b940931611a42dec46fe0a16baaa8a159",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -902,6 +902,102 @@
       "target_schema": "fund_accounts"
     },
     {
+      "fingerprint": "e2dcba71488ba6d05eb905e9cba3e33e5d85d0ced2b84dc544928f623da251b0",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_import_account_id_fkey on fund_accounts.bank_statement_import",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_definition.account_id",
+      "target_kind": "table column",
+      "target_name": "account_definition",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "e569f3d73fe4c9558748fea0c82676534814c6c22129977cff0d065549d12a9a",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_import_account_id_fkey on fund_accounts.bank_statement_import",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_definition_pkey",
+      "target_kind": "index",
+      "target_name": "account_definition_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "3d809f098a957da190cfea0f926bfe2ce0640aa5769d27660bb59c9cf52c790a",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_import_event_run_id_fkey on fund_accounts.bank_statement_import_event",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_import.run_id",
+      "target_kind": "table column",
+      "target_name": "bank_statement_import",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "024fedee6ebfbab1112dfc520a40611e401d6c53fd58aaf717496938477e38a2",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_import_event_run_id_fkey on fund_accounts.bank_statement_import_event",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_import_pkey",
+      "target_kind": "index",
+      "target_name": "bank_statement_import_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "150fe9e9c4e6f852cd0131bbd0b5ddab936d34680cbd4e93316a4abb94bfd920",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_import_profile_version_check on fund_accounts.bank_statement_import",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_import.profile_version",
+      "target_kind": "table column",
+      "target_name": "bank_statement_import",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "3fc713bf0f0a71611a37873037f16ccfb32b6b3c6cb599b9c1e5bdd2695fb5c1",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_import_statement_revision_check on fund_accounts.bank_statement_import",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_import.statement_revision",
+      "target_kind": "table column",
+      "target_name": "bank_statement_import",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "28ee2d47fef013df9d6a92160233eb237831d87adc2669130713c154a487383c",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_import_status_check on fund_accounts.bank_statement_import",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_import.status",
+      "target_kind": "table column",
+      "target_name": "bank_statement_import",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "28eb2bea8c142ced8a45d8a3307bae8674d016b5fa2cb4b28af2d964be215dd7",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_import_version_check on fund_accounts.bank_statement_import",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_import.version",
+      "target_kind": "table column",
+      "target_name": "bank_statement_import",
+      "target_schema": "fund_accounts"
+    },
+    {
       "fingerprint": "49575936a00cd55908d559b4a6caa676e4b109ab49083c04ccd0dac7b564ae29",
       "kind": "normal",
       "source": "fund_accounts.bank_statement_line_account_id_fkey on fund_accounts.bank_statement_line",
@@ -959,6 +1055,114 @@
       "target": "fund_accounts.bank_statement_line.line_sequence",
       "target_kind": "table column",
       "target_name": "bank_statement_line",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "25fb9734a917e078ce896bca87e2a0b6a4714c452014f402505b9f3f44961e00",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_publication_account_id_fkey on fund_accounts.bank_statement_publication",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_definition.account_id",
+      "target_kind": "table column",
+      "target_name": "account_definition",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "93f2d0369ef7e14133407aa345f401d5f4561c489b374021a512634f6fb52bf7",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_publication_account_id_fkey on fund_accounts.bank_statement_publication",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.account_definition_pkey",
+      "target_kind": "index",
+      "target_name": "account_definition_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "406559e97dd370719c52ee1281195362b2d4cdbc2b9b8c528d911e72504a7728",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_publication_batch_id_fkey on fund_accounts.bank_statement_publication",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_batch.batch_id",
+      "target_kind": "table column",
+      "target_name": "bank_statement_batch",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "f8de6ba07bbdc34f155b88b14601a31bcf251e182bb8516d4a6621977ce5fb5e",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_publication_batch_id_fkey on fund_accounts.bank_statement_publication",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_batch_pkey",
+      "target_kind": "index",
+      "target_name": "bank_statement_batch_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "9c33872f05a3f2453ea3f4abab60a3dc57d179bfc899a789c5ec918593dbc182",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_publication_replaces_batch_id_fkey on fund_accounts.bank_statement_publication",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_batch.batch_id",
+      "target_kind": "table column",
+      "target_name": "bank_statement_batch",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "cd9a252a00598c3a1e32fa4b54400fcc76be4ed8eda4e5ced048af373b810038",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_publication_replaces_batch_id_fkey on fund_accounts.bank_statement_publication",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_batch_pkey",
+      "target_kind": "index",
+      "target_name": "bank_statement_batch_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "58d534b9c54d1044a9ef81a62adc5ac16e6b2383f84ca6c6ce526d7d2cd8a085",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_publication_run_id_fkey on fund_accounts.bank_statement_publication",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_import.run_id",
+      "target_kind": "table column",
+      "target_name": "bank_statement_import",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "0cf53c74e585611061229922d9b8893be1c78313f6d316dff208d99792d1f9fd",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_publication_run_id_fkey on fund_accounts.bank_statement_publication",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_import_pkey",
+      "target_kind": "index",
+      "target_name": "bank_statement_import_pkey",
+      "target_schema": "fund_accounts"
+    },
+    {
+      "fingerprint": "1d143b8dc8ea2d577e5371350459d9ad9ab3ed7326a558b3102a94c6f23e12a6",
+      "kind": "normal",
+      "source": "fund_accounts.bank_statement_publication_statement_revision_check on fund_accounts.bank_statement_publication",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "fund_accounts",
+      "target": "fund_accounts.bank_statement_publication.statement_revision",
+      "target_kind": "table column",
+      "target_name": "bank_statement_publication",
       "target_schema": "fund_accounts"
     },
     {
@@ -17807,6 +18011,126 @@
       "object": "column:fund_accounts.bank_statement_batch.transaction_feed"
     },
     {
+      "fingerprint": "783f08a995dff33b61ca2a2f257315667d46a764151d5dca0ed06c8ef119de24",
+      "object": "column:fund_accounts.bank_statement_import.account_id"
+    },
+    {
+      "fingerprint": "082a5b4b38fc6a9073e558a77ad4fdafbd105a8c3cf2d3fbfe2cdc3425ac9e85",
+      "object": "column:fund_accounts.bank_statement_import.channel"
+    },
+    {
+      "fingerprint": "2894af81b91134c97ffa4eb7c8ca4b5048dcaa301fb572a58cf73e4d96466804",
+      "object": "column:fund_accounts.bank_statement_import.command_key"
+    },
+    {
+      "fingerprint": "982b7c87036132898b39b873f29870fcc3e6b37fc5e6e4e112a5d01091748f18",
+      "object": "column:fund_accounts.bank_statement_import.company_id"
+    },
+    {
+      "fingerprint": "5b57a4127aa781d558f712b0daa31faac51d7d252ec87f9c193eb30f554af4b9",
+      "object": "column:fund_accounts.bank_statement_import.counts"
+    },
+    {
+      "fingerprint": "3b15eaa8bfd02ffc3646d88947bfcfa19526960319d0aeeeacc67cc182865505",
+      "object": "column:fund_accounts.bank_statement_import.created_at"
+    },
+    {
+      "fingerprint": "3a8343473dfcf44006414304f42c26f3df98ec6febcca9590261976a66cd1210",
+      "object": "column:fund_accounts.bank_statement_import.created_by"
+    },
+    {
+      "fingerprint": "180f3c398f94a24872a9028595cfe191e619b760de9edf11a885e2966853464c",
+      "object": "column:fund_accounts.bank_statement_import.currency"
+    },
+    {
+      "fingerprint": "f58aba0d75b8d42a8823f082b0b295856f1e8d3bce2903a566417beeb38248cb",
+      "object": "column:fund_accounts.bank_statement_import.entity_id"
+    },
+    {
+      "fingerprint": "3c69b589eed58b56fba4a5b322b61e5dd084cafe35a9ddc6df9db5f6d3339b15",
+      "object": "column:fund_accounts.bank_statement_import.failure_code"
+    },
+    {
+      "fingerprint": "eb388abadf565a61036575265ba211455d965f0308533568d108ccf3ddafd943",
+      "object": "column:fund_accounts.bank_statement_import.normalized_plan"
+    },
+    {
+      "fingerprint": "e029ed7fbd8b64db661c4c3cf9b083afa1b375949bac8a7efd17df436a9a90d0",
+      "object": "column:fund_accounts.bank_statement_import.plan_digest"
+    },
+    {
+      "fingerprint": "38a74b6641a1701fc06188d6a7db1a9f55132d9dde2fb78f5bdba9da9ca3e244",
+      "object": "column:fund_accounts.bank_statement_import.profile_id"
+    },
+    {
+      "fingerprint": "805a42b123764bea4a75a64c6badaa06aa10c934f4ef77bc48da5c9e05ad9422",
+      "object": "column:fund_accounts.bank_statement_import.profile_version"
+    },
+    {
+      "fingerprint": "66c824549f2011b4f851fb3d09083d1da6f8ddabf47b3e3ec1b39dd0f28affc4",
+      "object": "column:fund_accounts.bank_statement_import.run_id"
+    },
+    {
+      "fingerprint": "333d40cc7054e228edaf45cee23fd21cb566d1568bff74098b998eac9e56283c",
+      "object": "column:fund_accounts.bank_statement_import.scope_key"
+    },
+    {
+      "fingerprint": "809b852ad9aa3744d33d017b51dff8c1b15ae402140d21b587e7eefcfb926922",
+      "object": "column:fund_accounts.bank_statement_import.source_bytes"
+    },
+    {
+      "fingerprint": "21bcc3576e481acce8e7aa47bce2142bd380d0b5412c83a7ead1c7dd38eaf06c",
+      "object": "column:fund_accounts.bank_statement_import.source_digest"
+    },
+    {
+      "fingerprint": "10c0ad396b57b66c7a98630bd13bed5ad6c89b3d2fb38f2c9509e2041741b2b0",
+      "object": "column:fund_accounts.bank_statement_import.statement_date"
+    },
+    {
+      "fingerprint": "744b8517f3d55b5e7c16eb1daddeb68adf6720560f62d99da036185d1acee5bc",
+      "object": "column:fund_accounts.bank_statement_import.statement_revision"
+    },
+    {
+      "fingerprint": "2d7508e75e44c57f72f028f16aaa51828dced02c0904fb3e6dbad501c46d1337",
+      "object": "column:fund_accounts.bank_statement_import.status"
+    },
+    {
+      "fingerprint": "06149a255b2b0f090670b3758a4e42ae6300569f0112b450fdd40c37923c1146",
+      "object": "column:fund_accounts.bank_statement_import.tenant_id"
+    },
+    {
+      "fingerprint": "40532f739c3eeb6e0320f37ad52d1e7754a1f1e5eeccdc77a75de156f0dc0dd1",
+      "object": "column:fund_accounts.bank_statement_import.updated_at"
+    },
+    {
+      "fingerprint": "396a1d0dc0da3ffeab2cf7c4bad703b29609b0f3e921e0817e75c76b1c525acc",
+      "object": "column:fund_accounts.bank_statement_import.version"
+    },
+    {
+      "fingerprint": "4b92be332df901ba5c36e56a6948bddb94d73d4e40609e0ad057c6de9f245944",
+      "object": "column:fund_accounts.bank_statement_import_event.actor"
+    },
+    {
+      "fingerprint": "02e6e17eb7105bb13c2d0d2deae6b8b3af3f79a9e41a270896c1308c62db502a",
+      "object": "column:fund_accounts.bank_statement_import_event.outcome"
+    },
+    {
+      "fingerprint": "27ef72828960a8d356c4498e9fc67e641beb96d1bfdcf1152082e86a7b6f7900",
+      "object": "column:fund_accounts.bank_statement_import_event.reason"
+    },
+    {
+      "fingerprint": "cc0b93ca39063a1599dfac613a5abfc9ad42fe0b0f9207b275aa4951dd63d7c1",
+      "object": "column:fund_accounts.bank_statement_import_event.recorded_at"
+    },
+    {
+      "fingerprint": "66c824549f2011b4f851fb3d09083d1da6f8ddabf47b3e3ec1b39dd0f28affc4",
+      "object": "column:fund_accounts.bank_statement_import_event.run_id"
+    },
+    {
+      "fingerprint": "80d93d5d46995c55b204733af221fcfa619955aaaca0cb34d576a8c01c36fe1b",
+      "object": "column:fund_accounts.bank_statement_import_event.version"
+    },
+    {
       "fingerprint": "c6305039fc4ab129f5dc7621d0af22b8d78cbb80f3d3be2cddb642ec1c6f8da6",
       "object": "column:fund_accounts.bank_statement_line.account_id"
     },
@@ -17853,6 +18177,46 @@
     {
       "fingerprint": "c3295585a7c645f059617c40942900ada41d51fed7afde93b81354fef76b7f3c",
       "object": "column:fund_accounts.bank_statement_line.value_date"
+    },
+    {
+      "fingerprint": "82c2845c9ef8f461f65cad3bd943374442e13fbea860f52d4c792472492a65b8",
+      "object": "column:fund_accounts.bank_statement_publication.account_id"
+    },
+    {
+      "fingerprint": "37dbb1d2d62d3a65497aec4c925494b6fe38b1e9a22695c51c297488c487f25a",
+      "object": "column:fund_accounts.bank_statement_publication.batch_id"
+    },
+    {
+      "fingerprint": "d408b553b0fb1465e39cfc4220fdd230db4da87648571f115c4e5080b4098dbb",
+      "object": "column:fund_accounts.bank_statement_publication.closing_balance"
+    },
+    {
+      "fingerprint": "180f3c398f94a24872a9028595cfe191e619b760de9edf11a885e2966853464c",
+      "object": "column:fund_accounts.bank_statement_publication.currency"
+    },
+    {
+      "fingerprint": "8423ae288a15d10ebfcdb22140d4a3d22c940c974743770c0ef5978093252bf9",
+      "object": "column:fund_accounts.bank_statement_publication.published_at"
+    },
+    {
+      "fingerprint": "3aba477ac8e07704aaf9377b8f033cbd510922ab13621faed1006697d3417f5c",
+      "object": "column:fund_accounts.bank_statement_publication.receipt_id"
+    },
+    {
+      "fingerprint": "d9a12c0e8961cd3da59ec662927b2eaaebf0e018893d562a52458ceb400a4955",
+      "object": "column:fund_accounts.bank_statement_publication.replaces_batch_id"
+    },
+    {
+      "fingerprint": "c61a054040205a8373fa54c7bd300794121a80e20afe2452d912d064df855ba3",
+      "object": "column:fund_accounts.bank_statement_publication.run_id"
+    },
+    {
+      "fingerprint": "c2a3434909940b5b9c64d58d693b63462dbebe03cfe2bc8c2c0840ffdc7b095a",
+      "object": "column:fund_accounts.bank_statement_publication.statement_date"
+    },
+    {
+      "fingerprint": "7014caedead4385e00d1f4ef214dcaba0b40d311be4d7a10e00b63189f07a831",
+      "object": "column:fund_accounts.bank_statement_publication.statement_revision"
     },
     {
       "fingerprint": "c6305039fc4ab129f5dc7621d0af22b8d78cbb80f3d3be2cddb642ec1c6f8da6",
@@ -30567,6 +30931,18 @@
       "object": "comment:table:entity_master.security_issuer_links"
     },
     {
+      "fingerprint": "7173db0829dbac4b3b9f24b0ee7d4bf9f094d318a6b20ae0d409ec7be170018e",
+      "object": "comment:table:fund_accounts.bank_statement_import"
+    },
+    {
+      "fingerprint": "40e2704ec1633c3ed2a55c3c94b83d3752f27c36615a285d289290c4c706f91d",
+      "object": "comment:table:fund_accounts.bank_statement_import_event"
+    },
+    {
+      "fingerprint": "27c6b3894626f4d6ca46ac7613632192ee22c519d86c1084f33e006bd3319d8d",
+      "object": "comment:table:fund_accounts.bank_statement_publication"
+    },
+    {
       "fingerprint": "5fbf8e1695eaa4d1b7ecd05a7dd4bee7578c277d5ef8ccdea3d1cb0bee83705f",
       "object": "comment:table:fund_accounts.financial_activity_delivery"
     },
@@ -31235,6 +31611,42 @@
       "object": "constraint:fund_accounts.bank_statement_batch.bank_statement_batch_statement_revision_check"
     },
     {
+      "fingerprint": "37a5b1e4e7247993d63f46447ef3dfce06958c7cffa25cd45ef34505a6095383",
+      "object": "constraint:fund_accounts.bank_statement_import.bank_statement_import_account_id_fkey"
+    },
+    {
+      "fingerprint": "7d9471e8dfb784097c0dd957dc22daa14006c48f9fdf9ce2f7f08d2714a7a805",
+      "object": "constraint:fund_accounts.bank_statement_import.bank_statement_import_pkey"
+    },
+    {
+      "fingerprint": "3bd2d1f928efd47ab64344b8d7755515ca1e114b3d1ff2b832e2ed2e5c5f4c73",
+      "object": "constraint:fund_accounts.bank_statement_import.bank_statement_import_profile_version_check"
+    },
+    {
+      "fingerprint": "1d41a3082f6383c2665d5072fc14fcbbf498e8a6d2e796d246dd131879613988",
+      "object": "constraint:fund_accounts.bank_statement_import.bank_statement_import_scope_key_command_key_key"
+    },
+    {
+      "fingerprint": "1c036b414586e75b6b937d6345d6e1c94eca097b3c941c27653b0f4aaf12c6a3",
+      "object": "constraint:fund_accounts.bank_statement_import.bank_statement_import_statement_revision_check"
+    },
+    {
+      "fingerprint": "f6a632dda99fdaea5a87a0d24a2df53726608d28f645989d6847b52e6e5c7e84",
+      "object": "constraint:fund_accounts.bank_statement_import.bank_statement_import_status_check"
+    },
+    {
+      "fingerprint": "27889b48efc27c89c7b9af19b6058ce6d98539b1ac63dcbba545cdcbaeed88a4",
+      "object": "constraint:fund_accounts.bank_statement_import.bank_statement_import_version_check"
+    },
+    {
+      "fingerprint": "d37c4f08ec2ce852986363ec84ee66885f68f7d7d1ee015855c4b01bb0c864ae",
+      "object": "constraint:fund_accounts.bank_statement_import_event.bank_statement_import_event_pkey"
+    },
+    {
+      "fingerprint": "34e4dfdb3e4d7dc9132e52f937977da2845891428c825f04a48ec4eefb2e23e1",
+      "object": "constraint:fund_accounts.bank_statement_import_event.bank_statement_import_event_run_id_fkey"
+    },
+    {
       "fingerprint": "1a974e0f9df33e13f5f156777c3cbe0896714c441f184859df4ec6165527df02",
       "object": "constraint:fund_accounts.bank_statement_line.bank_statement_line_account_id_fkey"
     },
@@ -31249,6 +31661,42 @@
     {
       "fingerprint": "2b413d67b8cca46d09ef0e7df36aa2a097b2c4a1719c7c8313ebfe74c99976de",
       "object": "constraint:fund_accounts.bank_statement_line.bank_statement_line_pkey"
+    },
+    {
+      "fingerprint": "c4ea67833df4ddc03171fea63d1297297450dcba464d82ecebcb88e796a49c34",
+      "object": "constraint:fund_accounts.bank_statement_publication.bank_statement_publication_account_id_fkey"
+    },
+    {
+      "fingerprint": "d8774e3e7288213823d2f1d6c5afd604abe4b70cbaa9d9bf5a70c7d3bba9e758",
+      "object": "constraint:fund_accounts.bank_statement_publication.bank_statement_publication_account_id_statement_date_statem_key"
+    },
+    {
+      "fingerprint": "9bffeebbcab520704186d5324944a59651354b62e5b00088c3e5d63058e26a5f",
+      "object": "constraint:fund_accounts.bank_statement_publication.bank_statement_publication_batch_id_fkey"
+    },
+    {
+      "fingerprint": "7528b45361f82b5aab2023357f4bed00f8b9673674d8dc1e225e905b7ccb24ba",
+      "object": "constraint:fund_accounts.bank_statement_publication.bank_statement_publication_batch_id_key"
+    },
+    {
+      "fingerprint": "6cd8a1493136824598715369dfe0d3cd18c1e42ef2b77a2c728e47c3f3d5f898",
+      "object": "constraint:fund_accounts.bank_statement_publication.bank_statement_publication_pkey"
+    },
+    {
+      "fingerprint": "cfa0ae9821db848e4914cddf44e9f962ce02a69308fe3c79208cad72b0a6de73",
+      "object": "constraint:fund_accounts.bank_statement_publication.bank_statement_publication_replaces_batch_id_fkey"
+    },
+    {
+      "fingerprint": "c7a0db11e73e8aafc77b4ee79c534e28638c75f5e4e509d75e3251041d7bf70b",
+      "object": "constraint:fund_accounts.bank_statement_publication.bank_statement_publication_run_id_fkey"
+    },
+    {
+      "fingerprint": "a0e5372fb94c7a66534bb21ef16b63051e4de3b5a5ea1e4ca732496ec5230c90",
+      "object": "constraint:fund_accounts.bank_statement_publication.bank_statement_publication_run_id_key"
+    },
+    {
+      "fingerprint": "580cbf43de7f6370ecb29c488f2e422925fc0d3598b161834c68db1852c4b7be",
+      "object": "constraint:fund_accounts.bank_statement_publication.bank_statement_publication_statement_revision_check"
     },
     {
       "fingerprint": "12c89151c776ee25546bdf6af923ab35b44b8c3e0f39ba405f9a1d5d2303e951",
@@ -35999,6 +36447,38 @@
       "object": "dependency:fund_accounts.bank_statement_batch_statement_revision_check on fund_accounts.bank_statement_batch->fund_accounts.bank_statement_batch.statement_revision:normal"
     },
     {
+      "fingerprint": "e2dcba71488ba6d05eb905e9cba3e33e5d85d0ced2b84dc544928f623da251b0",
+      "object": "dependency:fund_accounts.bank_statement_import_account_id_fkey on fund_accounts.bank_statement_import->fund_accounts.account_definition.account_id:normal"
+    },
+    {
+      "fingerprint": "e569f3d73fe4c9558748fea0c82676534814c6c22129977cff0d065549d12a9a",
+      "object": "dependency:fund_accounts.bank_statement_import_account_id_fkey on fund_accounts.bank_statement_import->fund_accounts.account_definition_pkey:normal"
+    },
+    {
+      "fingerprint": "3d809f098a957da190cfea0f926bfe2ce0640aa5769d27660bb59c9cf52c790a",
+      "object": "dependency:fund_accounts.bank_statement_import_event_run_id_fkey on fund_accounts.bank_statement_import_event->fund_accounts.bank_statement_import.run_id:normal"
+    },
+    {
+      "fingerprint": "024fedee6ebfbab1112dfc520a40611e401d6c53fd58aaf717496938477e38a2",
+      "object": "dependency:fund_accounts.bank_statement_import_event_run_id_fkey on fund_accounts.bank_statement_import_event->fund_accounts.bank_statement_import_pkey:normal"
+    },
+    {
+      "fingerprint": "150fe9e9c4e6f852cd0131bbd0b5ddab936d34680cbd4e93316a4abb94bfd920",
+      "object": "dependency:fund_accounts.bank_statement_import_profile_version_check on fund_accounts.bank_statement_import->fund_accounts.bank_statement_import.profile_version:normal"
+    },
+    {
+      "fingerprint": "3fc713bf0f0a71611a37873037f16ccfb32b6b3c6cb599b9c1e5bdd2695fb5c1",
+      "object": "dependency:fund_accounts.bank_statement_import_statement_revision_check on fund_accounts.bank_statement_import->fund_accounts.bank_statement_import.statement_revision:normal"
+    },
+    {
+      "fingerprint": "28ee2d47fef013df9d6a92160233eb237831d87adc2669130713c154a487383c",
+      "object": "dependency:fund_accounts.bank_statement_import_status_check on fund_accounts.bank_statement_import->fund_accounts.bank_statement_import.status:normal"
+    },
+    {
+      "fingerprint": "28eb2bea8c142ced8a45d8a3307bae8674d016b5fa2cb4b28af2d964be215dd7",
+      "object": "dependency:fund_accounts.bank_statement_import_version_check on fund_accounts.bank_statement_import->fund_accounts.bank_statement_import.version:normal"
+    },
+    {
       "fingerprint": "49575936a00cd55908d559b4a6caa676e4b109ab49083c04ccd0dac7b564ae29",
       "object": "dependency:fund_accounts.bank_statement_line_account_id_fkey on fund_accounts.bank_statement_line->fund_accounts.account_definition.account_id:normal"
     },
@@ -36017,6 +36497,42 @@
     {
       "fingerprint": "6e2e194db5d9e9e5dd748d9e7c05a276b8720b1ab53a3e6f313c434010247ceb",
       "object": "dependency:fund_accounts.bank_statement_line_line_sequence_check on fund_accounts.bank_statement_line->fund_accounts.bank_statement_line.line_sequence:normal"
+    },
+    {
+      "fingerprint": "25fb9734a917e078ce896bca87e2a0b6a4714c452014f402505b9f3f44961e00",
+      "object": "dependency:fund_accounts.bank_statement_publication_account_id_fkey on fund_accounts.bank_statement_publication->fund_accounts.account_definition.account_id:normal"
+    },
+    {
+      "fingerprint": "93f2d0369ef7e14133407aa345f401d5f4561c489b374021a512634f6fb52bf7",
+      "object": "dependency:fund_accounts.bank_statement_publication_account_id_fkey on fund_accounts.bank_statement_publication->fund_accounts.account_definition_pkey:normal"
+    },
+    {
+      "fingerprint": "406559e97dd370719c52ee1281195362b2d4cdbc2b9b8c528d911e72504a7728",
+      "object": "dependency:fund_accounts.bank_statement_publication_batch_id_fkey on fund_accounts.bank_statement_publication->fund_accounts.bank_statement_batch.batch_id:normal"
+    },
+    {
+      "fingerprint": "f8de6ba07bbdc34f155b88b14601a31bcf251e182bb8516d4a6621977ce5fb5e",
+      "object": "dependency:fund_accounts.bank_statement_publication_batch_id_fkey on fund_accounts.bank_statement_publication->fund_accounts.bank_statement_batch_pkey:normal"
+    },
+    {
+      "fingerprint": "9c33872f05a3f2453ea3f4abab60a3dc57d179bfc899a789c5ec918593dbc182",
+      "object": "dependency:fund_accounts.bank_statement_publication_replaces_batch_id_fkey on fund_accounts.bank_statement_publication->fund_accounts.bank_statement_batch.batch_id:normal"
+    },
+    {
+      "fingerprint": "cd9a252a00598c3a1e32fa4b54400fcc76be4ed8eda4e5ced048af373b810038",
+      "object": "dependency:fund_accounts.bank_statement_publication_replaces_batch_id_fkey on fund_accounts.bank_statement_publication->fund_accounts.bank_statement_batch_pkey:normal"
+    },
+    {
+      "fingerprint": "58d534b9c54d1044a9ef81a62adc5ac16e6b2383f84ca6c6ce526d7d2cd8a085",
+      "object": "dependency:fund_accounts.bank_statement_publication_run_id_fkey on fund_accounts.bank_statement_publication->fund_accounts.bank_statement_import.run_id:normal"
+    },
+    {
+      "fingerprint": "0cf53c74e585611061229922d9b8893be1c78313f6d316dff208d99792d1f9fd",
+      "object": "dependency:fund_accounts.bank_statement_publication_run_id_fkey on fund_accounts.bank_statement_publication->fund_accounts.bank_statement_import_pkey:normal"
+    },
+    {
+      "fingerprint": "1d143b8dc8ea2d577e5371350459d9ad9ab3ed7326a558b3102a94c6f23e12a6",
+      "object": "dependency:fund_accounts.bank_statement_publication_statement_revision_check on fund_accounts.bank_statement_publication->fund_accounts.bank_statement_publication.statement_revision:normal"
     },
     {
       "fingerprint": "10d7fd81a9a1f7b09bdd29caa735704be3f4b3e73914a5a9c62f47248109e91c",
@@ -41787,8 +42303,36 @@
       "object": "index:fund_accounts.bank_statement_batch_pkey"
     },
     {
+      "fingerprint": "2c6559731f7c3bc5557c4c2c79d55f169ea19eb5048b03010315b9aca4fd9dcf",
+      "object": "index:fund_accounts.bank_statement_import_event_pkey"
+    },
+    {
+      "fingerprint": "b2b6cd1daecabd0f72c152d7d52580b0e10ed9907e03fb85ff18de4681a95003",
+      "object": "index:fund_accounts.bank_statement_import_pkey"
+    },
+    {
+      "fingerprint": "98def4f5d3273dc8664edc18b5813f571bd86b81f55679e71018d0e6fa3d364b",
+      "object": "index:fund_accounts.bank_statement_import_scope_key_command_key_key"
+    },
+    {
       "fingerprint": "614cb70248d4b419a4555f41470ecfcbe7df852716ed56dcaaedce14ff6ca16d",
       "object": "index:fund_accounts.bank_statement_line_pkey"
+    },
+    {
+      "fingerprint": "54a2277af51555661e8e6d57e25f8e7b70087daf52bb219e9c62aee9a0761e16",
+      "object": "index:fund_accounts.bank_statement_publication_account_id_statement_date_statem_key"
+    },
+    {
+      "fingerprint": "830ab5a414645cc8578109551c555175fec6b5539fe18dcc63e8506755a5cfa9",
+      "object": "index:fund_accounts.bank_statement_publication_batch_id_key"
+    },
+    {
+      "fingerprint": "43462cce3ea0a8eb53872d4d92201308ed35c7dba8db764df884be8537f70205",
+      "object": "index:fund_accounts.bank_statement_publication_pkey"
+    },
+    {
+      "fingerprint": "063fec7b6d04ecb2be94ac0cede412501832b84eff35987fe4328841f417a432",
+      "object": "index:fund_accounts.bank_statement_publication_run_id_key"
     },
     {
       "fingerprint": "c7bf67dd2cdce56c91b3f721b08327bd236b2234711e21d57d58b4817f37ddb7",
@@ -41961,6 +42505,14 @@
     {
       "fingerprint": "1ce512cf3a8b1790084444cacaa419369f305dfa18bc4a28080c402035508bd4",
       "object": "index:fund_accounts.ix_bank_statement_account_date"
+    },
+    {
+      "fingerprint": "2b2bc45feb297fe3248ea9da9ec6e748f560b8b273e844281c96d87eef4eff86",
+      "object": "index:fund_accounts.ix_bank_statement_import_scope"
+    },
+    {
+      "fingerprint": "059b4477825e2720cb1cbd5f1e2687ac76669e4c422fa612545b7325a073c183",
+      "object": "index:fund_accounts.ix_bank_statement_publication_replaces"
     },
     {
       "fingerprint": "d675a512ad89ab595bc6f971519c6f8701463bf12299122f3455184c67394652",
@@ -44991,8 +45543,20 @@
       "object": "rls:fund_accounts.bank_statement_batch"
     },
     {
+      "fingerprint": "dd33ba6ab4d1a40c9b6d2c12c611788236c83ce3a4a03aeeaa98a143d717c012",
+      "object": "rls:fund_accounts.bank_statement_import"
+    },
+    {
+      "fingerprint": "28d67d39da7d90e2df103381eb4a2822c3123041b9f64135904c6dd348ff2cbb",
+      "object": "rls:fund_accounts.bank_statement_import_event"
+    },
+    {
       "fingerprint": "458fac77677d651eedff0f76614239c546c52b5016291363d82e3bbecdce8423",
       "object": "rls:fund_accounts.bank_statement_line"
+    },
+    {
+      "fingerprint": "a62020231c0dbe004d260df692a57ddede950b0deb6977580a1980a93f9d028b",
+      "object": "rls:fund_accounts.bank_statement_publication"
     },
     {
       "fingerprint": "d55ea507e834d3e51a08401e37ac67a5011387c18062df1acb15b35259d4dc7a",
@@ -46219,7 +46783,7 @@
       "object": "schema:entity_master"
     },
     {
-      "fingerprint": "e3d8ba2deb81959376caef07449cb13a69423c4b0438f40d38c7adc2b56c9b92",
+      "fingerprint": "21f0bc595f2309c92ac7678e1519b0fe4e8db9b21819839e7abb9abd39a00265",
       "object": "schema:fund_accounts"
     },
     {
@@ -46427,8 +46991,20 @@
       "object": "table:fund_accounts.bank_statement_batch"
     },
     {
+      "fingerprint": "b676f7fef48743a554cfdc17e89afc15f0aeecc1bb807f60107f09a691fd5666",
+      "object": "table:fund_accounts.bank_statement_import"
+    },
+    {
+      "fingerprint": "13f80d7395f578f411f54870435440ebe595b51590ec6540dbe6593d18a5897a",
+      "object": "table:fund_accounts.bank_statement_import_event"
+    },
+    {
       "fingerprint": "9c9ec8674b55423f340afe13bc22874b1dbe7a6ae79d4974085e5b6053524af2",
       "object": "table:fund_accounts.bank_statement_line"
+    },
+    {
+      "fingerprint": "6b87b329d3c733ef67bdaa076863adb70b7abc95d18dcffb90bdc3b09236719e",
+      "object": "table:fund_accounts.bank_statement_publication"
     },
     {
       "fingerprint": "16e96a4aa934931d14e4bca9b5f5f3a1e91d5f0591656bbd0ad4f866db9cec89",
@@ -66147,6 +66723,24 @@
       "comment": null,
       "comments": [
         {
+          "comment": "Scoped source bytes, immutable normalized rows and row dispositions, with recovery state for a bank statement delivery.",
+          "fingerprint": "7173db0829dbac4b3b9f24b0ee7d4bf9f094d318a6b20ae0d409ec7be170018e",
+          "object": "fund_accounts.bank_statement_import",
+          "object_type": "table"
+        },
+        {
+          "comment": "Append-only evidence for each staging, recovery, failure, conflict and successful publication transition.",
+          "fingerprint": "40e2704ec1633c3ed2a55c3c94b83d3752f27c36615a285d289290c4c706f91d",
+          "object": "fund_accounts.bank_statement_import_event",
+          "object_type": "table"
+        },
+        {
+          "comment": "Immutable link to one complete statement revision. The bank batch, its cash lines and reconciliation impacts commit together.",
+          "fingerprint": "27c6b3894626f4d6ca46ac7613632192ee22c519d86c1084f33e006bd3319d8d",
+          "object": "fund_accounts.bank_statement_publication",
+          "object_type": "table"
+        },
+        {
           "comment": "Fenced worker claims, bounded retries and final reconciliation delivery results for published bank events.",
           "fingerprint": "5fbf8e1695eaa4d1b7ecd05a7dd4bee7578c277d5ef8ccdea3d1cb0bee83705f",
           "object": "fund_accounts.financial_activity_delivery",
@@ -66486,6 +67080,102 @@
           "target_schema": "fund_accounts"
         },
         {
+          "fingerprint": "e2dcba71488ba6d05eb905e9cba3e33e5d85d0ced2b84dc544928f623da251b0",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_import_account_id_fkey on fund_accounts.bank_statement_import",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_definition.account_id",
+          "target_kind": "table column",
+          "target_name": "account_definition",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "e569f3d73fe4c9558748fea0c82676534814c6c22129977cff0d065549d12a9a",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_import_account_id_fkey on fund_accounts.bank_statement_import",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_definition_pkey",
+          "target_kind": "index",
+          "target_name": "account_definition_pkey",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "3d809f098a957da190cfea0f926bfe2ce0640aa5769d27660bb59c9cf52c790a",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_import_event_run_id_fkey on fund_accounts.bank_statement_import_event",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_import.run_id",
+          "target_kind": "table column",
+          "target_name": "bank_statement_import",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "024fedee6ebfbab1112dfc520a40611e401d6c53fd58aaf717496938477e38a2",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_import_event_run_id_fkey on fund_accounts.bank_statement_import_event",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_import_pkey",
+          "target_kind": "index",
+          "target_name": "bank_statement_import_pkey",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "150fe9e9c4e6f852cd0131bbd0b5ddab936d34680cbd4e93316a4abb94bfd920",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_import_profile_version_check on fund_accounts.bank_statement_import",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_import.profile_version",
+          "target_kind": "table column",
+          "target_name": "bank_statement_import",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "3fc713bf0f0a71611a37873037f16ccfb32b6b3c6cb599b9c1e5bdd2695fb5c1",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_import_statement_revision_check on fund_accounts.bank_statement_import",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_import.statement_revision",
+          "target_kind": "table column",
+          "target_name": "bank_statement_import",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "28ee2d47fef013df9d6a92160233eb237831d87adc2669130713c154a487383c",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_import_status_check on fund_accounts.bank_statement_import",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_import.status",
+          "target_kind": "table column",
+          "target_name": "bank_statement_import",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "28eb2bea8c142ced8a45d8a3307bae8674d016b5fa2cb4b28af2d964be215dd7",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_import_version_check on fund_accounts.bank_statement_import",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_import.version",
+          "target_kind": "table column",
+          "target_name": "bank_statement_import",
+          "target_schema": "fund_accounts"
+        },
+        {
           "fingerprint": "49575936a00cd55908d559b4a6caa676e4b109ab49083c04ccd0dac7b564ae29",
           "kind": "normal",
           "source": "fund_accounts.bank_statement_line_account_id_fkey on fund_accounts.bank_statement_line",
@@ -66543,6 +67233,114 @@
           "target": "fund_accounts.bank_statement_line.line_sequence",
           "target_kind": "table column",
           "target_name": "bank_statement_line",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "25fb9734a917e078ce896bca87e2a0b6a4714c452014f402505b9f3f44961e00",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_publication_account_id_fkey on fund_accounts.bank_statement_publication",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_definition.account_id",
+          "target_kind": "table column",
+          "target_name": "account_definition",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "93f2d0369ef7e14133407aa345f401d5f4561c489b374021a512634f6fb52bf7",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_publication_account_id_fkey on fund_accounts.bank_statement_publication",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.account_definition_pkey",
+          "target_kind": "index",
+          "target_name": "account_definition_pkey",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "406559e97dd370719c52ee1281195362b2d4cdbc2b9b8c528d911e72504a7728",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_publication_batch_id_fkey on fund_accounts.bank_statement_publication",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_batch.batch_id",
+          "target_kind": "table column",
+          "target_name": "bank_statement_batch",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "f8de6ba07bbdc34f155b88b14601a31bcf251e182bb8516d4a6621977ce5fb5e",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_publication_batch_id_fkey on fund_accounts.bank_statement_publication",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_batch_pkey",
+          "target_kind": "index",
+          "target_name": "bank_statement_batch_pkey",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "9c33872f05a3f2453ea3f4abab60a3dc57d179bfc899a789c5ec918593dbc182",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_publication_replaces_batch_id_fkey on fund_accounts.bank_statement_publication",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_batch.batch_id",
+          "target_kind": "table column",
+          "target_name": "bank_statement_batch",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "cd9a252a00598c3a1e32fa4b54400fcc76be4ed8eda4e5ced048af373b810038",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_publication_replaces_batch_id_fkey on fund_accounts.bank_statement_publication",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_batch_pkey",
+          "target_kind": "index",
+          "target_name": "bank_statement_batch_pkey",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "58d534b9c54d1044a9ef81a62adc5ac16e6b2383f84ca6c6ce526d7d2cd8a085",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_publication_run_id_fkey on fund_accounts.bank_statement_publication",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_import.run_id",
+          "target_kind": "table column",
+          "target_name": "bank_statement_import",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "0cf53c74e585611061229922d9b8893be1c78313f6d316dff208d99792d1f9fd",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_publication_run_id_fkey on fund_accounts.bank_statement_publication",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_import_pkey",
+          "target_kind": "index",
+          "target_name": "bank_statement_import_pkey",
+          "target_schema": "fund_accounts"
+        },
+        {
+          "fingerprint": "1d143b8dc8ea2d577e5371350459d9ad9ab3ed7326a558b3102a94c6f23e12a6",
+          "kind": "normal",
+          "source": "fund_accounts.bank_statement_publication_statement_revision_check on fund_accounts.bank_statement_publication",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "fund_accounts",
+          "target": "fund_accounts.bank_statement_publication.statement_revision",
+          "target_kind": "table column",
+          "target_name": "bank_statement_publication",
           "target_schema": "fund_accounts"
         },
         {
@@ -67630,7 +68428,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "e3d8ba2deb81959376caef07449cb13a69423c4b0438f40d38c7adc2b56c9b92",
+      "fingerprint": "21f0bc595f2309c92ac7678e1519b0fe4e8db9b21819839e7abb9abd39a00265",
       "foreign_tables": [],
       "functions": [],
       "logical_modules": [
@@ -70950,6 +71748,908 @@
               "comment": null,
               "data_type": "uuid",
               "default": null,
+              "fingerprint": "66c824549f2011b4f851fb3d09083d1da6f8ddabf47b3e3ec1b39dd0f28affc4",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "run_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "333d40cc7054e228edaf45cee23fd21cb566d1568bff74098b998eac9e56283c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "scope_key",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "06149a255b2b0f090670b3758a4e42ae6300569f0112b450fdd40c37923c1146",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "982b7c87036132898b39b873f29870fcc3e6b37fc5e6e4e112a5d01091748f18",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "company_id",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "783f08a995dff33b61ca2a2f257315667d46a764151d5dca0ed06c8ef119de24",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_id",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "f58aba0d75b8d42a8823f082b0b295856f1e8d3bce2903a566417beeb38248cb",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "entity_id",
+              "nullable": true,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "180f3c398f94a24872a9028595cfe191e619b760de9edf11a885e2966853464c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "currency",
+              "nullable": false,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "date",
+              "default": null,
+              "fingerprint": "10c0ad396b57b66c7a98630bd13bed5ad6c89b3d2fb38f2c9509e2041741b2b0",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "statement_date",
+              "nullable": false,
+              "ordinal_position": 8,
+              "security_labels": [],
+              "type_name": "date",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "integer",
+              "default": null,
+              "fingerprint": "744b8517f3d55b5e7c16eb1daddeb68adf6720560f62d99da036185d1acee5bc",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "statement_revision",
+              "nullable": false,
+              "ordinal_position": 9,
+              "security_labels": [],
+              "type_name": "int4",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "2894af81b91134c97ffa4eb7c8ca4b5048dcaa301fb572a58cf73e4d96466804",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "command_key",
+              "nullable": false,
+              "ordinal_position": 10,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "21bcc3576e481acce8e7aa47bce2142bd380d0b5412c83a7ead1c7dd38eaf06c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "source_digest",
+              "nullable": false,
+              "ordinal_position": 11,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bytea",
+              "default": null,
+              "fingerprint": "809b852ad9aa3744d33d017b51dff8c1b15ae402140d21b587e7eefcfb926922",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "source_bytes",
+              "nullable": false,
+              "ordinal_position": 12,
+              "security_labels": [],
+              "type_name": "bytea",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "e029ed7fbd8b64db661c4c3cf9b083afa1b375949bac8a7efd17df436a9a90d0",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "plan_digest",
+              "nullable": false,
+              "ordinal_position": 13,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "eb388abadf565a61036575265ba211455d965f0308533568d108ccf3ddafd943",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "normalized_plan",
+              "nullable": false,
+              "ordinal_position": 14,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "38a74b6641a1701fc06188d6a7db1a9f55132d9dde2fb78f5bdba9da9ca3e244",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "profile_id",
+              "nullable": false,
+              "ordinal_position": 15,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "integer",
+              "default": null,
+              "fingerprint": "805a42b123764bea4a75a64c6badaa06aa10c934f4ef77bc48da5c9e05ad9422",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "profile_version",
+              "nullable": false,
+              "ordinal_position": 16,
+              "security_labels": [],
+              "type_name": "int4",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "082a5b4b38fc6a9073e558a77ad4fdafbd105a8c3cf2d3fbfe2cdc3425ac9e85",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "channel",
+              "nullable": false,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "5b57a4127aa781d558f712b0daa31faac51d7d252ec87f9c193eb30f554af4b9",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "counts",
+              "nullable": false,
+              "ordinal_position": 18,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "2d7508e75e44c57f72f028f16aaa51828dced02c0904fb3e6dbad501c46d1337",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "status",
+              "nullable": false,
+              "ordinal_position": 19,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "3c69b589eed58b56fba4a5b322b61e5dd084cafe35a9ddc6df9db5f6d3339b15",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "failure_code",
+              "nullable": true,
+              "ordinal_position": 20,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": "1",
+              "fingerprint": "396a1d0dc0da3ffeab2cf7c4bad703b29609b0f3e921e0817e75c76b1c525acc",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "version",
+              "nullable": false,
+              "ordinal_position": 21,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "3a8343473dfcf44006414304f42c26f3df98ec6febcca9590261976a66cd1210",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "created_by",
+              "nullable": false,
+              "ordinal_position": 22,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": "clock_timestamp()",
+              "fingerprint": "3b15eaa8bfd02ffc3646d88947bfcfa19526960319d0aeeeacc67cc182865505",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "created_at",
+              "nullable": false,
+              "ordinal_position": 23,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": "clock_timestamp()",
+              "fingerprint": "40532f739c3eeb6e0320f37ad52d1e7754a1f1e5eeccdc77a75de156f0dc0dd1",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "updated_at",
+              "nullable": false,
+              "ordinal_position": 24,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Scoped source bytes, immutable normalized rows and row dispositions, with recovery state for a bank statement delivery.",
+          "constraints": [
+            {
+              "columns": [
+                "profile_version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (profile_version > 0)",
+              "delete_action": null,
+              "fingerprint": "3bd2d1f928efd47ab64344b8d7755515ca1e114b3d1ff2b832e2ed2e5c5f4c73",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_profile_version_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "statement_revision"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (statement_revision > 0)",
+              "delete_action": null,
+              "fingerprint": "1c036b414586e75b6b937d6345d6e1c94eca097b3c941c27653b0f4aaf12c6a3",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_statement_revision_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Staged'::text, 'ReviewOnly'::text, 'Retryable'::text, 'Published'::text, 'Conflict'::text]))",
+              "delete_action": null,
+              "fingerprint": "f6a632dda99fdaea5a87a0d24a2df53726608d28f645989d6847b52e6e5c7e84",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_status_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (version > 0)",
+              "delete_action": null,
+              "fingerprint": "27889b48efc27c89c7b9af19b6058ce6d98539b1ac63dcbba545cdcbaeed88a4",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_version_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "account_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (account_id) REFERENCES fund_accounts.account_definition(account_id)",
+              "delete_action": "no_action",
+              "fingerprint": "37a5b1e4e7247993d63f46447ef3dfce06958c7cffa25cd45ef34505a6095383",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "bank_statement_import_account_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "account_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "account_definition",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "run_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (run_id)",
+              "delete_action": null,
+              "fingerprint": "7d9471e8dfb784097c0dd957dc22daa14006c48f9fdf9ce2f7f08d2714a7a805",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "scope_key",
+                "command_key"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (scope_key, command_key)",
+              "delete_action": null,
+              "fingerprint": "1d41a3082f6383c2665d5072fc14fcbbf498e8a6d2e796d246dd131879613988",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_scope_key_command_key_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "b676f7fef48743a554cfdc17e89afc15f0aeecc1bb807f60107f09a691fd5666",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_import_pkey ON fund_accounts.bank_statement_import USING btree (run_id)",
+              "expression": null,
+              "fingerprint": "b2b6cd1daecabd0f72c152d7d52580b0e10ed9907e03fb85ff18de4681a95003",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "run_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_import_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_import_scope_key_command_key_key ON fund_accounts.bank_statement_import USING btree (scope_key, command_key)",
+              "expression": null,
+              "fingerprint": "98def4f5d3273dc8664edc18b5813f571bd86b81f55679e71018d0e6fa3d364b",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "scope_key",
+                "command_key"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_import_scope_key_command_key_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_bank_statement_import_scope ON fund_accounts.bank_statement_import USING btree (account_id, scope_key, updated_at DESC)",
+              "expression": null,
+              "fingerprint": "2b2bc45feb297fe3248ea9da9ec6e748f560b8b273e844281c96d87eef4eff86",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "account_id",
+                "scope_key",
+                "updated_at"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_bank_statement_import_scope",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "bank_statement_import",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "fund_accounts",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "66c824549f2011b4f851fb3d09083d1da6f8ddabf47b3e3ec1b39dd0f28affc4",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "run_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": null,
+              "fingerprint": "80d93d5d46995c55b204733af221fcfa619955aaaca0cb34d576a8c01c36fe1b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "version",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "4b92be332df901ba5c36e56a6948bddb94d73d4e40609e0ad057c6de9f245944",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "actor",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "02e6e17eb7105bb13c2d0d2deae6b8b3af3f79a9e41a270896c1308c62db502a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "outcome",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "27ef72828960a8d356c4498e9fc67e641beb96d1bfdcf1152082e86a7b6f7900",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "reason",
+              "nullable": true,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": "clock_timestamp()",
+              "fingerprint": "cc0b93ca39063a1599dfac613a5abfc9ad42fe0b0f9207b275aa4951dd63d7c1",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "recorded_at",
+              "nullable": false,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Append-only evidence for each staging, recovery, failure, conflict and successful publication transition.",
+          "constraints": [
+            {
+              "columns": [
+                "run_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (run_id) REFERENCES fund_accounts.bank_statement_import(run_id)",
+              "delete_action": "no_action",
+              "fingerprint": "34e4dfdb3e4d7dc9132e52f937977da2845891428c825f04a48ec4eefb2e23e1",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "bank_statement_import_event_run_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "run_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "bank_statement_import",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "run_id",
+                "version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (run_id, version)",
+              "delete_action": null,
+              "fingerprint": "d37c4f08ec2ce852986363ec84ee66885f68f7d7d1ee015855c4b01bb0c864ae",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_event_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "13f80d7395f578f411f54870435440ebe595b51590ec6540dbe6593d18a5897a",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_import_event_pkey ON fund_accounts.bank_statement_import_event USING btree (run_id, version)",
+              "expression": null,
+              "fingerprint": "2c6559731f7c3bc5557c4c2c79d55f169ea19eb5048b03010315b9aca4fd9dcf",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "run_id",
+                "version"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_import_event_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "bank_statement_import_event",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "fund_accounts",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
               "fingerprint": "88b3066b29b848564bb1cededf149ee1762d72fd4c13ed5d94570aa5a39b0a0d",
               "generated": null,
               "generated_expression": null,
@@ -71303,6 +73003,540 @@
           "is_partition": false,
           "kind": "table",
           "name": "bank_statement_line",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "fund_accounts",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "3aba477ac8e07704aaf9377b8f033cbd510922ab13621faed1006697d3417f5c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "receipt_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "c61a054040205a8373fa54c7bd300794121a80e20afe2452d912d064df855ba3",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "run_id",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "37dbb1d2d62d3a65497aec4c925494b6fe38b1e9a22695c51c297488c487f25a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "batch_id",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "82c2845c9ef8f461f65cad3bd943374442e13fbea860f52d4c792472492a65b8",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_id",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "date",
+              "default": null,
+              "fingerprint": "c2a3434909940b5b9c64d58d693b63462dbebe03cfe2bc8c2c0840ffdc7b095a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "statement_date",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "date",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "integer",
+              "default": null,
+              "fingerprint": "7014caedead4385e00d1f4ef214dcaba0b40d311be4d7a10e00b63189f07a831",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "statement_revision",
+              "nullable": false,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "int4",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "180f3c398f94a24872a9028595cfe191e619b760de9edf11a885e2966853464c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "currency",
+              "nullable": false,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "d9a12c0e8961cd3da59ec662927b2eaaebf0e018893d562a52458ceb400a4955",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "replaces_batch_id",
+              "nullable": true,
+              "ordinal_position": 8,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(24,6)",
+              "default": null,
+              "fingerprint": "d408b553b0fb1465e39cfc4220fdd230db4da87648571f115c4e5080b4098dbb",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "closing_balance",
+              "nullable": true,
+              "ordinal_position": 9,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": "clock_timestamp()",
+              "fingerprint": "8423ae288a15d10ebfcdb22140d4a3d22c940c974743770c0ef5978093252bf9",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "published_at",
+              "nullable": false,
+              "ordinal_position": 10,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Immutable link to one complete statement revision. The bank batch, its cash lines and reconciliation impacts commit together.",
+          "constraints": [
+            {
+              "columns": [
+                "statement_revision"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (statement_revision > 0)",
+              "delete_action": null,
+              "fingerprint": "580cbf43de7f6370ecb29c488f2e422925fc0d3598b161834c68db1852c4b7be",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_publication_statement_revision_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "account_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (account_id) REFERENCES fund_accounts.account_definition(account_id)",
+              "delete_action": "no_action",
+              "fingerprint": "c4ea67833df4ddc03171fea63d1297297450dcba464d82ecebcb88e796a49c34",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "bank_statement_publication_account_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "account_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "account_definition",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (batch_id) REFERENCES fund_accounts.bank_statement_batch(batch_id)",
+              "delete_action": "no_action",
+              "fingerprint": "9bffeebbcab520704186d5324944a59651354b62e5b00088c3e5d63058e26a5f",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "bank_statement_publication_batch_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "batch_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "bank_statement_batch",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "replaces_batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (replaces_batch_id) REFERENCES fund_accounts.bank_statement_batch(batch_id)",
+              "delete_action": "no_action",
+              "fingerprint": "cfa0ae9821db848e4914cddf44e9f962ce02a69308fe3c79208cad72b0a6de73",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "bank_statement_publication_replaces_batch_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "batch_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "bank_statement_batch",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "run_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (run_id) REFERENCES fund_accounts.bank_statement_import(run_id)",
+              "delete_action": "no_action",
+              "fingerprint": "c7a0db11e73e8aafc77b4ee79c534e28638c75f5e4e509d75e3251041d7bf70b",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "bank_statement_publication_run_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "run_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "bank_statement_import",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "receipt_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (receipt_id)",
+              "delete_action": null,
+              "fingerprint": "6cd8a1493136824598715369dfe0d3cd18c1e42ef2b77a2c728e47c3f3d5f898",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_publication_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "account_id",
+                "statement_date",
+                "statement_revision"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (account_id, statement_date, statement_revision)",
+              "delete_action": null,
+              "fingerprint": "d8774e3e7288213823d2f1d6c5afd604abe4b70cbaa9d9bf5a70c7d3bba9e758",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_publication_account_id_statement_date_statem_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (batch_id)",
+              "delete_action": null,
+              "fingerprint": "7528b45361f82b5aab2023357f4bed00f8b9673674d8dc1e225e905b7ccb24ba",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_publication_batch_id_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "run_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (run_id)",
+              "delete_action": null,
+              "fingerprint": "a0e5372fb94c7a66534bb21ef16b63051e4de3b5a5ea1e4ca732496ec5230c90",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_publication_run_id_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "6b87b329d3c733ef67bdaa076863adb70b7abc95d18dcffb90bdc3b09236719e",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_publication_account_id_statement_date_statem_key ON fund_accounts.bank_statement_publication USING btree (account_id, statement_date, statement_revision)",
+              "expression": null,
+              "fingerprint": "54a2277af51555661e8e6d57e25f8e7b70087daf52bb219e9c62aee9a0761e16",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "account_id",
+                "statement_date",
+                "statement_revision"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_publication_account_id_statement_date_statem_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_publication_batch_id_key ON fund_accounts.bank_statement_publication USING btree (batch_id)",
+              "expression": null,
+              "fingerprint": "830ab5a414645cc8578109551c555175fec6b5539fe18dcc63e8506755a5cfa9",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "batch_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_publication_batch_id_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_publication_pkey ON fund_accounts.bank_statement_publication USING btree (receipt_id)",
+              "expression": null,
+              "fingerprint": "43462cce3ea0a8eb53872d4d92201308ed35c7dba8db764df884be8537f70205",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "receipt_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_publication_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_publication_run_id_key ON fund_accounts.bank_statement_publication USING btree (run_id)",
+              "expression": null,
+              "fingerprint": "063fec7b6d04ecb2be94ac0cede412501832b84eff35987fe4328841f417a432",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "run_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_publication_run_id_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_bank_statement_publication_replaces ON fund_accounts.bank_statement_publication USING btree (replaces_batch_id)",
+              "expression": null,
+              "fingerprint": "059b4477825e2720cb1cbd5f1e2687ac76669e4c422fa612545b7325a073c183",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "replaces_batch_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_bank_statement_publication_replaces",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "bank_statement_publication",
           "options": [],
           "owner": "meridian",
           "persistence": "permanent",
@@ -78850,10 +81084,34 @@
         },
         {
           "enabled": false,
+          "fingerprint": "dd33ba6ab4d1a40c9b6d2c12c611788236c83ce3a4a03aeeaa98a143d717c012",
+          "forced": false,
+          "policies": [],
+          "relation": "bank_statement_import",
+          "schema": "fund_accounts"
+        },
+        {
+          "enabled": false,
+          "fingerprint": "28d67d39da7d90e2df103381eb4a2822c3123041b9f64135904c6dd348ff2cbb",
+          "forced": false,
+          "policies": [],
+          "relation": "bank_statement_import_event",
+          "schema": "fund_accounts"
+        },
+        {
+          "enabled": false,
           "fingerprint": "458fac77677d651eedff0f76614239c546c52b5016291363d82e3bbecdce8423",
           "forced": false,
           "policies": [],
           "relation": "bank_statement_line",
+          "schema": "fund_accounts"
+        },
+        {
+          "enabled": false,
+          "fingerprint": "a62020231c0dbe004d260df692a57ddede950b0deb6977580a1980a93f9d028b",
+          "forced": false,
+          "policies": [],
+          "relation": "bank_statement_publication",
           "schema": "fund_accounts"
         },
         {
@@ -82375,6 +84633,908 @@
               "comment": null,
               "data_type": "uuid",
               "default": null,
+              "fingerprint": "66c824549f2011b4f851fb3d09083d1da6f8ddabf47b3e3ec1b39dd0f28affc4",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "run_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "333d40cc7054e228edaf45cee23fd21cb566d1568bff74098b998eac9e56283c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "scope_key",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "06149a255b2b0f090670b3758a4e42ae6300569f0112b450fdd40c37923c1146",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "982b7c87036132898b39b873f29870fcc3e6b37fc5e6e4e112a5d01091748f18",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "company_id",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "783f08a995dff33b61ca2a2f257315667d46a764151d5dca0ed06c8ef119de24",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_id",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "f58aba0d75b8d42a8823f082b0b295856f1e8d3bce2903a566417beeb38248cb",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "entity_id",
+              "nullable": true,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "180f3c398f94a24872a9028595cfe191e619b760de9edf11a885e2966853464c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "currency",
+              "nullable": false,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "date",
+              "default": null,
+              "fingerprint": "10c0ad396b57b66c7a98630bd13bed5ad6c89b3d2fb38f2c9509e2041741b2b0",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "statement_date",
+              "nullable": false,
+              "ordinal_position": 8,
+              "security_labels": [],
+              "type_name": "date",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "integer",
+              "default": null,
+              "fingerprint": "744b8517f3d55b5e7c16eb1daddeb68adf6720560f62d99da036185d1acee5bc",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "statement_revision",
+              "nullable": false,
+              "ordinal_position": 9,
+              "security_labels": [],
+              "type_name": "int4",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "2894af81b91134c97ffa4eb7c8ca4b5048dcaa301fb572a58cf73e4d96466804",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "command_key",
+              "nullable": false,
+              "ordinal_position": 10,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "21bcc3576e481acce8e7aa47bce2142bd380d0b5412c83a7ead1c7dd38eaf06c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "source_digest",
+              "nullable": false,
+              "ordinal_position": 11,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bytea",
+              "default": null,
+              "fingerprint": "809b852ad9aa3744d33d017b51dff8c1b15ae402140d21b587e7eefcfb926922",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "source_bytes",
+              "nullable": false,
+              "ordinal_position": 12,
+              "security_labels": [],
+              "type_name": "bytea",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "e029ed7fbd8b64db661c4c3cf9b083afa1b375949bac8a7efd17df436a9a90d0",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "plan_digest",
+              "nullable": false,
+              "ordinal_position": 13,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "eb388abadf565a61036575265ba211455d965f0308533568d108ccf3ddafd943",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "normalized_plan",
+              "nullable": false,
+              "ordinal_position": 14,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "38a74b6641a1701fc06188d6a7db1a9f55132d9dde2fb78f5bdba9da9ca3e244",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "profile_id",
+              "nullable": false,
+              "ordinal_position": 15,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "integer",
+              "default": null,
+              "fingerprint": "805a42b123764bea4a75a64c6badaa06aa10c934f4ef77bc48da5c9e05ad9422",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "profile_version",
+              "nullable": false,
+              "ordinal_position": 16,
+              "security_labels": [],
+              "type_name": "int4",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "082a5b4b38fc6a9073e558a77ad4fdafbd105a8c3cf2d3fbfe2cdc3425ac9e85",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "channel",
+              "nullable": false,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "5b57a4127aa781d558f712b0daa31faac51d7d252ec87f9c193eb30f554af4b9",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "counts",
+              "nullable": false,
+              "ordinal_position": 18,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "2d7508e75e44c57f72f028f16aaa51828dced02c0904fb3e6dbad501c46d1337",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "status",
+              "nullable": false,
+              "ordinal_position": 19,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "3c69b589eed58b56fba4a5b322b61e5dd084cafe35a9ddc6df9db5f6d3339b15",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "failure_code",
+              "nullable": true,
+              "ordinal_position": 20,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": "1",
+              "fingerprint": "396a1d0dc0da3ffeab2cf7c4bad703b29609b0f3e921e0817e75c76b1c525acc",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "version",
+              "nullable": false,
+              "ordinal_position": 21,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "3a8343473dfcf44006414304f42c26f3df98ec6febcca9590261976a66cd1210",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "created_by",
+              "nullable": false,
+              "ordinal_position": 22,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": "clock_timestamp()",
+              "fingerprint": "3b15eaa8bfd02ffc3646d88947bfcfa19526960319d0aeeeacc67cc182865505",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "created_at",
+              "nullable": false,
+              "ordinal_position": 23,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": "clock_timestamp()",
+              "fingerprint": "40532f739c3eeb6e0320f37ad52d1e7754a1f1e5eeccdc77a75de156f0dc0dd1",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "updated_at",
+              "nullable": false,
+              "ordinal_position": 24,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Scoped source bytes, immutable normalized rows and row dispositions, with recovery state for a bank statement delivery.",
+          "constraints": [
+            {
+              "columns": [
+                "profile_version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (profile_version > 0)",
+              "delete_action": null,
+              "fingerprint": "3bd2d1f928efd47ab64344b8d7755515ca1e114b3d1ff2b832e2ed2e5c5f4c73",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_profile_version_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "statement_revision"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (statement_revision > 0)",
+              "delete_action": null,
+              "fingerprint": "1c036b414586e75b6b937d6345d6e1c94eca097b3c941c27653b0f4aaf12c6a3",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_statement_revision_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Staged'::text, 'ReviewOnly'::text, 'Retryable'::text, 'Published'::text, 'Conflict'::text]))",
+              "delete_action": null,
+              "fingerprint": "f6a632dda99fdaea5a87a0d24a2df53726608d28f645989d6847b52e6e5c7e84",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_status_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (version > 0)",
+              "delete_action": null,
+              "fingerprint": "27889b48efc27c89c7b9af19b6058ce6d98539b1ac63dcbba545cdcbaeed88a4",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_version_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "account_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (account_id) REFERENCES fund_accounts.account_definition(account_id)",
+              "delete_action": "no_action",
+              "fingerprint": "37a5b1e4e7247993d63f46447ef3dfce06958c7cffa25cd45ef34505a6095383",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "bank_statement_import_account_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "account_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "account_definition",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "run_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (run_id)",
+              "delete_action": null,
+              "fingerprint": "7d9471e8dfb784097c0dd957dc22daa14006c48f9fdf9ce2f7f08d2714a7a805",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "scope_key",
+                "command_key"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (scope_key, command_key)",
+              "delete_action": null,
+              "fingerprint": "1d41a3082f6383c2665d5072fc14fcbbf498e8a6d2e796d246dd131879613988",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_scope_key_command_key_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "b676f7fef48743a554cfdc17e89afc15f0aeecc1bb807f60107f09a691fd5666",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_import_pkey ON fund_accounts.bank_statement_import USING btree (run_id)",
+              "expression": null,
+              "fingerprint": "b2b6cd1daecabd0f72c152d7d52580b0e10ed9907e03fb85ff18de4681a95003",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "run_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_import_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_import_scope_key_command_key_key ON fund_accounts.bank_statement_import USING btree (scope_key, command_key)",
+              "expression": null,
+              "fingerprint": "98def4f5d3273dc8664edc18b5813f571bd86b81f55679e71018d0e6fa3d364b",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "scope_key",
+                "command_key"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_import_scope_key_command_key_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_bank_statement_import_scope ON fund_accounts.bank_statement_import USING btree (account_id, scope_key, updated_at DESC)",
+              "expression": null,
+              "fingerprint": "2b2bc45feb297fe3248ea9da9ec6e748f560b8b273e844281c96d87eef4eff86",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "account_id",
+                "scope_key",
+                "updated_at"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_bank_statement_import_scope",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "bank_statement_import",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "fund_accounts",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "66c824549f2011b4f851fb3d09083d1da6f8ddabf47b3e3ec1b39dd0f28affc4",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "run_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": null,
+              "fingerprint": "80d93d5d46995c55b204733af221fcfa619955aaaca0cb34d576a8c01c36fe1b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "version",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "4b92be332df901ba5c36e56a6948bddb94d73d4e40609e0ad057c6de9f245944",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "actor",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "02e6e17eb7105bb13c2d0d2deae6b8b3af3f79a9e41a270896c1308c62db502a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "outcome",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "27ef72828960a8d356c4498e9fc67e641beb96d1bfdcf1152082e86a7b6f7900",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "reason",
+              "nullable": true,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": "clock_timestamp()",
+              "fingerprint": "cc0b93ca39063a1599dfac613a5abfc9ad42fe0b0f9207b275aa4951dd63d7c1",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "recorded_at",
+              "nullable": false,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Append-only evidence for each staging, recovery, failure, conflict and successful publication transition.",
+          "constraints": [
+            {
+              "columns": [
+                "run_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (run_id) REFERENCES fund_accounts.bank_statement_import(run_id)",
+              "delete_action": "no_action",
+              "fingerprint": "34e4dfdb3e4d7dc9132e52f937977da2845891428c825f04a48ec4eefb2e23e1",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "bank_statement_import_event_run_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "run_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "bank_statement_import",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "run_id",
+                "version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (run_id, version)",
+              "delete_action": null,
+              "fingerprint": "d37c4f08ec2ce852986363ec84ee66885f68f7d7d1ee015855c4b01bb0c864ae",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_import_event_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "13f80d7395f578f411f54870435440ebe595b51590ec6540dbe6593d18a5897a",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_import_event_pkey ON fund_accounts.bank_statement_import_event USING btree (run_id, version)",
+              "expression": null,
+              "fingerprint": "2c6559731f7c3bc5557c4c2c79d55f169ea19eb5048b03010315b9aca4fd9dcf",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "run_id",
+                "version"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_import_event_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "bank_statement_import_event",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "fund_accounts",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
               "fingerprint": "88b3066b29b848564bb1cededf149ee1762d72fd4c13ed5d94570aa5a39b0a0d",
               "generated": null,
               "generated_expression": null,
@@ -82728,6 +85888,540 @@
           "is_partition": false,
           "kind": "table",
           "name": "bank_statement_line",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "fund_accounts",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "3aba477ac8e07704aaf9377b8f033cbd510922ab13621faed1006697d3417f5c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "receipt_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "c61a054040205a8373fa54c7bd300794121a80e20afe2452d912d064df855ba3",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "run_id",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "37dbb1d2d62d3a65497aec4c925494b6fe38b1e9a22695c51c297488c487f25a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "batch_id",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "82c2845c9ef8f461f65cad3bd943374442e13fbea860f52d4c792472492a65b8",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_id",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "date",
+              "default": null,
+              "fingerprint": "c2a3434909940b5b9c64d58d693b63462dbebe03cfe2bc8c2c0840ffdc7b095a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "statement_date",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "date",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "integer",
+              "default": null,
+              "fingerprint": "7014caedead4385e00d1f4ef214dcaba0b40d311be4d7a10e00b63189f07a831",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "statement_revision",
+              "nullable": false,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "int4",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "180f3c398f94a24872a9028595cfe191e619b760de9edf11a885e2966853464c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "currency",
+              "nullable": false,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "d9a12c0e8961cd3da59ec662927b2eaaebf0e018893d562a52458ceb400a4955",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "replaces_batch_id",
+              "nullable": true,
+              "ordinal_position": 8,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "numeric(24,6)",
+              "default": null,
+              "fingerprint": "d408b553b0fb1465e39cfc4220fdd230db4da87648571f115c4e5080b4098dbb",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "closing_balance",
+              "nullable": true,
+              "ordinal_position": 9,
+              "security_labels": [],
+              "type_name": "numeric",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": "clock_timestamp()",
+              "fingerprint": "8423ae288a15d10ebfcdb22140d4a3d22c940c974743770c0ef5978093252bf9",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "published_at",
+              "nullable": false,
+              "ordinal_position": 10,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Immutable link to one complete statement revision. The bank batch, its cash lines and reconciliation impacts commit together.",
+          "constraints": [
+            {
+              "columns": [
+                "statement_revision"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (statement_revision > 0)",
+              "delete_action": null,
+              "fingerprint": "580cbf43de7f6370ecb29c488f2e422925fc0d3598b161834c68db1852c4b7be",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_publication_statement_revision_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "account_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (account_id) REFERENCES fund_accounts.account_definition(account_id)",
+              "delete_action": "no_action",
+              "fingerprint": "c4ea67833df4ddc03171fea63d1297297450dcba464d82ecebcb88e796a49c34",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "bank_statement_publication_account_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "account_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "account_definition",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (batch_id) REFERENCES fund_accounts.bank_statement_batch(batch_id)",
+              "delete_action": "no_action",
+              "fingerprint": "9bffeebbcab520704186d5324944a59651354b62e5b00088c3e5d63058e26a5f",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "bank_statement_publication_batch_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "batch_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "bank_statement_batch",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "replaces_batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (replaces_batch_id) REFERENCES fund_accounts.bank_statement_batch(batch_id)",
+              "delete_action": "no_action",
+              "fingerprint": "cfa0ae9821db848e4914cddf44e9f962ce02a69308fe3c79208cad72b0a6de73",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "bank_statement_publication_replaces_batch_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "batch_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "bank_statement_batch",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "run_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (run_id) REFERENCES fund_accounts.bank_statement_import(run_id)",
+              "delete_action": "no_action",
+              "fingerprint": "c7a0db11e73e8aafc77b4ee79c534e28638c75f5e4e509d75e3251041d7bf70b",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "bank_statement_publication_run_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "run_id"
+              ],
+              "referenced_schema": "fund_accounts",
+              "referenced_table": "bank_statement_import",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "receipt_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (receipt_id)",
+              "delete_action": null,
+              "fingerprint": "6cd8a1493136824598715369dfe0d3cd18c1e42ef2b77a2c728e47c3f3d5f898",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_publication_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "account_id",
+                "statement_date",
+                "statement_revision"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (account_id, statement_date, statement_revision)",
+              "delete_action": null,
+              "fingerprint": "d8774e3e7288213823d2f1d6c5afd604abe4b70cbaa9d9bf5a70c7d3bba9e758",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_publication_account_id_statement_date_statem_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (batch_id)",
+              "delete_action": null,
+              "fingerprint": "7528b45361f82b5aab2023357f4bed00f8b9673674d8dc1e225e905b7ccb24ba",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_publication_batch_id_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "run_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (run_id)",
+              "delete_action": null,
+              "fingerprint": "a0e5372fb94c7a66534bb21ef16b63051e4de3b5a5ea1e4ca732496ec5230c90",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "bank_statement_publication_run_id_key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "6b87b329d3c733ef67bdaa076863adb70b7abc95d18dcffb90bdc3b09236719e",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_publication_account_id_statement_date_statem_key ON fund_accounts.bank_statement_publication USING btree (account_id, statement_date, statement_revision)",
+              "expression": null,
+              "fingerprint": "54a2277af51555661e8e6d57e25f8e7b70087daf52bb219e9c62aee9a0761e16",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "account_id",
+                "statement_date",
+                "statement_revision"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_publication_account_id_statement_date_statem_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_publication_batch_id_key ON fund_accounts.bank_statement_publication USING btree (batch_id)",
+              "expression": null,
+              "fingerprint": "830ab5a414645cc8578109551c555175fec6b5539fe18dcc63e8506755a5cfa9",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "batch_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_publication_batch_id_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_publication_pkey ON fund_accounts.bank_statement_publication USING btree (receipt_id)",
+              "expression": null,
+              "fingerprint": "43462cce3ea0a8eb53872d4d92201308ed35c7dba8db764df884be8537f70205",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "receipt_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_publication_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX bank_statement_publication_run_id_key ON fund_accounts.bank_statement_publication USING btree (run_id)",
+              "expression": null,
+              "fingerprint": "063fec7b6d04ecb2be94ac0cede412501832b84eff35987fe4328841f417a432",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "run_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "bank_statement_publication_run_id_key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_bank_statement_publication_replaces ON fund_accounts.bank_statement_publication USING btree (replaces_batch_id)",
+              "expression": null,
+              "fingerprint": "059b4477825e2720cb1cbd5f1e2687ac76669e4c422fa612545b7325a073c183",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "replaces_batch_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_bank_statement_publication_replaces",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "bank_statement_publication",
           "options": [],
           "owner": "meridian",
           "persistence": "permanent",

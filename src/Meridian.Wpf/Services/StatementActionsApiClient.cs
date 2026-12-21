@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Workstation;
 using Meridian.Ui.Services;
 
@@ -47,6 +48,16 @@ public sealed class StatementActionsApiClient(ApiClientService api)
         return Require(await api.PostMultipartWithResponseAsync<StatementImportCommitResultDto>(
             UiApiRoutes.ReconciliationStatementImportCommit, form, ct).ConfigureAwait(false));
     }
+
+    internal Task<StatementPublicationRun[]> PublicationsAsync(Guid account, int offset, CancellationToken ct) =>
+        ReadAsync<StatementPublicationRun[]>(UiApiRoutes.WithParam(UiApiRoutes.WorkstationBankStatementPublications,
+            "accountId", account.ToString("D")) + FormattableString.Invariant($"?offset={offset}&limit=10"), ct);
+
+    internal async Task<StatementPublicationRun> RetryPublicationAsync(StatementPublicationRun run, string reason, CancellationToken ct) =>
+        Require(await api.PostWithResponseAsync<StatementPublicationRun>(UiApiRoutes.WithParam(
+            UiApiRoutes.WithParam(UiApiRoutes.WorkstationBankStatementRetry, "accountId", run.AccountId.ToString("D")),
+            "runId", run.RunId.ToString("D")), new RetryStatementPublicationRequest(run.Version, reason), ct)
+            .ConfigureAwait(false));
 
     internal async Task<StatementRunDto> ReconcileAsync(string runId, CancellationToken ct) =>
         Require(await api.PostWithResponseAsync<StatementRunDto>(UiApiRoutes.WithParam(
