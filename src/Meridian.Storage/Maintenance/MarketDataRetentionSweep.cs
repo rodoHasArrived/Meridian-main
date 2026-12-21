@@ -207,13 +207,95 @@ internal sealed class MarketDataRetentionSweep
         return await ExecuteAsync(eligible, preservedCount, basis, policy, execution, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Orphan cleanup under the same guard as retention: a DELETED_ or _temp name and an age only
+    /// nominate a file. Holds, retained dependents, dependency coverage and the market-data scope
+    /// decide, and every deletion is bound to an intent receipt and revalidated first.
+    /// </summary>
+    internal async Task<MaintenanceResult> RunOrphansAsync(
+        Services.OrphanReport report,
+        MaintenanceTaskOptions options,
+        MaintenanceExecution execution,
+        CancellationToken ct)
+    {
+        var ageDays = Math.Max(1, options.OrphanAgeDays);
+        if (report.OrphanedFiles.Count == 0)
+            return new MaintenanceResult { Success = true, Summary = "Orphan cleanup: no orphan candidates." };
+        if (!Directory.Exists(_paths.RootPath))
+            return new MaintenanceResult { Success = false, Summary = "The market-data root is unavailable." };
+
+        using var sweep = options.DryRun ? null : await AcquireSweepAsync(ct).ConfigureAwait(false);
+        var cutoff = DateTime.UtcNow.AddDays(-ageDays);
+        var basis = await _assessor.CaptureBasisAsync(ct).ConfigureAwait(false);
+        var assessed = report.OrphanedFiles
+            .Select(orphan => _assessor.AssessOrphan(orphan, basis, cutoff))
+            .ToList();
+        var recent = assessed.Count(static entry => !entry.MeetsAgeThreshold);
+        var preserved = assessed.Where(static entry => entry.MeetsAgeThreshold && !entry.IsEligible).ToList();
+        var eligible = assessed.Where(static entry => entry.IsEligible)
+            .Select(entry => (File: new FileInfo(Path.Combine(_paths.RootPath, entry.Assessment.RelativePath)), Item: entry.Assessment))
+            .ToList();
+        var busy = options.DryRun ? 0 : eligible.RemoveAll(entry => !CanLock(entry.File.FullName));
+        if (busy > 0)
+            execution.LogMessages.Add($"Preserved {busy} orphan candidate(s) because the writer lock was unavailable.");
+
+        foreach (var entry in preserved.Take(MaxPreservedLogLines))
+        {
+            var item = entry.Assessment;
+            var references = item.BlockingReferences.Count > 0 ? $" [{string.Join(", ", item.BlockingReferences)}]" : string.Empty;
+            execution.LogMessages.Add($"Preserved orphan candidate {item.RelativePath} ({entry.OrphanReason}): {item.Decision}{references}. {item.Explanation}");
+        }
+
+        var preservedCount = preserved.Count + recent + busy;
+        if (options.DryRun || eligible.Count == 0)
+        {
+            if (options.DryRun)
+            {
+                foreach (var (file, _) in eligible)
+                    execution.LogMessages.Add($"[DRY RUN] Would delete orphan: {file.FullName}");
+            }
+
+            return new MaintenanceResult
+            {
+                Success = true,
+                Summary = $"Orphan cleanup{(options.DryRun ? " (dry run)" : string.Empty)}: " +
+                          $"{(options.DryRun ? "would delete" : "deleted")} {(options.DryRun ? eligible.Count : 0)} files; preserved {preservedCount}",
+                TotalFiles = report.OrphanedFiles.Count,
+                FilesProcessed = options.DryRun ? eligible.Count : 0,
+                FilesSkipped = preservedCount,
+                TotalBytesScanned = report.TotalOrphanedBytes,
+                BytesSaved = options.DryRun ? eligible.Sum(static entry => entry.Item.SizeBytes) : 0,
+                IssuesFound = report.OrphanedFiles.Count,
+                IssuesResolved = 0
+            };
+        }
+
+        var policy = new MarketDataRetentionPolicyBasis(ageDays, MarketDataRetentionPolicyAuthority.OrphanCleanup,
+            $"Orphan cleanup of DELETED_ or _temp market-data files not written for {ageDays} days. This is a quiet period, not a retention period.");
+        var result = await ExecuteAsync(eligible, preservedCount, basis, policy, execution, ct, "Orphan cleanup").ConfigureAwait(false);
+        return new MaintenanceResult
+        {
+            Success = result.Success,
+            Summary = result.Summary,
+            TotalFiles = report.OrphanedFiles.Count,
+            FilesProcessed = result.FilesProcessed,
+            FilesSkipped = result.FilesSkipped,
+            FilesFailed = result.FilesFailed,
+            TotalBytesScanned = report.TotalOrphanedBytes,
+            BytesSaved = result.BytesSaved,
+            IssuesFound = report.OrphanedFiles.Count,
+            IssuesResolved = result.FilesProcessed
+        };
+    }
+
     private async Task<MaintenanceResult> ExecuteAsync(
         IReadOnlyList<(FileInfo File, MarketDataDispositionItem Item)> eligible,
         int preservedCount,
         MarketDataDispositionBasis basis,
         MarketDataRetentionPolicyBasis policy,
         MaintenanceExecution execution,
-        CancellationToken ct)
+        CancellationToken ct,
+        string operation = "Retention enforcement")
     {
         var candidateCount = eligible.Count + preservedCount;
         // Hash every file before anything is deleted, and retain that intent first: a disposal
@@ -279,12 +361,12 @@ internal sealed class MarketDataRetentionSweep
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or System.Text.Json.JsonException)
         {
-            _logger.LogError(ex, "Retention enforcement deleted nothing: the disposition intent receipt could not be retained");
+            _logger.LogError(ex, "{Operation} deleted nothing: the disposition intent receipt could not be retained", operation);
             execution.LogMessages.Add($"No files deleted: the disposition intent receipt could not be retained ({ex.Message}).");
             return new MaintenanceResult
             {
                 Success = false,
-                Summary = "Retention enforcement deleted nothing: the disposition intent receipt could not be retained",
+                Summary = $"{operation} deleted nothing: the disposition intent receipt could not be retained",
                 TotalFiles = candidateCount,
                 FilesSkipped = candidateCount
             };
@@ -365,7 +447,7 @@ internal sealed class MarketDataRetentionSweep
         return new MaintenanceResult
         {
             Success = failed == 0,
-            Summary = $"Retention enforcement: deleted {deleted} files, recovered {bytesRecovered / 1024.0 / 1024.0:F2} MB; preserved {preservedCount + skipped}",
+            Summary = $"{operation}: deleted {deleted} files, recovered {bytesRecovered / 1024.0 / 1024.0:F2} MB; preserved {preservedCount + skipped}",
             TotalFiles = candidateCount,
             FilesProcessed = deleted,
             FilesSkipped = preservedCount + skipped,

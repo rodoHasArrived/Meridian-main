@@ -607,6 +607,7 @@ For provisioning, source JSON and retained-review field requirements, see
 | POST | `/api/storage/tiers/migrate` | Execute tier migration |
 | POST | `/api/storage/maintenance/defrag` | Run defragmentation |
 | GET | `/api/storage/lifecycle/disposition-preview?retentionDays=&maxItems=` | Read-only retention preview: per-file decision and what keeps each file (ViewDiagnostics or ManageStorage) |
+| GET | `/api/storage/lifecycle/orphan-preview?orphanAgeDays=&maxItems=` | Read-only orphan cleanup preview: for each `DELETED_`/`_temp` candidate, the age test and the hold, dependency, coverage and scope decision (ViewDiagnostics or ManageStorage) |
 | GET | `/api/storage/lifecycle/holds` | Active and released preservation holds with the register revision |
 | POST | `/api/storage/lifecycle/holds` | Place a preservation hold (`reason`, optional `symbols`, `from`, `to`, `eventTypes`; ManageStorage) |
 | POST | `/api/storage/lifecycle/holds/{holdId}/release` | Release a hold with a required `reason`; the record is kept (ManageStorage) |
