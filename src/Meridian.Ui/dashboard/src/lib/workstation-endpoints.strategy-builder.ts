@@ -29,6 +29,9 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   evidence: UI_API_ROUTES.WorkstationStrategyBuilderEvidence,
   evidenceById: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceById,
   evidenceReproduce: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceReproduce,
+  trials: UI_API_ROUTES.WorkstationStrategyBuilderTrials,
+  trialBacktest: UI_API_ROUTES.WorkstationStrategyBuilderTrialBacktest,
+  trialSweep: UI_API_ROUTES.WorkstationStrategyBuilderTrialSweep,
   discoveryScreen: UI_API_ROUTES.WorkstationStrategyBuilderDiscoveryScreen,
   discoveryCompare: UI_API_ROUTES.WorkstationStrategyBuilderDiscoveryCompare,
   discoverySourceStability: UI_API_ROUTES.WorkstationStrategyBuilderDiscoverySourceStability,
@@ -67,6 +70,17 @@ export function strategyBuilderEvidenceEndpoint(definitionId: string, evidenceId
     : action === "reproduce" ? STRATEGY_BUILDER_API_ENDPOINTS.evidenceReproduce : STRATEGY_BUILDER_API_ENDPOINTS.evidenceById;
   const path = template.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
   return evidenceId ? path.replace("{evidenceId}", pathSegment(evidenceId, "evidenceId")) : path;
+}
+
+/**
+ * The count of distinct variants tried on a saved definition, or the counted backtest or sweep
+ * that adds to it.
+ */
+export function strategyBuilderTrialsEndpoint(definitionId: string, action?: "backtest" | "sweep"): string {
+  const template = action === "backtest"
+    ? STRATEGY_BUILDER_API_ENDPOINTS.trialBacktest
+    : action === "sweep" ? STRATEGY_BUILDER_API_ENDPOINTS.trialSweep : STRATEGY_BUILDER_API_ENDPOINTS.trials;
+  return template.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
 }
 
 /** The imported dividend history of one symbol. */
