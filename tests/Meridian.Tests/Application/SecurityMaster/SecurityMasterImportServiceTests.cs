@@ -12,6 +12,33 @@ namespace Meridian.Tests.Application.SecurityMaster;
 
 public sealed class SecurityMasterImportServiceTests
 {
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("wrong-id")]
+    [InlineData("invalid-version")]
+    public async Task ImportAsync_UnusableConfirmationPreservesRequestedIdentityForReview(string response)
+    {
+        var service = Substitute.For<ISecurityMasterService>();
+        var requested = Guid.Empty;
+        service.CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            requested = call.Arg<CreateSecurityRequest>().SecurityId;
+            return Task.FromResult<SecurityDetailDto>(response switch
+            {
+                "missing" => null!,
+                "wrong-id" => CreateSecurityDetail(Guid.NewGuid()),
+                _ => CreateSecurityDetail(requested) with { Version = 0 }
+            });
+        });
+
+        var result = await CreateImportService(service).ImportAsync(BuildJson(), ".json", "test.operator");
+        result.Imported.Should().Be(0);
+        result.Failed.Should().Be(1);
+        requested.Should().NotBeEmpty();
+        result.Rows.Should().ContainSingle().Which.Should().Be(
+            new SecurityMasterImportRowReceipt(1, SecurityMasterImportOutcome.Unconfirmed, requested));
+    }
+
     [Fact]
     public async Task ImportAsync_DuringAndAfterRun_UpdatesIngestStatusSnapshot()
     {

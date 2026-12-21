@@ -187,6 +187,8 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                     {
                         inFlight = new(row.SourceRowNumber, SecurityMasterImportOutcome.Unconfirmed, request.SecurityId);
                         var created = await _securityMasterService.CreateAsync(request, ct).ConfigureAwait(false);
+                        if (created is null || created.SecurityId == Guid.Empty || created.SecurityId != request.SecurityId || created.Version <= 0)
+                            throw new InvalidOperationException("The create response did not confirm the requested security and a valid stream version.");
                         receipts.Add(new(row.SourceRowNumber, SecurityMasterImportOutcome.Created, created.SecurityId, created.Version));
                         inFlight = null;
                         imported++;

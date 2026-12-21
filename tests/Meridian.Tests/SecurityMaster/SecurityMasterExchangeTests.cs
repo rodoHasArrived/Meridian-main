@@ -106,11 +106,14 @@ public sealed class SecurityMasterExchangeTests
         // Import through the governed import service; capture what it would create.
         var created = new List<CreateSecurityRequest>();
         var service = Substitute.For<ISecurityMasterService>();
-        service.CreateAsync(Arg.Do<CreateSecurityRequest>(created.Add), Arg.Any<CancellationToken>()).Returns(Task.FromResult<SecurityDetailDto>(null!));
+        service.CreateAsync(Arg.Do<CreateSecurityRequest>(created.Add), Arg.Any<CancellationToken>())
+            .Returns(call => SecurityMasterMapping.ToDetail(ProjectionOf(call.Arg<CreateSecurityRequest>())));
         var import = await new SecurityMasterImportService(service, new SecurityMasterCsvParser(), NullLogger<SecurityMasterImportService>.Instance)
             .ImportAsync(json, ".json", "ops.importer");
 
         import.Imported.Should().Be(3);
+        import.Rows.Select(r => r.SecurityId).Should().Equal(EquityA, EquityB, EquityC);
+        import.Rows.Should().OnlyContain(r => r.StreamVersion == 1);
         import.Errors.Should().BeEmpty();
         created.Select(c => c.SecurityId).Should().Equal(EquityA, EquityB, EquityC);
         created.Should().OnlyContain(c => c.UpdatedBy == "ops.importer" && c.SourceSystem == "SecurityMasterImport");
