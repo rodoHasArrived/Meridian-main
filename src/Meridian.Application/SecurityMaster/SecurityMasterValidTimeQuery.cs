@@ -51,15 +51,50 @@ public sealed class SecurityMasterValidTimeQuery : ISecurityTermsValidTimeReader
             if (assertedFrom > validAt)
                 continue;
 
-            if (best is null
-                || assertedFrom > best.AssertedValidFrom
-                || (assertedFrom == best.AssertedValidFrom && @event.StreamVersion > best.StreamVersion))
-            {
+            if (Wins(assertedFrom, @event.StreamVersion, best))
                 best = new SecurityTermsAsOf(securityId, validAt, asKnownAt, @event.StreamVersion, assertedFrom, @event.EventTimestamp, definition);
-            }
         }
 
         return best;
+    }
+
+    private static bool Wins(DateTimeOffset validFrom, long version, SecurityTermsAsOf? incumbent)
+        => incumbent is null || validFrom > incumbent.AssertedValidFrom
+            || (validFrom == incumbent.AssertedValidFrom && version > incumbent.StreamVersion);
+
+    // Walk V = T, unlike GetTimelineAsync which fixes T for the entire timeline.
+    // A correction can first affect replay once both dates have arrived. An older
+    // valid-from cannot displace a newer period even when recorded later.
+    internal static IEnumerable<SecurityTermsAsOf> ReplayChanges(
+        Guid securityId, IReadOnlyList<SecurityMasterEventEnvelope> events, DateTimeOffset through, CancellationToken ct)
+    {
+        var candidates = new List<SecurityTermsAsOf>();
+        foreach (var item in events)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (item.EventTimestamp > through)
+                continue;
+            var definition = Decode(securityId, item);
+            var validFrom = ReadValidFrom(item.Metadata) ?? definition.EffectiveFrom;
+            if (validFrom > through)
+                continue;
+            var at = validFrom > item.EventTimestamp ? validFrom : item.EventTimestamp;
+            candidates.Add(new SecurityTermsAsOf(securityId, at, at, item.StreamVersion, validFrom, item.EventTimestamp, definition));
+        }
+
+        SecurityTermsAsOf? best = null;
+        foreach (var group in candidates.GroupBy(row => row.ValidAt).OrderBy(group => group.Key))
+        {
+            ct.ThrowIfCancellationRequested();
+            var previous = best;
+            foreach (var row in group)
+            {
+                if (Wins(row.AssertedValidFrom, row.StreamVersion, best))
+                    best = row;
+            }
+            if (best is not null && !ReferenceEquals(previous, best))
+                yield return best;
+        }
     }
 
     /// <inheritdoc />

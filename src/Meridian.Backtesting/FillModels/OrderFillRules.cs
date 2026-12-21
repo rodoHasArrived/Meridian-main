@@ -52,9 +52,11 @@ internal static class OrderFillRules
     /// exact half-ticks going to the even multiple. A symbol with no positive tick size is
     /// returned unchanged.
     /// </summary>
-    public static decimal SnapToTick(decimal price, string symbol, IReadOnlyDictionary<string, decimal>? tickSizes)
+    public static decimal SnapToTick(decimal price, string symbol, IReadOnlyDictionary<string, decimal>? tickSizes,
+        ReplayTickHistory? history, DateTimeOffset at)
     {
-        if (tickSizes is null || !tickSizes.TryGetValue(symbol, out var tickSize) || tickSize <= 0m)
+        var tickSize = history is null ? tickSizes?.GetValueOrDefault(symbol) ?? 0m : history.TickAt(symbol, at);
+        if (tickSize <= 0m)
             return price;
         return Math.Round(price / tickSize, MidpointRounding.ToEven) * tickSize;
     }

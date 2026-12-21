@@ -110,7 +110,7 @@ public sealed class TradingParametersBackfillTests
         var events = Substitute.For<ISecurityMasterEventStore>();
         var reader = new SecurityMasterQueryService(events, store,
             new SecurityMasterAggregateRebuilder(events, Substitute.For<ISecurityMasterSnapshotStore>()));
-        var parameters = await reader.GetTradingParametersAsync(_id, DateTimeOffset.UtcNow);
+        var parameters = await reader.GetCurrentTradingParametersAsync(_id);
         parameters!.RoundLotSize.Should().Be(100);
         parameters.LotSize.Should().Be(1);
         parameters.TickSize.Should().Be(0.01m);
