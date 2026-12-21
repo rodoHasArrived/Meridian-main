@@ -113,5 +113,35 @@ describe("FinancialArrangementPrepaymentPanel", () => {
     expect(screen.queryByRole("table", { name: "Prepayment scenario rows" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Project hypothetical prepayment" })).toBeEnabled();
   });
-});
 
+  it("reports the exact inputs of a calculated scenario for evidence and clears them when an input changes", async () => {
+    api.previewFinancialArrangementPrepaymentScenario.mockResolvedValue(result);
+    const onRetainableChange = vi.fn();
+    render(<FinancialArrangementPrepaymentPanel definition={loan} discountRateUnit="Percent" onRetainableChange={onRetainableChange} />);
+    expect(onRetainableChange).toHaveBeenLastCalledWith(null);
+    fill("2027-01-01", "30000");
+    fireEvent.change(screen.getByLabelText("Prepayment application"), { target: { value: "PreserveInstallments" } });
+    fireEvent.click(screen.getByRole("button", { name: "Project hypothetical prepayment" }));
+    await screen.findByRole("table", { name: "Prepayment scenario rows" });
+
+    expect(onRetainableChange).toHaveBeenLastCalledWith({
+      prepayments: [{ date: "2027-01-01", amount: "30000" }], application: "PreserveInstallments", discountRate: null, discountRateUnit: null
+    });
+    fireEvent.change(screen.getByLabelText("Prepaid principal"), { target: { value: "40000" } });
+    expect(onRetainableChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("never offers a refused scenario for evidence", async () => {
+    api.previewFinancialArrangementPrepaymentScenario.mockResolvedValue({
+      ...result, prepaid: null, isCalculated: false,
+      diagnostics: [{ code: "PrepaymentExceedsBalance", severity: "Error", field: "prepayments", message: "exceeds" }]
+    });
+    const onRetainableChange = vi.fn();
+    render(<FinancialArrangementPrepaymentPanel definition={loan} discountRateUnit="Percent" onRetainableChange={onRetainableChange} />);
+    fill("2027-01-01", "90000");
+    fireEvent.change(screen.getByLabelText("Prepayment application"), { target: { value: "PreserveInstallments" } });
+    fireEvent.click(screen.getByRole("button", { name: "Project hypothetical prepayment" }));
+    await screen.findByText(/PrepaymentExceedsBalance/);
+    expect(onRetainableChange).not.toHaveBeenCalledWith(expect.objectContaining({ prepayments: expect.anything() }));
+  });
+});

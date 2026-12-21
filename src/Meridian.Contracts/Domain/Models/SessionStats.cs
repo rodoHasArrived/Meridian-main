@@ -6,11 +6,8 @@ namespace Meridian.Contracts.Domain.Models;
 /// open, high, low, last, total volume, and a volume-weighted average price.
 /// </summary>
 /// <remarks>
-/// The session boundary is the calendar date in UTC. When a trade arrives whose UTC date
-/// differs from <see cref="SessionDate"/>, the collector resets the state and starts a
-/// new session anchored to the new date's first observed trade. This keeps the model
-/// honest in the absence of an exchange-local trading calendar; consumers that need a
-/// different anchor (e.g. America/New_York midnight) can plug in a different collector.
+/// Uses the provider trading date when supplied, falling back to the UTC date.
+/// Volume and VWAP describe observed trades, not the vendor's official daily aggregate.
 /// </remarks>
 public sealed record SessionStats(
     string Symbol,
@@ -19,7 +16,7 @@ public sealed record SessionStats(
     decimal High,
     decimal Low,
     decimal Last,
-    long Volume,
+    decimal Volume,
     decimal Vwap,
     long TradeCount,
     DateTimeOffset FirstTradeAt,

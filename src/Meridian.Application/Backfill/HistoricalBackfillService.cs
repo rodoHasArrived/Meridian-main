@@ -11,6 +11,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Platform.Tracing;
 using Meridian.ProviderSdk;
 using Serilog;
@@ -62,6 +63,33 @@ public sealed class HistoricalBackfillService : IDisposable
     }
 
     public IReadOnlyCollection<IHistoricalDataProvider> Providers => _providers.Values.ToList();
+
+    /// <summary>
+    /// On-demand, read-only reconciliation of one closed range of US stock minutes.
+    /// Does not advance coverage checkpoints, issue repairs or change a sealed dataset.
+    /// </summary>
+    public async Task<StreamingReconciliationReceipt> ReconcilePolygonMinutesAsync(
+        Meridian.Storage.StorageOptions storage, string symbol, DateTimeOffset from, DateTimeOffset toExclusive,
+        bool delayedFeed = false, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        if (!_providers.TryGetValue("polygon", out var selected) || selected is not PolygonHistoricalDataProvider provider)
+            throw new InvalidOperationException("Polygon historical data is not configured.");
+        var session = StreamingMinuteReconciliation.ValidateRange(from, toExclusive, DateTimeOffset.UtcNow);
+        HistoricalAcquisitionAttestation? acquisition = null;
+        async Task<IReadOnlyList<AdjustedHistoricalBar>> Fetch(CancellationToken token)
+        {
+            var result = await provider.AcquireRawMinutesAsync(symbol, session, token).ConfigureAwait(false);
+            acquisition = result.Attestation;
+            return result.Bars;
+        }
+        var admission = DirectRoutingAdmission;
+        var bars = await FetchWithQuotaAsync(provider, () => admission is null ? Fetch(ct) :
+            admission.FetchPinnedAsync(provider, symbol, Fetch, CaptureRoutingAttempt, ct), admission is null, ct)
+            .ConfigureAwait(false);
+        return await StreamingMinuteReconciliation.CompareAndRetainAsync(storage, symbol.Trim().ToUpperInvariant(),
+            from, toExclusive, delayedFeed, bars, acquisition!, ct).ConfigureAwait(false);
+    }
 
     /// <summary>Calendar evidence for instruments whose listing is known to the host.</summary>
     public Func<string, DateOnly, DateOnly, CancellationToken, Task<HistoricalSessionSchedule?>>? ResolveSessionsAsync { get; init; }
@@ -529,8 +557,9 @@ public sealed class HistoricalBackfillService : IDisposable
                         var evt = MarketEvent.AggregateBar(bar.EndTime, bar.Symbol, bar, eventSource, bar.SequenceNumber);
                         // Coverage belongs to the session containing the start of the bar.
                         // The exclusive end may already be in the following UTC day.
-                        var sessionDate = DateOnly.FromDateTime(
-                            TimeZoneInfo.ConvertTime(bar.StartTime, _intradaySessionTimeZone).DateTime);
+                        var sessionDate = string.Equals(eventSource, "polygon", StringComparison.OrdinalIgnoreCase)
+                            ? UsEquityTradeDate.Resolve(bar.StartTime)
+                            : DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(bar.StartTime, _intradaySessionTimeZone).DateTime);
                         events.Add((evt, sessionDate));
                     }
 

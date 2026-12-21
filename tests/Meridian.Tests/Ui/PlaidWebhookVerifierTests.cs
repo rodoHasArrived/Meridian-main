@@ -4,7 +4,11 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Plaid;
+using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -20,6 +24,40 @@ public sealed class PlaidWebhookVerifierTests
     private static readonly DateTimeOffset Now = new(2026, 8, 18, 12, 0, 0, TimeSpan.Zero);
     private static readonly byte[] Body = Encoding.UTF8.GetBytes(
         """{"webhook_type":"TRANSACTIONS","webhook_code":"SYNC_UPDATES_AVAILABLE","item_id":"item-1"}""");
+
+    [Fact]
+    public void DefaultWorkstationComposition_RegistersRecoveryAndBindsPinnedWebhookKey()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                [$"Plaid:{nameof(PlaidOptions.WebhookVerificationKeyPem)}"] = key.ExportSubjectPublicKeyInfoPem(),
+                [$"Plaid:{nameof(PlaidOptions.WebhookVerificationKeyId)}"] = "synthetic"
+            }).Build());
+        services.AddWorkstationSharedServices();
+        services.Should().Contain(d => d.ServiceType == typeof(IHostedService) &&
+            d.ImplementationType == typeof(FinancialSyncRecoveryWorker));
+        using var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<PlaidOptions>();
+        options.WebhookVerificationKeyId.Should().Be("synthetic");
+        PlaidWebhookVerifier.Verify(options, SignToken(key, Sha256Digest.Compute(Body), Now, "synthetic"), Body, Now)
+            .Should().Be(PlaidWebhookVerifier.VerificationOutcome.Verified);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"iat\":\"yesterday\"")]
+    [InlineData(",\"iat\":9223372036854775807")]
+    public void SignedWebhook_RequiresAValidDeliveryTime(string issuedAt)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var token = SignClaims(key, """{"alg":"ES256"}""",
+            "{\"request_body_sha256\":\"" + Sha256Digest.Compute(Body) + "\"" + issuedAt + "}");
+        PlaidWebhookVerifier.Verify(OptionsFor(key), token, Body, Now)
+            .Should().Be(PlaidWebhookVerifier.VerificationOutcome.MalformedToken);
+    }
 
     [Fact]
     public void Verify_WithSignedTokenMatchingBody_Verifies()
@@ -118,6 +156,22 @@ public sealed class PlaidWebhookVerifierTests
                 PlaidWebhookVerifier.VerificationOutcome.MalformedToken);
     }
 
+    [Fact]
+    public void VerifiedDeliveries_CoalesceReplaysWithoutSuppressingFutureIdenticalUpdateNotices()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var first = SignToken(key, Sha256Digest.Compute(Body), Now);
+        var next = SignToken(key, Sha256Digest.Compute(Body), Now.AddMinutes(1));
+        string Identify(string token)
+        {
+            PlaidWebhookVerifier.Verify(OptionsFor(key), token, Body, Now.AddMinutes(1))
+                .Should().Be(PlaidWebhookVerifier.VerificationOutcome.Verified);
+            return PlaidEndpoints.BuildWebhookEventId("item-1", "TRANSACTIONS", "SYNC_UPDATES_AVAILABLE", token);
+        }
+
+        Identify(first).Should().Be(Identify(first)).And.NotBe(Identify(next)).And.NotContain(first);
+    }
+
     private static PlaidOptions OptionsFor(ECDsa key)
         => PlaidOptions.Default with { WebhookVerificationKeyPem = key.ExportSubjectPublicKeyInfoPem() };
 
@@ -127,6 +181,11 @@ public sealed class PlaidWebhookVerifierTests
             ? """{"alg":"ES256","typ":"JWT"}"""
             : $$"""{"alg":"ES256","typ":"JWT","kid":"{{keyId}}"}""";
         var payload = $$"""{"request_body_sha256":"{{bodySha256}}","iat":{{issuedAt.ToUnixTimeSeconds()}}}""";
+        return SignClaims(key, header, payload);
+    }
+
+    private static string SignClaims(ECDsa key, string header, string payload)
+    {
         var signingInput = $"{Base64Url(Encoding.UTF8.GetBytes(header))}.{Base64Url(Encoding.UTF8.GetBytes(payload))}";
         var signature = key.SignData(
             Encoding.ASCII.GetBytes(signingInput),

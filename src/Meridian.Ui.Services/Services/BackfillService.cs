@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.Ui.Services;
 
@@ -19,44 +20,77 @@ public sealed class BackfillService
     private readonly NotificationService _notificationService;
     private readonly BackfillApiService _backfillApiService;
     private readonly BackfillCheckpointService _checkpointService;
+    private readonly Func<(string? Company, string Actor, bool Development)?>? _operatorScope;
     private BackfillProgress? _currentProgress;
     private CancellationTokenSource? _cancellationTokenSource;
+    private string? _operationOperatorKey;
     private DateTime _startTime;
-    private int _totalBarsDownloaded;
-    private readonly object _progressLock = new();
-    private string? _currentCheckpointJobId;
-
-    // Polling configuration for progress updates
-    private const int ProgressPollIntervalMs = 1000;
-    private const int MaxPollAttempts = 3600; // 1 hour max at 1 second intervals
+    private long _totalBarsDownloaded;
+    private readonly object _operationLock = new();
 
     public static BackfillService Instance => _instance.Value;
 
-    private BackfillService()
+    private BackfillService() : this(new BackfillApiService(), BackfillCheckpointService.Instance) { }
+
+    public BackfillService(BackfillApiService backfillApiService, BackfillCheckpointService checkpointService,
+        Func<(string? Company, string Actor, bool Development)?>? operatorScope = null)
     {
         _notificationService = NotificationService.Instance;
-        _backfillApiService = new BackfillApiService();
-        _checkpointService = BackfillCheckpointService.Instance;
+        _backfillApiService = backfillApiService;
+        _checkpointService = checkpointService;
+        _operatorScope = operatorScope;
     }
+
+    private string? OperatorKey()
+    {
+        if (_operatorScope?.Invoke() is not { } identity || string.IsNullOrWhiteSpace(identity.Actor))
+            return null;
+        var material = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            identity.Development,
+            Company = identity.Company?.Trim(),
+            Actor = identity.Actor.Trim()
+        });
+        return Sha256Digest.ComputeUtf8(material);
+    }
+
+    private string? RequiredOperatorKey() => _operatorScope is null ? null :
+        OperatorKey() ?? throw new InvalidOperationException("Sign in before starting or resuming a backfill.");
+
+    private bool IsCurrentOperator(string? key) =>
+        _operatorScope is null ? key is null : key is not null && key == OperatorKey();
+
+    /// <summary>A local partition for invalidating restored views. Never grants access to a host.</summary>
+    public string? CurrentOperatorKey => OperatorKey();
 
     /// <summary>
     /// Public constructor for direct instantiation.
     /// </summary>
-    public BackfillService(bool useInstance = false)
+    public BackfillService(bool useInstance = false) : this()
     {
         if (useInstance)
         {
             throw new InvalidOperationException("Use BackfillService.Instance for singleton access");
         }
-        _notificationService = NotificationService.Instance;
-        _backfillApiService = new BackfillApiService();
-        _checkpointService = BackfillCheckpointService.Instance;
     }
 
     /// <summary>
     /// Gets the current backfill progress.
     /// </summary>
-    public BackfillProgress? CurrentProgress => _currentProgress;
+    public BackfillProgress? CurrentProgress => IsCurrentOperator(_requestOperatorKey) ? _currentProgress : null;
+
+    /// <summary>True only when the displayed request belongs to the currently configured service.</summary>
+    public bool IsCurrentRequestOnActiveHost =>
+        _requestHostKey is not null && _requestHostKey == _backfillApiService.CurrentHostKey &&
+        IsCurrentOperator(_requestOperatorKey);
+
+    private string? _requestHostKey;
+    private string? _requestOperatorKey;
+    private RequestScope? _requestScope;
+    public sealed record RequestScope(DateTime From, DateTime To, string Interval, bool UseRetainedCoverage);
+
+    /// <summary>Retain the submitted range across view activation, only for the selected host.</summary>
+    public RequestScope? CurrentRequestScope => IsCurrentRequestOnActiveHost ? _requestScope : null;
 
     /// <summary>
     /// Gets whether a backfill is currently running.
@@ -94,7 +128,7 @@ public sealed class BackfillService
             if (_currentProgress == null || !IsRunning)
                 return null;
             var speed = BarsPerSecond;
-            if (speed <= 0)
+            if (speed <= 0 || _currentProgress.TotalBars <= _currentProgress.DownloadedBars)
                 return null;
 
             var remainingBars = _currentProgress.TotalBars - _currentProgress.DownloadedBars;
@@ -114,7 +148,7 @@ public sealed class BackfillService
         Action<BackfillProgress>? progressCallback = null, CancellationToken ct = default) =>
         StartBackfillAsync(symbols, provider, fromDate, toDate, granularity, resumeFromCheckpoint: false, progressCallback, ct);
 
-    public async Task StartBackfillAsync(
+    public Task StartBackfillAsync(
         string[] symbols,
         string provider,
         DateTime fromDate,
@@ -122,280 +156,159 @@ public sealed class BackfillService
         string granularity,
         bool resumeFromCheckpoint,
         Action<BackfillProgress>? progressCallback = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        RunExclusiveAsync(async (owner, token) =>
+        {
+            var requested = symbols.Select(s => s.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (requested.Length == 0 || requested.Any(string.IsNullOrWhiteSpace) ||
+                string.IsNullOrWhiteSpace(provider) || fromDate == default || toDate < fromDate ||
+                string.IsNullOrWhiteSpace(granularity))
+                throw new ArgumentException("Select a provider, symbols, interval and valid date range.");
+            var endpoint = _backfillApiService.Endpoint;
+            var checkpoint = await _checkpointService.CreateCheckpointAsync(
+                Guid.NewGuid().ToString(), provider, requested, fromDate, toDate, granularity,
+                BackfillApiService.HostKey(endpoint.BaseUrl), owner, token);
+            await RunBackfillAsync(endpoint, checkpoint, resumeFromCheckpoint, progressCallback, token);
+        }, ct);
+
+    private async Task RunExclusiveAsync(Func<string?, CancellationToken, Task> run, CancellationToken ct)
     {
-        if (IsRunning)
+        ct.ThrowIfCancellationRequested();
+        var owner = RequiredOperatorKey();
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        lock (_operationLock)
         {
-            throw new InvalidOperationException("A backfill operation is already running");
+            if (_cancellationTokenSource is not null)
+                throw new InvalidOperationException("A backfill operation is already running");
+            // Cancellation belongs to the operator who began checkpoint I/O.
+            // The visible progress may still describe the previous request.
+            _operationOperatorKey = owner;
+            _cancellationTokenSource = operation;
         }
-
-        _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        _startTime = DateTime.UtcNow;
-        _totalBarsDownloaded = 0;
-
-        _currentProgress = new BackfillProgress
-        {
-            JobId = Guid.NewGuid().ToString(),
-            Status = BackfillJobStatus.Running,
-            TotalSymbols = symbols.Length,
-            StartedAt = DateTime.UtcNow,
-            CurrentProvider = provider,
-            SymbolProgress = symbols.Select(s => new SymbolBackfillProgress
-            {
-                Symbol = s,
-                Status = SymbolBackfillStatus.Pending
-            }).ToArray()
-        };
-
-        ProgressUpdated?.Invoke(this, new BackfillProgressEventArgs { Progress = _currentProgress });
-
-        // Create checkpoint for resumability
-        var checkpoint = await _checkpointService.CreateCheckpointAsync(
-            _currentProgress.JobId,
-            provider,
-            symbols,
-            fromDate,
-            toDate);
-        _currentCheckpointJobId = checkpoint.JobId;
 
         try
         {
-            await RunBackfillAsync(symbols, provider, fromDate, toDate, granularity, resumeFromCheckpoint,
-                progressCallback, _cancellationTokenSource.Token);
-
-            _currentProgress.Status = BackfillJobStatus.Completed;
-            _currentProgress.CompletedAt = DateTime.UtcNow;
-
-            // Update checkpoint: mark all symbols completed
-            foreach (var sym in symbols)
-            {
-                await _checkpointService.UpdateSymbolProgressAsync(
-                    _currentCheckpointJobId, sym,
-                    SymbolCheckpointStatus.Completed,
-                    (int)(_currentProgress.DownloadedBars / Math.Max(1, symbols.Length)));
-            }
-
-            await _notificationService.NotifyBackfillCompleteAsync(
-                true,
-                _currentProgress.CompletedSymbols,
-                (int)_currentProgress.DownloadedBars,
-                DateTime.UtcNow - _startTime);
-
-            BackfillCompleted?.Invoke(this, new BackfillCompletedEventArgs
-            {
-                Success = true,
-                Progress = _currentProgress
-            });
-        }
-        catch (OperationCanceledException)
-        {
-            _currentProgress.Status = BackfillJobStatus.Cancelled;
-            _currentProgress.CompletedAt = DateTime.UtcNow;
-
-            if (_currentCheckpointJobId != null)
-            {
-                await _checkpointService.MarkJobFailedAsync(
-                    _currentCheckpointJobId, "Cancelled by user");
-            }
-
-            BackfillCompleted?.Invoke(this, new BackfillCompletedEventArgs
-            {
-                Success = false,
-                Progress = _currentProgress,
-                WasCancelled = true
-            });
-        }
-        catch (Exception ex)
-        {
-            _currentProgress.Status = BackfillJobStatus.Failed;
-            _currentProgress.ErrorMessage = ex.Message;
-            _currentProgress.CompletedAt = DateTime.UtcNow;
-
-            if (_currentCheckpointJobId != null)
-            {
-                await _checkpointService.MarkJobFailedAsync(
-                    _currentCheckpointJobId, ex.Message);
-            }
-
-            await _notificationService.NotifyBackfillCompleteAsync(
-                false,
-                _currentProgress.CompletedSymbols,
-                (int)_currentProgress.DownloadedBars,
-                DateTime.UtcNow - _startTime);
-
-            BackfillCompleted?.Invoke(this, new BackfillCompletedEventArgs
-            {
-                Success = false,
-                Progress = _currentProgress,
-                Error = ex
-            });
+            await run(owner, operation.Token);
         }
         finally
         {
-            ProgressUpdated?.Invoke(this, new BackfillProgressEventArgs { Progress = _currentProgress });
+            lock (_operationLock)
+            {
+                _cancellationTokenSource = null;
+                _operationOperatorKey = null;
+            }
         }
     }
 
     private async Task RunBackfillAsync(
-        string[] symbols,
-        string provider,
-        DateTime fromDate,
-        DateTime toDate,
-        string granularity,
+        ApiEndpointConfiguration endpoint,
+        BackfillCheckpoint checkpoint,
         bool resumeFromCheckpoint,
         Action<BackfillProgress>? progressCallback,
-        CancellationToken cancellationToken)
+        CancellationToken ct)
     {
-        // Estimate total bars (rough estimate: ~252 trading days per year * date range)
-        var tradingDays = (int)((toDate - fromDate).TotalDays * 252 / 365);
-        _currentProgress!.TotalBars = symbols.Length * tradingDays;
-
-        // Format dates for API
-        var fromStr = fromDate.ToString(FormatHelpers.IsoDateFormat);
-        var toStr = toDate.ToString(FormatHelpers.IsoDateFormat);
-
-        // Call the real API to start the backfill
-        var result = await _backfillApiService.RunBackfillAsync(
-            provider,
-            symbols,
-            fromStr,
-            toStr,
-            granularity,
-            resumeFromCheckpoint,
-            cancellationToken);
-
-        if (result == null)
+        ct.ThrowIfCancellationRequested();
+        if (!IsCurrentOperator(checkpoint.OperatorKey))
+            throw new InvalidOperationException("Recovery requires the original operator and company.");
+        var symbols = checkpoint.GetRemainingSymbols();
+        _startTime = DateTime.UtcNow;
+        _totalBarsDownloaded = 0;
+        var progress = new BackfillProgress
         {
-            throw new InvalidOperationException("Failed to connect to the Meridian service. Please ensure the service is running.");
+            JobId = checkpoint.JobId,
+            Status = BackfillJobStatus.Running,
+            TotalSymbols = symbols.Length,
+            StartedAt = _startTime,
+            CurrentProvider = checkpoint.Provider,
+            SymbolProgress = symbols.Select(s => new SymbolBackfillProgress { Symbol = s }).ToArray()
+        };
+        _requestHostKey = checkpoint.HostKey;
+        _requestOperatorKey = checkpoint.OperatorKey;
+        _requestScope = new(checkpoint.FromDate, checkpoint.ToDate, checkpoint.Granularity!, resumeFromCheckpoint);
+        _currentProgress = progress;
+        ProgressUpdated?.Invoke(this, new BackfillProgressEventArgs { Progress = progress });
+
+        Exception? error = null;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!IsCurrentOperator(checkpoint.OperatorKey))
+                throw new InvalidOperationException("The operator changed before submission. Review the original request.");
+            var result = await _backfillApiService.RunAtHostAsync(
+                endpoint, checkpoint.Provider, symbols,
+                checkpoint.FromDate.ToString(FormatHelpers.IsoDateFormat, System.Globalization.CultureInfo.InvariantCulture),
+                checkpoint.ToDate.ToString(FormatHelpers.IsoDateFormat, System.Globalization.CultureInfo.InvariantCulture),
+                checkpoint.Granularity!, resumeFromCheckpoint, ct)
+                ?? throw new InvalidOperationException("No backfill result received. Check host coverage before retrying.");
+
+            BackfillResultEvidence.Apply(progress, result, checkpoint);
+            _totalBarsDownloaded = progress.DownloadedBars;
+            var elapsedSeconds = (progress.CompletedAt.GetValueOrDefault() - _startTime).TotalSeconds;
+            if (elapsedSeconds > 0)
+                progress.BarsPerSecond = (float)(_totalBarsDownloaded / elapsedSeconds);
+            if (progress.ErrorMessage is not null)
+                error = new InvalidOperationException(progress.ErrorMessage);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            progress.Status = BackfillJobStatus.Cancelled;
+            progress.CompletedAt = DateTime.UtcNow;
+            progress.ErrorMessage = "Local request cancelled. Verify host coverage before resuming.";
+        }
+        catch (Exception ex)
+        {
+            progress.Status = BackfillJobStatus.Failed;
+            progress.ErrorMessage = BackfillResultEvidence.SafeDiagnostic(ex.Message)
+                ?? "Backfill outcome unknown. Check host coverage before retrying.";
+            error = new InvalidOperationException(progress.ErrorMessage);
+            progress.CompletedAt = DateTime.UtcNow;
         }
 
-        if (!result.Success)
+        // Commit once per response, even if the view closed. A disk failure cannot
+        // change the host's result, suppress completion events, or imply a safe retry.
+        try
         {
-            throw new InvalidOperationException(result.Error ?? "Backfill operation failed");
+            await _checkpointService.RecordAttemptAsync(progress, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException)
+        {
+            progress.ErrorMessage = $"{progress.ErrorMessage} Local recovery file could not be updated. Verify host coverage before retrying.".Trim();
+            error = new InvalidOperationException(progress.ErrorMessage, ex);
+            if (progress.Status != BackfillJobStatus.Cancelled)
+                progress.Status = BackfillJobStatus.Failed;
         }
 
-        // Update progress based on API result
-        lock (_progressLock)
+        var success = progress.Status == BackfillJobStatus.Completed;
+        var cancelled = progress.Status == BackfillJobStatus.Cancelled;
+        var visible = IsCurrentOperator(checkpoint.OperatorKey);
+        if (visible)
+            ProgressUpdated?.Invoke(this, new BackfillProgressEventArgs { Progress = progress });
+        BackfillCompleted?.Invoke(this, new BackfillCompletedEventArgs
         {
-            _totalBarsDownloaded = result.BarsWritten;
-            _currentProgress.DownloadedBars = result.BarsWritten;
-            _currentProgress.CompletedSymbols = result.Symbols?.Length ?? symbols.Length;
-            _currentProgress.BarsPerSecond = (float)BarsPerSecond;
-
-            // Mark all symbols as completed based on API response
-            if (_currentProgress.SymbolProgress != null)
-            {
-                var completedSymbols = result.Symbols ?? symbols;
-                foreach (var symbolProgress in _currentProgress.SymbolProgress)
-                {
-                    if (completedSymbols.Contains(symbolProgress.Symbol))
-                    {
-                        symbolProgress.Status = SymbolBackfillStatus.Completed;
-                        symbolProgress.Progress = 100;
-                        symbolProgress.CompletedAt = result.CompletedUtc?.DateTime;
-                        symbolProgress.BarsDownloaded = result.BarsWritten / Math.Max(1, completedSymbols.Length);
-                        symbolProgress.Provider = result.Provider;
-                    }
-                }
-            }
-        }
-
-        ProgressUpdated?.Invoke(this, new BackfillProgressEventArgs { Progress = _currentProgress });
-        progressCallback?.Invoke(_currentProgress);
+            Success = visible && success,
+            WasCancelled = visible && cancelled,
+            Progress = visible ? progress : null,
+            Error = visible ? error : null
+        });
+        if (visible)
+            progressCallback?.Invoke(progress);
+        if (!cancelled && IsCurrentRequestOnActiveHost)
+            await _notificationService.NotifyBackfillCompleteAsync(success, progress.CompletedSymbols,
+                progress.DownloadedBars, DateTime.UtcNow - _startTime);
     }
 
     /// <summary>
-    /// Starts a quick gap-fill operation for immediate data gaps.
+    /// Runs the existing quick-fill preset through the same host validation path
+    /// as a manual request. Days are inclusive and end on the current UTC date.
     /// </summary>
-    public async Task StartGapFillAsync(
+    public Task StartGapFillAsync(
         string[] symbols,
         int lookbackDays = 30,
         Action<BackfillProgress>? progressCallback = null, CancellationToken ct = default)
     {
-        if (IsRunning)
-        {
-            throw new InvalidOperationException("A backfill operation is already running");
-        }
-
-        _cancellationTokenSource = new CancellationTokenSource();
-        _startTime = DateTime.UtcNow;
-        _totalBarsDownloaded = 0;
-
-        _currentProgress = new BackfillProgress
-        {
-            JobId = Guid.NewGuid().ToString(),
-            Status = BackfillJobStatus.Running,
-            TotalSymbols = symbols.Length,
-            StartedAt = DateTime.UtcNow,
-            CurrentProvider = "composite",
-            SymbolProgress = symbols.Select(s => new SymbolBackfillProgress
-            {
-                Symbol = s,
-                Status = SymbolBackfillStatus.Pending
-            }).ToArray()
-        };
-
-        ProgressUpdated?.Invoke(this, new BackfillProgressEventArgs { Progress = _currentProgress });
-
-        try
-        {
-            var result = await _backfillApiService.RunGapFillAsync(
-                symbols,
-                lookbackDays,
-                "High",
-                _cancellationTokenSource.Token);
-
-            if (result == null)
-            {
-                throw new InvalidOperationException("Gap-fill request failed - service may be unavailable");
-            }
-
-            _currentProgress.Status = BackfillJobStatus.Completed;
-            _currentProgress.CompletedAt = DateTime.UtcNow;
-            _currentProgress.CompletedSymbols = symbols.Length;
-
-            await _notificationService.NotifyBackfillCompleteAsync(
-                true,
-                symbols.Length,
-                0,
-                DateTime.UtcNow - _startTime);
-
-            BackfillCompleted?.Invoke(this, new BackfillCompletedEventArgs
-            {
-                Success = true,
-                Progress = _currentProgress
-            });
-        }
-        catch (OperationCanceledException)
-        {
-            _currentProgress.Status = BackfillJobStatus.Cancelled;
-            _currentProgress.CompletedAt = DateTime.UtcNow;
-
-            BackfillCompleted?.Invoke(this, new BackfillCompletedEventArgs
-            {
-                Success = false,
-                Progress = _currentProgress,
-                WasCancelled = true
-            });
-        }
-        catch (Exception ex)
-        {
-            _currentProgress.Status = BackfillJobStatus.Failed;
-            _currentProgress.ErrorMessage = ex.Message;
-            _currentProgress.CompletedAt = DateTime.UtcNow;
-
-            BackfillCompleted?.Invoke(this, new BackfillCompletedEventArgs
-            {
-                Success = false,
-                Progress = _currentProgress,
-                Error = ex
-            });
-        }
-        finally
-        {
-            ProgressUpdated?.Invoke(this, new BackfillProgressEventArgs { Progress = _currentProgress });
-            progressCallback?.Invoke(_currentProgress);
-        }
+        var range = BackfillApiService.QuickFillRange(lookbackDays);
+        return StartBackfillAsync(symbols, BackfillApiService.QuickFillProvider, range.From, range.To,
+            "Daily", resumeFromCheckpoint: true, progressCallback, ct);
     }
 
     /// <summary>
@@ -443,7 +356,7 @@ public sealed class BackfillService
     /// </summary>
     public void Pause()
     {
-        if (_currentProgress != null && _currentProgress.Status == BackfillJobStatus.Running)
+        if (IsCurrentOperator(_requestOperatorKey) && _currentProgress?.Status == BackfillJobStatus.Running)
         {
             _currentProgress.Status = BackfillJobStatus.Paused;
             ProgressUpdated?.Invoke(this, new BackfillProgressEventArgs { Progress = _currentProgress });
@@ -455,7 +368,7 @@ public sealed class BackfillService
     /// </summary>
     public void Resume()
     {
-        if (_currentProgress != null && _currentProgress.Status == BackfillJobStatus.Paused)
+        if (IsCurrentOperator(_requestOperatorKey) && _currentProgress?.Status == BackfillJobStatus.Paused)
         {
             _currentProgress.Status = BackfillJobStatus.Running;
             ProgressUpdated?.Invoke(this, new BackfillProgressEventArgs { Progress = _currentProgress });
@@ -467,7 +380,14 @@ public sealed class BackfillService
     /// </summary>
     public void Cancel()
     {
-        _cancellationTokenSource?.Cancel();
+        var owner = OperatorKey();
+        if (_operatorScope is not null && owner is null)
+            return;
+        lock (_operationLock)
+        {
+            if (owner == _operationOperatorKey)
+                _cancellationTokenSource?.Cancel();
+        }
     }
 
     /// <summary>
@@ -475,7 +395,7 @@ public sealed class BackfillService
     /// </summary>
     public void ReorderQueue(int oldIndex, int newIndex)
     {
-        if (_currentProgress?.SymbolProgress == null)
+        if (!IsCurrentOperator(_requestOperatorKey) || _currentProgress?.SymbolProgress == null)
             return;
 
         var symbols = _currentProgress.SymbolProgress.ToList();
@@ -529,7 +449,7 @@ public sealed class BackfillService
 
     /// <summary>
     /// Runs a backfill operation via the backend API (convenience overload).
-    /// Delegates to <see cref="BackfillApiService.RunBackfillAsync"/> with Daily granularity.
+    /// Delegates to <see cref="BackfillApiService"/> with Daily granularity.
     /// </summary>
     public Task<BackfillResultDto?> RunBackfillAsync(
         string provider,
@@ -764,77 +684,28 @@ public sealed class BackfillService
 
     /// <summary>
     /// Resumes a previously interrupted backfill job from its checkpoint.
-    /// Only processes symbols that were pending or failed.
+    /// Preserves the original interval and reuses the checkpoint for every attempt.
     /// </summary>
-    public async Task ResumeBackfillAsync(
+    public Task ResumeBackfillAsync(
         string checkpointJobId,
-        Action<BackfillProgress>? progressCallback = null, CancellationToken ct = default)
-    {
-        var checkpoint = await _checkpointService.LoadCheckpointAsync(checkpointJobId);
-        if (checkpoint == null)
+        Action<BackfillProgress>? progressCallback = null, CancellationToken ct = default) =>
+        RunExclusiveAsync(async (owner, token) =>
         {
-            throw new InvalidOperationException($"No checkpoint found for job {checkpointJobId}");
-        }
-
-        var pendingSymbols = await _checkpointService.GetPendingSymbolsAsync(checkpointJobId);
-        if (pendingSymbols.Length == 0)
-        {
-            throw new InvalidOperationException("All symbols in this job are already completed");
-        }
-
-        await StartBackfillAsync(
-            pendingSymbols,
-            checkpoint.Provider,
-            checkpoint.FromDate,
-            checkpoint.ToDate,
-            "Daily",
-            resumeFromCheckpoint: true,
-            progressCallback,
-            ct);
-    }
+            var endpoint = _backfillApiService.Endpoint;
+            var checkpoint = await _checkpointService.LoadCheckpointAsync(checkpointJobId, token)
+                ?? throw new InvalidOperationException("Checkpoint unavailable. Review the original request before restarting.");
+            if (checkpoint.OperatorKey != owner)
+                throw new InvalidOperationException("Recovery requires the original operator and company.");
+            if (checkpoint.CheckResumeHost(BackfillApiService.HostKey(endpoint.BaseUrl)) is { } reason)
+                throw new InvalidOperationException(reason);
+            await RunBackfillAsync(endpoint, checkpoint, resumeFromCheckpoint: true, progressCallback, token);
+        }, ct);
 
     /// <summary>
-    /// Polls the backend for the latest backfill status and syncs it with local progress.
-    /// Call periodically from the UI to keep progress up to date with backend state.
+    /// The last host result may belong to a different request. It is history only.
     /// </summary>
-    public async Task<BackfillResultDto?> PollBackendStatusAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            var backendStatus = await _backfillApiService.GetLastStatusAsync(ct);
-            if (backendStatus == null)
-                return null;
-
-            // Sync backend status with local progress if a job is running
-            if (_currentProgress != null && _currentProgress.Status == BackfillJobStatus.Running)
-            {
-                lock (_progressLock)
-                {
-                    if (backendStatus.BarsWritten > _currentProgress.DownloadedBars)
-                    {
-                        _totalBarsDownloaded = backendStatus.BarsWritten;
-                        _currentProgress.DownloadedBars = backendStatus.BarsWritten;
-                        _currentProgress.BarsPerSecond = (float)BarsPerSecond;
-                    }
-
-                    if (backendStatus.Success && backendStatus.CompletedUtc.HasValue)
-                    {
-                        _currentProgress.Status = BackfillJobStatus.Completed;
-                        _currentProgress.CompletedAt = backendStatus.CompletedUtc?.DateTime;
-                        _currentProgress.CompletedSymbols = backendStatus.Symbols?.Length ?? _currentProgress.TotalSymbols;
-                    }
-                }
-
-                ProgressUpdated?.Invoke(this, new BackfillProgressEventArgs { Progress = _currentProgress });
-            }
-
-            return backendStatus;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
+    public Task<BackfillResultDto?> PollBackendStatusAsync(CancellationToken ct = default) =>
+        _backfillApiService.GetLastStatusAsync(ct);
 
     /// <summary>
     /// Gets resumable jobs from the checkpoint store.
@@ -842,7 +713,9 @@ public sealed class BackfillService
     public async Task<IReadOnlyList<BackfillCheckpoint>> GetResumableJobsAsync(
         CancellationToken ct = default)
     {
-        return await _checkpointService.GetResumableJobsAsync(ct);
+        var jobs = await _checkpointService.GetResumableJobsAsync(ct);
+        var owner = RequiredOperatorKey();
+        return jobs.Where(job => job.OperatorKey == owner).ToArray();
     }
 
     /// <summary>
@@ -852,7 +725,9 @@ public sealed class BackfillService
         int limit = 20,
         CancellationToken ct = default)
     {
-        return await _checkpointService.GetHistoryAsync(limit, ct);
+        var jobs = await _checkpointService.GetHistoryAsync(int.MaxValue, ct);
+        var owner = RequiredOperatorKey();
+        return jobs.Where(job => job.OperatorKey == owner).Take(limit).ToArray();
     }
 
     /// <summary>

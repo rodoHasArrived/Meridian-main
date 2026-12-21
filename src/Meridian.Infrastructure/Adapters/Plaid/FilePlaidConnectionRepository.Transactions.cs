@@ -99,5 +99,35 @@ public sealed partial class FilePlaidConnectionRepository
             };
         }, ct);
 
+    /// <summary>Read the full, digest-verified chain backwards while the caller holds the item lease.</summary>
+    public async Task<IReadOnlyList<PlaidTransactionSyncWindow>> ReadCompletedWindowsAsync(string itemId, CancellationToken ct)
+    {
+        var state = await ReadStateAsync(ct).ConfigureAwait(false);
+        var item = RequireItem(state, itemId);
+        var cursor = item.TransactionsCursor;
+        var result = new List<PlaidTransactionSyncWindow>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var digest = state.CompletedTransactions.GetValueOrDefault(itemId);
+        while (digest is not null)
+        {
+            if (!Sha256Digest.IsCanonical(digest) || !seen.Add(digest))
+                throw new InvalidDataException("Invalid legacy transaction history.");
+            var content = await File.ReadAllBytesAsync(GetWindowPath(digest), ct).ConfigureAwait(false);
+            if (!Sha256Digest.FixedEquals(Sha256Digest.Compute(content), digest))
+                throw new InvalidDataException("Legacy transaction evidence failed verification.");
+            var retained = JsonSerializer.Deserialize<RetainedWindow>(content, JsonOptions);
+            if (retained?.ItemId != itemId || retained.Window is not { } window || window.NextCursor != cursor ||
+                string.IsNullOrWhiteSpace(cursor) || window.Pages.Count == 0 || window.Pages[^1].NextCursor != cursor ||
+                window.Pages.Where((p, index) => p.HasMore != (index < window.Pages.Count - 1) ||
+                    string.IsNullOrWhiteSpace(p.NextCursor) || p.InvalidRecords.Count > 0).Any())
+                throw new InvalidDataException("Legacy transaction evidence is incomplete.");
+            result.Add(window);
+            cursor = window.StartCursor;
+            digest = retained.PreviousCompletedDigest;
+        }
+        result.Reverse();
+        return result;
+    }
+
     private string GetWindowPath(string digest) => Path.Combine(_directory, "transaction-windows", digest + ".json");
 }

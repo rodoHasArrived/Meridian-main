@@ -52,9 +52,17 @@ public sealed record ExecutionRealismDescriptor(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CorporateActionSnapshotHash { get; init; }
 
+    /// <summary>Absent for the legacy independent order-book model.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OrderBookReplayPolicy? OrderBookReplay { get; init; }
+
     /// <summary>Resolved replay bar distribution for a completed run.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceMixHash { get; init; }
+
+    /// <summary>Only present when replay retained its security and tick inputs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecurityInputsHash { get; init; }
 
     /// <summary>Null preserves the canonical fingerprint of descriptors retained before this option existed.</summary>
     public bool? ApplyStoredCorporateActions { get; init; }
@@ -81,6 +89,14 @@ public sealed record ExecutionRealismDescriptor(
         Append(builder, nameof(MaxParticipationRate), Canonical(MaxParticipationRate));
         Append(builder, nameof(MarketImpactCoefficient), Canonical(MarketImpactCoefficient));
         Append(builder, nameof(OrderBookQueueAheadFraction), Canonical(OrderBookQueueAheadFraction));
+        if (OrderBookReplay is { } book)
+        {
+            Append(builder, nameof(OrderBookReplay), "shared-depth-v1");
+            Append(builder, "BookLatencyTicks", book.MinimumLatency.Ticks.ToString(CultureInfo.InvariantCulture));
+            Append(builder, "BookMaxAgeTicks", book.MaximumAge.Ticks.ToString(CultureInfo.InvariantCulture));
+            Append(builder, "BookMaxLevels", book.MaximumLevels.ToString(CultureInfo.InvariantCulture));
+            Append(builder, "BookParticipation", Canonical(book.Participation));
+        }
         Append(builder, nameof(AdjustForCorporateActions), AdjustForCorporateActions ? "true" : "false");
         if (ApplyStoredCorporateActions is { } applyStored)
             Append(builder, nameof(ApplyStoredCorporateActions), applyStored ? "true" : "false");
@@ -116,6 +132,8 @@ public sealed record ExecutionRealismDescriptor(
             Append(builder, nameof(CorporateActionSnapshotHash), CorporateActionSnapshotHash);
         if (SourceMixHash is not null)
             Append(builder, nameof(SourceMixHash), SourceMixHash);
+        if (SecurityInputsHash is not null)
+            Append(builder, nameof(SecurityInputsHash), SecurityInputsHash);
 
         return builder.ToString();
     }

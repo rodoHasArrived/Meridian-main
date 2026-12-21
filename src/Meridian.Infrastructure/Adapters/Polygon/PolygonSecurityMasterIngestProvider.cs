@@ -7,6 +7,23 @@ using Microsoft.Extensions.Logging;
 
 namespace Meridian.Infrastructure.Adapters.Polygon;
 
+public enum PolygonMappingStatus
+{
+    Supported,
+    Incomplete,
+    Unsupported
+}
+
+public sealed record PolygonReferenceSource(
+    string? Ticker, string? Type, bool CurrencyPresent, string? Currency, string? Exchange, string? CompositeFigi,
+    string? ShareClassFigi = null);
+
+public sealed record PolygonReferenceMapping(
+    PolygonReferenceSource Source, PolygonMappingStatus Status, string? ReviewAction, CreateSecurityRequest? Request);
+
+public sealed class PolygonConfigurationException()
+    : InvalidOperationException("Configure POLYGON_API_KEY or POLYGON__APIKEY before fetching Polygon reference data.");
+
 /// <summary>
 /// Pages through the Polygon /v3/reference/tickers endpoint and yields
 /// <see cref="CreateSecurityRequest"/> objects for bulk Security Master ingest.
@@ -32,8 +49,9 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
         RateLimiter? rateLimiter = null)
     {
         _logger = logger;
-        _apiKey = Environment.GetEnvironmentVariable("POLYGON_API_KEY")
-                 ?? Environment.GetEnvironmentVariable("POLYGON__APIKEY");
+        _apiKey = Environment.GetEnvironmentVariable("POLYGON_API_KEY");
+        if (string.IsNullOrWhiteSpace(_apiKey))
+            _apiKey = Environment.GetEnvironmentVariable("POLYGON__APIKEY");
         _encodedApiKey = _apiKey is not null ? Uri.EscapeDataString(_apiKey) : null;
 
         _ownsHttpClient = httpClient is null;
@@ -58,20 +76,29 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
     /// </param>
     /// <param name="progress">Optional progress callback invoked after each fetched page.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>All matching tickers as create-security requests.</returns>
+    /// <returns>Supported requests only. Use FetchMappingsAsync for review evidence.</returns>
     public async Task<IReadOnlyList<CreateSecurityRequest>> FetchAllAsync(
         string? exchange = null,
         string? assetType = null,
         IProgress<int>? progress = null,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(_encodedApiKey))
-        {
-            _logger.LogWarning("Polygon API key not configured — skipping Security Master ingest");
-            return Array.Empty<CreateSecurityRequest>();
-        }
+        var mappings = await FetchMappingsAsync(exchange, assetType, progress, ct).ConfigureAwait(false);
+        return mappings.Select(row => row.Request).OfType<CreateSecurityRequest>().ToArray();
+    }
 
-        var results = new List<CreateSecurityRequest>();
+    /// <summary>Returns one decision per source row after all pages succeed.</summary>
+    public async Task<IReadOnlyList<PolygonReferenceMapping>> FetchMappingsAsync(
+        string? exchange = null,
+        string? assetType = null,
+        IProgress<int>? progress = null,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(_apiKey))
+            throw new PolygonConfigurationException();
+
+        var results = new List<PolygonReferenceMapping>();
         var nextUrl = BuildInitialUrl(exchange, assetType);
         int pagesProcessed = 0;
         var pagination = new PaginationCursorGuard("Polygon Security Master");
@@ -86,11 +113,7 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
             var page = await FetchPageAsync(pageUri, ct).ConfigureAwait(false);
 
             foreach (var ticker in page.Results ?? Enumerable.Empty<PolygonTickerItem>())
-            {
-                var request = MapToCreateRequest(ticker);
-                if (request is not null)
-                    results.Add(request);
-            }
+                results.Add(MapReference(ticker));
 
             pagesProcessed++;
             progress?.Report(results.Count);
@@ -101,9 +124,11 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
             nextUrl = page.NextUrl;
         }
 
+        var incomplete = results.Count(row => row.Status == PolygonMappingStatus.Incomplete);
+        var unsupported = results.Count(row => row.Status == PolygonMappingStatus.Unsupported);
         _logger.LogInformation(
-            "Polygon Security Master ingest complete: {Count} securities fetched in {Pages} pages",
-            results.Count, pagesProcessed);
+            "Polygon reference: {Count} rows in {Pages} pages, {Incomplete} incomplete, {Unsupported} unsupported",
+            results.Count, pagesProcessed, incomplete, unsupported);
 
         return results;
     }
@@ -138,16 +163,29 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
         return page;
     }
 
-    private static CreateSecurityRequest? MapToCreateRequest(PolygonTickerItem ticker)
+    private static PolygonReferenceMapping MapReference(PolygonTickerItem ticker)
     {
-        if (string.IsNullOrWhiteSpace(ticker.Ticker))
-            return null;
+        var source = new PolygonReferenceSource(ticker.Ticker, ticker.Type, ticker.CurrencyPresent,
+            ticker.CurrencyName, ticker.PrimaryExchange, ticker.CompositeFigi, ticker.ShareClassFigi);
+        var assetClass = MapAssetClass(ticker.Type);
+        if (assetClass is null || string.IsNullOrWhiteSpace(ticker.Ticker) || string.IsNullOrWhiteSpace(ticker.CurrencyName))
+        {
+            var actions = new List<string>();
+            var unsupported = assetClass is null && !string.IsNullOrWhiteSpace(ticker.Type);
+            if (assetClass is null)
+                actions.Add(ticker.Type == "ETN" ? "Verify exchange-traded note terms with Security Master stewardship."
+                    : unsupported ? "Confirm the provider type and approve a canonical mapping."
+                    : "Obtain the missing provider type.");
+            if (string.IsNullOrWhiteSpace(ticker.Ticker))
+                actions.Add("Obtain the listing ticker.");
+            if (string.IsNullOrWhiteSpace(ticker.CurrencyName))
+                actions.Add("Verify the listing currency with the provider.");
+            return new(source, unsupported ? PolygonMappingStatus.Unsupported : PolygonMappingStatus.Incomplete,
+                string.Join(" ", actions), null);
+        }
 
         var now = DateTimeOffset.UtcNow;
         var securityId = Guid.NewGuid();
-
-        // Map Polygon type → canonical asset class
-        var assetClass = MapAssetClass(ticker.Type);
 
         var identifiers = new List<SecurityIdentifierDto>
         {
@@ -163,15 +201,20 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
         var commonTerms = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
             ["displayName"] = ticker.Name ?? ticker.Ticker,
-            ["currency"] = ticker.CurrencyName ?? "USD",
+            ["currency"] = ticker.CurrencyName,
             ["exchangeCode"] = ticker.PrimaryExchange,
             ["locale"] = ticker.Locale?.ToUpperInvariant()
         };
 
         var commonJson = JsonSerializer.SerializeToElement(commonTerms);
-        var assetSpecificJson = JsonSerializer.SerializeToElement(new { polygonType = ticker.Type });
+        var assetSpecificJson = JsonSerializer.SerializeToElement(new
+        {
+            polygonType = ticker.Type,
+            polygonCurrencyPresent = ticker.CurrencyPresent,
+            polygonShareClassFigi = ticker.ShareClassFigi
+        });
 
-        return new CreateSecurityRequest(
+        var request = new CreateSecurityRequest(
             SecurityId: securityId,
             AssetClass: assetClass,
             CommonTerms: commonJson,
@@ -182,19 +225,20 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
             UpdatedBy: "PolygonSecurityMasterIngestProvider",
             SourceRecordId: ticker.Ticker,
             Reason: "Bulk ingest from Polygon /v3/reference/tickers");
+        return new(source, PolygonMappingStatus.Supported, null, request);
     }
 
-    private static string MapAssetClass(string? type) => type switch
+    private static string? MapAssetClass(string? type) => type switch
     {
         "CS" or "OS" => "Equity",
-        "ETF" or "ETV" or "ETN" => "ETF",
+        "ETF" or "ETV" => "ETF",
         "PFD" => "PreferredEquity",
         "ADRC" => "ADR",
         "WARRANT" => "Warrant",
         "RIGHT" => "Right",
         "INDEX" => "Index",
         "FUND" => "Fund",
-        _ => "Equity"
+        _ => null
     };
 
     public void Dispose()
@@ -246,7 +290,21 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
         public bool Active { get; set; }
 
         [JsonPropertyName("currency_name")]
-        public string? CurrencyName { get; set; }
+        public string? CurrencyName
+        {
+            get;
+            set
+            {
+                CurrencyPresent = true;
+                field = value;
+            }
+        }
+
+        [JsonIgnore]
+        public bool CurrencyPresent { get; private set; }
+
+        [JsonPropertyName("share_class_figi")]
+        public string? ShareClassFigi { get; set; }
 
         [JsonPropertyName("composite_figi")]
         public string? CompositeFigi { get; set; }

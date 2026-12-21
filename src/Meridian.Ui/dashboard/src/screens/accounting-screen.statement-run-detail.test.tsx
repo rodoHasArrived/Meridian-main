@@ -9,7 +9,8 @@ import type { StatementRunValidation } from "@/types/statement-run-detail.types"
 vi.mock("@/lib/api/statement-run-detail.api", () => ({
   getStatementRunValidation: vi.fn(),
   getStatementRunBreaks: vi.fn(),
-  reconcileStatementRun: vi.fn()
+  reconcileStatementRun: vi.fn(),
+  resumeBankComparison: vi.fn()
 }));
 
 const api = vi.mocked(detailApi);
@@ -98,6 +99,29 @@ function validationFor(runId: string, isBlocked: boolean, code: string): Stateme
 }
 
 describe("StatementRunDetailTabs", () => {
+  it("resumes only the selected bank workflow and selects the successor returned by the server", async () => {
+    api.getStatementRunValidation.mockResolvedValue(validationFor("run-1", false, "bank"));
+    api.getStatementRunBreaks.mockResolvedValue([]);
+    api.resumeBankComparison.mockResolvedValue({ workflowId: "report", statementRunId: "new-run", status: "Completed" });
+    const select = vi.fn();
+    render(<StatementRunDetailTabs panelId="panel" runId="run-1" tabs={tabs}
+      onRunReconciled={select} bankReportWorkflowId="report" />);
+    const resume = await screen.findByRole("button", { name: "Resume statement report" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    await userEvent.click(resume);
+    expect(api.resumeBankComparison).toHaveBeenCalledWith("report", "run-1");
+    expect(select).toHaveBeenCalledWith("new-run");
+    expect(api.reconcileStatementRun).not.toHaveBeenCalled();
+  });
+
+  it("does not offer report resume without a scoped workflow", async () => {
+    api.getStatementRunValidation.mockResolvedValue(validationFor("run-1", false, "bank"));
+    api.getStatementRunBreaks.mockResolvedValue([]);
+    render(<StatementRunDetailTabs panelId="panel" runId="run-1" tabs={tabs} />);
+    await waitFor(() => expect(api.getStatementRunBreaks).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Resume statement report" })).not.toBeInTheDocument();
+  });
+
   it("renders the served validation rows the tab previously only described", async () => {
     primeReads();
     render(<StatementRunDetailTabs panelId="panel" runId="run-1" tabs={tabs} />);

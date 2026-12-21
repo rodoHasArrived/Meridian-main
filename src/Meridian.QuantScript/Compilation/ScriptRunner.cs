@@ -97,7 +97,7 @@ public sealed class ScriptRunner : IScriptRunner
         try
         {
             currentCell = CreateCell(source, parameters);
-            dataRoot = Path.GetFullPath(_options.DefaultDataRoot);
+            dataRoot = _options.TrustedLocalExecution ? Path.GetFullPath(_options.DefaultDataRoot) : LinuxWorkerSandbox.DataRoot;
         }
         catch (Exception ex) when (ex is WorkerProtocolException or ArgumentException or NotSupportedException or IOException)
         {

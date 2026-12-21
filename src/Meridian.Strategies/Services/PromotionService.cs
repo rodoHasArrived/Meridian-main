@@ -31,6 +31,7 @@ public sealed partial class PromotionService
     private readonly ScopedStrategyDesignStore? _scopedDesigns;
     private readonly StrategyLiveAuthorizationService? _liveAuthorizations;
     private readonly IPaperReviewPromotionEvidence? _paperReviews;
+    private readonly IDeploymentDraftPromotionEvidence? _deploymentDrafts;
 
     public PromotionService(
         IStrategyRepository repository,
@@ -44,7 +45,8 @@ public sealed partial class PromotionService
         IPromotionTrustEvidenceProvider? trustEvidenceProvider = null,
         StrategyLiveAuthorizationService? liveAuthorizations = null,
         ScopedStrategyDesignStore? scopedDesigns = null,
-        IPaperReviewPromotionEvidence? paperReviews = null)
+        IPaperReviewPromotionEvidence? paperReviews = null,
+        IDeploymentDraftPromotionEvidence? deploymentDrafts = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _promoter = promoter ?? throw new ArgumentNullException(nameof(promoter));
@@ -58,6 +60,7 @@ public sealed partial class PromotionService
         _scopedDesigns = scopedDesigns;
         _liveAuthorizations = liveAuthorizations;
         _paperReviews = paperReviews;
+        _deploymentDrafts = deploymentDrafts;
     }
 
     /// <summary>
@@ -548,6 +551,7 @@ public sealed partial class PromotionService
                 request.ManualOverrideId)
             .Concat(GetInvalidSourceRunEvidenceReferences(run, targetRunType, evidenceReferences))
             .Concat(await GetInvalidPaperReviewReferencesAsync(run, targetRunType, evidenceReferences, scope, ct).ConfigureAwait(false))
+            .Concat(await GetInvalidDeploymentDraftReferencesAsync(run, targetRunType, evidenceReferences, scope, ct).ConfigureAwait(false))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
         if (invalidEvidenceReferences.Length > 0)
@@ -1230,6 +1234,65 @@ public sealed partial class PromotionService
 
             var failure = await _paperReviews
                 .VerifyCitationAsync(sourceRun, scope, value[prefix.Length..], ct)
+                .ConfigureAwait(false);
+            if (failure is not null)
+                invalid.Add($"{Item} {failure}");
+        }
+
+        return [.. invalid];
+    }
+
+    /// <summary>
+    /// Checks every evidence reference that names a deployment draft
+    /// (<c>DEPLOYMENT_DRAFT:deployment-draft/{id}@{revision}</c>) against that draft: it must be
+    /// open, written for this source run and target, cited at its latest revision, and carry no
+    /// blocking finding. Citing a draft is optional. A named draft that cannot be checked is never
+    /// accepted, and a reference that mentions a draft in any other form is refused so it cannot
+    /// read in the promotion record like a checked citation.
+    /// </summary>
+    private async Task<string[]> GetInvalidDeploymentDraftReferencesAsync(
+        StrategyRunEntry sourceRun,
+        RunType targetRunType,
+        string[] evidenceReferences,
+        StrategyRunReadScope? scope,
+        CancellationToken ct)
+    {
+        const string Item = Meridian.Contracts.Workstation.StrategyDeploymentDraftTokens.EvidenceRequirementKey;
+        var prefix = Meridian.Contracts.Workstation.StrategyDeploymentDraftTokens.EvidenceReferencePrefix;
+        var invalid = new List<string>();
+        var cited = 0;
+        foreach (var reference in evidenceReferences)
+        {
+            var isDraftItem = string.Equals(
+                PromotionEvidenceReference.GetRequirementKey(reference), Item, StringComparison.OrdinalIgnoreCase);
+            var value = PromotionEvidenceReference.GetValue(reference);
+            if (!isDraftItem)
+            {
+                if (reference.Contains(prefix, StringComparison.OrdinalIgnoreCase))
+                    invalid.Add($"a deployment draft must be cited as {Item}:{prefix}{{draftId}}@{{revision}}");
+                continue;
+            }
+
+            if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                invalid.Add($"{Item} must start with {prefix} to name a retained draft");
+                continue;
+            }
+
+            if (++cited > 1)
+            {
+                invalid.Add($"{Item} can name one deployment draft");
+                continue;
+            }
+
+            if (_deploymentDrafts is null)
+            {
+                invalid.Add($"{Item} names a retained draft, and retained drafts cannot be read in this host");
+                continue;
+            }
+
+            var failure = await _deploymentDrafts
+                .VerifyCitationAsync(sourceRun, targetRunType, scope, value[prefix.Length..], ct)
                 .ConfigureAwait(false);
             if (failure is not null)
                 invalid.Add($"{Item} {failure}");

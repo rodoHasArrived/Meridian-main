@@ -104,6 +104,9 @@ provider's existing unavailable/incomplete contract; never assert empty success 
 ## Validation
 
 - Build and run the affected test project/filter; use package-local browser commands for Vitest.
+- Read the result line and confirm the tests you added are in the count. `dotnet test --filter` exits 0
+  when the filter matches nothing; `python build/python/cli/buildctl.py test --project <csproj> --filter <expr>`
+  exits 3 for that case. A run of zero tests is not validation evidence.
 - Use the existing PostgreSQL gates/isolated integration environment for persistence changes.
   Inspect whether database-gated tests actually ran; a green run with those tests skipped does
   not verify persistence. Never replace the required store with an in-memory fake to claim parity.

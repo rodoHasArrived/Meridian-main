@@ -5,7 +5,7 @@
 **Reviewed:** 2026-12-16
 
 This contract moves one external account's transaction history (trades, income, fees, external
-cash movements and security transfers) into or out of Meridian as a plain CSV file. Use it to:
+cash movements and security transfers) into or out of Meridian as CSV or an Excel workbook. Use it to:
 
 - bring a broker's, custodian's or legacy portfolio system's transaction export into Meridian
   without a custom script,
@@ -25,14 +25,14 @@ Routes: `src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs`.
 | Column | Meaning |
 | --- | --- |
 | `schema_version` | Optional. `1`. Any other value rejects the row; other versions are not reinterpreted. |
-| `activity_type` | Required. `buy`, `sell`, `dividend`, `interest`, `fee`, `deposit`, `withdrawal`, `transfer_in`, `transfer_out`. Profiles map source codes onto these explicitly; an unmapped code is rejected, never guessed. |
+| `activity_type` | Required. `buy`, `sell`, `dividend`, `interest`, `fee`, `deposit`, `withdrawal`, `transfer_in`, `transfer_out`, `loan_repayment`. Profiles map source codes onto these explicitly; an unmapped code is rejected, never guessed. |
 | `account_id` | Required. External account identifier. One account per file. |
 | `trade_date` | Required. Trade (or booking) date, in the profile's exact date format. |
 | `settlement_date` | Optional. Must not precede the trade date. Empty means unknown. |
 | `instrument_id_type`, `instrument_id` | Required for trades, dividends and transfers; optional for interest and fees. On deposits and withdrawals a populated `instrument_id` blocks the row (`FieldNotApplicable`); `instrument_id_type` is not read there. |
 | `quantity` | Required for trades and transfers; a magnitude (the type states direction). A sell may be written negative; a buy may not. Ignored with a warning on income and fee rows; a populated value on a deposit or withdrawal blocks the row (`FieldNotApplicable`). |
 | `price` | Optional on trades; an observation. When `quantity x price` differs from `gross_amount` the row warns (multiplier, accrued interest or price basis) and the gross amount is used. |
-| `gross_amount` | Required for trades, dividends and interest; a magnitude. |
+| `gross_amount` | Required for trades without a measured breakdown, dividends and interest; a magnitude. |
 | `fees` | Optional magnitude on trades and income. **Empty means unknown, never zero.** |
 | `net_cash_amount` | Required except on transfers. Read under the profile's stated sign convention and stored inflow-positive. |
 | `currency` | Required. ISO 4217 code of the cash amounts. Amounts are never converted or combined across currencies. |
@@ -42,7 +42,56 @@ Routes: `src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs`.
 Security transfers move units only: a transfer row carrying any price or cash field is rejected; state
 the cash as its own row.
 
-## Financial rules checked on every row
+## Measured activity preview
+
+The original v1 headers still work. CSV and Excel accept six additional numeric columns.
+Use unsigned magnitudes in the row currency. A blank supplies no measurement. An explicit
+zero stays in evidence and generates no journal line.
+
+| Column | Measurement |
+| --- | --- |
+| `principal` | Clean purchase consideration or principal collected |
+| `accrued_interest` | Interest bought or an existing receivable collected |
+| `interest` | Income recognized for the first time on collection |
+| `commission` | Broker commission |
+| `withholding_tax` | Tax withheld at source |
+| `other_fees` | Other transaction or servicing charges |
+
+A `buy` with component values proposes a bond purchase. Supply principal, accrued interest
+and commission, explicitly stating zero when applicable. The purchase pays principal,
+accrued interest and charges. A `loan_repayment` is lender-side and requires principal
+and at least one of the two interest fields. Cash received equals principal plus interest
+less charges. If provided, aggregate `fees` must equal commission plus other fees.
+Gross is principal plus interest, or clean principal for a purchase. Neither aggregate
+generates another line.
+
+```csv
+schema_version,activity_type,account_id,trade_date,settlement_date,instrument_id_type,instrument_id,quantity,price,gross_amount,fees,net_cash_amount,currency,source_transaction_id,source_revision,principal,accrued_interest,interest,commission,withholding_tax,other_fees
+1,buy,ACCT-001,2026-12-02,,ISIN,EXAMPLE,100,,1000,5,-1017,USD,B-1,1,1000,12,,3,0,2
+1,loan_repayment,ACCT-001,2026-12-02,,,,,,,1,107,EUR,L-1,1,100,0,10,0,2,1
+```
+
+Read `rows[].journalPreview` alongside `sourceValues` in the stage. Each component line
+references its measurement by `economicComponentId`. The source-amount line refers to
+`cash`. The enclosing rule ID identifies the proposal. The remaining difference is signed
+source cash less expected cash. Missing required measurements, unsupported precision,
+mixed currencies and nonzero differences block the proposal. Review the diagnostics
+and correct the source. No balancing line is added.
+
+For a new row, call
+`POST /api/portfolio/activity-exchange/stages/{stageId}/rows/{rowNumber}/journal-preview?fundProfileId=...`
+with optional `ledgerBookId` and `entityId` to evaluate the fund's `SecurityPurchaseSettled`
+or `LoanPaymentReceived` rule. A configured rule must consume each nonzero component
+once and use source cash. This preview is read-only. Retention appends evidence only.
+A changed split requires a higher revision even if net cash is unchanged. Review any
+posted predecessor for reversal and rebook through the existing adjustment workflow.
+
+The statement import preview also supports IB Flex BOND BUY rows with signed
+`proceeds`, `accruedInt`, `ibCommission` and `netCash`. Other supported debit fields
+are `withholdingTax` and `otherFees`. An unclassified nonzero `taxes` amount, a rebate,
+a correction or a missing required field needs review. This mapping uses synthetic fixtures.
+
+## Cash checks for rows without measured components
 
 In inflow-positive terms, with fees stated:
 
@@ -140,6 +189,6 @@ snapshot.
 ## Not covered
 
 Posting retained activity to a ledger, lot-level cost relief, corporate actions (splits, mergers,
-spin-offs), contract multipliers and bond accrued interest, FX conversion, multi-account files,
+spin-offs), calculation of contract multipliers or accrued interest from terms, FX conversion, multi-account files,
 deletions or tombstones from the source (a transaction missing from a later file is not treated as
 reversed), and workbook sheets other than the first visible one.

@@ -117,7 +117,7 @@ currently enabled.
 | `NewYorkFed` (`nyfed`) | — | — | — | — | — | — | Published reference rates (for example SOFR) used for loan index fixings, not a market-data provider family; see [Reference Rate Sources](../operators/reference-rate-sources.md). |
 | `OpenFigi` (`openfigi`) | — | — | — | — | — | — | Catalogued identifier resolver; mapping/search uses `ISymbolResolver`, not `ISymbolSearchProvider`. |
 | `Plaid` | — | — | — | — | — | — | Financial-connectivity client and connection persistence under Plaid-specific contracts. |
-| `Polygon` (`polygon`) | Yes | Yes | Yes | Yes | — | — | Daily stock aggregates implement acquisition evidence. Intraday uses a direct API. Corporate actions use hosted Security Master ingestion. |
+| `Polygon` (`polygon`) | Yes | Yes | Yes | Yes | — | — | Daily stock aggregates retain measurement scope. Direct intraday and REST trade retrieval preserve provider evidence. Corporate actions use hosted Security Master ingestion. |
 | `Robinhood` (`robinhood`) | Yes | Yes | Yes | Yes | — | Yes | Unofficial session-based integration; streaming is REST-polled BBO quotes; search is enable-gated, and options additionally require an access token. |
 | `Stooq` (`stooq`) | — | Yes | — | — | — | — | [Daily CSV history](#stooq-daily-history) with unknown adjustment basis. |
 | `Synthetic` (`synthetic`) | Yes | Yes | Yes | Yes | — | — | Deterministic simulation; streaming/search are equity-only, with separate synthetic option chains and historical corporate-action evidence. |
@@ -129,6 +129,13 @@ currently enabled.
 | `YahooFinance` (`yahoo`) | — | Yes | — | — | — | — | Historical/fallback adapter with daily and supported intraday aggregate bars; no streaming/search/on-demand corporate-action slot. Daily bars carry split and dividend evidence only from declared `events.splits`/`events.dividends`, attached to the exchange-local session. |
 
 ### Runtime activation and streaming limits
+
+The [equity observation contract](../development/provider-implementation.md#streaming-equity-observations)
+covers streaming revisions, fractional quantities, withdrawal semantics, the overnight date
+cutover and acknowledgment-gated failover. Alpaca corrections and cancellations arrive with
+equity trades. Minute, updated-minute and partial daily bars are opt-in. Polygon has independent
+BBO sides and optional second and minute aggregates. The new paths are `synthetic-verified` and
+`live-untested` as of 2026-12-20.
 
 - Descriptor factories may return no instance when configuration or credentials disable a
   capability. This does not authorize substitution with another provider family. FRED's hosted

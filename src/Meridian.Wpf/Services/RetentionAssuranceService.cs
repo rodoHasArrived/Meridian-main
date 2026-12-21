@@ -2,24 +2,20 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Meridian.Contracts.Integrity;
+using Meridian.Core.IO;
+using Meridian.Storage.Archival;
+using Meridian.Storage.Policies;
 using Meridian.Ui.Services;
 
 namespace Meridian.Wpf.Services;
 
 /// <summary>
 /// Service for retention policy assurance with guardrails, legal holds, and verification.
-/// Implements Feature Refinement #23 - File Retention Assurance.
-///
-/// This service provides WPF-specific features (legal holds, guardrails, UI persistence)
-/// and delegates file operations to the core service via HTTP API endpoints:
-/// - /api/storage/health/check - File health checks with checksum validation
-/// - /api/storage/health/orphans - Find orphaned files
-/// - /api/storage/catalog - Storage catalog for file discovery
-/// - /api/storage/search/files - Search files by criteria
+/// Local discovery is read-only. Only the configured host can assess and execute a scoped request.
 /// </summary>
 public sealed class RetentionAssuranceService
 {
@@ -42,6 +38,12 @@ public sealed class RetentionAssuranceService
 
     private readonly ApiClientService _apiClient;
     private readonly MarketDataPreservationHoldClient _hostHoldClient;
+    private readonly RetentionScopeClient _scopeClient;
+    private readonly string _settingsDirectory;
+    private readonly Task _initialSettings = Task.CompletedTask;
+    private string? _settingsProblem;
+    private string? _settingsFingerprint;
+    internal Task InitialSettings => _initialSettings;
     private HostHoldRegisterRead _hostHolds = new(HostHoldRegisterState.NotOffered, null, "The host's holds have not been read yet.");
     private RetentionConfiguration _config = new();
     private readonly List<LegalHold> _legalHolds = new();
@@ -51,13 +53,15 @@ public sealed class RetentionAssuranceService
 
     private RetentionAssuranceService() : this(ApiClientService.Instance)
     {
-        _ = LoadConfigurationAsync();
+        _initialSettings = LoadConfigurationAsync();
     }
 
-    internal RetentionAssuranceService(ApiClientService apiClient)
+    internal RetentionAssuranceService(ApiClientService apiClient, string? settingsDirectory = null)
     {
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
         _hostHoldClient = new MarketDataPreservationHoldClient(apiClient);
+        _scopeClient = new RetentionScopeClient(apiClient);
+        _settingsDirectory = settingsDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meridian");
     }
 
     /// <summary>
@@ -96,27 +100,21 @@ public sealed class RetentionAssuranceService
     {
         try
         {
-            var settingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meridian");
-            Directory.CreateDirectory(settingsDir);
-            var settingsPath = Path.Combine(settingsDir, "retention-settings.json");
-
-            // Load retention config and legal holds from file
-            if (File.Exists(settingsPath))
+            var fileJson = await ReadSettingsAsync(ct);
+            if (fileJson is not null)
             {
-                var fileJson = await File.ReadAllTextAsync(settingsPath);
-                var settingsData = JsonSerializer.Deserialize<RetentionSettingsData>(fileJson);
-                if (settingsData != null)
+                var settingsData = JsonSerializer.Deserialize<RetentionSettingsData>(fileJson, DesktopJsonOptions.Api)
+                    ?? throw new InvalidDataException("Empty desktop retention settings.");
+                if (settingsData.Config != null)
+                    _config = settingsData.Config;
+                if (settingsData.LegalHolds != null)
                 {
-                    if (settingsData.Config != null)
-                        _config = settingsData.Config;
-                    if (settingsData.LegalHolds != null)
-                    {
-                        _legalHolds.Clear();
-                        _legalHolds.AddRange(settingsData.LegalHolds.Where(h => h.ExpiresAt == null || h.ExpiresAt > DateTime.UtcNow));
-                    }
+                    _legalHolds.Clear();
+                    _legalHolds.AddRange(settingsData.LegalHolds);
                 }
             }
-
+            _settingsFingerprint = fileJson is null ? null : Sha256Digest.ComputeUtf8(fileJson);
+            _settingsProblem = null;
             // Set default guardrails if not configured
             if (_config.Guardrails == null)
             {
@@ -125,7 +123,7 @@ public sealed class RetentionAssuranceService
         }
         catch (Exception ex)
         {
-            // Missing/corrupt settings fall back to defaults; startup must not fail.
+            _settingsProblem = "Desktop retention settings or holds are unreadable. Restore them before cleanup.";
             LoggingService.Instance.LogDebug(
                 "Failed to load retention configuration.",
                 ("exception", ex.GetType().Name),
@@ -133,33 +131,39 @@ public sealed class RetentionAssuranceService
         }
     }
 
-    /// <summary>
-    /// Saves configuration to storage.
-    /// </summary>
-    public async Task SaveConfigurationAsync(CancellationToken ct = default)
+    private string SettingsPath => new RootedPathGuard(_settingsDirectory).ResolvePath("retention-settings.json");
+
+    private async Task<string?> ReadSettingsAsync(CancellationToken ct)
     {
         try
         {
-            var settingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meridian");
-            Directory.CreateDirectory(settingsDir);
-            var settingsPath = Path.Combine(settingsDir, "retention-settings.json");
-
-            var settingsData = new RetentionSettingsData
-            {
-                Config = _config,
-                LegalHolds = _legalHolds.ToList()
-            };
-            var json = JsonSerializer.Serialize(settingsData, DesktopJsonOptions.PrettyPrint);
-            await File.WriteAllTextAsync(settingsPath, json);
+            return await File.ReadAllTextAsync(SettingsPath, ct).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // Settings persistence is best-effort; disk failures must not crash the caller.
-            LoggingService.Instance.LogDebug(
-                "Failed to persist retention settings.",
-                ("exception", ex.GetType().Name),
-                ("message", ex.Message));
+            return null;
         }
+    }
+
+    private async Task EnsureCurrentSettingsAsync(CancellationToken ct)
+    {
+        await _initialSettings.WaitAsync(ct).ConfigureAwait(false);
+        if (_settingsProblem is not null)
+            throw new InvalidOperationException(_settingsProblem);
+        var json = await ReadSettingsAsync(ct).ConfigureAwait(false);
+        if ((json is null ? null : Sha256Digest.ComputeUtf8(json)) != _settingsFingerprint)
+            throw new InvalidOperationException("Desktop holds or settings changed on disk. Reload before continuing.");
+    }
+
+    /// <summary>Do not overwrite unreadable or externally changed desktop holds.</summary>
+    public async Task SaveConfigurationAsync(CancellationToken ct = default)
+    {
+        await EnsureCurrentSettingsAsync(ct);
+        var settingsData = new RetentionSettingsData { Config = _config, LegalHolds = _legalHolds.ToList() };
+        var json = JsonSerializer.Serialize(settingsData, DesktopJsonOptions.PrettyPrint);
+        await AtomicFileWriter.WriteAsync(SettingsPath, json, ct);
+        _settingsFingerprint = Sha256Digest.ComputeUtf8(json);
+        _scopeClient.Invalidate();
     }
 
     /// <summary>
@@ -203,6 +207,17 @@ public sealed class RetentionAssuranceService
             });
         }
 
+        if (policy.DepthDataDays < _config.Guardrails.MinDepthDataDays || policy.DeletedFilesPerRun <= 0)
+        {
+            result.IsValid = false;
+            result.Violations.Add(new GuardrailViolation
+            {
+                Rule = "DepthOrBatchLimit",
+                Message = "Depth retention must meet its minimum and the file limit must be positive.",
+                Severity = ViolationSeverity.Error
+            });
+        }
+
         // Check if any symbols are under legal hold
         var heldSymbols = GetSymbolsUnderLegalHold();
         if (heldSymbols.Any())
@@ -230,8 +245,8 @@ public sealed class RetentionAssuranceService
     }
 
     /// <summary>
-    /// Performs a dry run of retention cleanup using the core API for file discovery.
-    /// Falls back to local scanning if the API is unavailable.
+    /// Discover only files under the configured local root. Offline discovery remains a planning tool.
+    /// The host must independently attest every proposed file before confirmation is available.
     /// </summary>
     public async Task<RetentionDryRunResult> PerformDryRunAsync(
         RetentionPolicy policy,
@@ -246,28 +261,16 @@ public sealed class RetentionAssuranceService
 
         try
         {
+            _scopeClient.Invalidate();
+            await EnsureCurrentSettingsAsync(ct).ConfigureAwait(false);
             await RefreshHostHoldsAsync(ct).ConfigureAwait(false);
-            if (_hostHolds.BlocksAllCleanup is { } blocked)
-            {
-                result.Errors.Add($"No files are proposed for deletion. {blocked}");
-                return result;
-            }
-
+            EnsureLocalSafeguards(policy);
             var heldSymbols = GetSymbolsUnderLegalHold();
-
-            // Try to use core API for file discovery (more efficient and consistent)
-            var apiResult = await PerformDryRunViaApiAsync(policy, heldSymbols, ct);
-            if (apiResult != null)
-            {
-                return apiResult;
-            }
-
-            // Fall back to local directory scanning
+            var paths = new RootedPathGuard(dataRoot);
+            paths.EnsurePath(paths.RootPath);
+            dataRoot = paths.RootPath;
             if (!Directory.Exists(dataRoot))
-            {
-                result.Errors.Add($"Data root directory not found: {dataRoot}");
-                return result;
-            }
+                throw new DirectoryNotFoundException("The desktop storage root is unavailable.");
 
             var cutoffDate = DateTime.UtcNow.AddDays(-policy.TickDataDays);
             var barCutoffDate = DateTime.UtcNow.AddDays(-policy.BarDataDays);
@@ -286,8 +289,15 @@ public sealed class RetentionAssuranceService
                 result,
                 ct);
 
-            // Group by symbol for reporting
             result.GroupBySymbol();
+            if (_hostHolds.State != HostHoldRegisterState.Available)
+                result.CleanupBlockedReason = "Host holds are unavailable. Local results are for planning only.";
+            else if (result.Errors.Count == 0 && result.FilesToDelete.Count != 0)
+                await _scopeClient.PreviewAsync(result, dataRoot, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -297,87 +307,21 @@ public sealed class RetentionAssuranceService
         return result;
     }
 
-    /// <summary>
-    /// Performs dry run via core API using /api/storage/search/files endpoint.
-    /// </summary>
-    private async Task<RetentionDryRunResult?> PerformDryRunViaApiAsync(
-        RetentionPolicy policy,
-        HashSet<string> heldSymbols,
-        CancellationToken ct)
+    private void EnsureLocalSafeguards(RetentionPolicy policy)
     {
-        try
-        {
-            var tickCutoff = DateTimeOffset.UtcNow.AddDays(-policy.TickDataDays);
-            var barCutoff = DateTimeOffset.UtcNow.AddDays(-policy.BarDataDays);
-            var quoteCutoff = DateTimeOffset.UtcNow.AddDays(-policy.QuoteDataDays);
-
-            // Search for files older than the cutoff dates
-            var searchRequest = new
-            {
-                To = tickCutoff, // Files older than this
-                Take = 10000
-            };
-
-            var response = await _apiClient.PostWithResponseAsync<FileSearchApiResponse>(
-                "/api/storage/search/files", searchRequest, ct);
-
-            if (!response.Success || response.Data == null)
-            {
-                return null; // API unavailable, fall back to local scanning
-            }
-
-            var result = new RetentionDryRunResult
-            {
-                PolicyApplied = policy,
-                ExecutedAt = DateTime.UtcNow
-            };
-
-            foreach (var file in response.Data.Results)
-            {
-                // Skip if symbol is under legal hold
-                if (heldSymbols.Contains(file.Symbol?.ToUpperInvariant() ?? ""))
-                {
-                    result.SkippedFiles.Add(new SkippedFileInfo
-                    {
-                        Path = file.Path,
-                        Symbol = file.Symbol ?? "UNKNOWN",
-                        Reason = "Legal hold active",
-                        Size = file.SizeBytes
-                    });
-                    continue;
-                }
-
-                // Determine applicable cutoff based on event type
-                var cutoff = file.EventType?.ToLowerInvariant() switch
-                {
-                    "trade" or "tick" => tickCutoff,
-                    "bar" or "ohlc" => barCutoff,
-                    "quote" or "bbo" => quoteCutoff,
-                    _ => tickCutoff
-                };
-
-                if (file.Date < cutoff)
-                {
-                    result.FilesToDelete.Add(new FileToDelete
-                    {
-                        Path = file.Path,
-                        Symbol = file.Symbol ?? "UNKNOWN",
-                        Size = file.SizeBytes,
-                        LastModified = file.Date.DateTime,
-                        DataType = file.EventType ?? "Unknown"
-                    });
-                    result.TotalBytesToDelete += file.SizeBytes;
-                }
-            }
-
-            result.GroupBySymbol();
-            return result;
-        }
-        catch (Exception)
-        {
-            return null; // Fall back to local scanning
-        }
+        if (_hostHolds.BlocksAllCleanup is { } blocked)
+            throw new InvalidOperationException(blocked);
+        if (_legalHolds.Any(h => h.IsActive && h.Symbols.Count == 0))
+            throw new InvalidOperationException("A desktop hold covers every symbol.");
+        if (policy.ArchiveToCloud)
+            throw new InvalidOperationException("Cloud archival cannot be verified by this workflow.");
+        var validation = ValidateRetentionPolicy(policy);
+        if (!validation.IsValid)
+            throw new InvalidOperationException(string.Join(" ", validation.Violations.Select(v => v.Message)));
     }
+
+    private int FileLimit(RetentionPolicy policy) =>
+        Math.Min(2000, Math.Min(policy.DeletedFilesPerRun, _config.Guardrails.MaxDailyDeletedFiles));
 
     /// <summary>
     /// Runs a health check on storage via the core API.
@@ -435,7 +379,13 @@ public sealed class RetentionAssuranceService
     {
         try
         {
-            var files = Directory.GetFiles(directory, "*.*", SearchOption.AllDirectories);
+            var files = Directory.EnumerateFiles(directory, "*", new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                AttributesToSkip = FileAttributes.ReparsePoint,
+                IgnoreInaccessible = false
+            });
+            var limit = FileLimit(policy);
 
             foreach (var file in files)
             {
@@ -443,8 +393,11 @@ public sealed class RetentionAssuranceService
 
                 var fileInfo = new FileInfo(file);
                 // A shared data root also holds evidence, manifests and application state.
-                // Only explicit market-data names/layouts may enter a destructive retention plan.
-                if (!TryGetMarketDataIdentity(Path.GetRelativePath(directory, file), out var symbol, out var dataType))
+                // ByType and BySymbol are ambiguous when the proposed symbol itself names an
+                // event type. Keep those files instead of testing a hold against the wrong identity.
+                if (!MarketDataRetentionScope.IsEligible(directory, file) ||
+                    !TryGetMarketDataIdentity(Path.GetRelativePath(directory, file), out var symbol, out var dataType) ||
+                    MarketDataRetentionScope.ClassifyMarketDataType(symbol) is not null)
                 {
                     result.SkippedFiles.Add(new SkippedFileInfo
                     {
@@ -480,6 +433,20 @@ public sealed class RetentionAssuranceService
 
                 if (fileInfo.LastWriteTimeUtc < cutoff)
                 {
+                    var unsupported = _hostHolds.State == HostHoldRegisterState.Available &&
+                        !file.EndsWith(".jsonl.gz", StringComparison.OrdinalIgnoreCase) &&
+                        (policy.CompressBeforeDelete || !file.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase));
+                    if (result.FilesToDelete.Count >= limit || unsupported)
+                    {
+                        result.SkippedFiles.Add(new SkippedFileInfo
+                        {
+                            Path = file,
+                            Symbol = symbol,
+                            Reason = unsupported ? "Outside the selected host JSONL formats" : "Outside this batch",
+                            Size = fileInfo.Length
+                        });
+                        continue;
+                    }
                     result.FilesToDelete.Add(new FileToDelete
                     {
                         Path = file,
@@ -496,6 +463,7 @@ public sealed class RetentionAssuranceService
         }
         catch (Exception ex)
         {
+            ct.ThrowIfCancellationRequested();
             result.Errors.Add($"Error scanning {directory}: {ex.Message}");
         }
     }
@@ -506,8 +474,9 @@ public sealed class RetentionAssuranceService
         dataType = "Unknown";
         var segments = relativePath.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
             StringSplitOptions.RemoveEmptyEntries);
-        // Workstation Evidence Vault and private storage sidecars have their own retention owner.
-        if (segments.Any(part => part.StartsWith("_", StringComparison.Ordinal) ||
+        // Without the host's layout and codec we cannot reliably map an encoded segment to a
+        // legacy desktop hold. Also exclude private state and workstation evidence.
+        if (segments.Any(part => part.Contains('~') || part.StartsWith("_", StringComparison.Ordinal) ||
             part.Equals("workstation", StringComparison.OrdinalIgnoreCase) ||
             part.Equals("evidence", StringComparison.OrdinalIgnoreCase)))
             return false;
@@ -521,7 +490,7 @@ public sealed class RetentionAssuranceService
         var stem = name.Substring(0, name.Length - extension.Length);
         var parts = stem.Split('_');
         // Flat: SYMBOL_Type_date[_{provider}].jsonl
-        if (parts.Length >= 2 && ClassifyMarketDataType(parts[1]) is { } flatType)
+        if (parts.Length >= 2 && MarketDataRetentionScope.ClassifyMarketDataType(parts[1]) is { } flatType)
         {
             symbol = parts[0];
             dataType = flatType;
@@ -529,7 +498,7 @@ public sealed class RetentionAssuranceService
         }
 
         // ByDate/Canonical: .../SYMBOL/Type.jsonl
-        if (segments.Length >= 2 && ClassifyMarketDataType(stem) is { } namedType)
+        if (segments.Length >= 2 && MarketDataRetentionScope.ClassifyMarketDataType(stem) is { } namedType)
         {
             symbol = segments[segments.Length - 2];
             dataType = namedType;
@@ -537,7 +506,7 @@ public sealed class RetentionAssuranceService
         }
 
         // BySymbol/BySource/Hierarchical: .../SYMBOL/Type/date.jsonl
-        if (segments.Length >= 3 && ClassifyMarketDataType(segments[segments.Length - 2]) is { } folderType)
+        if (segments.Length >= 3 && MarketDataRetentionScope.ClassifyMarketDataType(segments[segments.Length - 2]) is { } folderType)
         {
             symbol = segments[segments.Length - 3];
             dataType = folderType;
@@ -545,7 +514,7 @@ public sealed class RetentionAssuranceService
         }
 
         // ByType: Type/SYMBOL/date.jsonl
-        if (segments.Length == 3 && ClassifyMarketDataType(segments[0]) is { } leadingType)
+        if (segments.Length == 3 && MarketDataRetentionScope.ClassifyMarketDataType(segments[0]) is { } leadingType)
         {
             symbol = segments[1];
             dataType = leadingType;
@@ -553,15 +522,6 @@ public sealed class RetentionAssuranceService
         }
         return false;
     }
-
-    private static string? ClassifyMarketDataType(string type) => type.ToLowerInvariant() switch
-    {
-        "trade" or "trades" or "tick" or "ticks" or "historicaltrade" or "optiontrade" => "Tick",
-        "bar" or "bars" or "ohlc" or "historicalbar" or "aggregatebar" => "Bar",
-        "quote" or "quotes" or "bbo" or "bboquote" or "historicalquote" or "optionquote" => "Quote",
-        "depth" or "l2" or "l2snapshot" => "Depth",
-        _ => null
-    };
 
     /// <summary>
     /// Verifies file checksums before deletion.
@@ -613,10 +573,8 @@ public sealed class RetentionAssuranceService
 
     private static async Task<string> ComputeFileHashAsync(string path, CancellationToken ct)
     {
-        using var sha256 = SHA256.Create();
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true);
-        var hash = await sha256.ComputeHashAsync(stream, ct);
-        return Convert.ToHexString(hash).ToLowerInvariant();
+        await using var stream = File.OpenRead(path);
+        return await Sha256Digest.ComputeAsync(stream, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -625,7 +583,8 @@ public sealed class RetentionAssuranceService
     public async Task<RetentionAuditReport> ExecuteRetentionCleanupAsync(
         RetentionDryRunResult dryRun,
         bool verifyChecksums,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? currentRoot = null)
     {
         var report = new RetentionAuditReport
         {
@@ -637,79 +596,20 @@ public sealed class RetentionAssuranceService
 
         try
         {
-            // Holds can change between the preview and the run: re-read the host's register and
-            // keep anything a hold now covers.
+            await EnsureCurrentSettingsAsync(ct).ConfigureAwait(false);
             await RefreshHostHoldsAsync(ct).ConfigureAwait(false);
-            if (_hostHolds.BlocksAllCleanup is { } blocked)
-            {
-                report.Status = CleanupStatus.Failed;
-                report.Errors.Add($"Nothing was deleted. {blocked}");
-                await SaveAuditReportAsync(report);
-                _auditReports.Insert(0, report);
-                return report;
-            }
+            EnsureLocalSafeguards(dryRun.PolicyApplied);
+            if (_hostHolds.State != HostHoldRegisterState.Available || !dryRun.HasHostPreview ||
+                dryRun.FilesToDelete.Count > FileLimit(dryRun.PolicyApplied))
+                throw new InvalidOperationException("A matching host preview and current holds are required. Run a new dry run.");
 
-            var heldNow = GetSymbolsUnderLegalHold();
-
-            // Verify checksums if requested
-            if (verifyChecksums)
-            {
-                var checksumResult = await VerifyChecksumsAsync(dryRun.FilesToDelete, "", ct);
-                report.ChecksumVerification = checksumResult;
-
-                if (checksumResult.Errors.Any())
-                {
-                    report.Status = CleanupStatus.FailedVerification;
-                    report.Errors.AddRange(checksumResult.Errors);
-                    return report;
-                }
-            }
-
-            // Execute deletions
-            foreach (var file in dryRun.FilesToDelete.Take(_config.Guardrails.MaxDailyDeletedFiles))
-            {
-                ct.ThrowIfCancellationRequested();
-
-                if (heldNow.Contains(file.Symbol ?? string.Empty))
-                {
-                    report.Notes.Add($"Kept {file.Path}: {file.Symbol} came under a preservation hold after the preview.");
-                    continue;
-                }
-
-                try
-                {
-                    if (File.Exists(file.Path))
-                    {
-                        File.Delete(file.Path);
-                        report.DeletedFiles.Add(new DeletedFileInfo
-                        {
-                            Path = file.Path,
-                            Symbol = file.Symbol,
-                            Size = file.Size,
-                            DeletedAt = DateTime.UtcNow
-                        });
-                        report.ActualBytesDeleted += file.Size;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    report.Errors.Add($"Failed to delete {file.Path}: {ex.Message}");
-                }
-            }
-
-            report.Status = report.Errors.Any() ? CleanupStatus.PartialSuccess : CleanupStatus.Success;
-
-            // Check for files that couldn't be deleted due to daily limit
-            var remaining = dryRun.FilesToDelete.Count - _config.Guardrails.MaxDailyDeletedFiles;
-            if (remaining > 0)
-            {
-                report.Notes.Add($"{remaining} files deferred due to daily deletion limit");
-            }
+            // The host requires digest verification even when the desktop preference is off.
+            await _scopeClient.ExecuteAsync(dryRun, report, GetSymbolsUnderLegalHold(), currentRoot, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             report.Status = CleanupStatus.Cancelled;
-            report.Notes.Add("Operation was cancelled by user");
+            report.Errors.Add("Cancelled. Check host receipts for any work already attempted before running a new preview.");
         }
         catch (Exception ex)
         {
@@ -717,6 +617,8 @@ public sealed class RetentionAssuranceService
             report.Errors.Add($"Cleanup failed: {ex.Message}");
         }
 
+        _scopeClient.Invalidate();
+        dryRun.HasHostPreview = false;
         // Save audit report
         await SaveAuditReportAsync(report);
         _auditReports.Insert(0, report);
@@ -770,9 +672,18 @@ public sealed class RetentionAssuranceService
         var hold = _legalHolds.FirstOrDefault(h => h.Id == holdId);
         if (hold != null)
         {
+            var previous = (hold.IsActive, hold.ReleasedAt);
             hold.IsActive = false;
             hold.ReleasedAt = DateTime.UtcNow;
-            await SaveConfigurationAsync();
+            try
+            {
+                await SaveConfigurationAsync(ct);
+            }
+            catch
+            {
+                (hold.IsActive, hold.ReleasedAt) = previous;
+                throw;
+            }
 
             LegalHoldReleased?.Invoke(this, new LegalHoldEventArgs { LegalHold = hold });
         }
@@ -797,7 +708,7 @@ public sealed class RetentionAssuranceService
     {
         var symbols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var hold in _legalHolds.Where(h => h.IsActive && (h.ExpiresAt == null || h.ExpiresAt > DateTime.UtcNow)))
+        foreach (var hold in _legalHolds.Where(h => h.IsActive))
         {
             foreach (var symbol in hold.Symbols)
             {
@@ -825,17 +736,19 @@ public sealed class RetentionAssuranceService
     {
         try
         {
-            var localFolderPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Meridian");
+            var localFolderPath = _settingsDirectory;
             var auditFolderPath = Path.Combine(localFolderPath, AuditReportsFolder);
             Directory.CreateDirectory(auditFolderPath);
-            var fileName = $"retention_audit_{report.ExecutedAt:yyyyMMdd_HHmmss}.json";
+            var fileName = $"retention_audit_{report.ExecutedAt:yyyyMMdd_HHmmss}_{report.Id}.json";
             var filePath = Path.Combine(auditFolderPath, fileName);
             var json = JsonSerializer.Serialize(report, DesktopJsonOptions.PrettyPrint);
-            await File.WriteAllTextAsync(filePath, json);
+            await AtomicFileWriter.WriteAsync(filePath, json, ct);
         }
         catch (Exception ex)
         {
-            // Audit-report persistence is best-effort; disk failures must not crash the caller.
+            report.Errors.Add("The desktop audit copy could not be saved. Check host disposition receipts.");
+            if (report.Status == CleanupStatus.Success)
+                report.Status = CleanupStatus.PartialSuccess;
             LoggingService.Instance.LogDebug(
                 "Failed to persist retention audit report.",
                 ("exception", ex.GetType().Name),

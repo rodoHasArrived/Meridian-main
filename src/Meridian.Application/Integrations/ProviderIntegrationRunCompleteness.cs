@@ -162,10 +162,10 @@ internal static class ProviderIntegrationRunCompleteness
                 return false;
             captured.Add(payload.PayloadId);
             if (verifyPopulation)
-                received += ProviderIntegrationRestDryRunService.ExtractRecords(payload.RawPayload, endpoint.Response.RecordsPath).Count;
+                received += ProviderIntegrationJsonMapping.ExtractRecords(payload.RawPayload, endpoint.Response.RecordsPath).Count;
             var cursor = endpoint.Pagination.Type == ProviderIntegrationPaginationTypeDto.Cursor &&
                 !string.IsNullOrWhiteSpace(endpoint.Pagination.CursorPath)
-                    ? ProviderIntegrationRestDryRunService.ReadJsonString(payload.RawPayload, endpoint.Pagination.CursorPath)
+                    ? ProviderIntegrationJsonMapping.ReadJsonString(payload.RawPayload, endpoint.Pagination.CursorPath)
                     : null;
             if (string.IsNullOrWhiteSpace(cursor))
                 return stagedPayloadIds.All(id => id is not null && captured.Contains(id)) &&

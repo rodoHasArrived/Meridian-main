@@ -13,10 +13,13 @@ import type {
   FinancialArrangementDefinition,
   FinancialArrangementPrepaymentScenario
 } from "@/types/financial-arrangement.types";
+import type { ArrangementEvidencePrepaymentSelection } from "@/types/financial-arrangement-evidence.types";
 
 interface Props {
   definition: FinancialArrangementDefinition;
   discountRateUnit: ArrangementRateUnit;
+  /** Receives the exact inputs of a calculated scenario so evidence can retain it, and null once it is cleared. */
+  onRetainableChange?: (selection: ArrangementEvidencePrepaymentSelection | null) => void;
 }
 
 const applicationLabel: Record<ArrangementPrepaymentApplication, string> = {
@@ -29,23 +32,30 @@ const applicationLabel: Record<ArrangementPrepaymentApplication, string> = {
  * contractual schedule beside the same arrangement with one stated prepayment on a scheduled payment
  * date. The application election must be chosen; nothing is prepaid, recorded or settled.
  */
-export function FinancialArrangementPrepaymentPanel({ definition, discountRateUnit }: Props) {
+export function FinancialArrangementPrepaymentPanel({ definition, discountRateUnit, onRetainableChange }: Props) {
   const [date, setDate] = useState("");
   const [amount, setAmount] = useState("");
   const [application, setApplication] = useState<ArrangementPrepaymentApplication | "">("");
   const [discountRate, setDiscountRate] = useState("");
-  const [scenario, setScenario] = useState<FinancialArrangementPrepaymentScenario | null>(null);
+  const [calculated, setCalculated] = useState<{ scenario: FinancialArrangementPrepaymentScenario; selection: ArrangementEvidencePrepaymentSelection } | null>(null);
+  const scenario = calculated?.scenario ?? null;
+  const notify = useRef(onRetainableChange);
+  notify.current = onRetainableChange;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
 
   useEffect(() => {
     inFlight.current?.abort();
-    setScenario(null);
+    setCalculated(null);
     setError(null);
     setBusy(false);
   }, [definition]);
   useEffect(() => () => inFlight.current?.abort(), []);
+  // Only a calculated scenario can be retained, and only with the inputs that produced it.
+  useEffect(() => {
+    notify.current?.(calculated?.scenario.isCalculated ? calculated.selection : null);
+  }, [calculated]);
 
   if (definition.prepayment == null) return null;
 
@@ -53,7 +63,7 @@ export function FinancialArrangementPrepaymentPanel({ definition, discountRateUn
   function invalidate() {
     inFlight.current?.abort();
     inFlight.current = null;
-    setScenario(null);
+    setCalculated(null);
     setBusy(false);
   }
 
@@ -69,17 +79,15 @@ export function FinancialArrangementPrepaymentPanel({ definition, discountRateUn
     inFlight.current = controller;
     setBusy(true);
     setError(null);
+    const selection: ArrangementEvidencePrepaymentSelection = {
+      prepayments: [{ date, amount: trimmedAmount }],
+      application,
+      discountRate: rate || null,
+      discountRateUnit: rate ? discountRateUnit : null
+    };
     try {
-      const result = await previewFinancialArrangementPrepaymentScenario(
-        {
-          definition,
-          prepayments: [{ date, amount: trimmedAmount }],
-          application,
-          discountRate: rate || null,
-          discountRateUnit: rate ? discountRateUnit : null
-        },
-        { signal: controller.signal });
-      if (!controller.signal.aborted) setScenario(result);
+      const result = await previewFinancialArrangementPrepaymentScenario({ definition, ...selection }, { signal: controller.signal });
+      if (!controller.signal.aborted) setCalculated({ scenario: result, selection });
     } catch (reason) {
       if (!controller.signal.aborted) setError(describeApiError(reason, "The prepayment scenario could not be calculated.").summary);
     } finally {

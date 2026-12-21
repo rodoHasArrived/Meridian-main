@@ -99,6 +99,13 @@ public sealed record StatementRunRecoveryCheckpoint(
 {
     public const int CurrentSchemaVersion = 1;
 
+    /// <summary>
+    /// Temporary write-ahead copy, bound by MatchArtifact, until the immutable bank
+    /// comparison has been published and verified. Never retained on completed runs.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StatementRunMatchArtifact? PendingBankMatch { get; init; }
+
     /// <summary>Require the exact canonical rows and match artifact bound to this completed run.</summary>
     public bool VerifiesCompletion(BrokerStatementImportResult canonical, StatementRunMatchArtifact artifact)
         => SchemaVersion == StatementRunRecoveryCheckpoint.CurrentSchemaVersion
@@ -552,6 +559,11 @@ public sealed class InMemoryStatementRunRecoveryRepository : IStatementRunRecove
             throw new StatementRunRecoveryConflictException(
                 $"Statement run '{next.RunId}' cannot move backward from '{retained.Stage}' to '{next.Stage}'.");
         }
+
+        if (retained.PendingBankMatch is not null && (next.MatchArtifact != retained.MatchArtifact ||
+            next.MatchCount != retained.MatchCount ||
+            (next.Stage < StatementRunRecoveryStage.Matched && next.PendingBankMatch is null)))
+            throw new StatementRunRecoveryConflictException("A pending bank comparison cannot be replaced before publication.");
 
         if (retained.Status == StatementRunRecoveryStatus.Completed && next != retained)
         {

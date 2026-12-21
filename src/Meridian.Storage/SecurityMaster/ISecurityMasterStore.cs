@@ -7,6 +7,15 @@ namespace Meridian.Storage.SecurityMaster;
 /// </summary>
 public interface ISecurityMasterStore
 {
+    /// <summary>
+    /// Distinct securities claiming a ticker at any instant in the inclusive UTC range,
+    /// using current knowledge of half-open identifier and enabled alias windows across feeds.
+    /// Includes inactive owners. Null means this reader supports only point lookups.
+    /// </summary>
+    Task<IReadOnlyList<SecurityIdentityClaim>?> FindTickerOwnersAsync(
+        string ticker, DateTimeOffset from, DateTimeOffset through, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<SecurityIdentityClaim>?>(null);
+
     Task UpsertProjectionAsync(SecurityProjectionRecord record, CancellationToken ct = default);
     Task PersistProjectionBatchAsync(
         string projectionName,

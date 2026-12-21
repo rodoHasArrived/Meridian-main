@@ -39,7 +39,8 @@ public static partial class ContractualCashFlowEngine
         var balance = continuation ? stream.OpeningBalance!.Value : stream.Principal;
         var timeline = periods.SelectMany(p => new[] { p.AccrualStart, p.AccrualEnd, p.PaymentDate })
             .Concat(principal.Keys).Concat(notionals.Keys).Concat((stream.RateSteps ?? []).Select(s => s.EffectiveDate))
-            .Concat((stream.Resets ?? []).Select(s => s.ResetDate)).Concat(selected.Select(s => s.ExerciseDate))
+            .Concat((stream.Resets ?? []).Select(s => s.ResetDate)).Concat((stream.SpreadSteps ?? []).Select(s => s.EffectiveDate))
+            .Concat(selected.Select(s => s.ExerciseDate))
             .Concat(assumptions.Where(p => p.Method == CashFlowPrepaymentMethod.Amount).Select(p => p.StartDate))
             .Concat(stream.OpeningBalanceDate is { } balanceDate ? new[] { balanceDate } : [])
             .Append(start).Distinct().Where(d => d >= start).Order().ToArray();
@@ -244,7 +245,7 @@ public static partial class ContractualCashFlowEngine
                     ?? throw Refuse("ForwardCurveMissing", "Future resets require an identified pinned forward curve.");
                 rate = CurveValue(curve, resetDate, false) + ScenarioShift(request.RateScenario);
             }
-            rate += stream.SpreadBps / 10000m;
+            rate = BoundReference(stream, rate) + SpreadBpsOn(stream, date) / 10000m;
         }
         else
             rate = (stream.RateSteps ?? []).Where(r => r.EffectiveDate <= date).OrderBy(r => r.EffectiveDate).LastOrDefault()?.Rate
@@ -255,6 +256,21 @@ public static partial class ContractualCashFlowEngine
             rate = decimal.Min(cap, rate);
         return rate;
     }
+
+    /// <summary>Applies the reference-rate floor, then cap, to the reference rate alone (before spread).</summary>
+    internal static decimal BoundReference(ContractualCashFlowStream stream, decimal reference)
+    {
+        if (stream.ReferenceFloor is { } floor)
+            reference = decimal.Max(floor, reference);
+        if (stream.ReferenceCap is { } cap)
+            reference = decimal.Min(cap, reference);
+        return reference;
+    }
+
+    /// <summary>The spread in basis points effective on <paramref name="date"/>: the latest step dated on or before it, else the base spread.</summary>
+    internal static decimal SpreadBpsOn(ContractualCashFlowStream stream, DateOnly date)
+        => (stream.SpreadSteps ?? []).Where(s => s.EffectiveDate <= date).OrderBy(s => s.EffectiveDate).LastOrDefault()?.SpreadBps
+            ?? stream.SpreadBps;
 
     private static decimal ScenarioShift(StructuredCashFlowScenario scenario) => scenario switch
     {

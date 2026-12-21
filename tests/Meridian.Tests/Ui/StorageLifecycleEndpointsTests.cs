@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Threading.RateLimiting;
 using FluentAssertions;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Integrity;
+using Meridian.Storage.Maintenance;
 using Meridian.Identity.Auth;
 using Meridian.Storage;
 using Meridian.Storage.Lifecycle;
@@ -91,6 +93,46 @@ public sealed class StorageLifecycleEndpointsTests : TempDirectoryTestBase
         preview.GetProperty("policy").GetProperty("authority").GetString().Should().Be(nameof(MarketDataRetentionPolicyAuthority.OperatorWhatIf));
         preview.GetProperty("items")[0].GetProperty("decision").GetString().Should().Be(nameof(MarketDataDispositionDecision.BlockedByIncompleteCoverage));
         File.Exists(expired).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task OrphanPreview_ExplainsEachCandidate_AndDeletesNothing()
+    {
+        var marked = Path.Combine(StorageRoot, "DELETED_SPY", "Trade", "2024-01-02.jsonl");
+        var journal = Path.Combine(StorageRoot, "ledger", "_temp", "journal.jsonl");
+        foreach (var path in new[] { marked, journal })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, "{\"price\":472.65}\n");
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-400));
+        }
+
+        await using var app = await CreateAppAsync(UserPermission.ViewDiagnostics, actor: "viewer");
+        app.Services.GetRequiredService<IFileMaintenanceService>().FindOrphansAsync(Arg.Any<CancellationToken>())
+            .Returns(new OrphanReport(DateTime.UtcNow,
+                [
+                    new OrphanedFile(marked, "symbol_marked_deleted", 18, DateTime.UtcNow.AddDays(-400)),
+                    new OrphanedFile(journal, "temporary_file", 18, DateTime.UtcNow.AddDays(-400))
+                ], 36));
+        using var client = app.GetTestClient();
+
+        using var invalid = await client.GetAsync($"{UiApiRoutes.StorageLifecycleOrphanPreview}?orphanAgeDays=0");
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        using var response = await client.GetAsync(UiApiRoutes.StorageLifecycleOrphanPreview);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var preview = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        preview.GetProperty("orphanCount").GetInt32().Should().Be(2);
+        preview.GetProperty("orphanAgeDays").GetInt32().Should().Be(7);
+        preview.GetProperty("eligibleCount").GetInt32().Should().Be(0, "no dependency source is registered in this host");
+        var decisions = preview.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("assessment").GetProperty("decision").GetString())
+            .ToArray();
+        decisions.Should().BeEquivalentTo(
+            nameof(MarketDataDispositionDecision.BlockedByIncompleteCoverage),
+            nameof(MarketDataDispositionDecision.BlockedByUnidentifiedScope));
+        File.Exists(marked).Should().BeTrue();
+        File.Exists(journal).Should().BeTrue();
     }
 
     [Fact]
@@ -210,14 +252,171 @@ public sealed class StorageLifecycleEndpointsTests : TempDirectoryTestBase
         File.Exists(market).Should().BeTrue();
     }
 
+    private RetentionScopeFile WriteCandidate(string symbol)
+    {
+        var relative = $"{symbol}/Trade/2024-01-02.jsonl";
+        var path = Path.Combine(StorageRoot, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var bytes = "{\"price\":123.4501,\"quantity\":8}\n"u8.ToArray();
+        File.WriteAllBytes(path, bytes);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-100));
+        return new(relative, bytes.Length, Sha256Digest.Compute(bytes), symbol, "Tick");
+    }
+
+    [Theory]
+    [InlineData(LoginSessionMiddleware.AnonymousPrincipalKey)]
+    [InlineData(ApiKeyMiddleware.ApiKeyPrincipalKey)]
+    public async Task ScopedRetention_RejectsNonSessionManagers(string principalFlag)
+    {
+        var file = WriteCandidate("SPY");
+        var request = new RetentionScopeRequest(StorageRoot, [file]);
+        await using var app = await CreateAppAsync(UserPermission.ManageStorage, "operator", configured: true, principalFlag: principalFlag);
+        using var client = app.GetTestClient();
+        var token = await app.Services.GetRequiredService<MarketDataScopedRetention>().PreviewAsync(request, "operator");
+        token.PreviewToken.Should().NotBeNull();
+        using var preview = await client.PostAsJsonAsync(UiApiRoutes.StorageLifecycleScopePreview, request);
+        using var execution = await client.PostAsJsonAsync(UiApiRoutes.StorageLifecycleScopeExecute, request with { PreviewToken = token.PreviewToken });
+        preview.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        execution.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        File.Exists(Path.Combine(StorageRoot, file.RelativePath)).Should().BeTrue();
+        File.Exists(MarketDataLifecyclePaths.DispositionReceiptsPath(StorageRoot)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("IB", "Tick")]
+    [InlineData("SPY", "Bar")]
+    public async Task ScopedPreview_RejectsDisagreementWithDesktopPolicyIdentity(string symbol, string dataType)
+    {
+        var file = WriteCandidate("SPY");
+        var request = new RetentionScopeRequest(StorageRoot, [file with { Symbol = symbol, DataType = dataType }]);
+        await using var app = await CreateAppAsync(UserPermission.ManageStorage, "operator", configured: true);
+        var result = await app.Services.GetRequiredService<MarketDataScopedRetention>().PreviewAsync(request, "operator");
+        result.PreviewToken.Should().BeNull();
+        result.Files.Single().Reason.Should().Contain("disagree");
+        File.Exists(Path.Combine(StorageRoot, file.RelativePath)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ReviewedScope_OnlyDeletesTheNamedPartition_RecordsActorAndRefusesReplay()
+    {
+        var requested = WriteCandidate("SPY");
+        var unrelated = WriteCandidate("QQQ");
+        var request = new RetentionScopeRequest(StorageRoot, [requested]);
+        await using var app = await CreateAppAsync(UserPermission.ManageStorage, "controller", configured: true);
+        using var client = app.GetTestClient();
+
+        using var preview = await client.PostAsJsonAsync(UiApiRoutes.StorageLifecycleScopePreview, request);
+        preview.StatusCode.Should().Be(HttpStatusCode.OK);
+        var token = (await preview.Content.ReadFromJsonAsync<RetentionScopeResponse>())!.PreviewToken;
+        token.Should().NotBeNullOrEmpty();
+        File.Exists(MarketDataLifecyclePaths.DispositionReceiptsPath(StorageRoot)).Should().BeFalse();
+        var command = request with { PreviewToken = token };
+        using var widened = await client.PostAsJsonAsync(UiApiRoutes.StorageLifecycleScopeExecute,
+            command with { Files = [requested, unrelated] });
+        widened.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        File.Exists(Path.Combine(StorageRoot, requested.RelativePath)).Should().BeTrue();
+
+        using var applied = await client.PostAsJsonAsync(UiApiRoutes.StorageLifecycleScopeExecute, command);
+        applied.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await applied.Content.ReadFromJsonAsync<RetentionScopeResponse>();
+        result!.Files.Single().Outcome.Should().Be("Deleted");
+        result.Warning.Should().BeNull();
+        File.Exists(Path.Combine(StorageRoot, requested.RelativePath)).Should().BeFalse();
+        var retained = await File.ReadAllBytesAsync(Path.Combine(StorageRoot, unrelated.RelativePath));
+        Sha256Digest.Compute(retained).Should().Be(unrelated.Sha256);
+        using var replay = await client.PostAsJsonAsync(UiApiRoutes.StorageLifecycleScopeExecute, command);
+        replay.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var receipts = await new MarketDataDispositionReceiptLog(StorageRoot).ReadAllAsync();
+        receipts.Should().HaveCount(2);
+        receipts.Should().OnlyContain(receipt => receipt.ReceiptId == result.ReceiptId &&
+            receipt.Policy.Explanation.Contains("controller") && receipt.Files.Single().ContentSha256 == requested.Sha256);
+    }
+
+    [Theory]
+    [InlineData("hold")]
+    [InlineData("correction")]
+    [InlineData("restart")]
+    [InlineData("expiry")]
+    public async Task ScopedExecution_RejectsStalePreviewWithoutDeletingOtherFiles(string change)
+    {
+        var first = WriteCandidate("IWM");
+        var second = WriteCandidate("SPY");
+        var request = new RetentionScopeRequest(StorageRoot, [first, second]);
+        var clock = new TestClock();
+        await using var app = await CreateAppAsync(UserPermission.ManageStorage, "controller", configured: true, clock);
+        var service = app.Services.GetRequiredService<MarketDataScopedRetention>();
+        var preview = await service.PreviewAsync(request, "controller");
+        preview.PreviewToken.Should().NotBeNull();
+        var execute = request with { PreviewToken = preview.PreviewToken };
+        (await service.ExecuteAsync(execute, "different-actor")).Should().BeNull();
+
+        if (change == "hold")
+            await new FileMarketDataPreservationHoldStore(StorageRoot).PlaceAsync(
+                new MarketDataPreservationHoldRequest("Correction under review", ["SPY"]), "reviewer");
+        if (change == "correction")
+        {
+            var path = Path.Combine(StorageRoot, second.RelativePath);
+            var stamp = File.GetLastWriteTimeUtc(path);
+            File.WriteAllText(path, File.ReadAllText(path).Replace("123.4501", "123.4502"));
+            File.SetLastWriteTimeUtc(path, stamp);
+        }
+        if (change == "expiry")
+            clock.Offset = TimeSpan.FromMinutes(11);
+        if (change == "restart")
+            service = ActivatorUtilities.CreateInstance<MarketDataScopedRetention>(app.Services);
+        (await service.ExecuteAsync(execute, "controller")).Should().BeNull();
+        request.Files.Should().OnlyContain(file => File.Exists(Path.Combine(StorageRoot, file.RelativePath)));
+        File.Exists(MarketDataLifecyclePaths.DispositionReceiptsPath(StorageRoot)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ScopedRetention_RefusesUntrustedScopeAndMissingAuthority()
+    {
+        var file = WriteCandidate("SPY");
+        var request = new RetentionScopeRequest(StorageRoot, [file]);
+        await using var app = await CreateAppAsync(UserPermission.ManageStorage, "operator", configured: true);
+        using var client = app.GetTestClient();
+        foreach (var invalid in new[]
+        {
+            request with { Files = [file, file] }, request with { Files = [] }, request with { RootPath = TestDataRoot },
+            request with { Files = [file with { RelativePath = "../other.jsonl" }] },
+            request with { Files = [file with { RelativePath = "ledger/Trade/2024-01-02.jsonl" }] }
+        })
+        {
+            using var denied = await client.PostAsJsonAsync(UiApiRoutes.StorageLifecycleScopePreview, invalid);
+            denied.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+        await using var noPolicy = await CreateAppAsync(UserPermission.ManageStorage, "operator");
+        using var noPolicyClient = noPolicy.GetTestClient();
+        using var noPolicyPreview = await noPolicyClient.PostAsJsonAsync(UiApiRoutes.StorageLifecycleScopePreview, request);
+        noPolicyPreview.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+
+        await using var viewer = await CreateAppAsync(UserPermission.ViewDiagnostics, "read-only", configured: true);
+        using var viewerClient = viewer.GetTestClient();
+        foreach (var route in new[] { UiApiRoutes.StorageLifecycleScopeExecute, UiApiRoutes.StorageLifecycleScopePreview })
+        {
+            using var denied = await viewerClient.PostAsJsonAsync(route, request);
+            denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+        File.Exists(Path.Combine(StorageRoot, file.RelativePath)).Should().BeTrue();
+        File.Exists(MarketDataLifecyclePaths.DispositionReceiptsPath(StorageRoot)).Should().BeFalse();
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        public TimeSpan Offset { get; set; }
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + Offset;
+    }
+
     private string StorageRoot => Path.Combine(TestDataRoot, "data");
 
-    private async Task<WebApplication> CreateAppAsync(UserPermission permissions, string? actor)
+    private async Task<WebApplication> CreateAppAsync(UserPermission permissions, string? actor, bool configured = false, TimeProvider? clock = null, string? principalFlag = null)
     {
         Directory.CreateDirectory(StorageRoot);
         var options = new StorageOptions
         {
             RootPath = StorageRoot,
+            RetentionDays = configured ? 30 : null,
             Tiering = new TieringOptions
             {
                 Tiers =
@@ -233,6 +432,17 @@ public sealed class StorageLifecycleEndpointsTests : TempDirectoryTestBase
         builder.Services.AddSingleton(Substitute.For<IFileMaintenanceService>());
         builder.Services.AddSingleton(Substitute.For<ITierMigrationService>());
         builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton<MarketDataScopedRetention>();
+        if (clock is not null)
+            builder.Services.AddSingleton(clock);
+        if (configured)
+        {
+            var source = Substitute.For<IMarketDataDependencySource>();
+            source.Name.Returns("fixture");
+            source.ScanAsync(Arg.Any<CancellationToken>()).Returns(
+                new MarketDataDependencyScan("fixture", MarketDataDependencyCoverageStatus.Complete, []));
+            builder.Services.AddSingleton(source);
+        }
         builder.Services.AddSingleton<IMarketDataPreservationHoldStore>(new FileMarketDataPreservationHoldStore(StorageRoot));
         builder.Services.AddSingleton(sp => new MarketDataDispositionAssessor(
             options, sp.GetRequiredService<IMarketDataPreservationHoldStore>(), sp.GetServices<IMarketDataDependencySource>()));
@@ -242,6 +452,8 @@ public sealed class StorageLifecycleEndpointsTests : TempDirectoryTestBase
         app.UseRateLimiter();
         app.Use((context, next) =>
         {
+            if (principalFlag is not null)
+                context.Items[principalFlag] = true;
             context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
             if (actor is not null)
                 context.Items[LoginSessionMiddleware.CurrentUserKey] = actor;

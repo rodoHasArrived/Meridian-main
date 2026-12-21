@@ -102,4 +102,30 @@ public sealed record AdjustedHistoricalBar(
 
 /// <summary>Window inferred from the requested endpoint. The feed does not echo a measured duration.</summary>
 public sealed record HistoricalAggregateWindow(
-    DateTimeOffset StartUtc, string RequestedInterval, TimeSpan Duration, string Session, bool Delayed);
+    DateTimeOffset StartUtc, string RequestedInterval, TimeSpan Duration, string Session, bool Delayed)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VolumeSession { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PriceSession { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VwapSession { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? Vwap { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TradeCount { get; init; }
+
+    /// <summary>Bind measured values and their populations without changing any legacy receipt.</summary>
+    public string MeasurementIdentitySuffix()
+    {
+        if (VolumeSession is null && PriceSession is null && VwapSession is null && Vwap is null && TradeCount is null)
+            return string.Empty;
+        static string Encode(string? field) => field is null ? "-" : FormattableString.Invariant($"{field.Length}:{field}");
+        return FormattableString.Invariant(
+            $"|measurements:v1|{StartUtc.UtcTicks}|{Duration.Ticks}|{Encode(RequestedInterval)}|{Encode(Session)}|{Delayed}|{Encode(VolumeSession)}|{Encode(PriceSession)}|{Encode(VwapSession)}|{Vwap:G29}|{TradeCount}");
+    }
+}

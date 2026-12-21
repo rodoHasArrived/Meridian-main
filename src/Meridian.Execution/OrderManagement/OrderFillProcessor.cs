@@ -3,6 +3,7 @@ using Meridian.Execution.Events;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
+using Meridian.FSharp.Trading;
 using Meridian.Ledger;
 using OrderStatus = Meridian.Execution.Sdk.OrderStatus;
 using ExecutionReportDeliveryException = Meridian.Execution.OrderManagementSystem.ExecutionReportDeliveryException;
@@ -31,7 +32,7 @@ internal sealed class OrderFillProcessor(
     private readonly OrderExecutionAudit _audit = audit;
     private readonly ILogger _logger = logger;
     private readonly ConcurrentDictionary<ExecutionReport, FillProcessingProgress> _fillProcessing = new();
-    private readonly ConcurrentDictionary<ExecutionReport, ExecutionReport> _pendingFillReservations = new();
+    private readonly ConcurrentDictionary<ExecutionReport, int> _pendingFillReservations = new();
     private readonly ConcurrentQueue<ExecutionReport> _completedFillReportOrder = new();
     private const int MaxTrackedFillReports = 4096;
 
@@ -41,7 +42,7 @@ internal sealed class OrderFillProcessor(
         // A fill flips the tracked order terminal before OrderFillProcessor.ProcessAsync applies it
         // to the portfolio. Reports whose precise increment is not tracked yet reserve
         // their whole reported fill; once tracked, the increment below supersedes them.
-        foreach (var pending in _pendingFillReservations.Values)
+        foreach (var pending in _pendingFillReservations.Keys)
         {
             if (_fillProcessing.ContainsKey(pending) || pending.FilledQuantity <= 0m)
             {
@@ -86,8 +87,21 @@ internal sealed class OrderFillProcessor(
         return reserving;
     }
 
-    internal void ReservePending(ExecutionReport report) => _pendingFillReservations[report] = report;
-    internal void ReleasePending(ExecutionReport report) => _pendingFillReservations.TryRemove(report, out _);
+    // An acknowledgement and its replay can overlap. One exposure, two independent
+    // owners: retiring the duplicate must not uncover the original's handoff.
+    internal void ReservePending(ExecutionReport report) =>
+        _pendingFillReservations.AddOrUpdate(report, 1, static (_, count) => count + 1);
+
+    internal void ReleasePending(ExecutionReport report)
+    {
+        while (_pendingFillReservations.TryGetValue(report, out var count))
+        {
+            if (count == 1
+                ? _pendingFillReservations.TryRemove(new KeyValuePair<ExecutionReport, int>(report, count))
+                : _pendingFillReservations.TryUpdate(report, count - 1, count))
+                return;
+        }
+    }
 
     internal HashSet<string> GetIncompleteOrderIds() => _pendingFillReservations.Keys
         .Concat(_fillProcessing.Where(static entry => !entry.Value.IsComplete).Select(static entry => entry.Key))
@@ -128,24 +142,29 @@ internal sealed class OrderFillProcessor(
         string? sessionId,
         ExecutionReport report,
         decimal previousFilledQuantity,
-        OrderState? acceptedOrder)
+        OrderState? acceptedOrder,
+        ExecutionReport? originalReport = null)
     {
+        // A cumulative average can be repriced only on the first attempt. Keep the
+        // original report as the reservation and retry key even after that advance.
+        var key = originalReport ?? report;
         var orderId = report.ClientOrderId ?? report.OrderId;
-        if (!_fillProcessing.TryGetValue(report, out var progress))
+        if (!_fillProcessing.TryGetValue(key, out var progress))
         {
-            // Gateways report FilledQuantity cumulatively (e.g. IB CumulativeQuantity,
-            // Alpaca filled_qty) while fill consumers treat each report as a discrete
-            // trade. The locally accepted quantity is authoritative when an amended
-            // order caps a broker report above the accepted order quantity.
-            var acceptedFilledQuantity = acceptedOrder?.FilledQuantity ?? report.FilledQuantity;
-
-            var incrementQuantity = acceptedFilledQuantity - previousFilledQuantity;
-            if (incrementQuantity <= 0m)
+            var delta = BrokerOrderRules.Increment(report, previousFilledQuantity, acceptedOrder?.FilledQuantity);
+            if (delta.IsNoFill)
                 return;
 
-            var fillIncrement = incrementQuantity == report.FilledQuantity
+            var fillIncrement = delta.Quantity == report.FilledQuantity
+                && delta.ReportType == report.ReportType && delta.Status == report.OrderStatus
                 ? report
-                : report with { FilledQuantity = incrementQuantity };
+                : report with
+                {
+                    FilledQuantity = delta.Quantity,
+                    ReportType = delta.ReportType,
+                    OrderStatus = delta.Status
+                };
+
             // This is the accepted order's retained admission identity, never an assertion
             // supplied by a gateway or a fresh ticker lookup after execution. Stamp before
             // both the durable session record and the portfolio mutation consume the fill.
@@ -160,16 +179,6 @@ internal sealed class OrderFillProcessor(
                 {
                     AccountingSecurityId = admittedSecurityId,
                     AccountingRunId = admittedRunId
-                };
-            }
-            if (fillIncrement.ReportType is not (ExecutionReportType.Fill or ExecutionReportType.PartialFill))
-            {
-                var isCompleteFill = report.OrderQuantity > 0m
-                    && acceptedFilledQuantity >= report.OrderQuantity;
-                fillIncrement = fillIncrement with
-                {
-                    ReportType = isCompleteFill ? ExecutionReportType.Fill : ExecutionReportType.PartialFill,
-                    OrderStatus = isCompleteFill ? OrderStatus.Filled : OrderStatus.PartiallyFilled
                 };
             }
 
@@ -240,10 +249,10 @@ internal sealed class OrderFillProcessor(
             }
 
             progress = _fillProcessing.GetOrAdd(
-                report,
+                key,
                 _ => new FillProcessingProgress(
                     fillIncrement,
-                    acceptedFilledQuantity,
+                    delta.CumulativeQuantity,
                     acceptedOrder,
                     sessionId));
         }
@@ -415,7 +424,7 @@ internal sealed class OrderFillProcessor(
             if (progress.SessionRecorded && progress.Delivery.IsComplete)
             {
                 progress.IsComplete = true;
-                TrackCompletedFill(report);
+                TrackCompletedFill(key);
             }
         }
         catch (AccountingHandoffException)

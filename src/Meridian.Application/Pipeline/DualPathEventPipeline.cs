@@ -705,7 +705,8 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryRouteTrade(in MarketEvent evt)
     {
-        if (evt.Payload is Trade trade)
+        // A raw hot-path struct cannot reproduce native identity, fractional shares or venue evidence.
+        if (evt.Payload is Trade { Origin: null, ExactSize: null } trade)
         {
             var symbolHash = _symbolTable.GetOrAdd(evt.Symbol);
             if (!HotPathProvenance.Bind(_tradeProvenance, symbolHash, in evt))
@@ -733,7 +734,7 @@ public sealed class DualPathEventPipeline : IMarketEventPublisher, IBackpressure
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryRouteQuote(in MarketEvent evt)
     {
-        if (evt.Payload is BboQuotePayload quote)
+        if (evt.Payload is BboQuotePayload { Origin: null, IsTwoSided: true } quote)
         {
             var symbolHash = _symbolTable.GetOrAdd(evt.Symbol);
             if (!HotPathProvenance.Bind(_quoteProvenance, symbolHash, in evt))

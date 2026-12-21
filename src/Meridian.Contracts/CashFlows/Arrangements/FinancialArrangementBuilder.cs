@@ -115,9 +115,6 @@ public static class FinancialArrangementBuilder
                     Error("IndexRequired", "floating.indexName", "Name the reference rate index.");
                 if (!Enum.IsDefined(f.FloorCapBasis))
                     Error("FloorCapBasisInvalid", "floating.floorCapBasis", "Unknown floor/cap basis.");
-                else if (f.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate && (f.Floor is not null || f.Cap is not null))
-                    Unsupported("FloorCapBasisUnsupported", "floating.floorCapBasis",
-                        "The shared engine bounds the all-in rate (reference plus spread); a floor or cap on the reference rate alone is not modeled.");
                 CheckRate(f.Spread, "floating.spread", allowNegative: true);
                 CheckRate(f.Floor, "floating.floor", allowNegative: true);
                 CheckRate(f.Cap, "floating.cap", allowNegative: true);
@@ -138,6 +135,23 @@ public static class FinancialArrangementBuilder
                 }
                 if (fixings.Where(x => x is not null).Select(x => x.ResetDate).Distinct().Count() != fixings.Count(x => x is not null))
                     Error("FixingDuplicate", "floating.fixings", "Each reset date may carry one fixing.");
+                var steps = f.SpreadSteps;
+                if (steps is { Count: 0 })
+                    Error("SpreadStepsEmpty", "floating.spreadSteps", "Omit spread steps rather than sending an empty list.");
+                else if (steps is { Count: > MaxRows })
+                    Error("TooManyRows", "floating.spreadSteps", $"At most {MaxRows} spread steps are supported.");
+                foreach (var step in steps ?? [])
+                {
+                    if (step is null)
+                    { Error("SpreadStepInvalid", "floating.spreadSteps", "A spread step row is empty."); continue; }
+                    if (step.EffectiveDate <= d.StartDate || step.EffectiveDate >= d.MaturityDate)
+                        Error("SpreadStepOutsideTerm", "floating.spreadSteps", $"The {step.EffectiveDate:yyyy-MM-dd} spread step must take effect strictly inside the term.");
+                    if (string.IsNullOrWhiteSpace(step.Reason))
+                        Error("SpreadStepReasonRequired", "floating.spreadSteps", "Each spread step records the clause or reason it comes from.");
+                    CheckRate(step.Spread, "floating.spreadSteps", allowNegative: true);
+                }
+                if (steps is not null && steps.Where(x => x is not null).Select(x => x.EffectiveDate).Distinct().Count() != steps.Count(x => x is not null))
+                    Error("SpreadStepDuplicate", "floating.spreadSteps", "Two spread steps cannot take effect on the same date.");
             }
             if (d.RateRevisions is { Count: > 0 })
                 Unsupported("RateRevisionUnsupportedForFloating", "rateRevisions", "Rate revisions apply to fixed-rate templates; amend a floating arrangement's spread as a new definition.");
@@ -258,6 +272,7 @@ public static class FinancialArrangementBuilder
             if (prepayment.FeeRate is not null && fees.Any(f => f is not null && string.Equals(f.FeeId, prepayment.EffectiveFeeId, StringComparison.Ordinal)))
                 Error("FeeIdDuplicate", "prepayment.feeId", $"The prepayment fee identifier {prepayment.EffectiveFeeId} is already used by another fee.");
         }
+        FinancialArrangementCapitalizedInterest.Validate(d, template, issues);
         return issues;
     }
 
@@ -311,12 +326,19 @@ public static class FinancialArrangementBuilder
             Resets: d.Floating?.Fixings is { Count: > 0 } fixings
                 ? fixings.OrderBy(x => x.ResetDate).Select(x => new StructuredCashFlowResetFixing(x.ResetDate, ToFraction(x.Rate, unit))).ToArray()
                 : null,
-            Floor: ToFraction(d.Floating?.Floor, unit),
-            Cap: ToFraction(d.Floating?.Cap, unit),
+            // The stated basis decides which engine bound carries the floor and cap; never both.
+            Floor: d.Floating?.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate ? null : ToFraction(d.Floating?.Floor, unit),
+            Cap: d.Floating?.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate ? null : ToFraction(d.Floating?.Cap, unit),
+            PikFraction: FinancialArrangementCapitalizedInterest.Fraction(d),
             Amortization: amortization,
             // The right and its fee are engine terms; with no selected prepayment neither changes cash.
             PrepaymentAllowed: d.Prepayment is not null,
-            PrepaymentPenaltyRate: ToFraction(d.Prepayment?.FeeRate, unit) ?? 0m);
+            PrepaymentPenaltyRate: ToFraction(d.Prepayment?.FeeRate, unit) ?? 0m,
+            ReferenceFloor: d.Floating?.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate ? ToFraction(d.Floating.Floor, unit) : null,
+            ReferenceCap: d.Floating?.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate ? ToFraction(d.Floating.Cap, unit) : null,
+            SpreadSteps: d.Floating?.SpreadSteps is { Count: > 0 } spreadSteps
+                ? spreadSteps.OrderBy(x => x.EffectiveDate).Select(x => new ContractualSpreadStep(x.EffectiveDate, ToFraction(x.Spread, unit)!.Value * 10000m)).ToArray()
+                : null);
         var exerciseEntries = (d.Calls ?? []).OrderBy(c => c.FirstCallDate).Select(c => new ContractualExerciseEntry(CashFlowExerciseSide.Call, c.FirstCallDate, null,
                 CashFlowExerciseStyle.Bermudan, c.CleanPricePercentOfPar, StreamId))
             // Holder puts map onto the engine's existing Put side with the same Bermudan coupon-date grid.
@@ -353,6 +375,19 @@ public static class FinancialArrangementBuilder
             }
             ContractualCashFlowEngine.Validate(contract, new ContractualCashFlowRequest(d.StartDate, Midnight(d.StartDate)));
             ContractualCashFlowEngine.ValidateScheduleShape(contract, stream);
+            if (stream.SpreadSteps is { Count: > 0 } engineSteps)
+            {
+                // Period-boundary election: a step changes the spread from an accrual start, so no
+                // period is split between two spreads without a stated split-accrual method.
+                var starts = ContractualCashFlowEngine.AccrualPeriods(contract, stream, calendars).Select(p => p.AccrualStart).ToHashSet();
+                var offBoundary = engineSteps.Where(x => !starts.Contains(x.EffectiveDate)).ToArray();
+                if (offBoundary.Length > 0)
+                {
+                    diagnostics.Add(new("SpreadStepNotOnAccrualStart", ArrangementDiagnosticSeverity.Error, "floating.spreadSteps",
+                        $"Spread steps must take effect on an accrual period start; {string.Join(", ", offBoundary.Select(x => x.EffectiveDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)))} fall inside a period. Accrual starts: {string.Join(", ", starts.Order().Select(x => x.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)))}."));
+                    return (null, diagnostics);
+                }
+            }
         }
         catch (ArgumentException ex)
         {
@@ -448,6 +483,8 @@ public static class FinancialArrangementBuilder
             diagnostics.Add(new("FeePaidBeforeAccrualEnd", ArrangementDiagnosticSeverity.Unsupported, "fees", "Annual balance fees require payment on or after the accrual end."));
         if (feePeriods is not null && result.IsCalculated && asOf > d.MaturityDate && feePeriods.All(p => p.PaymentDate < asOf))
             diagnostics.Add(new("AsOfAfterMaturity", ArrangementDiagnosticSeverity.Error, "asOfDate", "No contractual payment remains on or after the as-of date."));
+        if (result.IsCalculated && d.CapitalizedInterest is not null)
+            FinancialArrangementCapitalizedInterest.ValidateResolvedSchedule(result, diagnostics);
         if (!result.IsCalculated || Blocking(diagnostics))
             return new(d, hash, asOf, diagnostics, Capabilities(d, diagnostics, contract, result), [], null, exportableContract, result, assumptions);
 
@@ -581,13 +618,21 @@ public static class FinancialArrangementBuilder
         if (HasOpeningBalanceFee(d))
             list.Add("Annual fees accrue on the balance after movements effective at each loan accrual start, using the loan day count and payment date. The arrangement cash flows include these fees.");
         if (d.Floating is { } f)
-            list.Add($"Floating: {f.IndexName} plus spread; floor/cap bound the {f.FloorCapBasis} rate. Rate scenario: {request.RateScenario}.");
+        {
+            list.Add(f.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate
+                ? $"Floating: {f.IndexName} plus spread; any floor/cap bounds the {f.IndexName} reference rate before the spread is added. Rate scenario: {request.RateScenario}."
+                : $"Floating: {f.IndexName} plus spread; any floor/cap bounds the all-in rate (reference plus spread). Rate scenario: {request.RateScenario}.");
+            if (f.SpreadSteps is { Count: > 0 } spreadSteps)
+                list.Add($"Spread steps: {string.Join("; ", spreadSteps.Where(x => x is not null).OrderBy(x => x.EffectiveDate).Select(x => FormattableString.Invariant($"{x.Spread} {d.RateUnit} from {x.EffectiveDate:yyyy-MM-dd} ({x.Reason})")))}. Each applies from that accrual start until the next step.");
+        }
         if (d.Puts is { Count: > 0 } puts)
             list.Add($"Holder put right(s) from {string.Join(", ", puts.Where(p => p is not null).OrderBy(p => p.FirstPutDate).Select(p => FormattableString.Invariant($"{p.FirstPutDate:yyyy-MM-dd} at {p.CleanPricePercentOfPar}% of par")))} retained; no put is assumed.");
         if (d.Prepayment is { } prepayment)
             list.Add(prepayment.FeeRate is { } feeRate
                 ? $"Voluntary prepayment right retained, with a {feeRate} {d.RateUnit} early-repayment fee on prepaid principal; no prepayment is assumed."
                 : "Voluntary prepayment right retained without an early-repayment fee; no prepayment is assumed.");
+        if (d.CapitalizedInterest is { } pik)
+            list.Add(FinancialArrangementCapitalizedInterest.Assumption(pik));
         return list;
     }
 
@@ -636,6 +681,8 @@ public static class FinancialArrangementBuilder
             list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), new("VoluntaryPrepayment", ArrangementSupportLevel.Partial,
                 "A prepayment right and its early-repayment fee are retained; the projection runs on the contractual schedule and never assumes prepayment. "
                 + "Hypothetical prepayment scenarios on scheduled payment dates are available separately; behavioural prepayment speeds and fee accounting are not."));
+        if (d.CapitalizedInterest is not null)
+            list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), FinancialArrangementCapitalizedInterest.Capability(calculated));
         return list;
     }
 

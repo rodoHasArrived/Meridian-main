@@ -34,7 +34,8 @@ const AUTHORITY_LABELS: Record<MarketDataRetentionPolicyAuthority, string> = {
   HostConfiguration: "Host configuration",
   MaintenanceScheduleOverride: "Maintenance schedule override",
   ImplicitDefault: "Built-in fallback (not configured)",
-  OperatorWhatIf: "What-if (not host policy)"
+  OperatorWhatIf: "What-if (not host policy)",
+  OrphanCleanup: "Orphan cleanup (not a retention period)"
 };
 
 export function dispositionDecisionLabel(decision: string): string {

@@ -6,10 +6,6 @@ namespace Meridian.Storage.Ledger;
 /// <summary>Append-only checks shared by the file and PostgreSQL accrual-schedule stores.</summary>
 public static class IntercompanyAccrualScheduleStoreRules
 {
-    public static string Tenant(string tenantId) => string.IsNullOrWhiteSpace(tenantId) || tenantId.Trim().Equals("all", StringComparison.OrdinalIgnoreCase)
-        ? throw new UnauthorizedAccessException("A single tenant scope is required.")
-        : tenantId.Trim().ToLowerInvariant();
-
     /// <summary>True for an identical retry of the current version; otherwise <paramref name="next"/> must append exactly one step.</summary>
     public static bool IsIdenticalRetry(IntercompanyAccrualScheduleDto? current, IntercompanyAccrualScheduleDto next, long expectedVersion)
     {
@@ -29,7 +25,7 @@ public static class IntercompanyAccrualScheduleStoreRules
 
     public static void RequireTenant(string tenant, IntercompanyAccrualScheduleDto schedule)
     {
-        if (!string.Equals(Tenant(schedule.TenantId), tenant, StringComparison.Ordinal))
+        if (!string.Equals(IntercompanyTenantScope.RequireSingle(schedule.TenantId), tenant, StringComparison.Ordinal))
             throw new UnauthorizedAccessException("The schedule belongs to a different tenant.");
     }
 

@@ -114,17 +114,18 @@ public sealed class FinancialArrangementBuilderTests
 
         preview.IsCalculated.Should().BeTrue();
         At(preview, new DateOnly(2026, 4, 1), ArrangementCashFlowComponent.Interest).Should().Be(expectedInterest);
-        preview.Assumptions.Should().Contain(a => a.Contains("floor/cap bound the AllInRate rate"));
+        preview.Assumptions.Should().Contain(a => a.Contains("bounds the all-in rate (reference plus spread)"));
     }
 
     [Fact]
-    public void E_reference_rate_floor_is_refused_rather_than_treated_as_all_in()
+    public void E_reference_rate_floor_is_calculated_on_the_reference_not_approximated_as_all_in()
     {
+        // Reference 2% floored at 4% on the reference, plus 1% spread: 5% → 200,000 × 0.05 × 90/360 = 2,500.
         var preview = FinancialArrangementBuilder.Preview(new(Floating(2m, 1m, floor: 4m, basis: ArrangementFloorCapBasis.ReferenceRate)));
 
-        preview.IsValid.Should().BeFalse();
-        preview.Contract.Should().BeNull();
-        preview.Diagnostics.Should().ContainSingle(d => d.Code == "FloorCapBasisUnsupported" && d.Severity == ArrangementDiagnosticSeverity.Unsupported);
+        preview.IsCalculated.Should().BeTrue();
+        At(preview, new DateOnly(2026, 4, 1), ArrangementCashFlowComponent.Interest).Should().Be(2_500m);
+        preview.Diagnostics.Should().NotContain(d => d.Code == "FloorCapBasisUnsupported");
     }
 
     [Fact]
@@ -745,6 +746,34 @@ public sealed class FinancialArrangementBuilderTests
         FinancialArrangementTemplates.All.Select(t => t.TemplateId).Should().OnlyHaveUniqueItems().And.HaveCount(4);
         FinancialArrangementTemplates.All.Should().OnlyContain(t => t.Limitations.Any(l => l.Contains("Hypothetical only")));
         FinancialArrangementTemplates.Find(FinancialArrangementTemplates.FloatingRateLoan)!.FloatingRate.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Preview_ExplicitRepaymentBetweenPaymentDates_SplitsAccrualAndPaysInterestOnTheNextPaymentDate()
+    {
+        // 100,000 at 6% 30/360 annual to 2029; repay 30,000 on 2027-06-15 and 20,000 on 2028-01-01; 50,000 balloon.
+        // Year 2 accrues 100,000 × 6% × 164/360 = 2,733.33… to the mid-period repayment, then
+        // 70,000 × 6% × 196/360 = 2,286.66…; together 5,020.00, paid on 2028-01-01 with the scheduled 20,000.
+        // Year 1 interest 6,000; year 3 interest 50,000 × 6% = 3,000. Interest 14,020; principal 100,000.
+        var definition = new FinancialArrangementDefinition(FinancialArrangementTemplates.FixedRateAmortizingLoan,
+            "Synthetic sculpted loan", "USD", new DateOnly(2026, 1, 1), new DateOnly(2029, 1, 1), 100_000m, 12,
+            DayCountConvention.Thirty360, ArrangementRateUnit.Percent,
+            new(ArrangementRepaymentKind.ExplicitSchedule, Schedule: [new(new DateOnly(2027, 6, 15), 30_000m), new(new DateOnly(2028, 1, 1), 20_000m)]),
+            FixedRate: 6m);
+
+        var preview = FinancialArrangementBuilder.Preview(new(definition));
+
+        preview.IsCalculated.Should().BeTrue(string.Join("; ", preview.Diagnostics.Select(d => d.Message)));
+        preview.Diagnostics.Should().ContainSingle(d => d.Code == "BalloonAtMaturity" && d.Severity == ArrangementDiagnosticSeverity.Info);
+        preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Interest)
+            .Select(l => (l.Date, l.Amount)).Should().Equal(
+                (new DateOnly(2027, 1, 1), 6_000m), (new DateOnly(2028, 1, 1), 5_020m), (new DateOnly(2029, 1, 1), 3_000m));
+        preview.CashFlows.Where(l => l.Component == ArrangementCashFlowComponent.Principal)
+            .Select(l => (l.Date, l.Amount)).Should().Equal(
+                (new DateOnly(2027, 6, 15), 30_000m), (new DateOnly(2028, 1, 1), 20_000m), (new DateOnly(2029, 1, 1), 50_000m));
+        preview.Totals!.Interest.Should().Be(14_020m);
+        preview.Totals.Principal.Should().Be(100_000m);
+        preview.Totals.FinalBalance.Should().Be(0m);
     }
 
     private static DateTimeOffset FinancialArrangementBuilder_Midnight(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);

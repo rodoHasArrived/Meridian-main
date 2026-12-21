@@ -31,12 +31,14 @@ do_not_edit: true
 | `SRC-APP` | Meridian application layer | `W12-ENTITY-001` | Effective entity lifecycle and audited book-control migration |
 | `SRC-APP` | Meridian application layer | `W12-ICPAIR-001` | Durable reviewed counterpart proposals and aged intercompany breaks |
 | `SRC-APP` | Meridian application layer | `W12-ICINCOME-001` | Policy-governed intercompany revenue and expense elimination |
+| `SRC-BACKTESTING` | Meridian backtesting | `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `SRC-BACKTESTING` | Meridian backtesting | `W3-CONT-001` | Research to paper continuity |
 | `SRC-BACKTESTING` | Meridian backtesting | `W5-MASSET-001` | Multi-asset operational coverage proof lane |
 | `SRC-BACKTESTING` | Meridian backtesting | `W6-BTSTUDIO-001` | Backtesting studio evidence loop |
 | `SRC-BACKTESTING` | Meridian backtesting | `W10-PERF-001` | Portfolio and investor return measurement |
 | `SRC-BACKTESTING-SDK` | Backtesting SDK | `W6-BTSTUDIO-001` | Backtesting studio evidence loop |
 | `SRC-CONNECTIVITY-FIX` | FIX drop-copy connectivity | `W7-LIVE-001` | Live-readiness governance |
+| `SRC-CONTRACTS` | Meridian contracts | `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `SRC-CONTRACTS` | Meridian contracts | `W10-STRESS-001` | Bounded portfolio rate and credit stress with comparable retained evidence |
 | `SRC-CONTRACTS` | Meridian contracts | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `SRC-CONTRACTS` | Meridian contracts | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
@@ -134,6 +136,8 @@ do_not_edit: true
 | `SRC-FSHARP-DIRECTLENDING` | FSharp direct lending aggregates | `W4-RPT-001` | Governed report pack readiness |
 | `SRC-FSHARP-LEDGER` | FSharp ledger | `W4-RECON-001` | Portfolio ledger reconciliation readiness |
 | `SRC-FSHARP-LEDGER` | FSharp ledger | `W4-RPT-001` | Governed report pack readiness |
+| `SRC-FSHARP-PRICING` | FSharp pricing | `W2-TRD-001` | Paper trading cockpit reliability |
+| `SRC-FSHARP-PRICING` | FSharp pricing | `W3-CONT-001` | Research to paper continuity |
 | `SRC-FSHARP-TRADING` | FSharp trading | `W2-TRD-001` | Paper trading cockpit reliability |
 | `SRC-FSHARP-TRADING` | FSharp trading | `W3-CONT-001` | Research to paper continuity |
 | `SRC-HOST` | Meridian host | `W1-DATA-001` | Provider trust gate and data confidence baseline |
@@ -182,6 +186,7 @@ do_not_edit: true
 | `SRC-STORAGE-ACCOUNTING` | Meridian accounting persistence adapters | `W4-RPT-001` | Governed report pack readiness |
 | `SRC-STORAGE-ACCOUNTING` | Meridian accounting persistence adapters | `W5-ACCT-001` | Accounting records and operational evidence |
 | `SRC-STORAGE-ACCOUNTING` | Meridian accounting persistence adapters | `W9-ASSET-010` | Asset Accounting Event Spine and atomic lot posting |
+| `SRC-STRATEGIES` | Meridian strategies | `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `SRC-STRATEGIES` | Meridian strategies | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `SRC-STRATEGIES` | Meridian strategies | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |
 | `SRC-STRATEGIES` | Meridian strategies | `W3-CONT-001` | Research to paper continuity |
@@ -209,6 +214,7 @@ do_not_edit: true
 | `SRC-UI-DASHBOARD` | Browser workstation dashboard | `W6-BTSTUDIO-001` | Backtesting studio evidence loop |
 | `SRC-UI-DASHBOARD` | Browser workstation dashboard | `W12-ENTITY-001` | Effective entity lifecycle and audited book-control migration |
 | `SRC-UI-DASHBOARD` | Browser workstation dashboard | `W12-ICPAIR-001` | Durable reviewed counterpart proposals and aged intercompany breaks |
+| `SRC-UI-SERVICES` | UI services | `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `SRC-UI-SERVICES` | UI services | `W2-TRD-001` | Paper trading cockpit reliability |
 | `SRC-UI-SERVICES` | UI services | `W2-PROMO-001` | Paper promotion evidence and operator acceptance |
 | `SRC-UI-SERVICES` | UI services | `W3-CONT-001` | Research to paper continuity |
@@ -245,6 +251,7 @@ do_not_edit: true
 | `SRC-UI-SHARED` | UI shared contracts | `W12-ENTITY-001` | Effective entity lifecycle and audited book-control migration |
 | `SRC-UI-SHARED` | UI shared contracts | `W12-ICPAIR-001` | Durable reviewed counterpart proposals and aged intercompany breaks |
 | `SRC-UI-SHARED` | UI shared contracts | `W12-ICINCOME-001` | Policy-governed intercompany revenue and expense elimination |
+| `SRC-WPF` | WPF workstation | `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `SRC-WPF` | WPF workstation | `W14-ATTEST-001` | Single-principal attestation for governed approvals in the single-operator envelope |
 | `SRC-WPF` | WPF workstation | `W9-GOV-008` | Route-level authorization, fail-closed tenancy, and hash-chained accounting audit |
 | `SRC-WPF` | WPF workstation | `W4-RECON-001` | Portfolio ledger reconciliation readiness |

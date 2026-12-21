@@ -23,6 +23,13 @@ internal sealed class PolygonContractReference
     [JsonPropertyName("underlying_type")] public string? UnderlyingType { get; set; }
     [JsonPropertyName("cfi")] public string? Cfi { get; set; }
     [JsonPropertyName("additional_underlyings")] public JsonElement? AdditionalUnderlyings { get; set; }
+    [JsonPropertyName("company_ticker")] public string? CompanyTicker { get; set; }
+    [JsonPropertyName("metric")] public string? Metric { get; set; }
+    [JsonPropertyName("reporting_period")] public string? ReportingPeriod { get; set; }
+    [JsonPropertyName("report_time")] public string? ReportTime { get; set; }
+    [JsonPropertyName("scale")] public decimal? Scale { get; set; }
+    [JsonPropertyName("primary_exchange")] public string? PrimaryExchange { get; set; }
+    [JsonPropertyName("correction")] public int? Correction { get; set; }
 }
 
 internal sealed class PolygonSingleContractResponse

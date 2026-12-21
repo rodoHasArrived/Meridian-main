@@ -6,7 +6,7 @@ module_id: SRC-QUANTSCRIPT
 path: src/Meridian.QuantScript
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.QuantScript
@@ -28,6 +28,17 @@ Security Master reads use Contracts-owned query interfaces. QuantScript does not
 - Script runtime, command, and strategy analytics support files.
 
 ## Important workflows
+
+Use `returns.CompareWith(benchmark)` for compounded returns, risk-adjusted ratios,
+drawdown duration and benchmark sensitivities. `returns.RollingComparison(benchmark, 20)`
+emits one trailing result per complete 20-observation window. Supply arithmetic
+returns with identical, strictly increasing dates. Neither method discards unmatched
+observations. Use `WithOrderBookReplay(policy)` to select the SDK's shared-depth
+simulation for a backtest.
+
+The historical trade API resolves retained trade corrections against the native print identity,
+including changes on an adjacent UTC day. `ScriptTrade.Size` is the effective decimal quantity.
+`ExactSize` is nullable so the caller can identify legacy observations.
 
 Use this module for QuantScript execution, strategy scripting, and strategy analysis support.
 
@@ -63,10 +74,18 @@ containment. Normal build and publish targets place a complete worker artifact u
 `workers/quant-script`; missing worker/runtime artifacts or failed containment cause the run to
 fail closed.
 
-Immediately before launch, `Meridian.ProcessIsolation.WorkerProcessLauncher` clears the inherited
-environment for QuantScript, Nautilus and desktop RunMat workers. Only runtime roots, system,
-home and temporary directories are retained. The launcher disables .NET telemetry and startup banners.
-Provider variables and `MDC_*` settings stay in the host.
+The HTTP run route requires the explicit `ExecuteResearchCode` permission. No built-in role grants
+it. Quant Lab remains disabled unless the host enables it, and production, packaged and customer
+hosts still reject it. The trusted Windows desktop runner uses Job Objects with local file and
+network access. Web registration rejects `TrustedLocalExecution`.
+
+The web worker requires Linux, `/usr/bin/bwrap`, unprivileged user namespaces and a framework-dependent
+worker sidecar. Other platforms refuse web execution. The sandbox has a private network, process tree
+and temporary home. It receives the runtime and worker binaries read-only. The host data root, secrets
+and configuration stay outside. To run file-backed backtests, list individual market data files under
+`QuantScript:WorkerDataFiles`, for example `["XYZ/XYZ_bars_2024-01-02.jsonl"]`. Paths use forward slashes
+relative to `DefaultDataRoot`. The worker sees only these files under `/data`, read-only. The default
+list is empty. Every submitted script can read every file you select.
 
 The parent and worker communicate over inherited anonymous pipes with a length-prefixed,
 versioned, bounded JSON protocol. Standard output and error are separate bounded streams and are
@@ -82,18 +101,19 @@ external side effects from earlier cells; notebook authors should keep setup cel
 
 The host admits at most two concurrent workers and eight queued requests by default. It kills the
 complete child tree on cancellation, timeout, protocol/output violation, aggregate memory/CPU/process
-breach, or host-data RPC quota violation. Windows Job Objects apply kill-on-close plus hard aggregate
-memory, CPU-time, and active-process limits; Linux uses aggregate `/proc` tree observation and
-recursive termination as a portable fallback. `RequireHardResourceLimits=true` fails worker startup
-outside the current Windows Job Object implementation. A deliberately escaping descendant can still
-race the short interval between process creation and containment assignment.
+breach, or host-data RPC quota violation. `RequireHardResourceLimits` defaults to true. For web workers,
+delegate a cgroup v2 subtree at `/sys/fs/cgroup/meridian-quantscript` or set `LinuxCgroup` to a
+relative subtree name. Enable the memory, CPU and pids controllers for children and permit the host
+to move the launcher there. Each run uses its own memory limit with swap disabled, a CPU quota
+derived from the run budget and timeout, and a task limit with 64 extra slots for runtime threads.
+The host also polls process count and aggregate CPU time. If setup fails the host withholds the
+request. An explicit `RequireHardResourceLimits=false` permits polling alone for resource limits
+while retaining the web sandbox.
 
 Host-data RPC is preflighted before provider access for total calls, distinct symbols, and date
 range. Returned records are counted before JSON serialization, and source-generated JSON writes into
 a bounded stream so an oversized response is stopped before the configured aggregate response-byte
-budget can be materialized. These controls do not remove the launching user's file/network
-permissions. `EnableUnsafeScripts` remains a trust decision, and production/customer composition
-continues to reject Quant Lab pending certification of a hardened deployment profile.
+budget can be materialized. `EnableUnsafeScripts` controls the advisory source checks only.
 
 ### Static parameter discovery
 
@@ -120,7 +140,7 @@ of the active contract (byte values are decimal JSON numbers):
     "MaxMemoryDeltaBytes": 402653184,
     "MaxWorkerCpuTimeSeconds": 60,
     "MaxWorkerProcessCount": 1,
-    "RequireHardResourceLimits": false,
+    "RequireHardResourceLimits": true,
     "MaxConcurrentWorkers": 2,
     "MaxQueuedWorkerRequests": 8,
     "WorkerQueueWaitTimeoutMilliseconds": 30000,

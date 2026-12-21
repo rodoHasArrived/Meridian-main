@@ -449,6 +449,65 @@ describe("Strategy Builder studies: parameter sweep", () => {
 });
 
 describe("Strategy Builder studies: walk-forward", () => {
+  it("takes a rolling pair selection into a separate fixed backtest only after explicit editing", async () => {
+    const user = userEvent.setup();
+    const periods = [
+      ["2024-01-01", "2024-06-28", "2024-06-29", "2024-09-29"],
+      ["2024-04-03", "2024-09-29", "2024-09-30", "2024-12-31"]
+    ];
+    const observations = periods.map(([trainFrom, trainTo, testFrom, testTo], index) => ({
+      index, trainFrom, trainTo, testFrom, testTo, selectedParameters: { window: index ? 20 : 10 },
+      trainObjective: 50, testObjective: index ? -5 : 15, tradingDays: 62, netPnl: 100,
+      trainRunsFailed: 0, status: "Measured" as const, result: index ? -5 : 15,
+      ruleContribution: index ? -5 : 15, withoutWindow: index ? 15 : -5
+    }));
+    vi.mocked(runStrategyBuilderWalkForward).mockResolvedValue({
+      validation: runnable, objective: "RuleContribution", outOfSampleClosedTrades: 12,
+      windows: observations.map(row => ({
+        ...row, test: { ...researchRun(row.selectedParameters, row.result, 100, row.result),
+          summary: { netPnl: 100, tradingDays: 62 } as StrategyBuilderBacktestSummary }
+      })),
+      diagnostics: { windows: observations, basis: "RuleContribution", datasetIdentity: null, complete: true,
+        total: 10, strongestIndex: 0, withoutStrongest: -5, dependsOnStrongest: true,
+        pairedObjectives: 2, measuredWindows: 2, positiveWindows: 1 }
+    });
+    vi.mocked(runStrategyBuilderBacktest).mockResolvedValue({ validation: runnable, error: "Synthetic feed unavailable" });
+    await openStudies(user);
+    await user.click(studies().getByRole("tab", { name: "Walk-forward" }));
+    await user.click(studies().getByRole("checkbox", { name: "Vary window" }));
+    const update = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    update("Values for window", "10, 20");
+    update("Training period (days)", "180");
+    update("Test period (days)", "93");
+    await user.click(studies().getByRole("button", { name: /Run walk-forward study/ }));
+    const copy = { name: "Copy window = 10 to editor" };
+    await studies().findByRole("button", copy);
+    expect(studies().getByText(/Selection changed in 1 of 1/)).toBeInTheDocument();
+    for (const [label, edit, original] of [
+      ["Test period (days)", "90", "93"], ["Values for window", "10, 30", "10, 20"],
+      ["To date", "2024-12-30", "2024-12-31"],
+      ["Choose in training, and report in testing, by", "NetPnl", "RuleContribution"]
+    ]) {
+      update(label, edit);
+      expect(studies().queryByRole("button", copy)).not.toBeInTheDocument();
+      expect(studies().getByText("Walk-forward inputs have changed")).toBeInTheDocument();
+      update(label, original);
+    }
+    await user.click(studies().getByRole("button", copy));
+    expect(studies().queryByRole("button", copy)).not.toBeInTheDocument();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    expect(runStrategyBuilderBacktest).not.toHaveBeenCalled();
+    expect(runStrategyBuilderWalkForward).toHaveBeenCalledTimes(1);
+    const backtest = screen.getByRole("button", { name: /Run research backtest/ });
+    await waitFor(() => expect(backtest).toBeEnabled());
+    await user.click(backtest);
+    await waitFor(() => expect(runStrategyBuilderBacktest).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(runStrategyBuilderBacktest).mock.calls[0][0]).toEqual({
+      ...backtestRequest, includeDailySeries: true, definition: { ...definition, parameters: { window: 10, threshold: 1.5 } }
+    });
+    expect(observations[1].selectedParameters.window).toBe(20);
+  });
+
   it("states windows times runs, posts the periods, and shows out-of-sample totals beside the training figure", async () => {
     const user = userEvent.setup();
     vi.mocked(runStrategyBuilderWalkForward).mockResolvedValue(walkForwardResponse);

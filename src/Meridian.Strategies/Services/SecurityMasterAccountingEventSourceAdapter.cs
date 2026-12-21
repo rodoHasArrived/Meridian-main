@@ -1,25 +1,31 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Strategies.Services;
 
 /// <summary>Assembles period accounting-event inputs from Security Master and asset-operations services.</summary>
-public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMasterAccountingEventSourceAdapter
+public sealed partial class SecurityMasterAccountingEventSourceAdapter : ISecurityMasterAccountingEventSourceAdapter
 {
     private readonly ISecurityMasterQueryService? _securityMasterQueryService;
     private readonly IAssetOperationsQueryService? _assetOperationsQueryService;
     private readonly ISecurityActualCashActivitySource? _actualCashActivitySource;
     private readonly ISecurityTermsValidTimeReader? _validTime;
+    private readonly IBondWorkflowService? _bondWorkflow;
+    private readonly IAccountBondHoldingsSource? _holdings;
 
     public SecurityMasterAccountingEventSourceAdapter(
         ISecurityMasterQueryService? securityMasterQueryService = null,
         IAssetOperationsQueryService? assetOperationsQueryService = null,
         ISecurityActualCashActivitySource? actualCashActivitySource = null,
-        ISecurityTermsValidTimeReader? validTime = null)
+        ISecurityTermsValidTimeReader? validTime = null,
+        IBondWorkflowService? bondWorkflow = null,
+        IAccountBondHoldingsSource? holdings = null)
     {
         _securityMasterQueryService = securityMasterQueryService;
         _assetOperationsQueryService = assetOperationsQueryService;
@@ -27,6 +33,8 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         // ADR-034: with a valid-time reader the accrual reads the terms valid at period end; without
         // one it reads the latest recorded terms, as before.
         _validTime = validTime;
+        _bondWorkflow = bondWorkflow;
+        _holdings = holdings;
     }
 
     public async Task<SecurityMasterAccountingEventRequest?> BuildRequestAsync(
@@ -78,6 +86,7 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         var securities = definitions.Values
             .Select(definition => ToAccountingSecurity(definition) with
             {
+                SourceVersion = definition.Version,
                 TermsValidity = histories.GetValueOrDefault(definition.SecurityId)?.Validity,
                 TermsHistory = histories.GetValueOrDefault(definition.SecurityId)
             })
@@ -123,14 +132,19 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
             return null;
         }
 
-        // Without a source the request carries no actual activity, exactly as before. With one,
-        // an empty result is still passed: it states that no income or principal cash was reported.
-        // The source takes an inclusive last day. Accounting uses [periodStart, periodEnd).
-        var actualActivity = _actualCashActivitySource is null
+        var knownAt = (detail.Portfolio?.AsOf ?? detail.Ledger?.AsOf ?? detail.Summary.CompletedAt ?? detail.Summary.StartedAt).ToUniversalTime();
+        await ResolveCouponSchedulesAsync(resolvedPositions, securities, coverage, periodStart, periodEnd, knownAt, ct).ConfigureAwait(false);
+
+        // Cash sources use an inclusive last day. A null source and an empty successful
+        // response are distinct, including for partially covered multi-account runs.
+        var lastCashDateInclusive = periodEnd.AddDays(-1);
+        var cash = _actualCashActivitySource is ICoveredSecurityActualCashActivitySource covered
+            ? await covered.GetEvidenceAsync(resolvedPositions, periodStart, lastCashDateInclusive, ct).ConfigureAwait(false)
+            : null;
+        var actualActivity = cash?.Rows ?? (_actualCashActivitySource is null
             ? null
-            : await _actualCashActivitySource
-                .GetActualActivityAsync(resolvedPositions, periodStart, periodEnd.AddDays(-1), ct)
-                .ConfigureAwait(false);
+            : await _actualCashActivitySource.GetActualActivityAsync(resolvedPositions, periodStart, lastCashDateInclusive, ct)
+                .ConfigureAwait(false));
 
         return new SecurityMasterAccountingEventRequest(
             request.RunId,
@@ -142,6 +156,7 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
             ActualActivity: actualActivity,
             AmountTolerance: request.AmountTolerance)
         {
+            UnavailableCashAccounts = cash?.UnavailableAccounts,
             SourceCoverageIssues = sourceIssues,
             TermsCoverage = coverage,
             StrictHistoricalPreview = request.StrictHistoricalPreview
@@ -303,6 +318,9 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         }).ToList();
     }
 
+    private static string AccountKey(string key)
+        => Guid.TryParse(key, out var guid) ? guid.ToString("D") : key.ToUpperInvariant();
+
     private static List<SecurityMasterAccountingPosition> CollectPositions(StrategyRunDetail detail,
         out IReadOnlyList<SecurityMasterAccountingIssueDto> sourceIssues)
     {
@@ -335,15 +353,18 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
                     AddIssue(position.Symbol, position.FinancialAccountId,
                         position.CoverageFailure ?? "Retained native quantity, unit, multiplier, currency or security identity is incomplete.");
             }
+            // Two spellings of one account could be duplicates of the same native
+            // population. Never let both rows independently claim the same payment.
             var conflicting = positions.GroupBy(static position =>
-                    $"{position.SecurityId:N}|{position.AccountId}|{position.Symbol}|{position.IsShort}", StringComparer.OrdinalIgnoreCase)
+                    (position.SecurityId, Account: AccountKey(position.AccountId), position.Symbol, position.IsShort))
                 .Where(static group => group.Select(static position => (position.SourceQuantityUnit,
-                    position.SourceQuantityMultiplier, Currency: position.SourceQuantityCurrency?.ToUpperInvariant())).Distinct().Count() > 1)
+                    position.SourceQuantityMultiplier, Currency: position.SourceQuantityCurrency?.ToUpperInvariant(),
+                    Account: position.AccountId.ToUpperInvariant())).Distinct().Count() > 1)
                 .ToArray();
             foreach (var group in conflicting)
             {
                 var first = group.First();
-                AddIssue(first.Symbol, first.AccountId, "Retained native conventions disagree for the same position; no aggregate quantity was calculated.");
+                AddIssue(first.Symbol, first.AccountId, "Retained native conventions disagree for the same position or the account has conflicting identifiers. No aggregate quantity was calculated.");
                 foreach (var position in group)
                     positions.Remove(position);
             }
@@ -782,7 +803,7 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
             "Monthly" => 12,
             "Weekly" => 52,
             "Daily" => 365,
-            var value when int.TryParse(value, out var parsed) => parsed,
+            var value when int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) => parsed,
             _ => null
         };
     }
@@ -850,7 +871,7 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         return value.ValueKind switch
         {
             JsonValueKind.Number when value.TryGetDecimal(out var parsed) => parsed,
-            JsonValueKind.String when decimal.TryParse(value.GetString(), out var parsed) => parsed,
+            JsonValueKind.String when decimal.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) => parsed,
             _ => null
         };
     }
@@ -874,6 +895,6 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
     private static DateOnly? ReadDate(JsonElement? element, string propertyName)
     {
         var raw = ReadString(element, propertyName);
-        return DateOnly.TryParse(raw, out var parsed) ? parsed : null;
+        return DateOnly.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? parsed : null;
     }
 }

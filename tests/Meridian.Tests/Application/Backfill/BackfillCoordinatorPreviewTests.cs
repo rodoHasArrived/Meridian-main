@@ -95,10 +95,34 @@ public sealed class BackfillCoordinatorPreviewTests : IDisposable
         symbol.WouldOverwrite.Should().BeFalse();
     }
 
-    private async Task<PreviewFixture> CreateCoordinatorAsync()
+    [Theory]
+    [InlineData("yahoo", true, true)]
+    [InlineData("composite", false, true)]
+    [InlineData("yahoo", false, false)]
+    public async Task RequestProviders_ExposeOnlyTheCompositeRouteConstructedByTheHost(
+        string configured, bool fallback, bool expectComposite)
+    {
+        await using var fixture = await CreateCoordinatorAsync(new BackfillConfig(Provider: configured, EnableFallback: fallback));
+        var coordinator = fixture.Coordinator;
+        static string Name(object item) => System.Text.Json.JsonSerializer.SerializeToElement(item).GetProperty("Name").GetString()!;
+        coordinator.DescribeProviders(null).Select(Name).Should().Equal("yahoo");
+        var routes = coordinator.DescribeRequestProviders(null).Select(Name).ToArray();
+        routes.Should().Contain("yahoo");
+        routes.Count(name => name == "composite").Should().Be(expectComposite ? 1 : 0);
+        var request = new BackfillRequest("composite", ["SPY"], new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 2));
+        if (expectComposite)
+            coordinator.ValidateRequest(request);
+        else
+        {
+            var validate = () => coordinator.ValidateRequest(request);
+            validate.Should().Throw<InvalidOperationException>().WithMessage("*Unknown backfill provider*");
+        }
+    }
+
+    private async Task<PreviewFixture> CreateCoordinatorAsync(BackfillConfig? backfill = null)
     {
         var store = new ConfigStore(_configPath);
-        await store.SaveAsync(new AppConfig(DataRoot: _dataRoot));
+        await store.SaveAsync(new AppConfig(DataRoot: _dataRoot, Backfill: backfill));
 
         var registry = new ProviderRegistry();
         registry.Register(new YahooFinanceHistoricalDataProvider());

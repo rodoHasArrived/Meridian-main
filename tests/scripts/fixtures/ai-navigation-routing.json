@@ -54,5 +54,110 @@
     "subsystemScore": 3,
     "route": "instrument-economics",
     "routeScore": 7
+  },
+  {
+    "task": "fix order routing in the paper trading gateway",
+    "subsystem": "execution-risk",
+    "subsystemScore": 6,
+    "route": "order-execution",
+    "routeScore": 15
+  },
+  {
+    "task": "backtest fill model slippage",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": "backtesting-work",
+    "routeScore": 12
+  },
+  {
+    "task": "pre-trade risk limit check",
+    "subsystem": "execution-risk",
+    "subsystemScore": 6,
+    "route": "pre-trade-risk",
+    "routeScore": 15
+  },
+  {
+    "task": "strategy promotion gate review",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": "strategy-lifecycle",
+    "routeScore": 8
+  },
+  {
+    "task": "strategy run review queue",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": "strategy-lifecycle",
+    "routeScore": 16
+  },
+  {
+    "task": "kill switch and order amendment",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": "order-execution",
+    "routeScore": 12
+  },
+  {
+    "task": "execution order lifecycle reconstruction",
+    "subsystem": "execution-risk",
+    "subsystemScore": 6,
+    "route": "order-execution",
+    "routeScore": 11
+  },
+  {
+    "task": "fix failing GitHub Actions workflow",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": "ci-workflows",
+    "routeScore": 4
+  },
+  {
+    "task": "quality gate is red on main",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": "ci-workflows",
+    "routeScore": 4
+  },
+  {
+    "task": "update the docs README",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": "documentation",
+    "routeScore": 8
+  },
+  {
+    "task": "add unit tests for the fill model",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": "backtesting-work",
+    "routeScore": 4
+  },
+  {
+    "task": "add regression tests for a flaky test",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": "test-writing",
+    "routeScore": 12
+  },
+  {
+    "task": "reorder the dashboard columns",
+    "subsystem": "workstation-ui",
+    "subsystemScore": 3,
+    "route": "browser-workstation",
+    "routeScore": 7
+  },
+  {
+    "task": "consumer installer lifecycle supervisor",
+    "subsystem": "host-shell",
+    "subsystemScore": 12,
+    "route": "installed-runtime",
+    "routeScore": 19
+  },
+  {
+    "task": "lending facility drawdown interest accrual",
+    "subsystem": null,
+    "subsystemScore": null,
+    "route": null,
+    "routeScore": null
   }
 ]

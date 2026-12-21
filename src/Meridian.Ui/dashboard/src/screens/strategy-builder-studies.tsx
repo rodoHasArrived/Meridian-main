@@ -131,7 +131,7 @@ function SweepStudy({ studies, onApplyParameters }: { studies: StrategyBuilderSt
   );
 }
 
-function WalkForwardStudy({ studies }: { studies: StrategyBuilderStudiesState }) {
+function WalkForwardStudy({ studies, onApplyParameters }: { studies: StrategyBuilderStudiesState; onApplyParameters: (parameters: Record<string, number>) => void }) {
   const id = useId();
   const running = studies.running === "walkForward";
   const plan = studies.walkForwardPlan;
@@ -163,7 +163,11 @@ function WalkForwardStudy({ studies }: { studies: StrategyBuilderStudiesState })
         <StudyRunRow label="Run walk-forward study" busyLabel="Running walk-forward" running={running} blocker={blocker} plan={plan.text} />
       </StudyForm>
       <RequestError title="The walk-forward study could not be run" error={studies.walkForward.error} />
-      {studies.walkForward.result ? <WalkForwardResults result={studies.walkForward.result} stale={studies.walkForward.stale} /> : null}
+      {studies.walkForward.result ? <WalkForwardResults result={studies.walkForward.result} stale={studies.walkForward.stale}
+        editor={blocker || !plan.settings || studies.walkForward.result.objective !== studies.walkForwardObjective ? undefined : {
+          ...studies.walkScope, settings: plan.settings,
+          apply: onApplyParameters, defaults: studies.parameterDefaults, ranges: studies.parameterPlan.ranges, windows: plan.windows
+        }} /> : null}
     </div>
   );
 }
@@ -219,7 +223,7 @@ export function StrategyBuilderStudiesPanel({ studies, onApplyParameters }: {
           }}
         >
           <TabPanel>{active === "sweep" ? <SweepStudy studies={studies} onApplyParameters={onApplyParameters} /> : null}</TabPanel>
-          <TabPanel>{active === "walkForward" ? <WalkForwardStudy studies={studies} /> : null}</TabPanel>
+          <TabPanel>{active === "walkForward" ? <WalkForwardStudy studies={studies} onApplyParameters={onApplyParameters} /> : null}</TabPanel>
           <TabPanel>{active === "costSensitivity" ? <CostSensitivityStudy studies={studies} /> : null}</TabPanel>
           <TabPanel>{active === "providerSensitivity" ? <SourceComparisonStudy studies={studies} /> : null}</TabPanel>
           <TabPanel>{active === "periods" ? <PeriodStudy studies={studies} /> : null}</TabPanel>

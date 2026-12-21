@@ -271,7 +271,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
             }
         }
 
-        return await ContinueAsync(location, snapshot, ct).ConfigureAwait(false);
+        return await ContinueAsync(location, snapshot, renewBank: false, ct).ConfigureAwait(false);
     }
 
     public async Task<StatementReconciliationReportWorkflowDto?> GetAsync(
@@ -373,7 +373,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
             snapshot = authorizedSnapshot;
             await SaveSnapshotAsync(location, snapshot, ct).ConfigureAwait(false);
         }
-        return await ContinueAsync(location, snapshot, ct).ConfigureAwait(false);
+        return await ContinueAsync(location, snapshot, renewBank: true, ct).ConfigureAwait(false);
     }
 
     public async Task<StatementReconciliationReportArtifactDownload?> DownloadArtifactAsync(
@@ -407,6 +407,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
     private async Task<StatementReconciliationReportWorkflowExecution> ContinueAsync(
         WorkflowLocation location,
         WorkflowSnapshot snapshot,
+        bool renewBank,
         CancellationToken ct)
     {
         var directory = location.Directory;
@@ -442,8 +443,22 @@ public sealed partial class StatementReconciliationReportWorkflowService
                     advanceVersion: true,
                     archivedGeneration: archivedGeneration);
                 await SaveSnapshotAsync(location, snapshot, ct).ConfigureAwait(false);
-                if (!completedGate.IsSatisfied)
+                if (!completedGate.IsSatisfied && !(renewBank && snapshot.ImportResult?.StatementPublication is not null))
                     return RequireExecution(snapshot);
+            }
+
+            // Only an authorized resume can retain a successor. Reading, previewing and
+            // resubmitting the same upload never rewrite an existing reconciliation.
+            if (renewBank && HasAuthoritativeIntake(snapshot) &&
+                snapshot.ImportResult is { StatementPublication.ReceiptId: not null })
+            {
+                // A prior attempt may have stopped between Operations intake and
+                // retaining operator-admitted rows. Finish the original handoff first.
+                snapshot = await PublishReviewedRowCasesAsync(snapshot, ct).ConfigureAwait(false);
+                var previous = snapshot.ImportResult!;
+                if (await _statementRuns.RenewBankComparisonAsync(previous, snapshot.Request.AccountingScope!,
+                        snapshot.Workflow.WorkflowId, ct).ConfigureAwait(false) is { } successor)
+                    snapshot = await RetainBankSuccessorAsync(location, snapshot, previous, successor, ct).ConfigureAwait(false);
             }
 
             if (snapshot.ImportResult is null)
@@ -468,6 +483,15 @@ public sealed partial class StatementReconciliationReportWorkflowService
             var retainedImport = snapshot.ImportResult
                 ?? throw new InvalidDataException(
                     $"Statement reconciliation report workflow '{snapshot.Workflow.WorkflowId}' has no retained import checkpoint.");
+
+            if (retainedImport.StatementPublication is not null && retainedImport.Duplicate &&
+                await _statementRuns.GetAsync(retainedImport.RunId, ct).ConfigureAwait(false) is { } duplicate &&
+                OtherBankWorkflow(snapshot, duplicate) is { } ownerGate)
+            {
+                snapshot = AwaitReconciliation(snapshot, ownerGate, advanceVersion: true);
+                await SaveSnapshotAsync(location, snapshot, ct).ConfigureAwait(false);
+                return RequireExecution(snapshot);
+            }
 
             if (!snapshot.Workflow.OperationsWorkflowId.HasValue
                 || snapshot.Workflow.OperationsWorkflowId.Value == Guid.Empty)
@@ -565,11 +589,19 @@ public sealed partial class StatementReconciliationReportWorkflowService
         var importResult = snapshot.ImportResult
             ?? throw new InvalidDataException(
                 $"Statement reconciliation report workflow '{snapshot.Workflow.WorkflowId}' has no retained import checkpoint.");
+        var original = OriginalRunEvidence(snapshot, importResult);
         var retainedEvidence = await _evidence.RetainAsync(
-                importResult,
+                original,
                 BuildEvidenceRetentionRequest(snapshot),
                 ct)
             .ConfigureAwait(false);
+        if (!ReferenceEquals(original, importResult))
+            retainedEvidence = retainedEvidence with
+            {
+                CaseCount = importResult.CaseCount,
+                CaseIds = importResult.CaseIds,
+                ReconciliationCaseLinks = importResult.ReconciliationCaseLinks
+            };
         var retainedSnapshot = Equals(retainedEvidence, importResult)
             ? snapshot
             : snapshot with { ImportResult = retainedEvidence };
@@ -1322,6 +1354,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
             request.ImportedBy)
         {
             AccountingScope = request.AccountingScope,
+            ReportWorkflowId = snapshot.Workflow.WorkflowId,
             ReviewId = request.ReviewId,
             RetryReviewId = request.RetryReviewId,
             RowDispositions = request.RowDispositions,
@@ -1889,7 +1922,10 @@ public sealed partial class StatementReconciliationReportWorkflowService
         StatementReconciliationReportWorkflowDto Workflow,
         StatementImportCommitResultDto? ImportResult,
         StatementReconciliationReportWorkflowStatusDto ResumeStatus,
-        DateTimeOffset? RenderingReconciliationReportAtUtc = null);
+        DateTimeOffset? RenderingReconciliationReportAtUtc = null)
+    {
+        public IReadOnlyList<StatementImportCommitResultDto> PriorBankComparisons { get; init; } = [];
+    }
 
     private sealed record CurrentReconciliationGate(
         bool IsSatisfied,

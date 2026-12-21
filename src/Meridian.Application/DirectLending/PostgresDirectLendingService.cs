@@ -43,10 +43,10 @@ public sealed partial class PostgresDirectLendingService : IDirectLendingService
         => _queryService.GetTermsVersionProjectionsAsync(loanId, ct);
 
     public async Task<LoanContractDetailDto?> AmendTermsAsync(Guid loanId, AmendLoanTermsRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.AmendTermsAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.AmendTermsAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanContractDetailDto?> ActivateLoanAsync(Guid loanId, ActivateLoanRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.ActivateLoanAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.ActivateLoanAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public Task<LoanServicingStateDto?> GetServicingStateAsync(Guid loanId, CancellationToken ct = default)
         => _queryService.GetServicingStateAsync(loanId, ct);
@@ -64,34 +64,34 @@ public sealed partial class PostgresDirectLendingService : IDirectLendingService
         => _queryService.GetAccrualEntryProjectionsAsync(loanId, ct);
 
     public async Task<LoanServicingStateDto?> BookDrawdownAsync(Guid loanId, BookDrawdownRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.BookDrawdownAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.BookDrawdownAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanServicingStateDto?> ApplyRateResetAsync(Guid loanId, ApplyRateResetRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.ApplyRateResetAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.ApplyRateResetAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanServicingStateDto?> ApplyPrincipalPaymentAsync(Guid loanId, ApplyPrincipalPaymentRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.ApplyPrincipalPaymentAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.ApplyPrincipalPaymentAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<DailyAccrualEntryDto?> PostDailyAccrualAsync(Guid loanId, PostDailyAccrualRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.PostDailyAccrualAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.PostDailyAccrualAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanServicingStateDto?> ApplyMixedPaymentAsync(Guid loanId, ApplyMixedPaymentRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.ApplyMixedPaymentAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.ApplyMixedPaymentAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanServicingStateDto?> AssessFeeAsync(Guid loanId, AssessFeeRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.AssessFeeAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.AssessFeeAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanServicingStateDto?> ApplyWriteOffAsync(Guid loanId, ApplyWriteOffRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.ApplyWriteOffAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.ApplyWriteOffAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanServicingStateDto?> ApplyUnappliedCashAsync(Guid loanId, ApplyUnappliedCashRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.ApplyUnappliedCashAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.ApplyUnappliedCashAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanServicingStateDto?> RefundUnappliedCashAsync(Guid loanId, RefundUnappliedCashRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.RefundUnappliedCashAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.RefundUnappliedCashAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanServicingStateDto?> ChargePrepaymentPenaltyAsync(Guid loanId, ChargePrepaymentPenaltyRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.ChargePrepaymentPenaltyAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.ChargePrepaymentPenaltyAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public Task<IReadOnlyList<CashTransactionDto>> GetCashTransactionsAsync(Guid loanId, CancellationToken ct = default)
         => _queryService.GetCashTransactionsAsync(loanId, ct);
@@ -115,7 +115,7 @@ public sealed partial class PostgresDirectLendingService : IDirectLendingService
         => _queryService.GetJournalsAsync(loanId, ct);
 
     public async Task<JournalEntryDto?> PostJournalAsync(Guid journalEntryId, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.PostJournalAsync(journalEntryId, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.PostJournalAsync(journalEntryId, ct).ConfigureAwait(false));
 
     public async Task<ReconciliationRunDto?> ReconcileAsync(Guid loanId, CancellationToken ct = default, DirectLendingCommandMetadataDto? metadata = null)
         => DirectLendingServiceSupport.RequireSuccess(await _commandService.ReconcileAsync(loanId, metadata, ct).ConfigureAwait(false));
@@ -157,13 +157,13 @@ public sealed partial class PostgresDirectLendingService : IDirectLendingService
         => _queryService.GetPortfolioSummaryAsync(ct);
 
     public async Task<LoanServicingStateDto?> AddCollateralAsync(Guid loanId, AddCollateralRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.AddCollateralAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.AddCollateralAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanServicingStateDto?> RemoveCollateralAsync(Guid loanId, RemoveCollateralRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.RemoveCollateralAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.RemoveCollateralAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanServicingStateDto?> UpdateCollateralValueAsync(Guid loanId, UpdateCollateralValueRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.UpdateCollateralValueAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.UpdateCollateralValueAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<IReadOnlyList<CollateralDto>> GetCollateralAsync(Guid loanId, CancellationToken ct = default)
     {
@@ -172,7 +172,7 @@ public sealed partial class PostgresDirectLendingService : IDirectLendingService
     }
 
     public async Task<LoanServicingStateDto?> TransitionLoanStatusAsync(Guid loanId, TransitionLoanStatusRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.TransitionLoanStatusAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.TransitionLoanStatusAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<DirectLendingIndexFixingDto?> RecordIndexFixingAsync(RecordIndexFixingRequest request, CancellationToken ct = default)
         => DirectLendingServiceSupport.RequireSuccess(await _commandService.RecordIndexFixingAsync(request, ct).ConfigureAwait(false));
@@ -181,21 +181,21 @@ public sealed partial class PostgresDirectLendingService : IDirectLendingService
         => _commandService.GetIndexFixingsAsync(indexName, from, to, ct);
 
     public async Task<LoanServicingStateDto?> ApplyScheduledRateResetAsync(Guid loanId, ApplyScheduledRateResetRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.ApplyScheduledRateResetAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.ApplyScheduledRateResetAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanServicingStateDto?> CapitalizePikAsync(Guid loanId, CapitalizePikRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.CapitalizePikAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.CapitalizePikAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public Task<LoanServicingSchedulePreviewDto?> GetServicingSchedulePreviewAsync(Guid loanId, DateOnly from, DateOnly to, CancellationToken ct = default)
         => _commandService.GetServicingSchedulePreviewAsync(loanId, from, to, ct);
 
     public async Task<LoanServicingStateDto?> TogglePikAsync(Guid loanId, TogglePikRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.TogglePikAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.TogglePikAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanContractDetailDto?> RestructureLoanAsync(Guid loanId, RestructureLoanRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.RestructureLoanAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.RestructureLoanAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 
     public async Task<LoanServicingStateDto?> AmortizeDiscountPremiumAsync(Guid loanId, AmortizeDiscountPremiumRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
-        => DirectLendingServiceSupport.RequireSuccess(await _commandService.AmortizeDiscountPremiumAsync(loanId, request, metadata, ct).ConfigureAwait(false));
+        => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.AmortizeDiscountPremiumAsync(loanId, request, metadata, ct).ConfigureAwait(false));
 }
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.FixedIncome;
+using BondPricing = Meridian.FSharp.Pricing.FixedIncome;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.SecurityMaster.Valuation;
@@ -186,24 +187,17 @@ public sealed class DiscountedCashFlowValuationModel : ISecurityValuationModel
         }
 
         // 4. Discount the net schedule; a payment past the curve's last pillar blocks.
-        var presentValue = 0m;
-        foreach (var entry in projection.Schedule)
+        var valuation = BondPricing.Discount(version, asOfDate, projection.Schedule, 0m, 0m);
+        if (valuation.PresentValue is not { } rawValue)
         {
-            var paymentDate = DateOnly.FromDateTime(entry.PeriodDate.UtcDateTime.Date);
-            var discountFactor = SecurityCurveRules.DiscountFactorAt(version, asOfDate, paymentDate);
-            if (discountFactor is null)
-            {
-                var lastPillar = version.Points.Max(static point => point.Date);
-                blockers.Add(new SecurityValuationBlockerDto(
-                    "DiscountCurveCoverage",
-                    $"Payment on {paymentDate:yyyy-MM-dd} lies beyond the discount curve's last pillar {lastPillar:yyyy-MM-dd} ('{version.CurveKey}' v{version.Version})."));
-                return Blocked();
-            }
-
-            presentValue += (entry.PrincipalAmount + entry.InterestAmount) * discountFactor.Value;
+            var lastPillar = version.Points.Max(static point => point.Date);
+            blockers.Add(new SecurityValuationBlockerDto(
+                "DiscountCurveCoverage",
+                $"Payment on {valuation.UncoveredPayment:yyyy-MM-dd} lies beyond the discount curve's last pillar {lastPillar:yyyy-MM-dd} ('{version.CurveKey}' v{version.Version})."));
+            return Blocked();
         }
 
-        presentValue = decimal.Round(presentValue, 2, MidpointRounding.AwayFromZero);
+        var presentValue = decimal.Round(rawValue, 2, MidpointRounding.AwayFromZero);
 
         // 5. A per-unit price on the projected basis.
         var descriptor = SecurityAssetClassCatalog.GetOrDefault(security.AssetClass);

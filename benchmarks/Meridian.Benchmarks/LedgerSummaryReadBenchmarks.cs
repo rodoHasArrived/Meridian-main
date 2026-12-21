@@ -41,6 +41,15 @@ public class LedgerSummaryReadBenchmarks
     [GlobalSetup]
     public void Setup()
     {
+        // Security accounts key dictionaries by security id, so ids whose hash codes collide would
+        // measure a linear scan the product does not perform. Fail rather than report such a run.
+        var distinctHashes = Enumerable.Range(0, SymbolCount)
+            .Select(index => LedgerSummaryReadWorkload.SecurityId(LedgerSummaryReadWorkload.Symbol(index)).GetHashCode())
+            .Distinct().Count();
+        if (distinctHashes < SymbolCount * 99 / 100)
+            throw new InvalidOperationException(
+                $"Synthetic security ids hash to {distinctHashes} distinct codes for {SymbolCount} symbols.");
+
         _entry = LedgerSummaryReadWorkload.CreateEntry(SymbolCount, FinancialAccountCount, JournalsPerSymbol);
         _asOf = Start.AddDays(JournalsPerSymbol / 2).AddHours(12);
         var lookup = new InMemorySecurityReferenceLookup();
@@ -141,14 +150,16 @@ public static class LedgerSummaryReadWorkload
 
     public static string Symbol(int index) => $"SYM{index:D5}";
 
+    /// <summary>
+    /// A deterministic security id derived from a digest of the symbol. Security Master ids are
+    /// random or digest-derived, so their hash codes are well spread. An earlier fixture built ids
+    /// from the symbol index, and <see cref="Guid.GetHashCode"/> (an XOR of its four 32-bit words)
+    /// folded 1,000 of them into 10 hash codes, so every dictionary keyed by a security account
+    /// degraded to a linear scan and the benchmark grew faster than the product does.
+    /// </summary>
     public static Guid SecurityId(string symbol)
-    {
-        Span<byte> bytes = stackalloc byte[16];
-        var index = int.Parse(symbol.AsSpan(3), System.Globalization.CultureInfo.InvariantCulture);
-        BitConverter.TryWriteBytes(bytes, index + 1);
-        BitConverter.TryWriteBytes(bytes[8..], 0x5EC0_0000 + index);
-        return new Guid(bytes);
-    }
+        => new(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"ledger-summary-benchmark:{symbol}")).AsSpan(0, 16));
 
     public static StrategyRunEntry CreateEntry(int symbolCount, int accountCount, int journalsPerSymbol)
     {

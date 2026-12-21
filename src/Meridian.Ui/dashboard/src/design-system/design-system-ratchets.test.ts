@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { compareWithBaseline, isAdHocBadgeClass, RATCHETS, readBaseline, writeReducedBaseline, type RatchetCounts } from "../../scripts/design-system-ratchets.mjs";
+import { compareWithBaseline, initializeVisualBaseline, isAdHocBadgeClass, RATCHETS, readBaseline, scanRatchets, writeReducedBaseline, type RatchetCounts } from "../../scripts/design-system-ratchets.mjs";
 
 const temporaryDirectories: string[] = [];
 afterEach(() => {
@@ -51,6 +51,68 @@ describe("design-system ratchets", () => {
     expect(RATCHETS.rawSelects.count("<Select id=\"a\"><option /></Select>")).toBe(0);
     expect(RATCHETS.rawSelects.count("<select\n  id=\"a\">")).toBe(1);
   });
+
+  it.each([
+    ["rawScreenInputs", "input", "Input"],
+    ["rawScreenTextareas", "textarea", "TextArea"],
+    ["rawScreenButtons", "button", "Button"],
+    ["rawScreenTables", "table", "DenseDataTable"]
+  ] as const)("counts native %s occurrences, including multiple tags on a line", (name, tag, adapter) => {
+    expect(RATCHETS[name].count(`<${tag} /><${tag}\n id="a" />`)).toBe(2);
+    expect(RATCHETS[name].count(`<${adapter} />`)).toBe(0);
+  });
+
+  it("counts explicit screen colors, arbitrary radii, and direct font-family declarations", () => {
+    expect(RATCHETS.hardCodedColorLiterals.count('color: "#123456"; background: rgb(2, 4, 6);')).toBe(2);
+    expect(RATCHETS.hardCodedColorLiterals.count('color: "var(--chart-equity)"; color: hsl(var(--chart-axis));')).toBe(0);
+    expect(RATCHETS.hardCodedRadii.count('className="rounded-[2px]"; border-radius: var(--radius-card);')).toBe(1);
+    expect(RATCHETS.hardCodedRadii.count("border-radius: 2px 0 0 2px;")).toBe(1);
+    expect(RATCHETS.directFontFamilies.count('font-family: "Segoe UI", sans-serif;')).toBe(1);
+    expect(RATCHETS.directFontFamilies.count('font-family: var(--font-body), sans-serif;')).toBe(0);
+  });
+
+  it("finds non-role focus/selection colors and local tabs and table grids", () => {
+    expect(RATCHETS.nonRoleFocusStyles.count('className="focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-[var(--interaction-focus)]"')).toBe(1);
+    expect(RATCHETS.nonRoleSelectionStyles.count('className="aria-selected:bg-primary aria-pressed:bg-[var(--interaction-selected)]"')).toBe(1);
+    expect(RATCHETS.localTabRoles.count('<div role="tablist"><button role="tab">A</button></div>')).toBe(2);
+    expect(RATCHETS.localTableRoles.count('<div role="grid" /><section role="table" />')).toBe(2);
+  });
+
+  it("limits the screen control ratchets to production screen files", () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "meridian-screen-ratchet-"));
+    temporaryDirectories.push(directory);
+    for (const owner of ["screens", "components", "styles"]) fs.mkdirSync(path.join(directory, "src", owner), { recursive: true });
+    fs.writeFileSync(path.join(directory, "src/screens/screen.tsx"), "<input /><button />");
+    fs.writeFileSync(path.join(directory, "src/screens/screen.test.tsx"), "<input />");
+    fs.writeFileSync(path.join(directory, "src/components/adapter.tsx"), "<input />");
+    fs.writeFileSync(path.join(directory, "src/styles/screen.css"), "font-family: 'Segoe UI';");
+    const scan = scanRatchets(directory);
+    expect(scan.rawScreenInputs).toEqual({ "src/screens/screen.tsx": 1 });
+    expect(scan.rawScreenButtons).toEqual({ "src/screens/screen.tsx": 1 });
+    expect(scan.directFontFamilies).toEqual({ "src/styles/screen.css": 1 });
+  });
+
+  it("accepts stylesheet paths only for visual ratchets", () => {
+    const visualBaseline = counts();
+    visualBaseline.hardCodedColorLiterals = { "src/styles/screen.css": 1 };
+    const baseline = baselineFixture(visualBaseline);
+    expect(readBaseline(baseline.file).hardCodedColorLiterals).toEqual({ "src/styles/screen.css": 1 });
+
+    const controlBaseline = counts();
+    controlBaseline.rawTables = { "src/styles/screen.css": 1 };
+    const invalid = baselineFixture(controlBaseline);
+    expect(() => readBaseline(invalid.file)).toThrow("unsafe or non-presentation source path");
+  });
+
+  it.each(["rawScreenInputs", "rawScreenTextareas", "rawScreenButtons", "rawScreenTables"] as const)(
+    "rejects new %s occurrences even if another file improves", (name) => {
+      const baseline = counts();
+      baseline[name] = { "src/screens/old.tsx": 2 };
+      const current = counts();
+      current[name] = { "src/screens/new.tsx": 1 };
+      expect(compareWithBaseline(current, baseline).regressions).toHaveLength(1);
+    }
+  );
 
   it("keeps hand-styled native selects out of every component, not only screens", () => {
     const srcRoot = path.resolve(__dirname, "..");
@@ -144,6 +206,20 @@ describe("design-system ratchets", () => {
     expect(saved.rawTables["src/screens/z.tsx"]).toBe(3);
     expect(saved.rawTables["src/screens/removed.tsx"]).toBeUndefined();
     expect(fs.readdirSync(baseline.directory)).toEqual(["baseline.json"]);
+  });
+
+  it("seeds new visual categories once and refuses to replace an established baseline", () => {
+    const baseline = baselineFixture();
+    const current = counts();
+    current.hardCodedColorLiterals = { "src/screens/screen.tsx": 2 };
+
+    initializeVisualBaseline(current, baseline.file);
+
+    expect(readBaseline(baseline.file).hardCodedColorLiterals).toEqual({ "src/screens/screen.tsx": 2 });
+    expect(compareWithBaseline(current, readBaseline(baseline.file))).toEqual({ regressions: [], improvements: [] });
+    const seeded = fs.readFileSync(baseline.file);
+    expect(() => initializeVisualBaseline(current, baseline.file)).toThrow("visual baseline is already seeded");
+    expect(fs.readFileSync(baseline.file)).toEqual(seeded);
   });
 
   it("leaves an unchanged baseline byte-for-byte intact", () => {

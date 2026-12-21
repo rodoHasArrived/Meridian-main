@@ -73,8 +73,10 @@ public sealed partial class SymbolRegistryService :
                         _log.Information("Loaded symbol registry with {SymbolCount} symbols", _registry.Symbols.Count);
                     }
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    // A cancelled read is not a missing or unreadable registry. Starting fresh here
+                    // would let the next save replace the persisted symbols and mappings.
                     _log.Warning(ex, "Failed to load symbol registry, starting fresh");
                     _registry = new SymbolRegistry();
                 }

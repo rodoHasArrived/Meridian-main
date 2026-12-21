@@ -202,14 +202,13 @@ public sealed partial class SecurityMasterViewModel
             IsBackfillingTradingParams = true;
             BackfillStatus = "Starting trading parameters backfill…";
 
-            // The resolved operator rides into every amendment's UpdatedBy: a backfill can
-            // amend up to 1,000 securities, and the audit trail must name who pressed the
-            // button rather than the automation that acted for them.
-            await _backfillService.BackfillAllAsync(initiatedBy).ConfigureAwait(false);
-
-            BackfillStatus = "Trading parameters backfill completed successfully.";
-            _notificationService.ShowNotification("Security Master",
-                "Trading parameters backfilled successfully.", NotificationType.Success);
+            var report = await _backfillService.BackfillAllAsync(initiatedBy).ConfigureAwait(false);
+            BackfillStatus = report.IncompleteReason ??
+                $"Polygon round lots: {report.Applied} applied, {report.Unchanged} unchanged, {report.Unsupported} unsupported, {report.NeedsReview} need review. Tick and order increments unchanged.";
+            var severity = report.IncompleteReason is not null ? NotificationType.Error
+                : report.NeedsReview > 0 || report.Applied + report.Unchanged == 0 ? NotificationType.Warning
+                : NotificationType.Success;
+            _notificationService.ShowNotification("Security Master", BackfillStatus, severity);
         }
         catch (OperationCanceledException)
         {

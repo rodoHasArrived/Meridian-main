@@ -1,11 +1,18 @@
 namespace Meridian.Storage.Lifecycle;
 
+/// <summary>Optional legacy evidence anchoring during authorized enforcement only.</summary>
+public interface IMarketDataDependencyCheckpoint
+{
+    Task EnsureContinuityAsync(CancellationToken ct);
+}
+
 /// <summary>
 /// Authorities the Meridian host must consult before disposing of market data. Registering
 /// another source cannot stand in for either research manifests or strategy-run history.
 /// </summary>
 public static class MarketDataDependencyCoverage
 {
+    public const string StrategyBuilderResearch = "strategy-builder-research";
     public const string ResearchWorkingSets = "Research working sets";
     public const string StrategyRunHistory = "strategy-run-history";
 
@@ -32,9 +39,12 @@ public static class MarketDataDependencyCoverage
     }
 
     private sealed class HostSource(string name, IMarketDataDependencySource? source, string? problem)
-        : IMarketDataDependencySource
+        : IMarketDataDependencySource, IMarketDataDependencyCheckpoint
     {
         public string Name => name;
+
+        public Task EnsureContinuityAsync(CancellationToken ct) =>
+            source is IMarketDataDependencyCheckpoint checkpoint ? checkpoint.EnsureContinuityAsync(ct) : Task.CompletedTask;
 
         public async Task<MarketDataDependencyScan> ScanAsync(CancellationToken ct = default)
         {

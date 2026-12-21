@@ -7,6 +7,7 @@ using Meridian.Contracts.Domain.Models;
 using System.Text.Json;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
+using Meridian.Storage.Lifecycle;
 
 namespace Meridian.Storage.Replay;
 
@@ -108,17 +109,57 @@ public sealed class JsonlReplayer
         _toUtcDate = toUtcDate;
     }
 
+    /// <summary>
+    /// Opt-in financial projection. The ordinary reader always preserves raw evidence.
+    /// Edges are collected in the existing validation pass, so a later correction can
+    /// resolve an earlier trade without loading the tape into memory. To reconstruct
+    /// knowledge at a cutoff, only observations with a proven receipt time qualify.
+    /// </summary>
+    public bool EffectiveObservations { get; init; }
+    public DateTimeOffset? KnownBy { get; init; }
+
+    /// <summary>For a causal simulation, release native observations no earlier than receipt.
+    /// The payload retains the original source timestamp. Legacy events use their event clock.</summary>
+    public bool OrderByReceipt { get; init; }
+
+    /// <summary>A sealed read uses only the exact scope checked before strategy initialization.</summary>
+    public IReadOnlyList<ResearchWorkingSetEntry>? VerifiedPartitions { get; init; }
+
     public async IAsyncEnumerable<MarketEvent> ReadEventsAsync(
         [EnumeratorCancellation] CancellationToken ct = default)
     {
+        if (OrderByReceipt && EffectiveObservations)
+            throw new InvalidOperationException("Choose either receipt-order replay or a restated financial projection.");
         if (!JsonlArchiveFiles.Exists(_path) && !Directory.Exists(_path))
+        {
+            if (VerifiedPartitions is not null)
+                throw new InvalidDataException("The sealed data root disappeared before replay.");
             yield break;
+        }
 
         IReadOnlyList<string> files = JsonlArchiveFiles.Exists(_path)
             ? [_path]
             : JsonlArchiveFiles.Enumerate(_path)
                 .OrderBy(static file => file, StringComparer.Ordinal)
                 .ToArray();
+
+        if (VerifiedPartitions is { } verified)
+        {
+            // Match relative names before opening anything. The manifest cannot supply
+            // an arbitrary path, and a newly rotated partition is outside this replay.
+            var scope = verified.Where(p => JsonlArchiveFiles.IsCanonicalArchivePath(p.RelativePath))
+                .ToDictionary(p => p.RelativePath, StringComparer.Ordinal);
+            files = files.Where(path => scope.ContainsKey(Path.GetRelativePath(_path, path).Replace('\\', '/'))).ToArray();
+            if (files.Count != scope.Keys.Select(JsonlArchiveFiles.LogicalPath).Distinct(StringComparer.Ordinal).Count())
+                throw new InvalidDataException("A verified research partition disappeared before replay.");
+            foreach (var path in files)
+            {
+                var entry = scope[Path.GetRelativePath(_path, path).Replace('\\', '/')];
+                var (length, digest) = await FileResearchWorkingSetStore.HashAsync(path, ct).ConfigureAwait(false);
+                if (length != entry.SizeBytes || !Meridian.Contracts.Integrity.Sha256Digest.FixedEquals(digest, entry.Sha256))
+                    throw new InvalidDataException("A verified research partition changed before replay.");
+            }
+        }
 
         // A partition copied between tiers (a verified copy that kept its source, or a retrieved
         // archive) would otherwise be read once per tier. Receipts say which files are copies.
@@ -130,6 +171,8 @@ public sealed class JsonlReplayer
 
         var spoolDirectory = Path.Combine(_spoolRoot, $"meridian-replay-sort-{Guid.NewGuid():N}");
         var runs = new List<string>();
+        var lifecycle = EffectiveObservations ? new TradeLifecycle() : null;
+        var originals = EffectiveObservations || OrderByReceipt ? new NativeTradeIndex() : null;
         var replayCompleted = false;
 
         await ReplayIoAdmissions.WaitAsync(ct).ConfigureAwait(false);
@@ -153,10 +196,27 @@ public sealed class JsonlReplayer
                     // Validate every source record before filtering by the requested symbols.
                     if (_symbolOrder is not null && !_symbolOrder.ContainsKey(record.Event.EffectiveSymbol))
                         continue;
-                    // Out-of-window records are validated like any other but never spooled.
-                    if (!IsInWindow(record.Event))
+                    var item = record.Event;
+                    if (KnownBy is { } cutoff && (item.ReceivedAtUtc == default || item.ReceivedAtUtc > cutoff))
                         continue;
-                    chunk.Add(record with { FileIndex = fileIndex });
+                    // A same-session correction can be stored on the next UTC date.
+                    if (lifecycle is not null && item.Payload is TradeAmendment change)
+                    {
+                        lifecycle.Add(item.Source, change, item.ReceivedAtUtc);
+                        continue;
+                    }
+                    if (originals is not null && item.Payload is AggregateBarPayload { IsPartial: true })
+                        continue;
+                    if (originals is not null && AggregateRevision.IsStreaming(item) && item.Payload is AggregateBarPayload bar)
+                        item = item with { Timestamp = bar.EndTime };
+                    if (OrderByReceipt && item.ReceivedAtUtc > item.Timestamp &&
+                        (item.Payload is Trade { Origin: not null } or BboQuotePayload { Origin: not null } or TradeAmendment or
+                            OrderFlowStatistics { CauseId: not null } ||
+                            AggregateRevision.IsStreaming(item) && item.Payload is AggregateBarPayload { Feed: not null }))
+                        item = item with { Timestamp = item.ReceivedAtUtc };
+                    if (!IsInWindow(item))
+                        continue;
+                    chunk.Add(record with { Event = item, FileIndex = fileIndex });
                     if (chunk.Count == _sortRunRecordLimit)
                         await FlushRunAsync(chunk, runs, spoolDirectory, ct).ConfigureAwait(false);
                 }
@@ -192,6 +252,9 @@ public sealed class JsonlReplayer
             ReplayIoAdmissions.Release();
             admissionHeld = false;
 
+            // The existing external sort puts all publications with the same economic
+            // timestamp together, including those straddling a page boundary.
+            List<MarketEvent>? pending = null;
             long pageOffset = 0;
             while (true)
             {
@@ -202,9 +265,37 @@ public sealed class JsonlReplayer
                 foreach (var evt in page.Records)
                 {
                     ct.ThrowIfCancellationRequested();
-                    yield return evt;
+                    if (originals is not null && evt.Payload is Trade print && !originals.Add(evt.Source, print))
+                        continue;
+                    if (lifecycle is null)
+                    {
+                        yield return evt;
+                        continue;
+                    }
+                    if (pending is { Count: > 0 } && pending[0].Timestamp != evt.Timestamp)
+                    {
+                        foreach (var selected in SelectWindow(pending))
+                            yield return selected;
+                        pending.Clear();
+                    }
+
+                    var item = evt;
+                    if (evt.Payload is Trade trade)
+                    {
+                        var resolution = lifecycle.Resolve(evt.Source, trade);
+                        if (resolution.Effective is null)
+                            continue;
+                        item = evt with { Payload = resolution.Effective };
+                    }
+                    if (pending is { Count: > 0 } || AggregateRevision.IsStreaming(item))
+                        (pending ??= []).Add(item);
+                    else
+                        yield return item;
                 }
             }
+            if (pending is { Count: > 0 })
+                foreach (var selected in SelectWindow(pending))
+                    yield return selected;
 
             replayCompleted = true;
         }
@@ -333,10 +424,10 @@ public sealed class JsonlReplayer
         foreach (var record in records)
         {
             ct.ThrowIfCancellationRequested();
-            // Spool line: utcTicks, symbol rank, file index, line number, then the event JSON. The
+            // Spool line: UTC ticks, symbol rank, receipt order, file index, line, then event JSON. The
             // prefix is the complete sort key, so merge passes never deserialize the event.
             await writer.WriteRecordAsync(
-                new SpoolKey(record.Event.Timestamp.UtcTicks, SymbolRank(record.Event), record.FileIndex, record.LineNumber),
+                SortKey(record),
                 record.Event,
                 ct).ConfigureAwait(false);
         }
@@ -344,8 +435,8 @@ public sealed class JsonlReplayer
 
     private static SpoolKey ParseSpoolKey(ReadOnlySpan<byte> line, string path, out int jsonStart)
     {
-        // Four tab-separated key fields, then the event JSON (which never contains a raw tab).
-        Span<Range> fields = stackalloc Range[4];
+        // Five tab-separated key fields, then the event JSON (which never contains a raw tab).
+        Span<Range> fields = stackalloc Range[5];
         var position = 0;
         for (var field = 0; field < fields.Length; field++)
         {
@@ -358,8 +449,9 @@ public sealed class JsonlReplayer
 
         if (!long.TryParse(line[fields[0]], NumberStyles.None, CultureInfo.InvariantCulture, out var utcTicks) ||
             !int.TryParse(line[fields[1]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var rank) ||
-            !int.TryParse(line[fields[2]], NumberStyles.None, CultureInfo.InvariantCulture, out var fileIndex) ||
-            !long.TryParse(line[fields[3]], NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber) ||
+            !long.TryParse(line[fields[2]], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var receiptOrder) ||
+            !int.TryParse(line[fields[3]], NumberStyles.None, CultureInfo.InvariantCulture, out var fileIndex) ||
+            !long.TryParse(line[fields[4]], NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber) ||
             fileIndex < 0 ||
             lineNumber <= 0)
         {
@@ -367,7 +459,7 @@ public sealed class JsonlReplayer
         }
 
         jsonStart = position;
-        return new SpoolKey(utcTicks, rank, fileIndex, lineNumber);
+        return new SpoolKey(utcTicks, rank, receiptOrder, fileIndex, lineNumber);
     }
 
     private static MarketEvent ParseSpoolEvent(ReadOnlySpan<byte> line, string path)
@@ -391,6 +483,7 @@ public sealed class JsonlReplayer
     private static bool HasMatchingPayload(MarketEvent evt) => evt.Type switch
     {
         MarketEventType.Trade => evt.Payload is Trade,
+        MarketEventType.TradeAmendment => evt.Payload is TradeAmendment,
         MarketEventType.L2Snapshot or MarketEventType.Depth => evt.Payload is LOBSnapshot or L2SnapshotPayload,
         MarketEventType.BboQuote or MarketEventType.Quote => evt.Payload is BboQuotePayload,
         MarketEventType.OrderFlow => evt.Payload is OrderFlowStatistics,
@@ -535,6 +628,12 @@ public sealed class JsonlReplayer
         }
     }
 
+    private static IEnumerable<MarketEvent> SelectWindow(List<MarketEvent> window)
+    {
+        var latest = AggregateRevision.Current(window.Where(AggregateRevision.IsStreaming)).ToHashSet(ReferenceEqualityComparer.Instance);
+        return window.Where(item => !AggregateRevision.IsStreaming(item) || latest.Remove(item));
+    }
+
     private bool IsInWindow(MarketEvent evt)
     {
         if (_fromUtcDate is null && _toUtcDate is null)
@@ -543,17 +642,21 @@ public sealed class JsonlReplayer
         return (_fromUtcDate is not { } from || date >= from) && (_toUtcDate is not { } to || date <= to);
     }
 
+    private SpoolKey SortKey(ReplayRecord record) =>
+        new(record.Event.Timestamp.UtcTicks, SymbolRank(record.Event),
+            OrderByReceipt && record.Event.ReceivedAtUtc != default ? record.Event.ReceivedAtMonotonic : 0,
+            record.FileIndex, record.LineNumber);
+
     private int CompareRecords(ReplayRecord left, ReplayRecord right) =>
-        new SpoolKey(left.Event.Timestamp.UtcTicks, SymbolRank(left.Event), left.FileIndex, left.LineNumber)
-            .CompareTo(new SpoolKey(right.Event.Timestamp.UtcTicks, SymbolRank(right.Event), right.FileIndex, right.LineNumber));
+        SortKey(left).CompareTo(SortKey(right));
 
     // Without a rank map every rank is zero, so ordering falls through to file and line position.
     private int SymbolRank(MarketEvent evt) => _symbolOrder is null ? 0 : _symbolOrder[evt.EffectiveSymbol];
 
     private readonly record struct ReplayRecord(MarketEvent Event, long LineNumber, int FileIndex);
 
-    /// <summary>Replay order: UTC timestamp, requested symbol rank, source file, source line.</summary>
-    private readonly record struct SpoolKey(long UtcTicks, int SymbolRank, int FileIndex, long LineNumber)
+    /// <summary>Replay order: UTC timestamp, requested symbol rank, optional receipt order, source file, source line.</summary>
+    private readonly record struct SpoolKey(long UtcTicks, int SymbolRank, long ReceiptOrder, int FileIndex, long LineNumber)
         : IComparable<SpoolKey>
     {
         public int CompareTo(SpoolKey other)
@@ -562,6 +665,9 @@ public sealed class JsonlReplayer
             if (comparison != 0)
                 return comparison;
             comparison = SymbolRank.CompareTo(other.SymbolRank);
+            if (comparison != 0)
+                return comparison;
+            comparison = ReceiptOrder.CompareTo(other.ReceiptOrder);
             if (comparison != 0)
                 return comparison;
             comparison = FileIndex.CompareTo(other.FileIndex);
@@ -601,6 +707,8 @@ public sealed class JsonlReplayer
             WriteNumber(key.UtcTicks);
             WriteByte((byte)'\t');
             WriteNumber(key.SymbolRank);
+            WriteByte((byte)'\t');
+            WriteNumber(key.ReceiptOrder);
             WriteByte((byte)'\t');
             WriteNumber(key.FileIndex);
             WriteByte((byte)'\t');

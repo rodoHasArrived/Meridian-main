@@ -17,25 +17,7 @@ internal static class SecurityPrincipalBalance
         bool roundToCashPrecision = true)
     {
         var principalBasis = terms.PrincipalFace is > 0m ? terms.PrincipalFace.Value : 100m;
-        StructuredFactorScheduleEntry? appliedFactorEntry = null;
-        for (var i = terms.FactorSchedule.Count - 1; i >= 0; i--)
-        {
-            if (terms.FactorSchedule[i].AsOfDate <= asOfDate)
-            {
-                appliedFactorEntry = terms.FactorSchedule[i];
-                break;
-            }
-        }
-
-        // A scalar current factor is DATED evidence when a factorDate is retained — and dated
-        // evidence from the FUTURE does not describe today's balance: a 0.8 factor effective next
-        // month would understate today's outstanding (and every projected interest and principal
-        // row) by 20%. Only an undated scalar, or one dated on or before the projection as-of,
-        // may seed the balance; a future-dated scalar leaves the latest eligible schedule point
-        // (already resolved above) or the unfactored walk in charge.
-        var scalarFactorDate = ReadScalarFactorDate(security);
-        var scalarFactorApplies = scalarFactorDate is not DateOnly scalarAsOf || scalarAsOf <= asOfDate;
-        var scheduledFactor = appliedFactorEntry?.Factor ?? (scalarFactorApplies ? terms.CurrentFactor : null);
+        var (scheduledFactor, evidenceDate, _) = ResolveFactor(security, terms, asOfDate);
         var hasAuthoritativeFactor = scheduledFactor is >= 0m;
         var factor = hasAuthoritativeFactor ? scheduledFactor.GetValueOrDefault() : 1m;
         var outstanding = RoundBalance(principalBasis * factor);
@@ -53,7 +35,7 @@ internal static class SecurityPrincipalBalance
                     .Sum(static entry => entry.Amount);
                 outstanding = RoundBalance(decimal.Max(0m, outstanding - paidBeforeAsOf));
             }
-            else if ((appliedFactorEntry?.AsOfDate ?? scalarFactorDate) is DateOnly factorEvidenceDate)
+            else if (evidenceDate is DateOnly factorEvidenceDate)
             {
                 // A DATED factor reflects principal events only up to its as-of date: a January
                 // factor of 0.8 does not know about February's contractual payment, so completed
@@ -76,6 +58,26 @@ internal static class SecurityPrincipalBalance
         // until the final market-value calculation, so a small reference face cannot round a large holding.
         decimal RoundBalance(decimal amount)
             => roundToCashPrecision ? decimal.Round(amount, 4, MidpointRounding.AwayFromZero) : amount;
+    }
+
+    /// <summary>
+    /// One evidence selection for outstanding face and lot relief. A dated schedule point
+    /// takes precedence. A scalar only applies from its retained date, when one is supplied.
+    /// The separate date lets the balance walk deduct subsequent principal without applying
+    /// the same paydown twice.
+    /// </summary>
+    internal static (decimal? Factor, DateOnly? EvidenceDate, bool FromSchedule) ResolveFactor(
+        SecurityDetailDto security, StructuredCashFlowTerms terms, DateOnly asOfDate)
+    {
+        for (var i = terms.FactorSchedule.Count - 1; i >= 0; i--)
+        {
+            var entry = terms.FactorSchedule[i];
+            if (entry.AsOfDate <= asOfDate)
+                return (entry.Factor, entry.AsOfDate, true);
+        }
+
+        var date = ReadScalarFactorDate(security);
+        return date > asOfDate ? (null, null, false) : (terms.CurrentFactor, date, false);
     }
 
     /// <summary>

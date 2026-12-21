@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Meridian.Ui.Services;
+using Meridian.Wpf.Services;
 using Meridian.Wpf.ViewModels;
 
 namespace Meridian.Wpf.Views;
@@ -15,12 +16,13 @@ public partial class AdvancedAnalyticsPage : Page
 {
     private readonly AdvancedAnalyticsViewModel _viewModel;
 
-    public AdvancedAnalyticsPage(AdvancedAnalyticsServiceBase analyticsService)
+    public AdvancedAnalyticsPage(AdvancedAnalyticsServiceBase analyticsService, DesktopAuthenticationSession? authenticationSession = null)
     {
         InitializeComponent();
-        _viewModel = new AdvancedAnalyticsViewModel(analyticsService);
+        _viewModel = new AdvancedAnalyticsViewModel(analyticsService, authenticationSession);
         DataContext = _viewModel;
         Loaded += AdvancedAnalyticsPage_Loaded;
+        Unloaded += (_, _) => _viewModel.StopObservingComparisonService();
     }
 
     private async void AdvancedAnalyticsPage_Loaded(object sender, RoutedEventArgs e)
@@ -28,6 +30,7 @@ public partial class AdvancedAnalyticsPage : Page
 
     private async System.Threading.Tasks.Task AdvancedAnalyticsPage_LoadedCoreAsync(object sender, RoutedEventArgs e)
     {
+        _viewModel.ObserveComparisonService();
         await _viewModel.InitializeAsync();
     }
 }
