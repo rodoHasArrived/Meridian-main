@@ -42,9 +42,6 @@ internal sealed class MarketImpactFillModel(
 
         var isBuy = order.Quantity > 0;
         var (trigger, price) = OrderFillRules.EvaluateBar(order, bar, conservatism);
-        if (trigger.Action.IsResting)
-            return BarTimeInForce.NoFillThisBar(order, trigger);
-
         if (price is not { } baseFillPrice)
         {
             return BarTimeInForce.NoFillThisBar(order, trigger);

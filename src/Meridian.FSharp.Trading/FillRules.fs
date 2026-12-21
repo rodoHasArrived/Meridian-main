@@ -41,7 +41,7 @@ module FillRules =
 
     /// Return the price before model-specific slippage, impact and tick rounding.
     /// An empty price leaves the order working without discarding its trigger.
-    let private barPrice (kind, decision: TriggerDecision, isBuy, conservative,
+    let inline private barPrice (kind, decision: TriggerDecision, isBuy, conservative,
                   stop: Nullable<decimal>, limit: Nullable<decimal>,
                   openPrice: decimal, high: decimal, low: decimal, close: decimal) =
         let triggerPrice () = if isBuy then max stop.Value openPrice else min stop.Value openPrice

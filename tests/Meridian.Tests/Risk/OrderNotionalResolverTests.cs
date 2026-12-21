@@ -3,6 +3,7 @@ using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Risk;
 using Meridian.Risk.Rules;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Risk;
@@ -59,6 +60,38 @@ public sealed class OrderNotionalResolverTests
         OrderNotionalResolver.Resolve(order, Priced("AAPL", 50m)).Should().Be(500m);
         OrderNotionalResolver.Resolve(order, Priced("AAPL", 50m), _ => 60m).Should().Be(600m);
         OrderNotionalResolver.DescribeUnmeasurable(order, Priced("AAPL", 50m)).Should().BeNull();
+    }
+
+    [Fact]
+    public void PositiveLiveMarks_DoNotConsultFallbackExposures()
+    {
+        var exposures = Substitute.For<IReadOnlyDictionary<string, SymbolExposure>>();
+        var snapshot = Snapshot() with { SymbolExposures = exposures };
+        var order = Order(OrderSide.Buy, 2m);
+        var spread = order with
+        {
+            Legs =
+            [
+                new OrderLeg { Symbol = "LEG-A", Side = OrderSide.Buy, RatioQuantity = 1m },
+                new OrderLeg { Symbol = "LEG-B", Side = OrderSide.Sell, RatioQuantity = 1m }
+            ]
+        };
+
+        OrderNotionalResolver.Resolve(order, snapshot, _ => 10m).Should().Be(20m);
+        OrderNotionalResolver.Resolve(spread, snapshot, _ => 10m).Should().Be(4_000m);
+        exposures.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void InvalidMark_AllowsEquityFallbackButCannotRepriceAContract(decimal price)
+    {
+        const string option = "SPY250117C00100000";
+        OrderNotionalResolver.Resolve(Order(OrderSide.Buy, 2m), Priced("AAPL", 50m), _ => price)
+            .Should().Be(100m);
+        OrderNotionalResolver.Resolve(Order(OrderSide.Buy, 2m, option), Priced(option, 5m), _ => price)
+            .Should().BeNull();
     }
 
     [Fact]
