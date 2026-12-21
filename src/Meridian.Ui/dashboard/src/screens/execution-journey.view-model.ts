@@ -48,7 +48,11 @@ export function buildExecutionJourney(orderId: string, results: AuditTrailExplor
     sourceUnavailable: results.some((result) => result.sourceAvailability?.executionAudit === false || result.sources?.some((source) => source.state === "Unavailable")),
     auditSourceUnavailable: results.some((result) => result.sourceAvailability?.executionAudit === false),
     sourceUnknown: results.some((result) => result.sourceAvailability?.executionAudit == null && result.sources == null),
-    hasControlEvidence: events.some((event) => event.kind === "Control evidence" || event.audit?.metadata?.controlDecision),
+    // A submission that retains which risk rules it cleared is control evidence; one that records
+    // that no validator ran is not.
+    hasControlEvidence: events.some((event) => event.kind === "Control evidence" || event.audit?.metadata?.controlDecision
+      || (event.audit?.metadata?.["risk.decision"] && event.audit.metadata["risk.decision"] !== "NotEvaluated")),
+    riskNotEvaluated: events.some((event) => event.audit?.metadata?.["risk.decision"] === "NotEvaluated"),
     asOf: results.map((result) => result.asOf).sort()[0] ?? null
   };
 }
