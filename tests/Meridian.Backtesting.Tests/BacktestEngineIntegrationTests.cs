@@ -299,12 +299,12 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
         WriteBarJsonl("TSLA", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 2), basePrice: 200m);
 
         var strategy = new BuyFirstBarStrategy("TSLA", quantity: 5);
+        // Single-bar fixture: only same-bar execution can fill at all, which is exactly the
+        // legacy midpoint behaviour this test documents.
         var request = new BacktestRequest(
             From: new DateOnly(2024, 1, 2),
             To: new DateOnly(2024, 1, 2),
             DataRoot: _dataRoot,
-            // Single-bar fixture: only same-bar execution can fill at all, which is exactly the
-            // legacy midpoint behaviour this test documents.
             FillTiming: FillTiming.SameBar);
 
         var result = await _engine.RunAsync(request, strategy);
@@ -832,13 +832,13 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
             InitialCash: 500m,
             Rules: new FinancialAccountRules(AllowMargin: false, AllowShortSelling: true));
 
+        // Same-bar timing keeps the regression scenario intact: the first slices must be
+        // accepted/rejected against the expensive first bar, then complete on the cheap second bar.
         var request = new BacktestRequest(
             From: new DateOnly(2024, 1, 2),
             To: new DateOnly(2024, 1, 3),
             DataRoot: _dataRoot,
             Accounts: [restrictedAccount],
-            // Same-bar timing keeps the regression scenario intact: the first slices must be
-            // accepted/rejected against the expensive first bar, then complete on the cheap second bar.
             FillTiming: FillTiming.SameBar);
 
         var strategy = new BuyFirstBarWithMarketImpactGtcStrategy("AAPL", quantity: 20);
@@ -1016,7 +1016,8 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
         var original = new CorporateActionDto(
             Guid.NewGuid(), history.SecurityId, "StockSplit", from.AddDays(1), null,
             null, null, 2m, null, null, null, null, null, null,
-            LifecycleState: CorporateActionLifecycleStates.Confirmed) { RecordedAtUtc = cutoff };
+            LifecycleState: CorporateActionLifecycleStates.Confirmed)
+        { RecordedAtUtc = cutoff };
         history.Rows = [original];
         var adjustment = new CorporateActionAdjustmentService(history, history,
             NullLogger<CorporateActionAdjustmentService>.Instance);
