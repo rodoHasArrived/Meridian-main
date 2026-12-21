@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
 
@@ -251,12 +252,16 @@ public static class PromotionReadinessGateCodes
     public const string ExecutionControls = "EXECUTION_CONTROLS";
 }
 
+/// <summary>Serialized by name so the readiness route answers "Passed" or "Blocked".</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PromotionReadinessStatus>))]
 public enum PromotionReadinessStatus
 {
     Passed,
     Blocked
 }
 
+/// <summary>Serialized by name so the readiness route answers "Missing", "Invalid" or "Accepted".</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PromotionReadinessEvidenceState>))]
 public enum PromotionReadinessEvidenceState
 {
     /// <summary>No reference is filed under the item.</summary>
@@ -297,8 +302,8 @@ public sealed record PromotionReadinessItem(
 public sealed record PromotionApprovalReadiness(
     string RunId,
     bool Found,
-    RunType? SourceMode,
-    RunType? TargetMode,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<RunType>))] RunType? SourceMode,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<RunType>))] RunType? TargetMode,
     bool CanApprove,
     string? FirstBlocker,
     IReadOnlyList<PromotionReadinessGate> Gates,

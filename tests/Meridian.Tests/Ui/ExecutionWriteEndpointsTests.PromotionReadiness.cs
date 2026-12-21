@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
@@ -44,6 +45,33 @@ public sealed partial class ExecutionWriteEndpointsTests
 
         var history = await ReadAsync<StrategyPromotionRecord[]>(await client.GetAsync("/api/promotion/history"));
         history.Should().BeEmpty("a ready answer is not an approval");
+    }
+
+    [Fact]
+    public async Task PromotionReadiness_WritesStatusesEvidenceStatesAndModesAsNames()
+    {
+        await using var app = await CreateAppAsync(
+            services => RegisterPromotionServices(services), UserPermission.ViewStrategies, currentUser: "ops-reader");
+
+        var response = await app.GetTestClient().PostAsync(
+            UiApiRoutes.PromotionApprovalReadiness,
+            JsonContent(new PromotionApprovalRequest(
+                RunId: "run-backtest-01",
+                ApprovalReason: "Looking before deciding.",
+                ApprovalChecklist: PromotionApprovalChecklist.CreateRequiredFor(RunType.Paper),
+                EvidenceReferences: CreatePromotionEvidenceReferences(RunType.Paper))));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = document.RootElement;
+        root.GetProperty("sourceMode").GetString().Should().Be("Backtest", "the browser reads the mode by name");
+        root.GetProperty("targetMode").GetString().Should().Be("Paper");
+        root.GetProperty("gates").EnumerateArray()
+            .Select(gate => gate.GetProperty("status").GetString())
+            .Should().NotBeEmpty().And.OnlyContain(status => status == "Passed" || status == "Blocked");
+        root.GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("evidence").GetString())
+            .Should().NotBeEmpty().And.OnlyContain(state => state == "Missing" || state == "Invalid" || state == "Accepted");
     }
 
     [Fact]
