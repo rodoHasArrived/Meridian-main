@@ -113,7 +113,15 @@ public sealed class QuoteCollector : IQuoteStateStore
         }
 
         var payload = BboQuotePayload.FromUpdate(update, seq, isProviderSequence);
-        _latest[symbolId] = new LatestQuote(payload, update.Source);
+        var incoming = new LatestQuote(payload, update.Source);
+        var selected = _latest.AddOrUpdate(symbolId, incoming, (_, prior) =>
+        {
+            // A reconnect can replay a two-sided quote after a withdrawal. Retain it as
+            // evidence, but never let an older snapshot restore the withdrawn sides.
+            return payload.Supersedes(prior.Payload, prior.Source == update.Source) ? incoming : prior;
+        });
+        if (!ReferenceEquals(selected, incoming))
+            return payload;
 
         // Fan-out signal for out-of-band consumers (UI quote stream). Guarded at the
         // call site so a faulty notifier can never surface on the ingestion path.

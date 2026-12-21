@@ -63,8 +63,12 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
     {
         var selected = new Dictionary<(string Source, string Feed, string Instrument, string Hash), MarketEvent>();
         var order = new List<(MarketEvent Item, (string Source, string Feed, string Instrument, string Hash)? Key)>();
+        var streaming = window.Where(AggregateRevision.IsStreaming).ToArray();
+        var current = streaming.Length == 0 ? null : AggregateRevision.Current(streaming).ToHashSet(ReferenceEqualityComparer.Instance);
         foreach (var item in window)
         {
+            if (current is not null && AggregateRevision.IsStreaming(item) && !current.Remove(item))
+                continue;
             if (item.BackfillRevisionId is not { } id)
             {
                 order.Add((item, null));
@@ -91,13 +95,21 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
                 }
             }
             _unverified.Add(item.EffectiveSymbol);
-            order.Add((item with { BackfillRevisionId = null }, null));
+            // Never re-label a rejected historical aggregate as an ordinary stream publication.
+            if (item.Payload is not AggregateBarPayload)
+                order.Add((item with { BackfillRevisionId = null }, null));
         }
         foreach (var item in order)
             yield return item.Key is { } key ? selected[key] : item.Item;
     }
 
-    public void Observe(MarketEvent item)
+    public void InvalidatePrice(string symbol)
+    {
+        _lastPriceInputs.Remove(symbol);
+        _lastPriceEvidence.Remove(symbol);
+    }
+
+    public void Observe(MarketEvent item, bool revision = false)
     {
         _currentEvent = item;
         _currentEvidence = null;
@@ -108,6 +120,7 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
         DateOnly? date = item.Payload switch
         {
             HistoricalBar bar => bar.SessionDate,
+            AggregateBarPayload bar when item.Source == MarketDataSources.Polygon => UsEquityTradeDate.Resolve(bar.StartTime),
             AggregateBarPayload bar => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(bar.StartTime, UsEquitiesTimeZone).DateTime),
             _ => null
         };
@@ -119,7 +132,32 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
 
             var source = SourceLabel(item.Source);
             var key = (symbol.Trim().ToUpperInvariant(), source);
-            _sourceCounts[key] = _sourceCounts.GetValueOrDefault(key) + 1;
+            if (!revision)
+                _sourceCounts[key] = _sourceCounts.GetValueOrDefault(key) + 1;
+        }
+
+        if (item.Payload is Trade { Origin: { AmendmentId: { } amendment } origin })
+        {
+            input = input with
+            {
+                EventReference = $"corrected-trade://{item.Source}/{symbol}/{amendment}",
+                ContentHash = amendment,
+                DatasetId = origin.Feed,
+                // An early amendment is unresolved until its original has arrived.
+                ObservedAt = origin.AmendmentKnownAt is { } known && known > item.Timestamp ? known : item.Timestamp
+            };
+        }
+
+        if (AggregateRevision.IsStreaming(item))
+        {
+            var publication = AggregateRevision.From(item);
+            input = input with
+            {
+                EventReference = $"aggregate://{publication.WindowId}/{publication.RevisionId}/{publication.RetainedEventId}",
+                ContentHash = publication.ContentHash,
+                DatasetId = ((AggregateBarPayload)item.Payload).Feed,
+                ObservedAt = publication.ObservedAt == default ? item.Timestamp : publication.ObservedAt
+            };
         }
 
         if (item.BackfillRevisionId is { } id && _batchCache.GetValueOrDefault(id) is { } batch)
@@ -141,9 +179,10 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
                 SourceReference: id, EffectiveDate: date, SubjectType: "Instrument");
         }
 
-        input = MarketDataInputEvidenceTags.ForObservation(input, date ?? DateOnly.FromDateTime(item.Timestamp.UtcDateTime));
+        input = MarketDataInputEvidenceTags.ForObservation(input, date ??
+            (item.Payload as Trade)?.Origin?.TradingDate ?? DateOnly.FromDateTime(item.Timestamp.UtcDateTime));
         _currentInputs = MarketDataInputEvidenceTags.Freeze([input])!;
-        if (item.Payload is HistoricalBar or Trade or BboQuotePayload)
+        if (item.Payload is HistoricalBar or Trade or BboQuotePayload { IsTwoSided: true } or AggregateBarPayload)
         {
             _lastPriceInputs[symbol] = (item.Timestamp, _currentInputs);
             // A later unstamped mark cannot inherit evidence from a previous backfilled price.

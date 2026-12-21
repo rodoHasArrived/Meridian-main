@@ -2,12 +2,18 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-08
+**Reviewed:** 2026-12-17
 
 This inventory describes the current `docs/` tree. It is deliberately compact: use it to decide
 which folder owns a document, whether the folder is canonical or supporting, and which remaining
 lanes are transitional. Detailed rebuild history is preserved in the
 [2026-07-19 inventory snapshot](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/summaries/documentation-inventory-2026-07-19.md).
+
+The 2026-12-17 repository-wide review confirmed that the primary audience lanes are coherent and
+canonical. The largest remaining risk is lifecycle drift across hundreds of specialist, dated and
+historical documents; lifecycle warnings do not by themselves indicate inaccurate behavior. The
+[dated review](engineering/documentation-review-2026-12-17.md) records the selected corrections and
+next high-priority work.
 
 ## Classification Key
 

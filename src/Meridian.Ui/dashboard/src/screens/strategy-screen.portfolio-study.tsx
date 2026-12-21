@@ -139,6 +139,24 @@ function StudyResult({ study, titleFor }: { study: StrategyRunPortfolioStudy; ti
         <div><dt className="text-muted-foreground">Largest fall together</dt><dd className="tabular-nums">{money(combined.maxDrawdownAmount, currency)} ({share(combined.maxDrawdownFraction)})</dd></div>
         <div><dt className="text-muted-foreground">Sum of each run's largest fall</dt><dd className="tabular-nums">{money(combined.sumOfRunMaxDrawdowns, currency)}</dd></div>
       </dl>
+      {study.empiricalTail ? (
+        <section aria-label="Empirical interval tail" className="space-y-1">
+          <h5 className="font-medium">Empirical fifth percentile of interval changes</h5>
+          <p>
+            {formatRatioAsPercent(study.empiricalTail.fifthPercentile, { signed: true, maximumFractionDigits: 2 })}
+            {" — "}{study.empiricalTail.reading === "small-sample" ? "Small sample" : study.empiricalTail.reading === "measured" ? "Measured" : study.empiricalTail.observationCount < 20 ? "Unavailable (fewer than 20 valid intervals)" : "Unavailable (numerical result)"}
+          </p>
+          <p>{study.empiricalTail.observationCount} valid intervals; {study.empiricalTail.excludedCount} excluded.
+            {study.empiricalTail.currencyExcludedCount != null && study.empiricalTail.currencyExcludedCount > 0
+              ? ` ${study.empiricalTail.currencyExcludedCount} lacked consistent reporting-currency evidence.`
+              : ""}
+            {study.empiricalTail.minIntervalDays != null && study.empiricalTail.maxIntervalDays != null
+              ? ` Valid interval lengths: ${study.empiricalTail.minIntervalDays}–${study.empiricalTail.maxIntervalDays} calendar days.`
+              : ""}
+          </p>
+          <p className="text-muted-foreground">Unadjusted observed combined value changes; every run must have its own value and the common reporting currency at both adjacent grid dates and the previous combined value must be positive. No currency conversion is applied. Intervals can be irregular, not daily or annualized. Not cash-flow adjusted, a forecast, VaR, or a risk or trading control.</p>
+        </section>
+      ) : null}
       {chart ? (
         <ChartCard title="Combined value and each run" subtitle="Runs as retained or as allocated; the combined line is their sum" height={240}>
           <EquityCurve

@@ -1,3 +1,4 @@
+import { CommonDeposits } from "@/screens/margin-control-center-screen.common-deposit";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -222,6 +223,7 @@ export function MarginStressPanel({ accounts = [] }: { accounts?: ProposalAccoun
         {error ? <div className="rounded-[2px] border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive" role="alert">{error}</div> : null}
 
         {run ? <StressResults run={run} selected={selected} onSelect={setSelected} /> : null}
+        {run ? <CommonDeposits run={run} /> : null}
         {run ? <ProposalResults run={run} /> : null}
 
         <RetainedRuns runs={runs} error={runsError} verification={verification} onOpen={(id) => void openRun(id)} onVerify={(id) => void verifyRun(id)} />

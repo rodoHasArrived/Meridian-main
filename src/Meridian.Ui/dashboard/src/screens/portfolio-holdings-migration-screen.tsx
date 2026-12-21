@@ -390,8 +390,7 @@ function ProfileSection({ profileIdInput, profileInputError, profile, onProfileI
         <CardDescription>
           A profile maps another system&apos;s holdings columns to the Meridian holdings-snapshot contract. This page
           loads profiles read-only; profiles are authored and revised through the holdings-migration profiles API.
-          The canonical profile <span className="font-mono">{CANONICAL_HOLDINGS_PROFILE_ID}</span> reads files already in
-          the Meridian format.
+          The built-in Meridian holdings snapshot profile reads files already in the Meridian format.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">

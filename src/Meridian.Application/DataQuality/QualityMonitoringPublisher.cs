@@ -153,16 +153,15 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
                     evt.EffectiveSymbol,
                     evt.Timestamp,
                     trade.Price,
-                    trade.Size,
-                    // Sequence 0 means "provider does not sequence this stream"; passing it
-                    // through would register false sequence errors for every event.
-                    evt.Sequence > 0 ? evt.Sequence : null,
+                    trade.Quantity,
+                    // Native Alpaca IDs and sparse Polygon sequences do not promise dense increments.
+                    evt.Sequence > 0 && trade.Origin is null ? evt.Sequence : null,
                     evt.Source,
                     evt.EstimatedLatencyMs);
                 // Feeds mdc_trades_by_symbol_total, mdc_last_trade_price and mdc_trade_size
                 // (the trades dashboard); recorded here on the sample consumer, not the publish path.
                 Meridian.Application.Monitoring.PrometheusMetrics.RecordTrade(
-                    evt.EffectiveSymbol, trade.Venue, trade.Price, trade.Size);
+                    evt.EffectiveSymbol, trade.Venue, trade.Price, trade.Quantity);
                 Interlocked.Increment(ref _tradesObserved);
                 break;
 

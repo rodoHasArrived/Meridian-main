@@ -1,7 +1,11 @@
 namespace Meridian.QuantScript.Api;
 
 /// <summary>Lightweight trade tick for script consumption.</summary>
-public sealed record ScriptTrade(DateTimeOffset Timestamp, decimal Price, long Size, string Side);
+public sealed record ScriptTrade(DateTimeOffset Timestamp, decimal Price, decimal Size, string Side)
+{
+    // Preserve the distinction between an integer observation and a measured decimal.
+    public decimal? ExactSize { get; init; }
+}
 
 /// <summary>Lightweight order book snapshot for script consumption.</summary>
 public sealed record ScriptOrderBook(

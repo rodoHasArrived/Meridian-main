@@ -697,10 +697,12 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
             ruleIssues.AddRange(ValidatePostingRuleFormulaReferences(rule));
             ruleIssues.AddRange(ValidatePostingRuleDryRunAllocationWeights(rule, request.EventAmount));
 
-            var scopeMatches = MatchesScope(rule.Scope, request.Dimensions, request.CounterpartyId);
+            var scopeMismatches = ScopeMismatches(rule.Scope, request, workspace.LedgerBookId);
+            var scopeMatches = scopeMismatches.Count == 0;
             if (!scopeMatches)
             {
                 explanations.Add("Rule scope does not match the dry-run dimensions.");
+                explanations.AddRange(scopeMismatches);
             }
 
             var conditionsMatch = EvaluateConditions(rule, request, ruleIssues, explanations);

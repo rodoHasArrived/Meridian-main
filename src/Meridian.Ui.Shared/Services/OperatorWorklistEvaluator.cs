@@ -59,14 +59,15 @@ public static class OperatorWorklistEvaluator
                 ],
                 Sort: SortOldest)),
         BuiltIn("builtin-review-and-approval", "Review and approval",
-            "Promotion reviews, report-pack approvals, run evidence gaps and discovery changes.",
+            "Promotion reviews, report-pack approvals, run evidence gaps, discovery changes and run reviews.",
             new OperatorWorklistCriteriaDto(
                 Kinds:
                 [
                     nameof(OperatorWorkItemKindDto.PromotionReview),
                     nameof(OperatorWorkItemKindDto.ReportPackApproval),
                     nameof(OperatorWorkItemKindDto.RunEvidenceGap),
-                    nameof(OperatorWorkItemKindDto.DiscoveryMembershipChange)
+                    nameof(OperatorWorkItemKindDto.DiscoveryMembershipChange),
+                    nameof(OperatorWorkItemKindDto.StrategyRunReview)
                 ],
                 Sort: SortPriority))
     ];

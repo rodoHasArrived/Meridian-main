@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.AssetOperations;
+using static Meridian.Storage.AssetOperations.InstrumentPositionProjectionRules;
 
 namespace Meridian.Storage.AssetOperations;
 
@@ -244,13 +245,7 @@ public sealed partial class InMemoryAssetOperationsProjectionStore
             EnsureRoleCoversPosition(role, normalizedPosition);
             positions.TryGetValue(position.PositionId, out var persistedPosition);
             EnsurePositionOwnership(persistedPosition, normalizedPosition);
-            if (persistedPosition is not null &&
-                !PayloadEquals(persistedPosition, normalizedPosition) &&
-                normalizedPosition.Version <= persistedPosition.Version)
-            {
-                throw new InvalidOperationException(
-                    $"Book position '{position.PositionId:D}' is stale or conflicts with the persisted version.");
-            }
+            ValidateCompatibilityPositionVersion(persistedPosition, normalizedPosition);
 
             var positionChanged = persistedPosition is null || !PayloadEquals(persistedPosition, normalizedPosition);
             EnsureRoleCoversPositions(positions.Values, role, normalizedPosition);
@@ -421,55 +416,6 @@ public sealed partial class InMemoryAssetOperationsProjectionStore
             .ThenBy(static lineage => lineage.ProjectionRunId)
             .ToArray();
 
-    private static BookPositionDto HydratePosition(
-        BookPositionDto position,
-        IReadOnlyList<PositionEconomicStateDto> states,
-        IReadOnlyList<ProjectionLineageDto> lineages)
-    {
-        var currentState = states
-            .Where(state => state.PositionId == position.PositionId)
-            .OrderByDescending(static state => state.AsOfDate)
-            .ThenByDescending(static state => state.Version)
-            .ThenByDescending(static state => state.EconomicStateId)
-            .FirstOrDefault();
-        var currentLineage = currentState?.ProjectionLineage ?? lineages
-            .Where(lineage => lineage.BookPositionId == position.PositionId ||
-                lineage.TriggerEvent.BookPositionId == position.PositionId)
-            .OrderByDescending(static lineage => lineage.ProjectionAsOfDate)
-            .ThenByDescending(static lineage => lineage.GeneratedAtUtc)
-            .ThenByDescending(static lineage => lineage.ProjectionRunId)
-            .FirstOrDefault();
-
-        return position with
-        {
-            CurrentEconomicState = currentState,
-            ProjectionLineage = currentLineage
-        };
-    }
-
-    private static void ValidateDedicatedPositionVersion(
-        BookPositionDto? persisted,
-        BookPositionDto incoming,
-        long expectedVersion)
-    {
-        if (persisted is null)
-        {
-            if (expectedVersion != 0 || incoming.Version != 1)
-            {
-                throw new InvalidOperationException(
-                    "New book positions require ExpectedVersion 0 and position Version 1.");
-            }
-
-            return;
-        }
-
-        if (expectedVersion != persisted.Version || incoming.Version != checked(persisted.Version + 1))
-        {
-            throw new InvalidOperationException(
-                $"Book position '{incoming.PositionId:D}' is stale; expected persisted version {persisted.Version} and next version {persisted.Version + 1}.");
-        }
-    }
-
     private static bool IsExactReplay(
         IReadOnlyDictionary<Guid, InstrumentRoleDto> roles,
         IReadOnlyDictionary<Guid, BookPositionDto> positions,
@@ -513,19 +459,7 @@ public sealed partial class InMemoryAssetOperationsProjectionStore
             return;
         }
 
-        if (!SameRoleIdentity(persisted, role))
-        {
-            throw new InvalidOperationException(
-                $"Instrument role '{role.RoleId:D}' cannot change security, owner scope, or role kind.");
-        }
-
-        if (!PayloadEquals(persisted, role) &&
-            (role.Version <= persisted.Version ||
-             requireConsecutiveVersion && role.Version != persisted.Version + 1))
-        {
-            throw new InvalidOperationException(
-                $"Instrument role '{role.RoleId:D}' is stale or conflicts with the persisted version.");
-        }
+        ValidateRoleTransition(persisted, role, requireConsecutiveVersion);
 
         roles[role.RoleId] = PayloadEquals(persisted, role) ? persisted : role;
     }
@@ -544,15 +478,7 @@ public sealed partial class InMemoryAssetOperationsProjectionStore
             return;
         }
 
-        if (persisted.SecurityId != incoming.SecurityId ||
-            persisted.RoleId != incoming.RoleId ||
-            persisted.BookContext.LedgerBookId != incoming.BookContext.LedgerBookId ||
-            persisted.BookContext.FundStructureNodeId != incoming.BookContext.FundStructureNodeId ||
-            persisted.BookContext.FundStructureNodeKind != incoming.BookContext.FundStructureNodeKind ||
-            !InstrumentPositionProjectionRules.ExactTextEquals(
-                persisted.BookContext.FundProfileId,
-                incoming.BookContext.FundProfileId) ||
-            !InstrumentPositionProjectionRules.ExactTextEquals(persisted.PositionSide, incoming.PositionSide))
+        if (!SamePositionIdentity(persisted, incoming))
         {
             throw new InvalidOperationException(
                 $"Book position '{incoming.PositionId:D}' cannot cross its security, role, owner, side, or ledger-book boundary.");
@@ -645,7 +571,7 @@ public sealed partial class InMemoryAssetOperationsProjectionStore
         }
 
         InstrumentPositionProjectionRules.ValidateEconomicState(position, state);
-        ValidateCompatibilityStateVersion(position, state);
+        InstrumentPositionProjectionRules.ValidateCompatibilityStateVersion(position, state);
 
         var conflictingVersion = states.Values.FirstOrDefault(candidate =>
             candidate.PositionId == state.PositionId &&
@@ -695,12 +621,6 @@ public sealed partial class InMemoryAssetOperationsProjectionStore
         lineages[lineage.ProjectionRunId] = persisted ?? lineage;
     }
 
-    private static bool SameRoleIdentity(InstrumentRoleDto left, InstrumentRoleDto right)
-        => left.SecurityId == right.SecurityId &&
-           InstrumentPositionProjectionRules.ExactTextEquals(left.OwnerScopeId, right.OwnerScopeId) &&
-           InstrumentPositionProjectionRules.ExactTextEquals(left.OwnerScopeKind, right.OwnerScopeKind) &&
-           InstrumentPositionProjectionRules.ExactTextEquals(left.RoleKind, right.RoleKind);
-
     private static void RetainApproval(
         IDictionary<Guid, AssetOperationsWriteApprovalDto> approvals,
         Guid projectionId,
@@ -710,17 +630,6 @@ public sealed partial class InMemoryAssetOperationsProjectionStore
         if (changed || !approvals.ContainsKey(projectionId))
         {
             approvals[projectionId] = approval;
-        }
-    }
-
-    private static void ValidateCompatibilityStateVersion(
-        BookPositionDto position,
-        PositionEconomicStateDto state)
-    {
-        if (state.Version != position.Version && state.Version != checked(position.Version + 1))
-        {
-            throw new InvalidOperationException(
-                "Compatibility economic-state writes must match the position version or its immediate successor.");
         }
     }
 
@@ -734,10 +643,7 @@ public sealed partial class InMemoryAssetOperationsProjectionStore
     }
 
     private static bool PayloadEquals<T>(T left, T right)
-        => string.Equals(
-            JsonSerializer.Serialize(left, InstrumentPositionJsonOptions),
-            JsonSerializer.Serialize(right, InstrumentPositionJsonOptions),
-            StringComparison.Ordinal);
+        => InstrumentPositionProjectionRules.PayloadEquals(left, right);
 
     private static T ClonePayload<T>(T value)
         => JsonSerializer.Deserialize<T>(

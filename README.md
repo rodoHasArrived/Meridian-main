@@ -71,7 +71,7 @@ An individual running their own capital is supported only as a labeled self-dire
 | **Traceable financial records** | Supported report lines, journals and positions expose their evidence links and gaps. The [Evidence Vault architecture](docs/architecture/evidence-workflow-fabric.md) describes what Meridian retains. |
 | **Honest about what it cannot prove** | Portfolio checks each run response against the selected ID. A missing equity curve can coexist with a retained headline. [Investigate a run](docs/operators/strategy-run-evidence.md) before interpreting a gap as zero. |
 | **One chain from research to the books** | Trusted run identifiers can link posted activity to a strategy. [Ledger source selection](docs/architecture/ledger-architecture.md#which-journal-answers-the-question) explains why a simulation or an attributed subset cannot establish account NAV. |
-| **Data from more than one provider** | 20+ provider adapters share common contracts; historical backfill can validate one provider's bars against another's before they are trusted. |
+| **Data from more than one provider** | The provider matrix currently inventories 26 direct adapter folders sharing common contracts; validation, runtime enablement and operator acceptance remain separate gates. |
 | **Controls follow the workflow** | The seeded demo needs no provider keys. Governed workflows apply their own account, risk, approval or period controls. |
 | **Self-hosted and reproducible** | Local archives and PostgreSQL support retained evidence. Sealed research inputs support replay. Configured provider and broker connections can send requests outside the host. |
 

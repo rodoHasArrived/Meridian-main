@@ -164,6 +164,11 @@ To check a local statement before import, run Meridian with
 `--statement-validate --statement-broker <institution> --statement-source-path <file> --statement-external-account-id <account>`.
 A successful validation checks the document. Import still requires the appropriate account scope.
 
+OFX/QFX import blocks invalid UTF-8 bytes and unsupported or ambiguous encoding declarations
+before producing statement rows. If blocked, obtain a UTF-8 export from the institution; Meridian
+does not convert legacy non-ASCII encodings automatically. ASCII-only OFX 1.x exports declaring
+`USASCII` and `1252` remain supported.
+
 ### Selecting one statement from a camt.053 delivery
 
 Split mixed-account files by account at the source. For a delivery containing multiple statements
@@ -751,6 +756,47 @@ notices. A refused (`403`), unconfigured (`503`) or unreachable read says so and
 "nothing due". Selecting a row selects that loan (clearing list filters that hide it) and switches
 to its `Obligations` tab; it changes no record. The agenda reloads with each portfolio refresh or
 with **Refresh agenda**.
+
+### Obligation Agenda Across Domains
+
+`Portfolio → Obligations` in the browser and the desktop `Obligations` page (Portfolio workspace) read
+`GET /api/workstation/obligation-agenda?asOf=YYYY-MM-DD&horizonDays=90&dueSoonDays=7&ledgerBookId=<optional>`.
+The route places dated expectations and deadlines from several owning domains on one list. Each source
+keeps its own figures and status vocabulary, and the page shows every source's availability.
+
+| Source | Owning read model | Rows | Amounts |
+| --- | --- | --- | --- |
+| Loan debt service | The debt-service agenda above (`/api/loans/obligations/agenda`) | Every projected obligation in the window | Expected, covered by retained receipts, outstanding |
+| Bond coupon and principal income | The latest **retained** book receipt run on or before `asOf` for the chosen ledger book | Coupon, interest and principal expectations | Expected, received (allocated receipts), remaining; the run's status is kept |
+| Cash dividends | The corporate-action calendar (retained proposals and cases) | Ex, record and payment dates and election deadlines for dividend actions | Not established: the calendar holds no holding-level amount or receipt status |
+| Intercompany deadlines | The intercompany obligation monitor for the chosen ledger book | Findings that carry a due date (agreement expiry, pending amendment effective dates, coverage gaps) | None: deadlines only; posted balances stay in the monitor |
+| Unsettled trades | None | None | Meridian keeps no per-trade record of expected settlement, confirmation or failure, so this source is always reported as having no source record. Account-level pending-settlement balances are not used to invent trade obligations. |
+
+- **Reading changes nothing.** The agenda never runs the receipt queue (running it captures evidence and can
+  open receipt exceptions), never requests a projection or reconciliation, and posts nothing. A stale receipt
+  run is shown as `Partial` with the run's date; run the queue in Accounting → Reconciliation to refresh it.
+- **Each source keeps its own permission.** Loans need `ViewDirectLending`; bond income and intercompany
+  deadlines need a ledger book the operator can read with `ViewLedgerReports` (scoped to the book's
+  entity); dividends need `ViewCorporateActions`. A source the operator cannot read is listed as
+  `NotAuthorized`, not hidden.
+- **Attention.** `Past due` (an amount outstanding, or a deadline the source still reports as open, after its
+  date), `Needs review` (the receipt queue reports a dispute, an unposted receipt or incomplete evidence),
+  `Due today`, `Due soon`, `Covered`, `Scheduled`, and `Date passed, outcome not tracked` for a dividend date
+  the calendar does not follow to receipt. A passed date never makes a row covered.
+- **Missing is not zero.** A missing amount reads `Not established`. Totals include only rows with an
+  established amount and are per category and currency; currencies are never combined. A source that is
+  not authorized, not configured, needs a ledger book, has no retained run or failed to read is listed with
+  that status and contributes no rows. The agenda `status` is `Current`, `Partial` or `Unavailable`.
+- **Drill-through.** Each row opens its owning screen: the loan book facility, Accounting → Reconciliation
+  for the receipt queue, Data for corporate actions, or the monitor's own drill-through for intercompany.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/workstation/obligation-agenda?asOf=2026-10-15&horizonDays=90&ledgerBookId=$ledgerBookId" -WebSession $operatorSession
+```
+
+Expected result: a horizon outside 0–3660 days, a due-soon window outside 0–90 days or an empty ledger
+book id returns `400`. The dividend calendar is read for at most 367 days from 30 days before `asOf`; a
+longer horizon marks dividends `Partial`.
 
 ## Mandatory Checks
 

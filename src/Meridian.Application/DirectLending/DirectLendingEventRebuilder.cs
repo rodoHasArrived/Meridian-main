@@ -53,7 +53,7 @@ public sealed partial class DirectLendingEventRebuilder
 
                         contract = new LoanContractDetailDto(
                             loanId,
-                            facilityName,
+                            facilityName.Trim(),
                             borrower,
                             LoanStatus.Draft,
                             effectiveDate,
@@ -666,27 +666,7 @@ public sealed partial class DirectLendingEventRebuilder
     }
 
     private static IReadOnlyList<DrawdownLotDto> ApplyPaymentToLots(IReadOnlyList<DrawdownLotDto> lots, decimal appliedAmount)
-    {
-        var updated = lots.ToArray();
-        var remaining = appliedAmount;
-        for (var i = 0; i < updated.Length && remaining > 0m; i++)
-        {
-            var lot = updated[i];
-            if (lot.RemainingPrincipal <= 0m)
-            {
-                continue;
-            }
-
-            var appliedToLot = Math.Min(remaining, lot.RemainingPrincipal);
-            updated[i] = lot with
-            {
-                RemainingPrincipal = lot.RemainingPrincipal - appliedToLot
-            };
-            remaining -= appliedToLot;
-        }
-
-        return updated;
-    }
+        => DirectLendingServiceSupport.ApplyPaymentToLots(lots, appliedAmount);
 
     private static IReadOnlyList<ServicingRevisionDto> PrependRevision(
         IReadOnlyList<ServicingRevisionDto> history,

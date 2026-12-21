@@ -21,6 +21,30 @@ public sealed class FillModelTests
             Bids: [new OrderBookLevel(OrderBookSide.Bid, 0, bidPrice ?? askPrice - 0.01m, bidQty)],
             Asks: [new OrderBookLevel(OrderBookSide.Ask, 0, askPrice, askQty)]), source: "TEST");
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(-10)]
+    public void OrderBookStop_OnlyTriggersAtBestPriceOnRelevantSide(long quantity)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var model = new OrderBookFillModel(new FixedCommissionModel(0m));
+        var order = new Order(Guid.NewGuid(), "SPY", OrderType.StopMarket, quantity, null, 400m, now);
+        MarketEvent Snapshot(decimal best) => MarketEvent.L2Snapshot(now, "SPY", new LOBSnapshot(
+            now, "SPY",
+            Bids: [new OrderBookLevel(OrderBookSide.Bid, 1, 398m, 10),
+                   new OrderBookLevel(OrderBookSide.Bid, 0, quantity < 0 ? best : 398m, 10)],
+            Asks: [new OrderBookLevel(OrderBookSide.Ask, 1, 402m, 10),
+                   new OrderBookLevel(OrderBookSide.Ask, 0, quantity > 0 ? best : 402m, 10)]), source: "TEST");
+
+        var resting = model.TryFill(order, Snapshot(quantity > 0 ? 399m : 401m));
+        resting.WasTriggered.Should().BeFalse();
+        resting.Fills.Should().BeEmpty();
+
+        var crossed = model.TryFill(resting.UpdatedOrder, Snapshot(400m));
+        crossed.WasTriggered.Should().BeTrue();
+        crossed.Fills.Should().ContainSingle().Which.FillPrice.Should().Be(400m);
+    }
+
     [Fact]
     public void BarMidpointFillModel_FillsMarketOrder_AtMidpoint()
     {

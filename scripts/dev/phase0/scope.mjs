@@ -135,6 +135,58 @@ async function verifyNavigation(page, capture, audit) {
   assert.equal(page.url(), route);
 }
 
+async function verifyCompactRailResize({ page, base }) {
+  // The runner applies native browser zoom. Resize to the breakpoint in CSS pixels.
+  const zoom = await page.evaluate(() => devicePixelRatio);
+  const viewport = page.viewportSize();
+  async function resize(width) {
+    await page.setViewportSize({ ...viewport, width: Math.round(width * zoom) });
+    assert.equal(await page.evaluate(() => innerWidth), width);
+  }
+
+  const route = `${base}/trading/orders?fundAccountId=${accountA}&symbol=ZZTEST`;
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await resize(1280);
+  await page.goto(route);
+  await page.locator(ordersTable).getByRole("gridcell", { name: "AONLY", exact: true }).waitFor();
+
+  const rail = page.getByRole("navigation", { name: "Workspaces" });
+  const toggle = page.getByRole("button", { name: "Compact workspace navigation" });
+  const tradingPages = nav => nav.getByRole("group", { name: "Trading pages" })
+    .getByRole("link").evaluateAll(links => links.map(link => link.href));
+  const original = await tradingPages(rail);
+  assert.ok(original.length > 1, "Expected Orders and other Trading destinations");
+  await toggle.click();
+  await rail.locator('[aria-current="location"]').waitFor();
+
+  await resize(980);
+  await page.getByRole("button", { name: "Open workspace navigation" }).click();
+  const drawer = page.getByRole("dialog", { name: "Workspace navigation" });
+  await drawer.waitFor();
+  assert.ok(await drawer.getByRole("button", { name: "Expand Portfolio pages" }).isVisible());
+  const orders = drawer.getByRole("link", { name: /Orders, current page/ });
+  await orders.waitFor();
+  assert.equal(await orders.getAttribute("aria-current"), "page");
+  const destinations = await tradingPages(drawer);
+  assert.deepEqual(destinations, original);
+  for (const href of destinations) {
+    assert.equal(new URL(href).searchParams.get("fundAccountId"), accountA, href);
+  }
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({ state: "hidden" });
+
+  await resize(981);
+  await toggle.waitFor();
+  assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+  assert.equal(await rail.getByRole("button").count(), 0);
+  assert.equal(page.url(), route);
+  await toggle.click();
+  await rail.getByRole("link", { name: /Orders, current page/ }).waitFor();
+  assert.deepEqual(await tradingPages(rail), original);
+  assert.equal(page.url(), route);
+  await page.setViewportSize(viewport);
+}
+
 async function verifyOrders({ page, base, requests, capture, audit, check }, state) {
   const scope = page.locator(scopeBar);
   const orders = page.locator(ordersTable);
@@ -257,6 +309,7 @@ async function verifyToday({ page, base, capture, audit, check }, state) {
 export async function run(context) {
   const state = await installFixtures(context);
   await verifyOrders(context, state);
+  await verifyCompactRailResize(context);
   await verifyAssurance(context, state);
   await verifyToday(context, state);
 }

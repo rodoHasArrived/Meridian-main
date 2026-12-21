@@ -301,6 +301,18 @@ export interface StrategyRunPortfolioStudy {
   equity: StrategyRunPortfolioEquityPoint[];
   notes: string[];
   method: string;
+  /** Absent on older servers or when the study cannot be formed. */
+  empiricalTail?: StrategyRunPortfolioTail | null;
+}
+
+export interface StrategyRunPortfolioTail {
+  reading: "unavailable" | "small-sample" | "measured";
+  fifthPercentile: number | null;
+  observationCount: number;
+  excludedCount: number;
+  currencyExcludedCount?: number;
+  minIntervalDays: number | null;
+  maxIntervalDays: number | null;
 }
 
 export type StrategyRunReviewConclusion =
@@ -380,4 +392,78 @@ export interface StrategyRunReviewResult {
   message: string;
   review: StrategyRunReview | null;
   currentFingerprint: string | null;
+}
+
+export type StrategyRunReviewQueueState =
+  | "adverse-review"
+  | "review-superseded"
+  | "awaiting-review"
+  | "review-stale"
+  | "observing";
+
+export type StrategyRunReviewFollowUpStatus = "none" | "research-since" | "deployed-since";
+
+/** What was started for the strategy after a review concluded against a run. A later run does not by itself answer the review. */
+export interface StrategyRunReviewFollowUp {
+  status: StrategyRunReviewFollowUpStatus;
+  detail: string;
+  researchRunId: string | null;
+  researchStrategyArtifactId: string | null;
+  /** Null when there is no later backtest or either run retained no strategy version. */
+  researchUsesDifferentVersion: boolean | null;
+  deployedRunId: string | null;
+}
+
+/** One paper or live run that needs a reviewer's attention. */
+export interface StrategyRunReviewQueueItem {
+  itemId: string;
+  runId: string;
+  runMode: string;
+  strategyId: string;
+  strategyName: string;
+  strategyArtifactId: string | null;
+  fundAccountId: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  resultRetained: boolean;
+  state: StrategyRunReviewQueueState;
+  /** Orders a reviewer's attention. It is not a risk measure. */
+  urgency: "act" | "review" | "information";
+  reason: string;
+  nextStep: string;
+  latestReviewId: string | null;
+  latestConclusion: StrategyRunReviewConclusion | null;
+  latestReviewedBy: string | null;
+  latestReviewedAt: string | null;
+  changedSinceReview: string[];
+  holdsLivePromotion: boolean;
+  descendantLiveRunIds: string[];
+  earlierUnreviewedRunCount: number;
+  followUp: StrategyRunReviewFollowUp | null;
+}
+
+/** How every paper and live run visible to the caller was read. The other counts add up to deployedRuns. */
+export interface StrategyRunReviewQueueCounts {
+  deployedRuns: number;
+  notEnded: number;
+  adverseReview: number;
+  reviewSuperseded: number;
+  awaitingReview: number;
+  reviewStale: number;
+  observing: number;
+  reviewedCurrent: number;
+  earlierUnreviewed: number;
+}
+
+/** The paper and live runs that need a reviewer, most pressing first. Reading it changes nothing. */
+export interface StrategyRunReviewQueue {
+  asOf: string;
+  maxAgeDays: number | null;
+  items: StrategyRunReviewQueueItem[];
+  totalItemCount: number;
+  counts: StrategyRunReviewQueueCounts;
+  /** Set when retained reviews cannot be relied on; every live promotion is held while it is. */
+  storeUnreadableReason: string | null;
+  method: string;
+  authorityStatement: string;
 }

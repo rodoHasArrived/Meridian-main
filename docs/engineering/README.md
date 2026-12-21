@@ -37,6 +37,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **Open-source acquisition and numerical integrity (2026-12-10):** [77 scoped candidates, 53 ranked opportunities, independent passes and the Math.NET admission batch](open-source-acquisition-2026-12-10/README.md) *(dated source assessment; validation evidence and limitations are recorded separately)*
 - **Open-source acquisition and exact financial interchange (2026-12-11):** [75 components, 56 ranked opportunities, passes A–T and the Apache Arrow decimal batch](open-source-acquisition-2026-12-11/README.md) *(refreshed source evidence; implementation, measured costs and outstanding acceptance are distinguished)*
 - **Open-source acquisition and tax-aware lot relief (2026-12-14):** [76-record register refresh, 60 opportunities and the HiGHS mixed-integer lot-relief batch](open-source-acquisition-2026-12-14/README.md) *(carried-forward passes are labelled; validation and mutation evidence recorded separately)*
+- **Open-source acquisition and ledger invariants (2026-12-17):** [partial source refresh and FsCheck reversal/reconstruction tests](open-source-acquisition-2026-12-17.md) *(historical candidate records and unrefreshed passes are explicitly identified)*
 - **Seeded synthetic financial test scenarios:** [Generator, independent oracle and reproduction](synthetic-financial-scenarios.md)
 - **Open-source financial technology acquisition:** [2026-12-07 assessment, candidate register and QLNet verification batch](open-source-financial-technology-assessment-2026-12-07.md), [2026-12-08 addendum: licence evidence and the opt-in runtime pricing check](open-source-financial-technology-assessment-2026-12-08.md), [2026-12-08 schedule-level addendum: QLNet rebuilds bonds from declared terms](open-source-financial-technology-assessment-2026-12-08-schedule-check.md) *(dated; third-party provenance in [Third-Party Component Records](../reference/third-party-components.md))*
 - **Docs regeneration automation constraints:** [Docs Regeneration Automation — Design Constraints](docs-regeneration-automation-design.md)
@@ -52,6 +53,7 @@ Use the source-module registry and source README workflow before changing code:
 - [Source ownership and validation](../source/README.md) *(canonical ownership workflow)*
 - [Architecture](../architecture/README.md) *(canonical system design and rationale)*
 - [Module map](../architecture/module-map.md) *(maintained boundary reference; module ownership is registered in `source/data/source-modules.yml`)*
+- [Financial backend rule inventory](financial-backend-rule-inventory.md) *(shared rule ownership, backend contracts, and remaining parity work)*
 - [Project structure](../architecture/project-structure.md) *(maintained repository overview)*
 - [Execution workflows](execution-workflows.md) *(preview, operational journal, alerts, controlled strategy comparison and opt-in paper probe)*
 - [Investment strategy lifecycle assessment](strategy-lifecycle-assessment.md) (run evidence, authority boundaries and transition gaps)

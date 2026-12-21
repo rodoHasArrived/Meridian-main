@@ -7,7 +7,47 @@ namespace Meridian.Application.DirectLending;
 
 public sealed partial class PostgresDirectLendingCommandService
 {
-    private static readonly JsonSerializerOptions LifecycleCommandJsonOptions = new(JsonSerializerDefaults.Web);
+    private async Task<DirectLendingCommandResult<LoanContractDetailDto>?> TryReplayCommittedContractCommandAsync(
+        Guid loanId, string eventType, object request, DirectLendingCommandMetadataDto? metadata, CancellationToken ct)
+    {
+        if (metadata?.CommandId is not Guid commandId || commandId == Guid.Empty)
+            return null;
+
+        var history = await _queryService.GetHistoryAsync(loanId, ct).ConfigureAwait(false);
+        var retained = history.Where(entry => entry.CommandId == commandId).ToArray();
+        if (retained.Length == 0)
+            return null;
+        if (metadata.Remittance is not null || retained.Any(entry => entry.EventType != eventType ||
+            !DirectLendingServiceSupport.LifecycleRequestMatches(loanId, entry, request)))
+            return DirectLendingCommandResult<LoanContractDetailDto>.Failure(DirectLendingErrorCode.Conflict,
+                $"Direct lending command id {commandId} was already used for a different mutation on loan {loanId}.");
+
+        var committed = await _queryService.LoadAggregateAsync(loanId, ct).ConfigureAwait(false);
+        return committed is not null
+            ? DirectLendingCommandResult<LoanContractDetailDto>.Success(committed.Contract)
+            : DirectLendingCommandResult<LoanContractDetailDto>.Failure(DirectLendingErrorCode.Conflict,
+                "The committed contract state is unavailable; retry after recovery.");
+    }
+
+    private async Task<DirectLendingCommandResult<LoanContractDetailDto>> SaveContractCommandAsync(
+        Guid loanId, PersistedDirectLendingState previous, LoanContractDetailDto contract,
+        LoanServicingStateDto servicing, string eventType, DateOnly? effectiveDate, JsonDocument payload,
+        object request, DirectLendingCommandMetadataDto? metadata, CancellationToken ct)
+    {
+        try
+        {
+            await SaveAsync(loanId, previous.AggregateVersion, previous.AggregateVersion + 1,
+                contract, servicing, eventType, effectiveDate, payload, metadata, ct, null).ConfigureAwait(false);
+            return DirectLendingCommandResult<LoanContractDetailDto>.Success(contract);
+        }
+        catch (Exception ex) when (IsRetainedCommandPersistenceRace(ex))
+        {
+            var replay = await TryReplayCommittedContractCommandAsync(loanId, eventType, request, metadata, ct).ConfigureAwait(false);
+            if (replay is not null)
+                return replay;
+            throw;
+        }
+    }
 
     private async Task<DirectLendingCommandResult<LoanServicingStateDto>?> TryReplayCommittedLifecycleCommandAsync(
         Guid loanId,
@@ -23,7 +63,8 @@ public sealed partial class PostgresDirectLendingCommandService
         var retained = history.Where(entry => entry.CommandId == commandId).ToArray();
         if (retained.Length == 0)
             return null;
-        if (retained.Any(entry => entry.EventType != eventType || !LifecycleRequestMatches(loanId, entry, request)))
+        if (retained.Any(entry => entry.EventType != eventType ||
+            !DirectLendingServiceSupport.LifecycleRequestMatches(loanId, entry, request)))
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Conflict,
                 $"Direct lending command id {commandId} was already used for a different mutation on loan {loanId}.");
 
@@ -84,46 +125,4 @@ public sealed partial class PostgresDirectLendingCommandService
         _ => false
     };
 
-    private static bool LifecycleRequestMatches(Guid loanId, LoanEventLineageDto entry, object request)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(entry.PayloadJson);
-            var fields = document.RootElement.EnumerateObject()
-                .ToDictionary(static property => property.Name, static property => property.Value, StringComparer.OrdinalIgnoreCase);
-            if (fields.TryGetValue("loanId", out var retainedLoanId) && retainedLoanId.GetGuid() != loanId)
-                return false;
-
-            IReadOnlyDictionary<string, JsonElement> requestFields = fields;
-            if (entry.EventType == "loan.collateral-added")
-            {
-                if (!fields.TryGetValue("collateral", out var collateral))
-                    return false;
-                requestFields = collateral.EnumerateObject()
-                    .ToDictionary(static property => property.Name, static property => property.Value, StringComparer.OrdinalIgnoreCase);
-            }
-
-            var expected = JsonSerializer.SerializeToElement(request, request.GetType(), LifecycleCommandJsonOptions);
-            foreach (var property in expected.EnumerateObject())
-            {
-                // The durable write-off command retains the original request separately from its
-                // capped applied amount. An old applied-only event cannot prove a larger request.
-                var name = entry.EventType == "loan.write-off-applied" && property.Name == "amount"
-                    ? "requestedAmount" : property.Name;
-                if (!requestFields.TryGetValue(name, out var actual))
-                {
-                    if (property.Value.ValueKind == JsonValueKind.Null)
-                        continue;
-                    return false;
-                }
-                if (!JsonElement.DeepEquals(actual, property.Value))
-                    return false;
-            }
-            return true;
-        }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException)
-        {
-            return false;
-        }
-    }
 }

@@ -350,7 +350,7 @@ current roster and conventions.
 | Interfaces | `IMarketDataClient` |
 | Structured logging | `_logger.LogInformation("Published {Count} events", count)` |
 | No string interpolation in logs | ~~`_logger.LogInformation($"Published {count}")`~~ |
-| Use custom exceptions | `throw new PipelineException(...)` not `throw new Exception(...)` |
+| Use custom exceptions | A `MeridianException` subtype from `src/Meridian.Core/Exceptions/` (for example `throw new StorageException(...)`), not `throw new Exception(...)` |
 | Prefer `Span<T>` / `Memory<T>` | For buffer slicing and parsing |
 | JSON source generators | `[JsonSerializable(typeof(T))]` — no reflection serialization |
 | Hot reload settings | `IOptionsMonitor<T>` for runtime-changeable settings |

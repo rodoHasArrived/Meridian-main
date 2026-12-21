@@ -16,7 +16,6 @@ participant "IBacktestStrategy\n(implementation)" as Strategy
 participant "BacktestEngine" as BacktestEng
 participant "PaperExecution\nContext" as PaperCtx
 participant "PaperTradingGateway\n(IOrderGateway)" as PaperGW
-participant "Live ExecutionContext\n(IOrderGateway)" as LiveCtx
 
 ' ==================== REGISTRATION ====================
 == Phase 1: Strategy Registration ==
@@ -117,15 +116,11 @@ end note
 
 loop Live market events arrive
     Strategy -> PaperCtx: PlaceOrder(request)
-    PaperCtx -> PaperGW: SubmitAsync(request, ct)
+    PaperCtx -> PaperGW: SubmitOrderAsync(request, ct)
     activate PaperGW
-    PaperGW -> PaperGW: ValidateOrderAsync()
-    PaperGW -> PaperGW: Register in _workingOrders
-    PaperGW --> PaperCtx: OrderAcknowledgement\n(Status: Accepted)
-
-    PaperGW -> PaperGW: SimulateFillAsync()\n[fire-and-forget background task]
-    PaperGW -> PaperGW: Compute synthetic fill price\n(scaffold price for market orders,\nlimit price for limit orders)
-    PaperGW -> PaperGW: channel.WriteAsync(\nExecutionReport { OrderStatus: Filled })
+    PaperGW -> PaperGW: Validate request terms\nand resolve market observation
+    PaperGW -> PaperGW: Match immediately or\nregister a resting limit/stop order
+    PaperGW --> PaperCtx: ExecutionReport\n(Acknowledged, Filled, Resting, or Rejected)
     deactivate PaperGW
 end
 
@@ -159,42 +154,34 @@ LCMgr --> User: OK
 deactivate LCMgr
 
 ' ==================== LIVE PROMOTION ====================
-== Phase 6: Promote to Live (if paper metrics pass) ==
+== Phase 6: Live-readiness governance (no live start) ==
 
 User -> PromoSvc: EvaluateAsync(paperRunId, criteria, ct)
 activate PromoSvc
 PromoSvc -> FSharpPromo: EvaluatePromotionPolicy(policyInput)
 note right of FSharpPromo
-  Live target adds walk-forward
-  evidence and the live-promotion
-  manual-override requirement.
+  Live target requires retained
+  walk-forward evidence and an active
+  AllowLivePromotion manual override.
 end note
 FSharpPromo --> PromoSvc: policy decision
-PromoSvc --> User: PromotionEvaluationResult\n(RequiresHumanApproval)
+PromoSvc --> User: PromotionEvaluationResult\n(IsEligible + live-readiness blockers)
 deactivate PromoSvc
 
 User -> PromoSvc: ApproveAsync(request with\nManualOverrideId, LiveAuthorization, ct)
 activate PromoSvc
-PromoSvc -> Promoter: CreatePromotionRecord(\nresult, strategyId, target=Live)
-Promoter --> PromoSvc: StrategyPromotionRecord (Paper → Live)
-PromoSvc --> User: PromotionDecisionResult
+PromoSvc -> PromoSvc: Re-evaluate active override,\nwalk-forward evidence,\napproval checklist, and evidence references
+alt Approval prerequisites fail
+  PromoSvc --> User: PromotionDecisionResult(Rejected)
+else Approved
+  PromoSvc -> Promoter: CreatePromotionRecord(\nresult, strategyId, target=Live)
+  Promoter --> PromoSvc: StrategyPromotionRecord {\n  SourceRunType=Paper,\n  TargetRunType=Live,\n  Decision=Approved }
+  PromoSvc --> User: PromotionDecisionResult(Approved)
+  note right of User
+    Readiness evidence is retained.
+    No real brokerage gateway is started.
+  end note
+end
 deactivate PromoSvc
-
-User -> LCMgr: StartAsync(strategyId,\nctx=LiveCtx, runType=Live, ct)
-activate LCMgr
-LCMgr -> Strategy: StartAsync(LiveCtx, ct)
-activate Strategy #DarkRed
-note right of Strategy
-  Live: orders routed to real
-  brokerage gateway (Alpaca, IB,
-  StockSharp BrokerageGateway).
-  Risk rules enforced by
-  CompositeRiskValidator.
-end note
-Strategy -> LiveCtx: PlaceOrder(request)
-LiveCtx --> Strategy: OrderAcknowledgement (real broker)
-deactivate Strategy
-LCMgr --> User: live run started
-deactivate LCMgr
 
 @enduml

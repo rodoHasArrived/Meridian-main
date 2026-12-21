@@ -559,6 +559,45 @@ public abstract class FundAccountServiceContractTests
         readNullable.ClosingBalance.Should().BeNull();
     }
 
+    protected async Task IngestStatements_ReusedIdentityAcrossAccounts_RejectsWithoutWriting_Core()
+    {
+        var service = CreateService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var first = await service.CreateAccountAsync(MakeBankRequest(), cts.Token);
+        var second = await service.CreateAccountAsync(MakeBankRequest(), cts.Token);
+        var date = new DateOnly(2026, 3, 24);
+        var batchId = Guid.NewGuid();
+        var line = MakeBankLine(batchId, first.AccountId, date, -100m);
+        var bank = new IngestBankStatementRequest(batchId, first.AccountId, date, "Bank", null, [line], "ops");
+        await service.IngestBankStatementAsync(bank, cts.Token);
+
+        var otherLine = line with { AccountId = second.AccountId };
+        var sameBatch = () => service.IngestBankStatementAsync(
+            bank with { AccountId = second.AccountId, Lines = [otherLine] }, cts.Token);
+        await sameBatch.Should().ThrowAsync<UnauthorizedAccessException>();
+        var newBatchId = Guid.NewGuid();
+        var sameLine = () => service.IngestBankStatementAsync(bank with
+        {
+            BatchId = newBatchId,
+            AccountId = second.AccountId,
+            Lines = [otherLine with { BatchId = newBatchId }]
+        }, cts.Token);
+        await sameLine.Should().ThrowAsync<InvalidOperationException>();
+        (await service.GetBankStatementLinesAsync(first.AccountId, ct: cts.Token)).Should().ContainSingle()
+            .Which.Amount.Should().Be(-100m);
+        (await service.GetBankStatementLinesAsync(second.AccountId, ct: cts.Token)).Should().BeEmpty();
+
+        var custodian = MakeCustodianStatementRequest(first.AccountId, date, 1);
+        await service.IngestCustodianStatementAsync(custodian, cts.Token);
+        var reusedCustodian = () => service.IngestCustodianStatementAsync(custodian with
+        {
+            AccountId = second.AccountId,
+            Lines = custodian.Lines.Select(item => item with { AccountId = second.AccountId }).ToArray()
+        }, cts.Token);
+        await reusedCustodian.Should().ThrowAsync<UnauthorizedAccessException>();
+        (await service.GetCustodianPositionsAsync(second.AccountId, date, cts.Token)).Should().BeEmpty();
+    }
+
     protected async Task GetBankStatementLinesAsync_FromToRange_FiltersByTransactionDate_Core()
     {
         var service = CreateService();
@@ -704,6 +743,8 @@ public abstract class FundAccountServiceContractTests
             AccountId = other.AccountId,
             Lines = [unrelated]
         }, ct);
+        var supersededCredit = (await service.GetBankStatementLinesAsync(account.AccountId, ct: ct))
+            .Single(line => line.LineId == credit.LineId);
 
         var retraction = delivery with
         {
@@ -713,6 +754,8 @@ public abstract class FundAccountServiceContractTests
         };
         var receipt = await service.IngestBankStatementAsync(retraction, ct);
         receipt.FeedDelivery!.RemovedLineIds.Should().BeEquivalentTo(retraction.RemovedFeedLineIds);
+        receipt.FeedDelivery.SupersededLines.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(supersededCredit);
         await service.IngestBankStatementAsync(delivery, ct);
         (await service.GetBankStatementLinesAsync(account.AccountId, ct: ct)).Should().ContainSingle()
             .Which.LineId.Should().Be(statement.LineId);
@@ -725,11 +768,42 @@ public abstract class FundAccountServiceContractTests
             BatchId = subsequent,
             Lines = [credit with { BatchId = subsequent, Amount = 47.03m }]
         }, ct);
-        await service.IngestBankStatementAsync(retraction, ct);
+        var replayedReceipt = await service.IngestBankStatementAsync(retraction, ct);
+        replayedReceipt.IngestedAt.Should().BeCloseTo(receipt.IngestedAt, TimestampTolerance);
+        replayedReceipt.FeedDelivery!.SupersededLines.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(supersededCredit);
         (await service.GetBankStatementLinesAsync(account.AccountId, ct: ct))
             .Should().ContainSingle(line => line.LineId == credit.LineId).Which.Amount.Should().Be(47.03m);
         var conflict = () => service.IngestBankStatementAsync(retraction with { RemovedFeedLineIds = [credit.LineId] }, ct);
         await conflict.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    protected async Task IngestBankStatementAsync_FeedReceiptFreezesSupersededAuthority_Core()
+    {
+        var service = CreateService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var account = await service.CreateAccountAsync(MakeBankRequest(), cts.Token);
+        var date = new DateOnly(2026, 3, 24);
+        var sourceId = Guid.NewGuid();
+        var originalLine = MakeBankLine(sourceId, account.AccountId, date, 15m);
+        var source = new IngestBankStatementRequest(sourceId, account.AccountId, date, "Bank", null,
+            [originalLine], "sync", IsTransactionFeed: true);
+        await service.IngestBankStatementAsync(source, cts.Token);
+        var expected = (await service.GetBankStatementLinesAsync(account.AccountId, ct: cts.Token)).Single();
+        var retraction = new IngestBankStatementRequest(Guid.NewGuid(), account.AccountId, date, "Bank", null,
+            [], "sync", IsTransactionFeed: true, RemovedFeedLineIds: [originalLine.LineId]);
+        var firstReceipt = await service.IngestBankStatementAsync(retraction, cts.Token);
+
+        var laterDate = date.AddDays(1);
+        await service.IngestBankStatementAsync(source with
+        {
+            StatementDate = laterDate,
+            Lines = [MakeBankLine(sourceId, account.AccountId, laterDate, 20m)]
+        }, cts.Token);
+        var replay = await service.IngestBankStatementAsync(retraction, cts.Token);
+
+        firstReceipt.FeedDelivery!.SupersededLines.Should().ContainSingle().Which.Should().BeEquivalentTo(expected);
+        replay.FeedDelivery!.SupersededLines.Should().ContainSingle().Which.Should().BeEquivalentTo(expected);
     }
 
     protected async Task IngestBankStatementAsync_TransactionFeedRedelivery_MovesItsHeaderDate_Core()
@@ -1152,6 +1226,42 @@ public abstract class FundAccountServiceContractTests
             "a margin account without a margin snapshot must never look production-ready");
     }
 
+    protected async Task GetReadinessAsync_UnsafeMarginSnapshot_RetainsRiskAndEvidence_Core()
+    {
+        var service = CreateService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var account = await service.CreateAccountAsync(
+            MakeRequest(AccountTypeDto.Margin, institution: "IB", ledgerReference: "LED-M"), cts.Token);
+        await service.RecordSyncHistoryAsync(new RecordAccountSyncHistoryRequest(
+            account.AccountId, "margin-sync", AccountSyncStatusDto.Succeeded,
+            AccountProviderLinkStatusDto.Verified, ProviderId: "broker",
+            AttemptedAt: DateTimeOffset.UtcNow.AddMinutes(-1),
+            FreshUntil: DateTimeOffset.UtcNow.AddHours(1)), cts.Token);
+        await service.RecordMarginSnapshotAsync(new RecordMarginSnapshotRequest(
+            account.AccountId, DateTimeOffset.UtcNow.AddMinutes(-1), "USD", MarginModelTypeDto.Unsupported,
+            MarginCallStatus: MarginCallStatusDto.Active, ExcessLiquidity: -25m,
+            MissingRequirementCount: 1, ProviderId: "broker", FreshUntil: DateTimeOffset.UnixEpoch,
+            SnapshotEvidencePath: "evidence/margin.json"), cts.Token);
+
+        var readiness = await service.GetReadinessAsync(account.AccountId, cts.Token);
+
+        readiness!.IsReady.Should().BeFalse();
+        foreach (var code in new[]
+                 {
+                     "account.margin.model.unsupported", "account.margin.requirements.missing",
+                     "account.margin.excess_liquidity.negative", "account.margin.call.active"
+                 })
+        {
+            var issue = readiness.Issues.Should().ContainSingle(item => item.Code == code).Which;
+            issue.Severity.Should().Be(AccountReadinessSeverityDto.Critical);
+            issue.EvidenceLink.Should().Be("evidence/margin.json");
+        }
+        readiness.Issues.Should().ContainSingle(item =>
+            item.Code == "account.margin.snapshot.stale"
+            && item.Severity == AccountReadinessSeverityDto.Warning
+            && item.EvidenceLink == "evidence/margin.json");
+    }
+
     // ── Margin snapshots ──────────────────────────────────────────────────────
 
     protected async Task RecordMarginSnapshotAsync_LowercaseCurrency_NormalizesToUppercase_Core()
@@ -1262,6 +1372,57 @@ public abstract class FundAccountServiceContractTests
         snapshots.Should().HaveCount(2);
         snapshots.Single(s => s.MarginSnapshotId == first.MarginSnapshotId).ExcessLiquidity.Should().Be(10_000m);
         snapshots.Single(s => s.MarginSnapshotId == second.MarginSnapshotId).ExcessLiquidity.Should().Be(15_000m);
+    }
+
+    protected async Task RecordMarginSnapshotAsync_DifferentCorrelationAtSameTime_RejectsWithoutReplacing_Core()
+    {
+        var service = CreateService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var account = await service.CreateAccountAsync(MakeRequest(AccountTypeDto.Margin), cts.Token);
+        var request = MakeMarginRequest(account.AccountId) with
+        {
+            EffectiveAt = new DateTimeOffset(2026, 10, 7, 12, 0, 0, TimeSpan.Zero),
+            CorrelationId = "first-margin",
+            ExcessLiquidity = 10_000m
+        };
+        var first = await service.RecordMarginSnapshotAsync(request, cts.Token);
+        var collision = () => service.RecordMarginSnapshotAsync(request with
+        {
+            CorrelationId = "second-margin",
+            ExcessLiquidity = 15_000m
+        }, cts.Token);
+
+        await collision.Should().ThrowAsync<InvalidOperationException>();
+        var retained = (await service.GetMarginSnapshotsAsync(account.AccountId, cts.Token))
+            .Should().ContainSingle().Subject;
+        retained.MarginSnapshotId.Should().Be(first.MarginSnapshotId);
+        retained.ExcessLiquidity.Should().Be(10_000m);
+    }
+
+    protected async Task RecordMarginSnapshotAsync_ConcurrentDifferentCorrelationsAtSameTime_RetainsOne_Core()
+    {
+        var service = CreateService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var account = await service.CreateAccountAsync(MakeRequest(AccountTypeDto.Margin), cts.Token);
+        var request = MakeMarginRequest(account.AccountId) with
+        {
+            EffectiveAt = new DateTimeOffset(2026, 10, 7, 12, 0, 0, TimeSpan.Zero),
+            CorrelationId = "first-margin",
+            ExcessLiquidity = 10_000m
+        };
+        var results = await Task.WhenAll(
+            Record.ExceptionAsync(() => service.RecordMarginSnapshotAsync(request, cts.Token)),
+            Record.ExceptionAsync(() => service.RecordMarginSnapshotAsync(request with
+            {
+                CorrelationId = "second-margin",
+                ExcessLiquidity = 15_000m
+            }, cts.Token)));
+
+        results.Count(error => error is null).Should().Be(1);
+        results.Should().ContainSingle(error => error is InvalidOperationException);
+        var retained = (await service.GetMarginSnapshotsAsync(account.AccountId, cts.Token))
+            .Should().ContainSingle().Subject;
+        retained.ExcessLiquidity.Should().BeOneOf(10_000m, 15_000m);
     }
 
     protected async Task GetLatestMarginSnapshotAsync_MultipleEffectiveTimes_ReturnsLatest_Core()

@@ -50,7 +50,7 @@ else All rules pass
 end
 deactivate Risk
 
-ExecCtx -> Gateway: SubmitAsync(request, ct)
+ExecCtx -> Gateway: SubmitOrderAsync(request, ct)
 activate Gateway
 
 Gateway -> Gateway: ValidateOrderAsync(request)\n[check type, TIF, quantity, prices]
@@ -59,34 +59,32 @@ alt Validation fails
     Gateway --> ExecCtx: throw UnsupportedOrderRequestException\n("Order type not supported")
     ExecCtx --> Strategy: exception propagated
 else Validation passes
-    Gateway -> Gateway: orderId = request.ClientOrderId\n?? "paper-{Guid}"
-    Gateway -> Gateway: _workingOrders[orderId] = request\n[register in pending orders dict]
+    Gateway -> Gateway: orderId = request.ClientOrderId\n?? next PAPER sequence
 
     Gateway --> ExecCtx: OrderAcknowledgement {\n  orderId, clientOrderId,\n  symbol, status: Accepted,\n  acknowledgedAt: UtcNow\n}
     ExecCtx --> Strategy: acknowledgement (synchronous return)
 end
 deactivate Gateway
 
-' ==================== SYNTHETIC FILL SIMULATION ====================
-== Synthetic Fill Simulation (background, fire-and-forget) ==
+' ==================== SYNTHETIC FILL AND RESTING ORDERS ====================
+== Synthetic Fill and Resting-Order Evaluation ==
 
-Gateway -> Gateway: SimulateFillAsync(request,\nCancellationToken.None)\n[spawned as background task]
+Gateway -> Gateway: Evaluate market observation\nand PaperOrderMatchingPolicy
 activate Gateway #DarkGreen
 
 note right of Gateway
-  CancellationToken.None ensures fill
-  always completes even if caller cancels,
-  preventing orphaned working orders.
+  Market orders use the fresh live feed,
+  or a separately authorized synthetic price.
+  Limit and stop orders can rest and
+  re-evaluate as observations arrive.
 end note
 
 alt Market order
-    Gateway -> Gateway: fillPrice = lastTradedPrice\n(or scaffold: 1.00 if feed unavailable)
-else Limit order
-    Gateway -> Gateway: fillPrice = request.LimitPrice.Value\n[assume immediate fill at limit]
-else Stop-market order
-    Gateway -> Gateway: fillPrice = request.StopPrice.Value
-else Stop-limit order
-    Gateway -> Gateway: fillPrice = request.LimitPrice.Value
+    Gateway -> Gateway: CaptureObservation(symbol)\nand match observed or synthetic price
+else Marketable limit or stop
+    Gateway -> Gateway: Match against current observation
+else Resting limit or stop
+    Gateway -> Gateway: Register by order ID and\nwait for observation update
 end
 
 Gateway -> Portfolio: RecordFillAsync(\norderId, symbol, qty, fillPrice, ct)

@@ -458,6 +458,10 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
             // Martin Luther King Jr. Day (3rd Monday of January)
             holidays.Add(GetNthWeekdayOfMonth(year, 1, DayOfWeek.Monday, 3));
 
+            // NYSE national day of mourning for President Carter.
+            if (year == 2025)
+                holidays.Add(new DateOnly(2025, 1, 9));
+
             // Presidents' Day (3rd Monday of February)
             holidays.Add(GetNthWeekdayOfMonth(year, 2, DayOfWeek.Monday, 3));
 
@@ -609,6 +613,9 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
     {
         var month = date.Month;
         var day = date.Day;
+
+        if (date == new DateOnly(2025, 1, 9))
+            return "National Day of Mourning for President Carter";
 
         // Check specific dates first
         if (month == 1 && day <= 2)

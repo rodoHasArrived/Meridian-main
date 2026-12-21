@@ -3,7 +3,7 @@
 **Status:** active
 **Placement:** supporting
 **Owner:** core-team
-**Reviewed:** 2026-12-11
+**Reviewed:** 2026-12-16
 
 This page keeps the durable provenance record for open-source components that Meridian
 incorporates beyond ordinary framework packages: what was taken, at which exact version, under
@@ -11,6 +11,14 @@ which licence, through which mechanism, and how to upgrade it safely. Version pi
 in [`Directory.Packages.props`](../../Directory.Packages.props); see [Dependencies](../DEPENDENCIES.md)
 for the manifest map. The selection rationale lives in the
 [open-source financial technology assessment](../engineering/open-source-financial-technology-assessment-2026-12-07.md).
+
+**Scope.** Full records here cover QLNet, the LEAN ports, NautilusTrader, Math.NET Numerics, Apache
+Arrow and WireMock.NET. Components whose full record lives beside the code are indexed under
+[Records kept elsewhere](#records-kept-elsewhere). The code-side catalogue of external financial
+components is `ExternalComponentCatalog` in
+[`src/Meridian.Backtesting/Interop/ExternalComponentCatalog.cs`](../../src/Meridian.Backtesting/Interop/ExternalComponentCatalog.cs);
+every entry in its `All` list has a record on this page. Ordinary framework and tooling packages are
+not recorded here.
 
 ## QLNet
 
@@ -55,6 +63,49 @@ Retain the attribution, modification notices and license in source and distribut
 Meridian carries modified portions of QuantConnect Corporation's 2014 Apache-2.0 source from LEAN's `Indicators` directory at commit `8d37eb82315f2c806a82cf467a72e335c78bdda8`: Mass Index, Know Sure Thing, Rogers–Satchell volatility, internal bar strength, normalized average true range, time series forecast, target downside deviation, and the advance/decline, Arms Index and McClellan breadth family, with the EMA, SMA, Sum, RateOfChange and TrueRange rules they compose. They live in `src/Meridian.QuantScript/Api/LeanIndicatorExtensions.cs` and `MarketBreadth.cs`; each file keeps the upstream header and a dated modification notice. The changes return null instead of LEAN's warm-up sentinels and substituted values, add breadth membership windows, and refuse out-of-order bars. The component is catalogued as `quantconnect.lean.indicators`, and `IndicatorCatalog` names the upstream file per indicator. No LEAN runtime or transitive dependency is used. [Source](https://github.com/QuantConnect/Lean/tree/8d37eb82315f2c806a82cf467a72e335c78bdda8/Indicators)
 
 Eight LEAN `Tests/TestData` files are copied as test fixtures in `tests/Meridian.QuantScript.Tests/Indicators/LeanVectors/` (two truncated to 400 rows; the README there records it). They are not shipped. To upgrade, diff the ported files and their tests between commits, port rule changes, update the header commits and `ExternalComponentCatalog.LeanIndicators`, recopy the vectors, and rerun `LeanIndicatorParityTests` and `IndicatorCatalogAndIntegrityTests`. A reviewer should confirm the shipped QuantScript output carries `THIRD-PARTY-NOTICES.LEAN.txt` (it flows from `Meridian.Backtesting`) and that the vectors' historical prices may be kept as test fixtures. [Distributed license](../../src/Meridian.Backtesting/THIRD-PARTY-NOTICES.LEAN.txt)
+
+## LEAN broker fee models, fill rules and day time-in-force
+
+Meridian carries further modified portions of QuantConnect Corporation's 2014 Apache-2.0 LEAN source
+in `src/Meridian.Backtesting`. Each file keeps the upstream header and a dated Meridian modification
+notice, and each is catalogued in `ExternalComponentCatalog` as a `SelectiveSourcePort` with
+`ModifiedByMeridian = true`. No LEAN runtime or transitive dependency is used by these ports.
+
+| Component (catalog id) | Meridian file | Upstream file | Upstream commit |
+| --- | --- | --- | --- |
+| Broker fee models (`quantconnect.lean.fee-models`) | [`Portfolio/BrokerFees/LeanBrokerFeeSchedules.cs`](../../src/Meridian.Backtesting/Portfolio/BrokerFees/LeanBrokerFeeSchedules.cs) | `Common/Orders/Fees/` Interactive Brokers, Charles Schwab, TradeStation, Tastytrade, Webull and Alpaca fee models | `0ab297a8e6fe1f5468a13e4d4a4d4c7a47cd01f9` |
+| Equity limit-fill rule (`quantconnect.lean.equity-limit-fill`) | [`Interop/LeanEquityLimitFillRule.cs`](../../src/Meridian.Backtesting/Interop/LeanEquityLimitFillRule.cs) | `Common/Orders/Fills/EquityFillModel.cs` (`LimitFill`) | `0ab297a8e6fe1f5468a13e4d4a4d4c7a47cd01f9` |
+| Equity stop-market and stop-limit rules (`quantconnect.lean.equity-stop-fill`) | [`Interop/LeanEquityStopFillRule.cs`](../../src/Meridian.Backtesting/Interop/LeanEquityStopFillRule.cs) | `Common/Orders/Fills/EquityFillModel.cs` (`StopMarketFill`, `StopLimitFill`) | `0ab297a8e6fe1f5468a13e4d4a4d4c7a47cd01f9` |
+| Day time-in-force expiry (`quantconnect.lean.day-time-in-force`) | [`Interop/LeanDayTimeInForceRule.cs`](../../src/Meridian.Backtesting/Interop/LeanDayTimeInForceRule.cs) | `Common/Orders/TimeInForces/DayTimeInForce.cs` (with `SecurityExchangeHours.GetNextMarketClose`) | `ae2f7e1d9e381c3b77f0506757271d1f6d4bcaaf` |
+
+The modifications replace LEAN's `Security`, `Order` and `OrderEvent` inputs with explicit Meridian
+inputs and return explicit outcomes; branches LEAN throws on or that Meridian has not ported return
+an unsupported outcome (fees) or are refused (the Forex/CFD cut-off and market-on-close extension
+for day orders). The file headers list the exact changes.
+
+Redistribution follows the [LEAN crypto fee schedules](#lean-crypto-fee-schedules) section: keep the
+upstream headers and modification notices in source, and ship
+[`THIRD-PARTY-NOTICES.LEAN.txt`](../../src/Meridian.Backtesting/THIRD-PARTY-NOTICES.LEAN.txt), which
+`Meridian.Backtesting.csproj` copies to the build output. To upgrade, diff the upstream files between
+commits, port rule changes, update the header commit, the catalog entry (and
+`LeanDayTimeInForceRule.UpstreamCommit`), and rerun the regression tests in
+`tests/Meridian.Backtesting.Tests/Interop/`: `LeanBrokerFeeScheduleTests`,
+`LimitFillConventionTests`, `StopFillConventionTests` and `TimeInForceInteropTests`. The design and
+batch history are in [External Financial Engine Interoperability](../integrations/external-engine-interop.md).
+
+## NautilusTrader (isolated worker)
+
+| Field | Record |
+| --- | --- |
+| Upstream repository | https://github.com/nautechsystems/nautilus_trader |
+| Exact version | Python package `nautilus_trader==1.231.0` ([`tools/interop/requirements-nautilus.txt`](../../tools/interop/requirements-nautilus.txt)); `NautilusWorkerOptions.SupportedEngineVersion` is `1.231.0`, and by default any other engine version is refused. |
+| Licence | LGPL-3.0-or-later (`ExternalComponentCatalog.NautilusTrader`). |
+| Incorporated files / packages | None. No NautilusTrader source or binary is copied into, linked into or shipped with Meridian. Meridian ships only its own worker script, [`tools/interop/nautilus_worker.py`](../../tools/interop/nautilus_worker.py), a client of NautilusTrader's public API. |
+| Modification status | Unmodified upstream package. |
+| Integration mechanism | `IsolatedProcess`, `RequiresOperatorInstall = true`. The operator installs the package into a Python environment of their choice; `NautilusWorkerClient` (`src/Meridian.Backtesting/Interop/Nautilus/`) runs one short-lived worker process per scenario and exchanges documents with it. NautilusTrader is never loaded into the Meridian process. |
+| LGPL boundary | Keeping NautilusTrader out of Meridian's process and distributions is what keeps the LGPL obligations with the operator's own installation. Do not vendor, bundle or link the package, and do not copy its source, without a separate licence review. |
+| Regression tests | `tests/Meridian.Backtesting.Tests/Interop/NautilusWorkerClientTests.cs`, `NautilusWorkerIntegrationTests.cs` and `tests/scripts/test_nautilus_worker.py`. |
+| Upgrade procedure and findings | See [External Financial Engine Interoperability](../integrations/external-engine-interop.md) and [`tools/interop/README.md`](../../tools/interop/README.md), which record the observed engine behaviour that is version-specific. |
 
 ## Math.NET Numerics
 
@@ -210,3 +261,15 @@ rights**. Any reviewed replay must separately establish its permitted source and
 Synthetic or reviewed replay results demonstrate only the tested offline contract: they do not
 establish live connectivity, entitlement, source truth, dividend authority or permission to post
 to financial books.
+
+## Records kept elsewhere
+
+These components have their provenance and licence record beside the code that uses them. This page
+only indexes them.
+
+| Component | Pinned version | Record |
+| --- | --- | --- |
+| HiGHS (`Highs.Native`) | 1.16.1 | [`src/Meridian.Optimization/THIRD-PARTY-NOTICES.md`](../../src/Meridian.Optimization/THIRD-PARTY-NOTICES.md) |
+| QuickFIX/n (`QuickFIXn.Core`, `QuickFIXn.FIX44`) | 1.14.1 | [`src/Meridian.Connectivity.Fix/THIRD-PARTY-NOTICES.md`](../../src/Meridian.Connectivity.Fix/THIRD-PARTY-NOTICES.md) |
+| React and React DOM redistributed by the Meridian Design System | see the notices file | [`Meridian Design System/THIRD_PARTY_NOTICES.md`](../../Meridian%20Design%20System/THIRD_PARTY_NOTICES.md) |
+| IBM Plex Sans and IBM Plex Mono fonts in the browser dashboard | see the licence files | [`src/Meridian.Ui/dashboard/public/licenses/`](../../src/Meridian.Ui/dashboard/public/licenses/) |

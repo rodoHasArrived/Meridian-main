@@ -567,3 +567,15 @@ label alone will update this file.
 - **Source issue**: agent-effectiveness-003 (2026-11-29 review)
 - **Status**: open
 - **Fixed in**: Documented here; CLAUDE.md Critical Rule 14 points agents to this entry before the first push.
+
+
+### AI-20261219-zero-test-filter-reported-as-pass
+- **ID**: AI-20261219-zero-test-filter-reported-as-pass
+- **Area**: tests/validation
+- **Symptoms**: A change is reported as validated by a filtered test run that executed nothing. `dotnet test --filter "FullyQualifiedName~<Name>"` prints `No test matches the given testcase filter` and exits 0, and before 2026-12-19 `buildctl.py test` recorded that run as `passed` with `0 passed, 0 failed, 0 skipped (of 0)`.
+- **Root cause**: VSTest treats an empty selection as success. A misspelled class name, a test added to a different project than the one run, or a file not yet linked into the project (`ExecutionTestSources.props`, `StorageCoreTestSources.props`) all produce an empty selection, and the exit code alone cannot tell that apart from a real pass.
+- **Prevention checklist**: (1) Run filtered .NET tests through `python build/python/cli/buildctl.py test --project <csproj> --filter "<expr>"`; it exits 3 and records `failureReason: no-tests-executed` when the TRX holds no result. (2) Read the `Test results: N passed ... (of N)` line and check the tests you added are in the count before writing "Checks actually run". (3) With raw `dotnet test`, add `-- RunConfiguration.TreatNoTestsAsError=true`. (4) A run whose tests were all skipped still exits 0; the skip summary names the reason and that run is not evidence either.
+- **Verification commands**: `python3 -m pytest tests/scripts/test_buildctl_validation_runner.py -k "no_test or zero_results or keep_their_outcome"`; `python build/python/cli/buildctl.py test --project tests/Meridian.Core.UnitTests/Meridian.Core.UnitTests.csproj --filter "FullyQualifiedName~NoSuchTest"` (expect exit 3).
+- **Source issue**: ai-tooling-022 (2026-12-19 AI tooling review)
+- **Status**: mitigated
+- **Fixed in**: `buildctl.py test` fails a run with zero executed tests. Raw `dotnet test` and the hosted `Targeted Test` workflow still exit 0 on an empty selection.

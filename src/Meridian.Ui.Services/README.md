@@ -302,6 +302,9 @@ contracts aligned with shared UI models and compatibility gates.
 
 ## Important workflows
 
+Live trade and quote models carry feed provenance and the reported venues for each quote side.
+Missing spread, midpoint or relative spread stays null. The last trade size is decimal.
+
 UI logging accepts named message placeholders with the existing string tuple properties, for
 example `LogError("Failed to load {Symbol}", exception, ("Symbol", symbol))`. The shared formatter
 retains property fields and renders the message for desktop Activity Log consumers. Unknown

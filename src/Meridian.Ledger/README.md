@@ -11,6 +11,10 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Ledger
 
+`SecurityTradePosting` and `LotBasisRelief` use `Meridian.FSharp.Ledger.TradeAccounting`
+for realized profit and single-lot relief. The C# ledger validates carrying value, selects
+accounts and projects the retained financial facts into journal entries.
+
 ## Purpose
 
 Provide shared accounting domain models and deterministic calculations for books, journals,

@@ -1,4 +1,4 @@
-import { memo, useCallback, type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { memo, useCallback, type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { PanelReload } from "@/components/ui/panel-reload";
@@ -7,7 +7,8 @@ import { FormGrid, FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
-import { bondDecimalText, DECIMAL_LITERAL, utcInstantFromLocalInput } from "@/lib/bond-decimal-format";
+import { comparePillars, type ComparedPillar } from "@/lib/compare-pillars";
+import { DECIMAL_LITERAL, utcInstantFromLocalInput } from "@/lib/bond-decimal-format";
 import { describeApiError, isApiError } from "@/lib/api-errors";
 import { defineSecurityCurve, listSecurityCurves, listCurveVersionHeaders, getCurveVersion, type CurveVersionHeader, publishSecurityCurve } from "@/lib/api/security-curves.api";
 import type { DefineSecurityCurveRequest, SecurityCurveDefinition, SecurityCurvePoint, SecurityCurveVersion } from "@/types/security-curves.types";
@@ -17,7 +18,6 @@ const emptyDefinition: DefineSecurityCurveRequest = {
   dayCount: "Actual365", interpolation: "Linear", source: "", description: null
 };
 const emptyPoint = (): SecurityCurvePoint => ({ date: "", value: "", tenor: "" });
-interface ComparedPillar { date: string; inspect: string; compare: string; tenor: string }
 const pillarColumns: DenseDataTableColumn<ComparedPillar>[] = [
   { id: "date", label: "Date", render: (row) => row.date },
   { id: "inspect", label: "Inspect value", align: "right", render: (row) => <span className="font-mono">{row.inspect}</span> },
@@ -221,12 +221,10 @@ export function SecurityCurveWorkbench() {
   // Do not label a pending or failed lookup as an absent pillar.
   const leftVersion = !pending && !detailError ? inspected?.version : undefined;
   const rightVersion = !pending && !detailError ? comparison?.version : undefined;
-  const dates = [...new Set([...(leftVersion?.points ?? []), ...(rightVersion?.points ?? [])].map((point) => point.date))].sort();
-  const comparedPillars: ComparedPillar[] = dates.map((date) => {
-    const a = leftVersion?.points.find((point) => point.date === date);
-    const b = rightVersion?.points.find((point) => point.date === date);
-    return { date, inspect: a ? bondDecimalText(a.value) : "Absent", compare: b ? bondDecimalText(b.value) : "Absent", tenor: a?.tenor ?? b?.tenor ?? "—" };
-  });
+  const comparedPillars = useMemo(
+    () => comparePillars(leftVersion?.points ?? [], rightVersion?.points ?? []),
+    [leftVersion, rightVersion]
+  );
   return <Card className="panel-surface">
     <CardHeader><CardTitle>Curves</CardTitle><CardDescription>Define retained market curves, publish dated pillars and compare immutable history. Reading requires ViewSecurityMaster; writes require ModifySecurityMaster.</CardDescription></CardHeader>
     <CardContent className="space-y-4">

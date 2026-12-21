@@ -15,14 +15,14 @@ public sealed class FileIntercompanyObligationHorizonStore(string path, IFundSco
     {
         var tenant = Scope(tenantId);
         return Current(await ReadAsync(ct).ConfigureAwait(false))
-            .FirstOrDefault(item => item.SettingId == settingId && IntercompanyObligationHorizonStoreRules.Tenant(item.TenantId) == tenant);
+            .FirstOrDefault(item => item.SettingId == settingId && IntercompanyTenantScope.RequireSingle(item.TenantId) == tenant);
     }
 
     public async Task<IReadOnlyList<IntercompanyObligationHorizonSettingDto>> ListAsync(string tenantId, CancellationToken ct = default)
     {
         var tenant = Scope(tenantId);
         return Current(await ReadAsync(ct).ConfigureAwait(false))
-            .Where(item => IntercompanyObligationHorizonStoreRules.Tenant(item.TenantId) == tenant).OrderBy(item => item.SettingId).ToArray();
+            .Where(item => IntercompanyTenantScope.RequireSingle(item.TenantId) == tenant).OrderBy(item => item.SettingId).ToArray();
     }
 
     public async Task<IntercompanyObligationHorizonSettingDto> AppendAsync(IntercompanyObligationHorizonSettingDto next, long expectedVersion, CancellationToken ct = default)
@@ -51,8 +51,8 @@ public sealed class FileIntercompanyObligationHorizonStore(string path, IFundSco
 
     private string Scope(string tenantId)
     {
-        var tenant = IntercompanyObligationHorizonStoreRules.Tenant(tenantId);
-        if (tenants.ResolveCallerTenant() is { Length: > 0 } active && IntercompanyObligationHorizonStoreRules.Tenant(active) != tenant)
+        var tenant = IntercompanyTenantScope.RequireSingle(tenantId);
+        if (tenants.ResolveCallerTenant() is { Length: > 0 } active && IntercompanyTenantScope.RequireSingle(active) != tenant)
             throw new UnauthorizedAccessException("The caller is scoped to a different tenant.");
         return tenant;
     }
@@ -70,10 +70,6 @@ public sealed class FileIntercompanyObligationHorizonStore(string path, IFundSco
 /// <summary>Append-only checks shared by the file and PostgreSQL horizon-setting stores.</summary>
 public static class IntercompanyObligationHorizonStoreRules
 {
-    public static string Tenant(string tenantId) => string.IsNullOrWhiteSpace(tenantId) || tenantId.Trim().Equals("all", StringComparison.OrdinalIgnoreCase)
-        ? throw new UnauthorizedAccessException("A single tenant scope is required.")
-        : tenantId.Trim().ToLowerInvariant();
-
     /// <summary>True for an identical retry of the current version; otherwise <paramref name="next"/> must append exactly one step.</summary>
     public static bool IsIdenticalRetry(IntercompanyObligationHorizonSettingDto? current, IntercompanyObligationHorizonSettingDto next, long expectedVersion)
     {
@@ -92,7 +88,7 @@ public static class IntercompanyObligationHorizonStoreRules
 
     public static void RequireTenant(string tenant, IntercompanyObligationHorizonSettingDto setting)
     {
-        if (!string.Equals(Tenant(setting.TenantId), tenant, StringComparison.Ordinal))
+        if (!string.Equals(IntercompanyTenantScope.RequireSingle(setting.TenantId), tenant, StringComparison.Ordinal))
             throw new UnauthorizedAccessException("The horizon setting belongs to a different tenant.");
     }
 

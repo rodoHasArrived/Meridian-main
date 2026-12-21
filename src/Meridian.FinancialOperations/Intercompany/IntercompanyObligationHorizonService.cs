@@ -1,4 +1,5 @@
 using Meridian.Contracts.Ledger;
+using Meridian.Storage.Ledger;
 
 namespace Meridian.FinancialOperations.Intercompany;
 
@@ -14,7 +15,7 @@ public sealed class IntercompanyObligationHorizonService(IIntercompanyObligation
 
     public async Task<IntercompanyObligationHorizonDto> GetAsync(string tenantId, CancellationToken ct = default)
     {
-        var settings = await store.ListAsync(Tenant(tenantId), ct).ConfigureAwait(false);
+        var settings = await store.ListAsync(IntercompanyTenantScope.RequireSingle(tenantId), ct).ConfigureAwait(false);
         var active = Effective(settings);
         return new(active?.ExpiryHorizonDays ?? IntercompanyObligationHorizonDefaults.Days, active?.SettingId, active?.Version,
             settings.OrderByDescending(item => item.Events[0].RecordedAt).ThenBy(item => item.SettingId).ToArray());
@@ -28,7 +29,7 @@ public sealed class IntercompanyObligationHorizonService(IIntercompanyObligation
         ProposeIntercompanyObligationHorizonRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var tenant = Tenant(tenantId);
+        var tenant = IntercompanyTenantScope.RequireSingle(tenantId);
         if (request.RequestId == Guid.Empty)
             throw new ArgumentException("A proposal request identity is required.");
         if (request.ExpiryHorizonDays is < 0 or > IntercompanyObligationHorizonDefaults.MaximumDays)
@@ -53,7 +54,7 @@ public sealed class IntercompanyObligationHorizonService(IIntercompanyObligation
         DecideIntercompanyObligationHorizonRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var tenant = Tenant(tenantId);
+        var tenant = IntercompanyTenantScope.RequireSingle(tenantId);
         var reviewer = Actor(actor);
         if (request.RequestId == Guid.Empty)
             throw new ArgumentException("A decision request identity is required.");
@@ -125,9 +126,6 @@ public sealed class IntercompanyObligationHorizonService(IIntercompanyObligation
         return text.Length is > 0 and <= MaximumReasonLength
             ? text : throw new ArgumentException($"{label} of 1 to {MaximumReasonLength} characters is required.");
     }
-
-    private static string Tenant(string tenantId) => string.IsNullOrWhiteSpace(tenantId) || tenantId.Trim().Equals("all", StringComparison.OrdinalIgnoreCase)
-        ? throw new UnauthorizedAccessException("A single tenant scope is required.") : tenantId.Trim().ToLowerInvariant();
 
     private static string Actor(string actor) => string.IsNullOrWhiteSpace(actor)
         ? throw new UnauthorizedAccessException("An authenticated operator is required.") : actor.Trim();

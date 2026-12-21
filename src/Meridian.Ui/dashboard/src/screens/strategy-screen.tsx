@@ -8,6 +8,7 @@ import { RunReviewSourceList, useRunComparisonNavigation, useRunReviewNavigation
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyRunResearchComparisonPanel } from "./strategy-screen.research-comparison";
 import { StrategyRunReviewPanel } from "./strategy-screen.run-review";
+import { StrategyRunReviewQueuePanel } from "./strategy-screen.review-queue";
 import { StrategyRunThesisPanel } from "./strategy-screen.thesis";
 import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
 import { StrategyReplayProvenance } from "./strategy-screen.replay-provenance";
@@ -801,6 +802,8 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
 
       {showRuns ? (
       <>
+      <StrategyRunReviewQueuePanel canOpenRun={(runId) => vm.runs.some((run) => run.id === runId)} onOpenRun={vm.openRunDetailById}
+        refreshKey={vm.selectedRunDetail?.runId ?? ""} />
       <Card>
         <CardHeader>
           <CardTitle>Strategy run library</CardTitle>

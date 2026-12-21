@@ -65,6 +65,8 @@ This review is refreshed at the 2026-12-17 inspected revision. The source and ro
 | `CAP` | Fund capital architecture and development opportunities | 2026-12-11, updated 2026-12-14 | ranked list | Kept in place: [fund-capital-discovery.md](fund-capital-discovery.md) | — |
 | `CUR` | Current-state operator, evidence and close opportunities | 2026-12-17 | 4 | Open: cross-lane action handoff, close replay, Number Passport and reciprocal intercompany review | — |
 | `REV` | Report approval evidence and desktop parity | 2026-12-17 | 2 | One approval-evidence parity slice implemented in the task branch; one evidence drill-through opportunity remains open | — |
+| `IDR` | Investment discovery and research origination | 2026-12-17 | 20 | Research hypotheses and existing workflow boundaries; [review](../reviews/investment-discovery-review-2026-12-17.md) | — |
+| `PAH` | Historical attribution and research continuity | 2026-12-18 | 3 | Browser date selection builds on the retained attribution comparison; evidence-linked financing and cross-surface continuity remain hypotheses | — |
 
 Related follow-up reviews: [Strategy/OMS governance review (2026-12-06)](../reviews/strategy-oms-governance-review-2026-12-06.md)
 re-checked the `SOG` ideas and added two missed gaps. [Recurring opportunity review (2026-12-03)](../reviews/recurring-opportunity-review-2026-12-03.md)
@@ -96,6 +98,12 @@ States: **Partial** means some of the proposal exists and the remaining gap is n
 started** means no matching code was found at the baseline. Effort: S = days, M = 1–2 weeks,
 L = 1+ month.
 
+| Origin | Opportunity | State at 2026-12-18 review | Effort | Smallest useful experiment |
+| --- | --- | --- | --- | --- |
+| `PAH-1` | Trace financing lines in a historical run comparison to retained contributing evidence | Proposed; comparison calculates lines, but a provenance drill-through was not established by this review. | M | Compare a synthetic month with a charge and an offset, and expose the existing selected evidence without a second selection algorithm. |
+| `PAH-2` | Carry a historical attribution question between browser and desktop | Proposed; desktop consumes the same service but its date selection and scoped handoff require investigation. | M | Reopen one authorized run and date without repeating an action; reject ambiguous scope. |
+| `PAH-3` | Distinguish an unavailable snapshot window from an observed flat result throughout research | Proposed cross-surface audit; the attribution service already rejects summary-only runs. | M | Test a summary-only run and a genuine zero in one neighboring consumer; retain distinct messages. |
+
 ### 1. Data trust into strategy and execution
 
 The central finding of `SOG`: cross-provider reconciliation (`CrossProviderComparisonService`,
@@ -120,6 +128,12 @@ reach a strategy decision or an order.
 | `DEP-3` | Align `BacktestToLivePromoter.EvaluatePromotionThresholds` with the enforced walk-forward policy | Done 2026-12-15 by deletion. The helper had no production caller, so it was removed with its F# interop entry. `PromotionService` is the only evaluation path and enforces all four walk-forward criteria. | S | — | None |
 | `SOG-G4`, `DEP-3` | Promoted-evidence drift monitor and auto-demotion record | Partial. `StrategyRunParityService` compares a run with its parent on P&L and fills, and sets the parent's assumed slippage beside the run's cost against decision prices (`StrategyRunCostComparison`). No band, monitor or demotion record. | S–M (slippage), L (all) | `W13-STRAT-001` | Store the promoted run's slippage distribution on the promotion record |
 | `HV-7` | User-facing reproducibility manifest for a run | Partial. Retained-entry digest and `EngineRunManifest` exist; no operator-facing manifest. | M | — | Surface the existing digest and inputs on the run detail |
+| `IDR-O05` | Guarded earnings yield | Not established for issuer facts and share-class prices. | L | — | Verify share-class and split compatibility before calculating a ratio. |
+| `IDR-O06`–`O07` | Comparable reported growth and margins | EDGAR retains fact evidence; same-period, restatement and denominator rules require explicit admission. | M | — | Compare two admissible same-unit periods without substituting missing facts. |
+| `IDR-O12` | Desktop discovery journey | Shared discovery routes exist; WPF has no equivalent discovery panel. | M | `W8-WPF-PARITY-001` | Consume the shared screen and retained-population contracts; validate on Windows. |
+| `IDR-O13` | Financing-adjusted bond research | Bond and financing evidence have distinct scopes and dates. | L | — | Compare same-currency, dated funding and bond assumptions with both sources visible. |
+| `IDR-O14` | Bond agency-rating conflict explanation | Bond screening exposes missing and conflicting rating gaps. | M | — | Show eligible observations for one agency and cutoff without inventing an ordinal. |
+| `IDR-O16` | Frozen-population relative-value study | Pair-statistics and population seams exist; a joined journey needs validation. | M | `W13-STRAT-001` | Select a pair and verify common observations, basis and currency. |
 
 ### 3. Order management and execution safety
 

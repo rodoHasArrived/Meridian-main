@@ -17,6 +17,7 @@ export async function getSignedInUsername(options: ApiRequestOptions = {}): Prom
 
 export interface SignedInOperator {
   username: string;
+  companyId?: string;
   /** In-memory comparison only. Never send a client-selected actor with a command. */
   identity: string;
   canManageCredentials?: boolean;
@@ -31,6 +32,7 @@ export async function getSignedInOperator(options: ApiRequestOptions = {}): Prom
     const permissions = Array.isArray(caller.permissionNames) ? [...caller.permissionNames].sort() : caller.permissions;
     return {
       username,
+      companyId: caller.companyId,
       canManageCredentials: Array.isArray(permissions) && permissions.includes("ManageCredentials"),
       canManageProviders: Array.isArray(permissions) && permissions.includes("ManageProviders"),
       identity: JSON.stringify([username, caller.companyId, caller.role, permissions])
