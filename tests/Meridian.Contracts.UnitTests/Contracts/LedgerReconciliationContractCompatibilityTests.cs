@@ -301,12 +301,16 @@ public sealed class LedgerReconciliationContractCompatibilityTests
 
         AssertMembers(typeof(BankReconciliationReview),
             "ReceiptId", "Digest", "Current", "MatchedMovements", "CorroboratedMovements",
-            "CashMatches", "UnallocatedFeedMovements", "ReportWorkflowId");
+            "CashMatches", "UnallocatedFeedMovements", "ReportWorkflowId", "Categories");
+
+        AssertMembers(typeof(BankMovementCategoryCount), "Category", "Movements", "ReviewRequired");
+        AssertMembers(typeof(BankMovementClassification),
+            "LineId", "BookingDate", "ValueDate", "Amount", "Category", "Rule", "Reason", "ReviewRequired");
 
         AssertMembers(typeof(BankActivityMatchEvidence),
             "Rule", "Status", "CandidateCount", "AccountId", "Currency", "StatementReceiptId",
             "StatementBatchId", "StatementRevision", "StatementLineIds", "Feed", "LedgerEntryIds",
-            "StatementTotal", "FeedTotal", "Residual", "EvidenceDigest");
+            "StatementTotal", "FeedTotal", "Residual", "EvidenceDigest", "Classifications");
 
         AssertMembers(typeof(BankActivityAllocation),
             "ReceiptId", "BatchId", "LineId", "Revision", "BookingDate", "Amount");

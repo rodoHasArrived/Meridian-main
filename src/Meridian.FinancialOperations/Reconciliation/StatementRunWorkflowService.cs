@@ -257,6 +257,10 @@ public sealed partial class StatementRunWorkflowService(
                 var comparableArtifact = isLegacyArtifact
                     ? expectedArtifact with { MatchGroups = null }
                     : expectedArtifact;
+                // A digest-only import may have stopped after saving a pre-classification
+                // comparison. A checkpointed receipt must always reproduce its exact payload.
+                if (checkpoint.PendingBankMatch is null && imported.Import.ExpectedBankStatementReceiptId is null)
+                    comparableArtifact = StatementRunComparisonEvidence.ForClassificationReplay(comparableArtifact, retainedArtifact);
                 if (retainedArtifact.ExecutedTolerancePolicy is null)
                     comparableArtifact = comparableArtifact with
                     {

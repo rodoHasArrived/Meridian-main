@@ -43,6 +43,10 @@ export interface StatementMatchResidual {
 }
 
 export interface BankActivityMatchEvidence {
+  classifications?: Array<{
+    lineId: string; bookingDate: string; valueDate: string; amount: string; category: string;
+    rule: string; reason: string; reviewRequired: boolean;
+  }> | null;
   rule: string;
   status: string;
   candidateCount: number;
