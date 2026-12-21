@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.Contracts.Integrations;
 
@@ -26,5 +28,15 @@ public sealed record FinancialRevisionSummary(Guid AccountId, int Revision, Fina
 public sealed record FinancialSyncPage(
     FinancialSyncPageEvidence Evidence, IReadOnlyList<FinancialObservation> Records, [property: JsonIgnore] string NextCursor)
 {
+    public static FinancialSyncPage Create(int attempt, int ordinal, string? requestId, bool hasMore,
+        IReadOnlyList<FinancialObservation> records, string cursor)
+    {
+        var digest = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { hasMore, records, cursor }));
+        return new(new(attempt, ordinal, requestId, records.Count, hasMore, digest), records, cursor);
+    }
+
+    public bool MatchesDigest() => Evidence.Digest == Create(Evidence.Attempt, Evidence.Ordinal, Evidence.RequestId,
+        Evidence.HasMore, Records, NextCursor).Evidence.Digest;
+
     public override string ToString() => $"Attempt {Evidence.Attempt}, page {Evidence.Ordinal}, rows {Records.Count}";
 }

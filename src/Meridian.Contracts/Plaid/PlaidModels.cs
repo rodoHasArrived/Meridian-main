@@ -197,6 +197,7 @@ public sealed record PlaidBalanceDto(
 {
     /// <summary>Account type reported by Plaid on the balance response.</summary>
     public string? AccountType { get; init; }
+    public DateTimeOffset? ProviderUpdatedAt { get; init; }
 }
 
 public sealed record PlaidTransactionDto(

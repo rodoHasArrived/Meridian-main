@@ -75,7 +75,7 @@ public sealed partial class PostgresFundAccountStore
         RequireFinancialScope(scope);
         var meta = page.Evidence;
         if (meta.Attempt != lease.Attempt || meta.Received != page.Records.Count || meta.Ordinal < 1 ||
-            string.IsNullOrWhiteSpace(page.NextCursor) || !Sha256Digest.IsCanonical(meta.Digest))
+            string.IsNullOrWhiteSpace(page.NextCursor) || !Sha256Digest.IsCanonical(meta.Digest) || !page.MatchesDigest())
             throw new InvalidDataException("Page evidence does not match its attempt.");
         await using var db = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await db.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -139,7 +139,10 @@ public sealed partial class PostgresFundAccountStore
                 var observations = Decode<FinancialObservation[]>(reader.GetString(6));
                 if (meta.Received != observations.Length || meta.Ordinal != pages.Count + 1 || meta.HasMore != (meta.Ordinal < run.PageCount))
                     throw new InvalidDataException("Staged evidence is incomplete.");
-                pages.Add(new(meta, observations, Cursors.Unprotect(scope.Key, (byte[])reader[5])));
+                var page = new FinancialSyncPage(meta, observations, Cursors.Unprotect(scope.Key, (byte[])reader[5]));
+                if (!page.MatchesDigest())
+                    throw new InvalidDataException("Staged page evidence changed.");
+                pages.Add(page);
             }
         }
         if (pages.Count != run.PageCount || pages.Count == 0)

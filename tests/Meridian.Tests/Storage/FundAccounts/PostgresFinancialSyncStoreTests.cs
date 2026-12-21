@@ -1,6 +1,5 @@
 using FluentAssertions;
 using Meridian.Contracts.Integrations;
-using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Tenancy;
 using Meridian.Storage.FundAccounts;
 using Meridian.Tests.Contracts;
@@ -26,7 +25,7 @@ public sealed partial class PostgresFinancialSyncStoreTests(FundAccountDatabaseF
         FinancialSyncFixtures.Scope with { ItemId = Guid.NewGuid().ToString("N") }, Guid.NewGuid(), "operator", "test", "v1", []);
 
     private static FinancialSyncPage Empty(int index, bool more, int attempt = 1) =>
-        new(new(attempt, index, "request", 0, more, Sha256Digest.ComputeUtf8($"page {index}")), [], $"secret-{index}");
+        FinancialSyncPage.Create(attempt, index, "request", more, [], $"secret-{index}");
 
     [FundAccountDatabaseFact]
     public async Task Claim_OnlyOneWorkerWinsAndAnExpiredWorkerCannotWrite()
