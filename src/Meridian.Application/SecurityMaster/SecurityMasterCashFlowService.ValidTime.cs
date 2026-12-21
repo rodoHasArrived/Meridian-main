@@ -14,8 +14,8 @@ public sealed partial class SecurityMasterCashFlowService
 
     /// <summary>
     /// Recomposes a calculated projection from the security's valid-time term periods. Returns
-    /// <paramref name="latestProjection"/> unchanged when no reader is composed, or when the economic
-    /// terms never changed in valid time (identifier-only amendments, events written before ADR-034).
+    /// <paramref name="latestProjection"/> unchanged when no timeline is available. A single
+    /// economic period adds only coverage evidence, even after identifier-only amendments.
     /// </summary>
     internal async Task<StructuredCashFlowProjectionDto> ComposeValidTimeProjectionAsync(
         SecurityDetailDto latest,
@@ -29,8 +29,12 @@ public sealed partial class SecurityMasterCashFlowService
 
         var timeline = await _validTime.GetTimelineAsync(latest.SecurityId, knownAt: null, ct).ConfigureAwait(false);
         var periods = MergeEconomicallyEqualPeriods(timeline);
-        if (periods.Count <= 1)
+        if (periods.Count == 0)
             return latestProjection;
+        if (periods.Any(period => !string.Equals(period.Definition.Currency.Trim(), latest.Currency.Trim(), StringComparison.OrdinalIgnoreCase)))
+            return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: the security currency changes between term periods. FX conversion is not inferred.");
+        if (periods.Count == 1)
+            return WithCoverage(latestProjection, periods[0].ValidFrom);
 
         var projections = new List<(SecurityTermsValidTimeSegment Period, StructuredCashFlowProjectionDto Projection)>(periods.Count);
         foreach (var period in periods)
@@ -50,6 +54,14 @@ public sealed partial class SecurityMasterCashFlowService
 
             projections.Add((period, periodProjection));
         }
+
+        // Whole-row selection cannot undo an old maturity redemption or rescale a
+        // hypothetical per-100 schedule to actual principal from another period.
+        var terms = projections.Select(item => item.Projection.TermsUsed).OfType<StructuredCashFlowTerms>().ToArray();
+        if (terms.Select(t => t.MaturityDate).Distinct().Skip(1).Any())
+            return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: a maturity change requires reconciliation of principal repayments.");
+        if (terms.Select(UsesNormalizedBasis).Distinct().Skip(1).Any())
+            return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: actual and normalized per-100 amounts cannot be combined.");
 
         // A composed leg exposes one direction, rate kind and rate source for its entire schedule.
         // Joining solely by ID could present a payable as a receivable after an amendment.
@@ -85,6 +97,33 @@ public sealed partial class SecurityMasterCashFlowService
                 .ToArray()
             : governing.Projection.LegSchedules;
 
+        // An amendment can move the coupon grid. Selecting whole rows by accrual start
+        // must not count part of a year twice or silently skip part of it.
+        if (legSchedules is { Count: > 0 })
+        {
+            foreach (var leg in legSchedules)
+            {
+                var governingLeg = governing.Projection.LegSchedules!.Single(candidate => candidate.LegId == leg.LegId);
+                if (Discontinuity(leg.Schedule, governingLeg.Schedule, asOf) is { } reason)
+                    return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: leg '{leg.LegId}' {reason}");
+            }
+
+            // The net schedule has only payment dates. For a multi-leg structure, first
+            // select each leg's earned periods, then net those same amounts by payment date.
+            // A declared bond coupon keeps its measured row and fixing evidence intact.
+            if (legSchedules.Count > 1 || governing.Projection.Schedule.All(static row => row.InterestAccrualStart is null))
+            {
+                schedule = legSchedules.Count == 1 || legSchedules.All(static leg => leg.Direction is not null)
+                    ? BuildNetSchedule(legSchedules)
+                        .Select(static row => row with { RowVersion = SecurityCashFlowScheduleRowCodec.CurrentVersion }).ToArray()
+                    : [];
+            }
+        }
+        else if (Discontinuity(schedule, governing.Projection.Schedule, asOf) is { } reason)
+        {
+            return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: {reason}");
+        }
+
         var factorSchedule = governing.Projection.FactorSchedule is null
             ? null
             : projections
@@ -93,7 +132,7 @@ public sealed partial class SecurityMasterCashFlowService
                 .OrderBy(static row => row.AsOfDate)
                 .ToArray();
 
-        return governing.Projection with
+        return WithCoverage(governing.Projection with
         {
             Schedule = schedule,
             LegSchedules = legSchedules,
@@ -101,8 +140,56 @@ public sealed partial class SecurityMasterCashFlowService
             TermsPeriods = projections
                 .Select(static item => new StructuredCashFlowTermsPeriod(item.Period.StreamVersion, item.Period.ValidFrom, item.Period.ValidTo))
                 .ToArray()
-        };
+        }, periods[0].ValidFrom);
     }
+
+    private static string? Discontinuity(IReadOnlyList<StructuredCashFlowScheduleEntry> rows,
+        IReadOnlyList<StructuredCashFlowScheduleEntry> governingRows, DateTimeOffset asOf)
+    {
+        // Prior payments may already have been filtered by the projection cutoff. A
+        // governing accrual spanning today must still be covered by a selected interval.
+        var date = DateOnly.FromDateTime(asOf.UtcDateTime);
+        if (governingRows.Any(row => row.InterestAccrualStart <= date && date < row.InterestAccrualEnd)
+            && !rows.Any(row => row.InterestAccrualStart <= date && date < row.InterestAccrualEnd))
+            return $"the composed accrual schedule has no interval covering {date:yyyy-MM-dd}.";
+
+        DateOnly? previousEnd = null;
+        foreach (var row in rows)
+        {
+            if ((row.InterestAccrualStart ?? row.UnadjustedStart) is not { } start
+                || (row.InterestAccrualEnd ?? row.UnadjustedEnd) is not { } end)
+                continue;
+
+            if (previousEnd is { } prior && start != prior)
+                return $"accrual ending {prior:yyyy-MM-dd} is followed by one starting {start:yyyy-MM-dd}. A stub schedule is required.";
+            previousEnd = end;
+        }
+
+        return null;
+    }
+
+    private static StructuredCashFlowProjectionDto WithCoverage(StructuredCashFlowProjectionDto projection, DateTimeOffset firstValidFrom)
+    {
+        if (projection.BlockedReason is not null)
+            return projection;
+
+        var rows = projection.LegSchedules is { Count: > 0 } legs
+            ? legs.SelectMany(static leg => leg.Schedule)
+            : projection.Schedule;
+        DateOnly? earliest = null;
+        var before = 0;
+        foreach (var row in rows)
+        {
+            var date = RowKey(row);
+            if (earliest is null || date < earliest)
+                earliest = date;
+            if (UtcStart(date) < firstValidFrom)
+                before++;
+        }
+        return projection with { TermsCoverage = new(firstValidFrom, earliest, before) };
+    }
+
+    private static DateTimeOffset UtcStart(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
     /// <summary>
     /// Joins consecutive periods whose economic content is identical, so an amendment that only added
@@ -148,7 +235,7 @@ public sealed partial class SecurityMasterCashFlowService
         SecurityTermsValidTimeSegment period,
         DateOnly date)
     {
-        var instant = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var instant = UtcStart(date);
         return period.Covers(instant)
                || (ReferenceEquals(period, projections[0].Period) && instant < period.ValidFrom);
     }
@@ -161,6 +248,7 @@ public sealed partial class SecurityMasterCashFlowService
             LegSchedules = null,
             FactorSchedule = null,
             TermsPeriods = null,
+            TermsCoverage = null,
             BlockedReason = reason,
             Blocker = blocker
         };
