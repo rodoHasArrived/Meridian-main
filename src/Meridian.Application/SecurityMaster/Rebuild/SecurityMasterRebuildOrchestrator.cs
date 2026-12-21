@@ -24,6 +24,12 @@ public sealed class SecurityMasterRebuildOrchestrator
     // make a later invocation skip reconciliation of a nonempty cache left on the previous set.
     private int _cacheReadbackPending;
     private readonly SemaphoreSlim _rebuildGate = new(1, 1);
+    // Mutated only under _rebuildGate. A restart takes the cold-cache full warm
+    // path and scans the durable set. Keep only IDs between attempts.
+    private readonly HashSet<Guid> _pendingConflictChecks = [];
+    private int _pendingCount;
+
+    public int PendingConflictChecks => Volatile.Read(ref _pendingCount);
 
     public SecurityMasterRebuildOrchestrator(
         ISecurityMasterEventStore eventStore,
@@ -69,6 +75,8 @@ public sealed class SecurityMasterRebuildOrchestrator
 
         if (!_options.PreloadProjectionCache)
         {
+            // Scoped rebuilds can leave deferred checks even on nodes without a warm cache.
+            await RetryDeferredConflictDetectionAsync(ct).ConfigureAwait(false);
             _logger.LogInformation("Security master rebuild skipped because preload is disabled.");
             return;
         }
@@ -109,8 +117,8 @@ public sealed class SecurityMasterRebuildOrchestrator
                 },
                 ct).ConfigureAwait(false);
             Interlocked.Exchange(ref _cacheReadbackPending, 0);
-            var deferredWarmSecurityIds = await TryRecordConflictsAsync(rebuiltRecords, ct).ConfigureAwait(false);
-            await RetryDeferredConflictDetectionAsync(deferredWarmSecurityIds, ct).ConfigureAwait(false);
+            await TryRecordConflictsAsync(rebuiltRecords, ct).ConfigureAwait(false);
+            await RetryDeferredConflictDetectionAsync(ct).ConfigureAwait(false);
             _logger.LogInformation(
                 "Security master rebuild performed full warm and checkpointed sequence {Sequence}",
                 latestSequence);
@@ -119,6 +127,7 @@ public sealed class SecurityMasterRebuildOrchestrator
 
         if (checkpoint.Value >= latestSequence)
         {
+            await RetryDeferredConflictDetectionAsync(ct).ConfigureAwait(false);
             _logger.LogInformation(
                 "Security master rebuild is already up to date at sequence {Sequence}",
                 checkpoint.Value);
@@ -126,7 +135,6 @@ public sealed class SecurityMasterRebuildOrchestrator
         }
 
         var cursor = checkpoint.Value;
-        var deferredConflictSecurityIds = new HashSet<Guid>();
         while (cursor < latestSequence)
         {
             var events = await _eventStore.LoadSinceSequenceAsync(cursor, _options.ProjectionReplayBatchSize, ct).ConfigureAwait(false);
@@ -163,10 +171,10 @@ public sealed class SecurityMasterRebuildOrchestrator
             }
             Interlocked.Exchange(ref _cacheReadbackPending, 0);
 
-            deferredConflictSecurityIds.UnionWith(await TryRecordConflictsAsync(persistedRecords, ct).ConfigureAwait(false));
+            await TryRecordConflictsAsync(persistedRecords, ct).ConfigureAwait(false);
         }
 
-        await RetryDeferredConflictDetectionAsync(deferredConflictSecurityIds, ct).ConfigureAwait(false);
+        await RetryDeferredConflictDetectionAsync(ct).ConfigureAwait(false);
 
         _logger.LogInformation(
             "Security master rebuild replayed events through sequence {Sequence} using batch size {BatchSize}",
@@ -229,8 +237,8 @@ public sealed class SecurityMasterRebuildOrchestrator
         if (readbackWasPending == 0)
             Interlocked.Exchange(ref _cacheReadbackPending, 0);
 
-        var deferredSecurityIds = await TryRecordConflictsAsync(persistedRecords, ct).ConfigureAwait(false);
-        await RetryDeferredConflictDetectionAsync(deferredSecurityIds, ct).ConfigureAwait(false);
+        await TryRecordConflictsAsync(persistedRecords, ct).ConfigureAwait(false);
+        await RetryDeferredConflictDetectionAsync(ct).ConfigureAwait(false);
 
         _logger.LogInformation(
             "Security master scoped rebuild refreshed {Count} projection(s) for asset class {AssetClass}",
@@ -254,102 +262,73 @@ public sealed class SecurityMasterRebuildOrchestrator
         return persistedRecords;
     }
 
-    /// <summary>
-    /// Best-effort conflict detection for a persisted batch. The replay checkpoint has already
-    /// advanced when this runs, so a swallowed failure would leave the batch's ambiguities
-    /// undetected by every later rebuild. The failed batch is therefore returned to the caller
-    /// for an end-of-run retry instead of being dropped.
-    /// </summary>
-    private async Task<IReadOnlyCollection<Guid>> TryRecordConflictsAsync(
-        IReadOnlyList<SecurityProjectionRecord> rebuiltRecords,
-        CancellationToken ct)
+    // Register the committed population before the cancellable call. A stale
+    // checkpoint cannot tell us whether conflict detection actually completed.
+    private async Task TryRecordConflictsAsync(IReadOnlyList<SecurityProjectionRecord> records, CancellationToken ct)
     {
-        if (_conflictService is null || rebuiltRecords.Count == 0)
-        {
-            return Array.Empty<Guid>();
-        }
-
-        try
-        {
-            await _conflictService.RecordConflictsForProjectionsAsync(rebuiltRecords, ct).ConfigureAwait(false);
-            return Array.Empty<Guid>();
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(
-                ex,
-                "Conflict detection failed during projection rebuild for {SecurityCount} securities; the batch is held for one retry after replay",
-                rebuiltRecords.Count);
-
-            // Only the ids are held: the retry reloads each projection as persisted anyway, and
-            // retaining the full records of every failed batch for the length of a large replay
-            // (repeated events included) would defeat ProjectionReplayBatchSize memory bounding
-            // during a conflict-service outage.
-            return rebuiltRecords.Select(static record => record.SecurityId).ToArray();
-        }
-    }
-
-    /// <summary>
-    /// One end-of-run retry for batches whose conflict detection failed mid-replay. The rebuild
-    /// itself stays resilient to a conflict-service outage, but a persistent failure is surfaced
-    /// at error level naming the affected population, because the advanced checkpoint means no
-    /// later replay will re-detect these records without a full conflict refresh.
-    /// </summary>
-    private async Task RetryDeferredConflictDetectionAsync(
-        IReadOnlyCollection<Guid> deferredSecurityIds,
-        CancellationToken ct)
-    {
-        if (_conflictService is null || deferredSecurityIds.Count == 0)
-        {
+        if (_conflictService is null || records.Count == 0)
             return;
-        }
-
-        // A deferred security can have been rebuilt again by a later batch whose scan
-        // succeeded, so only its id was held. Each deferred security is re-read from the
-        // store and the retry scans the projection as persisted now; one that no longer
-        // exists has nothing left to scan. The reloads share the retry's best-effort
-        // boundary — the batch and checkpoint are already committed — but each failure is
-        // contained per security: one transient read aborting the loop would abandon the
-        // scan for records already reloaded and ids not yet read, and no later replay will
-        // re-detect any of them.
-        var records = new List<SecurityProjectionRecord>();
-        foreach (var securityId in deferredSecurityIds.Distinct())
-        {
-            try
-            {
-                var current = await _store.GetProjectionAsync(securityId, ct).ConfigureAwait(false);
-                if (current is not null)
-                {
-                    records.Add(current);
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(
-                    ex,
-                    "Deferred conflict-detection reload failed for security {SecurityId}; it carries no ambiguity scan and needs a full conflict refresh",
-                    securityId);
-            }
-        }
-
-        if (records.Count == 0)
-        {
-            return;
-        }
-
+        _pendingConflictChecks.UnionWith(records.Select(row => row.SecurityId));
+        Volatile.Write(ref _pendingCount, _pendingConflictChecks.Count);
         try
         {
             await _conflictService.RecordConflictsForProjectionsAsync(records, ct).ConfigureAwait(false);
-            _logger.LogInformation(
-                "Deferred conflict detection succeeded on retry for {SecurityCount} securities",
-                records.Count);
+            CompleteChecks(records);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(
-                ex,
-                "Conflict detection failed twice during projection rebuild; {SecurityCount} rebuilt securities carry no ambiguity scan and need a full conflict refresh",
-                records.Count);
+            _logger.LogWarning(ex, "Conflict detection deferred for {SecurityCount} rebuilt securities", records.Count);
+        }
+    }
+
+    private void CompleteChecks(IReadOnlyList<SecurityProjectionRecord> records)
+    {
+        _pendingConflictChecks.ExceptWith(records.Select(row => row.SecurityId));
+        Volatile.Write(ref _pendingCount, _pendingConflictChecks.Count);
+    }
+
+    // Retry once per invocation, even when the checkpoint is current. Always reload
+    // the latest committed version and bound memory by the configured replay batch.
+    private async Task RetryDeferredConflictDetectionAsync(CancellationToken ct)
+    {
+        if (_conflictService is null || _pendingConflictChecks.Count == 0)
+            return;
+
+        foreach (var ids in _pendingConflictChecks.ToArray().Chunk(Math.Max(1, _options.ProjectionReplayBatchSize)))
+        {
+            var records = new List<SecurityProjectionRecord>(ids.Length);
+            foreach (var id in ids)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var current = await _store.GetProjectionAsync(id, ct).ConfigureAwait(false);
+                    if (current is not null)
+                        records.Add(current);
+                    else
+                    {
+                        _pendingConflictChecks.Remove(id);
+                        Volatile.Write(ref _pendingCount, _pendingConflictChecks.Count);
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogError(ex, "Conflict detection still pending for security {SecurityId}. Retry rebuild or refresh conflicts.", id);
+                }
+            }
+
+            if (records.Count == 0)
+                continue;
+            try
+            {
+                await _conflictService.RecordConflictsForProjectionsAsync(records, ct).ConfigureAwait(false);
+                CompleteChecks(records);
+                _logger.LogInformation("Deferred conflict detection completed for {SecurityCount} securities", records.Count);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Conflict detection still pending for {SecurityCount} rebuilt securities. Retry rebuild or refresh conflicts.", records.Count);
+            }
         }
     }
 }

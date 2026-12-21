@@ -287,6 +287,7 @@ public sealed class SecurityMasterRebuildOrchestratorTests
         var act = () => orchestrator.RebuildAsync();
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+        orchestrator.PendingConflictChecks.Should().Be(1);
         cache.Get(securityId).Should().NotBeNull(
             "the committed batch must reach the cache before the cancellable conflict scan");
     }
@@ -332,6 +333,33 @@ public sealed class SecurityMasterRebuildOrchestratorTests
         await conflictService.Received(2).RecordConflictsForProjectionsAsync(
             Arg.Any<IReadOnlyList<SecurityProjectionRecord>>(),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task CurrentCheckpoint_RetriesOutstandingConflictScanAgainstLatestCommittedVersionOnce()
+    {
+        var securityId = Guid.NewGuid();
+        var (orchestrator, conflicts, store) = CreateReplayScenario(securityId);
+        var failing = true;
+        conflicts.RecordConflictsForProjectionsAsync(Arg.Any<IReadOnlyList<SecurityProjectionRecord>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => failing ? Task.FromException(new IOException("synthetic outage")) : Task.CompletedTask);
+        await orchestrator.RebuildAsync();
+        orchestrator.PendingConflictChecks.Should().Be(1);
+
+        failing = false;
+        store.GetCheckpointAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(7L);
+        store.GetProjectionAsync(securityId, Arg.Any<CancellationToken>()).Returns(CreateProjection(securityId, "Updated", 4));
+        store.ClearReceivedCalls();
+        conflicts.ClearReceivedCalls();
+
+        await orchestrator.RebuildAsync();
+        await orchestrator.RebuildAsync();
+
+        orchestrator.PendingConflictChecks.Should().Be(0);
+        await conflicts.Received(1).RecordConflictsForProjectionsAsync(
+            Arg.Is<IReadOnlyList<SecurityProjectionRecord>>(rows => rows.Count == 1 && rows[0].Version == 4),
+            Arg.Any<CancellationToken>());
+        store.ReceivedCalls().Should().NotContain(call => call.GetMethodInfo().Name == "PersistProjectionBatchAsync");
     }
 
     [Fact]

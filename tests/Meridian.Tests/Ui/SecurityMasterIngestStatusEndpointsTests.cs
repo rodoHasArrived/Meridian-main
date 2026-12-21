@@ -446,6 +446,29 @@ public sealed class SecurityMasterIngestStatusEndpointsTests
             Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task StatusDuringConflictFailure_PreservesRecoveryInformationWithoutReportingZero()
+    {
+        var conflicts = Substitute.For<ISecurityMasterConflictService>();
+        conflicts.GetOpenConflictsAsync(Arg.Any<CancellationToken>()).Returns(
+            Task.FromException<IReadOnlyList<SecurityMasterConflict>>(new IOException("private file location")));
+        var status = Substitute.For<ISecurityMasterIngestStatusService>();
+        var interrupted = new SecurityMasterInterruptedImport(Guid.NewGuid(), new string('a', 64), DateTimeOffset.UtcNow,
+            2, 0, 0, 0, 3, [new(2, SecurityMasterImportOutcome.Unconfirmed, Guid.NewGuid())]);
+        status.GetSnapshot().Returns(new SecurityMasterIngestStatusSnapshot(null, null) { LastInterrupted = interrupted });
+        await using var app = await CreateAppAsync(Substitute.For<ContractsSecurityMasterQueryService>(), conflicts, status,
+            Substitute.For<ISecurityMasterService>(), Substitute.For<ISecurityMasterImportService>(), Substitute.For<ISecurityMasterEventStore>());
+
+        using var response = await app.GetTestClient().GetAsync(UiApiRoutes.SecurityMasterIngestStatus);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await response.Content.ReadAsStringAsync();
+        json.Should().NotContain("private file location");
+        var payload = JsonSerializer.Deserialize<SecurityMasterIngestStatusResponse>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        payload.OpenConflicts.Should().BeNull();
+        payload.LastInterrupted.Should().BeEquivalentTo(interrupted);
+    }
+
     private static async Task<WebApplication> CreateAppAsync(
         ContractsSecurityMasterQueryService queryService,
         ISecurityMasterConflictService conflictService,

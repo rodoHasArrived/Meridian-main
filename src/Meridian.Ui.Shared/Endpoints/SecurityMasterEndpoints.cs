@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using AppSecurityMaster = Meridian.Application.SecurityMaster;
 
 namespace Meridian.Ui.Shared.Endpoints;
@@ -1288,9 +1289,19 @@ public static partial class SecurityMasterEndpoints
             [FromServices] AppSecurityMaster.ISecurityMasterIngestStatusService ingestStatusService,
             CancellationToken ct) =>
         {
-            var openConflicts = await conflictService.GetOpenConflictsAsync(ct).ConfigureAwait(false);
+            int? openConflicts = null;
+            try
+            {
+                openConflicts = (await conflictService.GetOpenConflictsAsync(ct).ConfigureAwait(false)).Count;
+            }
+            catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException or System.Data.Common.DbException)
+            {
+                ct.ThrowIfCancellationRequested();
+                app.Logger.LogWarning(ex, "Live conflicts unavailable. Reporting retained Security Master import outcomes.");
+            }
             var snapshot = ingestStatusService.GetSnapshot();
-            var response = ToIngestStatusResponse(snapshot, openConflicts.Count);
+            var response = ToIngestStatusResponse(snapshot, openConflicts);
+            response.PendingRebuildConflictChecks = app.Services.GetService<AppSecurityMaster.Rebuild.SecurityMasterRebuildOrchestrator>()?.PendingConflictChecks;
             return Results.Json(response, jsonOptions);
         })
         .WithName("SecurityMasterIngestStatus").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
@@ -1754,11 +1765,12 @@ public static partial class SecurityMasterEndpoints
 
     private static SecurityMasterIngestStatusResponse ToIngestStatusResponse(
         AppSecurityMaster.SecurityMasterIngestStatusSnapshot snapshot,
-        int openConflicts)
+        int? openConflicts)
     {
         return new SecurityMasterIngestStatusResponse
         {
             OpenConflicts = openConflicts,
+            LastInterrupted = snapshot.LastInterrupted,
             IsImportActive = snapshot.ActiveImport is not null,
             ActiveImport = snapshot.ActiveImport is null
                 ? null
@@ -1784,6 +1796,8 @@ public static partial class SecurityMasterEndpoints
                     Skipped = snapshot.LastCompleted.Skipped,
                     Failed = snapshot.LastCompleted.Failed,
                     ConflictsDetected = snapshot.LastCompleted.ConflictsDetected,
+                    ConflictComparisonAvailable = snapshot.LastCompleted.ConflictComparisonAvailable,
+                    UnconfirmedWrites = snapshot.LastCompleted.UnconfirmedWrites,
                     ErrorCount = snapshot.LastCompleted.ErrorCount,
                     FileError = snapshot.LastCompleted.FileError,
                     StartedAtUtc = snapshot.LastCompleted.StartedAtUtc,

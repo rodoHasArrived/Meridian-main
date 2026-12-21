@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.Api;
 using Meridian.Ui.Services;
 
 namespace Meridian.Wpf.ViewModels;
@@ -57,6 +58,8 @@ public sealed partial class SecurityMasterViewModel
 
             var progress = new Progress<SecurityMasterImportProgress>(p =>
             {
+                if (!IsImporting)
+                    return;
                 ImportTotal = p.Total;
                 ImportProcessed = p.Processed;
                 ImportImported = p.Imported;
@@ -71,9 +74,26 @@ public sealed partial class SecurityMasterViewModel
             _ = SearchAsync();
             _ = RefreshOperatorWorkflowAsync();
         }
+        catch (SecurityMasterImportInterruptedException ex)
+        {
+            var receipt = ex.Receipt;
+            ImportTotal = receipt.Total;
+            ImportProcessed = receipt.Imported + receipt.Skipped + receipt.Failed;
+            ImportImported = receipt.Imported;
+            ImportFailed = receipt.Failed;
+            IsImportResultVisible = true;
+            ImportResultSummary = $"Import interrupted. {receipt.Imported} confirmed imports. Check unconfirmed writes before retrying."
+                + (receipt.NextUnattemptedSourceRow is { } next ? $" First unattempted source row {next}." : " All rows were attempted.")
+                + Environment.NewLine + string.Join(Environment.NewLine, receipt.Rows.Select(RowSummary));
+            _notificationService.ShowNotification("Security Master Import",
+                "Import interrupted. Review the source rows before retrying.", NotificationType.Warning);
+            _ = SearchAsync();
+            _ = RefreshOperatorWorkflowAsync();
+        }
         catch (OperationCanceledException)
         {
-            _notificationService.ShowNotification("Security Master Import", "Import cancelled.", NotificationType.Info);
+            _notificationService.ShowNotification("Security Master Import", "Import cancelled. Check retained row outcomes before retrying.", NotificationType.Info);
+            _ = RefreshOperatorWorkflowAsync();
         }
         catch (Exception ex)
         {
@@ -102,6 +122,10 @@ public sealed partial class SecurityMasterViewModel
         }
 
         var summary = $"Imported {result.Imported} securities, skipped {result.Skipped}, failed {result.Failed}.";
+        if (result.UnconfirmedWrites > 0)
+            summary += $" Verify {result.UnconfirmedWrites} unconfirmed writes before retrying.";
+        if (result.ConflictComparisonAvailable == false)
+            summary += " Refresh conflicts. Do not repeat confirmed writes.";
         var details = summary;
         if (result.Errors.Count > 0)
         {
@@ -110,10 +134,19 @@ public sealed partial class SecurityMasterViewModel
                 details += $"\r\n... and {result.Errors.Count - 10} more errors.";
         }
 
+        if (result.UnconfirmedWrites > 0)
+            details += Environment.NewLine + string.Join(Environment.NewLine, result.Rows
+                .Where(row => row.Outcome == SecurityMasterImportOutcome.Unconfirmed).Select(RowSummary));
+
         ImportResultSummary = details;
         _notificationService.ShowNotification(
-            "Security Master Import", summary, result.HasFailures ? NotificationType.Warning : NotificationType.Success);
+            "Security Master Import", summary, result.HasFailures || result.ConflictComparisonAvailable == false ? NotificationType.Warning : NotificationType.Success);
     }
+
+    private static string RowSummary(SecurityMasterImportRowReceipt row)
+        => $"Row {row.SourceRowNumber} • {row.Outcome}"
+            + (row.SecurityId is { } id ? $" {id:D}" : string.Empty)
+            + (row.StreamVersion is { } version ? $" v{version}" : string.Empty);
 
     private void OnCloseImportResult()
     {

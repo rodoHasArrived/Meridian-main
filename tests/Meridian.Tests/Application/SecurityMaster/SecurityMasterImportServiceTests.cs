@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Serialization;
 using Meridian.Storage.SecurityMaster;
@@ -76,6 +77,7 @@ public sealed class SecurityMasterImportServiceTests
             .ImportAsync(BuildJson(), ".json", "test.operator", ct: CancellationToken.None);
 
         result.Skipped.Should().Be(1);
+        result.Rows.Should().ContainSingle(row => row.Outcome == SecurityMasterImportOutcome.AlreadyMastered);
         result.Failed.Should().Be(0);
         result.Errors.Should().BeEmpty();
     }
@@ -94,8 +96,10 @@ public sealed class SecurityMasterImportServiceTests
             .ImportAsync(BuildJson(), ".json", "test.operator", ct: CancellationToken.None);
 
         result.Failed.Should().Be(1);
+        result.UnconfirmedWrites.Should().Be(1);
+        result.Rows.Should().ContainSingle(row => row.Outcome == SecurityMasterImportOutcome.Unconfirmed);
         result.Skipped.Should().Be(0);
-        result.Errors.Should().ContainSingle();
+        result.Errors.Should().ContainSingle().Which.Should().Contain("unconfirmed").And.NotContain("checksum");
     }
 
     /// <summary>
@@ -224,6 +228,10 @@ public sealed class SecurityMasterImportServiceTests
             .Should().Equal("JPY", "USD");
         service.GetSnapshot().LastCompleted.Should().BeEquivalentTo(new { Total = 4, Processed = 4, Imported = 2, Failed = 2 });
         progress.Received().Report(new SecurityMasterImportProgress(4, 4, 2, 2));
+        result.Rows.Select(r => r.SourceRowNumber).Should().Equal(2, 4, 5, 6);
+        result.Rows.Select(r => r.Outcome).Should().Equal(SecurityMasterImportOutcome.Created,
+            SecurityMasterImportOutcome.InvalidRow, SecurityMasterImportOutcome.Created, SecurityMasterImportOutcome.InvalidRow);
+        result.UnconfirmedWrites.Should().Be(0);
     }
 
     [Theory]
@@ -287,10 +295,98 @@ public sealed class SecurityMasterImportServiceTests
         service.GetSnapshot().ActiveImport.Should().BeEquivalentTo(new { Total = 3, Processed = 1, Imported = 1 });
         cts.Cancel();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => importing);
+        var cancelled = await Assert.ThrowsAsync<SecurityMasterImportInterruptedException>(() => importing);
         committedTickers.Should().Equal("FIRST");
         service.GetSnapshot().ActiveImport.Should().BeNull();
         service.GetSnapshot().LastCompleted.Should().Be(prior);
+        var interrupted = service.GetSnapshot().LastInterrupted!;
+        cancelled.Receipt.Should().BeSameAs(interrupted);
+        interrupted.Imported.Should().Be(1);
+        interrupted.Rows.Select(r => r.Outcome).Should().Equal(SecurityMasterImportOutcome.Created, SecurityMasterImportOutcome.Unconfirmed);
+        interrupted.Rows.Select(r => r.SourceRowNumber).Should().Equal(2, 3);
+        interrupted.NextUnattemptedSourceRow.Should().Be(4);
+        interrupted.FileContentSha256.Should().Be(Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(file));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConflictOutage_IdentifiesWhetherAnyWriteWasSubmitted(bool failBefore)
+    {
+        var writes = new RecordingSecurityMasterService();
+        var conflicts = Substitute.For<ISecurityMasterConflictService>();
+        var reads = 0;
+        conflicts.GetOpenConflictsAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+            ++reads == (failBefore ? 1 : 2)
+                ? Task.FromException<IReadOnlyList<SecurityMasterConflict>>(new IOException("internal path"))
+                : Task.FromResult<IReadOnlyList<SecurityMasterConflict>>([]));
+        var importer = new SecurityMasterImportService(writes, new SecurityMasterCsvParser(),
+            NullLogger<SecurityMasterImportService>.Instance, conflicts);
+
+        var result = await importer.ImportAsync(BuildJson(), "json", "operator");
+
+        result.ConflictComparisonAvailable.Should().BeFalse();
+        result.Imported.Should().Be(failBefore ? 0 : 1);
+        writes.Requests.Should().HaveCount(result.Imported);
+        result.Rows.Should().HaveCount(result.Imported);
+        result.HasFailures.Should().Be(failBefore);
+        if (!failBefore)
+        {
+            var receipt = result.Rows.Single();
+            receipt.SecurityId.Should().Be(writes.Requests.Single().SecurityId);
+            receipt.StreamVersion.Should().Be(1);
+            receipt.Outcome.Should().Be(SecurityMasterImportOutcome.Created);
+        }
+        importer.GetSnapshot().LastCompleted!.ConflictComparisonAvailable.Should().BeFalse();
+        importer.GetSnapshot().ActiveImport.Should().BeNull();
+        result.Errors.Should().NotContain(error => error.Contains("internal path"));
+    }
+
+    [Fact]
+    public async Task PostWriteCancellation_PreservesConfirmedReceiptsWithoutMarkingAnotherWriteUnknown()
+    {
+        using var cts = new CancellationTokenSource();
+        var writes = new RecordingSecurityMasterService();
+        var conflicts = Substitute.For<ISecurityMasterConflictService>();
+        var reads = 0;
+        conflicts.GetOpenConflictsAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (++reads == 2)
+                cts.Cancel();
+            return Task.FromResult<IReadOnlyList<SecurityMasterConflict>>([]);
+        });
+        var importer = new SecurityMasterImportService(writes, new SecurityMasterCsvParser(),
+            NullLogger<SecurityMasterImportService>.Instance, conflicts);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            importer.ImportAsync(BuildJson(), "json", "operator", ct: cts.Token));
+
+        var snapshot = importer.GetSnapshot();
+        snapshot.LastCompleted.Should().BeNull();
+        snapshot.LastInterrupted!.Imported.Should().Be(1);
+        snapshot.LastInterrupted.Rows.Should().ContainSingle(row => row.Outcome == SecurityMasterImportOutcome.Created);
+        snapshot.LastInterrupted.NextUnattemptedSourceRow.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ConcurrentImports_CompletedShorterRunDoesNotHideLongerActiveRun()
+    {
+        var writes = new BlockingSecurityMasterService();
+        var service = CreateImportService(writes);
+        var first = service.ImportAsync(BuildJson(), "json", "operator");
+        try
+        {
+            service.GetSnapshot().ActiveImport.Should().NotBeNull();
+            var second = await service.ImportAsync("[]", "json", "operator");
+            second.HasFailures.Should().BeFalse();
+            service.GetSnapshot().ActiveImport!.Total.Should().Be(1);
+        }
+        finally
+        {
+            writes.Release();
+            await first;
+        }
+        service.GetSnapshot().ActiveImport.Should().BeNull();
     }
 
     private static SecurityMasterImportService CreateImportService(ISecurityMasterService service)

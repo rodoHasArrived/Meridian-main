@@ -305,6 +305,9 @@ public sealed partial class SecurityMasterViewModel
 
     private async Task ApplyBulkRecommendedResolutionsAsync(CancellationToken ct = default)
     {
+        if (_conflictListUnavailable)
+            return;
+
         if (string.IsNullOrWhiteSpace(ConflictOperatorText))
         {
             _notificationService.ShowNotification("Security Master", "Resolved By is required for bulk resolution.", NotificationType.Warning);
@@ -384,6 +387,9 @@ public sealed partial class SecurityMasterViewModel
 
     private async Task ApplyRecommendedConflictResolutionAsync(CancellationToken ct = default)
     {
+        if (_conflictListUnavailable)
+            return;
+
         var assessment = GetSelectedConflictAssessment();
         if (assessment is null)
         {
@@ -665,7 +671,7 @@ public sealed partial class SecurityMasterViewModel
 
     private async Task ResolveSelectedConflictAsync(string resolution, CancellationToken ct = default)
     {
-        if (SelectedConflict is null || string.IsNullOrWhiteSpace(ConflictOperatorText))
+        if (!CanResolveSelectedConflict || SelectedConflict is null)
         {
             return;
         }
