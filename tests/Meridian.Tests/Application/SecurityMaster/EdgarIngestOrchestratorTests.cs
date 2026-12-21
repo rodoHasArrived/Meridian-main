@@ -1,9 +1,11 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.EntityMaster;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Serialization;
 using Meridian.Infrastructure.Adapters.Edgar;
+using Meridian.Storage.EntityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -218,6 +220,151 @@ public sealed class EdgarIngestOrchestratorTests
         service.AmendRequests.Should().BeEmpty("an ambiguous CIK never chooses a security");
     }
 
+    [Theory]
+    [InlineData(SecurityIdentifierKind.Cik, "vendor", "0000000123", false)]
+    [InlineData(SecurityIdentifierKind.Cik, "edgar", "0000000123", true)]
+    [InlineData(SecurityIdentifierKind.ProviderSymbol, "EDGAR-CIK", "123", false)]
+    [InlineData(SecurityIdentifierKind.ProviderSymbol, "edgar-series", "S1", false)]
+    [InlineData(SecurityIdentifierKind.ProviderSymbol, "edgar-class", "C1", false)]
+    public async Task IngestAsync_RecycledTickerWithContradictoryEvidence_ReportsBeforeAnyMasterWrite(
+        SecurityIdentifierKind kind, string source, string value, bool dryRun)
+    {
+        var provider = new FakeEdgarProvider
+        {
+            Associations = [new("0000789019", "MSFT", "Fund", null, "S2", "C2", "Fund", "fixture")]
+        };
+        var yesterday = DateTimeOffset.UtcNow.AddDays(-1);
+        var existing = CreateSecurityDetail(Guid.NewGuid(),
+        [
+            new(SecurityIdentifierKind.Ticker, "MSFT", true, yesterday, Provider: "edgar"),
+            new(kind, value, false, yesterday, Provider: source)
+        ]);
+        var query = new FakeSecurityMasterQueryService();
+        query.AddIdentifier(existing, SecurityIdentifierKind.Ticker, "MSFT", "edgar");
+        var service = new FakeSecurityMasterService();
+        var entities = new InMemoryEntityMasterStore();
+        var orchestrator = CreateOrchestrator(provider, new FakeEdgarStore(), query, service, entities);
+
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1, DryRun: dryRun));
+
+        result.Errors.Should().ContainSingle().Which.Should().Contain(existing.SecurityId.ToString()).And.Contain("ticker reuse");
+        result.SecuritiesSkipped.Should().Be(1);
+        result.SecuritiesAmended.Should().Be(0);
+        service.AmendRequests.Should().BeEmpty();
+        service.CreatedRequests.Should().BeEmpty();
+        (await entities.FindByCikAsync("789019")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task IngestAsync_TwoDifferentIssuersInOneFeed_NoFirstWriterWins()
+    {
+        var provider = new FakeEdgarProvider
+        {
+            Associations =
+            [
+                new("0000789019", "MSFT", "First", null, null, null, null, "fixture"),
+                new("0000000123", "msft", "Second", null, null, null, null, "fixture")
+            ]
+        };
+        var service = new FakeSecurityMasterService();
+        var orchestrator = CreateOrchestrator(provider, new FakeEdgarStore(), new FakeSecurityMasterQueryService(), service);
+
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 2));
+
+        result.SecuritiesSkipped.Should().Be(2);
+        result.Errors.Should().HaveCount(2).And.OnlyContain(e => e.Contains("conflicting EDGAR ticker"));
+        service.CreatedRequests.Should().BeEmpty();
+        service.AmendRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task IngestAsync_TickerRetiredBetweenResolutionAndDetailRead_RefusesDryRun()
+    {
+        var yesterday = DateTimeOffset.UtcNow.AddDays(-1);
+        var existing = CreateSecurityDetail(Guid.NewGuid(),
+        [
+            new(SecurityIdentifierKind.Ticker, "MSFT", true, yesterday.AddDays(-1), yesterday, "edgar"),
+            new(SecurityIdentifierKind.Ticker, "OTHER", true, yesterday, Provider: "edgar")
+        ]);
+        var query = new FakeSecurityMasterQueryService();
+        query.AddIdentifier(existing, SecurityIdentifierKind.Ticker, "OTHER", null);
+        var resolver = new FakeSecurityResolver(SecurityCanonicalResolution.Resolve(existing.SecurityId), SecurityIdentifierKind.Ticker);
+        var orchestrator = CreateOrchestrator(FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, new FakeSecurityMasterService(), resolver: resolver);
+
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1, DryRun: true));
+
+        result.SecuritiesSkipped.Should().Be(1);
+        result.Errors.Should().ContainSingle().Which.Should().Contain("no longer has that active ticker");
+        result.SecuritiesAmended.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task IngestAsync_AmbiguousCanonicalTicker_DoesNotPickTheEdgarClaim()
+    {
+        var existing = CreateSecurityDetail(Guid.NewGuid(),
+            [new(SecurityIdentifierKind.Ticker, "MSFT", true, DateTimeOffset.UtcNow.AddDays(-1), Provider: "edgar")]);
+        var query = new FakeSecurityMasterQueryService();
+        query.AddIdentifier(existing, SecurityIdentifierKind.Ticker, "MSFT", "edgar");
+        var resolver = new FakeSecurityResolver(new SecurityCanonicalResolution(
+            SecurityResolutionStatus.Ambiguous, null, [existing.SecurityId, Guid.NewGuid()]), SecurityIdentifierKind.Ticker);
+        var service = new FakeSecurityMasterService();
+        var orchestrator = CreateOrchestrator(FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, service, resolver: resolver);
+
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1));
+
+        result.Errors.Should().ContainSingle().Which.Should().Contain("Ambiguous");
+        service.AmendRequests.Should().BeEmpty();
+        service.CreatedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task IngestAsync_CanonicalTickerAndPaddedCikFromAnotherFeed_DoNotDuplicateIdentifiers()
+    {
+        var yesterday = DateTimeOffset.UtcNow.AddDays(-1);
+        var existing = CreateSecurityDetail(Guid.NewGuid(),
+        [
+            new(SecurityIdentifierKind.Ticker, "MSFT", true, yesterday, Provider: "other"),
+            new(SecurityIdentifierKind.Cik, "123", false, yesterday.AddDays(-1), yesterday, "edgar"),
+            new(SecurityIdentifierKind.Cik, "789019", false, yesterday, Provider: "other")
+        ]);
+        var query = new FakeSecurityMasterQueryService();
+        query.AddIdentifier(existing, SecurityIdentifierKind.Ticker, "MSFT", "other");
+        var resolver = new FakeSecurityResolver(SecurityCanonicalResolution.Resolve(existing.SecurityId), SecurityIdentifierKind.Ticker);
+        var service = new FakeSecurityMasterService();
+        var orchestrator = CreateOrchestrator(FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, service, resolver: resolver);
+
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1));
+
+        result.Errors.Should().BeEmpty();
+        result.SecuritiesSkipped.Should().Be(1);
+        service.AmendRequests.Should().BeEmpty();
+        service.CreatedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task IngestAsync_ExistingIssuerLinkWithoutSecurityCik_RequiresReviewBeforeEnrichment()
+    {
+        var existing = CreateSecurityDetail(Guid.NewGuid(),
+            [new(SecurityIdentifierKind.Ticker, "MSFT", true, DateTimeOffset.UtcNow.AddDays(-1), Provider: "edgar")]);
+        var query = new FakeSecurityMasterQueryService();
+        query.AddIdentifier(existing, SecurityIdentifierKind.Ticker, "MSFT", "edgar");
+        var entities = new InMemoryEntityMasterStore();
+        var original = await entities.CreateEntityAsync(new CreateLegalEntityRequest("Original", null, "123", null), "steward");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        await entities.LinkIssuerAsync(existing.SecurityId, original.EntityId, today.AddDays(-30), "steward");
+        var service = new FakeSecurityMasterService();
+        var orchestrator = CreateOrchestrator(FakeEdgarProvider.WithTickerBackedCompany(), new FakeEdgarStore(), query, service, entities);
+
+        var result = await orchestrator.IngestAsync(new EdgarIngestRequest(MaxFilers: 1));
+
+        result.Errors.Should().ContainSingle().Which.Should().Contain(original.EntityId.ToString());
+        result.IssuersLinked.Should().Be(0);
+        service.AmendRequests.Should().BeEmpty();
+        service.CreatedRequests.Should().BeEmpty();
+        (await entities.GetIssuerAsync(existing.SecurityId, today))!.IssuerEntityId.Should().Be(original.EntityId);
+        (await entities.FindByCikAsync("789019")).Should().BeNull();
+    }
+
     [Fact]
     public async Task IngestAsync_LinksTheIssuerByCik_AndDoesNotRelinkOnTheNextRun()
     {
@@ -272,14 +419,16 @@ public sealed class EdgarIngestOrchestratorTests
     private sealed class FakeSecurityResolver : Meridian.Contracts.SecurityMaster.ISecurityResolver
     {
         private readonly SecurityCanonicalResolution _resolution;
+        private readonly SecurityIdentifierKind _kind;
 
-        public FakeSecurityResolver(SecurityCanonicalResolution resolution) => _resolution = resolution;
+        public FakeSecurityResolver(SecurityCanonicalResolution resolution, SecurityIdentifierKind kind = SecurityIdentifierKind.Cik)
+            => (_resolution, _kind) = (resolution, kind);
 
         public Task<Guid?> ResolveAsync(ResolveSecurityRequest request, CancellationToken ct = default)
-            => Task.FromResult(_resolution.SecurityId);
+            => Task.FromResult(request.IdentifierKind == _kind ? _resolution.SecurityId : null);
 
         public Task<SecurityCanonicalResolution> ResolveCanonicalAsync(ResolveSecurityRequest request, CancellationToken ct = default)
-            => Task.FromResult(_resolution);
+            => Task.FromResult(request.IdentifierKind == _kind ? _resolution : SecurityCanonicalResolution.NotFound);
     }
 
     private static SecurityDetailDto CreateSecurityDetail(
@@ -521,7 +670,7 @@ public sealed class EdgarIngestOrchestratorTests
             => _byIdentifier[Key(kind, value, provider)] = detail;
 
         public Task<SecurityDetailDto?> GetByIdAsync(Guid securityId, CancellationToken ct = default)
-            => Task.FromResult<SecurityDetailDto?>(null);
+            => Task.FromResult(_byIdentifier.Values.FirstOrDefault(s => s.SecurityId == securityId));
 
         public Task<SecurityDetailDto?> GetByIdAsOfAsync(Guid securityId, DateTimeOffset asOfUtc, CancellationToken ct = default)
             => GetByIdAsync(securityId, ct);
