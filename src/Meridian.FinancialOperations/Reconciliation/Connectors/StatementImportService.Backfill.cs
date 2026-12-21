@@ -5,20 +5,37 @@ public sealed partial class StatementImportService
     internal const string BackfillActor = "statement-coverage-backfill";
 
     // Serialize the population check and import across runners and manual uploads sharing this root.
-    private FileStream? AcquireAccountLease(string fundAccountId)
+    // The lease is exclusive, so a concurrent import for the same account waits for the holder to
+    // finish instead of failing on the sharing violation.
+    private static readonly TimeSpan AccountLeaseWaitLimit = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan AccountLeaseRetryDelay = TimeSpan.FromMilliseconds(50);
+
+    private async Task<FileStream?> AcquireAccountLeaseAsync(string fundAccountId, CancellationToken ct)
     {
         if (!Guid.TryParse(fundAccountId, out var account))
             return null;
         var directory = _retainedPathGuard.ResolvePath("reconciliation", "statement-import-locks");
         Directory.CreateDirectory(directory);
         var path = _retainedPathGuard.ResolvePath("reconciliation", "statement-import-locks", $"{account:N}.lock");
-        return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var deadline = DateTimeOffset.UtcNow + AccountLeaseWaitLimit;
+        while (true)
+        {
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (DateTimeOffset.UtcNow < deadline)
+            {
+                await Task.Delay(AccountLeaseRetryDelay, ct).ConfigureAwait(false);
+            }
+        }
     }
 
     // The reporting workflow owns whole-period documents. Never trim a provider document
     // into a synthetic statement or let a changed envelope bypass event identity.
-    private async Task ValidateBackfillAsync(StatementImportCommitRequest request, StatementParseResult parse,
-        string rawHash, string canonicalHash, CancellationToken ct)
+    // Returns the retained run an exact replay resolves to, or null for a new delivery.
+    private async Task<string?> ValidateBackfillAsync(StatementImportCommitRequest request, StatementParseResult parse,
+        string canonicalHash, CancellationToken ct)
     {
         if (parse.HasErrors || parse.TotalRetainedRows > _ingressLimits.MaxRecords ||
             parse.ActivityCursors is not { Count: > 0 } cursors || cursors.Any(c => !c.IsComplete || c.PageCount <= 0))
@@ -35,14 +52,16 @@ public sealed partial class StatementImportService
             .Where(retained => Guid.TryParse(retained.FundAccountId, out var account) && account == Guid.Parse(request.FundAccountId))
             .ToArray();
 
-        // An exact replay is handled by the compatible duplicate keys in CommitAsync. Settle it before
-        // reading other retained imports so unrelated history cannot turn an idempotent replay into a failure.
-        if (accountImports.Any(retained => retained.FundAccountId == request.FundAccountId
+        // An exact replay resolves to the retained run. Settle it before reading other retained imports
+        // so unrelated history cannot turn an idempotent replay into a failure. Identity is the canonical
+        // rendering, not the raw bytes: a provider envelope (such as Alpaca's retrieval timestamp) changes
+        // on every fetch of the same activity population.
+        var replay = accountImports.FirstOrDefault(retained => retained.FundAccountId == request.FundAccountId
                 && retained.AccountingScope == request.AccountingScope && retained.StatementPeriodStart == request.PeriodStart
                 && retained.StatementPeriodEnd == request.PeriodEnd
-                && string.Equals(retained.SourceFileHash, rawHash, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(retained.CanonicalArtifactHash, canonicalHash, StringComparison.OrdinalIgnoreCase)))
-            return;
+                && string.Equals(retained.CanonicalArtifactHash, canonicalHash, StringComparison.OrdinalIgnoreCase));
+        if (replay is not null)
+            return replay.ImportId;
 
         foreach (var retained in accountImports)
         {
@@ -56,6 +75,7 @@ public sealed partial class StatementImportService
             if (incoming.Overlaps(ActivityIdentities(prior.Records)))
                 throw new InvalidDataException("Backfill overlaps retained source activity. Reconcile the original run.");
         }
+        return null;
     }
 
     internal static HashSet<string> ActivityIdentities(IReadOnlyList<StatementCanonicalRecord> records)
