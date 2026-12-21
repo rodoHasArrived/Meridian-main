@@ -30,6 +30,14 @@ This layer decides lifecycle transitions without broker, storage, or UI side eff
 - `SimulatedOrderRules.fs` - time in force, bracket sizing and one-cancels-the-other (OCO) reductions.
 - `PaperMatching.fs` - paper execution at the observed touch after trade-preferred stop activation.
 - `PaperPrices.fs` - quote, trade and bar fallbacks, midpoint and price envelope for paper execution.
+- `OrderBookSimulation.fs` admits timestamped L2 snapshots, normalizes price levels and
+  computes spread, depth, imbalance, microprice and side VWAP. `SnapshotDepth.Plan` is
+  read-only. Each plan owns its slices. Call `Accept` only for a slice the account
+  actually booked. `OrderPriority` ranks market orders before limits, buys before
+  sells and the best price first. Submission time and placement order break ties.
+- `PerformanceAnalytics.fs` updates aligned return statistics and rolling comparisons.
+- `ResearchStatistics.fs` computes selection-bias statistics and seeded bootstrap intervals.
+- `WalkForward.fs` ranks training results and checks holdout dates before compounding.
 - `PerformanceStatistics.fs` - daily Sharpe and Sortino ratios, drawdown, recovery indices and Calmar.
 - `BrokerOrderRules.fs` - cumulative report reconciliation with locally authorized size limits.
 - `StrategyRunTypes.fs` and `StrategyLifecycleState.fs` - commands and lifecycle states.
@@ -80,6 +88,27 @@ Fault facts accompany failed or cancelled events. They are not commands or a sep
 Persistence retries reuse the unchanged snapshot and fact order; legacy snapshots may omit facts.
 The C# contract suite enumerates F# states and commands and compares every interop verdict with
 the kernel, including the intentional `EvaluateStart("Paused")` to `Resume` translation.
+
+## Calculation conventions
+
+`PerformanceSeries` accepts one simple asset return and one benchmark return per period.
+It prorates the annual hurdle arithmetically. Volatility and tracking error use sample
+deviations. Sharpe, Sortino and information ratio scale by the square root of the frequency.
+Downside deviation uses the RMS of negative excess returns only. Omega divides total
+positive excess by total shortfall. Beta is covariance divided by benchmark variance.
+Annual alpha scales the residual mean excess return by the frequency. Active return is
+the difference between compound returns. Recovery counts observations from the deepest
+trough to the first return to its peak. Ulcer index is the RMS fractional drawdown.
+Undefined comparison ratios are absent. Historical backtests retain 365 periods per
+year and infinite Sortino with no downside. Live reports retain 252 and zero respectively.
+
+`ResearchStatistics` uses raw kurtosis and per-period Sharpe. The strategy builder
+reports annualized Sharpe on its existing 261-weekday basis. Cross-validation chooses
+half of an even number of contiguous blocks for training and evaluates the complement.
+An incomplete oldest block is excluded and reported. Ties use the earliest training
+trial and the test midrank. Bootstrap inference samples circular blocks of observations
+and reports percentile limits and a centered two-sided test for zero mean. Record the
+seed, block length and replication count. The method assumes a representative history.
 
 ## Diagrams
 

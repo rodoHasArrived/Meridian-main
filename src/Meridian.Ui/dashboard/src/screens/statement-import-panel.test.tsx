@@ -5,6 +5,8 @@ import { axe } from "jest-axe";
 import { describe, expect, it, vi } from "vitest";
 import { reconcileStatementRun } from "@/lib/api/statement-run-detail.api";
 import { StatementImportPanel } from "@/screens/statement-import-panel";
+import { StatementImportPreviewDetails } from "@/screens/statement-import-preview";
+import { buildStatementMappingProfileDraft, statementMappingProfileFromDraft } from "@/screens/statement-import-panel.view-model";
 import type { StatementImportPanelServices } from "@/screens/statement-import-panel.view-model";
 import type { StatementFetchPanelServices } from "@/screens/statement-fetch-panel.view-model";
 import { renderWithRouter } from "@/test/render";
@@ -274,6 +276,25 @@ describe("StatementImportPanel", () => {
     await user.selectOptions(screen.getByLabelText("Connector"), "generic-csv");
 
     expect(screen.getByLabelText<HTMLInputElement>("Source institution").value).toBe("Generic CSV");
+  });
+
+  it("retains bank conventions when cloning a profile and shows exact review totals", () => {
+    const bank = { version: 3, encoding: "utf-16le", signConvention: "DebitPositive" };
+    const draft = buildStatementMappingProfileDraft({
+      ...profiles[0], csv: { delimiter: ";", quote: '"', hasHeader: true, bank }
+    }, { clone: true });
+    expect(statementMappingProfileFromDraft(draft).csv?.bank).toEqual({ ...bank, version: 1 });
+    renderWithRouter(<StatementImportPreviewDetails selectedKind={null} onSelectKind={vi.fn()} preview={{
+      ...preview, bankStatement: {
+        profileId: "bank-csv-v1", profileVersion: 2, profileDigest: "rules", sourceDigest: "source", normalizedDigest: "output",
+        statementDate: "2026-06-30", revision: 3, currency: "USD", received: 5, accepted: 3, rejected: 1, duplicates: 1,
+        inflows: "123456789012.123456", outflows: "12", closingBalance: null, driftDetected: true
+      }
+    }} />);
+    const summary = screen.getByRole("region", { name: "Bank statement totals" });
+    expect(summary).toHaveTextContent("Received 5 · Accepted 3 · Duplicate 1 · Rejected 1");
+    expect(summary).toHaveTextContent("123,456,789,012.123456");
+    expect(summary).toHaveTextContent("The bank changed its columns");
   });
 
   it("renders the source controls, previews an uploaded file, and stays accessible", async () => {

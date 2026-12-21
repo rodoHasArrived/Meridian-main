@@ -431,6 +431,7 @@ public static class UiApiRoutes
     // Security Master endpoints
     public const string SecurityMasterById = "/api/security-master/{securityId:guid}";
     public const string SecurityMasterValidation = "/api/security-master/{securityId:guid}/validation";
+    public const string SecurityMasterResolveRecorded = "/api/security-master/resolve/recorded";
     public const string SecurityMasterResolve = "/api/security-master/resolve";
     public const string SecurityMasterSearch = "/api/security-master/search";
     public const string SecurityMasterAssetClasses = "/api/security-master/asset-classes";
@@ -908,6 +909,8 @@ public static class UiApiRoutes
     public const string WorkstationDataUploadWorkbook = "/api/workstation/data/uploads/templates/workbook";
     public const string WorkstationDataUploadWorkbookPreview = "/api/workstation/data/uploads/workbook/preview";
     public const string WorkstationBankStatementImport = "/api/workstation/data/uploads/bank-statements/import";
+    public const string WorkstationBankStatementPublications = "/api/workstation/data/uploads/bank-statements/{accountId:guid}/publications";
+    public const string WorkstationBankStatementRetry = "/api/workstation/data/uploads/bank-statements/{accountId:guid}/publications/{runId:guid}/retry";
     public const string WorkstationProviderIntegrationTemplates = "/api/workstation/provider-integrations/templates";
     public const string WorkstationProviderIntegrationTemplateById = "/api/workstation/provider-integrations/templates/{manifestId}";
     public const string WorkstationProviderIntegrationOpenApiImport = "/api/workstation/provider-integrations/import/openapi";
@@ -1190,6 +1193,7 @@ public static class UiApiRoutes
     public const string LedgerAccountClosePriceSet = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/close-price-sets/{valuationDate}/{snapshotId:guid}";
     public const string LedgerAccountClosePriceSetApproval = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/close-price-sets/{valuationDate}/{snapshotId:guid}/approval";
     public const string LedgerAccountCashForecasts = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts";
+    public const string LedgerAccountReceiptStress = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/receipt-stress";
     public const string LedgerAccountCashForecastImpact = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/impact";
     public const string LedgerAccountCashForecast = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}";
     public const string LedgerAccountBondWorkflow = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-workflows/{securityId:guid}";

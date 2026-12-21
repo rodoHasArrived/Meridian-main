@@ -3,7 +3,7 @@ import { TableWorkbench, type TableWorkbenchColumn } from "@/components/meridian
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { formatCount, formatUtcTimestamp } from "@/lib/format";
+import { formatCount, formatUtcTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { getSourceAgreement } from "@/lib/api/source-agreement.api";
 import type { SourceAgreementDisagreement, SourceAgreementEventType, SourceAgreementProvider, SourceAgreementResponse } from "@/types/source-agreement.types";
 import {
@@ -111,8 +111,8 @@ function AgreementRead({ symbol, utcDate, eventType, exceptionHour }: Scope) {
           aria-label={`Inspect ${row.inputs.separationMilliseconds} ms · ${fieldLabel(row.field)} · ${row.provider1} and ${row.provider2} · difference ${row.index + 1}`}
           onClick={event => { opener.current = event.currentTarget; setSelected(selected === row.index ? undefined : row.index); }}>
           Inspect {row.inputs.separationMilliseconds} ms
-        </Button> : "Unavailable",
-      exportDisplay: row => row.inputs ? `${row.inputs.separationMilliseconds} ms` : "Unavailable",
+        </Button> : VALUE_STATE_LABELS.unavailable,
+      exportDisplay: row => row.inputs ? `${row.inputs.separationMilliseconds} ms` : VALUE_STATE_LABELS.unavailable,
       exportValue: row => row.inputs ? `${row.inputs.separationMilliseconds} ms · triggered by ${row.inputs.triggerProvider} · absolute difference ${row.inputs.absoluteDifference}` : "Inputs unavailable" },
     { id: "field", label: "Field", render: row => fieldLabel(row.field), exportValue: row => row.field },
     { id: "first", label: "First source", render: row => <span className="font-mono">{row.provider1} {row.inputs?.firstValue ?? row.value1}</span>,

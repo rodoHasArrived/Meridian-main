@@ -84,68 +84,54 @@
 
                         <WrapPanel Grid.Column="2" MaxWidth="500" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <Button AutomationProperties.AutomationId="BackfillWizardButton"
-                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Style="{StaticResource SecondaryButtonStyle}"
                                     Click="OpenWizard_Click"
-                                    ToolTip="Open guided backfill setup"
+                                    ToolTip="Open the analysis export wizard for retained data"
                                     Margin="0,0,8,8">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{StaticResource IconWizard}"
                                                FontFamily="{StaticResource SymbolThemeFontFamily}"
                                                FontSize="14"
                                                VerticalAlignment="Center" />
-                                    <TextBlock Text="Wizard" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Export data" Margin="8,0,0,0" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
                             <Button AutomationProperties.AutomationId="BackfillValidateDataButton"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Click="ValidateData_Click"
-                                    ToolTip="Validate configured historical data"
+                                    ToolTip="Review data quality, gaps and source agreement"
                                     Margin="0,0,8,8">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{StaticResource IconCheckmark}"
                                                FontFamily="{StaticResource SymbolThemeFontFamily}"
                                                FontSize="14"
                                                VerticalAlignment="Center" />
-                                    <TextBlock Text="Validate" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Data quality" Margin="8,0,0,0" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button AutomationProperties.AutomationId="BackfillRepairGapsButton"
+                            <Button AutomationProperties.AutomationId="BackfillPreviewButton"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Content="Preview request"
+                                    Click="PreviewRequest_Click"
+                                    ToolTip="Estimate this request and inspect file dates without a download"
+                                    Margin="0,0,8,8" />
+                            <Button AutomationProperties.AutomationId="BackfillSchedulesButton"
                                     Style="{StaticResource SecondaryButtonStyle}"
-                                    Click="RepairGaps_Click"
-                                    ToolTip="Analyze and repair selected data gaps"
-                                    Margin="0,0,8,8">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{StaticResource IconWrench}"
-                                               FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                               FontSize="14"
-                                               VerticalAlignment="Center" />
-                                    <TextBlock Text="Repair" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                            <Button AutomationProperties.AutomationId="BackfillFillAllGapsButton"
-                                    Style="{StaticResource SecondaryButtonStyle}"
-                                    Click="FillAllGaps_Click"
-                                    ToolTip="Queue all detected gaps for the next run"
-                                    Margin="0,0,8,8">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{StaticResource IconWrench}"
-                                               FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                               FontSize="14"
-                                               VerticalAlignment="Center" />
-                                    <TextBlock Text="Fill Gaps" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
+                                    Content="View schedules"
+                                    Click="ViewSchedules_Click"
+                                    ToolTip="Review configured jobs in Schedules"
+                                    Margin="0,0,8,8" />
                             <Button AutomationProperties.AutomationId="BackfillUpdateLatestButton"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Click="UpdateLatest_Click"
-                                    ToolTip="Update configured symbols to the latest bars"
+                                    ToolTip="Prepare a recent date range for the entered symbols. If empty, use symbols from local configuration."
                                     Margin="0,0,8,8">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{StaticResource IconRefresh}"
                                                FontFamily="{StaticResource SymbolThemeFontFamily}"
                                                FontSize="14"
                                                VerticalAlignment="Center" />
-                                    <TextBlock Text="Latest" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Prepare latest" Margin="8,0,0,0" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
                             <Button AutomationProperties.AutomationId="BackfillBrowseDataButton"
@@ -169,7 +155,7 @@
                 <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
                     <StackPanel>
                         <TextBlock Text="Data Provider Workflow" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,8" />
-                        <TextBlock Text="Set your provider fallback order and desired data granularity before running a backfill."
+                        <TextBlock Text="Choose a provider and interval. The host controls routing and fallback for multi-source requests."
                                    Foreground="{StaticResource ConsoleTextMutedBrush}"
                                    Margin="0,0,0,16" />
 
@@ -183,18 +169,21 @@
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Provider" Style="{StaticResource FormLabelStyle}" Margin="0,0,0,4" />
                                 <ComboBox x:Name="ProviderCombo"
+                                          AutomationProperties.Name="Historical data provider"
+                                          ItemsSource="{Binding Providers}" DisplayMemberPath="Label"
+                                          SelectedItem="{Binding SelectedProvider, Mode=TwoWay}"
                                           Style="{StaticResource FormComboBoxStyle}"
-                                          SelectionChanged="ProviderCombo_SelectionChanged">
-                                    <ComboBoxItem Content="Multi-Source (Auto-Failover)" Tag="composite" IsSelected="True" />
-                                    <ComboBoxItem Content="Yahoo Finance (Free)" Tag="yahoo" />
-                                    <ComboBoxItem Content="Stooq (Free EOD)" Tag="stooq" />
-                                    <ComboBoxItem Content="Nasdaq Data Link (Quandl)" Tag="nasdaq" />
-                                </ComboBox>
+                                          SelectionChanged="ProviderCombo_SelectionChanged" />
+                                <TextBlock Text="{Binding ProviderGuidance}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                                <Button Content="Refresh providers" HorizontalAlignment="Left"
+                                        Style="{StaticResource GhostButtonStyle}" Click="RefreshProviders_Click" Margin="0,6,0,0" />
                             </StackPanel>
 
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="Symbols (comma-separated)" Style="{StaticResource FormLabelStyle}" Margin="0,0,0,4" />
                                 <TextBox x:Name="SymbolsBox"
+                                         AutomationProperties.Name="Symbols, comma-separated"
                                          Style="{StaticResource FormTextBoxStyle}"
                                          TextChanged="SymbolsBox_TextChanged" />
                                 <TextBlock x:Name="SymbolsValidationError"
@@ -207,7 +196,7 @@
                         </Grid>
 
                         <StackPanel Orientation="Horizontal">
-                            <Button Content="Add All Subscribed"
+                            <Button Content="Add configured symbols"
                                     Style="{StaticResource GhostButtonStyle}"
                                     Click="AddAllSubscribed_Click"
                                     Margin="0,0,8,0" />
@@ -223,69 +212,9 @@
 
                         <Separator Margin="0,16,0,16" />
 
-                        <TextBlock Text="Provider Priority (Fallback Order)" Style="{StaticResource FormLabelStyle}" Margin="0,0,0,8" />
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="12" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="12" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Primary"
-                                       Foreground="{StaticResource ConsoleTextMutedBrush}"
-                                       FontSize="11" Margin="0,0,0,4" />
-                            <TextBlock Grid.Row="0" Grid.Column="2" Text="Secondary"
-                                       Foreground="{StaticResource ConsoleTextMutedBrush}"
-                                       FontSize="11" Margin="0,0,0,4" />
-                            <TextBlock Grid.Row="0" Grid.Column="4" Text="Tertiary"
-                                       Foreground="{StaticResource ConsoleTextMutedBrush}"
-                                       FontSize="11" Margin="0,0,0,4" />
-
-                            <ComboBox x:Name="PrimaryProviderCombo"
-                                      Grid.Row="1" Grid.Column="0"
-                                      Style="{StaticResource FormComboBoxStyle}"
-                                      SelectionChanged="ProviderPriority_SelectionChanged">
-                                <ComboBoxItem Content="Yahoo Finance" Tag="yahoo" IsSelected="True" />
-                                <ComboBoxItem Content="Stooq" Tag="stooq" />
-                                <ComboBoxItem Content="Nasdaq Data Link" Tag="nasdaq" />
-                            </ComboBox>
-
-                            <ComboBox x:Name="SecondaryProviderCombo"
-                                      Grid.Row="1" Grid.Column="2"
-                                      Style="{StaticResource FormComboBoxStyle}"
-                                      SelectionChanged="ProviderPriority_SelectionChanged">
-                                <ComboBoxItem Content="Stooq" Tag="stooq" IsSelected="True" />
-                                <ComboBoxItem Content="Yahoo Finance" Tag="yahoo" />
-                                <ComboBoxItem Content="Nasdaq Data Link" Tag="nasdaq" />
-                                <ComboBoxItem Content="No fallback" Tag="none" />
-                            </ComboBox>
-
-                            <ComboBox x:Name="TertiaryProviderCombo"
-                                      Grid.Row="1" Grid.Column="4"
-                                      Style="{StaticResource FormComboBoxStyle}"
-                                      SelectionChanged="ProviderPriority_SelectionChanged">
-                                <ComboBoxItem Content="Nasdaq Data Link" Tag="nasdaq" IsSelected="True" />
-                                <ComboBoxItem Content="Yahoo Finance" Tag="yahoo" />
-                                <ComboBoxItem Content="Stooq" Tag="stooq" />
-                                <ComboBoxItem Content="No fallback" Tag="none" />
-                            </ComboBox>
-                        </Grid>
-
-                        <TextBlock x:Name="ProviderPrioritySummaryText"
-                                   Text="{Binding ProviderPrioritySummaryText}"
-                                   Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                   FontSize="12" />
-
-                        <Separator Margin="0,16,0,16" />
-
                         <TextBlock Text="Data Granularity" Style="{StaticResource FormLabelStyle}" Margin="0,0,0,8" />
                         <ComboBox x:Name="GranularityCombo"
+                                  AutomationProperties.Name="Bar interval"
                                   Style="{StaticResource FormComboBoxStyle}"
                                   SelectionChanged="GranularityCombo_SelectionChanged"
                                   Margin="0,0,0,8">
@@ -374,7 +303,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Gap Analysis Preview -->
+                <!-- Host estimate for this request -->
                 <Border x:Name="GapAnalysisCard" Style="{StaticResource CardStyle}" Margin="0,0,0,24"
                         Visibility="{Binding IsGapAnalysisCardVisible, Converter={StaticResource BoolToVisibilityConverter}}">
                     <StackPanel>
@@ -386,23 +315,23 @@
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Grid.Column="0" Orientation="Horizontal">
-                                <TextBlock Text="{StaticResource IconWarning}"
+                                <TextBlock Text="{StaticResource IconSchedule}"
                                            FontFamily="{StaticResource SymbolThemeFontFamily}"
                                            FontSize="18"
-                                           Foreground="{StaticResource WarningColorBrush}"
+                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
                                            VerticalAlignment="Center" />
-                                <TextBlock Text="Gap Analysis"
+                                <TextBlock Text="Request preview"
                                            Style="{StaticResource CardHeaderStyle}"
                                            Margin="8,0,0,0" />
                             </StackPanel>
 
-                            <Button Grid.Column="2" Content="Scan for Gaps"
+                            <Button Grid.Column="2" Content="Refresh estimate"
                                     Style="{StaticResource SecondaryButtonStyle}"
-                                    Click="ScanGaps_Click" />
+                                    Click="PreviewRequest_Click" />
                         </Grid>
 
                         <TextBlock x:Name="GapAnalysisSummaryText"
-                                   Text="{Binding GapAnalysisSummaryText}"
+                                   Text="{Binding GapAnalysisSummaryText}" AutomationProperties.LiveSetting="Polite"
                                    Foreground="{StaticResource ConsoleTextMutedBrush}"
                                    Margin="0,0,0,12" TextWrapping="Wrap" />
 
@@ -412,27 +341,10 @@
                             EmptyAutomationId="BackfillGapAnalysisSharedEmptyState"
                             MaxHeight="220"
                             Visibility="{Binding IsGapListVisible, Converter={StaticResource BoolToVisibilityConverter}}"
-                            AutomationProperties.Name="Backfill gap analysis table" />
+                            AutomationProperties.Name="Estimated bars and existing files by symbol" />
 
-                        <Border x:Name="GapActionPanel"
-                                Visibility="{Binding IsGapActionPanelVisible, Converter={StaticResource BoolToVisibilityConverter}}"
-                                Background="{StaticResource ConsoleBackgroundLightBrush}"
-                                CornerRadius="6" Padding="12,10" Margin="0,12,0,0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0" Content="Auto-Fill Gaps Only"
-                                        Style="{StaticResource PrimaryButtonStyle}"
-                                        Click="AutoFillGaps_Click" />
-                                <TextBlock x:Name="GapActionHintText" Grid.Column="1"
-                                           Text="{Binding GapActionHintText}"
-                                           Foreground="{StaticResource ConsoleTextMutedBrush}"
-                                           FontSize="12" Margin="12,0,0,0"
-                                           VerticalAlignment="Center" TextWrapping="Wrap" />
-                            </Grid>
-                        </Border>
+                        <TextBlock Text="{Binding GapActionHintText}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Foreground="{StaticResource ConsoleTextMutedBrush}" />
                     </StackPanel>
                 </Border>
 
@@ -451,20 +363,19 @@
                                        Margin="8,0,0,0" />
                         </StackPanel>
 
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                        <WrapPanel Margin="0,0,0,12">
                             <TextBlock x:Name="OverallProgressText" Text="{Binding OverallProgressText}"
+                                       Margin="0,0,12,0" TextWrapping="Wrap"
                                        Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                            <TextBlock x:Name="OverallTimeText" Grid.Column="1"
+                            <TextBlock x:Name="OverallTimeText" TextWrapping="Wrap"
                                        Text="{Binding ProviderProgressObservedText}"
                                        Foreground="{StaticResource ConsoleTextMutedBrush}"
-                                       FontSize="11" />
-                        </Grid>
+                                       FontSize="12" />
+                        </WrapPanel>
 
                         <ProgressBar x:Name="OverallProgressBar" Minimum="0" Maximum="100"
+                                     IsIndeterminate="{Binding HasLocalRequest}"
+                                     AutomationProperties.Name="Backfill coverage"
                                      Value="{Binding OverallProgressPercent, Mode=OneWay}" Height="8"
                                      Background="{StaticResource ConsoleBackgroundMediumBrush}"
                                      Foreground="{StaticResource SuccessColorBrush}"
@@ -519,11 +430,14 @@
                                                FontSize="12"
                                                Margin="0,6,0,0"
                                                TextWrapping="Wrap" />
+                                    <TextBlock Text="Waiting for a request on the previous host. Return to that host to inspect it."
+                                               Visibility="{Binding IsWaitingForOtherHost, Converter={StaticResource BoolToVisibilityConverter}}"
+                                               Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>
                         </Border>
 
-                        <StackPanel Orientation="Horizontal">
+                        <WrapPanel>
                             <Button x:Name="StartBackfillButton"
                                     AutomationProperties.AutomationId="BackfillStartButton"
                                     Content="Start Backfill"
@@ -536,47 +450,35 @@
                                     Margin="0,0,12,0" />
                             <Button x:Name="PauseBackfillButton"
                                     Content="{Binding PauseButtonContent}"
+                                    ToolTip="Only the progress display pauses. The host keeps working."
                                     Style="{StaticResource SecondaryButtonStyle}"
-                                    Visibility="{Binding IsBackfillActive, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Visibility="{Binding HasLocalRequest, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Click="PauseBackfill_Click"
                                     Margin="0,0,12,0" />
                             <Button x:Name="CancelBackfillButton"
-                                    Content="Cancel"
+                                    Content="Stop waiting"
+                                    AutomationProperties.HelpText="The host may already have written data. Verify coverage before retrying."
+                                    ToolTip="Stop waiting locally. Verify host coverage before retrying."
                                     Style="{StaticResource GhostButtonStyle}"
-                                    Visibility="{Binding IsBackfillActive, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Visibility="{Binding HasLocalRequest, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Click="CancelBackfill_Click"
                                     Margin="0,0,12,0" />
-                            <TextBlock x:Name="BackfillStatusText"
-                                       Text="{Binding BackfillStatusText}"
-                                       VerticalAlignment="Center"
-                                       Foreground="{StaticResource ConsoleTextMutedBrush}" />
-                        </StackPanel>
+                        </WrapPanel>
+                        <TextBlock x:Name="BackfillStatusText"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   Text="{Binding BackfillStatusText}" TextWrapping="Wrap"
+                                   Margin="0,8,0,0"
+                                   Foreground="{StaticResource ConsoleTextMutedBrush}" />
 
-                        <!-- Progress Bar -->
-                        <StackPanel x:Name="ProgressPanel"
-                                    Visibility="{Binding IsBackfillActive, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    Margin="0,16,0,0">
-                            <Grid Margin="0,0,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="ProgressLabel" Grid.Column="0" Text="Processing..."
-                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
-                                <TextBlock x:Name="ProgressPercent" Grid.Column="1" Text="0%"
-                                           Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                            </Grid>
-                            <ProgressBar x:Name="ProgressBar" Minimum="0" Maximum="100" Value="0"
-                                         Background="{StaticResource ConsoleBackgroundMediumBrush}"
-                                         Foreground="{StaticResource SuccessColorBrush}" />
-                        </StackPanel>
                     </StackPanel>
                 </Border>
 
                 <!-- Last Run Status -->
                 <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
                     <StackPanel>
-                        <TextBlock Text="Last Backfill Status" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,16" />
+                        <TextBlock Text="Last host backfill" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,8" />
+                        <TextBlock Text="Check session gaps before using these bars. Host checks can pass when the trading calendar is unknown."
+                                   Foreground="{StaticResource ConsoleTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,16" />
 
                         <Grid x:Name="StatusGrid" Visibility="{Binding LastStatusVisibility}">
                             <Grid.ColumnDefinitions>
@@ -665,7 +567,7 @@
 
                         <TextBlock x:Name="NoStatusText"
                                    Visibility="{Binding EmptyStatusVisibility}"
-                                   Text="No backfill runs yet. Select a provider and symbols to get started."
+                                   Text="{Binding HostStatusMessage}" AutomationProperties.LiveSetting="Polite"
                                    Foreground="{StaticResource ConsoleTextMutedBrush}" />
 
                         <TextBlock x:Name="ErrorText"
@@ -777,74 +679,6 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Scheduled Backfill Jobs -->
-                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                            <TextBlock Text="{StaticResource IconSchedule}"
-                                       FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                       FontSize="16"
-                                       Foreground="{StaticResource InfoColorBrush}"
-                                       VerticalAlignment="Center" />
-                            <TextBlock Text="Scheduled Jobs"
-                                       Style="{StaticResource CardHeaderStyle}"
-                                       Margin="8,0,0,0" />
-                        </StackPanel>
-
-                        <StackPanel Margin="0,0,0,16">
-                            <TextBlock Text="Enable Scheduled Backfill" Style="{StaticResource FormLabelStyle}" Margin="0,0,0,4" />
-                            <CheckBox x:Name="ScheduledBackfillToggle"
-                                      Content="Enabled"
-                                      Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                      Checked="ScheduledBackfill_Toggled"
-                                      Unchecked="ScheduledBackfill_Toggled" />
-                        </StackPanel>
-
-                        <StackPanel x:Name="ScheduleSettingsPanel" Opacity="{Binding SchedulePanelOpacity}">
-                            <StackPanel Margin="0,0,0,12">
-                                <TextBlock Text="Frequency" Style="{StaticResource FormLabelStyle}" Margin="0,0,0,4" />
-                                <ComboBox x:Name="ScheduleFrequencyCombo" Style="{StaticResource FormComboBoxStyle}">
-                                    <ComboBoxItem Content="Daily" Tag="Daily" IsSelected="True" />
-                                    <ComboBoxItem Content="Weekly (Sunday)" Tag="Weekly" />
-                                    <ComboBoxItem Content="Monthly (1st)" Tag="Monthly" />
-                                </ComboBox>
-                            </StackPanel>
-
-                            <StackPanel Margin="0,0,0,12">
-                                <TextBlock Text="Run Time (Local)" Style="{StaticResource FormLabelStyle}" Margin="0,0,0,4" />
-                                <TextBox x:Name="ScheduleTimeBox"
-                                         Style="{StaticResource FormTextBoxStyle}"
-                                         Text="06:00" />
-                            </StackPanel>
-
-                            <CheckBox x:Name="ScheduleAllSymbolsCheck"
-                                      Content="Include all subscribed symbols"
-                                      IsChecked="True"
-                                      Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                      Margin="0,0,0,12" />
-
-                            <StackPanel Margin="0,0,0,12">
-                                <TextBlock Text="Or specify symbols" Style="{StaticResource FormLabelStyle}" Margin="0,0,0,4" />
-                                <TextBox x:Name="ScheduleSymbolsBox"
-                                         Style="{StaticResource FormTextBoxStyle}"
-                                         IsEnabled="False" />
-                            </StackPanel>
-
-                            <CheckBox x:Name="ScheduleNotifyCheck"
-                                      Content="Notify on completion"
-                                      IsChecked="True"
-                                      Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
-                        </StackPanel>
-
-                        <Button x:Name="SaveScheduleButton"
-                                Content="Save Schedule"
-                                Style="{StaticResource PrimaryButtonStyle}"
-                                Click="SaveSchedule_Click"
-                                HorizontalAlignment="Stretch"
-                                Margin="0,16,0,0" />
-                    </StackPanel>
-                </Border>
-
                 <!-- Resumable Jobs (Checkpoint Recovery) -->
                 <Border x:Name="ResumableJobsCard" Style="{StaticResource CardStyle}" Margin="0,0,0,16">
                     <StackPanel>
@@ -854,60 +688,57 @@
                                        FontSize="16"
                                        Foreground="{StaticResource WarningColorBrush}"
                                        VerticalAlignment="Center" />
-                            <TextBlock Text="Resumable Jobs"
+                            <TextBlock Text="Interrupted backfills"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                        Margin="8,0,0,0"
                                        VerticalAlignment="Center" />
                         </StackPanel>
 
+                        <TextBlock Text="Only requests saved for this operator and company appear here. Resume checks retained coverage and requests missing bars. Start a new request to refresh existing bars."
+                                   TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
                         <ListView ItemsSource="{Binding ResumableJobs}"
-                                  Background="Transparent"
-                                  BorderThickness="0"
-                                  MaxHeight="200">
+                                  AutomationProperties.Name="Interrupted backfill requests"
+                                  HorizontalContentAlignment="Stretch"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  Background="Transparent" BorderThickness="0" MaxHeight="320">
                             <ListView.ItemTemplate>
                                 <DataTemplate>
                                     <Border Background="{StaticResource WarningTintSubtleBrush}" CornerRadius="4" Padding="12,8" Margin="0,2">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel>
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="{Binding Provider}"
-                                                               FontWeight="SemiBold"
-                                                               Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                                                    <TextBlock Text=" — "
-                                                               Foreground="{StaticResource ConsoleTextMutedBrush}" />
-                                                    <TextBlock Text="{Binding Status}"
-                                                               Foreground="{StaticResource WarningColorBrush}" />
-                                                </StackPanel>
-                                                <TextBlock Text="{Binding SymbolsSummary}"
-                                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                                           FontSize="11" />
-                                                <TextBlock Foreground="{StaticResource ConsoleTextMutedBrush}" FontSize="10">
-                                                    <Run Text="{Binding DateRange}" />
-                                                    <Run Text=" | " />
-                                                    <Run Text="{Binding CreatedAt}" />
-                                                </TextBlock>
-                                            </StackPanel>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button Content="Resume"
-                                                        Style="{StaticResource PrimaryButtonStyle}"
-                                                        FontSize="11"
-                                                        Padding="12,4"
-                                                        Click="ResumeJob_Click"
-                                                        Tag="{Binding}"
-                                                        Margin="0,0,4,0" />
-                                                <Button Content="Dismiss"
-                                                        Style="{StaticResource GhostButtonStyle}"
-                                                        FontSize="11"
-                                                        Padding="8,4"
-                                                        Click="DismissJob_Click"
-                                                        Tag="{Binding}" />
-                                            </StackPanel>
-                                        </Grid>
+                                        <StackPanel>
+                                            <TextBlock TextWrapping="Wrap" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource ConsoleTextPrimaryBrush}">
+                                                <Run Text="{Binding Provider, Mode=OneWay}" />
+                                                <Run Text=" · " /><Run Text="{Binding Interval, Mode=OneWay}" />
+                                                <Run Text=" · " /><Run Text="{Binding Status, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBlock Foreground="{StaticResource ConsoleTextSecondaryBrush}" TextWrapping="Wrap">
+                                                <Run Text="{Binding DateRange, Mode=OneWay}" />
+                                                <Run Text=" · " /><Run Text="{Binding SymbolsSummary, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBox Text="{Binding RemainingSymbols, Mode=OneWay}" IsReadOnly="True"
+                                                     AutomationProperties.Name="Remaining symbols to copy"
+                                                     TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="64"
+                                                     Margin="0,4" />
+                                            <TextBox Text="{Binding LastIssue, Mode=OneWay}" TextWrapping="Wrap" IsReadOnly="True"
+                                                     AutomationProperties.Name="Last backfill issues" MaxHeight="80"
+                                                     VerticalScrollBarVisibility="Auto" BorderThickness="0"
+                                                     Background="Transparent" Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                                            <TextBlock Text="{Binding ResumeBlockReason}" TextWrapping="Wrap"
+                                                       Foreground="{StaticResource WarningColorBrush}" />
+                                            <WrapPanel Margin="0,6,0,0">
+                                                <Button Content="Resume" Style="{StaticResource PrimaryButtonStyle}"
+                                                        IsEnabled="{Binding CanResume}"
+                                                        AutomationProperties.Name="{Binding ResumeLabel}"
+                                                        AutomationProperties.HelpText="{Binding ResumeBlockReason}"
+                                                        Click="ResumeJob_Click" Tag="{Binding}" Margin="0,0,8,0" />
+                                                <Button Content="Hide until refresh" Style="{StaticResource GhostButtonStyle}"
+                                                        ToolTip="Hide until the list is refreshed"
+                                                        Click="DismissJob_Click" Tag="{Binding}" />
+                                                <TextBlock Text="{Binding CreatedAt}" VerticalAlignment="Center"
+                                                           Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="8,0,0,0" />
+                                            </WrapPanel>
+                                        </StackPanel>
                                     </Border>
                                 </DataTemplate>
                             </ListView.ItemTemplate>
@@ -921,15 +752,15 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Scheduled Jobs List -->
+                <!-- Retained executions, independent of the schedule configuration -->
                 <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
                     <StackPanel>
-                        <TextBlock Text="Upcoming Runs"
+                        <TextBlock Text="Recent executions"
                                    FontWeight="SemiBold"
                                    Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                    Margin="0,0,0,12" />
 
-                        <ListView ItemsSource="{Binding ScheduledJobs}"
+                        <ListView ItemsSource="{Binding ScheduledJobs}" AutomationProperties.Name="Backfill execution history"
                                   Background="Transparent"
                                   BorderThickness="0"
                                   MaxHeight="200">
@@ -948,28 +779,13 @@
                                                        Foreground="{StaticResource ConsoleTextMutedBrush}"
                                                        FontSize="11" />
                                         </StackPanel>
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                            <Button Content="Run Now"
-                                                    Style="{StaticResource GhostButtonStyle}"
-                                                    FontSize="11"
-                                                    Padding="8,4"
-                                                    Click="RunScheduledJob_Click"
-                                                    Tag="{Binding}"
-                                                    Margin="0,0,4,0" />
-                                            <Button Content="Edit"
-                                                    Style="{StaticResource GhostButtonStyle}"
-                                                    FontSize="11"
-                                                    Padding="8,4"
-                                                    Click="EditScheduledJob_Click"
-                                                    Tag="{Binding}" />
-                                        </StackPanel>
                                     </Grid>
                                 </DataTemplate>
                             </ListView.ItemTemplate>
                         </ListView>
 
                         <TextBlock x:Name="NoScheduledJobsText"
-                                   Text="No scheduled jobs configured"
+                                   Text="{Binding ExecutionHistoryStatus}" TextWrapping="Wrap"
                                    Foreground="{StaticResource ConsoleTextMutedBrush}"
                                    FontSize="12"
                                    Visibility="{Binding HasNoScheduledJobs, Converter={StaticResource BoolToVisibilityConverter}}" />

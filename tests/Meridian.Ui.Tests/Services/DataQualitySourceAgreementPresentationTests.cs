@@ -14,10 +14,31 @@ public sealed class DataQualitySourceAgreementPresentationTests
     private static readonly DateTimeOffset Now = new(2026, 12, 4, 21, 10, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task GetSnapshotAsync_WithoutComposite_DistinguishesUnacknowledgedAlertsFromAnUnavailableFeed()
+    {
+        var api = Substitute.For<IDataQualityApiClient>();
+        var alert = new QualityAnomalyResponse("open", Now, "SPY", 5, 2, "Stale quote", 0, 0, 0, 0, null, false, Now);
+        var partial = new QualityDashboardResponse(Now, null!, null!, null!, null!, null!, null!, [], [],
+            [alert, alert with { Id = "seen", IsAcknowledged = true }], []);
+        api.GetDashboardAsync(Arg.Any<CancellationToken>()).Returns(partial, (QualityDashboardResponse?)null);
+        var service = new DataQualityPresentationService(api);
+
+        var listed = await service.GetSnapshotAsync("7d");
+        var unavailable = await service.GetSnapshotAsync("7d");
+
+        listed.AlertsUnavailable.Should().BeFalse();
+        listed.Alerts.Should().ContainSingle().Which.Id.Should().Be("open");
+        listed.UnacknowledgedText.Should().Be("1");
+        listed.Anomalies.Should().HaveCount(2);
+        unavailable.AlertsUnavailable.Should().BeTrue();
+        unavailable.UnacknowledgedText.Should().Be("--");
+    }
+
+    [Fact]
     public async Task GetProviderComparisonAsync_ReadsSourceAgreementForTheRequestedEventType()
     {
         var api = Substitute.For<IDataQualityApiClient>();
-        api.GetSourceAgreementAsync("AAPL", null, "Quote", Arg.Any<CancellationToken>()).Returns(Agreement());
+        api.GetSourceAgreementAsync("AAPL", null, "Quote", Arg.Any<CancellationToken>()).Returns(Agreement() with { EventType = "Quote" });
         var service = new DataQualityPresentationService(api);
 
         var presentation = await service.GetProviderComparisonAsync("AAPL", "Quote");
@@ -33,6 +54,8 @@ public sealed class DataQualitySourceAgreementPresentationTests
 
         presentation.StatusText.Should().Be("Disagreement recorded");
         presentation.ScopeText.Should().Be("Trade observations · 2026-12-04 (UTC date)");
+        presentation.CoverageText.Should().Contain("Comparisons 5,400").And.Contain("Alerting differences 1");
+        presentation.ComparedAtText.Should().Be("Compared 2026-12-04 21:05:00 UTC");
         presentation.MethodText.Should().Contain("price 0.5%").And.Contain("volume 10% (Alert)");
         var provider = presentation.Providers.Should().HaveCount(2).And.Subject.First();
         provider.ObservationsText.Should().Be("1,200 observations");
@@ -44,6 +67,28 @@ public sealed class DataQualitySourceAgreementPresentationTests
         row.DifferenceText.Should().Be("10 (5%)");
         row.ToleranceText.Should().Be("tolerance 0.5%");
         row.Severity.Should().Be("Critical");
+    }
+
+    [Fact]
+    public void BuildSourceAgreement_ShowsSmallDifferencesAndDistinguishesLimitedDetailFromDayTotals()
+    {
+        var agreement = Agreement() with
+        {
+            AlertingDisagreementCount = 152,
+            InformationalDifferenceCount = 105,
+            Disagreements = [Agreement().Disagreements[0] with
+            {
+                AbsoluteDifference = 0.00004, RelativeDifferencePercent = 0.00002m, TolerancePercent = 0.00001
+            }]
+        };
+
+        var presentation = DataQualityPresentationService.BuildSourceAgreement("AAPL", agreement, Now);
+
+        presentation.CoverageText.Should().Contain("Alerting differences 152").And.Contain("Informational 105").And.Contain("Detail rows 1 of 257");
+        var row = presentation.Disagreements.Single();
+        row.DifferenceText.Should().Contain("0.00002%").And.NotStartWith("0 (");
+        row.ToleranceText.Should().NotBe("tolerance 0%");
+        row.EvidenceText.Should().Contain("absolute difference").And.Contain(row.ValuesText);
     }
 
     [Fact]

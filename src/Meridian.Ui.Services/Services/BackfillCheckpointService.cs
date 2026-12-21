@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using DataGranularityExtensions = Meridian.Infrastructure.Adapters.Core.DataGranularityExtensions;
 using Meridian.Storage.Archival;
 
 namespace Meridian.Ui.Services;
@@ -47,20 +48,51 @@ public sealed class BackfillCheckpointService
     /// <summary>
     /// Creates a new checkpoint for a backfill job.
     /// </summary>
-    public async Task<BackfillCheckpoint> CreateCheckpointAsync(
+    public Task<BackfillCheckpoint> CreateCheckpointAsync(
         string jobId,
         string provider,
         string[] symbols,
         DateTime fromDate,
         DateTime toDate,
+        CancellationToken ct = default) =>
+        CreateCheckpointAsync(jobId, provider, symbols, fromDate, toDate, granularity: null, hostKey: null, ct);
+
+    /// <summary>Only versioned requests with a known interval are safe to resume.</summary>
+    public Task<BackfillCheckpoint> CreateCheckpointAsync(
+        string jobId,
+        string provider,
+        string[] symbols,
+        DateTime fromDate,
+        DateTime toDate,
+        string? granularity,
+        string? hostKey,
+        CancellationToken ct = default) =>
+        CreateCheckpointAsync(jobId, provider, symbols, fromDate, toDate, granularity, hostKey, null, ct);
+
+    internal async Task<BackfillCheckpoint> CreateCheckpointAsync(
+        string jobId,
+        string provider,
+        string[] symbols,
+        DateTime fromDate,
+        DateTime toDate,
+        string? granularity,
+        string? hostKey,
+        string? operatorKey,
         CancellationToken ct = default)
     {
+        if (granularity is not null && !DataGranularityExtensions.TryParseValue(granularity, out _))
+            throw new ArgumentException("Select a supported backfill interval.", nameof(granularity));
+
         var gate = await AcquireJobGateAsync(jobId, ct).ConfigureAwait(false);
         try
         {
             var checkpoint = new BackfillCheckpoint
             {
                 JobId = jobId,
+                RequestVersion = granularity is null ? null : BackfillCheckpoint.CurrentRequestVersion,
+                Granularity = granularity,
+                HostKey = hostKey,
+                OperatorKey = operatorKey,
                 Provider = provider,
                 FromDate = fromDate,
                 ToDate = toDate,
@@ -142,13 +174,58 @@ public sealed class BackfillCheckpointService
                 checkpoint.CompletedAt = DateTime.UtcNow;
             }
 
-            checkpoint.TotalBarsDownloaded = checkpoint.SymbolCheckpoints.Sum(s => s.BarsDownloaded);
+            if (checkpoint.RequestVersion is null)
+                checkpoint.TotalBarsDownloaded = checkpoint.SymbolCheckpoints.Sum(s => (long)s.BarsDownloaded);
             await SaveCheckpointAsync(checkpoint, ct);
         }
         finally
         {
             gate.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Record one response atomically. An interrupted retry keeps its original job ID
+    /// and all previously confirmed symbols. Only this request's rows may advance.
+    /// </summary>
+    internal async Task RecordAttemptAsync(BackfillProgress progress, CancellationToken ct = default)
+    {
+        using var gate = await AcquireJobGateAsync(progress.JobId, ct).ConfigureAwait(false);
+        var checkpoint = await LoadCheckpointAsync(progress.JobId, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The local recovery file is unavailable. Review host coverage before retrying.");
+        var updates = (progress.SymbolProgress ?? []).ToDictionary(s => s.Symbol, StringComparer.OrdinalIgnoreCase);
+        var now = DateTime.UtcNow;
+        foreach (var row in checkpoint.SymbolCheckpoints)
+        {
+            if (row.Status is SymbolCheckpointStatus.Completed or SymbolCheckpointStatus.Skipped ||
+                !updates.TryGetValue(row.Symbol, out var update))
+                continue;
+
+            row.Status = update.Status switch
+            {
+                SymbolBackfillStatus.Completed => SymbolCheckpointStatus.Completed,
+                SymbolBackfillStatus.Skipped => SymbolCheckpointStatus.Skipped,
+                SymbolBackfillStatus.Failed => SymbolCheckpointStatus.Failed,
+                _ => SymbolCheckpointStatus.Pending
+            };
+            row.LastUpdated = now;
+            row.ErrorMessage = update.ErrorMessage;
+            row.BarsDownloaded = update.BarsDownloaded;
+            row.CompletedAt = update.CompletedAt;
+            if (row.Status == SymbolCheckpointStatus.Failed)
+                row.RetryCount++;
+        }
+
+        var pending = checkpoint.PendingCount;
+        checkpoint.Status = pending == 0 && progress.Status == BackfillJobStatus.Completed ? CheckpointStatus.Completed
+            : pending > 0 && pending < checkpoint.SymbolCheckpoints.Count ? CheckpointStatus.PartiallyCompleted
+            : CheckpointStatus.Failed;
+        checkpoint.ErrorMessage = progress.ErrorMessage;
+        checkpoint.CompletedAt = now;
+        // The host reports new writes for the whole attempt. Symbol counts include
+        // revalidated, already-durable rows and therefore cannot be summed as writes.
+        checkpoint.TotalBarsDownloaded = checked(checkpoint.TotalBarsDownloaded + progress.DownloadedBars);
+        await SaveCheckpointAsync(checkpoint, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -184,33 +261,9 @@ public sealed class BackfillCheckpointService
     public async Task<IReadOnlyList<BackfillCheckpoint>> GetResumableJobsAsync(
         CancellationToken ct = default)
     {
-        var resumable = new List<BackfillCheckpoint>();
-
-        if (!Directory.Exists(_checkpointDir))
-            return resumable;
-
-        foreach (var file in Directory.GetFiles(_checkpointDir, "*.json"))
-        {
-            ct.ThrowIfCancellationRequested();
-
-            try
-            {
-                var json = await File.ReadAllTextAsync(file, ct);
-                var checkpoint = JsonSerializer.Deserialize<BackfillCheckpoint>(json, _jsonOptions);
-
-                if (checkpoint != null &&
-                    checkpoint.Status is CheckpointStatus.InProgress or CheckpointStatus.Failed or CheckpointStatus.PartiallyCompleted)
-                {
-                    resumable.Add(checkpoint);
-                }
-            }
-            catch
-            {
-                // Skip corrupted checkpoint files
-            }
-        }
-
-        return resumable.OrderByDescending(c => c.CreatedAt).ToList();
+        var jobs = await ReadCheckpointsAsync(ct).ConfigureAwait(false);
+        return jobs.Where(c => c.Status is CheckpointStatus.InProgress or CheckpointStatus.Failed or CheckpointStatus.PartiallyCompleted)
+            .OrderByDescending(c => c.CreatedAt).ToList();
     }
 
     /// <summary>
@@ -224,10 +277,7 @@ public sealed class BackfillCheckpointService
         if (checkpoint == null)
             return Array.Empty<string>();
 
-        return checkpoint.SymbolCheckpoints
-            .Where(s => s.Status is SymbolCheckpointStatus.Pending or SymbolCheckpointStatus.Failed)
-            .Select(s => s.Symbol)
-            .ToArray();
+        return checkpoint.GetRemainingSymbols();
     }
 
     /// <summary>
@@ -247,31 +297,24 @@ public sealed class BackfillCheckpointService
         int limit = 20,
         CancellationToken ct = default)
     {
-        var all = new List<BackfillCheckpoint>();
+        var all = await ReadCheckpointsAsync(ct).ConfigureAwait(false);
+        return all.OrderByDescending(c => c.CreatedAt).Take(limit).ToList();
+    }
 
+    private async Task<List<BackfillCheckpoint>> ReadCheckpointsAsync(CancellationToken ct)
+    {
+        var all = new List<BackfillCheckpoint>();
         if (!Directory.Exists(_checkpointDir))
             return all;
 
-        foreach (var file in Directory.GetFiles(_checkpointDir, "*.json"))
+        foreach (var file in Directory.EnumerateFiles(_checkpointDir, "*.json"))
         {
             ct.ThrowIfCancellationRequested();
-
-            try
-            {
-                var json = await File.ReadAllTextAsync(file, ct);
-                var checkpoint = JsonSerializer.Deserialize<BackfillCheckpoint>(json, _jsonOptions);
-                if (checkpoint != null)
-                {
-                    all.Add(checkpoint);
-                }
-            }
-            catch
-            {
-                // Skip corrupted files
-            }
+            if (await LoadCheckpointFromFileAsync(file, ct).ConfigureAwait(false) is { } checkpoint)
+                all.Add(checkpoint);
         }
 
-        return all.OrderByDescending(c => c.CreatedAt).Take(limit).ToList();
+        return all;
     }
 
     /// <summary>
@@ -374,8 +417,12 @@ public sealed class BackfillCheckpointService
         }
     }
 
-    private string GetCheckpointPath(string jobId) =>
-        Path.Combine(_checkpointDir, $"{jobId}.json");
+    private string GetCheckpointPath(string jobId)
+    {
+        if (string.IsNullOrWhiteSpace(jobId) || jobId.IndexOfAny(['/', '\\', ':']) >= 0 || jobId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new ArgumentException("Invalid checkpoint identifier.", nameof(jobId));
+        return Path.Combine(_checkpointDir, $"{jobId}.json");
+    }
 
     private async Task SaveCheckpointAsync(BackfillCheckpoint checkpoint, CancellationToken ct)
     {
@@ -392,7 +439,12 @@ public sealed class BackfillCheckpointService
         try
         {
             var json = await File.ReadAllTextAsync(path, ct);
-            return JsonSerializer.Deserialize<BackfillCheckpoint>(json, _jsonOptions);
+            var checkpoint = JsonSerializer.Deserialize<BackfillCheckpoint>(json, _jsonOptions);
+            if (checkpoint?.SymbolCheckpoints is null || checkpoint.SymbolCheckpoints.Any(s => s is null) ||
+                string.IsNullOrWhiteSpace(checkpoint.JobId) ||
+                !string.Equals(checkpoint.JobId, Path.GetFileNameWithoutExtension(path), StringComparison.Ordinal))
+                return null;
+            return checkpoint;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -410,6 +462,49 @@ public sealed class BackfillCheckpointService
 /// </summary>
 public sealed class BackfillCheckpoint
 {
+    public const int CurrentRequestVersion = 1;
+
+    // Absent on older checkpoints. A missing interval cannot be reconstructed from the
+    // current workspace filter or from the host's default for a new request.
+    [JsonPropertyName("requestVersion")]
+    public int? RequestVersion { get; set; }
+
+    [JsonPropertyName("granularity")]
+    public string? Granularity { get; set; }
+
+    [JsonPropertyName("hostKey")]
+    public string? HostKey { get; set; }
+
+    // Partition local recovery by company and operator without retaining their names.
+    // This is a display and replay guard. The host still authorizes every request.
+    [JsonPropertyName("operatorKey")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OperatorKey { get; set; }
+
+    public string? CheckResumeHost(string currentHostKey) => ResumeBlockReason ??
+        (string.Equals(HostKey, currentHostKey, StringComparison.Ordinal)
+            ? null : "Different host. Reconnect to the original host or start a new request.");
+
+    [JsonIgnore]
+    public string? ResumeBlockReason
+    {
+        get
+        {
+            if (RequestVersion != CurrentRequestVersion || !DataGranularityExtensions.TryParseValue(Granularity, out _))
+                return "Original interval unavailable. Review the dates and select an interval for a new request.";
+            if (string.IsNullOrWhiteSpace(HostKey))
+                return "Original host unavailable. Review the request on this host before starting again.";
+            if (string.IsNullOrWhiteSpace(Provider) || FromDate == default || ToDate < FromDate ||
+                SymbolCheckpoints.Any(s => string.IsNullOrWhiteSpace(s.Symbol) || !Enum.IsDefined(s.Status)) ||
+                SymbolCheckpoints.Select(s => s.Symbol).Distinct(StringComparer.OrdinalIgnoreCase).Count() != SymbolCheckpoints.Count)
+                return "Incomplete request details. Review the provider, symbols and dates for a new request.";
+            if (Status is not (CheckpointStatus.InProgress or CheckpointStatus.PartiallyCompleted or CheckpointStatus.Failed) ||
+                PendingCount == 0)
+                return "This checkpoint has no remaining work to resume.";
+            return null;
+        }
+    }
+
     [JsonPropertyName("jobId")]
     public string JobId { get; set; } = string.Empty;
 
@@ -432,10 +527,14 @@ public sealed class BackfillCheckpoint
     public CheckpointStatus Status { get; set; }
 
     [JsonPropertyName("errorMessage")]
-    public string? ErrorMessage { get; set; }
+    public string? ErrorMessage
+    {
+        get;
+        set => field = BackfillResultEvidence.SafeDiagnostic(value);
+    }
 
     [JsonPropertyName("totalBarsDownloaded")]
-    public int TotalBarsDownloaded { get; set; }
+    public long TotalBarsDownloaded { get; set; }
 
     [JsonPropertyName("symbolCheckpoints")]
     public List<SymbolCheckpoint> SymbolCheckpoints { get; set; } = new();
@@ -458,15 +557,19 @@ public sealed class BackfillCheckpoint
     /// Gets the number of pending symbols.
     /// </summary>
     [JsonIgnore]
-    public int PendingCount => SymbolCheckpoints.Count(
-        s => s.Status is SymbolCheckpointStatus.Pending or SymbolCheckpointStatus.Failed);
+    public int PendingCount => SymbolCheckpoints.Count(NeedsRecovery);
+
+    public string[] GetRemainingSymbols() => SymbolCheckpoints.Where(NeedsRecovery).Select(s => s.Symbol).ToArray();
+
+    private static bool NeedsRecovery(SymbolCheckpoint symbol) =>
+        symbol.Status is SymbolCheckpointStatus.Pending or SymbolCheckpointStatus.Downloading or SymbolCheckpointStatus.Failed;
 
     /// <summary>
     /// Gets overall progress as a percentage.
     /// </summary>
     [JsonIgnore]
     public double ProgressPercent => SymbolCheckpoints.Count > 0
-        ? CompletedCount * 100.0 / SymbolCheckpoints.Count
+        ? (SymbolCheckpoints.Count - PendingCount) * 100.0 / SymbolCheckpoints.Count
         : 0;
 }
 
@@ -488,7 +591,11 @@ public sealed class SymbolCheckpoint
     public string? LastProcessedDate { get; set; }
 
     [JsonPropertyName("errorMessage")]
-    public string? ErrorMessage { get; set; }
+    public string? ErrorMessage
+    {
+        get;
+        set => field = BackfillResultEvidence.SafeDiagnostic(value);
+    }
 
     [JsonPropertyName("retryCount")]
     public int RetryCount { get; set; }

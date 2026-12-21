@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+using Meridian.Contracts.Workstation;
 using Meridian.Execution.Models;
 using Meridian.Execution.Services;
 
@@ -48,26 +50,38 @@ public sealed record RunPositionContribution(
     Meridian.Execution.Sdk.PositionPriceQuotation MarkQuotation = Meridian.Execution.Sdk.PositionPriceQuotation.PerUnit)
 {
     /// <summary>Currency of the retained cost basis, when the source supplies it.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public string? CostBasisCurrency { get; init; }
 }
 
 /// <summary>Cross-strategy gross/net exposure summary.</summary>
-/// <param name="GrossExposure">Sum of all absolute market values.</param>
-/// <param name="NetExposure">Long market value minus short market value.</param>
-/// <param name="Top5Concentrations">Symbols ranked by absolute gross exposure.</param>
-/// <param name="AsOf">Timestamp of the calculation.</param>
+/// <param name="GrossExposure">Legacy gross at cost, without a guarantee of comparable currencies.</param>
+/// <param name="NetExposure">Legacy long less short at cost, without a guarantee of comparable currencies.</param>
+/// <param name="Top5Concentrations">Symbols ranked by gross at cost. Only comparable with complete cost evidence.</param>
+/// <param name="AsOf">Calculation time, independent of market price observation times.</param>
 public sealed record CrossStrategyExposureReport(
     decimal GrossExposure,
     decimal NetExposure,
     IReadOnlyList<string> Top5Concentrations,
     DateTimeOffset AsOf)
 {
+    /// <summary>Absolute contribution costs, including contract multipliers, in a single known currency.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkstationFinancialValueDto? GrossCostExposure { get; init; }
+
+    /// <summary>Long less short contribution costs on the same basis as <see cref="GrossCostExposure"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkstationFinancialValueDto? NetCostExposure { get; init; }
+
+    /// <summary>Optional authorized rows from the same read used for the calculation.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AggregatedPosition>? Positions { get; init; }
+
     /// <summary>
     /// ADR-033 issuer-level concentration, when the host composes the entity master and a canonical
     /// security resolver; null otherwise.
     /// </summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.EntityMaster.IssuerConcentrationReport? IssuerConcentration { get; init; }
 }
 

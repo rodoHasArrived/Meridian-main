@@ -379,6 +379,14 @@ public sealed class BacktestTrustworthinessTests : IDisposable
         identity.AsOfRequests.Should().Equal(new DateTimeOffset?[] { cutoff },
             "the tick query must reuse the preflight security rather than resolve the ticker twice");
         trading.Requests.Should().ContainSingle().Which.Should().Be((securityId, cutoff));
+        var observation = result.EngineMetadata!.InputCoverage!.SecurityInputs.Should().ContainSingle().Subject;
+        observation.WindowOwnerId.Should().Be(securityId);
+        observation.IdentityAsOf.Should().Be(cutoff);
+        observation.SecurityId.Should().Be(securityId);
+        observation.IdentityLookup.Should().Be(ReplayIdentityLookup.WindowChecked);
+        observation.TickLookup.Should().Be(ReplayTickLookup.PointOnly);
+        observation.TickChanges.Should().ContainSingle().Which.EffectiveAt.Should().Be(cutoff);
+        observation.Multiplier.Should().Be(1m);
         result.BiasDisclosure!.SymbolsMissingFromSecurityMaster.Should().BeEmpty();
     }
 

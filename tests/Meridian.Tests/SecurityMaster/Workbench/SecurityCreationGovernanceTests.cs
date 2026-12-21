@@ -127,6 +127,40 @@ public sealed class SecurityCreationGovernanceTests
         harness.Appended.Should().HaveCount(appended);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedCreation_RetryAfterAnAmendment_AttachesOnlyToCreation(bool legacyEvent)
+    {
+        var outbox = Substitute.For<ISecurityMasterChangeOutbox>();
+        outbox.RecordRestatementDecisionAsync(TheSecurityId, 1, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(false, true);
+        var harness = new Harness(outbox);
+        var proposed = await harness.Workbench.ProposeSecurityCreationAsync(Proposal());
+        await harness.SubmitAsync(proposed.RevisionId, submitter: Proposer, reviewer: Reviewer);
+        await harness.ApproveAsync(proposed.RevisionId, approver: Reviewer);
+
+        await harness.Invoking(h => h.PublishAsync(proposed.RevisionId)).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*version 1*");
+        (await harness.Revisions.GetAsync(proposed.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Approved);
+        var creation = harness.Canonical.Appended.Single();
+        SecurityMasterEventPayloads.ApprovedRevisionId(creation.Metadata).Should().Be(proposed.RevisionId);
+        if (legacyEvent)
+            harness.Canonical.Appended[0] = creation with { Metadata = JsonSerializer.SerializeToElement(new { sourceSystem = SecurityMasterWriteAuthority.WorkbenchSourceSystem }) };
+
+        await ((ISecurityMasterAmender)harness.Canonical.Service).AmendTermsAsync(new(
+            TheSecurityId, 1, null, null,
+            [new(SecurityIdentifierKind.ProviderSymbol, "NEW1", false, DateTimeOffset.UtcNow, Provider: "feed")], [],
+            DateTimeOffset.UtcNow, "feed", "provider", "other-source", "Add provider ID"));
+        var result = await harness.PublishAsync(proposed.RevisionId);
+
+        result.CanonicalMerge!.Outcome.Should().Be(SecurityMasterCanonicalMergeOutcomeKind.AlreadyCanonical);
+        result.CanonicalMerge.CanonicalVersion.Should().Be(1);
+        harness.CurrentVersion.Should().Be(2);
+        await outbox.Received(2).RecordRestatementDecisionAsync(TheSecurityId, 1,
+            Arg.Is<string>(s => s.Contains(proposed.RevisionId.ToString())), Arg.Any<CancellationToken>());
+        await outbox.DidNotReceive().RecordRestatementDecisionAsync(TheSecurityId, 2, Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     private static ProposeSecurityCreationRequest Proposal()
         => new(
             new CreateSecurityRequest(
@@ -167,7 +201,7 @@ public sealed class SecurityCreationGovernanceTests
         private readonly IOperationsContinuityWorkflowService _workflow = Substitute.For<IOperationsContinuityWorkflowService>();
         private readonly Guid _workflowId = Guid.NewGuid();
 
-        public Harness()
+        public Harness(ISecurityMasterChangeOutbox? changeOutbox = null)
         {
             // Governance on: operator-direct amendments are refused, so publication is the only way in.
             var options = new MutableWorkbenchOptionsMonitor(new SecurityMasterWorkbenchOptions { GovernanceProfile = SecurityMasterGovernanceProfile.Institutional });
@@ -195,10 +229,7 @@ public sealed class SecurityCreationGovernanceTests
 
             var workbenchEvents = Substitute.For<ISecurityMasterEventStore>();
             workbenchEvents.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-                .Returns(_ => Canonical.Upserted.Count == 0
-                    ? Array.Empty<SecurityMasterEventEnvelope>()
-                    : (IReadOnlyList<SecurityMasterEventEnvelope>)[new SecurityMasterEventEnvelope(CurrentVersion, TheSecurityId, CurrentVersion, "seed",
-                        DateTimeOffset.UnixEpoch, "seed", null, null, default, default)]);
+                .Returns(_ => Canonical.Appended.ToArray());
 
             _workflow.SubmitForApprovalAsync(_workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
                 .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 1));
@@ -215,7 +246,7 @@ public sealed class SecurityCreationGovernanceTests
                 .Returns((IReadOnlyList<Guid>)[]);
 
             CreationHandler = new ApprovedSecurityCreationHandler(
-                Revisions, NullLogger<ApprovedSecurityCreationHandler>.Instance, _store, Canonical.Service);
+                Revisions, NullLogger<ApprovedSecurityCreationHandler>.Instance, _store, Canonical.Service, workbenchEvents);
             var mergeHandler = new ApprovedFieldEditCanonicalMergeHandler(
                 Revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, _store, Canonical.Service);
 
@@ -233,7 +264,7 @@ public sealed class SecurityCreationGovernanceTests
                 NullLogger<SecurityMasterWorkbenchCommandService>.Instance,
                 projectionStore: _store,
                 governanceRequirements: Governance,
-                createValidator: new SecurityMasterCreateValidator(Canonical.Service));
+                createValidator: new SecurityMasterCreateValidator(Canonical.Service), changeOutbox: changeOutbox);
 
             var resolver = new SecurityResolver(_store);
             Resolver = resolver;

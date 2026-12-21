@@ -168,6 +168,13 @@ public sealed record BacktestRequest(
     public bool ApplyStoredCorporateActions { get; init; } = true;
 
     /// <summary>
+    /// Opt into price-time priority and shared, session-checked depth per L2 event.
+    /// Null preserves the independent per-order depth model.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OrderBookReplayPolicy? OrderBookReplay { get; init; }
+
+    /// <summary>
     /// When set, only market events recorded from one of these sources are replayed; every other
     /// stored event is skipped as if it were not there. Names are compared without regard to case
     /// or surrounding space, and an event with no recorded source matches
@@ -236,6 +243,7 @@ public sealed record BacktestRequest(
         // Only counts when it takes effect: explicit request events win over the source.
         PopulateAssetEventsFromSecurityMaster && AssetEvents is null)
     {
+        OrderBookReplay = OrderBookReplay,
         ApplyStoredCorporateActions = ApplyStoredCorporateActions,
         CorporateActionMode = CorporateActionMode
     };
@@ -324,5 +332,26 @@ public sealed record BacktestRequest(
             ];
 
         return accounts.Select(account => account.Normalize()).ToList();
+    }
+}
+
+/// <summary>
+/// Shared depth applies to normal, two-sided, uncrossed L2 snapshots. Participation is the
+/// fraction of whole units available after reserving the queue at each distinct price.
+/// Latency runs from submission to the observed snapshot, age from observation to replay.
+/// </summary>
+public sealed record OrderBookReplayPolicy(
+    TimeSpan MinimumLatency,
+    TimeSpan MaximumAge,
+    int MaximumLevels = 20,
+    decimal Participation = 1m)
+{
+    public void Validate()
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(MinimumLatency, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThan(MaximumAge, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaximumLevels);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Participation);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(Participation, 1m);
     }
 }

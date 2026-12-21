@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -34,12 +35,13 @@ public partial class BackfillPage : Page
     {
         try
         {
+            _viewModel.FocusDraft = FocusDraft;
+            _viewModel.ConfirmStopWaiting = ConfirmStopWaiting;
             // Set default dates first; RestorePageFilterState will override with saved values
             ToDatePicker.SelectedDate = DateTime.Today;
             FromDatePicker.SelectedDate = DateTime.Today.AddDays(-30);
 
             RestorePageFilterState();
-            UpdateProviderPrioritySummary();
             UpdateGranularityHint();
             RefreshStartSetupState();
 
@@ -60,13 +62,18 @@ public partial class BackfillPage : Page
 
     private void OnPageUnloaded(object sender, RoutedEventArgs e)
     {
+        _viewModel.FocusDraft = null;
+        _viewModel.ConfirmStopWaiting = null;
         _viewModel.Deactivate();
         SavePageFilterState();
+        _draftPageTag = null;
     }
 
-    // ── ViewModel property sync ──────────────────────────────────────────────
-
-
+    private void FocusDraft()
+    {
+        SymbolsBox.BringIntoView();
+        SymbolsBox.Focus();
+    }
 
     // ── Resume / dismiss ─────────────────────────────────────────────────────
 
@@ -104,13 +111,9 @@ public partial class BackfillPage : Page
         RefreshStartSetupState();
     }
 
-    private void ProviderPriority_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (PrimaryProviderCombo is null || SecondaryProviderCombo is null || TertiaryProviderCombo is null)
-            return;
-
-        UpdateProviderPrioritySummary();
-    }
+    private async void RefreshProviders_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(
+            () => _viewModel.LoadProvidersAsync(_viewModel.ActivationToken), nameof(RefreshProviders_Click)).ConfigureAwait(true);
 
     private void GranularityCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -138,23 +141,10 @@ public partial class BackfillPage : Page
         RefreshStartSetupState();
     }
 
-    private void UpdateProviderPrioritySummary()
-    {
-        var primary = GetProviderName(PrimaryProviderCombo);
-        var secondary = GetProviderName(SecondaryProviderCombo);
-        var tertiary = GetProviderName(TertiaryProviderCombo);
-        _viewModel.UpdateProviderPrioritySummary(primary, secondary, tertiary);
-    }
-
     private void UpdateGranularityHint()
     {
         var granularity = (GranularityCombo?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Daily";
         _viewModel.UpdateGranularityHint(granularity);
-    }
-
-    private static string GetProviderName(ComboBox combo)
-    {
-        return (combo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "";
     }
 
     private static string? GetComboSelectedTag(ComboBox combo)
@@ -162,26 +152,20 @@ public partial class BackfillPage : Page
         return (combo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
     }
 
-    private static string? GetComboSelectedContent(ComboBox combo)
-    {
-        return (combo.SelectedItem as ComboBoxItem)?.Content?.ToString();
-    }
-
     private void RefreshStartSetupState()
     {
         if (SymbolsBox is null || FromDatePicker is null || ToDatePicker is null || ProviderCombo is null || GranularityCombo is null)
             return;
 
-        var provider = GetComboSelectedTag(ProviderCombo) ?? "composite";
-        var providerDisplay = GetComboSelectedContent(ProviderCombo);
+        var choice = ProviderCombo.SelectedItem as BackfillViewModel.ProviderChoice;
         var granularity = GetComboSelectedTag(GranularityCombo) ?? "Daily";
 
         _viewModel.UpdateStartSetupState(
             SymbolsBox.Text,
             FromDatePicker.SelectedDate,
             ToDatePicker.SelectedDate,
-            providerDisplay,
-            provider,
+            choice?.Label,
+            choice?.Name,
             granularity);
     }
 
@@ -199,51 +183,37 @@ public partial class BackfillPage : Page
 
     // ── Filter state persistence ─────────────────────────────────────────────
 
-    private const string PageTag = "Backfill";
+    // A journal-restored page can unload after the next operator has signed in.
+    // Never write an earlier operator's controls into the new operator's workspace.
+    private string? _draftPageTag;
 
     private void SavePageFilterState()
     {
-        _workspaceService.UpdatePageFilterState(PageTag, "Symbols", SymbolsBox.Text);
-        _workspaceService.UpdatePageFilterState(PageTag, "ProviderCombo", GetComboSelectedTag(ProviderCombo) ?? "composite");
-        _workspaceService.UpdatePageFilterState(PageTag, "PrimaryProvider", GetComboSelectedTag(PrimaryProviderCombo) ?? "yahoo");
-        _workspaceService.UpdatePageFilterState(PageTag, "SecondaryProvider", GetComboSelectedTag(SecondaryProviderCombo) ?? "stooq");
-        _workspaceService.UpdatePageFilterState(PageTag, "TertiaryProvider", GetComboSelectedTag(TertiaryProviderCombo) ?? "nasdaq");
-        _workspaceService.UpdatePageFilterState(PageTag, "Granularity", GetComboSelectedTag(GranularityCombo) ?? "Daily");
-        _workspaceService.UpdatePageFilterState(PageTag, "FromDate", FromDatePicker.SelectedDate?.ToString("yyyy-MM-dd"));
-        _workspaceService.UpdatePageFilterState(PageTag, "ToDate", ToDatePicker.SelectedDate?.ToString("yyyy-MM-dd"));
+        if (_draftPageTag is not { } tag || tag != _viewModel.DraftPageTag)
+            return;
+        _workspaceService.UpdatePageFilterState(tag, "Symbols", SymbolsBox.Text);
+        _workspaceService.UpdatePageFilterState(tag, "ProviderCombo", _viewModel.PreferredProvider);
+        _workspaceService.UpdatePageFilterState(tag, "Granularity", GetComboSelectedTag(GranularityCombo));
+        _workspaceService.UpdatePageFilterState(tag, "ResumeFromRetainedCoverage", _viewModel.ResumeFromRetainedCoverage.ToString());
+        _workspaceService.UpdatePageFilterState(tag, "FromDate", FromDatePicker.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        _workspaceService.UpdatePageFilterState(tag, "ToDate", ToDatePicker.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
     }
 
     private void RestorePageFilterState()
     {
-        var symbols = _workspaceService.GetPageFilterState(PageTag, "Symbols");
-        if (symbols is not null)
-            SymbolsBox.Text = symbols;
+        var tag = _viewModel.DraftPageTag;
+        string? Read(string name) => tag is null ? null : _workspaceService.GetPageFilterState(tag, name);
+        SymbolsBox.Text = Read("Symbols") ?? string.Empty;
+        _viewModel.PreferredProvider = Read("ProviderCombo") ?? "composite";
+        SelectComboItemByTag(GranularityCombo, Read("Granularity") ?? "Daily");
+        _viewModel.ResumeFromRetainedCoverage = bool.TryParse(Read("ResumeFromRetainedCoverage"), out var resume) && resume;
 
-        var provider = _workspaceService.GetPageFilterState(PageTag, "ProviderCombo");
-        if (provider is not null)
-            SelectComboItemByTag(ProviderCombo, provider);
-
-        var primary = _workspaceService.GetPageFilterState(PageTag, "PrimaryProvider");
-        if (primary is not null)
-            SelectComboItemByTag(PrimaryProviderCombo, primary);
-
-        var secondary = _workspaceService.GetPageFilterState(PageTag, "SecondaryProvider");
-        if (secondary is not null)
-            SelectComboItemByTag(SecondaryProviderCombo, secondary);
-
-        var tertiary = _workspaceService.GetPageFilterState(PageTag, "TertiaryProvider");
-        if (tertiary is not null)
-            SelectComboItemByTag(TertiaryProviderCombo, tertiary);
-
-        var granularity = _workspaceService.GetPageFilterState(PageTag, "Granularity");
-        if (granularity is not null)
-            SelectComboItemByTag(GranularityCombo, granularity);
-
-        if (DateTime.TryParse(_workspaceService.GetPageFilterState(PageTag, "FromDate"), out var fromDate))
+        if (DateTime.TryParseExact(Read("FromDate"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var fromDate))
             FromDatePicker.SelectedDate = fromDate;
 
-        if (DateTime.TryParse(_workspaceService.GetPageFilterState(PageTag, "ToDate"), out var toDate))
+        if (DateTime.TryParseExact(Read("ToDate"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var toDate))
             ToDatePicker.SelectedDate = toDate;
+        _draftPageTag = tag;
     }
 
     // ── Date helpers ─────────────────────────────────────────────────────────
@@ -295,13 +265,19 @@ public partial class BackfillPage : Page
 
     private async System.Threading.Tasks.Task AddAllSubscribed_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
-        SymbolsBox.Text = await _viewModel.GetSubscribedSymbolsTextAsync();
+        var ct = _viewModel.ActivationToken;
+        var symbols = SymbolsBox.Text;
+        var configured = await _viewModel.ReadConfiguredSymbolsAsync(ct);
+        if (ct.IsCancellationRequested || configured.Length == 0 || _draftPageTag is null || _draftPageTag != _viewModel.DraftPageTag ||
+            SymbolsBox.Text != symbols)
+            return;
+        SymbolsBox.Text = BackfillViewModel.AppendSymbols(symbols, configured);
         RefreshStartSetupState();
     }
 
     private void AddMajorETFs_Click(object sender, RoutedEventArgs e)
     {
-        SymbolsBox.Text = _viewModel.AppendSymbols(SymbolsBox.Text, "SPY", "QQQ", "IWM");
+        SymbolsBox.Text = BackfillViewModel.AppendSymbols(SymbolsBox.Text, "SPY", "QQQ", "IWM");
         RefreshStartSetupState();
     }
 
@@ -310,8 +286,19 @@ public partial class BackfillPage : Page
 
     private async System.Threading.Tasks.Task UpdateLatest_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
-        var subscribedSymbols = await _viewModel.GetSubscribedSymbolsTextAsync();
-        var preset = _viewModel.BuildLatestUpdatePreset(subscribedSymbols);
+        var symbols = SymbolsBox.Text;
+        if (string.IsNullOrWhiteSpace(symbols))
+        {
+            var ct = _viewModel.ActivationToken;
+            var from = FromDatePicker.SelectedDate;
+            var to = ToDatePicker.SelectedDate;
+            var configured = await _viewModel.ReadConfiguredSymbolsAsync(ct);
+            if (ct.IsCancellationRequested || configured.Length == 0 || _draftPageTag is null || _draftPageTag != _viewModel.DraftPageTag ||
+                SymbolsBox.Text != symbols || FromDatePicker.SelectedDate != from || ToDatePicker.SelectedDate != to)
+                return;
+            symbols = BackfillViewModel.AppendSymbols(null, configured);
+        }
+        var preset = _viewModel.BuildLatestUpdatePreset(symbols);
         FromDatePicker.SelectedDate = preset.From;
         ToDatePicker.SelectedDate = preset.To;
         SymbolsBox.Text = preset.SymbolsText;
@@ -331,7 +318,7 @@ public partial class BackfillPage : Page
         if (!_viewModel.CanStartBackfill)
             return;
 
-        var provider = (ProviderCombo?.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        var provider = (ProviderCombo?.SelectedItem as BackfillViewModel.ProviderChoice)?.Name;
         var granularity = (GranularityCombo?.SelectedItem as ComboBoxItem)?.Tag?.ToString();
 
         if (!_viewModel.TryCreateStartRequest(
@@ -361,28 +348,22 @@ public partial class BackfillPage : Page
         _viewModel.PauseOrResumeBackfill();
     }
 
-    private void CancelBackfill_Click(object sender, RoutedEventArgs e)
-    {
-        var result = MessageBox.Show(
-            "Are you sure you want to cancel the backfill operation?",
-            "Cancel Backfill",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
+    private void CancelBackfill_Click(object sender, RoutedEventArgs e) => _viewModel.CancelBackfill();
 
-        if (result == MessageBoxResult.Yes)
-        {
-            _viewModel.CancelBackfill();
-        }
-    }
+    private static bool ConfirmStopWaiting() =>
+        MessageBox.Show(
+            "Stop waiting for this request? The host may already have written data. Check coverage before resuming.",
+            "Stop waiting for backfill",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question,
+            MessageBoxResult.No) == MessageBoxResult.Yes;
 
     private async void RefreshStatus_Click(object sender, RoutedEventArgs e)
         => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => RefreshStatus_ClickCoreAsync(sender, e), nameof(RefreshStatus_Click)).ConfigureAwait(true);
 
     private async System.Threading.Tasks.Task RefreshStatus_ClickCoreAsync(object sender, RoutedEventArgs e)
     {
-        await _viewModel.RefreshStatusFromApiAsync();
-
-        _viewModel.HandleRefreshStatusNotification();
+        await _viewModel.RefreshHostAsync();
     }
 
     // ── Validation / data ops ────────────────────────────────────────────────
@@ -392,20 +373,13 @@ public partial class BackfillPage : Page
         _viewModel.HandleValidateData();
     }
 
-    private void RepairGaps_Click(object sender, RoutedEventArgs e)
-    {
-        _viewModel.HandleRepairGaps();
-    }
-
     private void OpenWizard_Click(object sender, RoutedEventArgs e)
     {
         _viewModel.NavigateToWizard();
     }
 
-    private void FillAllGaps_Click(object sender, RoutedEventArgs e)
-    {
-        _viewModel.HandleFillAllGaps();
-    }
+    private void ViewSchedules_Click(object sender, RoutedEventArgs e) =>
+        _viewModel.NavigateToSchedules();
 
     private void BrowseData_Click(object sender, RoutedEventArgs e)
     {
@@ -415,76 +389,23 @@ public partial class BackfillPage : Page
     private void ManageOwnedCredentials_Click(object sender, RoutedEventArgs e)
         => _viewModel.NavigateToOwnedCredentials();
 
-    // ── Gap analysis ─────────────────────────────────────────────────────────
+    private async void PreviewRequest_Click(object sender, RoutedEventArgs e)
+        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(PreviewRequestAsync, nameof(PreviewRequest_Click)).ConfigureAwait(true);
 
-    private async void ScanGaps_Click(object sender, RoutedEventArgs e)
-        => await global::Meridian.Wpf.Services.AsyncHandlerGuard.RunAsync(() => ScanGaps_ClickCoreAsync(sender, e), nameof(ScanGaps_Click)).ConfigureAwait(true);
-
-    private async System.Threading.Tasks.Task ScanGaps_ClickCoreAsync(object sender, RoutedEventArgs e)
+    private async Task PreviewRequestAsync()
     {
-        var symbolsText = SymbolsBox.Text?.Trim() ?? "";
-        var symbols = symbolsText.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var fromDate = FromDatePicker.SelectedDate ?? DateTime.Today.AddDays(-30);
-        var toDate = ToDatePicker.SelectedDate ?? DateTime.Today;
-
-        await _viewModel.ScanGapsAsync(symbols, fromDate, toDate);
-    }
-
-    private void AutoFillGaps_Click(object sender, RoutedEventArgs e)
-    {
-        var symbolsWithGaps = _viewModel.GetSymbolsWithGaps();
-        if (symbolsWithGaps.Length == 0)
+        RefreshStartSetupState();
+        if (!_viewModel.TryCreateStartRequest(
+                SymbolsBox.Text, FromDatePicker.SelectedDate, ToDatePicker.SelectedDate,
+                (ProviderCombo.SelectedItem as BackfillViewModel.ProviderChoice)?.Name, GetComboSelectedTag(GranularityCombo),
+                out var request, out _, out _, out _))
         {
-            // M3: notification belongs in ViewModel.
-            _viewModel.HandleNoGapsFound();
+            SymbolsBox.Focus();
             return;
         }
 
-        SymbolsBox.Text = string.Join(", ", symbolsWithGaps);
-        _viewModel.HandleAutoFillGapsNotification(symbolsWithGaps);
-    }
-
-    // ── Schedule management ──────────────────────────────────────────────────
-
-    private void ScheduledBackfill_Toggled(object sender, RoutedEventArgs e)
-    {
-        // M1: delegate opacity to the ViewModel; bind ScheduleSettingsPanel.Opacity in XAML.
-        _viewModel.SetScheduleEnabled(ScheduledBackfillToggle.IsChecked.GetValueOrDefault());
-    }
-
-    private void SaveSchedule_Click(object sender, RoutedEventArgs e)
-    {
-        _viewModel.HandleSaveSchedule();
-    }
-
-    private void RunScheduledJob_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button btn && btn.Tag is ScheduledJobInfo job)
-        {
-            // M3: notification belongs in ViewModel.
-            _viewModel.HandleRunScheduledJob(job);
-        }
-    }
-
-    private void EditScheduledJob_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button btn && btn.Tag is ScheduledJobInfo job)
-        {
-            var dialog = new EditScheduledJobDialog(job);
-            if (dialog.ShowDialog() == true)
-            {
-                if (dialog.ShouldDelete)
-                {
-                    _viewModel.DeleteScheduledJob(job);
-                    // M3: notification belongs in ViewModel.
-                    _viewModel.HandleJobDeletedNotification(job.Name);
-                }
-                else
-                {
-                    // M2: collection mutation delegated to ViewModel method.
-                    _viewModel.UpdateScheduledJob(job, dialog.JobName, dialog.NextRunText);
-                }
-            }
-        }
+        var preview = _viewModel.PreviewRequestAsync(request);
+        GapAnalysisCard.BringIntoView();
+        await preview;
     }
 }

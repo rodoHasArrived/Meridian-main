@@ -26,7 +26,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests
         var sut = CreateSut(fileMaintenance: RealFileMaintenance());
 
         var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.Compression,
-            new MaintenanceTaskOptions { BackupPath = Path.Combine(_tempRoot, "backups") },
+            new MaintenanceTaskOptions { BackupPath = "daily" },
             targetPaths: [scopedDirectory]);
 
         execution.Status.Should().Be(MaintenanceExecutionStatus.Completed);
@@ -44,6 +44,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests
         File.Exists(outsidePath + ".gz").Should().BeFalse();
         var recoveryPaths = RecoveryPaths(execution);
         recoveryPaths.Should().HaveCount(2).And.OnlyHaveUniqueItems();
+        recoveryPaths.Should().OnlyContain(path => path.StartsWith(
+            Path.Combine(_storageRoot, "backups", "daily") + Path.DirectorySeparatorChar, StringComparison.Ordinal));
         var backupBytes = await Task.WhenAll(recoveryPaths.Select(path => File.ReadAllBytesAsync(path)));
         backupBytes.Should().Contain(bytes => bytes.SequenceEqual(sourceBytes));
         backupBytes.Should().Contain(bytes => bytes.SequenceEqual(checksumBytes));
@@ -60,7 +62,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests
         var sut = CreateSut(fileMaintenance: RealFileMaintenance());
 
         var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.Compression,
-            new MaintenanceTaskOptions { BackupPath = Path.Combine(_tempRoot, "backups") },
+            new MaintenanceTaskOptions { BackupPath = "daily" },
             targetPaths: [_storageRoot]);
 
         execution.Status.Should().Be(MaintenanceExecutionStatus.Completed);
@@ -79,7 +81,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests
     {
         var paths = new[] { WriteQuietFile("a.jsonl", "{\"seq\":1}\n"), WriteQuietFile("b.jsonl", "{\"seq\":2}\n") };
         var original = await Task.WhenAll(paths.Select(path => File.ReadAllBytesAsync(path)));
-        var blockedBackupPath = Path.Combine(_tempRoot, "backup-destination");
+        var blockedBackupPath = Path.Combine(_storageRoot, "backups");
         await File.WriteAllTextAsync(blockedBackupPath, "a regular file cannot hold a backup directory");
         var sut = CreateSut(fileMaintenance: RealFileMaintenance());
 

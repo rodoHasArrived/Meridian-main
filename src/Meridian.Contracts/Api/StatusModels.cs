@@ -254,8 +254,16 @@ public sealed class BackfillResultDto
     [JsonPropertyName("symbols")]
     public string[]? Symbols { get; set; }
 
+    [JsonPropertyName("from")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? From { get; set; }
+
+    [JsonPropertyName("to")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? To { get; set; }
+
     [JsonPropertyName("barsWritten")]
-    public int BarsWritten { get; set; }
+    public long BarsWritten { get; set; }
 
     [JsonPropertyName("startedUtc")]
     public DateTimeOffset? StartedUtc { get; set; }
@@ -268,6 +276,14 @@ public sealed class BackfillResultDto
 
     [JsonPropertyName("symbolResults")]
     public SymbolBackfillResult[]? SymbolResults { get; set; }
+
+    [JsonPropertyName("symbolValidationSignals")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Backfill.SymbolValidationSignal[]? SymbolValidationSignals { get; set; }
+
+    [JsonPropertyName("skippedSymbols")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? SkippedSymbols { get; set; }
 
     [JsonPropertyName("batchReceipts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

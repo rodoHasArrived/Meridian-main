@@ -1748,6 +1748,11 @@ checked-in baseline that may only shrink: `npm run ratchets` reports the counts,
 `src/design-system/design-system-ratchets.test.ts` fails on any growth and on progress that has
 not been recorded.
 
+The `rawScreenInputs`, `rawScreenTextareas`, `rawScreenButtons`, and `rawScreenTables`
+ratchets count native opening tags per production screen file, including controls that may
+need to remain native (such as checkboxes). They are a review inventory, not proof that each
+occurrence can be replaced safely. The existing `rawSelects` ratchet also covers screen files.
+
 - **Status.** `StatusBadge` from `@/design-system/status` has five tones (ready, review, action,
   blocked, info), the same set WPF uses. `SeverityBadge` and `DesignSystemStatus` are aliases of
   it. Labels of one or two words are tracked caps; longer labels render in sentence case. Product
@@ -4779,3 +4784,10 @@ Earlier layouts leave the current arrangement intact.
 
 Run `npm run verify:personalization -- /tmp/personalization` against a local Vite server
 with PORT set to the Vite port. The script uses synthetic data and a fresh Chromium context.
+
+### Receipt dependencies
+
+In account oversight, `accounting-screen.native-funding.tsx` embeds the v4
+[receipt delay comparison](../../../docs/operators/account-oversight.md#compare-receipt-delays).
+The authenticated read takes only the scoped snapshot identity. The server owns timing, allocation,
+rounding, ranking and all currency arithmetic. The component resets with the selected forecast.

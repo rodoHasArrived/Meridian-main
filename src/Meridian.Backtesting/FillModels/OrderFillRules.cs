@@ -28,8 +28,11 @@ internal static class OrderFillRules
                 bestPrice = book.Bids.Max(static level => level.Price);
         }
 
-        return FillRules.ResolveTrigger(Kind(order.Type), isBuy, order.IsTriggered, order.StopPrice, bestPrice);
+        return EvaluateBook(order, bestPrice);
     }
+
+    internal static TriggerDecision EvaluateBook(Order order, decimal? bestPrice) =>
+        FillRules.ResolveTrigger(Kind(order.Type), order.Quantity > 0, order.IsTriggered, order.StopPrice, bestPrice);
 
     internal static (TriggerDecision Trigger, decimal? Price, PriceConstraint Bound) EvaluateBar(
         Order order, HistoricalBar bar, FillConservatism conservatism, decimal slippageBasisPoints,

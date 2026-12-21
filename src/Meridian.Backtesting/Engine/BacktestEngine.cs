@@ -10,6 +10,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
+using Meridian.FSharp.Trading;
 using Meridian.Platform.Scheduling;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.Lifecycle;
@@ -73,6 +74,7 @@ public sealed partial class BacktestEngine(
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(strategy);
+        request.OrderBookReplay?.Validate();
         if (!Enum.IsDefined(request.CorporateActionMode))
             throw new ArgumentOutOfRangeException(nameof(request), "Unknown corporate-action mode.");
         var rawCanonical = request.CorporateActionMode == BacktestCorporateActionMode.RawPricesWithCanonicalEvents;
@@ -186,7 +188,14 @@ public sealed partial class BacktestEngine(
             {
                 AssetEvents = SecurityMasterBacktestAssetEventSource.Merge(storedEvents, request.AssetEvents ?? [])
             };
-            var successorSymbols = request.AssetEvents.Where(static item => item.TargetSymbol is not null)
+        }
+
+        // Resolve explicit population before freezing the replay universe. Keep the original
+        // request intact so generated events are never fingerprinted as manual overrides.
+        var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, ct).ConfigureAwait(false);
+        if (resolvedAssetEvents is not null && (storedActionSource is not null || request.AssetEvents is null))
+        {
+            var successorSymbols = resolvedAssetEvents.Where(static item => item.TargetSymbol is not null)
                 .Select(static item => item.DestinationSymbol).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if (successorSymbols.Length > 0)
             {
@@ -202,8 +211,9 @@ public sealed partial class BacktestEngine(
         // 1b. Pre-flight Security Master validation — resolve all universe symbols before the
         //     event loop begins so bad symbol lists surface immediately. Missing and inactive
         //     symbols feed the bias-disclosure report attached to the result.
+        var ownership = new Dictionary<string, (ReplayIdentityLookup Lookup, SecurityIdentityClaim? Owner)>(StringComparer.OrdinalIgnoreCase);
         var (missingSecurityMasterSymbols, inactiveSecurityMasterSymbols, lotConventions) =
-            await PreResolveUniverseAsync(universe, request, replayIdentityAsOf, resolvedIdentities, ct).ConfigureAwait(false);
+            await PreResolveUniverseAsync(universe, request, replayIdentityAsOf, resolvedIdentities, ownership, ct).ConfigureAwait(false);
 
         // 2. Resolve per-symbol tick sizes from Security Master (best-effort; missing symbols are silently skipped).
         var tickSizes = await ResolveTickSizesAsync(resolvedIdentities, replayIdentityAsOf, request.To, ct)
@@ -214,6 +224,31 @@ public sealed partial class BacktestEngine(
             ? await CanonicalBacktestActions.PrepareAsync(request, universe,
                 _securityIdentity ?? canonicalQueries as ISecurityIdentityQueryService, canonicalQueries, ct).ConfigureAwait(false)
             : null;
+
+        // Freeze what the fill and position models use before callbacks or replay.
+        // Ownership checks use today's record of the replay window. They do not
+        // establish that each security was continuously listed or known at the time.
+        var replayFrom = new DateTimeOffset(request.From.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        var replayThrough = new DateTimeOffset(request.To.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
+        var securityInputs = universe.OrderBy(symbol => symbol, StringComparer.OrdinalIgnoreCase).Select(symbol =>
+        {
+            var detail = resolvedIdentities.GetValueOrDefault(symbol);
+            var owner = ownership.GetValueOrDefault(symbol);
+            var canonical = canonicalActions?.Identities[symbol];
+            if (canonical is { } resolved && (detail?.SecurityId ?? owner.Owner?.SecurityId) is { } preflight
+                && resolved.SecurityId != preflight)
+                throw new InvalidOperationException($"Canonical and preflight owners differ for '{symbol}'. Split the replay or verify the identifier history.");
+            var (unit, multiplier) = lotConventions.TryGetValue(symbol, out var lot) ? lot : (SecurityLotUnitKind.Shares, 1m);
+            return new ReplaySecurityInput(symbol.ToUpperInvariant(), replayFrom, replayThrough, replayIdentityAsOf,
+                owner.Lookup, owner.Owner?.SecurityId, owner.Owner?.IsActive, detail?.SecurityId, detail?.Version,
+                detail?.Status, unit, multiplier, detail is null ? ReplayTickLookup.IdentityMissing : tickSizes.Lookup(symbol),
+                tickSizes.Window(symbol, replayFrom, replayThrough))
+            {
+                CanonicalSecurityId = canonical?.SecurityId,
+                CanonicalStreamVersion = canonical?.Version
+            };
+        }).ToArray();
+
         // Own the entire validated raw replay before strategy callbacks or opening journals.
         var replaySymbols = ResolveReplaySymbolOrder(universe, request.Symbols);
         if (workingSetEvidence is not null)
@@ -232,7 +267,6 @@ public sealed partial class BacktestEngine(
         var symbolOrder = replaySymbols.Select((symbol, rank) => (symbol, rank))
             .ToDictionary(static pair => pair.symbol, static pair => pair.rank, StringComparer.OrdinalIgnoreCase);
 
-        var resolvedAssetEvents = await ResolveAssetEventsAsync(request, universe, ct).ConfigureAwait(false);
         var portfolioActionAccounting = !rawCanonical && (storedActionSource is not null || resolvedAssetEvents is { Count: > 0 });
         IReadOnlyList<IAsyncEnumerable<MarketEvent>> streams = [];
         if (rawCanonical)
@@ -308,7 +342,7 @@ public sealed partial class BacktestEngine(
         var sourceCounts = new Dictionary<string, long>(StringComparer.Ordinal);
         var totalDays = (request.To.ToDateTime(TimeOnly.MinValue) - request.From.ToDateTime(TimeOnly.MinValue)).Days + 1;
         var rollingState = new RollingMetricsState(portfolio.ComputeCurrentEquity());
-        var lastEventTimestamps = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
+        var dayAttempts = new HashSet<Guid>();
         var historicalPriceBases = new Dictionary<string, HistoricalPriceBasis>(StringComparer.OrdinalIgnoreCase);
 
         var projections = new Dictionary<string, StreamingMark>(StringComparer.OrdinalIgnoreCase);
@@ -316,6 +350,12 @@ public sealed partial class BacktestEngine(
         {
             ct.ThrowIfCancellationRequested();
             var evt = received;
+            // Admit the observation before it can update a mark or signal a new order.
+            // Reuse this one depth budget for every execution against the snapshot.
+            var depth = orderBookFillModel.Prepare(evt, request.OrderBookReplay);
+            if (depth is not null && (depth.Admission != BookAdmission.Admitted ||
+                !string.Equals(depth.Snapshot.Symbol, evt.EffectiveSymbol, StringComparison.OrdinalIgnoreCase)))
+                continue;
             if (!projections.TryGetValue(evt.EffectiveSymbol, out var projection))
                 projections[evt.EffectiveSymbol] = projection = new StreamingMark();
             var action = projection.Apply(ref evt);
@@ -342,7 +382,7 @@ public sealed partial class BacktestEngine(
             // Day boundary — close out the previous day and apply any gap-day asset events.
             if (evtDate > currentDay)
             {
-                AdvanceDays(currentDay, evtDate, portfolio, ctx, strategy, pendingOrders, allSnapshots, allCashFlows, assetEventsByDate, progress, request.From, totalDays, eventsProcessed, rollingState, stageTimer, delistingMonitor, allFills, logger, request.FillTiming, lastEventTimestamps, ct);
+                AdvanceDays(currentDay, evtDate, portfolio, ctx, strategy, pendingOrders, allSnapshots, allCashFlows, assetEventsByDate, progress, request.From, totalDays, eventsProcessed, rollingState, stageTimer, delistingMonitor, allFills, logger, request.FillTiming, dayAttempts, ct);
                 currentDay = evtDate;
             }
 
@@ -369,14 +409,9 @@ public sealed partial class BacktestEngine(
             delistingMonitor.RecordEvent(evt.EffectiveSymbol, evtDate);
             if (evt.Payload is AggregateBarPayload)
                 continue;
-            // A quote, a receipt, or another tick cannot expire a NextBar order
-            // before the simulator has had an eligible execution opportunity.
-            if (evt.Payload is HistoricalBar or LOBSnapshot)
-                lastEventTimestamps[evt.EffectiveSymbol] = evt.Timestamp;
-
             // Cancellations requested at an earlier day end take effect before this event can
             // fill anything.
-            ApplyStrategyCancellations(ctx, pendingOrders, strategy);
+            ApplyStrategyCancellations(ctx, pendingOrders, strategy, dayAttempts);
 
             // Dispatch to strategy
             DispatchEvent(strategy, ctx, evt);
@@ -386,21 +421,21 @@ public sealed partial class BacktestEngine(
             pendingOrders.AddRange(newOrders);
 
             // Try to fill pending orders against current event
-            ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, request.DefaultExecutionModel, request.FillTiming, request.MaxParticipationRate);
+            ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, dayAttempts, depth, request.DefaultExecutionModel, request.FillTiming, request.MaxParticipationRate, request.OrderBookReplay);
 
             // A cancellation requested while this event was being dispatched was decided on
             // seeing the event, so it cannot pre-empt the fills the event itself produced: an
             // order already working traded during the bar, before its close was known. It stops
             // whatever is left from here on.
-            ApplyStrategyCancellations(ctx, pendingOrders, strategy);
+            ApplyStrategyCancellations(ctx, pendingOrders, strategy, dayAttempts);
         }
 
         // Final day-end for the last processed day and any remaining asset-event-only dates.
-        ProcessDayEnd(currentDay, portfolio, pendingOrders, ctx, strategy, allSnapshots, allCashFlows, delistingMonitor, allFills, logger, request.FillTiming, lastEventTimestamps, ct);
+        ProcessDayEnd(currentDay, portfolio, pendingOrders, ctx, strategy, allSnapshots, allCashFlows, delistingMonitor, allFills, logger, request.FillTiming, dayAttempts, ct);
         for (var date = currentDay.AddDays(1); date <= request.To; date = date.AddDays(1))
         {
             ApplyScheduledAssetEvents(date, assetEventsByDate, portfolio, ctx, pendingOrders);
-            ProcessDayEnd(date, portfolio, pendingOrders, ctx, strategy, allSnapshots, allCashFlows, delistingMonitor, allFills, logger, request.FillTiming, lastEventTimestamps, ct);
+            ProcessDayEnd(date, portfolio, pendingOrders, ctx, strategy, allSnapshots, allCashFlows, delistingMonitor, allFills, logger, request.FillTiming, dayAttempts, ct);
         }
 
         strategy.OnFinished(ctx);
@@ -464,7 +499,7 @@ public sealed partial class BacktestEngine(
                 corporateActionsApplied: rawCanonical || portfolioActionAccounting ||
                     (request.AdjustForCorporateActions && corporateActionAdjustment is not null))
         };
-        return await AttachCoverageAsync(result, inputEvidence, ct).ConfigureAwait(false);
+        return await AttachCoverageAsync(result, inputEvidence, ct, securityInputs).ConfigureAwait(false);
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
@@ -838,17 +873,17 @@ public sealed partial class BacktestEngine(
         List<FillEvent> allFills,
         ILogger logger,
         FillTiming fillTiming,
-        IReadOnlyDictionary<string, DateTimeOffset> lastEventTimestamps,
+        HashSet<Guid> dayAttempts,
         CancellationToken ct)
     {
-        ProcessDayEnd(fromDay, portfolio, pendingOrders, ctx, strategy, snapshots, allCashFlows, delistingMonitor, allFills, logger, fillTiming, lastEventTimestamps, ct);
+        ProcessDayEnd(fromDay, portfolio, pendingOrders, ctx, strategy, snapshots, allCashFlows, delistingMonitor, allFills, logger, fillTiming, dayAttempts, ct);
 
         for (var date = fromDay.AddDays(1); date <= toDay; date = date.AddDays(1))
         {
             ApplyScheduledAssetEvents(date, assetEventsByDate, portfolio, ctx, pendingOrders);
 
             if (date < toDay)
-                ProcessDayEnd(date, portfolio, pendingOrders, ctx, strategy, snapshots, allCashFlows, delistingMonitor, allFills, logger, fillTiming, lastEventTimestamps, ct);
+                ProcessDayEnd(date, portfolio, pendingOrders, ctx, strategy, snapshots, allCashFlows, delistingMonitor, allFills, logger, fillTiming, dayAttempts, ct);
 
             var equity = portfolio.ComputeCurrentEquity();
             var daysElapsed = (date.ToDateTime(TimeOnly.MinValue) - requestFrom.ToDateTime(TimeOnly.MinValue)).Days;
@@ -962,20 +997,27 @@ public sealed partial class BacktestEngine(
         List<FillEvent> allFills,
         ILogger<BacktestEngine> logger,
         RollingMetricsState rollingState,
-        ExecutionModel requestDefault = ExecutionModel.Auto,
-        FillTiming fillTiming = FillTiming.NextBar,
-        decimal maxParticipationRate = 0m)
+        HashSet<Guid> dayAttempts,
+        SnapshotDepth? depth,
+        ExecutionModel requestDefault,
+        FillTiming fillTiming,
+        decimal maxParticipationRate,
+        OrderBookReplayPolicy? bookPolicy)
     {
+        if (pendingOrders.Count == 0)
+            return;
+
         var filled = new List<Guid>();
-        // With a participation cap, every working order in the symbol draws on one budget for
-        // the bar, visited in price-time priority. Without one the historical newest-first walk
-        // is kept unchanged.
+        // Only shared budgets need a priority sort. Fix the visit count up front
+        // so contingent orders cannot trade on the event that created them.
         var budget = ParticipationBudget.ForEvent(evt, maxParticipationRate);
-        var visitOrder = budget is null
-            ? Enumerable.Range(0, pendingOrders.Count).Reverse().ToArray()
+        var priority = budget is null && depth is null
+            ? null
             : ParticipationBudget.PriorityOrder(pendingOrders, evt.EffectiveSymbol);
-        foreach (var i in visitOrder)
+        var visits = priority?.Count ?? pendingOrders.Count;
+        for (var visit = 0; visit < visits; visit++)
         {
+            var i = priority is null ? visits - visit - 1 : priority[visit];
             var order = pendingOrders[i];
             if (!order.Symbol.Equals(evt.EffectiveSymbol, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -987,9 +1029,22 @@ public sealed partial class BacktestEngine(
                 continue;
 
             var model = SelectFillModel(order, evt, lobModel, barModel, marketImpactModel, requestDefault);
-            var result = budget is not null && model is IParticipationAwareFillModel participationAware
-                ? participationAware.TryFill(order, evt, budget.Remaining)
-                : model.TryFill(order, evt);
+            if (bookPolicy is not null && evt.Payload is HistoricalBar or LOBSnapshot)
+            {
+                // With explicit replay rules, only the selected model's observations
+                // count. A late receipt can still predate the order's exchange arrival.
+                if (model is OrderBookFillModel
+                    ? depth is null || !depth.CanAttempt(order.SubmittedAt, bookPolicy.MinimumLatency, fillTiming == FillTiming.SameBar)
+                    : depth is not null)
+                    continue;
+            }
+
+            BookSweep? sweep = null;
+            var result = depth is not null && model is OrderBookFillModel book
+                ? book.TryFillShared(order, evt, depth, bookPolicy!.MinimumLatency, fillTiming == FillTiming.SameBar, out sweep)
+                : budget is not null && model is IParticipationAwareFillModel participationAware
+                    ? participationAware.TryFill(order, evt, budget.Remaining)
+                    : model.TryFill(order, evt);
             var acceptedFilledQuantity = 0L;
             var acceptedCommission = 0m;
             var acceptedNotional = 0m;
@@ -1012,8 +1067,9 @@ public sealed partial class BacktestEngine(
             }
 
             var reprice = false;
-            foreach (var candidate in candidates)
+            for (var sliceIndex = 0; sliceIndex < candidates.Count; sliceIndex++)
             {
+                var candidate = candidates[sliceIndex];
                 // The model prices fees cumulatively. Recompute after the first refusal
                 // so rejected slices never consume an order minimum or maximum.
                 var fill = reprice ? candidate with
@@ -1051,6 +1107,8 @@ public sealed partial class BacktestEngine(
                 };
                 rollingState.IncrementFills();
                 budget?.Consume(fill.FilledQuantity);
+                if (sweep is not null)
+                    depth!.Accept(sweep.Slices[sliceIndex]);
                 strategy.OnOrderFill(fill, ctx);
 
                 foreach (var contingentOrder in ContingentOrderManager.CreateContingentOrders(order, fill))
@@ -1059,9 +1117,17 @@ public sealed partial class BacktestEngine(
 
             var updatedOrder = BarTimeInForce.RemainingOrder(order, commissionOrder, result);
             if (updatedOrder is null)
+            {
+                dayAttempts.Remove(order.OrderId);
                 filled.Add(order.OrderId);
+            }
             else
+            {
+                if (fillTiming == FillTiming.NextBar && order.TimeInForce == TimeInForce.Day &&
+                    evt.Payload is HistoricalBar or LOBSnapshot)
+                    dayAttempts.Add(order.OrderId);
                 pendingOrders[i] = updatedOrder;
+            }
         }
 
         if (strategy is Meridian.Backtesting.Sdk.Strategies.IBacktestOrderTerminationObserver observer)
@@ -1078,13 +1144,17 @@ public sealed partial class BacktestEngine(
     /// Stops the working orders the strategy cancelled and tells a strategy that tracks order
     /// outcomes that each has ended.
     /// </summary>
-    private static void ApplyStrategyCancellations(BacktestContext ctx, List<Order> pendingOrders, IBacktestStrategy strategy)
+    private static void ApplyStrategyCancellations(BacktestContext ctx, List<Order> pendingOrders,
+        IBacktestStrategy strategy, HashSet<Guid> dayAttempts)
     {
         var cancelled = ctx.ApplyCancellations(pendingOrders);
-        if (cancelled.Count > 0 && strategy is Meridian.Backtesting.Sdk.Strategies.IBacktestOrderTerminationObserver observer)
+        if (cancelled.Count == 0)
+            return;
+        var observer = strategy as Meridian.Backtesting.Sdk.Strategies.IBacktestOrderTerminationObserver;
+        foreach (var order in cancelled)
         {
-            foreach (var order in cancelled)
-                observer.OnOrderTerminated(order.OrderId);
+            dayAttempts.Remove(order.OrderId);
+            observer?.OnOrderTerminated(order.OrderId);
         }
     }
 
@@ -1100,7 +1170,7 @@ public sealed partial class BacktestEngine(
         List<FillEvent> allFills,
         ILogger logger,
         FillTiming fillTiming,
-        IReadOnlyDictionary<string, DateTimeOffset> lastEventTimestamps,
+        HashSet<Guid> dayAttempts,
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -1117,22 +1187,11 @@ public sealed partial class BacktestEngine(
             if (pendingOrders[i].TimeInForce != TimeInForce.Day)
                 continue;
 
-            // Under next-bar timing a Day order signalled on day N is intended for the next
-            // session, so it only expires at the end of the first day on which its symbol traded
-            // after submission — otherwise a Day order on daily bars could never fill at all.
-            if (fillTiming == FillTiming.NextBar)
-            {
-                var hadEligibleEventToday =
-                    lastEventTimestamps.TryGetValue(pendingOrders[i].Symbol, out var lastEventAt) &&
-                    DateOnly.FromDateTime(lastEventAt.UtcDateTime) == date &&
-                    lastEventAt > pendingOrders[i].SubmittedAt;
-
-                if (!hadEligibleEventToday)
-                    continue;
-            }
-
-            pendingOrders.RemoveAt(i);
+            // A daily signal survives until a later observation can actually attempt it.
+            if (fillTiming != FillTiming.NextBar || dayAttempts.Contains(pendingOrders[i].OrderId))
+                pendingOrders.RemoveAt(i);
         }
+        dayAttempts.Clear();
 
         var ts = new DateTimeOffset(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
         var snapshot = portfolio.TakeSnapshot(ts, date);
@@ -1153,7 +1212,8 @@ public sealed partial class BacktestEngine(
     }
 
     private static async Task<BacktestResult> AttachCoverageAsync(
-        BacktestResult result, BacktestInputEvidence evidence, CancellationToken ct)
+        BacktestResult result, BacktestInputEvidence evidence, CancellationToken ct,
+        IReadOnlyList<ReplaySecurityInput>? securityInputs = null)
     {
         var request = result.Request;
         var requiredInstruments = result.Universe.Concat(request.Symbols ?? []).ToArray();
@@ -1164,6 +1224,13 @@ public sealed partial class BacktestEngine(
         var unknown = coverage.Instruments.Where(static item => item.Status == "Unknown")
             .Select(static item => item.Instrument).ToArray();
         var disclosures = new List<BiasDisclosureItem>();
+        if (securityInputs is { Count: > 0 })
+        {
+            coverage = coverage with { SecurityInputs = securityInputs };
+            if (securityInputs.Any(row => row.TickLookup == ReplayTickLookup.Failed || row.IdentityLookup == ReplayIdentityLookup.PointFailed))
+                disclosures.Add(new("backtest-security-input-failed", BiasSeverity.Warning, "Security Master lookup failed",
+                    "At least one identity or tick lookup failed. Review the retained per-symbol fallback evidence before comparing fills."));
+        }
         if (incomplete.Length > 0)
             disclosures.Add(new("backtest-data-incomplete", BiasSeverity.Warning, "Data incomplete",
                 $"Expected session coverage is below 100% for {string.Join(", ", incomplete)}."));
@@ -1544,6 +1611,7 @@ public sealed partial class BacktestEngine(
         BacktestRequest request,
         DateTimeOffset universeAsOf,
         Dictionary<string, SecurityDetailDto?> resolvedIdentities,
+        Dictionary<string, (ReplayIdentityLookup Lookup, SecurityIdentityClaim? Owner)> ownership,
         CancellationToken ct)
     {
         var definitions = new Dictionary<string, SecurityDetailDto>(StringComparer.OrdinalIgnoreCase);
@@ -1566,6 +1634,7 @@ public sealed partial class BacktestEngine(
                     $"Backtest aborted: ticker {symbol} has multiple Security Master owners during {request.From:yyyy-MM-dd} to {request.To:yyyy-MM-dd} UTC " +
                     $"({string.Join(", ", owners.Select(owner => owner.SecurityId))}). Split the replay by security or resolve the conflicting identifier windows.");
 
+            var lookup = owners is null ? ReplayIdentityLookup.PointOnly : ReplayIdentityLookup.WindowChecked;
             SecurityDetailDto? detail;
             try
             {
@@ -1574,6 +1643,7 @@ public sealed partial class BacktestEngine(
             }
             catch (Exception ex) when (ex is not OperationCanceledException && owners is null && !request.FailOnUnknownSymbols)
             {
+                lookup = ReplayIdentityLookup.PointFailed;
                 logger.LogWarning(ex, "Point lookup for {Symbol} failed during pre-flight.", symbol);
                 detail = null;
             }
@@ -1583,6 +1653,7 @@ public sealed partial class BacktestEngine(
                     $"Backtest aborted: ticker {symbol} resolved to {detail.SecurityId} without a matching ownership claim in the replay window. Check identifier validity dates.");
 
             // Coverage, lot conventions, positions and trading rules share one resolution.
+            ownership[symbol] = (lookup, owners?.SingleOrDefault());
             resolvedIdentities[symbol] = detail;
             if (detail is null)
             {
@@ -1664,12 +1735,13 @@ public sealed partial class BacktestEngine(
                     // Preserve the point-only adapter contract. It cannot establish a grid
                     // for earlier fills, even if it returns an older timestamp.
                     var point = await securityMasterQueryService.GetTradingParametersAsync(detail.SecurityId, asOfOffset, ct).ConfigureAwait(false);
-                    if (point is not null && point.AsOf <= asOfOffset)
-                        result.Add(symbol, detail.SecurityId, [point with { AsOf = asOfOffset }]);
+                    result.Add(symbol, detail.SecurityId,
+                        point is not null && point.AsOf <= asOfOffset ? [point] : [], asOfOffset);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                result.Failed(symbol);
                 logger.LogWarning(ex, "Failed to resolve tick size for symbol {Symbol}; using default", symbol);
             }
         }

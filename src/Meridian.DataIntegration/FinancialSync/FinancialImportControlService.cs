@@ -38,24 +38,19 @@ public static class FinancialImportControlService
                 .SelectMany(r => new[] { r.PreviousDate, r.Observation.BookingDate }).OfType<DateOnly>().ToArray();
             var comparable = balances.Where(b => b.AccountId == account.AccountId && b.Currency == account.Currency &&
                 b.OpeningDate < b.ClosingDate && dates.All(d => d > b.OpeningDate && d <= b.ClosingDate)).ToArray();
-            var window = comparable.Length == 1 && plan.Issues.Count == 0 && plan.Counts.Excluded == 0 ? comparable[0] : null;
+            var excluded = exclusions?.Any(i => rows[i - 1].ExternalAccountId == account.ExternalAccountId) == true;
+            var window = comparable.Length == 1 && plan.Issues.Count == 0 && !excluded ? comparable[0] : null;
             if (window is not null)
                 activity = activity.Where(o => o.BookingDate > window.OpeningDate && o.BookingDate <= window.ClosingDate).ToArray();
 
-            var inflows = -activity.Where(o => o.ProviderAmount < 0).Sum(o => o.ProviderAmount!.Value);
-            var outflows = activity.Where(o => o.ProviderAmount > 0).Sum(o => o.ProviderAmount!.Value);
-            var expected = window?.Opening + inflows - outflows;
-            var variance = window?.Closing - expected;
-            var verification = variance switch
-            {
-                null => FinancialVerification.Unavailable,
-                0 => FinancialVerification.Verified,
-                _ => FinancialVerification.Variance
-            };
-            if (verification == FinancialVerification.Variance)
+            var covered = window is not null && (activity.Length > 0 || current.Any(r => r.AccountId == account.AccountId &&
+                r.Observation.IsPosted && r.Observation.BookingDate > window.OpeningDate && r.Observation.BookingDate <= window.ClosingDate));
+            var control = FinancialBalanceControl.Compare(account.AccountId, account.Currency,
+                window?.OpeningDate.AddDays(1), window?.ClosingDate, window?.Opening, window?.Closing,
+                activity.Select(o => o.ProviderAmount!.Value), window?.OpeningBatchId, window?.ClosingBatchId, covered);
+            if (control.Verification == FinancialVerification.Variance)
                 issues.Add(new(Guid.NewGuid(), 0, account.AccountId, "balance-variance", false, account.Currency));
-            controls.Add(new(account.AccountId, account.Currency, window?.OpeningDate.AddDays(1), window?.ClosingDate,
-                window?.Opening, inflows, outflows, window?.Closing, expected, variance, verification, window?.OpeningBatchId, window?.ClosingBatchId));
+            controls.Add(control);
         }
         var overall = controls.Any(t => t.Verification == FinancialVerification.Variance) ? FinancialVerification.Variance :
             controls.Count > 0 && controls.All(t => t.Verification == FinancialVerification.Verified)

@@ -26,7 +26,7 @@ internal sealed class CanonicalAmendHarness
     {
         var eventStore = Substitute.For<ISecurityMasterEventStore>();
         eventStore.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Array.Empty<SecurityMasterEventEnvelope>());
+            .Returns(_ => Retained.ToArray());
         eventStore.AppendAsync(Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<IReadOnlyList<SecurityMasterEventEnvelope>>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask).AndDoes(callInfo => { var events = callInfo.ArgAt<IReadOnlyList<SecurityMasterEventEnvelope>>(2); Appended.AddRange(events); });
         projectionStore.UpsertProjectionAsync(Arg.Any<SecurityProjectionRecord>(), Arg.Any<CancellationToken>())
@@ -50,6 +50,8 @@ internal sealed class CanonicalAmendHarness
     }
 
     public SecurityMasterService Service { get; }
+
+    public List<SecurityMasterEventEnvelope> Retained { get; } = [];
 
     public List<SecurityMasterEventEnvelope> Appended { get; } = [];
 

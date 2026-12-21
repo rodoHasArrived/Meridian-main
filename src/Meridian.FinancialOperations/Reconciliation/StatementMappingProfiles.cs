@@ -21,7 +21,15 @@ public enum StatementCanonicalField
     UnresolvedIdentifier,
     MarketValue,
     Amount,
-    ExternalReference
+    ExternalReference,
+    Debit,
+    Credit,
+    RunningBalance,
+    Description,
+    Counterparty,
+    LineSequence,
+    StatementDate,
+    StatementRevision
 }
 
 public sealed record StatementFieldMapping(
