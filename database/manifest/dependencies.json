@@ -2650,6 +2650,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeFile"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeOutcome"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.RoutePreviewCandidateDto"
     },
     {
@@ -4300,6 +4324,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidenceCallSelection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidencePrepaymentSelection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFee"
     },
     {
@@ -4637,6 +4673,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceReplayRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarioSelection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarios"
     },
     {
       "kind": "contract-set-member",
@@ -6034,6 +6082,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.CommitmentCancellation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.CreateLoanRequest"
     },
     {
@@ -6227,6 +6281,36 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.ExcessPaymentRuleNotes"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityAmountCorrection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityDraft"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityPreview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityPreviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityReference"
     },
     {
       "kind": "contract-set-member",
@@ -11146,7 +11230,43 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialActivityChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialActivityChanged"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialActivityClaim"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Integrations.FinancialControlTotal"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryFailure"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryHealth"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryRetry"
     },
     {
       "kind": "contract-set-member",
@@ -21634,6 +21754,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementMappingOptionsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementSourceRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementUploadPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BiasDisclosureDto"
     },
     {
@@ -21653,6 +21797,36 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerFinancingAccountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerFinancingCapacityDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerFinancingCurrencyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerHeadroomBasisDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerObservationFreshnessDto"
     },
     {
       "kind": "contract-set-member",
@@ -31024,6 +31198,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.CommitmentCancellation"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.CreateLoanRequest"
     },
     {
@@ -31217,6 +31397,36 @@
       "label": "",
       "source": "contract-set:direct-lending-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.ExcessPaymentRuleNotes"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityAmountCorrection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityDraft"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityPreview"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityPreviewRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityReference"
     },
     {
       "kind": "contract-set-member",
@@ -43930,13 +44140,31 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Api.FinancialConnectionSummary",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryHealth"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.FinancialConnectionSummary",
       "target": "contract:Meridian.Contracts.Integrations.FinancialSyncRun"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.FinancialRecoveryRequest",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryRetry"
     },
     {
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Api.FinancialResolutionRequest",
       "target": "contract:Meridian.Contracts.Integrations.FinancialReviewAction"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.FinancialSyncRunView",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryFailure"
     },
     {
       "kind": "contract-reference",
@@ -44645,6 +44873,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.QuotesSnapshotResponse",
       "target": "contract:Meridian.Contracts.Api.QuotesSnapshotItem"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.RetentionScopeRequest",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeFile"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.RetentionScopeResponse",
+      "target": "contract:Meridian.Contracts.Api.RetentionScopeOutcome"
     },
     {
       "kind": "contract-reference",
@@ -46473,6 +46713,30 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidenceCallSelection",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRateUnit"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidencePrepaymentSelection",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentApplication"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidencePrepaymentSelection",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementPrepaymentElection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidencePrepaymentSelection",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementRateUnit"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFee",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFeeBasis"
     },
@@ -46912,6 +47176,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidencePacket",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarios"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidencePacket",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPreview"
     },
     {
@@ -46937,6 +47207,42 @@
       "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceReplay",
       "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPreview"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarioSelection",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidenceCallSelection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarioSelection",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidencePrepaymentSelection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarios",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidenceCallSelection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarios",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidencePrepaymentSelection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarios",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementCallScenarios"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarios",
+      "target": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementPrepaymentScenario"
     },
     {
       "kind": "contract-reference",
@@ -48509,6 +48815,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.DirectLending.DirectLendingTermsDto",
       "target": "contract:Meridian.Contracts.DirectLending.RateTypeKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.FacilityPreview",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityReference"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.FacilityPreviewRequest",
+      "target": "contract:Meridian.Contracts.DirectLending.FacilityDraft"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.FacilityReference",
+      "target": "contract:Meridian.Contracts.DirectLending.BorrowerInfoDto"
     },
     {
       "kind": "contract-reference",
@@ -53283,6 +53607,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.FinancialActivityChange",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialOperation"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.FinancialActivityChanged",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialActivityChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Integrations.FinancialControlTotal",
       "target": "contract:Meridian.Contracts.Integrations.FinancialVerification"
     },
@@ -53339,6 +53675,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Integrations.FinancialRunDetail",
       "target": "contract:Meridian.Contracts.Integrations.FinancialControlTotal"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.FinancialRunDetail",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryFailure"
     },
     {
       "kind": "contract-reference",
@@ -63651,8 +63993,50 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BankStatementUploadPreviewDto",
+      "target": "contract:Meridian.Contracts.FundStructure.BankStatementLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BankStatementUploadPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementPreviewDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BankStatementUploadPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.DataUploadValidationIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BiasDisclosureDto",
       "target": "contract:Meridian.Contracts.Workstation.BiasDisclosureItemDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerFinancingAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerHeadroomBasisDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerFinancingAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerObservationFreshnessDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerFinancingCapacityDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerFinancingAccountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerFinancingCapacityDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerFinancingCurrencyDto"
     },
     {
       "kind": "contract-reference",
@@ -71338,6 +71722,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementImportPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementPreviewDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementImportPreviewDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementAccountSnapshotPreviewDto"
     },
     {
@@ -71445,6 +71835,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementMappingProfileCsvOptionsDto",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementMappingOptionsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementMappingProfileDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementMappingProfileActivityCodeDto"
     },
@@ -71531,6 +71927,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementReconciliationReportWorkflowDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementReconciliationReportWorkflowStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementRecordPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementSourceRowDto"
     },
     {
       "kind": "contract-reference",
@@ -74751,6 +75153,104 @@
       "label": "",
       "source": "database:fund_accounts.custodian_statement_batch_account_id_fkey on fund_accounts.custodian_statement_batch",
       "target": "database:fund_accounts.account_definition_pkey"
+    },
+    {
+      "constraint": "financial_activity_delivery_receipt_id_account_id_currency_fkey",
+      "kind": "foreign-key",
+      "label": "receipt_id, account_id, currency",
+      "source": "database:fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_sync_outbox"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_check on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_activity_delivery.attempts"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_check on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_activity_delivery.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_check1 on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_activity_delivery.completed_at"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_check1 on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_activity_delivery.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_receipt_id_account_id_currency_fkey on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_sync_outbox.account_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_receipt_id_account_id_currency_fkey on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_sync_outbox.currency"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_receipt_id_account_id_currency_fkey on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_sync_outbox.receipt_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_receipt_id_account_id_currency_fkey on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_sync_outbox_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_retries_check on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_activity_delivery.retries"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_status_check on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_activity_delivery.status"
+    },
+    {
+      "constraint": "financial_activity_impact_account_id_fkey",
+      "kind": "foreign-key",
+      "label": "account_id",
+      "source": "database:fund_accounts.financial_activity_impact",
+      "target": "database:fund_accounts.account_definition"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_impact_account_id_fkey on fund_accounts.financial_activity_impact",
+      "target": "database:fund_accounts.account_definition.account_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_impact_account_id_fkey on fund_accounts.financial_activity_impact",
+      "target": "database:fund_accounts.account_definition_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_impact_review_status_check on fund_accounts.financial_activity_impact",
+      "target": "database:fund_accounts.financial_activity_impact.review_status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_impact_source_version_check on fund_accounts.financial_activity_impact",
+      "target": "database:fund_accounts.financial_activity_impact.source_version"
     },
     {
       "constraint": "financial_import_exception_run_id_version_fkey",
@@ -84197,6 +84697,18 @@
       "kind": "contains",
       "label": "",
       "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_activity_delivery"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_activity_impact"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
       "target": "database:fund_accounts.financial_import_exception"
     },
     {
@@ -88882,6 +89394,30 @@
       "label": "Meridian.Contracts.Api.RateLimitInfo"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.RetentionScopeFile",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.RetentionScopeFile"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.RetentionScopeOutcome",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.RetentionScopeOutcome"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Api.RetentionScopeRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.RetentionScopeRequest"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.Api.RetentionScopeResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.RetentionScopeResponse"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Api.RoutePreviewCandidateDto",
       "kind": "contract-type",
@@ -90533,6 +91069,18 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidenceCallSelection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidenceCallSelection"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidencePrepaymentSelection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementEvidencePrepaymentSelection"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.ArrangementFee",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.ArrangementFee"
@@ -90872,6 +91420,18 @@
       "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceReplayRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceReplayRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarioSelection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarioSelection"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarios",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.Arrangements.FinancialArrangementEvidenceScenarios"
     },
     {
       "classification": "record",
@@ -92266,6 +92826,12 @@
       "label": "Meridian.Contracts.DirectLending.CollateralType"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.CommitmentCancellation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.CommitmentCancellation"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.DirectLending.CreateLoanRequest",
       "kind": "contract-type",
@@ -92462,6 +93028,36 @@
       "id": "contract:Meridian.Contracts.DirectLending.ExcessPaymentRuleNotes",
       "kind": "contract-type",
       "label": "Meridian.Contracts.DirectLending.ExcessPaymentRuleNotes"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.FacilityAmountCorrection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.FacilityAmountCorrection"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.FacilityDraft",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.FacilityDraft"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.FacilityPreview",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.FacilityPreview"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.DirectLending.FacilityPreviewRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.FacilityPreviewRequest"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.DirectLending.FacilityReference",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.FacilityReference"
     },
     {
       "classification": "dto",
@@ -97379,9 +97975,45 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialActivityChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialActivityChange"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialActivityChanged",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialActivityChanged"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialActivityClaim",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialActivityClaim"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Integrations.FinancialControlTotal",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Integrations.FinancialControlTotal"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialDeliveryFailure",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialDeliveryFailure"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialDeliveryHealth",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialDeliveryHealth"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialDeliveryRetry",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialDeliveryRetry"
     },
     {
       "classification": "record",
@@ -107867,6 +108499,30 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BankStatementMappingOptionsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BankStatementMappingOptionsDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BankStatementPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BankStatementPreviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BankStatementSourceRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BankStatementSourceRowDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BankStatementUploadPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BankStatementUploadPreviewDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.BiasDisclosureDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BiasDisclosureDto"
@@ -107888,6 +108544,36 @@
       "id": "contract:Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerFinancingAccountDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerFinancingAccountDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerFinancingCapacityDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerFinancingCapacityDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerFinancingCurrencyDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerFinancingCurrencyDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerHeadroomBasisDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerHeadroomBasisDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerObservationFreshnessDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerObservationFreshnessDto"
     },
     {
       "classification": "dto",
@@ -117166,6 +117852,88 @@
       "label": "fund_accounts.custodian_statement_batch_pkey"
     },
     {
+      "id": "database:fund_accounts.financial_activity_delivery",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_activity_delivery",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery.attempts",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery.attempts"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery.completed_at",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery.completed_at"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery.retries",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery.retries"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery.status",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery.status"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery_check on fund_accounts.financial_activity_delivery",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery_check on fund_accounts.financial_activity_delivery"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery_check1 on fund_accounts.financial_activity_delivery",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery_check1 on fund_accounts.financial_activity_delivery"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery_receipt_id_account_id_currency_fkey on fund_accounts.financial_activity_delivery",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery_receipt_id_account_id_currency_fkey on fund_accounts.financial_activity_delivery"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery_retries_check on fund_accounts.financial_activity_delivery",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery_retries_check on fund_accounts.financial_activity_delivery"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery_status_check on fund_accounts.financial_activity_delivery",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery_status_check on fund_accounts.financial_activity_delivery"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_impact",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_activity_impact",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_impact.review_status",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_impact.review_status"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_impact.source_version",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_impact.source_version"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_impact_account_id_fkey on fund_accounts.financial_activity_impact",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_impact_account_id_fkey on fund_accounts.financial_activity_impact"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_impact_review_status_check on fund_accounts.financial_activity_impact",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_impact_review_status_check on fund_accounts.financial_activity_impact"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_impact_source_version_check on fund_accounts.financial_activity_impact",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_impact_source_version_check on fund_accounts.financial_activity_impact"
+    },
+    {
       "id": "database:fund_accounts.financial_import_exception",
       "kind": "database-table",
       "label": "fund_accounts.financial_import_exception",
@@ -117397,9 +118165,29 @@
       "schema": "fund_accounts"
     },
     {
+      "id": "database:fund_accounts.financial_sync_outbox.account_id",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_outbox.account_id"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_outbox.currency",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_outbox.currency"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_outbox.receipt_id",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_outbox.receipt_id"
+    },
+    {
       "id": "database:fund_accounts.financial_sync_outbox_account_id_fkey on fund_accounts.financial_sync_outbox",
       "kind": "database-object",
       "label": "fund_accounts.financial_sync_outbox_account_id_fkey on fund_accounts.financial_sync_outbox"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_outbox_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_outbox_pkey"
     },
     {
       "id": "database:fund_accounts.financial_sync_outbox_receipt_id_fkey on fund_accounts.financial_sync_outbox",

@@ -109,6 +109,7 @@ public sealed class FileMarketDataPreservationHoldStore : IMarketDataPreservatio
     public const int SchemaVersion = 1;
 
     private const int MaxReasonLength = 1000;
+    private readonly string _root;
     private readonly string _path;
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -116,7 +117,8 @@ public sealed class FileMarketDataPreservationHoldStore : IMarketDataPreservatio
     public FileMarketDataPreservationHoldStore(string storageRoot, TimeProvider? timeProvider = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(storageRoot);
-        _path = Path.Combine(Path.GetFullPath(storageRoot), MarketDataLifecyclePaths.DirectoryName, "market-data-preservation-holds.json");
+        _root = Path.GetFullPath(storageRoot);
+        _path = Path.Combine(_root, MarketDataLifecyclePaths.DirectoryName, "market-data-preservation-holds.json");
         _time = timeProvider ?? TimeProvider.System;
     }
 
@@ -147,6 +149,7 @@ public sealed class FileMarketDataPreservationHoldStore : IMarketDataPreservatio
         if (request.From is { } from && request.To is { } to && from > to)
             throw new ArgumentException("A hold's start date must not be after its end date.", nameof(request));
 
+        await using var evidence = await MarketDataEvidenceLock.AcquireAsync(_root, ct).ConfigureAwait(false);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -179,6 +182,7 @@ public sealed class FileMarketDataPreservationHoldStore : IMarketDataPreservatio
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         var releaseReason = RequireReason(reason, nameof(reason));
 
+        await using var evidence = await MarketDataEvidenceLock.AcquireAsync(_root, ct).ConfigureAwait(false);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -212,7 +216,10 @@ public sealed class FileMarketDataPreservationHoldStore : IMarketDataPreservatio
     {
         if (!LifecycleEvidencePath.Exists(Path.GetDirectoryName(_path)!, directory: true) ||
             !LifecycleEvidencePath.Exists(_path, directory: false))
+        {
+            await MarketDataEvidenceContinuity.VerifyAsync(_root, MarketDataEvidenceContinuity.Holds, null, ct).ConfigureAwait(false);
             return new MarketDataPreservationHoldSnapshot(0, []);
+        }
 
         MarketDataPreservationHoldRegister? register;
         try
@@ -237,6 +244,8 @@ public sealed class FileMarketDataPreservationHoldStore : IMarketDataPreservatio
         if (!Sha256Digest.FixedEquals(register.ContentHash, ComputeContentHash(register.Revision, holds)))
             throw new InvalidDataException("The retained preservation-hold register failed its content hash.");
 
+        await MarketDataEvidenceContinuity.VerifyAsync(_root, MarketDataEvidenceContinuity.Holds, register.ContentHash, ct)
+            .ConfigureAwait(false);
         return new MarketDataPreservationHoldSnapshot(register.Revision, holds);
     }
 
@@ -244,10 +253,14 @@ public sealed class FileMarketDataPreservationHoldStore : IMarketDataPreservatio
     {
         var register = new MarketDataPreservationHoldRegister(SchemaVersion, revision, ComputeContentHash(revision, holds), holds);
         var json = JsonSerializer.Serialize(register, MarketDataLifecycleJsonContext.Default.MarketDataPreservationHoldRegister);
-        await AtomicFileWriter.WriteAsync(_path, json, ct).ConfigureAwait(false);
+        // Publish the expected digest first. An interrupted replacement must leave an explicit
+        // continuity problem rather than silently roll protection back to the previous revision.
+        await MarketDataEvidenceContinuity.SaveAsync(_root, MarketDataEvidenceContinuity.Holds, register.ContentHash, ct)
+            .ConfigureAwait(false);
+        await AtomicFileWriter.WriteAsync(_path, json, CancellationToken.None).ConfigureAwait(false);
     }
 
-    private static string ComputeContentHash(long revision, IReadOnlyList<MarketDataPreservationHold> holds)
+    internal static string ComputeContentHash(long revision, IReadOnlyList<MarketDataPreservationHold> holds)
     {
         var payload = JsonSerializer.Serialize(holds.ToArray(), MarketDataLifecycleJsonContext.Default.MarketDataPreservationHoldArray);
         return Sha256Digest.ComputeUtf8(string.Create(CultureInfo.InvariantCulture, $"{revision}|{payload}"));

@@ -20,7 +20,7 @@ public sealed record ResearchWorkingSetSealedPartitionSnapshot(
 
 /// <summary>
 /// Reads the sealed partitions of a storage root's active working sets. The result is cached and
-/// re-read only when a manifest file is added, removed or rewritten, so a caller can re-check before
+/// re-read when the register checkpoint or manifest files change, so a caller can re-check before
 /// each consequential step without re-parsing every manifest.
 /// </summary>
 public sealed class ResearchWorkingSetSealedPartitions
@@ -28,6 +28,7 @@ public sealed class ResearchWorkingSetSealedPartitions
     private readonly FileResearchWorkingSetStore _store;
     private readonly string _root;
     private readonly string _directory;
+    private readonly string _checkpoint;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _fingerprint;
     private ResearchWorkingSetSealedPartitionSnapshot? _snapshot;
@@ -37,15 +38,24 @@ public sealed class ResearchWorkingSetSealedPartitions
         _root = Path.GetFullPath(options.RootPath);
         _store = new FileResearchWorkingSetStore(options);
         _directory = FileResearchWorkingSetStore.DirectoryFor(options.RootPath);
+        _checkpoint = Path.Combine(Path.GetFullPath(options.RootPath), MarketDataEvidenceContinuity.WorkingSets);
     }
 
-    public async Task<ResearchWorkingSetSealedPartitionSnapshot> ReadAsync(CancellationToken ct = default)
+    public Task<ResearchWorkingSetSealedPartitionSnapshot> ReadAsync(CancellationToken ct = default)
+        => ReadCoreAsync(refresh: false, ct);
+
+    // A size and timestamp fingerprint is an inventory optimization, never authority for
+    // replacing or retiring a file. Re-read the register under the evidence lease.
+    internal Task<ResearchWorkingSetSealedPartitionSnapshot> ReadFreshAsync(CancellationToken ct)
+        => ReadCoreAsync(refresh: true, ct);
+
+    private async Task<ResearchWorkingSetSealedPartitionSnapshot> ReadCoreAsync(bool refresh, CancellationToken ct)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var fingerprint = Fingerprint();
-            if (_snapshot is not null && string.Equals(fingerprint, _fingerprint, StringComparison.Ordinal))
+            var fingerprint = await FingerprintAsync(ct).ConfigureAwait(false);
+            if (!refresh && _snapshot is not null && string.Equals(fingerprint, _fingerprint, StringComparison.Ordinal))
                 return _snapshot;
 
             var listing = await _store.ListAsync(ct).ConfigureAwait(false);
@@ -113,13 +123,22 @@ public sealed class ResearchWorkingSetSealedPartitions
         }
     }
 
-    private string Fingerprint()
+    private async Task<string> FingerprintAsync(CancellationToken ct)
     {
+        // A seal followed by loss of the whole directory must invalidate a cached empty listing.
+        var checkpoint = string.Empty;
+        if (LifecycleEvidencePath.Exists(_checkpoint, directory: false))
+        {
+            checkpoint = new FileInfo(_checkpoint).Length == Meridian.Contracts.Integrity.Sha256Digest.HexLength
+                ? await File.ReadAllTextAsync(_checkpoint, ct).ConfigureAwait(false)
+                : "invalid";
+        }
+
         // A cached empty listing must not hide invalid evidence that appeared since the last read.
         if (!LifecycleEvidencePath.Exists(Path.GetDirectoryName(_directory)!, directory: true) ||
             !LifecycleEvidencePath.Exists(_directory, directory: true))
-            return string.Empty;
-        return string.Join('\n', new DirectoryInfo(_directory)
+            return checkpoint;
+        return checkpoint + string.Join('\n', new DirectoryInfo(_directory)
             .EnumerateFileSystemInfos("*.json")
             .OrderBy(static file => file.Name, StringComparer.Ordinal)
             .Select(static entry => entry is FileInfo file && (entry.Attributes & FileAttributes.ReparsePoint) == 0

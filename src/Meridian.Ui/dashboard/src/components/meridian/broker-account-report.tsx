@@ -44,6 +44,11 @@ export function BrokerAccountReport({ state }: { state: BrokerReportedAccountSta
           <div><dt className="text-muted-foreground">Margin debit</dt><dd>{money(state.marginDebit, state.currency)}</dd></div>
           <div><dt className="text-muted-foreground">Maintenance margin</dt><dd>{money(state.maintenanceMargin, state.currency)}</dd></div>
           <div><dt className="text-muted-foreground">Excess liquidity</dt><dd>{money(state.excessLiquidity, state.currency)}</dd></div>
+          <div><dt className="text-muted-foreground">Settled cash</dt><dd>{money(state.settledCash ?? null, state.currency)}</dd></div>
+          <div><dt className="text-muted-foreground">Unsettled cash</dt><dd>{money(state.unsettledCash ?? null, state.currency)}</dd></div>
+          <div><dt className="text-muted-foreground">Initial margin</dt><dd>{money(state.initialMargin ?? null, state.currency)}</dd></div>
+          <div><dt className="text-muted-foreground">Reg T buying power</dt><dd>{money(state.regTBuyingPower ?? null, state.currency)}</dd></div>
+          <div><dt className="text-muted-foreground">SMA</dt><dd>{money(state.specialMemorandumAccount ?? null, state.currency)}</dd></div>
         </dl>
       ) : null}
       {state.reportedAt && !state.isComplete ? (

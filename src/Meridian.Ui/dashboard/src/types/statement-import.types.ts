@@ -47,6 +47,11 @@ export interface StatementImportAccount {
 }
 
 export interface StatementImportPreview {
+  bankStatement?: {
+    profileId: string; profileVersion: number; profileDigest: string; sourceDigest: string; normalizedDigest: string;
+    statementDate: string | null; revision: number; currency: string | null; received: number; accepted: number;
+    duplicates: number; rejected: number; inflows: string; outflows: string; closingBalance: string | null; driftDetected: boolean;
+  } | null;
   quarantineToken?: string | null;
   quarantinedRows?: number[];
   reviewId?: string | null;

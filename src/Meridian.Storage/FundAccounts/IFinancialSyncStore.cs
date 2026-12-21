@@ -18,6 +18,11 @@ public sealed record FinancialMonitorScope(FinancialSyncScope Scope, IReadOnlyLi
 /// <summary>Every mutating operation is bound to a scope and the live execution fence.</summary>
 public partial interface IFinancialSyncStore
 {
+    Task<FinancialActivityClaim?> ClaimActivityAsync(FinancialMonitorScope access, CancellationToken ct);
+    Task CompleteActivityAsync(FinancialMonitorScope access, FinancialActivityClaim claim, CancellationToken ct);
+    Task FailActivityAsync(FinancialMonitorScope access, FinancialActivityClaim claim, bool invalidEvidence, CancellationToken ct);
+    Task RetryActivityAsync(FinancialMonitorScope access, Guid runId, long version, FinancialDeliveryRetry retry,
+        string actor, CancellationToken ct);
     Task<FinancialSyncClaim> BeginAsync(FinancialSyncRequest request, FinancialRecovery? recovery, CancellationToken ct);
     Task<FinancialSyncLease> RestartAsync(FinancialSyncLease lease, CancellationToken ct);
     Task RenewAsync(FinancialSyncLease lease, CancellationToken ct);

@@ -299,6 +299,8 @@ public sealed partial class StatementImportService(
             request.ExternalAccountId);
 
         EnsureSelectedStatementPeriod(request, parse);
+        if (parse.BankStatement is not null && string.IsNullOrWhiteSpace(request.ReviewId))
+            throw new InvalidDataException("Preview the bank mapping and account before importing.");
         parse = await ApplyReviewedDispositionsAsync(request, parse, ct).ConfigureAwait(false);
         if (parse.Records.Count == 0)
             throw new InvalidDataException("At least one canonical row must remain included in the import.");
@@ -318,7 +320,18 @@ public sealed partial class StatementImportService(
         // for another fund account must not overwrite that owner and move the evidence's visibility.
         var rawHash = ComputeSha256Hex(capturedSourceBytes);
         var canonicalHash = ComputeSha256Hex(artifactBytes);
-        var ownerKey = ComputeSha256Hex(Encoding.UTF8.GetBytes(request.FundAccountId.Trim().ToUpperInvariant()))[..16];
+        var ownerKey = parse.BankStatement is { } bank
+            ? Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+            {
+                request.TenantId,
+                request.CompanyId,
+                request.FundAccountId,
+                request.ReviewId,
+                bank.ProfileDigest,
+                bank.NormalizedDigest,
+                included = ReviewRowsDigest(parse.Records)
+            }))[..32]
+            : ComputeSha256Hex(Encoding.UTF8.GetBytes(request.FundAccountId.Trim().ToUpperInvariant()))[..16];
         var uploadId = $"sc-{rawHash}-{canonicalHash}-{ownerKey}";
         const string reconciliationDirectory = "reconciliation";
         const string retainedImportsDirectory = "statement-connector-imports";
@@ -366,7 +379,7 @@ public sealed partial class StatementImportService(
             TaxLots: parse.TaxLots ?? [],
             BorrowPositions: parse.BorrowPositions ?? [],
             FundAccountId: request.FundAccountId.Trim())
-        { SelectedStatement = parse.SelectedStatement };
+        { SelectedStatement = parse.SelectedStatement, BankStatement = parse.BankStatement };
         var canonicalEvidenceBytes = JsonSerializer.SerializeToUtf8Bytes(
             canonicalEvidence,
             StatementCanonicalEvidenceJsonContext.Default.StatementCanonicalEvidenceArtifact);
@@ -374,7 +387,7 @@ public sealed partial class StatementImportService(
         await AtomicFileWriter.WriteAsync(rawPath, capturedSourceBytes, ct).ConfigureAwait(false);
         _retainedPathGuard.EnsurePath(canonicalPath);
         await AtomicFileWriter.WriteAsync(canonicalPath, artifactBytes, ct).ConfigureAwait(false);
-        if (parse.SelectedStatement is null)
+        if (parse.SelectedStatement is null && parse.BankStatement is null)
             await AtomicFileWriter.WriteAsync(canonicalEvidencePath, canonicalEvidenceBytes, ct).ConfigureAwait(false);
         else
             await RetainSelectedEvidenceAsync(canonicalEvidencePath, canonicalEvidenceBytes, ct).ConfigureAwait(false);
@@ -450,7 +463,8 @@ public sealed partial class StatementImportService(
             return await DuplicateResultAsync(runRequest.DuplicateKey).ConfigureAwait(false);
         }
 
-        await catalog.RecordAcceptedFingerprintAsync(parse.ProfileId, parse.Fingerprint, ct).ConfigureAwait(false);
+        await catalog.RecordAcceptedFingerprintAsync(parse.ProfileId, parse.Fingerprint, ct,
+            parse.BankStatement?.ProfileDigest).ConfigureAwait(false);
         var breakIds = result.Breaks
             .Select(static item => item.BreakId)
             .Where(static value => !string.IsNullOrWhiteSpace(value))
@@ -519,7 +533,8 @@ public sealed partial class StatementImportService(
                 ReconciliationCaseRoutes = retainedCaseLinks
                     .Select(static item => item.Route)
                     .ToArray(),
-                ReconciliationCaseLinks = retainedCaseLinks
+                ReconciliationCaseLinks = retainedCaseLinks,
+                RetainedCanonicalEvidencePath = relativeCanonicalEvidence
             };
         }
     }
@@ -671,6 +686,10 @@ public sealed partial class StatementImportService(
 
     private static void EnsureSelectedStatementPeriod(StatementImportCommitRequest request, StatementParseResult parse)
     {
+        if (parse.BankStatement is { } bank && (request.PeriodStart == default || request.PeriodEnd < request.PeriodStart ||
+            bank.StatementDate < request.PeriodStart || bank.StatementDate > request.PeriodEnd ||
+            parse.Records.Any(r => r.TradeDate < request.PeriodStart || r.TradeDate > request.PeriodEnd)))
+            throw new InvalidDataException("The bank statement or booking dates fall outside the selected period.");
         if (parse.SelectedStatement is not { } selected)
             return;
 
@@ -836,6 +855,7 @@ public sealed partial class StatementImportService(
                 ? "Resolve the blocking issues (adjust the mapping profile or repair the source file), then preview again."
                 : "Review the per-column mappings and per-kind records, then commit the import into the reconciliation queue.")
         {
+            BankStatement = parse?.BankStatement,
             StatementChoices = parse?.StatementChoices ?? [],
             AccountSnapshots = (parse?.AccountSnapshots ?? [])
                 .Select(static snapshot => new StatementAccountSnapshotPreviewDto(
@@ -909,7 +929,8 @@ public sealed partial class StatementImportService(
                         record.ProviderActivityCode,
                         record.RelatedTransactionId,
                         record.OrderId,
-                        record.Description))
+                        record.Description)
+                    { BankSource = record.BankSource })
                     .ToArray()))
             .ToArray();
 

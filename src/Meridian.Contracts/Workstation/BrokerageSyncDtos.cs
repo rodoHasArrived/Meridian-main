@@ -538,6 +538,33 @@ public sealed record BrokerReportedAccountStateDto(
     IReadOnlyList<string> CompletenessIssues)
 {
     public Guid? LinkId { get; init; }
+
+    /// <summary>
+    /// The environment the account link states (for example paper or live). Null when the link
+    /// states none; an unknown environment is never read as live or as paper.
+    /// </summary>
+    public string? Environment { get; init; }
+
+    /// <summary>Cash the broker reported as settled. Null when it reported no settled figure.</summary>
+    public decimal? SettledCash { get; init; }
+
+    /// <summary>Cash the broker reported as not yet settled. Null when not reported; never derived from <see cref="Cash"/>.</summary>
+    public decimal? UnsettledCash { get; init; }
+
+    /// <summary>The broker's initial margin requirement. Null when not reported.</summary>
+    public decimal? InitialMargin { get; init; }
+
+    /// <summary>Regulation T buying power as the broker reported it. Capacity to buy, not cash and not a debt.</summary>
+    public decimal? RegTBuyingPower { get; init; }
+
+    /// <summary>The broker's special memorandum account balance. Null when not reported.</summary>
+    public decimal? SpecialMemorandumAccount { get; init; }
+
+    /// <summary>Market value of long positions as the broker reported it. Null when not reported.</summary>
+    public decimal? LongMarketValue { get; init; }
+
+    /// <summary>Market value of short positions as the broker reported it, with the broker's sign. Null when not reported.</summary>
+    public decimal? ShortMarketValue { get; init; }
 }
 
 public sealed record BrokerageAmountPassportSnapshotDto(

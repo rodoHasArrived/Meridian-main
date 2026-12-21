@@ -152,17 +152,9 @@ public sealed partial class PostgresFundAccountStore
                 .Distinct().Order().ToArray();
             if (affected.Length == 0 && revisions.Length == 0)
                 continue;
-            var message = new
-            {
-                Event = "FinancialActivityChanged",
-                RunId = run.RunId,
-                ReceiptId = receipt,
-                target.AccountId,
-                target.Currency,
-                AffectedDates = affected,
-                ReconciliationReviewRequired = true,
-                Changes = revisions.Select(r => new { r.LineId, r.Revision, r.Observation.Operation })
-            };
+            var message = new FinancialActivityChanged(run.RunId, receipt, target.AccountId, target.Currency,
+                affected, true, revisions.Select(r => new FinancialActivityChange(
+                    r.LineId, r.Revision, r.Observation.Operation)).ToArray());
             await using var notify = SyncCommand(db, tx, scope, $"""
                 INSERT INTO {Qualified("financial_sync_outbox")}(receipt_id,account_id,currency,event)
                 VALUES (@receipt,@id,@currency,@message::jsonb)

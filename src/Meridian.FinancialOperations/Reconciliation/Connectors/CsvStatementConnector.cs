@@ -79,6 +79,9 @@ public sealed class CsvStatementConnector(
             return EmptyResult(profileId, issues, []);
         }
 
+        if (profile.Csv?.Bank is not null)
+            return BankStatementCsv.Parse(document, profile, _ingressLimits, ct);
+
         var content = Encoding.UTF8.GetString(document.Content.Span);
         // Its own bound, not a MaxRecords derivation. This was MaxRecords * 2 + 4, and the allowance was
         // built to cover a header, the terminal empty segment a trailing newline leaves, and an equal

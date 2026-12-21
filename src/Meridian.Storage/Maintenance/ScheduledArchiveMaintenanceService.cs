@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Meridian.Storage.Interfaces;
-using Meridian.Storage.Policies;
+using Meridian.Core.IO;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -695,6 +695,7 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
         CancellationToken ct)
     {
         var orphanReport = await _fileMaintenanceService.FindOrphansAsync(ct);
+        var paths = new RootedPathGuard(_storageOptions.RootPath);
         var deletedFiles = 0;
         long bytesRecovered = 0;
         MaintenanceResult? guardedOrphans = null;
@@ -720,7 +721,7 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
                 // Quarantine is recovery evidence, never disposable orphan data. Keep this
                 // guard even for alternate IFileMaintenanceService implementations.
                 if (string.Equals(orphan.Reason, "quarantined_file", StringComparison.OrdinalIgnoreCase) ||
-                    IsQuarantinedPath(orphan.Path))
+                    IsQuarantinedPath(orphan.Path) || !IsCleanupTemporaryFile(paths, orphan.Path))
                     continue;
 
                 // Only delete orphans older than threshold
@@ -746,11 +747,16 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
         {
             foreach (var path in targetPaths)
             {
-                var tempFiles = Directory.EnumerateFiles(path, "*.tmp", SearchOption.AllDirectories);
+                paths.EnsurePath(path);
+                var tempFiles = Directory.EnumerateFiles(path, "*.tmp", new EnumerationOptions
+                {
+                    RecurseSubdirectories = true,
+                    AttributesToSkip = FileAttributes.ReparsePoint
+                });
                 foreach (var tempFile in tempFiles)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (IsQuarantinedPath(tempFile))
+                    if (IsQuarantinedPath(tempFile) || !IsCleanupTemporaryFile(paths, tempFile))
                         continue;
                     try
                     {
@@ -779,13 +785,32 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
             Summary = $"Cleanup: deleted {deletedFiles} files, recovered {bytesRecovered / 1024.0 / 1024.0:F2} MB",
             TotalFiles = orphanReport.OrphanedFiles.Count,
             FilesProcessed = deletedFiles,
-            FilesSkipped = orphanReport.OrphanedFiles.Count - deletedFiles,
+            FilesSkipped = Math.Max(0, orphanReport.OrphanedFiles.Count - deletedFiles),
             FilesFailed = guardedOrphans?.FilesFailed ?? 0,
             TotalBytesScanned = orphanReport.TotalOrphanedBytes,
             BytesSaved = bytesRecovered,
             IssuesFound = orphanReport.OrphanedFiles.Count,
             IssuesResolved = deletedFiles
         };
+    }
+
+    // A missing manifest cannot authorize removal of a partition, sidecar or financial
+    // record. Limit generic cleanup to scratch files in the root and its own temp area.
+    private static bool IsCleanupTemporaryFile(RootedPathGuard paths, string path)
+    {
+        if (!path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+            return false;
+        try
+        {
+            paths.EnsurePath(path);
+            var relative = Path.GetRelativePath(paths.RootPath, path);
+            return !relative.Contains(Path.DirectorySeparatorChar) ||
+                relative.StartsWith("_temp" + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private static bool IsQuarantinedPath(string path) =>
@@ -1182,62 +1207,9 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
         if (_retentionSweep is not null)
             return _retentionSweep.RunAgeAsync(retentionDays, options, execution, ct);
 
-        var cutoffDate = DateTime.UtcNow.AddDays(-retentionDays);
-        var deletedFiles = 0;
-        long bytesRecovered = 0;
-
-        var allFiles = Directory.EnumerateFiles(_storageOptions.RootPath, "*", SearchOption.AllDirectories)
-            .Where(f => f.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ||
-                       f.EndsWith(".jsonl.gz", StringComparison.OrdinalIgnoreCase))
-            // Retention enforcement is for market data; fills, ledgers and audit trails share the
-            // root and the extension but must never expire on this schedule (data-pipeline-011).
-            .Where(f => MarketDataRetentionScope.IsEligible(_storageOptions.RootPath, f))
-            .Select(f => new FileInfo(f))
-            .Where(f => f.LastWriteTimeUtc < cutoffDate);
-
-        foreach (var file in allFiles)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            // Skip critical data if configured
-            if (options.SkipCriticalData && file.FullName.Contains("critical", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            if (!options.DryRun)
-            {
-                try
-                {
-                    bytesRecovered += file.Length;
-                    file.Delete();
-                    deletedFiles++;
-                    execution.LogMessages.Add($"Deleted expired: {file.FullName}");
-                }
-                catch (Exception ex)
-                {
-                    execution.LogMessages.Add($"Failed to delete {file.FullName}: {ex.Message}");
-                }
-            }
-            else
-            {
-                execution.LogMessages.Add($"[DRY RUN] Would delete: {file.FullName}");
-                deletedFiles++;
-                bytesRecovered += file.Length;
-            }
-        }
-
-        return Task.FromResult(new MaintenanceResult
-        {
-            Success = true,
-            Summary = $"Retention enforcement: deleted {deletedFiles} files older than {retentionDays} days, recovered {bytesRecovered / 1024.0 / 1024.0:F2} MB",
-            TotalFiles = deletedFiles,
-            FilesProcessed = deletedFiles,
-            FilesSkipped = 0,
-            FilesFailed = 0,
-            TotalBytesScanned = bytesRecovered,
-            BytesSaved = bytesRecovered,
-            IssuesFound = 0,
-            IssuesResolved = 0
-        });
+        const string reason = "Retention is unavailable without host dependency and preservation checks. No files were deleted.";
+        execution.LogMessages.Add(reason);
+        return Task.FromResult(new MaintenanceResult { Success = false, Summary = reason });
     }
 
     // IArchiveMaintenanceService implementation

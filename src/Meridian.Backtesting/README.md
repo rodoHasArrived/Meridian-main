@@ -11,6 +11,10 @@ last_reviewed: 2026-12-21
 
 # src/Meridian.Backtesting
 
+Strategy Builder protects the first read through evidence publication with a shared reader
+lease. Its membership index detects lost records across restarts. Keep the Builder research
+directory and its independent lifecycle index together when restoring the data root.
+
 ### Retained-run portfolio study: empirical interval tail
 
 The Strategy portfolio study reports the empirical fifth percentile of unadjusted combined value
@@ -843,6 +847,7 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 <!-- source-roadmap-traceability:begin module=SRC-BACKTESTING -->
 | Roadmap item | Title |
 | --- | --- |
+| `W1-DATA-RETAIN-001` | Dependency-aware market-data retention and sealed research working sets |
 | `W3-CONT-001` | Research to paper continuity |
 | `W5-MASSET-001` | Multi-asset operational coverage proof lane |
 | `W6-BTSTUDIO-001` | Backtesting studio evidence loop |

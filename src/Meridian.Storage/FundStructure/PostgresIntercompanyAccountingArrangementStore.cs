@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Meridian.Contracts.FundStructure;
 using Npgsql;
 using NpgsqlTypes;
@@ -13,7 +12,7 @@ public sealed class PostgresIntercompanyAccountingArrangementStore : IIntercompa
     public PostgresIntercompanyAccountingArrangementStore(FundStructureStoreOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (!Regex.IsMatch(options.Schema, "^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant))
+        if (!PostgresIdentifier.IsValid(options.Schema))
             throw new ArgumentException("Fund-structure schema is invalid.", nameof(options));
         _options = new() { ConnectionString = options.ConnectionString, Schema = options.Schema.ToLowerInvariant() };
     }

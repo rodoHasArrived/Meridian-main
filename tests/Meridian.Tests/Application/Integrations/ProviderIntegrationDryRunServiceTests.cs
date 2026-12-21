@@ -79,6 +79,40 @@ public sealed class ProviderIntegrationDryRunServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RunManualCsvDryRunAsync_AppliesTheTrimUppercaseAliasLikeQuarantineReplay()
+    {
+        var store = new FileProviderIntegrationManifestStore(testRoot);
+        var baseline = CreateManifest();
+        var manifest = baseline with
+        {
+            FieldMappings =
+            [
+                .. baseline.FieldMappings.Select(mapping => mapping.TargetField == "security.cusip"
+                    ? mapping with { Transform = new TransformRuleDto("trimUppercase", new Dictionary<string, string>()) }
+                    : mapping)
+            ]
+        };
+        var connection = CreateConnection(manifest);
+        await store.SaveManifestAsync(manifest);
+        await store.SaveConnectionAsync(connection);
+        var service = new ProviderIntegrationDryRunService(store);
+
+        var result = await service.RunManualCsvDryRunAsync(
+            CreateRequest(
+                manifest,
+                connection,
+                """
+                account_id,cusip,quantity,as_of,source_id
+                A-100, 9128285m8 ,"1,234.50",06/16/2026,POS-1
+                """));
+
+        var staged = await store.ListStagingRecordsAsync(result.SyncRunId);
+        staged.Should().ContainSingle()
+            .Which.MappedRecord.GetProperty("security").GetProperty("cusip").GetString()
+            .Should().Be("9128285M8");
+    }
+
+    [Fact]
     public async Task RunManualCsvDryRunAsync_QuarantinesRowsMissingRequiredCanonicalFields()
     {
         var store = new FileProviderIntegrationManifestStore(testRoot);

@@ -44,6 +44,36 @@ public static partial class DirectLendingEndpoints
                 => ContractualCashFlowRunEndpoints.ListRunsAsync(context, ContractualCashFlowSubjectKinds.Loan, subjectId, jsonOptions))
             .WithContractualCashFlowRunListMetadata(ContractualCashFlowSubjectKinds.Loan, UserPermission.ViewDirectLending, UserPermission.ManageDirectLending);
 
+        group.MapPost("/{loanId:guid}/facility/preview", async (Guid loanId, FacilityPreviewRequest request, HttpContext context) =>
+        {
+            var service = ResolveService(context);
+            if (service is null)
+                return ServiceUnavailable();
+
+            var now = DateTimeOffset.UtcNow;
+            var loan = await service.GetLoanAsync(loanId, context.RequestAborted).ConfigureAwait(false);
+            if (loan is null)
+                return Results.NotFound();
+            var history = await service.GetHistoryAsync(loanId, context.RequestAborted).ConfigureAwait(false);
+            try
+            {
+                var result = FacilityPreviewCalculator.Calculate(loan, history, request, now);
+                return Results.Json(result, jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["facility"] = [ex.Message] });
+            }
+            catch (Exception ex) when (ex is JsonException or FormatException or KeyNotFoundException or InvalidOperationException or OverflowException)
+            {
+                return Results.BadRequest("Cannot project the supplied amounts or retained servicing evidence.");
+            }
+        })
+        .WithName("PreviewLoanFacility")
+        .RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending)
+        .RequireRateLimiting(UiEndpoints.DirectLendingMutationRateLimitPolicy)
+        .Produces<FacilityPreview>().Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status404NotFound);
+
         group.MapPost("/{loanId:guid}/projections/preview", async (Guid loanId, ContractualCashFlowRequest? request, HttpContext context) =>
         {
             if (request is null)

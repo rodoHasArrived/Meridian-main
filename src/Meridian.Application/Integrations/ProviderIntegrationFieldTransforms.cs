@@ -17,6 +17,68 @@ namespace Meridian.Application.Integrations;
 /// </remarks>
 internal static class ProviderIntegrationFieldTransforms
 {
+    /// <summary>
+    /// Applies a mapping's transform to one resolved source value. This is the only table of
+    /// transform names: every import path dispatches through it, so a manifest transform cannot be
+    /// honored by one path and skipped by another.
+    /// </summary>
+    /// <param name="readConditionValue">
+    /// Resolves another field of the same source record, for transforms that depend on one.
+    /// </param>
+    /// <returns>
+    /// The transformed value, or <see langword="null"/> when the value was rejected and an issue was
+    /// recorded. A mapping with no transform, or with a name this table does not list, returns the
+    /// value unchanged.
+    /// </returns>
+    public static object? Apply(
+        string value,
+        FieldMappingDto mapping,
+        Func<string, string?> readConditionValue,
+        List<ValidationIssueDto> issues)
+    {
+        var transformType = mapping.Transform?.Type.Trim();
+        if (string.IsNullOrWhiteSpace(transformType))
+        {
+            return value;
+        }
+
+        return transformType.ToLowerInvariant() switch
+        {
+            "trim" => value.Trim(),
+            "uppercase" or "trimuppercase" => value.Trim().ToUpperInvariant(),
+            "lowercase" or "trimlowercase" => value.Trim().ToLowerInvariant(),
+            "decimal" or "decimalparsing" => ParseDecimal(value, mapping.TargetField, issues),
+            "boolean" => ParseBoolean(value, mapping.TargetField, issues),
+            "json" => ParseJson(value, mapping.TargetField, issues),
+            "signedamount" => ParseSignedAmount(value, mapping, readConditionValue, issues),
+            "date" or "dateparsing" or "isodate" => ParseDate(value, mapping.TargetField, issues),
+            "enum" or "enummapping" => MapEnum(value, mapping, issues),
+            _ => value
+        };
+    }
+
+    /// <summary>
+    /// Maps a provider value through the transform's parameters, trying the trimmed value and then
+    /// its upper-case form, and recording <c>transform.enum.unmapped</c> when neither is listed.
+    /// </summary>
+    public static object? MapEnum(string value, FieldMappingDto mapping, List<ValidationIssueDto> issues)
+    {
+        var normalized = value.Trim();
+        if (mapping.Transform?.Parameters.TryGetValue(normalized, out var mapped) == true ||
+            mapping.Transform?.Parameters.TryGetValue(normalized.ToUpperInvariant(), out mapped) == true)
+        {
+            return mapped;
+        }
+
+        issues.Add(new ValidationIssueDto(
+            "transform.enum.unmapped",
+            ProviderIntegrationIssueSeverityDto.Critical,
+            $"Value '{value}' is not mapped to an allowed canonical value.",
+            mapping.TargetField,
+            "Add this provider value to the enum mapping before activation."));
+        return null;
+    }
+
     public static object? ParseBoolean(string value, string targetField, List<ValidationIssueDto> issues)
     {
         if (bool.TryParse(value.Trim(), out var parsed))
