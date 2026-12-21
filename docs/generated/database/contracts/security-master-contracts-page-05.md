@@ -2,11 +2,16 @@
 
 # `security-master-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 675. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 677. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeCatalog["ProviderAssetClassCodeCatalog"] {
+    }
+    class Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeProviders["ProviderAssetClassCodeProviders"] {
+        +IReadOnlyList~string~ All
+    }
     class Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeRoles["ProviderAssetClassCodeRoles"] {
     }
     class Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeTraits["ProviderAssetClassCodeTraits"] {
@@ -479,14 +484,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionReadinessDto["SecurityAssetProfilePromotionReadinessDto"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalDto["SecurityAssetProfilePromotionSignalDto"] {
-        +string Code
-        +string Detail
-        +string Label
-        +SecurityAssetProfilePromotionSignalSeverityDto Severity
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalSeverityDto["SecurityAssetProfilePromotionSignalSeverityDto"] {
-    }
     Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnit
     Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnitResolution
     Meridian_Contracts_SecurityMaster_RateUnitResolution_OutOfRange --> Meridian_Contracts_SecurityMaster_RateUnitSource
@@ -532,6 +529,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileLineageDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileLineageDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileGovernanceAuditEventDto
     Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionReadinessDto
-    Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalDto
-    Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalSeverityDto
 ```

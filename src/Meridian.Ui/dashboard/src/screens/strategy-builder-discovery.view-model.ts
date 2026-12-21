@@ -1,8 +1,10 @@
 // Decisions for the Strategy Builder's discovery panel: turning the form into a screen request,
 // and reading a screen result for display. Pure functions; state lives in
 // strategy-builder-discovery.state.ts.
-import { formatAmountWithCode, formatPercent, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatAmountWithCode, formatNumber, formatPercent, VALUE_STATE_LABELS } from "@/lib/format";
 import type {
+  EdgarReportingPeriod,
+  StrategyBuilderDiscoveryFact,
   StrategyBuilderDiscoveryRunHistoryEntry,
   StrategyBuilderDiscoverySavedScreen,
   StrategyBuilderDiscoveryComparison,
@@ -33,6 +35,8 @@ export interface DiscoveryMetricOption {
   level: boolean;
   /** Shown as a percentage. */
   fraction: boolean;
+  /** Read from the issuer's EDGAR filings rather than calculated from stored bars. */
+  reported?: boolean;
 }
 
 export const DISCOVERY_METRICS: readonly DiscoveryMetricOption[] = [
@@ -43,14 +47,51 @@ export const DISCOVERY_METRICS: readonly DiscoveryMetricOption[] = [
   { value: "MedianDollarVolume", label: "Median traded value", windowed: true, currency: true, level: false, fraction: false },
   { value: "TradedDayShare", label: "Share of days traded", windowed: true, currency: false, level: false, fraction: true },
   { value: "LastClose", label: "Last close", windowed: false, currency: true, level: true, fraction: false },
-  { value: "TrailingDividendYield", label: "Trailing dividend yield", windowed: false, currency: false, level: true, fraction: true }
+  { value: "TrailingDividendYield", label: "Trailing dividend yield", windowed: false, currency: false, level: true, fraction: true },
+  { value: "ReportedFact", label: "Reported fact (EDGAR)", windowed: false, currency: false, level: false, fraction: false, reported: true }
 ];
+
+/** Common issuer-reported values. Any us-gaap concept and reported unit may be typed. */
+export const REPORTED_FACT_PRESETS: readonly { concept: string; unit: string; period: EdgarReportingPeriod; label: string }[] = [
+  { concept: "NetIncomeLoss", unit: "USD", period: "Annual", label: "Net income (loss)" },
+  { concept: "Revenues", unit: "USD", period: "Annual", label: "Revenues" },
+  { concept: "EarningsPerShareDiluted", unit: "USD/shares", period: "Annual", label: "Diluted EPS" },
+  { concept: "NetCashProvidedByUsedInOperatingActivities", unit: "USD", period: "Annual", label: "Operating cash flow" },
+  { concept: "Assets", unit: "USD", period: "Instant", label: "Total assets" },
+  { concept: "Liabilities", unit: "USD", period: "Instant", label: "Total liabilities" },
+  { concept: "StockholdersEquity", unit: "USD", period: "Instant", label: "Stockholders' equity" }
+];
+
+export const REPORTING_PERIOD_LABELS: Record<EdgarReportingPeriod, string> = {
+  Annual: "Fiscal year",
+  Quarterly: "Fiscal quarter",
+  Instant: "Balance at a date"
+};
+
+/** The reported-fact fields a criterion or ranking draft carries. */
+export interface ReportedFactDraft {
+  concept: string;
+  unit: string;
+  period: EdgarReportingPeriod;
+}
+
+const XBRL_CONCEPT = /^[A-Za-z0-9_.-]{1,200}$/;
+const XBRL_UNIT = /^[A-Za-z0-9_./-]{1,200}$/;
+
+/** The fact a draft names, or what is wrong with it. */
+export function planFact(draft: ReportedFactDraft, where: string): { ok: true; fact: StrategyBuilderDiscoveryFact } | { ok: false; error: string } {
+  const concept = draft.concept.trim();
+  const unit = draft.unit.trim();
+  if (!XBRL_CONCEPT.test(concept)) return { ok: false, error: `${where} needs an XBRL concept such as NetIncomeLoss.` };
+  if (!XBRL_UNIT.test(unit)) return { ok: false, error: `${where} needs the reported unit, such as USD or USD/shares.` };
+  return { ok: true, fact: { concept, unit, period: draft.period, taxonomy: "us-gaap" } };
+}
 
 export function metricOption(metric: StrategyBuilderDiscoveryMetric): DiscoveryMetricOption {
   return DISCOVERY_METRICS.find((option) => option.value === metric) ?? DISCOVERY_METRICS[0];
 }
 
-export interface CriterionDraft {
+export interface CriterionDraft extends ReportedFactDraft {
   metric: StrategyBuilderDiscoveryMetric;
   comparison: StrategyBuilderDiscoveryComparison;
   /** As typed; percentages for fraction metrics. */
@@ -60,7 +101,7 @@ export interface CriterionDraft {
   currency: string;
 }
 
-export interface RankDraft {
+export interface RankDraft extends ReportedFactDraft {
   metric: StrategyBuilderDiscoveryMetric;
   direction: StrategyBuilderDiscoveryDirection;
   weight: string;
@@ -83,11 +124,11 @@ export interface DiscoveryForm {
 }
 
 export function createCriterionDraft(): CriterionDraft {
-  return { metric: "TotalReturn", comparison: "AtLeast", value: "0", upperValue: "", window: "252", currency: "USD" };
+  return { metric: "TotalReturn", comparison: "AtLeast", value: "0", upperValue: "", window: "252", currency: "USD", concept: "NetIncomeLoss", unit: "USD", period: "Annual" };
 }
 
 export function createRankDraft(): RankDraft {
-  return { metric: "TotalReturn", direction: "HigherIsBetter", weight: "1", window: "252", currency: "USD" };
+  return { metric: "TotalReturn", direction: "HigherIsBetter", weight: "1", window: "252", currency: "USD", concept: "Revenues", unit: "USD", period: "Annual" };
 }
 
 export function createDiscoveryForm(asOf: string): DiscoveryForm {
@@ -159,13 +200,17 @@ export function planDiscovery(form: DiscoveryForm): DiscoveryPlan {
     const window = option.windowed ? wholeNumber(draft.window, option.value === "AnnualizedVolatility" ? 2 : 1, 1260) : 1;
     if (window === null) return { ok: false, error: `${where} needs a window of 1 to 1,260 bars.` };
     if (option.currency && !draft.currency.trim()) return { ok: false, error: `${where} needs the currency its threshold is in.` };
+    const planned = option.reported ? planFact(draft, where) : null;
+    if (planned && "error" in planned) return { ok: false, error: planned.error };
+    const fact = planned && "fact" in planned ? planned.fact : null;
     criteria.push({
       metric: draft.metric,
       comparison: draft.comparison,
       value: value / scale,
       upperValue: upper === null ? null : upper / scale,
       window,
-      currency: option.currency ? draft.currency.trim().toUpperCase() : null
+      currency: option.currency ? draft.currency.trim().toUpperCase() : null,
+      ...(fact ? { fact } : {})
     });
   }
 
@@ -179,7 +224,13 @@ export function planDiscovery(form: DiscoveryForm): DiscoveryPlan {
     const window = option.windowed ? wholeNumber(draft.window, option.value === "AnnualizedVolatility" ? 2 : 1, 1260) : 1;
     if (window === null) return { ok: false, error: `${where} needs a window of 1 to 1,260 bars.` };
     if (option.currency && !draft.currency.trim()) return { ok: false, error: `${where} needs a currency.` };
-    ranking.push({ metric: draft.metric, direction: draft.direction, weight, window, currency: option.currency ? draft.currency.trim().toUpperCase() : null });
+    const planned = option.reported ? planFact(draft, where) : null;
+    if (planned && "error" in planned) return { ok: false, error: planned.error };
+    const fact = planned && "fact" in planned ? planned.fact : null;
+    ranking.push({
+      metric: draft.metric, direction: draft.direction, weight, window, currency: option.currency ? draft.currency.trim().toUpperCase() : null,
+      ...(fact ? { fact } : {})
+    });
   }
 
   const currencies = parseList(form.permittedCurrencies);
@@ -205,6 +256,12 @@ export function planDiscovery(form: DiscoveryForm): DiscoveryPlan {
 /** A metric value as read: a percentage for fractions, a grouped amount with its currency otherwise. */
 export function formatMetricValue(metric: StrategyBuilderDiscoveryMetricValue): string {
   if (metric.value === null || metric.value === undefined) return VALUE_STATE_LABELS.unavailable;
+  if (metricOption(metric.metric).reported) {
+    // Reported in the filer's unit: a currency code is shown as an amount, anything else as typed by the filer.
+    return /^[A-Z]{3}$/.test(metric.unit)
+      ? formatAmountWithCode(metric.value, metric.unit)
+      : `${formatNumber(metric.value, { maximumFractionDigits: 6 })} ${metric.unit}`;
+  }
   return metricOption(metric.metric).fraction
     ? formatPercent(metric.value * 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : formatAmountWithCode(metric.value, metric.unit);
@@ -212,6 +269,10 @@ export function formatMetricValue(metric: StrategyBuilderDiscoveryMetricValue): 
 
 export function metricLabel(metric: StrategyBuilderDiscoveryMetricValue): string {
   const option = metricOption(metric.metric);
+  if (option.reported && metric.fact) {
+    const period = metric.reported?.fiscalYear && metric.reported.fiscalPeriod ? ` ${metric.reported.fiscalPeriod} ${metric.reported.fiscalYear}` : "";
+    return `Reported ${metric.fact.concept}${period}`;
+  }
   return metric.window && option.windowed ? `${option.label} (${metric.window} bars)` : option.label;
 }
 

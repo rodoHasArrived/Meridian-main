@@ -33,30 +33,14 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
         var allFunds = await _store.GetAllFundsAsync(ct);
         var overrides = await _store.GetAllLiquidityOverridesAsync(ct);
 
-        IEnumerable<(Guid SecurityId, string DisplayName, string Currency, string? FundFamily,
-                     bool IsSweepEligible, int? WeightedAverageMaturityDays, bool HasLiquidityFee,
-                     bool IsActive, DateTimeOffset EffectiveFrom, DateTimeOffset? EffectiveTo, long Version)> results = allFunds;
-
-        if (query.ActiveOnly)
-            results = results.Where(static f => f.IsActive);
-
-        if (query.FundFamily is not null)
-        {
-            var normalized = NormalizeFamily(query.FundFamily);
-            results = results.Where(f =>
-                string.Equals(f.FundFamily, normalized, StringComparison.Ordinal));
-        }
-
-        if (query.IsSweepEligible.HasValue)
-            results = results.Where(f => f.IsSweepEligible == query.IsSweepEligible.Value);
-
-        if (query.HasLiquidityFee.HasValue)
-            results = results.Where(f => f.HasLiquidityFee == query.HasLiquidityFee.Value);
+        var family = MmfSearchRules.NormalizeFamily(query.FundFamily);
+        var results = allFunds.Where(f => MmfSearchRules.MatchesReference(
+            query, family, f.FundFamily, f.IsActive, f.IsSweepEligible, f.HasLiquidityFee));
 
         results = results.Where(f => MmfLiquidity.Matches(
             query, f.SecurityId, f.IsActive, f.WeightedAverageMaturityDays, overrides));
 
-        return results
+        return MmfSearchRules.Order(results, static f => f.DisplayName, static f => f.SecurityId)
             .Skip(query.Skip)
             .Take(query.Take)
             .Select(ToDto)
@@ -95,10 +79,11 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(normalizedFamilyName);
 
-        var family = NormalizeFamily(normalizedFamilyName)!;
+        var family = MmfSearchRules.NormalizeFamily(normalizedFamilyName)!;
         var allFunds = await _store.GetAllFundsAsync(ct);
-        var members = allFunds
-            .Where(f => string.Equals(f.FundFamily, family, StringComparison.Ordinal))
+        var members = MmfSearchRules.Order(
+                allFunds.Where(f => string.Equals(f.FundFamily, family, StringComparison.Ordinal)),
+                static f => f.DisplayName, static f => f.SecurityId)
             .Select(static f => f.SecurityId)
             .ToList();
 
@@ -136,10 +121,11 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(normalizedFamilyName);
 
-        var family = NormalizeFamily(normalizedFamilyName)!;
+        var family = MmfSearchRules.NormalizeFamily(normalizedFamilyName)!;
         var allFunds = await _store.GetAllFundsAsync(ct);
-        return allFunds
-            .Where(f => string.Equals(f.FundFamily, family, StringComparison.Ordinal))
+        return MmfSearchRules.Order(
+                allFunds.Where(f => string.Equals(f.FundFamily, family, StringComparison.Ordinal)),
+                static f => f.DisplayName, static f => f.SecurityId)
             .Select(ToDto)
             .ToArray();
     }
@@ -149,9 +135,10 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
         var allFunds = await _store.GetAllFundsAsync(ct);
         var overrides = await _store.GetAllLiquidityOverridesAsync(ct);
 
-        return allFunds
-            .Where(f => MmfLiquidity.Classify(f.SecurityId, f.IsActive, f.WeightedAverageMaturityDays, overrides)
-                == MmfLiquidityState.Liquid)
+        return MmfSearchRules.Order(
+            allFunds.Where(f => MmfLiquidity.Classify(f.SecurityId, f.IsActive, f.WeightedAverageMaturityDays, overrides)
+                == MmfLiquidityState.Liquid),
+            static f => f.DisplayName, static f => f.SecurityId)
             .Select(f => new MmfLiquidityDto(
                 f.SecurityId,
                 MmfLiquidityState.Liquid,
@@ -170,7 +157,4 @@ public sealed class PostgresMoneyMarketFundService : IMoneyMarketFundService, IM
                f.IsSweepEligible, f.WeightedAverageMaturityDays, f.HasLiquidityFee,
                f.IsActive ? "Active" : "Inactive",
                f.Version, f.EffectiveFrom, f.EffectiveTo);
-
-    private static string? NormalizeFamily(string? name) =>
-        string.IsNullOrWhiteSpace(name) ? null : name.Trim().ToUpperInvariant();
 }

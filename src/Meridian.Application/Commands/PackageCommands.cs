@@ -286,8 +286,20 @@ internal sealed class PackageCommands : ICliCommand
             {
                 Console.WriteLine($"  Name: {result.Manifest.Name}");
                 Console.WriteLine($"  Files: {result.Manifest.TotalFiles:N0}");
+                Console.WriteLine($"  Format: {result.Manifest.PackageVersion} (requires Meridian {result.Manifest.MinRequiredVersion})");
             }
-            _log.Information("Package validation passed: {PackagePath}", packagePath);
+
+            // VALID alone does not say whether bytes were checked; state the content coverage.
+            Console.WriteLine(result.ContentVerified
+                ? $"  Content: verified - {result.VerifiedFiles.Length:N0} file(s) match their manifest checksums"
+                : $"  Content: partially verified - {result.VerifiedFiles.Length:N0} file(s) match their checksums, " +
+                  $"{result.UnverifiedFiles.Length:N0} file(s) have no checksum to verify against");
+            foreach (var warning in result.Warnings)
+                Console.WriteLine($"  Warning: {warning}");
+
+            _log.Information(
+                "Package validation passed: {PackagePath} ({VerifiedFiles} verified, {UnverifiedFiles} unverified)",
+                packagePath, result.VerifiedFiles.Length, result.UnverifiedFiles.Length);
             return CliResult.Ok();
         }
 
@@ -307,6 +319,20 @@ internal sealed class PackageCommands : ICliCommand
             Console.WriteLine("\n  Missing Files:");
             foreach (var file in result.MissingFiles.Take(10))
                 Console.WriteLine($"    - {file}");
+        }
+
+        if (result.ContentErrors.Length > 0)
+        {
+            Console.WriteLine("\n  Content Errors:");
+            foreach (var error in result.ContentErrors.Take(10))
+                Console.WriteLine($"    - {error.FilePath}: {error.Message}");
+        }
+
+        if (result.UndeclaredEntries.Length > 0)
+        {
+            Console.WriteLine("\n  Entries Import Would Refuse:");
+            foreach (var entry in result.UndeclaredEntries.Take(10))
+                Console.WriteLine($"    - {entry}");
         }
 
         _log.Warning("Package validation failed: {PackagePath}", packagePath);

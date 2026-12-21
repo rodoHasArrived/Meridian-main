@@ -1,6 +1,6 @@
 using Meridian.Contracts.Banking;
-using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
+using static Meridian.FinancialOperations.Banking.PaymentCommandRules;
 
 namespace Meridian.FinancialOperations.Banking;
 
@@ -11,7 +11,6 @@ namespace Meridian.FinancialOperations.Banking;
 /// </summary>
 public sealed class InMemoryBankingService : IBankingService
 {
-    private const int MaximumRemediationReasonLength = 1_000;
     private readonly object _gate = new object();
     private readonly Dictionary<Guid, PendingPaymentDto> _pendingPayments = new();
     private readonly Dictionary<Guid, List<BankTransactionDto>> _bankTransactions = new();
@@ -35,36 +34,7 @@ public sealed class InMemoryBankingService : IBankingService
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
-        if (entityId == Guid.Empty)
-        {
-            throw new BankingException("Payment entity id is required.");
-        }
-
-        if (request.Amount <= 0m)
-        {
-            throw new BankingException("Payment amount must be positive.");
-        }
-
-        var currency = PaymentBankEvidenceFactory.NormalizeRequiredCurrency(request.Currency, "Payment");
-        var binding = PaymentBookOfRecordBinding.Resolve(request);
-
-        var pending = new PendingPaymentDto(
-            PendingPaymentId: Guid.NewGuid(),
-            EntityId: entityId,
-            Amount: request.Amount,
-            EffectiveDate: request.EffectiveDate,
-            ExternalRef: request.ExternalRef,
-            Notes: request.Notes,
-            Status: PaymentApprovalStatus.Pending,
-            ReviewedBy: null,
-            ReviewNotes: null,
-            InitiatedAt: DateTimeOffset.UtcNow,
-            ReviewedAt: null,
-            Currency: currency,
-            TenantId: binding.TenantId,
-            CompanyId: binding.CompanyId,
-            LedgerBookId: binding.LedgerBookId,
-            InitiatedBy: string.IsNullOrWhiteSpace(request.BoundInitiatedBy) ? null : request.BoundInitiatedBy.Trim());
+        var pending = CreatePending(entityId, request);
 
         lock (_gate)
         {
@@ -93,7 +63,10 @@ public sealed class InMemoryBankingService : IBankingService
         if (candidate is null)
             return null;
         if (candidate.Status == PaymentApprovalStatus.Pending)
+        {
+            PaymentApproverSeparation.EnsureIndependent(candidate, request.ReviewedBy);
             await PaymentBookOfRecordBinding.EnsureBookOfRecordAsync(_bookOfRecord, candidate, ct).ConfigureAwait(false);
+        }
 
         lock (_gate)
         {
@@ -102,16 +75,12 @@ public sealed class InMemoryBankingService : IBankingService
                 return null;
             }
 
-            if (pending.Status != PaymentApprovalStatus.Pending)
-            {
-                throw new BankingConflictException(
-                    $"Payment '{pendingPaymentId}' is not in Pending status (current: {pending.Status}).");
-            }
+            EnsurePendingForReview(pending);
 
+            PaymentApproverSeparation.EnsureIndependent(pending, request.ReviewedBy);
             _ = PaymentBankEvidenceFactory.NormalizeRequiredCurrency(
                 pending.Currency,
                 "Payment intent");
-            PaymentApproverSeparation.EnsureIndependent(pending, request.ReviewedBy);
 
             var approved = pending with
             {
@@ -137,53 +106,24 @@ public sealed class InMemoryBankingService : IBankingService
         var currency = PaymentBankEvidenceFactory.NormalizeRequiredCurrency(
             request.Currency,
             "Payment remediation");
-        if (string.IsNullOrWhiteSpace(request.RemediatedBy))
-            throw new BankingException("Payment currency remediation requires the human operator identity.");
-        if (string.IsNullOrWhiteSpace(request.Reason))
-            throw new BankingException("Payment currency remediation requires a reason.");
-        var reason = request.Reason.Trim();
-        if (reason.Length > MaximumRemediationReasonLength)
-        {
-            throw new BankingException(
-                $"Payment currency remediation reason cannot exceed {MaximumRemediationReasonLength} characters.");
-        }
+        var actor = NormalizeRemediationActor(request.RemediatedBy);
+        var reason = NormalizeRemediationReason(request.Reason);
 
         lock (_gate)
         {
             if (!_pendingPayments.TryGetValue(pendingPaymentId, out var pending))
                 return Task.FromResult<PendingPaymentDto?>(null);
-            if (pending.Status != PaymentApprovalStatus.Pending)
-            {
-                throw new BankingConflictException(
-                    $"Payment '{pendingPaymentId}' cannot be remediated after a review decision (current: {pending.Status}).");
-            }
-            if (pending.Currency is not null)
-            {
-                throw new BankingConflictException(
-                    $"Payment '{pendingPaymentId}' already has retained currency '{pending.Currency}'. Currency is immutable once set.");
-            }
+            EnsurePendingForCurrencyRemediation(pending);
 
             var remediated = pending with
             {
                 Currency = currency,
-                CurrencyRemediatedBy = request.RemediatedBy.Trim(),
+                CurrencyRemediatedBy = actor,
                 CurrencyRemediationReason = reason,
                 CurrencyRemediatedAt = DateTimeOffset.UtcNow,
             };
             _pendingPayments[pendingPaymentId] = remediated;
             return Task.FromResult<PendingPaymentDto?>(remediated);
-        }
-    }
-
-    private static void EnsureHumanOrigin(
-        Meridian.Contracts.Workstation.OperationsActionOriginDto actionOrigin,
-        string action)
-    {
-        if (!OperationsOriginGuard.IsHumanOperator(actionOrigin))
-        {
-            throw new BankingException(
-                OperationsOriginGuard.RefusalMessage(action),
-                OperationsOriginGuard.Refusal(action));
         }
     }
 
@@ -195,10 +135,7 @@ public sealed class InMemoryBankingService : IBankingService
         ArgumentNullException.ThrowIfNull(request);
         EnsureHumanOrigin(request.ActionOrigin, "reject payments");
         ct.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(request.Reason))
-        {
-            throw new BankingException("Rejection reason is required.");
-        }
+        var reason = NormalizeRejectionReason(request.Reason);
 
         lock (_gate)
         {
@@ -207,17 +144,13 @@ public sealed class InMemoryBankingService : IBankingService
                 return Task.FromResult<PendingPaymentDto?>(null);
             }
 
-            if (pending.Status != PaymentApprovalStatus.Pending)
-            {
-                throw new BankingConflictException(
-                    $"Payment '{pendingPaymentId}' is not in Pending status (current: {pending.Status}).");
-            }
+            EnsurePendingForReview(pending);
 
             var rejected = pending with
             {
                 Status = PaymentApprovalStatus.Rejected,
                 ReviewedBy = request.ReviewedBy,
-                ReviewNotes = request.Reason.Trim(),
+                ReviewNotes = reason,
                 ReviewedAt = DateTimeOffset.UtcNow
             };
             _pendingPayments[pendingPaymentId] = rejected;
@@ -251,11 +184,7 @@ public sealed class InMemoryBankingService : IBankingService
                 return Task.FromResult<BankTransactionDto?>(null);
             }
 
-            if (pending.Status != PaymentApprovalStatus.Approved)
-            {
-                throw new BankingException(
-                    $"Payment '{pendingPaymentId}' must be approved before bank confirmation, return, or reversal evidence is recorded.");
-            }
+            PaymentCommandRules.EnsureApprovedForEvidence(pending);
 
             var transaction = PaymentBankEvidenceFactory.Create(pending, request);
             var evidenceKey = (pendingPaymentId, transaction.EvidenceId!);
@@ -287,18 +216,7 @@ public sealed class InMemoryBankingService : IBankingService
         ct.ThrowIfCancellationRequested();
         lock (_gate)
         {
-            IEnumerable<PendingPaymentDto> query = _pendingPayments.Values
-                .Where(static p => p.Status == PaymentApprovalStatus.Pending);
-
-            if (entityId.HasValue)
-            {
-                query = query.Where(p => p.EntityId == entityId.Value);
-            }
-
-            IReadOnlyList<PendingPaymentDto> result = query
-                .OrderByDescending(static p => p.InitiatedAt)
-                .ToArray();
-            return Task.FromResult(result);
+            return Task.FromResult(SelectPending(_pendingPayments.Values, entityId));
         }
     }
 

@@ -371,6 +371,17 @@ This folder owns browser workstation packaging and host-served assets. Active so
 
 ## Important workflows
 
+An empty quote removes both ticket shortcuts and no longer counts toward watchlist coverage.
+The live quote matrix and ticket compare the latest publication times, then use sequence numbers
+within a stream. Withdrawn sides cannot trigger price alerts. Two sides are required for a
+midpoint or spread. Session and trade views retain fractional shares and label the reported
+quote-size basis when known. Snapshot capture time orders effective prints and session totals
+even when the BBO timestamp does not advance. Cancelled prints cannot reappear from late polls.
+
+The browser live-data contracts carry optional trade and quote origin records. Quote sides retain
+independent venue evidence and the provider size unit. The effective trade size is decimal.
+Only a supplied `exactSize` indicates that the provider reported an exact share quantity.
+
 Workstation amounts follow the dashboard README's value-state rules: an amount is a value, a confirmed
 zero, "Not available", "n/a" or "No access", and is never rendered as 0 or `$` when the source did not
 supply it. The browser close cockpit refuses to send a report-package request with missing inputs.

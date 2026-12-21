@@ -95,6 +95,45 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task McpListReconciliationBreaks_TeamAssigneeAndCounterpartyFilters_NarrowTheServerResult()
+    {
+        // The tool advertises these three filters. The endpoint used to bind only status, fund account
+        // and ledger book, so "breaks assigned to ops lead" returned every break in scope.
+        var breaks = new[]
+        {
+            McpBreak("brk-lead-treasury", "company-a", ReconciliationBreakQueueStatus.Open, 100m)
+                with { AssignedTo = "ops lead", Team = "Treasury", Counterparty = "Prime Broker One" },
+            McpBreak("brk-analyst-treasury", "company-a", ReconciliationBreakQueueStatus.Open, 200m)
+                with { AssignedTo = "analyst", Team = "Treasury", Counterparty = "Custodian Two" },
+            McpBreak("brk-unassigned", "company-a", ReconciliationBreakQueueStatus.Open, 300m),
+            McpBreak("brk-other-company", "company-b", ReconciliationBreakQueueStatus.Open, 400m)
+                with { AssignedTo = "ops lead", Team = "Treasury", Counterparty = "Prime Broker One" },
+        };
+        await using var app = await CreateMcpAuthenticationHostAsync(Guid.NewGuid(), Guid.NewGuid(), new int[1],
+            configureServices: services => services.AddSingleton(McpBreakQueue(breaks)),
+            mapEndpoints: app => app.MapExecutionEndpoints(ServerJsonOptions));
+        using var http = app.GetTestClient();
+        http.BaseAddress = new Uri("https://localhost/");
+        var alice = new OperationsTools(new LedgerApiClient(http, new("alice", McpFixturePassword)));
+
+        async Task<string?[]> IdsAsync(string? team = null, string? assignee = null, string? counterparty = null)
+        {
+            using var document = JsonDocument.Parse(await alice.ListReconciliationBreaksAsync(
+                team: team, assignee: assignee, counterparty: counterparty));
+            return document.RootElement.EnumerateArray().Select(row => row.GetProperty("breakId").GetString()).ToArray();
+        }
+
+        (await IdsAsync(assignee: "OPS LEAD")).Should().Equal(["brk-lead-treasury"],
+            "the assignee filter is case-insensitive and never reaches into another company");
+        (await IdsAsync(team: "treasury")).Should().BeEquivalentTo("brk-lead-treasury", "brk-analyst-treasury");
+        (await IdsAsync(counterparty: "Custodian Two")).Should().Equal("brk-analyst-treasury");
+        (await IdsAsync(team: "Treasury", assignee: "analyst", counterparty: "Prime Broker One")).Should().BeEmpty(
+            "filters combine with AND");
+        (await IdsAsync(assignee: "nobody")).Should().BeEmpty("an unmatched filter is an empty result, not the whole queue");
+        (await IdsAsync()).Should().BeEquivalentTo("brk-lead-treasury", "brk-analyst-treasury", "brk-unassigned");
+    }
+
+    [Fact]
     public async Task McpSetupReadiness_ReadsTheHostEvaluatedPlanThroughTheOperatorSession_WithoutWritingProgress()
     {
         using var artifacts = Meridian.Testing.TestArtifactDirectory.Create(nameof(McpSetupReadiness_ReadsTheHostEvaluatedPlanThroughTheOperatorSession_WithoutWritingProgress));

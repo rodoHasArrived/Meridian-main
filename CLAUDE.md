@@ -4,6 +4,8 @@ This file is intentionally short. Keep it focused on actionable, high-signal ins
 Claude-compatible assistants. Use the linked AI indexes for broad repository navigation instead
 of copying generated trees into this file.
 
+**Last verified:** 2026-12-16
+
 ## What Meridian Is
 
 Meridian is a .NET 10 trading and operational-finance platform with fund operations as a first-class specialization and:

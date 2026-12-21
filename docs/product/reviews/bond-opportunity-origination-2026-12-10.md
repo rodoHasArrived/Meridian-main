@@ -67,6 +67,10 @@ Effort estimates assume one developer and count engineering work after external 
 
 ## Ranked decisions
 
+Follow-up: shortlisted peers now expose explicit retained quote selection and quote input coverage.
+This is not O04's full preflight: terms, cutoffs and other model inputs remain unknown until the
+shared calculation validates them. See the [operator workflow](../../operators/bond-workflows.md#compare-quotes-and-supply-market-inputs).
+
 | Rank | Opportunity | Simpler alternative challenged and disposition |
 | --- | --- | --- |
 | 1 | O01. Direct bond discovery | A help link to the existing nested panel still requires knowing a starting bond. Expose the same server screen directly. |

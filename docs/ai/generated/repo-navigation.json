@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T07:03:36Z",
+  "generatedAt": "2026-12-19T22:44:06Z",
   "generatorVersion": "1.2",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -692,6 +692,8 @@
       "projectReferences": [
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.FSharp.Ledger",
+        "Meridian.FSharp.Trading",
         "Meridian.Instruments",
         "Meridian.Platform",
         "Meridian.ProcessIsolation",
@@ -843,6 +845,8 @@
         "Meridian.Contracts",
         "Meridian.Core",
         "Meridian.Execution.Sdk",
+        "Meridian.FSharp.Ledger",
+        "Meridian.FSharp.Trading",
         "Meridian.Ledger",
         "Meridian.Storage",
         "Meridian.Storage.Accounting"
@@ -1500,7 +1504,9 @@
       "keyContracts": [
         "src/Meridian.FSharp.Trading"
       ],
-      "projectReferences": [],
+      "projectReferences": [
+        "Meridian.Execution.Sdk"
+      ],
       "relatedDocs": [
         "docs/ai/claude/CLAUDE.fsharp.md"
       ]
@@ -1814,6 +1820,8 @@
       "projectReferences": [
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.FSharp.Ledger",
+        "Meridian.FSharp.Trading",
         "Meridian.Instruments",
         "Meridian.Platform",
         "Meridian.ProcessIsolation",
@@ -1921,6 +1929,8 @@
         "Meridian.Contracts",
         "Meridian.Core",
         "Meridian.Execution.Sdk",
+        "Meridian.FSharp.Ledger",
+        "Meridian.FSharp.Trading",
         "Meridian.Ledger",
         "Meridian.Storage",
         "Meridian.Storage.Accounting"
@@ -1974,7 +1984,9 @@
       "area": "source",
       "catalogued": true,
       "subsystem": "domain-ledger-fsharp",
-      "projectReferences": []
+      "projectReferences": [
+        "Meridian.Execution.Sdk"
+      ]
     },
     {
       "name": "Meridian.FinancialOperations",
@@ -3377,6 +3389,242 @@
       "recommendedAgent": "repo-navigation-agent"
     },
     {
+      "id": "order-execution",
+      "title": "Order management, gateways, and paper or live execution",
+      "description": "Use for order intents, the order management system, brokerage or paper gateways, fills, amendments, cancellation, and the kill switch. An accepted request is not a confirmed external outcome, and a strategy signal is not an authorized order.",
+      "keywords": [
+        "order",
+        "orders",
+        "oms",
+        "order management",
+        "execution",
+        "gateway",
+        "paper trading",
+        "kill switch",
+        "amendment",
+        "cancellation",
+        "brokerage"
+      ],
+      "subsystems": [
+        "execution-risk"
+      ],
+      "subsystemTitles": [
+        "Execution, Risk, and Strategies"
+      ],
+      "startProjects": [
+        "Meridian.Execution",
+        "Meridian.Execution.Sdk"
+      ],
+      "startSymbols": [
+        {
+          "name": "IOrderGateway",
+          "path": "src/Meridian.Execution/Interfaces/IOrderGateway.cs",
+          "reason": "Primary execution abstraction for routing order-flow investigations."
+        }
+      ],
+      "authoritativeDocs": [
+        "src/Meridian.Execution/README.md",
+        "docs/domain/strategy-order-execution.md",
+        "docs/reference/oms-ems-integration.md",
+        "docs/reference/high-consequence-api-contracts.md"
+      ],
+      "recommendedSkill": "meridian-code-review",
+      "recommendedAgent": "code-review-agent"
+    },
+    {
+      "id": "pre-trade-risk",
+      "title": "Pre-trade risk rules, limits, and circuit breakers",
+      "description": "Use for risk rule changes, exposure or position limits, margin and buying-power checks, and circuit-breaker behavior. Buying power is not available cash, and passing a risk rule does not authorize execution.",
+      "keywords": [
+        "risk",
+        "pre-trade",
+        "risk rule",
+        "risk limit",
+        "position limit",
+        "exposure limit",
+        "circuit breaker",
+        "margin",
+        "buying power"
+      ],
+      "subsystems": [
+        "execution-risk"
+      ],
+      "subsystemTitles": [
+        "Execution, Risk, and Strategies"
+      ],
+      "startProjects": [
+        "Meridian.Risk",
+        "Meridian.Execution"
+      ],
+      "startSymbols": [
+        {
+          "name": "IRiskRule",
+          "path": "src/Meridian.Risk/IRiskRule.cs",
+          "reason": "Key contract for pre-trade risk validation work."
+        }
+      ],
+      "authoritativeDocs": [
+        "src/Meridian.Risk/README.md",
+        "docs/domain/strategy-order-execution.md",
+        "docs/domain/brokerage-account-snapshot.md"
+      ],
+      "recommendedSkill": "meridian-code-review",
+      "recommendedAgent": "code-review-agent"
+    },
+    {
+      "id": "backtesting-work",
+      "title": "Backtesting engine, fill models, and research runs",
+      "description": "Use for the replay engine, fill and slippage models, walk-forward and batch runs, preflight, and QuantScript research. Simulated results are not actual results; keep point-in-time inputs and corporate-action adjustment explicit.",
+      "keywords": [
+        "backtest",
+        "backtests",
+        "backtesting",
+        "fill model",
+        "slippage",
+        "walk-forward",
+        "simulation",
+        "quantscript",
+        "preflight",
+        "decision study"
+      ],
+      "subsystems": [
+        "backtesting-research"
+      ],
+      "subsystemTitles": [
+        "Backtesting and Strategy Analytics"
+      ],
+      "startProjects": [
+        "Meridian.Backtesting",
+        "Meridian.Backtesting.Sdk",
+        "Meridian.QuantScript"
+      ],
+      "startSymbols": [],
+      "authoritativeDocs": [
+        "src/Meridian.Backtesting/README.md",
+        "docs/reference/backtest-preflight-and-stage-telemetry.md",
+        "docs/reference/decision-studies.md"
+      ],
+      "recommendedSkill": "meridian-code-review",
+      "recommendedAgent": "code-review-agent"
+    },
+    {
+      "id": "strategy-lifecycle",
+      "title": "Strategy runs, reviews, and promotion",
+      "description": "Use for strategy run storage, run review and the review queue, revision assessment, paper sessions, and the promotion gate. Promotion eligibility is not execution authority.",
+      "keywords": [
+        "strategy",
+        "strategies",
+        "promotion",
+        "strategy run",
+        "run review",
+        "review queue",
+        "paper session",
+        "revision"
+      ],
+      "subsystems": [
+        "execution-risk"
+      ],
+      "subsystemTitles": [
+        "Execution, Risk, and Strategies"
+      ],
+      "startProjects": [
+        "Meridian.Strategies",
+        "Meridian.Mcp"
+      ],
+      "startSymbols": [
+        {
+          "name": "IStrategyLifecycle",
+          "path": "src/Meridian.Strategies/Interfaces/IStrategyLifecycle.cs",
+          "reason": "Primary lifecycle abstraction for strategy run work."
+        }
+      ],
+      "authoritativeDocs": [
+        "src/Meridian.Strategies/README.md",
+        "docs/reference/strategy-promotion-history.md",
+        "docs/domain/strategy-order-execution.md",
+        "src/Meridian.Mcp/README.md"
+      ],
+      "recommendedSkill": "meridian-code-review",
+      "recommendedAgent": "code-review-agent"
+    },
+    {
+      "id": "ci-workflows",
+      "title": "GitHub Actions, the quality gate, and CI ratchets",
+      "description": "Use for a red check, workflow or composite-action edits, ratchet failures, and CI governance. CI governance changes require human review.",
+      "keywords": [
+        "ci",
+        "github actions",
+        "quality-gate",
+        "quality gate",
+        "workflow hygiene",
+        "red check",
+        "ratchet",
+        "dependabot"
+      ],
+      "subsystems": [],
+      "subsystemTitles": [],
+      "startProjects": [],
+      "startSymbols": [],
+      "authoritativeDocs": [
+        "docs/engineering/ci-cd-optimization.md",
+        "docs/ai/claude/CLAUDE.actions.md",
+        "docs/ai/ai-known-errors.md"
+      ],
+      "recommendedSkill": "meridian-ci-cd",
+      "recommendedAgent": "bug-fix-agent"
+    },
+    {
+      "id": "documentation",
+      "title": "Documentation, generated docs, and AI guidance",
+      "description": "Use when updating or reconciling docs, READMEs, generated documentation, or assistant guidance. Change the generator or source, not a generated output.",
+      "keywords": [
+        "docs",
+        "documentation",
+        "readme",
+        "stale docs",
+        "generated docs",
+        "guidance"
+      ],
+      "subsystems": [],
+      "subsystemTitles": [],
+      "startProjects": [],
+      "startSymbols": [],
+      "authoritativeDocs": [
+        "docs/README.md",
+        "docs/documentation-ownership.md",
+        "docs/engineering/generated-output-delivery.md"
+      ],
+      "recommendedSkill": "meridian-docs",
+      "recommendedAgent": "documentation-agent"
+    },
+    {
+      "id": "test-writing",
+      "title": "Writing and repairing tests",
+      "description": "Use when the task is test coverage itself: missing regression tests, a flaky test, fixtures, or proving how Meridian handles a scenario. A run that executed zero tests is not evidence.",
+      "keywords": [
+        "unit test",
+        "unit tests",
+        "regression test",
+        "regression tests",
+        "test coverage",
+        "missing coverage",
+        "flaky test",
+        "flaky",
+        "xunit",
+        "test fixture"
+      ],
+      "subsystems": [],
+      "subsystemTitles": [],
+      "startProjects": [],
+      "startSymbols": [],
+      "authoritativeDocs": [
+        "docs/ai/claude/CLAUDE.testing.md",
+        "docs/ai/ai-known-errors.md"
+      ],
+      "recommendedSkill": "meridian-test-writer",
+      "recommendedAgent": "test-writer-agent"
+    },
+    {
       "id": "accounting-operations",
       "title": "Accounting preparation, reconciliation, and close",
       "description": "Trace governed accounting preparation and reconciliation into the ledger without treating projections as posted journals.",
@@ -3679,6 +3927,16 @@
     },
     {
       "from": "Meridian.Backtesting",
+      "to": "Meridian.FSharp.Ledger",
+      "reason": "Meridian.Backtesting references Meridian.FSharp.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.Backtesting",
+      "to": "Meridian.FSharp.Trading",
+      "reason": "Meridian.Backtesting references Meridian.FSharp.Trading directly via project reference."
+    },
+    {
+      "from": "Meridian.Backtesting",
       "to": "Meridian.Instruments",
       "reason": "Meridian.Backtesting references Meridian.Instruments directly via project reference."
     },
@@ -3814,6 +4072,16 @@
     },
     {
       "from": "Meridian.Execution",
+      "to": "Meridian.FSharp.Ledger",
+      "reason": "Meridian.Execution references Meridian.FSharp.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.Execution",
+      "to": "Meridian.FSharp.Trading",
+      "reason": "Meridian.Execution references Meridian.FSharp.Trading directly via project reference."
+    },
+    {
+      "from": "Meridian.Execution",
       "to": "Meridian.Ledger",
       "reason": "Meridian.Execution references Meridian.Ledger directly via project reference."
     },
@@ -3861,6 +4129,11 @@
       "from": "Meridian.FSharp.DirectLending.Aggregates",
       "to": "Meridian.FSharp",
       "reason": "Meridian.FSharp.DirectLending.Aggregates references Meridian.FSharp directly via project reference."
+    },
+    {
+      "from": "Meridian.FSharp.Trading",
+      "to": "Meridian.Execution.Sdk",
+      "reason": "Meridian.FSharp.Trading references Meridian.Execution.Sdk directly via project reference."
     },
     {
       "from": "Meridian.FinancialOperations",
@@ -4505,324 +4778,324 @@
   ],
   "recentChanges": [
     {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/account-dedication-panel.tsx",
+      "path": "src/Meridian.Ui/dashboard/README.md",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T06:22:07+00:00",
-      "lastCommit": "1512c885",
-      "lastSummary": "Format retained proposal timestamps with the shared formatter",
-      "touches": 3
+      "lastModified": "2026-12-18T16:54:57+00:00",
+      "lastCommit": "524c6c0b",
+      "lastSummary": "Enforce dashboard lint warning ceiling",
+      "touches": 64
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/types/asset-liability.types.ts",
+      "path": "src/Meridian.Ui/dashboard/package.json",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:37:05+00:00",
-      "lastCommit": "a23f9220",
-      "lastSummary": "ALM dedication: bound new money so funding limits can be infeasible",
-      "touches": 6
+      "lastModified": "2026-12-18T16:54:57+00:00",
+      "lastCommit": "524c6c0b",
+      "lastSummary": "Enforce dashboard lint warning ceiling",
+      "touches": 39
     },
     {
-      "path": "src/Meridian.Optimization/CashFlowMatching/CashFlowMatchingOptimizer.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-14T05:37:05+00:00",
-      "lastCommit": "a23f9220",
-      "lastSummary": "ALM dedication: bound new money so funding limits can be infeasible",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Contracts/FixedIncome/AssetLiabilityDedicationDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-14T05:37:05+00:00",
-      "lastCommit": "a23f9220",
-      "lastSummary": "ALM dedication: bound new money so funding limits can be infeasible",
+      "path": "src/Meridian.Ui/dashboard/src/screens/portfolio-holdings-migration-screen.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-18T15:29:25+00:00",
+      "lastCommit": "6e5ee593",
+      "lastSummary": "Fix holdings migration screenshot copy",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Instruments/FixedIncome/AssetLiabilityDedicationService.cs",
-      "subsystem": "Instrument economics, reference data, and cash-flow projections",
-      "lastModified": "2026-12-14T05:37:05+00:00",
-      "lastCommit": "a23f9220",
-      "lastSummary": "ALM dedication: bound new money so funding limits can be infeasible",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/account-dedication-panel.test.tsx",
+      "path": "src/Meridian.Ui/dashboard/src/screens/portfolio-holdings-migration-screen.tsx",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:37:05+00:00",
-      "lastCommit": "a23f9220",
-      "lastSummary": "ALM dedication: bound new money so funding limits can be infeasible",
+      "lastModified": "2026-12-18T15:29:25+00:00",
+      "lastCommit": "6e5ee593",
+      "lastSummary": "Fix holdings migration screenshot copy",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-14T05:16:50+00:00",
-      "lastCommit": "565b5b41",
-      "lastSummary": "ALM: dedicated funding proposals over existing holdings and Security Master candidates (alm-dedication-v1)",
-      "touches": 24
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ObligationAgenda.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-18T11:20:27-07:00",
+      "lastCommit": "61a5bef5",
+      "lastSummary": "Refactor book scope resolution with error handling",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Instruments/README.md",
-      "subsystem": "Instrument economics, reference data, and cash-flow projections",
-      "lastModified": "2026-12-14T05:16:50+00:00",
-      "lastCommit": "565b5b41",
-      "lastSummary": "ALM: dedicated funding proposals over existing holdings and Security Master candidates (alm-dedication-v1)",
-      "touches": 8
-    },
-    {
-      "path": "src/Meridian.Optimization/README.md",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-14T05:16:50+00:00",
-      "lastCommit": "565b5b41",
-      "lastSummary": "ALM: dedicated funding proposals over existing holdings and Security Master candidates (alm-dedication-v1)",
+      "path": "src/Meridian.Ui.Shared/Services/FinancialObligationAgendaComposer.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-18T11:20:17-07:00",
+      "lastCommit": "0f0c0516",
+      "lastSummary": "Refactor IsDividend method for better clarity",
       "touches": 4
     },
     {
-      "path": "src/Meridian.Instruments/Meridian.Instruments.csproj",
-      "subsystem": "Instrument economics, reference data, and cash-flow projections",
-      "lastModified": "2026-12-14T05:16:50+00:00",
-      "lastCommit": "565b5b41",
-      "lastSummary": "ALM: dedicated funding proposals over existing holdings and Security Master candidates (alm-dedication-v1)",
+      "path": "src/Meridian.Ui/dashboard/src/screens/obligation-agenda-screen.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-18T11:20:07-07:00",
+      "lastCommit": "77e43665",
+      "lastSummary": "Reset loaded state to null before fetching agenda",
       "touches": 3
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AssetLiability.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:16:50+00:00",
-      "lastCommit": "565b5b41",
-      "lastSummary": "ALM: dedicated funding proposals over existing holdings and Security Master candidates (alm-dedication-v1)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/lib/api/asset-liability.api.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:16:50+00:00",
-      "lastCommit": "565b5b41",
-      "lastSummary": "ALM: dedicated funding proposals over existing holdings and Security Master candidates (alm-dedication-v1)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/BondWorkflowServiceRegistration.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:16:50+00:00",
-      "lastCommit": "565b5b41",
-      "lastSummary": "ALM: dedicated funding proposals over existing holdings and Security Master candidates (alm-dedication-v1)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/account-bond-planning-panel.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:16:50+00:00",
-      "lastCommit": "565b5b41",
-      "lastSummary": "ALM: dedicated funding proposals over existing holdings and Security Master candidates (alm-dedication-v1)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/loan-book-screen.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:06:49+00:00",
-      "lastCommit": "500566f5",
-      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/loan-book-screen.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:06:49+00:00",
-      "lastCommit": "500566f5",
-      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Application/DirectLending/LoanObligationAgendaReader.cs",
+      "path": "src/Meridian.Contracts/CashFlows/Arrangements/FinancialArrangementRateShifts.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-14T05:06:49+00:00",
-      "lastCommit": "500566f5",
-      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
+      "lastModified": "2026-12-18T10:28:23-07:00",
+      "lastCommit": "64e0f37c",
+      "lastSummary": "Allow null trimming for IndexName in FinancialArrangementRateShifts",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/financial-arrangement-sensitivity-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-18T10:27:50-07:00",
+      "lastCommit": "790df780",
+      "lastSummary": "Enhance input change handlers for discount rate and pins",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/loan-obligation-agenda-panel.test.tsx",
+      "path": "src/Meridian.Ui.Shared/Services/StrategyRunReviewPacketService.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:06:49+00:00",
-      "lastCommit": "500566f5",
-      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
-      "touches": 2
+      "lastModified": "2026-12-18T09:27:58-07:00",
+      "lastCommit": "651a9fc8",
+      "lastSummary": "Potential fix for pull request finding 'CodeQL / Log entries created from user input'",
+      "touches": 31
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/loan-obligation-agenda-panel.tsx",
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/period-comparison-panel.test.tsx",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:06:49+00:00",
-      "lastCommit": "500566f5",
-      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
-      "touches": 2
+      "lastModified": "2026-12-18T06:24:09+00:00",
+      "lastCommit": "051e723a",
+      "lastSummary": "Expose historical run attribution comparisons",
+      "touches": 29
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/loan-obligation-agenda.view-model.ts",
+      "path": "src/Meridian.Ui/dashboard/src/screens/portfolio-screen.attribution-comparison.tsx",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:06:49+00:00",
-      "lastCommit": "500566f5",
-      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
-      "touches": 2
+      "lastModified": "2026-12-18T06:24:09+00:00",
+      "lastCommit": "051e723a",
+      "lastSummary": "Expose historical run attribution comparisons",
+      "touches": 29
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/loan-obligations-panel.tsx",
+      "path": "src/Meridian.Ui/dashboard/scripts/e2e-attribution-history.mjs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T05:06:49+00:00",
-      "lastCommit": "500566f5",
-      "lastSummary": "Qualify partial debt coverage and keep agenda dates when opening a facility",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T04:57:09+00:00",
-      "lastCommit": "01c2202e",
-      "lastSummary": "Keep host risk values private without upgrading unexplained execution controls",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.AuditControlGate.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T04:57:09+00:00",
-      "lastCommit": "01c2202e",
-      "lastSummary": "Keep host risk values private without upgrading unexplained execution controls",
+      "lastModified": "2026-12-18T06:24:09+00:00",
+      "lastCommit": "051e723a",
+      "lastSummary": "Expose historical run attribution comparisons",
       "touches": 1
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T03:13:09+00:00",
-      "lastCommit": "bebeab9c",
-      "lastSummary": "Isolate Trading reads and report account book availability",
-      "touches": 5
+      "path": "src/Meridian.Backtesting/README.md",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-17T23:55:53+00:00",
+      "lastCommit": "c4c2f7de",
+      "lastSummary": "Add retained-run analytics and calendar verification",
+      "touches": 38
     },
     {
-      "path": "src/Meridian.Contracts/Workstation/WorkstationBootstrapDtos.cs",
+      "path": "src/Meridian.Contracts/README.md",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-14T03:13:09+00:00",
-      "lastCommit": "bebeab9c",
-      "lastSummary": "Isolate Trading reads and report account book availability",
-      "touches": 4
+      "lastModified": "2026-12-17T23:55:53+00:00",
+      "lastCommit": "c4c2f7de",
+      "lastSummary": "Add retained-run analytics and calendar verification",
+      "touches": 38
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorInbox.cs",
+      "path": "src/Meridian.Ui/dashboard/src/types/strategy-lifecycle.ts",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T03:13:09+00:00",
-      "lastCommit": "bebeab9c",
-      "lastSummary": "Isolate Trading reads and report account book availability",
-      "touches": 4
+      "lastModified": "2026-12-17T23:55:53+00:00",
+      "lastCommit": "c4c2f7de",
+      "lastSummary": "Add retained-run analytics and calendar verification",
+      "touches": 31
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Trading.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T03:13:09+00:00",
-      "lastCommit": "bebeab9c",
-      "lastSummary": "Isolate Trading reads and report account book availability",
-      "touches": 4
+      "path": "src/Meridian.Backtesting/Meridian.Backtesting.csproj",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-17T23:55:53+00:00",
+      "lastCommit": "c4c2f7de",
+      "lastSummary": "Add retained-run analytics and calendar verification",
+      "touches": 30
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/types/workstation-3.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T03:13:09+00:00",
-      "lastCommit": "bebeab9c",
-      "lastSummary": "Isolate Trading reads and report account book availability",
-      "touches": 4
+      "path": "src/Meridian.Platform/README.md",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-17T23:55:53+00:00",
+      "lastCommit": "c4c2f7de",
+      "lastSummary": "Add retained-run analytics and calendar verification",
+      "touches": 29
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.CrossScreenCounts.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T03:13:09+00:00",
-      "lastCommit": "bebeab9c",
-      "lastSummary": "Isolate Trading reads and report account book availability",
-      "touches": 2
+      "path": "src/Meridian.Platform/Scheduling/TradingCalendar.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-17T23:55:53+00:00",
+      "lastCommit": "c4c2f7de",
+      "lastSummary": "Add retained-run analytics and calendar verification",
+      "touches": 29
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T03:13:09+00:00",
-      "lastCommit": "bebeab9c",
-      "lastSummary": "Isolate Trading reads and report account book availability",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/ExecutionAuditPublicProjection.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T03:13:09+00:00",
-      "lastCommit": "bebeab9c",
-      "lastSummary": "Isolate Trading reads and report account book availability",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/TradingOperatorReadinessService.AccountingHandoff.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T03:13:09+00:00",
-      "lastCommit": "bebeab9c",
-      "lastSummary": "Isolate Trading reads and report account book availability",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/hooks/use-workstation-data.test.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:30:13+00:00",
-      "lastCommit": "0d8af594",
-      "lastSummary": "Clear denied household data and refuse unsafe legacy portfolio values",
+      "path": "src/Meridian.Backtesting/RunStudies/StrategyRunPortfolioStudyService.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-17T23:55:53+00:00",
+      "lastCommit": "c4c2f7de",
+      "lastSummary": "Add retained-run analytics and calendar verification",
       "touches": 5
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/hooks/use-workstation-data.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:30:13+00:00",
-      "lastCommit": "0d8af594",
-      "lastSummary": "Clear denied household data and refuse unsafe legacy portfolio values",
-      "touches": 5
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/portfolio-screen.view-model.test.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:30:13+00:00",
-      "lastCommit": "0d8af594",
-      "lastSummary": "Clear denied household data and refuse unsafe legacy portfolio values",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/portfolio-screen.presentation.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:30:13+00:00",
-      "lastCommit": "0d8af594",
-      "lastSummary": "Clear denied household data and refuse unsafe legacy portfolio values",
+      "path": "src/Meridian.Contracts/Workstation/StrategyRunPortfolioStudyDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-17T23:55:53+00:00",
+      "lastCommit": "c4c2f7de",
+      "lastSummary": "Add retained-run analytics and calendar verification",
       "touches": 3
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.portfolio-study.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-17T23:55:53+00:00",
+      "lastCommit": "c4c2f7de",
+      "lastSummary": "Add retained-run analytics and calendar verification",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.portfolio-study.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-17T23:55:53+00:00",
+      "lastCommit": "c4c2f7de",
+      "lastSummary": "Add retained-run analytics and calendar verification",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/README.md",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-17T22:50:56+00:00",
+      "lastCommit": "84bdf280",
+      "lastSummary": "Reject misplaced OFX XML declarations",
+      "touches": 33
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/Reconciliation/Connectors/Ofx/OfxStatementConnector.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-17T22:50:56+00:00",
+      "lastCommit": "84bdf280",
+      "lastSummary": "Reject misplaced OFX XML declarations",
+      "touches": 30
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-market-inputs-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-17T21:08:35+00:00",
+      "lastCommit": "cb3a92c7",
+      "lastSummary": "Format bond evidence timestamps for workstation",
+      "touches": 30
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-opportunity-research.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-17T21:08:35+00:00",
+      "lastCommit": "cb3a92c7",
+      "lastSummary": "Format bond evidence timestamps for workstation",
+      "touches": 22
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-market-inputs-panel.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-17T20:53:21+00:00",
+      "lastCommit": "eaaf2262",
+      "lastSummary": "Improve bond discovery quote evidence",
+      "touches": 29
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-workflow-panel.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-17T20:53:21+00:00",
+      "lastCommit": "eaaf2262",
+      "lastSummary": "Improve bond discovery quote evidence",
+      "touches": 29
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/bond-workflow-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-17T20:53:21+00:00",
+      "lastCommit": "eaaf2262",
+      "lastSummary": "Improve bond discovery quote evidence",
+      "touches": 29
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/types/bond-workflow.types.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-17T20:53:21+00:00",
+      "lastCommit": "eaaf2262",
+      "lastSummary": "Improve bond discovery quote evidence",
+      "touches": 29
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/accounting-screen.configuration-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-16T10:24:13+00:00",
+      "lastCommit": "33e0877c",
+      "lastSummary": "Use the shared unavailable label for blank component inputs",
+      "touches": 30
     },
     {
       "path": "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:29:19+00:00",
-      "lastCommit": "ce1a20a3",
-      "lastSummary": "[Level 2] Direct lending: debt-service agenda across the loan book",
-      "touches": 5
+      "lastModified": "2026-12-16T10:03:41+00:00",
+      "lastCommit": "29af9288",
+      "lastSummary": "Move the obligation agenda route helper into its own endpoints module",
+      "touches": 36
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs",
+      "path": "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.obligation-agenda.ts",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:29:19+00:00",
-      "lastCommit": "ce1a20a3",
-      "lastSummary": "[Level 2] Direct lending: debt-service agenda across the loan book",
-      "touches": 3
+      "lastModified": "2026-12-16T10:03:41+00:00",
+      "lastCommit": "29af9288",
+      "lastSummary": "Move the obligation agenda route helper into its own endpoints module",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/lib/api/direct-lending.api.ts",
+      "path": "src/Meridian.Ui/dashboard/src/types.ts",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:29:19+00:00",
-      "lastCommit": "ce1a20a3",
-      "lastSummary": "[Level 2] Direct lending: debt-service agenda across the loan book",
-      "touches": 2
+      "lastModified": "2026-12-16T09:59:25+00:00",
+      "lastCommit": "1971a189",
+      "lastSummary": "Export obligation agenda types through the dashboard type barrel",
+      "touches": 41
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/types/direct-lending.types.ts",
+      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-16T09:58:00+00:00",
+      "lastCommit": "ea9bad52",
+      "lastSummary": "[Level 2] Obligation agenda across loans, bond income, dividends and intercompany, in browser and desktop",
+      "touches": 63
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/app.tsx",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-14T01:29:19+00:00",
-      "lastCommit": "ce1a20a3",
-      "lastSummary": "[Level 2] Direct lending: debt-service agenda across the loan book",
-      "touches": 2
+      "lastModified": "2026-12-16T09:58:00+00:00",
+      "lastCommit": "ea9bad52",
+      "lastSummary": "[Level 2] Obligation agenda across loans, bond income, dividends and intercompany, in browser and desktop",
+      "touches": 45
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-16T09:58:00+00:00",
+      "lastCommit": "ea9bad52",
+      "lastSummary": "[Level 2] Obligation agenda across loans, bond income, dividends and intercompany, in browser and desktop",
+      "touches": 38
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/lib/workspace.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-16T09:58:00+00:00",
+      "lastCommit": "ea9bad52",
+      "lastSummary": "[Level 2] Obligation agenda across loans, bond income, dividends and intercompany, in browser and desktop",
+      "touches": 35
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/lib/workspace.test.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-16T09:58:00+00:00",
+      "lastCommit": "ea9bad52",
+      "lastSummary": "[Level 2] Obligation agenda across loans, bond income, dividends and intercompany, in browser and desktop",
+      "touches": 32
     }
   ],
   "recentChangesWindowDays": 14,

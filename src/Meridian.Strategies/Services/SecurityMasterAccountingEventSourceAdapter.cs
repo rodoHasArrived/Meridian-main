@@ -54,19 +54,20 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
             { SourceCoverageIssues = sourceIssues, StrictHistoricalPreview = request.StrictHistoricalPreview };
         var definitions = new Dictionary<Guid, SecurityEconomicDefinitionRecord>();
         var coverage = new List<SecurityAccountingTermsCoverage>();
-        var validities = new Dictionary<Guid, SecurityAccountingTermsValidity>();
+        var histories = new Dictionary<Guid, AccountingTermsHistory>();
         foreach (var securityId in positions.Select(static position => position.SecurityId!.Value).Distinct())
         {
             ct.ThrowIfCancellationRequested();
-            var (definition, validity, history) = await ReadPeriodCorrectTermsAsync(
+            var (definition, terms, history) = await ReadPeriodCorrectTermsAsync(
                 securityId, periodStart, periodEnd, ct).ConfigureAwait(false);
+            var validity = terms?.Validity;
             coverage.Add(new(securityId, periodStart, periodEnd, history, validity?.StreamVersion ?? definition?.Version,
                 UsedCompatibilityFallback: validity is null && definition is not null,
                 ChangedWithinPeriodAt: validity?.ChangedWithinPeriodAt));
             if (definition is not null)
                 definitions[securityId] = definition;
-            if (validity is not null)
-                validities[securityId] = validity;
+            if (terms is not null)
+                histories[securityId] = terms;
         }
 
         // Positions whose definition lookup MISSED are deliberately retained: the request still
@@ -77,7 +78,8 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         var securities = definitions.Values
             .Select(definition => ToAccountingSecurity(definition) with
             {
-                TermsValidity = validities.GetValueOrDefault(definition.SecurityId)
+                TermsValidity = histories.GetValueOrDefault(definition.SecurityId)?.Validity,
+                TermsHistory = histories.GetValueOrDefault(definition.SecurityId)
             })
             .ToArray();
 
@@ -123,10 +125,11 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
 
         // Without a source the request carries no actual activity, exactly as before. With one,
         // an empty result is still passed: it states that no income or principal cash was reported.
+        // The source takes an inclusive last day. Accounting uses [periodStart, periodEnd).
         var actualActivity = _actualCashActivitySource is null
             ? null
             : await _actualCashActivitySource
-                .GetActualActivityAsync(resolvedPositions, periodStart, periodEnd, ct)
+                .GetActualActivityAsync(resolvedPositions, periodStart, periodEnd.AddDays(-1), ct)
                 .ConfigureAwait(false);
 
         return new SecurityMasterAccountingEventRequest(
@@ -145,7 +148,7 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         };
     }
 
-    private async Task<(SecurityEconomicDefinitionRecord? Definition, SecurityAccountingTermsValidity? Validity,
+    private async Task<(SecurityEconomicDefinitionRecord? Definition, AccountingTermsHistory? Terms,
         SecurityTermsHistoryStatus History)> ReadPeriodCorrectTermsAsync(
         Guid securityId, DateOnly periodStart, DateOnly periodEnd, CancellationToken ct)
     {
@@ -153,32 +156,17 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
             : await _validTime.GetTimelineAsync(securityId, knownAt: null, ct).ConfigureAwait(false);
         var start = new DateTimeOffset(periodStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var end = new DateTimeOffset(periodEnd.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var segments = timeline?.Where(segment => segment.SecurityId == securityId &&
-            segment.Definition.SecurityId == securityId && segment.ValidFrom < end &&
-            (segment.ValidTo is null || segment.ValidTo > start)).ToArray();
-        if (segments is not { Length: > 0 } || !segments[^1].Covers(end.AddTicks(-1)))
+        var terms = timeline is null ? null : AccountingTermsHistory.Build(securityId, timeline, start, end);
+        if (terms?.Validity is null)
         {
-            var history = timeline is null ? SecurityTermsHistoryStatus.MissingReader
-                : segments is { Length: > 0 } ? SecurityTermsHistoryStatus.Partial
+            var history = terms is null ? SecurityTermsHistoryStatus.MissingReader
+                : terms.Intervals.Count > 0 ? SecurityTermsHistoryStatus.Partial
                 : SecurityTermsHistoryStatus.NoApplicableDefinition;
             var fallback = await _securityMasterQueryService!.GetEconomicDefinitionByIdAsync(securityId, ct).ConfigureAwait(false);
-            return (fallback?.SecurityId == securityId ? fallback : null, null, history);
+            return (fallback?.SecurityId == securityId ? fallback : null, terms, history);
         }
 
-        var complete = segments[0].Covers(start);
-        DateTimeOffset? changedAt = null;
-        for (var index = 1; index < segments.Length; index++)
-        {
-            var segment = segments[index];
-            var previous = segments[index - 1];
-            complete &= previous.ValidTo == segment.ValidFrom;
-            if (!SecurityTermsValidTime.EconomicallyEqual(previous.Definition, segment.Definition))
-                changedAt = segment.ValidFrom;
-        }
-
-        var atEnd = segments[^1];
-        var validity = new SecurityAccountingTermsValidity(atEnd.StreamVersion, atEnd.ValidFrom, atEnd.ValidTo, changedAt);
-        var definition = atEnd.Definition;
+        var definition = terms.Intervals[^1].Sources[^1].Definition;
         var latest = timeline!.MaxBy(static segment => segment.StreamVersion)!;
         if (SecurityTermsValidTime.EconomicallyEqual(definition, latest.Definition))
         {
@@ -188,7 +176,8 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
                 definition = definition with { Identifiers = projection.Identifiers, DisplayName = projection.DisplayName };
         }
 
-        return (definition, validity, complete ? SecurityTermsHistoryStatus.Complete : SecurityTermsHistoryStatus.Partial);
+        return (definition, terms, terms.Change == AccrualChangeKind.IncompleteCoverage
+            ? SecurityTermsHistoryStatus.Partial : SecurityTermsHistoryStatus.Complete);
     }
 
     private async Task<List<SecurityMasterAccountingPosition>> ResolveDurablePositionsAsync(
@@ -375,7 +364,7 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
             $"Expected corporate-action and income-event coverage is unavailable: {reason}", ReconciliationBreakSeverity.High));
     }
 
-    private static SecurityMasterAccountingSecurity ToAccountingSecurity(SecurityEconomicDefinitionRecord definition)
+    internal static SecurityMasterAccountingSecurity ToAccountingSecurity(SecurityEconomicDefinitionRecord definition)
     {
         var economicTerms = definition.EconomicTerms;
         var coupon = GetObject(economicTerms, "coupon");

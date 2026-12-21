@@ -27,6 +27,8 @@ public sealed class LiveMarketDataCache : ILiveFeedAdapter
         LOBSnapshot? OrderBook)
     {
         public static readonly SymbolMarketState Empty = new(null, null, null, null);
+        public string? QuoteSource { get; init; }
+        public BboQuotePayload? RejectedQuote { get; init; }
         public IReadOnlyList<MarketDataInputEvidence>? QuoteEvidence { get; init; }
         public IReadOnlyList<MarketDataInputEvidence>? TradeEvidence { get; init; }
         public IReadOnlyList<MarketDataInputEvidence>? BarEvidence { get; init; }
@@ -59,17 +61,54 @@ public sealed class LiveMarketDataCache : ILiveFeedAdapter
             static (state, value) => state with { Trade = value.Payload, TradeEvidence = value.Evidence });
     }
 
+    /// <summary>Retire the price and its provenance together when the last print is no longer effective.</summary>
+    public void InvalidateTrade(string symbol) =>
+        Mutate(symbol, false, static (state, _) => state with { Trade = null, TradeEvidence = null });
+
     /// <summary>Records the most recent best-bid/offer quote for a symbol.</summary>
     public void RecordQuote(string symbol, BboQuotePayload quote)
         => RecordQuote(symbol, quote, null);
 
-    public void RecordQuote(string symbol, BboQuotePayload quote, IReadOnlyList<MarketDataInputEvidence>? evidence)
+    public void RecordQuote(string symbol, BboQuotePayload quote, IReadOnlyList<MarketDataInputEvidence>? evidence) =>
+        TryRecordQuote(symbol, quote, evidence, null);
+
+    public bool TryRecordQuote(string symbol, BboQuotePayload quote, IReadOnlyList<MarketDataInputEvidence>? evidence, string? source)
+        => ApplyQuote(symbol, quote, evidence, source, admitted: true);
+
+    /// <summary>Remove an obsolete quote without exposing any value from a denied publication.</summary>
+    public void InvalidateQuote(string symbol, BboQuotePayload quote, string source)
+        => ApplyQuote(symbol, quote, null, source, admitted: false);
+
+    private bool ApplyQuote(string symbol, BboQuotePayload quote, IReadOnlyList<MarketDataInputEvidence>? evidence,
+        string? source, bool admitted)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
         ArgumentNullException.ThrowIfNull(quote);
-        _subscribedSymbols.TryAdd(symbol, 0);
-        Mutate(symbol, (Payload: quote, Evidence: MarketDataInputEvidenceTags.Freeze(evidence)),
-            static (state, value) => state with { Quote = value.Payload, QuoteEvidence = value.Evidence });
+        if (admitted)
+            _subscribedSymbols.TryAdd(symbol, 0);
+        var frozen = MarketDataInputEvidenceTags.Freeze(evidence);
+        while (true)
+        {
+            var state = _states.GetOrAdd(symbol, SymbolMarketState.Empty);
+            var sameSource = source == state.QuoteSource;
+            // Remember the highest rejected clock privately so a delayed quote cannot
+            // undo a withdrawal. Accept a retry at the same provider sequence.
+            var retry = admitted && sameSource && state.RejectedQuote is { } denied &&
+                quote.Timestamp == denied.Timestamp && quote.Origin?.Feed == denied.Origin?.Feed &&
+                quote.IsProviderSequence && denied.IsProviderSequence && quote.SequenceNumber == denied.SequenceNumber &&
+                (!quote.HasBid || denied.HasBid) && (!quote.HasAsk || denied.HasAsk);
+            if (!retry && (state.Quote ?? state.RejectedQuote) is { } prior && !quote.Supersedes(prior, sameSource))
+                return false;
+            var next = state with
+            {
+                Quote = admitted ? quote : null,
+                RejectedQuote = admitted ? null : quote,
+                QuoteSource = source,
+                QuoteEvidence = frozen
+            };
+            if (_states.TryUpdate(symbol, next, state))
+                return true;
+        }
     }
 
     /// <summary>Records the most recent Level-2 order book snapshot for a symbol.</summary>
@@ -141,7 +180,7 @@ public sealed class LiveMarketDataCache : ILiveFeedAdapter
             return trade.Price;
         }
 
-        if (GetLastQuote(symbol) is { } quote)
+        if (GetLastQuote(symbol) is { IsTwoSided: true } quote)
         {
             var mid = quote.MidPrice ?? (quote.BidPrice + quote.AskPrice) / 2m;
             if (mid > 0m)

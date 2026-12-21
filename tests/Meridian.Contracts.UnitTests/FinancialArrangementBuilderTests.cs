@@ -114,17 +114,18 @@ public sealed class FinancialArrangementBuilderTests
 
         preview.IsCalculated.Should().BeTrue();
         At(preview, new DateOnly(2026, 4, 1), ArrangementCashFlowComponent.Interest).Should().Be(expectedInterest);
-        preview.Assumptions.Should().Contain(a => a.Contains("floor/cap bound the AllInRate rate"));
+        preview.Assumptions.Should().Contain(a => a.Contains("bounds the all-in rate (reference plus spread)"));
     }
 
     [Fact]
-    public void E_reference_rate_floor_is_refused_rather_than_treated_as_all_in()
+    public void E_reference_rate_floor_is_calculated_on_the_reference_not_approximated_as_all_in()
     {
+        // Reference 2% floored at 4% on the reference, plus 1% spread: 5% → 200,000 × 0.05 × 90/360 = 2,500.
         var preview = FinancialArrangementBuilder.Preview(new(Floating(2m, 1m, floor: 4m, basis: ArrangementFloorCapBasis.ReferenceRate)));
 
-        preview.IsValid.Should().BeFalse();
-        preview.Contract.Should().BeNull();
-        preview.Diagnostics.Should().ContainSingle(d => d.Code == "FloorCapBasisUnsupported" && d.Severity == ArrangementDiagnosticSeverity.Unsupported);
+        preview.IsCalculated.Should().BeTrue();
+        At(preview, new DateOnly(2026, 4, 1), ArrangementCashFlowComponent.Interest).Should().Be(2_500m);
+        preview.Diagnostics.Should().NotContain(d => d.Code == "FloorCapBasisUnsupported");
     }
 
     [Fact]

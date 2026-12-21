@@ -130,17 +130,6 @@ internal static partial class SecurityMasterConflictDetection
     }
 
     /// <summary>
-    /// Detects conflicts a freshly written projection introduces: identifiers on the new projection
-    /// that another existing security already claims. Used at ingest time so a create/amend/import
-    /// records new conflicts immediately without a full-universe rescan.
-    /// </summary>
-    public static IReadOnlyList<SecurityMasterConflict> DetectForProjection(
-        SecurityProjectionRecord projection,
-        IReadOnlyList<SecurityProjectionRecord> universe,
-        DateTimeOffset detectedAt)
-        => DetectForProjections([projection], universe, detectedAt);
-
-    /// <summary>
     /// Detects every ambiguity involving at least one subject projection. Subjects are authoritative
     /// when the candidate set contains an older copy of the same security, and the identifier map is
     /// built once for the whole batch so rebuild cost is linear in claims plus actual conflicts.

@@ -84,8 +84,8 @@ public sealed partial class IntercompanyRateFixingWorkspace : ObservableObject, 
     private Task LoadAsync() => RunAsync(async token =>
     {
         var index = IndexReference.Trim();
-        var from = Date(From, "From");
-        var to = Date(To, "To");
+        var from = IntercompanyWorkspaceInput.Date(From, "From");
+        var to = IntercompanyWorkspaceInput.Date(To, "To");
         Clear();
         StatusText = "Reading retained fixings…";
         var capabilities = await _client.GetIntercompanyCapabilitiesAsync(token);
@@ -98,7 +98,7 @@ public sealed partial class IntercompanyRateFixingWorkspace : ObservableObject, 
 
     private Task ProposeAsync() => RunAsync(async token =>
     {
-        var date = Date(FixingDate, "Fixing date");
+        var date = IntercompanyWorkspaceInput.Date(FixingDate, "Fixing date");
         var rate = decimal.TryParse(RateFraction.Trim(), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value)
             ? value : throw new InvalidOperationException("The rate must be an exact decimal fraction using . as separator (0.0425 means 4.25%).");
         var existing = Fixings.FirstOrDefault(item => item.Fixing.FixingDate == date)?.Fixing.Version ?? 0;
@@ -220,10 +220,6 @@ public sealed partial class IntercompanyRateFixingWorkspace : ObservableObject, 
             409 => response.ErrorMessage ?? "The fixing changed since it was read. Load it again.",
             _ => response.ErrorMessage ?? "Intercompany rate fixings are unavailable."
         });
-
-    private static DateOnly Date(string value, string label)
-        => DateOnly.TryParseExact(value?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
-            ? date : throw new InvalidOperationException($"{label} must use yyyy-MM-dd.");
 
     private void NotifyCommands()
     {

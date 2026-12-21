@@ -17,6 +17,7 @@ public sealed class TradingFeatureModuleTests
             "LiveData",
             "OrderBook",
             "PositionBlotter",
+            "WorkingOrders",
             "RunRisk",
             "TradingHours");
     }

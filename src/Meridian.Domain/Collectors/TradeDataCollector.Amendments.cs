@@ -1,0 +1,258 @@
+using System.Collections.Concurrent;
+using Meridian.Contracts.Domain;
+using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Domain.Events;
+
+namespace Meridian.Domain.Collectors;
+
+public sealed partial class TradeDataCollector
+{
+    // One current trading date per symbol and feed. Historical corrections always go
+    // to the archive, but cannot reset live state to a previously completed session.
+    private readonly ConcurrentDictionary<(SymbolId Symbol, string Source, string Feed), Session> _sessions = new();
+
+    private sealed class Print(Trade original, int ordinal)
+    {
+        public Trade Original { get; } = original;
+        public int Ordinal { get; } = ordinal;
+        public Trade? Effective { get; set; }
+    }
+
+    private sealed class Session
+    {
+        public DateOnly Date;
+        public Dictionary<(string? Venue, string? Tape, string Id), Print> Originals = [];
+        public TradeLifecycle Lifecycle = new();
+        private readonly SortedSet<Print> _active = new(Comparer<Print>.Create((a, b) =>
+        {
+            var time = a.Original.Timestamp.CompareTo(b.Original.Timestamp);
+            return time != 0 ? time : a.Ordinal.CompareTo(b.Ordinal);
+        }));
+        private readonly SortedSet<decimal> _levels = [];
+        private readonly Dictionary<decimal, int> _priceCounts = [];
+        private decimal _volume;
+        private decimal _notional;
+
+        public bool Select(DateOnly date)
+        {
+            if (date > Date)
+            {
+                Date = date;
+                Originals = [];
+                Lifecycle = new();
+                _active.Clear();
+                _levels.Clear();
+                _priceCounts.Clear();
+                _volume = _notional = 0;
+            }
+            return date == Date;
+        }
+
+        // Maintain session totals and price extremes incrementally. Original execution
+        // time and admission ordinal define open/last even across exchange-local ID ties.
+        public bool Update(Print print, Trade? effective)
+        {
+            if (print.Effective == effective)
+                return false;
+            if (print.Effective is { } previous)
+            {
+                _active.Remove(print);
+                if (--_priceCounts[previous.Price] == 0)
+                {
+                    _priceCounts.Remove(previous.Price);
+                    _levels.Remove(previous.Price);
+                }
+                _volume -= previous.Quantity;
+                _notional -= previous.Price * previous.Quantity;
+            }
+            print.Effective = effective;
+            if (effective is not null)
+            {
+                _active.Add(print);
+                if (_priceCounts.TryAdd(effective.Price, 1))
+                    _levels.Add(effective.Price);
+                else
+                    _priceCounts[effective.Price]++;
+                _volume += effective.Quantity;
+                _notional += effective.Price * effective.Quantity;
+            }
+            return true;
+        }
+
+        public IEnumerable<Trade> Recent(DateTimeOffset from)
+        {
+            var count = 0;
+            foreach (var print in _active.Reverse())
+            {
+                var trade = print.Effective!;
+                if (count++ >= MaxRecentTrades && trade.Timestamp < from)
+                    yield break;
+                yield return trade;
+            }
+        }
+
+        public void RestoreStats(SymbolId symbol, SessionStatsCollector? stats)
+        {
+            if (stats is null)
+                return;
+            if (_active.Count == 0)
+            {
+                stats.TryRemove(symbol.Value);
+                return;
+            }
+
+            var first = _active.Min!.Effective!;
+            var last = _active.Max!.Effective!;
+            stats.Replace(symbol, new SessionStats(symbol.Value, Date, first.Price, _levels.Max, _levels.Min,
+                last.Price, _volume, _notional / _volume, _active.Count, first.Timestamp, last.Timestamp), _notional);
+        }
+
+        public IEnumerable<Print> Affected(string source, TradeAmendment change)
+        {
+            foreach (var id in Lifecycle.AffectedIds(source, change))
+                if (Originals.TryGetValue((change.Venue, change.Tape, id), out var print))
+                    yield return print;
+        }
+    }
+
+    // Serialize admission and updates to the public symbol view, including handoffs.
+    // The immutable evidence and each provider's amendment index remain independent.
+    private readonly ConcurrentDictionary<SymbolId, ActiveView> _active = new();
+    private sealed class ActiveView
+    {
+        public (string Source, string? Feed)? Owner;
+        public DateTimeOffset Last;
+        public SymbolTradeState? State;
+    }
+
+    private bool SelectView(ActiveView view, SymbolId symbol, Trade trade, string source)
+    {
+        var requested = (source, trade.Origin?.Feed);
+        if (view.Owner is { } owner && owner != requested)
+        {
+            if (trade.Timestamp < view.Last)
+                return false;
+            _recentTrades.TryRemove(symbol, out _);
+            _sessionStats?.TryRemove(symbol.Value);
+        }
+        view.Owner = requested;
+        if (trade.Timestamp > view.Last)
+            view.Last = trade.Timestamp;
+        return true;
+    }
+
+    private bool RecordAmendableTrade(SymbolId symbol, Trade trade, string source, ActiveView view)
+    {
+        var native = trade.Origin!;
+        var session = _sessions.GetOrAdd((symbol, source, native.Feed), static _ => new());
+        var key = (trade.Venue, native.Tape, native.TradeId!);
+        if (session.Date == native.TradingDate && session.Originals.TryGetValue(key, out var previous))
+        {
+            if (previous.Original.Price != trade.Price || previous.Original.Quantity != trade.Quantity ||
+                previous.Original.Timestamp != trade.Timestamp)
+                RejectObservation(source, "conflicting-native-id", trade.Symbol);
+            return true;
+        }
+        if (!PublishOriginal(trade, source))
+            return false;
+        if (!session.Select(native.TradingDate))
+            return true;
+
+        var returning = view.Owner != (source, native.Feed) && session.Originals.Count != 0;
+        var print = new Print(trade, session.Originals.Count);
+        session.Originals.Add(key, print);
+        var resolution = session.Lifecycle.Resolve(source, trade);
+        session.Update(print, resolution.Effective);
+        if (!SelectView(view, symbol, trade, source))
+            return true;
+        if (returning || trade.Timestamp < view.Last || resolution.Status != TradeDisposition.Active)
+            Rebuild(session, source, symbol, native.Feed, trade.Timestamp, trade.NativeIdentity());
+        else
+        {
+            var stream = BuildStreamKey(symbol, native.Feed, null, session.Date);
+            PublishEffectiveTrade(trade, source, _stateBySymbol.GetOrAdd(stream, _ => new SymbolTradeState(_rollingWindows)), session.Date);
+        }
+        return true;
+    }
+
+    public TradeDisposition OnAmendment(string source, TradeAmendment change)
+    {
+        var symbol = new SymbolId(change.Symbol);
+        var view = _active.GetOrAdd(symbol, static _ => new());
+        lock (view)
+        {
+            var session = _sessions.GetOrAdd((symbol, source, change.Feed), static _ => new());
+            if (session.Date == change.TradingDate && session.Lifecycle.Contains(source, change))
+                return session.Lifecycle.Resolve(source, change,
+                    session.Affected(source, change).Select(entry => entry.Original)).Status;
+
+            var item = new MarketEvent(change.Timestamp, change.Symbol, MarketEventType.TradeAmendment,
+                change, Source: source).StampReceiveTime();
+            if (!_publisher.TryPublish(item))
+            {
+                RejectObservation(source, "unpublished-amendment", change.Symbol);
+                return TradeDisposition.Unresolved;
+            }
+            if (!session.Select(change.TradingDate))
+                return TradeDisposition.Unresolved;
+            session.Lifecycle.Add(source, change, item.ReceivedAtUtc);
+            var affected = session.Affected(source, change).ToArray();
+            var changed = false;
+            foreach (var entry in affected)
+                changed |= session.Update(entry, session.Lifecycle.Resolve(source, entry.Original).Effective);
+            var result = session.Lifecycle.Resolve(source, change, affected.Select(entry => entry.Original));
+            if (changed && view.Owner == (source, change.Feed))
+                Rebuild(session, source, symbol, change.Feed, change.Timestamp, change.Identity());
+            return result.Status;
+        }
+    }
+
+    // The session index already reflects the change. Only rebuild the recent display
+    // and the rolling horizon, never the entire trading day on the receive path.
+    private void Rebuild(Session session, string source, SymbolId symbol, string feed, DateTimeOffset asOf, string causeId)
+    {
+        var view = _active[symbol];
+        if (view.Last > asOf)
+            asOf = view.Last;
+        var state = new SymbolTradeState(_rollingWindows);
+        var ring = new RecentTradeRing(MaxRecentTrades);
+        var from = asOf - _rollingWindows.Max();
+        foreach (var trade in session.Recent(from).Reverse())
+        {
+            if (trade.Timestamp >= from)
+                state.RegisterTrade(trade);
+            ring.Add(trade);
+        }
+        _stateBySymbol[BuildStreamKey(symbol, feed, null, session.Date)] = state;
+        _recentTrades[symbol] = ring;
+        session.RestoreStats(symbol, _sessionStats);
+        view.State = state;
+        var stats = state.BuildOrderFlowStats(asOf, symbol.Value, 0, feed, null);
+        PublishOrderFlow(stats, source, causeId);
+    }
+
+    public bool PublishBar(Meridian.Domain.Models.AggregateBar bar, DateTimeOffset timestamp) =>
+        _publisher.TryPublish(MarketEvent.AggregateBar(timestamp, bar.Symbol, bar, bar.Source).StampReceiveTime());
+
+    /// <summary>Keep a receipt for pre-commit messages without exposing an executable tick or raw frame.</summary>
+    public void RecordUncommitted(string source, string? symbol, string observation)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var ticker = !string.IsNullOrWhiteSpace(symbol) && IsValidSymbolFormat(symbol, out _) ? symbol : "SYSTEM";
+        var digest = Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(observation);
+        var receipt = new IntegrityEvent(now, ticker, IntegritySeverity.Warning,
+            $"Uncommitted feed observation sha256={digest}. Coverage uncertain.", 1012, 0, source);
+        _publisher.TryPublish(MarketEvent.Integrity(now, ticker, receipt, source).StampReceiveTime());
+    }
+
+    /// <summary>Safe rejection evidence. Never retain a raw frame or exception text.</summary>
+    public void RejectObservation(string source, string kind, string? symbol)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var safeSymbol = !string.IsNullOrWhiteSpace(symbol) && IsValidSymbolFormat(symbol, out _) ? symbol : "SYSTEM";
+        var failure = new IntegrityEvent(now, safeSymbol, IntegritySeverity.Error,
+            $"Rejected {kind} observation. Coverage uncertain.", 1011, 0, source);
+        _publisher.TryPublish(MarketEvent.Integrity(now, safeSymbol, failure, source).StampReceiveTime());
+    }
+}

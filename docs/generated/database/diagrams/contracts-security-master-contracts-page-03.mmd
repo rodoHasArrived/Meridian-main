@@ -231,6 +231,8 @@ classDiagram
         +int TickerAssociationCount
         +DateTimeOffset UpdatedAtUtc
     }
+    class Meridian_Contracts_SecurityMaster_EdgarReportingPeriod["EdgarReportingPeriod"] {
+    }
     class Meridian_Contracts_SecurityMaster_EdgarResearchDataset["EdgarResearchDataset"] {
         +string DatasetId
         +IReadOnlyList~EdgarXbrlFact~ Facts
@@ -372,9 +374,7 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_ISecurityTermsValidTimeReader["ISecurityTermsValidTimeReader"] {
     }
-    class Meridian_Contracts_SecurityMaster_ISecurityTradingParametersQueryService["ISecurityTradingParametersQueryService"] {
-    }
-    class Meridian_Contracts_SecurityMaster_ISecurityUnderlyingGraphStore["ISecurityUnderlyingGraphStore"] {
+    class Meridian_Contracts_SecurityMaster_ISecurityTradingParameterHistory["ISecurityTradingParameterHistory"] {
     }
     Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto --> Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity
     Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorDataType
@@ -402,4 +402,3 @@ classDiagram
     Meridian_Contracts_SecurityMaster_FaceValueLotFactorPaydown --> Meridian_Contracts_SecurityMaster_FaceValueLot
     Meridian_Contracts_SecurityMaster_ISecurityMasterQueryService --> Meridian_Contracts_SecurityMaster_ISecurityCorporateActionsQueryService
     Meridian_Contracts_SecurityMaster_ISecurityMasterQueryService --> Meridian_Contracts_SecurityMaster_ISecurityIdentityQueryService
-    Meridian_Contracts_SecurityMaster_ISecurityMasterQueryService --> Meridian_Contracts_SecurityMaster_ISecurityTradingParametersQueryService

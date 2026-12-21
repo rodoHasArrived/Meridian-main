@@ -76,7 +76,8 @@ public sealed class BrokerageSyncActualCashActivitySource : ISecurityActualCashA
                 .GroupBy(static position => position.Symbol, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(
                     static group => group.Key,
-                    static group => group.First().SecurityId,
+                    // A shared ticker needs the dated expectations to resolve its identity.
+                    static group => group.Select(position => position.SecurityId).Distinct().Take(2).ToArray() is [var id] ? id : null,
                     StringComparer.OrdinalIgnoreCase);
 
             foreach (var cash in cashTransactions)

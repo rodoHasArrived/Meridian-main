@@ -724,7 +724,8 @@ public sealed partial class FundLedgerViewModel
         }
     }
 
-    private async Task ExecuteBreakQueueActionAsync(
+    /// <returns>True when the server accepted the action and the workbench was refreshed.</returns>
+    private async Task<bool> ExecuteBreakQueueActionAsync(
         FundReconciliationBreakQueueRow selectedBreak,
         Func<FundReconciliationBreakQueueRow, CancellationToken, Task<WorkstationReconciliationActionResult>> action,
         string successMessage,
@@ -734,7 +735,7 @@ public sealed partial class FundLedgerViewModel
         if (activeFund is null)
         {
             ReconciliationActionFeedbackText = "A fund must be selected before reconciliation actions can run.";
-            return;
+            return false;
         }
 
         SetReconciliationActionInFlight(true);
@@ -748,7 +749,7 @@ public sealed partial class FundLedgerViewModel
                 ReconciliationActionFeedbackText = string.IsNullOrWhiteSpace(result.ErrorMessage)
                     ? "The reconciliation action did not complete."
                     : result.ErrorMessage;
-                return;
+                return false;
             }
 
             if (result.Item is not null && !MatchesBreakQueueFilter(result.Item.Status, ReconciliationSection.SelectedBreakQueueFilter))
@@ -773,6 +774,8 @@ public sealed partial class FundLedgerViewModel
             {
                 ReconciliationActionFeedbackText = successMessage;
             }
+
+            return true;
         }
         finally
         {

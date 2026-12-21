@@ -2,7 +2,7 @@
 
 # `asset-operations-contracts` data objects - page 2 of 3
 
-Objects 81-160 of 161. References crossing pages remain available in the dependency manifest.
+Objects 81-160 of 162. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -204,6 +204,15 @@ classDiagram
         +IReadOnlyList~RetainedEvidenceIdentityDto~ RetainedEvidence
         +Guid? SecurityId
         +string? SourceContentHash
+    }
+    class Meridian_Contracts_AssetOperations_FactorCalculationReceiptDto["FactorCalculationReceiptDto"] {
+        +decimal CurrentFace
+        +decimal CurrentFactor
+        +decimal HeldFace
+        +DateTimeOffset OccurredAtUtc
+        +Guid PositionId
+        +long PositionVersion
+        +decimal PriorFactor
     }
     class Meridian_Contracts_AssetOperations_FactorPaydownProjectionIdentity["FactorPaydownProjectionIdentity"] {
     }
@@ -468,12 +477,6 @@ classDiagram
         +string SourceSystem
     }
     class Meridian_Contracts_AssetOperations_RetainedEvidenceIdentityValidator["RetainedEvidenceIdentityValidator"] {
-    }
-    class Meridian_Contracts_AssetOperations_StructuredCreditFactorPointDto["StructuredCreditFactorPointDto"] {
-        +DateOnly AsOfDate
-        +decimal Factor
-        +int Ordinal
-        +Guid SecurityId
     }
     Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto --> Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationKindDto
     Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto --> Meridian_Contracts_AssetOperations_CorporateActionSuccessorRoleDto

@@ -159,6 +159,17 @@ The hook compares the pushed tree with the regeneration stamp for those same pat
 `python build/python/cli/buildctl.py regen --fix`, commit the reviewed outputs with your change,
 and run `make verify-fast` or the touched lane before pushing.
 
+To explicitly override all local pre-push validation for a push, set
+`MERIDIAN_SKIP_PRE_PUSH_VALIDATION=1` for that Git command, for example:
+
+```bash
+MERIDIAN_SKIP_PRE_PUSH_VALIDATION=1 git push
+```
+
+The override is deliberately opt-in and prints a visible message. It does not change the hosted
+`Meridian CI / quality-gate` or `Meridian CI / integration-gate` checks, and it does not replace
+required human review or the repository's branch protections.
+
 ## Claude Code edit hook
 
 `.claude/settings.json` registers a `PostToolUse` hook for `Edit`, `MultiEdit`, and `Write`. It runs

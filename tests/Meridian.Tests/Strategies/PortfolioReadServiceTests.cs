@@ -450,6 +450,91 @@ public sealed partial class PortfolioReadServiceTests
         summary!.Positions.Should().OnlyContain(position => position.Security!.SecurityId == ids[position.Symbol]);
     }
 
+    [Fact]
+    public async Task BuildSummaryAsync_CrossAccountConflict_BlocksFallbackUntilNextReadHasConsistentIds()
+    {
+        var position = new Position("ABC", 10, 101.25m, 0m, 0m);
+        var alpha = Account("alpha", [Lot(1)], position);
+        var beta = Account("beta", [Lot(2) with { SecurityId = Guid.NewGuid() }], position);
+        var gamma = Account("gamma", [Lot(3)], position);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        var service = new PortfolioReadService(lookup);
+
+        var conflicted = (await service.BuildSummaryAsync(AccountRun(alpha, beta, gamma)))!;
+
+        conflicted.HasRetainedAccountingPositionPopulation.Should().BeFalse();
+        conflicted.SecurityMissingCount.Should().Be(1);
+        lookup.ReceivedCalls().Should().BeEmpty();
+
+        var corrected = (await service.BuildSummaryAsync(AccountRun(alpha, gamma)))!;
+
+        var expected = Lot(1).SecurityId;
+        await lookup.Received(1).GetByCanonicalAsync(Arg.Is<SecurityReferenceLookupRequest>(request =>
+            request.SecurityId == expected && request.Source == "native-accounting-security-id"), default);
+        await lookup.DidNotReceive().GetBySymbolAsync(Arg.Any<string>(), default);
+        corrected.SecurityMissingCount.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BuildSummaryAsync_RetainedPopulation_BlocksLedgerAndTickerFallbackEvenWhenEmpty(bool empty)
+    {
+        var entry = BuildCompletedRunMultiPosition(["ABC", "CONFLICT", "MISSING", "WRONG"], 120_000m);
+        var ledger = new LedgerImpl();
+        var cash = new LedgerAccount("Cash", Meridian.Ledger.LedgerAccountType.Asset);
+        var gains = new LedgerAccount("Gains", Meridian.Ledger.LedgerAccountType.Revenue, Symbol: "MISSING");
+        var other = Guid.NewGuid();
+        ledger.PostLines(DateTimeOffset.UnixEpoch, "close-run", [(cash, 100m, 0m), (gains, 0m, 100m)],
+            metadata: new JournalEntryMetadata(Symbol: "MISSING", SecurityId: other));
+
+        var id = Guid.NewGuid();
+        var native = new StrategyPositionAccountingEvidence("abc", "alpha", id, false, 1m, 100m,
+            "Shares", 1m, "USD", EvidenceReferences: ["paper:acquisition"]);
+        var conflict = native with { Symbol = "Conflict" };
+        StrategyPositionAccountingEvidence[] rows = empty ? [] :
+        [
+            native, native with { Symbol = "ABC", FinancialAccountId = "beta" },
+            native with { SecurityId = Guid.Empty }, native with { SecurityId = null },
+            conflict, conflict with { Symbol = "CONFLICT", FinancialAccountId = "beta", SecurityId = other }, conflict,
+            native with { Symbol = "MISSING", SecurityId = Guid.Empty },
+            native with { Symbol = "WRONG" }, native with { Symbol = "OnlyAccounting", SecurityId = other }
+        ];
+        var result = entry.Metrics!;
+        entry = entry with
+        {
+            Metrics = result with { Ledger = ledger, Snapshots = [result.Snapshots.Single() with { AccountingPositions = rows }] }
+        };
+        var requests = new List<SecurityReferenceLookupRequest>();
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetByCanonicalAsync(Arg.Any<SecurityReferenceLookupRequest>(), default).Returns(call =>
+        {
+            var request = call.Arg<SecurityReferenceLookupRequest>();
+            requests.Add(request);
+            return new WorkstationSecurityReference(request.Symbol == "WRONG" ? other : request.SecurityId!.Value,
+                request.Symbol!, "Equity", "USD", SecurityStatusDto.Active, request.Symbol);
+        });
+
+        var summary = (await new PortfolioReadService(lookup).BuildSummaryAsync(entry))!;
+
+        summary.AccountingPositions.Should().BeEquivalentTo(rows, options => options.WithStrictOrdering());
+        summary.SecurityResolvedCount.Should().Be(empty ? 0 : 2);
+        summary.SecurityMissingCount.Should().Be(empty ? 4 : 3);
+        await lookup.DidNotReceive().GetBySymbolAsync(Arg.Any<string>(), default);
+        if (empty)
+        {
+            requests.Should().BeEmpty();
+            return;
+        }
+
+        requests.Select(request => request.Symbol).Should().Equal("ABC", "WRONG", "OnlyAccounting");
+        requests.Select(request => request.SecurityId).Should().Equal(id, id, other);
+        requests.Should().OnlyContain(request => request.Source == "native-accounting-security-id" &&
+            request.IdentifierKind == null && request.IdentifierValue == null);
+        summary.Positions.Single(position => position.Symbol == "ABC").Security!.SecurityId.Should().Be(id);
+        summary.Positions.Where(position => position.Symbol != "ABC").Should().OnlyContain(position => position.Security == null);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     private static StrategyRunEntry BuildCompletedRun(

@@ -27,6 +27,13 @@ public sealed record ContractualCashFlowContract(
     int Version = 1);
 
 /// <summary>Explicit periods replace generation for this stream; no contract date is inferred.</summary>
+/// <remarks>
+/// <para><c>Floor</c> and <c>Cap</c> bound the all-in rate (reference plus spread, or the fixed rate).</para>
+/// <para><c>ReferenceFloor</c> and <c>ReferenceCap</c> bound only the reference rate of an indexed stream,
+/// before the spread is added. They are written only when stated, so contracts without them keep the
+/// same serialized bytes and input hash.</para>
+/// <para><c>SpreadSteps</c>: dated spread changes of an indexed stream; written only when stated.</para>
+/// </remarks>
 public sealed record ContractualCashFlowStream(
     string StreamId,
     decimal Principal,
@@ -51,7 +58,16 @@ public sealed record ContractualCashFlowStream(
     bool PrepaymentAllowed = false,
     decimal PrepaymentPenaltyRate = 0m,
     decimal? OpeningBalance = null,
-    DateOnly? OpeningBalanceDate = null);
+    DateOnly? OpeningBalanceDate = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ReferenceFloor = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ReferenceCap = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ContractualSpreadStep>? SpreadSteps = null);
+
+/// <summary>
+/// A contractual spread over the reference rate effective from <paramref name="EffectiveDate"/>
+/// (inclusive) until the next step. Before the first step the stream's <c>SpreadBps</c> applies.
+/// </summary>
+public sealed record ContractualSpreadStep(DateOnly EffectiveDate, decimal SpreadBps);
 
 public sealed record ContractualCouponAmount(DateOnly PaymentDate, decimal Amount);
 

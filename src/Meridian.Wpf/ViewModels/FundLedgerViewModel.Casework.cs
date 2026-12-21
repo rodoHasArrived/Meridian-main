@@ -1,14 +1,21 @@
 using System.Collections.ObjectModel;
 using Meridian.Contracts.Workstation;
+using Meridian.Ui.Services.Services.Reconciliation;
 using Meridian.Wpf.Models;
 
 namespace Meridian.Wpf.ViewModels;
 
 /// <summary>
 /// reconciliation-006: governed casework actions beyond review, resolve and dismiss — assign, waive,
-/// supersede, sign-off, privileged reopen — plus the selected case's retained audit history. The
-/// availability checks mirror the server's required fields so an operator sees what is missing;
-/// the server remains authoritative and its refusal text is shown unchanged.
+/// supersede, sign-off, privileged reopen — plus the selected case's retained audit history.
+/// <para>
+/// Whether a decision is allowed for this case and user — lifecycle, authority, separation of
+/// duties — is the server's published <see cref="FundReconciliationBreakQueueRow.PermittedCommands"/>,
+/// combined through <see cref="CaseworkActionAvailability"/>. The desktop only adds whether the form
+/// holds the fields the decision needs; it no longer re-derives eligibility from lifecycle state, and
+/// a case without published permissions offers no casework decision. The server re-validates every
+/// submission and its refusal text is shown unchanged.
+/// </para>
 /// </summary>
 public sealed partial class FundLedgerViewModel
 {
@@ -22,6 +29,17 @@ public sealed partial class FundLedgerViewModel
     private string _caseworkAuditStatusText = "Select a case and load its audit history.";
 
     public ObservableCollection<FundReconciliationAuditRow> ReconciliationCaseAuditRows { get; } = [];
+
+    /// <summary>Fields the last casework decision changed, comparing the reviewed case with the returned one.</summary>
+    public ObservableCollection<CaseworkChange> CaseworkChangeRows { get; } = [];
+
+    private string _caseworkChangeSummaryText = string.Empty;
+
+    public string CaseworkChangeSummaryText
+    {
+        get => _caseworkChangeSummaryText;
+        private set => SetProperty(ref _caseworkChangeSummaryText, value);
+    }
 
     public string CaseworkReasonText
     {
@@ -77,73 +95,77 @@ public sealed partial class FundLedgerViewModel
         private set => SetProperty(ref _caseworkAuditStatusText, value);
     }
 
-    private bool IsSelectedCaseActive =>
-        SelectedBreakQueueItem?.LifecycleState is ReconciliationCaseLifecycleState.Open
-            or ReconciliationCaseLifecycleState.InReview
-            or ReconciliationCaseLifecycleState.Investigating
-            or ReconciliationCaseLifecycleState.AwaitingEvidence
-            or ReconciliationCaseLifecycleState.Reopened;
-
     private bool CanSubmitCasework =>
         SupportsSelectedBreakActions &&
         !_isReconciliationActionInFlight &&
         !string.IsNullOrWhiteSpace(ReconciliationOperatorText);
 
-    public bool CanAssignSelectedBreak =>
-        CanSubmitCasework && SelectedBreakQueueItem?.Allows("Assign") == true &&
-        IsSelectedCaseActive &&
-        !string.IsNullOrWhiteSpace(CaseworkAssigneeText);
-
     // Waive and supersede are material dispositions: a reason, retained evidence and an independent
-    // approver with an approval reference, as the server requires.
-    private bool HasIndependentDispositionApproval =>
-        !string.IsNullOrWhiteSpace(CaseworkReasonText) &&
-        !string.IsNullOrWhiteSpace(CaseworkEvidenceText) &&
-        !string.IsNullOrWhiteSpace(CaseworkApprovalActorText) &&
-        !string.IsNullOrWhiteSpace(CaseworkApprovalReferenceText) &&
-        !string.Equals(CaseworkApprovalActorText.Trim(), ReconciliationOperatorText.Trim(), StringComparison.OrdinalIgnoreCase);
+    // approver with an approval reference. These are form inputs the server validates on submit.
+    private string? MissingDispositionApproval()
+    {
+        if (string.IsNullOrWhiteSpace(CaseworkReasonText) ||
+            string.IsNullOrWhiteSpace(CaseworkEvidenceText) ||
+            string.IsNullOrWhiteSpace(CaseworkApprovalActorText) ||
+            string.IsNullOrWhiteSpace(CaseworkApprovalReferenceText))
+        {
+            return "Enter a reason, evidence, an approver and an approval reference.";
+        }
 
-    public bool CanWaiveSelectedBreak =>
-        CanSubmitCasework && SelectedBreakQueueItem?.Allows("Waive") == true &&
-        IsSelectedCaseActive &&
-        HasIndependentDispositionApproval;
+        return string.Equals(CaseworkApprovalActorText.Trim(), ReconciliationOperatorText.Trim(), StringComparison.OrdinalIgnoreCase)
+            ? "The approver must be someone other than you."
+            : null;
+    }
 
-    public bool CanSupersedeSelectedBreak =>
-        CanSubmitCasework && SelectedBreakQueueItem?.Allows("Supersede") == true &&
-        IsSelectedCaseActive &&
-        HasIndependentDispositionApproval &&
-        !string.IsNullOrWhiteSpace(CaseworkSupersedingBreakIdText) &&
-        !string.Equals(CaseworkSupersedingBreakIdText.Trim(), SelectedBreakQueueItem?.BreakId, StringComparison.OrdinalIgnoreCase);
+    private CaseworkActionDecision AssignDecision => Decide("Assign",
+        string.IsNullOrWhiteSpace(CaseworkAssigneeText) ? "Enter an assignee." : null);
 
-    // The resolver cannot sign off their own resolution unless privileged with a reason.
-    public bool CanSignOffSelectedBreak =>
-        CanSubmitCasework && SelectedBreakQueueItem?.Allows("SignOff") == true &&
-        SelectedBreakQueueItem?.LifecycleState == ReconciliationCaseLifecycleState.Resolved &&
-        (!string.Equals(SelectedBreakQueueItem.ResolvedBy, ReconciliationOperatorText.Trim(), StringComparison.OrdinalIgnoreCase) ||
-         (CaseworkPrivileged && !string.IsNullOrWhiteSpace(CaseworkReasonText)));
+    private CaseworkActionDecision WaiveDecision => Decide("Waive", MissingDispositionApproval());
 
-    public bool CanReopenSelectedBreak =>
-        CanSubmitCasework && SelectedBreakQueueItem?.Allows("Reopen") == true &&
-        SelectedBreakQueueItem?.LifecycleState == ReconciliationCaseLifecycleState.SignedOff &&
-        CaseworkPrivileged &&
-        !string.IsNullOrWhiteSpace(CaseworkReasonText);
+    private CaseworkActionDecision SupersedeDecision => Decide("Supersede",
+        MissingDispositionApproval()
+        ?? (string.IsNullOrWhiteSpace(CaseworkSupersedingBreakIdText)
+            ? "Enter the successor break id."
+            : string.Equals(CaseworkSupersedingBreakIdText.Trim(), SelectedBreakQueueItem?.BreakId, StringComparison.OrdinalIgnoreCase)
+                ? "A case cannot supersede itself."
+                : null));
+
+    // The server publishes whether the current user may sign off at all. When the operator named in
+    // the form is the resolver, the server additionally needs the privileged override and a reason.
+    private CaseworkActionDecision SignOffDecision => Decide("SignOff",
+        string.Equals(SelectedBreakQueueItem?.ResolvedBy, ReconciliationOperatorText.Trim(), StringComparison.OrdinalIgnoreCase) &&
+        (!CaseworkPrivileged || string.IsNullOrWhiteSpace(CaseworkReasonText))
+            ? "You resolved this case: select privileged override and enter a reason, or ask another operator."
+            : null);
+
+    private CaseworkActionDecision ReopenDecision => Decide("Reopen",
+        !CaseworkPrivileged || string.IsNullOrWhiteSpace(CaseworkReasonText)
+            ? "Select privileged override and enter a reason."
+            : null);
+
+    private CaseworkActionDecision Decide(string action, string? missingInput)
+        => CaseworkActionAvailability.Evaluate(SelectedBreakQueueItem?.PermittedCommands, action, missingInput);
+
+    public bool CanAssignSelectedBreak => CanSubmitCasework && AssignDecision.Enabled;
+
+    public bool CanWaiveSelectedBreak => CanSubmitCasework && WaiveDecision.Enabled;
+
+    public bool CanSupersedeSelectedBreak => CanSubmitCasework && SupersedeDecision.Enabled;
+
+    public bool CanSignOffSelectedBreak => CanSubmitCasework && SignOffDecision.Enabled;
+
+    public bool CanReopenSelectedBreak => CanSubmitCasework && ReopenDecision.Enabled;
 
     public bool CanLoadSelectedBreakAudit =>
         SelectedBreakQueueItem is not null &&
         !_isReconciliationActionInFlight;
 
-    public string CaseworkRequirementText => SelectedBreakQueueItem?.LifecycleState switch
-    {
-        null => "Select a case to see the casework actions available for it.",
-        ReconciliationCaseLifecycleState.Resolved =>
-            SelectedBreakQueueItem.PermittedCommands?.FirstOrDefault(item => item.Action == "SignOff")?.DisabledReason
-            ?? "Sign-off needs an operator other than the resolver, or privileged override with a reason.",
-        ReconciliationCaseLifecycleState.SignedOff =>
-            "Reopen is privileged and needs a reason.",
-        _ when IsSelectedCaseActive =>
-            "Assign needs an assignee. Waive and supersede need a reason, evidence, and an approver other than you with an approval reference; supersede also needs the successor break id.",
-        var state => $"No casework action is available from {state}."
-    };
+    /// <summary>Why each unavailable casework decision is unavailable, in the server's words where it gave them.</summary>
+    public string CaseworkRequirementText => SelectedBreakQueueItem is null
+        ? "Select a case to see the casework actions available for it."
+        : string.IsNullOrWhiteSpace(ReconciliationOperatorText)
+            ? "Enter your operator name to submit casework."
+            : CaseworkActionAvailability.Describe([AssignDecision, WaiveDecision, SupersedeDecision, SignOffDecision, ReopenDecision]);
 
     public Task AssignSelectedBreakAsync(CancellationToken ct = default)
         => SubmitCaseworkAsync(
@@ -236,12 +258,46 @@ public sealed partial class FundLedgerViewModel
             SupersedingBreakId: CaseworkSupersedingBreakIdText,
             Privileged: CaseworkPrivileged);
 
-        await ExecuteBreakQueueActionAsync(
-            SelectedBreakQueueItem,
+        var reviewed = SelectedBreakQueueItem;
+        var accepted = await ExecuteBreakQueueActionAsync(
+            reviewed,
             (breakRow, token) => _fundReconciliationWorkbenchService.ApplyCaseworkAsync(breakRow, request, token),
             successMessage,
             ct);
+
+        // Compare the case the operator reviewed with the case now shown. A missing or different
+        // case is stated rather than diffed against something else.
+        var current = SelectedBreakQueueItem;
+        CaseworkChangeRows.Clear();
+        if (!accepted)
+        {
+            CaseworkChangeSummaryText = string.Empty;
+            return;
+        }
+
+        if (current is null || !string.Equals(current.BreakId, reviewed.BreakId, StringComparison.OrdinalIgnoreCase))
+        {
+            CaseworkChangeSummaryText = "The reviewed case is no longer selected; open it to see its current record.";
+            return;
+        }
+
+        if (current.Version == reviewed.Version)
+        {
+            CaseworkChangeSummaryText = "The case record did not change.";
+            return;
+        }
+
+        foreach (var change in CaseworkChanges.Compare(Snapshot(reviewed), Snapshot(current)))
+        {
+            CaseworkChangeRows.Add(change);
+        }
+
+        CaseworkChangeSummaryText = $"{CaseworkActionAvailability.Label(action.ToString())} changed {CaseworkChangeRows.Count} field(s) on {reviewed.BreakId}.";
     }
+
+    private static CaseworkCaseSnapshot Snapshot(FundReconciliationBreakQueueRow row)
+        => new(row.BreakId, row.StatusLabel, row.LifecycleState.ToString(), row.AssignedToLabel, row.Version,
+            row.RootCauseCodeLabel, row.ResolutionCodeLabel, row.ResolvedBy, SignedOffBy: null);
 
     private void SetCaseworkField(ref string field, string? value, [System.Runtime.CompilerServices.CallerMemberName] string? propertyName = null)
     {
@@ -254,6 +310,8 @@ public sealed partial class FundLedgerViewModel
     private void ResetCaseworkAuditForSelection()
     {
         ReconciliationCaseAuditRows.Clear();
+        CaseworkChangeRows.Clear();
+        CaseworkChangeSummaryText = string.Empty;
         ReconciliationCaseAuditStatusText = SelectedBreakQueueItem is null
             ? "Select a case and load its audit history."
             : "Load audit history to see this case's retained events.";

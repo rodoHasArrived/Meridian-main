@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Meridian.Backtesting.Sdk\Meridian.Backtesting.Sdk.csproj" />
+    <ProjectReference Include="..\Meridian.FSharp.Ledger\Meridian.FSharp.Ledger.fsproj" />
+    <ProjectReference Include="..\Meridian.FSharp.Trading\Meridian.FSharp.Trading.fsproj" />
     <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
     <ProjectReference Include="..\Meridian.Platform\Meridian.Platform.csproj" />
     <ProjectReference Include="..\Meridian.Storage\Meridian.Storage.csproj" />
@@ -18,6 +20,8 @@
 
   <ItemGroup>
     <None Update="THIRD-PARTY-NOTICES.LEAN.txt" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
+    <None Include="..\Meridian.Optimization\THIRD-PARTY-NOTICES.MathNet.txt" Link="THIRD-PARTY-NOTICES.MathNet.txt" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
+    <PackageReference Include="MathNet.Numerics" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
 

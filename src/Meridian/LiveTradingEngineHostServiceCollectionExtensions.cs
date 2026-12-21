@@ -2,7 +2,7 @@ using Meridian.Backtesting.Plugins;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Operations;
 using Meridian.Domain.Events;
-using Meridian.Domain.Events.Publishers;
+using System.Collections.Concurrent;
 using Meridian.Execution.Adapters;
 using Meridian.Execution.Interfaces;
 using Meridian.Execution.Live;
@@ -108,10 +108,8 @@ internal static class LiveTradingEngineHostServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Decorates the registered <see cref="IMarketEventPublisher"/> with a
-    /// <see cref="CompositePublisher"/> so every published live event also reaches the trading
-    /// engine's feed hub and last-price cache. Publishing stays fire-and-forget: a slow or
-    /// failing tap can never stall the market data pipeline.
+    /// Only admitted observations can update execution. A successful tap must never hide
+    /// a failed primary publication from the collector or suppress a provider retry.
     /// </summary>
     private static void AddLiveTradingMarketEventTap(IServiceCollection services)
     {
@@ -133,8 +131,29 @@ internal static class LiveTradingEngineHostServiceCollectionExtensions
                 // limit/stop orders re-evaluate as market data arrives (W9-PAPER-003).
                 () => sp.GetServices<IPaperFillEvaluationTrigger>(),
                 sp.GetService<Meridian.Infrastructure.Adapters.Core.DataQualityMonitor>());
-            return new CompositePublisher(sp.GetService<ILogger<CompositePublisher>>(), inner, tap);
+            return new AdmittedMarketEventPublisher(inner, tap, sp.GetService<ILogger<LiveTradingMarketEventTap>>());
         });
+    }
+
+    internal sealed class AdmittedMarketEventPublisher(IMarketEventPublisher inner, LiveTradingMarketEventTap tap,
+        ILogger<LiveTradingMarketEventTap>? logger) : IMarketEventPublisher
+    {
+        public bool TryPublish(in MarketEvent evt)
+        {
+            var admitted = inner.TryPublish(in evt);
+            try
+            {
+                if (admitted)
+                    tap.TryPublish(in evt);
+                else
+                    tap.InvalidateRejected(in evt);
+            }
+            catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
+            {
+                logger?.LogWarning(ex, "Unable to update execution for {EventType} (admitted {Admitted}).", evt.Type, admitted);
+            }
+            return admitted;
+        }
     }
 
     private static IMarketEventPublisher CreatePublisher(IServiceProvider sp, ServiceDescriptor descriptor)
@@ -159,6 +178,7 @@ internal static class LiveTradingEngineHostServiceCollectionExtensions
 /// </summary>
 internal sealed class LiveTradingMarketEventTap : IMarketEventPublisher
 {
+    private readonly ConcurrentDictionary<string, TradeMarkProjection> _marks = new(StringComparer.OrdinalIgnoreCase);
     private readonly LiveMarketDataCache _cache;
     private readonly LiveMarketEventHub _hub;
     private readonly Func<IEnumerable<IPaperFillEvaluationTrigger>>? _evaluationTriggers;
@@ -177,6 +197,27 @@ internal sealed class LiveTradingMarketEventTap : IMarketEventPublisher
         _quality = quality;
     }
 
+    internal void InvalidateRejected(in MarketEvent evt)
+    {
+        var symbol = evt.EffectiveSymbol;
+        if (string.IsNullOrWhiteSpace(symbol))
+            return;
+        switch (evt.Payload)
+        {
+            case BboQuotePayload quote:
+                _cache.InvalidateQuote(symbol, quote, evt.Source);
+                break;
+            case TradeAmendment:
+                var mark = _marks.GetOrAdd(symbol, static _ => new());
+                lock (mark)
+                {
+                    if (mark.Defer(evt))
+                        _cache.InvalidateTrade(symbol);
+                }
+                break;
+        }
+    }
+
     public bool TryPublish(in MarketEvent evt)
     {
         var symbol = evt.EffectiveSymbol;
@@ -185,13 +226,29 @@ internal sealed class LiveTradingMarketEventTap : IMarketEventPublisher
             return true;
         }
 
+        var signal = evt;
         switch (evt.Payload)
         {
-            case Trade trade:
-                _cache.RecordTrade(symbol, trade, CaptureEvidence(evt));
+            case Trade or TradeAmendment:
+                var mark = _marks.GetOrAdd(symbol, static _ => new());
+                lock (mark)
+                {
+                    if (!mark.Apply(evt))
+                        return true;
+                    if (mark.Current is not { } effective)
+                    {
+                        _cache.InvalidateTrade(symbol);
+                        return true;
+                    }
+                    signal = evt with { Payload = effective };
+                    _cache.RecordTrade(symbol, effective, CaptureEvidence(signal));
+                    if (evt.Payload is TradeAmendment)
+                        return true;
+                }
                 break;
             case BboQuotePayload quote:
-                _cache.RecordQuote(symbol, quote, CaptureEvidence(evt));
+                if (!_cache.TryRecordQuote(symbol, quote, CaptureEvidence(evt), evt.Source))
+                    return true;
                 break;
             case LOBSnapshot orderBook:
                 _cache.RecordOrderBook(symbol, orderBook);
@@ -208,7 +265,7 @@ internal sealed class LiveTradingMarketEventTap : IMarketEventPublisher
         }
 
         PokeEvaluationTriggers(symbol);
-        _hub.Publish(new LiveMarketEvent(evt.Timestamp, symbol, evt.Payload));
+        _hub.Publish(new LiveMarketEvent(signal.Timestamp, symbol, signal.Payload));
         return true;
     }
 
@@ -216,13 +273,20 @@ internal sealed class LiveTradingMarketEventTap : IMarketEventPublisher
     {
         var evidence = _quality?.GetCachedInputEvidence(evt.EffectiveSymbol) ?? new MarketDataInputEvidence();
         evidence = MarketDataInputEvidenceTags.ForObservation(evidence,
-            evt.Payload is HistoricalBar bar ? bar.SessionDate : DateOnly.FromDateTime(evt.Timestamp.UtcDateTime));
+            evt.Payload switch
+            {
+                HistoricalBar bar => bar.SessionDate,
+                Trade { Origin: { } origin } => origin.TradingDate,
+                _ => DateOnly.FromDateTime(evt.Timestamp.UtcDateTime)
+            });
         return [evidence with
         {
             ProviderId = Meridian.Contracts.Domain.MarketDataSources.IsMissing(evt.Source)
                 || string.Equals(evt.Source.Trim(), Meridian.Contracts.Domain.MarketDataSources.Unknown, StringComparison.OrdinalIgnoreCase)
                 ? null : ProviderProvenanceLabels.ProviderId(evt.Source),
-            EventReference = $"{evt.Type}:{evt.Sequence}", ObservedAt = evt.Timestamp,
+            EventReference = evt.Payload is Trade { Origin.AmendmentId: { } amendment }
+                ? $"amendment:{amendment}" : $"{evt.Type}:{evt.Sequence}",
+            ObservedAt = evt.ReceivedAtUtc == default ? evt.Timestamp : evt.ReceivedAtUtc,
             BackfillRevisionId = evt.BackfillRevisionId
         }];
     }

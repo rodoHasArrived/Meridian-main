@@ -178,7 +178,8 @@
                 </Grid.ColumnDefinitions>
 
                 <Border Grid.Column="0" Style="{StaticResource CardStyle}">
-                    <TabControl AutomationProperties.AutomationId="DirectLendingTablesTabs">
+                    <TabControl AutomationProperties.AutomationId="DirectLendingTablesTabs"
+                                SelectedIndex="{Binding SelectedTablesTabIndex, Mode=TwoWay}">
                         <TabItem Header="Loans"
                                  AutomationProperties.AutomationId="DirectLendingLoansTab">
                             <Grid Margin="0,12,0,0">
@@ -268,6 +269,77 @@
                                            Style="{StaticResource CardDescriptionStyle}"
                                            TextWrapping="Wrap"
                                            AutomationProperties.AutomationId="DirectLendingObligationsDetail" />
+                            </Grid>
+                        </TabItem>
+
+                        <TabItem Header="Debt service"
+                                 AutomationProperties.AutomationId="DirectLendingAgendaTab">
+                            <Grid Margin="0,12,0,0">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                                    <TextBlock Text="Debt-Service Agenda"
+                                               Style="{StaticResource CardHeaderStyle}"
+                                               Margin="0,0,0,4" />
+                                    <TextBlock Text="Every loan's projected obligations for the next 90 days on one dated list, with the retained receipts that cover them. Amounts stay in each obligation's own currency. Read-only: nothing is projected, reconciled or posted here. Select a row to open that loan's due obligations."
+                                               Style="{StaticResource CardDescriptionStyle}"
+                                               TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <ComboBox ItemsSource="{Binding AgendaFilters}"
+                                                  SelectedItem="{Binding SelectedAgendaFilter, Mode=TwoWay}"
+                                                  Width="160"
+                                                  Margin="0,0,8,0"
+                                                  AutomationProperties.AutomationId="DirectLendingAgendaFilter"
+                                                  AutomationProperties.Name="Debt-service agenda filter" />
+                                        <Button Content="Refresh agenda"
+                                                Command="{Binding RefreshAgendaCommand}"
+                                                Padding="12,4"
+                                                AutomationProperties.AutomationId="DirectLendingAgendaRefresh" />
+                                        <TextBlock Text="{Binding AgendaCountsText}"
+                                                   Margin="12,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   AutomationProperties.AutomationId="DirectLendingAgendaCounts" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding AgendaStatusText}"
+                                               Margin="0,8,0,0"
+                                               TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="DirectLendingAgendaStatus"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                    <TextBlock Text="{Binding AgendaOpenText}"
+                                               Margin="0,4,0,0"
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource CardDescriptionStyle}"
+                                               AutomationProperties.AutomationId="DirectLendingAgendaOpenResult"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+
+                                <workstation:DenseDataGridControl Grid.Row="1"
+                                                                  Table="{Binding AgendaTable}"
+                                                                  SelectedItem="{Binding SelectedAgendaRow, Mode=TwoWay}"
+                                                                  Height="300"
+                                                                  GridAutomationId="DirectLendingAgendaGrid"
+                                                                  EmptyAutomationId="DirectLendingAgendaEmptyState"
+                                                                  AutomationProperties.Name="Debt-service agenda table" />
+
+                                <StackPanel Grid.Row="2" Margin="0,8,0,0">
+                                    <TextBlock Text="{Binding AgendaMethodText}"
+                                               Style="{StaticResource CardDescriptionStyle}"
+                                               TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="DirectLendingAgendaMethod" />
+                                    <TextBlock Text="{Binding AgendaTotalsText}"
+                                               Margin="0,4,0,0"
+                                               TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="DirectLendingAgendaTotals" />
+                                    <TextBlock Text="{Binding AgendaNoticesText}"
+                                               Margin="0,4,0,0"
+                                               Style="{StaticResource CardDescriptionStyle}"
+                                               TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="DirectLendingAgendaNotices" />
+                                </StackPanel>
                             </Grid>
                         </TabItem>
 

@@ -1,4 +1,5 @@
 using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.Contracts.Api;
 
@@ -9,11 +10,13 @@ public sealed record TradeDataResponse(
     string Symbol,
     DateTimeOffset Timestamp,
     decimal Price,
-    long Size,
+    decimal Size,
     string Aggressor,
     long SequenceNumber,
     string? StreamId,
-    string? Venue
+    string? Venue,
+    TradeOrigin? Origin = null,
+    decimal? ExactSize = null
 );
 
 /// <summary>
@@ -36,7 +39,7 @@ public sealed record SessionStatsDto(
     decimal High,
     decimal Low,
     decimal Last,
-    long Volume,
+    decimal Volume,
     decimal Vwap,
     long TradeCount,
     decimal Change,
@@ -60,8 +63,13 @@ public sealed record QuoteDataResponse(
     long SequenceNumber,
     string? StreamId,
     string? Venue,
-    SessionStatsDto? Session = null
-);
+    SessionStatsDto? Session = null,
+    QuoteOrigin? Origin = null
+)
+{
+    public bool HasBid => BidPrice > 0;
+    public bool HasAsk => AskPrice > 0;
+}
 
 /// <summary>
 /// Response DTO wrapping quotes for one or more symbols.
@@ -88,13 +96,18 @@ public sealed record QuotesSnapshotItem(
     decimal? MidPrice,
     decimal? Spread,
     decimal? LastPrice,
-    long? LastSize,
+    decimal? LastSize,
     DateTimeOffset? LastTradeTimestamp,
     long SequenceNumber,
     string? StreamId,
     string? Venue,
-    SessionStatsDto? Session = null
-);
+    SessionStatsDto? Session = null,
+    QuoteOrigin? Origin = null
+)
+{
+    public bool HasBid => BidPrice > 0;
+    public bool HasAsk => AskPrice > 0;
+}
 
 /// <summary>
 /// Multi-symbol quotes snapshot response. Used by the watchlist screen to refresh prices for
@@ -148,8 +161,13 @@ public sealed record BboResponse(
     decimal? Spread,
     long SequenceNumber,
     string? StreamId,
-    string? Venue
-);
+    string? Venue,
+    QuoteOrigin? Origin = null
+)
+{
+    public bool HasBid => BidPrice > 0;
+    public bool HasAsk => AskPrice > 0;
+}
 
 /// <summary>
 /// Response DTO for order flow statistics.
@@ -157,9 +175,9 @@ public sealed record BboResponse(
 public sealed record OrderFlowResponse(
     string Symbol,
     DateTimeOffset Timestamp,
-    long BuyVolume,
-    long SellVolume,
-    long UnknownVolume,
+    decimal BuyVolume,
+    decimal SellVolume,
+    decimal UnknownVolume,
     decimal VWAP,
     decimal Imbalance,
     int TradeCount,

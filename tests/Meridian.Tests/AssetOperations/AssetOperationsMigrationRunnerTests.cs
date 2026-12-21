@@ -33,6 +33,89 @@ public sealed class AssetOperationsMigrationRunnerTests : IAsyncLifetime
     }
 
     [AssetOperationsDatabaseFact]
+    public async Task LineageHistoryMigration_BackfillsRetainedPositionAndStateAndRejectsMutation()
+    {
+        var runner = new AssetOperationsMigrationRunner(_options);
+        await runner.EnsureMigratedAsync();
+        var store = new PostgresAssetOperationsProjectionStore(_options);
+        var first = InstrumentPositionProjectionFixture.Create();
+        var second = InstrumentPositionProjectionFixture.Advance(first);
+        await store.UpsertAsync(first, InstrumentPositionProjectionFixture.Approval);
+        await store.UpsertAsync(second, InstrumentPositionProjectionFixture.Approval);
+
+        await using var connection = new NpgsqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using (var revert = connection.CreateCommand())
+        {
+            revert.CommandText = $"""
+                drop table "{_options.Schema}".position_projection_lineages;
+                delete from "{_options.Schema}".asset_operations_schema_migrations
+                where migration_id = '007_position_projection_lineage_history.sql';
+                """;
+            await revert.ExecuteNonQueryAsync();
+        }
+
+        await runner.EnsureMigratedAsync();
+        var history = await store.GetSecurityAsync(first.Subject.SecurityId);
+        history.ProjectionLineages.Should().BeEquivalentTo(
+            first.ProjectionLineages.Concat(second.ProjectionLineages));
+
+        await using (var removeReceipt = connection.CreateCommand())
+        {
+            removeReceipt.CommandText = $"""
+                delete from "{_options.Schema}".asset_operations_schema_migrations
+                where migration_id = '007_position_projection_lineage_history.sql';
+                """;
+            await removeReceipt.ExecuteNonQueryAsync();
+        }
+        await runner.EnsureMigratedAsync();
+        (await store.GetSecurityAsync(first.Subject.SecurityId)).ProjectionLineages
+            .Should().BeEquivalentTo(history.ProjectionLineages);
+
+        foreach (var statement in new[]
+        {
+            $"update \"{_options.Schema}\".position_projection_lineages set payload = payload",
+            $"delete from \"{_options.Schema}\".position_projection_lineages",
+            $"truncate \"{_options.Schema}\".position_projection_lineages"
+        })
+        {
+            await using var mutation = new NpgsqlCommand(statement, connection);
+            var act = () => mutation.ExecuteNonQueryAsync();
+            (await act.Should().ThrowAsync<PostgresException>()).Which.SqlState
+                .Should().Be(PostgresErrorCodes.ObjectNotInPrerequisiteState);
+        }
+    }
+
+    [AssetOperationsDatabaseFact]
+    public async Task LineageHistoryMigration_RejectsConflictingRetainedPayloads()
+    {
+        var runner = new AssetOperationsMigrationRunner(_options);
+        await runner.EnsureMigratedAsync();
+        var projection = InstrumentPositionProjectionFixture.Create();
+        await new PostgresAssetOperationsProjectionStore(_options)
+            .UpsertAsync(projection, InstrumentPositionProjectionFixture.Approval);
+
+        await using var connection = new NpgsqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using (var seed = connection.CreateCommand())
+        {
+            seed.CommandText = $"""
+                drop table "{_options.Schema}".position_projection_lineages;
+                update "{_options.Schema}".position_economic_state_projections
+                set payload = jsonb_set(payload, array['projectionLineage', 'modelVersion'], '"conflict"'::jsonb);
+                delete from "{_options.Schema}".asset_operations_schema_migrations
+                where migration_id = '007_position_projection_lineage_history.sql';
+                """;
+            await seed.ExecuteNonQueryAsync();
+        }
+
+        var migrate = () => runner.EnsureMigratedAsync();
+        var failure = await migrate.Should().ThrowAsync<PostgresException>();
+        failure.Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        failure.Which.MessageText.Should().Contain("conflicting retained lineage");
+    }
+
+    [AssetOperationsDatabaseFact]
     public async Task EnsureMigratedAsync_CreatesGenericSecurityIdLineageTablesIdempotently()
     {
         var runner = new AssetOperationsMigrationRunner(_options);
@@ -101,7 +184,8 @@ public sealed class AssetOperationsMigrationRunnerTests : IAsyncLifetime
             "003_instrument_position_projection_guards.sql",
             "004_asset_accounting_event_spine.sql",
             "005_asset_operations_write_events.sql",
-            "006_asset_operations_write_events_truncate_guard.sql");
+            "006_asset_operations_write_events_truncate_guard.sql",
+            "007_position_projection_lineage_history.sql");
 
         await using var guardColumnCommand = connection.CreateCommand();
         guardColumnCommand.CommandText =

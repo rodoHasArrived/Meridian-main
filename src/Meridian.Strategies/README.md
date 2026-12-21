@@ -212,6 +212,9 @@ policy outcome names and legacy cell kinds remain compatibility inputs.
 
 ## Important workflows
 
+The live strategy execution context requires a two-sided uncrossed BBO before exposing a
+midpoint. Empty and one-sided replacements do not keep an earlier midpoint available.
+
 ### Strategy-run order authority
 
 `LiveStrategyRunSession` submits each order under typed strategy-run authority: the run id and the
@@ -582,8 +585,24 @@ its ledger-side native measurement unavailable; these reads never invent memo or
 
 `SecurityMasterAccountingEventSourceAdapter` takes an optional `ISecurityTermsValidTimeReader` and
 reads the terms valid on the period's last day (`PeriodEnd` is exclusive). When those economics equal
-the latest recorded economics, it reads the projection row as before and only attaches
-`SecurityAccountingTermsValidity`. If different economics took effect inside the period,
-`SecurityMasterAccountingEventService` raises `SM_TERMS_CHANGED_IN_PERIOD` (Medium); the period is not
-split. `CrossStrategyExposureReport.IssuerConcentration` carries ADR-033 issuer concentration when the
+the latest recorded economics, it reads the projection row as before. The adapter also clips the
+governing ADR-034 intervals to the period and groups adjacent economically equal versions, preserving
+their stream versions. Identifier edits alone do not split accruals.
+
+Accounting owns the decision to use split accruals. Strict historical mode continues to withhold
+unsupported previews before computing any comparison. In compatibility mode, a mid-period amendment
+retains the period-end accrual and `SM_TERMS_CHANGED_IN_PERIOD` (Medium). If no segment covers the
+period end, the current projection remains a flagged fallback and cannot supply a comparison amount.
+`ReconciliationRunDetail.AccrualComparisons` is separate evidence for new runs. It never posts,
+reopens a period or rewrites a receipt. The economic-only fixed USD CD fixture uses quarterly coupons
+declared in percent and 30/360. On $1 million par in January 2041, the prospective January 16 change
+gives 15 days at 5% plus 15 at 6%. Rounding once gives $4,583.33 versus $5,000.00 (−$416.67).
+
+A change recorded after its applicable date is treated conservatively as a correction for the
+affected period. In compatibility mode, corrections, incomplete or overlapping coverage, intraday
+changes and unsupported terms produce `SM_ACCRUAL_COMPARISON_REVIEW` without a comparison amount. Confirm whether the contract
+reprices the entire period before considering automatic splitting. Without a valid-time reader the
+existing projection-only behavior remains unchanged.
+
+`CrossStrategyExposureReport.IssuerConcentration` carries ADR-033 issuer concentration when the
 host composes it.

@@ -74,6 +74,15 @@ class ProductionReadinessRegistryTests(unittest.TestCase):
         by_id = {item['id']: item for item in data['items']}
         self.assertEqual('implementation_complete', by_id['PRD-003']['status'])
         self.assertEqual('implementation_complete', by_id['PRD-103']['status'])
+        self.assertEqual('in_progress', by_id['PRD-104']['status'])
+        self.assertIn('DEC-PRD000-SUPPORT-MATRIX-001', by_id['PRD-104']['decision_ids'])
+        self.assertIn('DEC-PRD104-SFTP-001', by_id['PRD-104']['decision_ids'])
+        self.assertIn('docs/adr/019-production-support-matrix-and-deployment-posture.md', by_id['PRD-104']['evidence_links'])
+        decisions = load_data(ROOT / 'docs/roadmap/data/decision-log.yml')['decisions']
+        sftp_decision = next(item for item in decisions if item['id'] == 'DEC-PRD104-SFTP-001')
+        self.assertEqual('accepted', sftp_decision['status'])
+        self.assertEqual('2026-12-18', sftp_decision['decided_on'].isoformat())
+        self.assertEqual('Andrew (decision owner)', sftp_decision['owner_lane'])
         self.assertEqual('implementation_complete', by_id['PRD-109']['status'])
         self.assertEqual('in_progress', by_id['PRD-002']['status'])
         self.assertEqual('blocked', data['registry']['release_status'])

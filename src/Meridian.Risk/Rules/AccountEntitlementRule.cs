@@ -109,11 +109,7 @@ public sealed class AccountEntitlementRule(IPortfolioExposureProvider exposurePr
 
         if (request.Side == OrderSide.Buy)
         {
-            var notional = OrderNotionalResolver.Resolve(
-                request,
-                snapshot,
-                symbol => exposureProvider.TryGetExecutablePrice(symbol, request.Side),
-                (symbol, side) => exposureProvider.TryGetExecutablePrice(symbol, side));
+            var notional = OrderNotionalResolver.Resolve(request, snapshot, sideAwarePriceLookup: exposureProvider.TryGetExecutablePrice);
             var available = snapshot.Entitlements?.SettledCash ?? snapshot.Entitlements?.Cash ?? snapshot.Cash;
             // An unmeasurable notional is refused by the buying-power rule; only flag measurable borrowing.
             if (notional is { } measured && available is { } cash && measured > Math.Max(0m, cash))

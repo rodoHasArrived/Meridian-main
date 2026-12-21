@@ -1517,6 +1517,18 @@
                                                         <Button Content="Reopen" Click="OnReopenBreakClick" IsEnabled="{Binding CanReopenSelectedBreak}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" TabIndex="37" />
                                                         <Button Content="Load Audit History" Click="OnLoadBreakAuditClick" IsEnabled="{Binding CanLoadSelectedBreakAudit}" Style="{StaticResource GhostButtonStyle}" Margin="0,0,8,0" TabIndex="38" />
                                                     </WrapPanel>
+                                                    <!-- What the last decision changed: the reviewed case beside the case the server returned. -->
+                                                    <TextBlock Text="{Binding CaseworkChangeSummaryText}" Style="{StaticResource CardDescriptionStyle}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ReconciliationCaseworkChangeSummary" />
+                                                    <DataGrid ItemsSource="{Binding CaseworkChangeRows}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" MaxHeight="180" Margin="0,6,0,0"
+                                                              AutomationProperties.Name="Casework changes before and after"
+                                                              AutomationProperties.AutomationId="ReconciliationCaseworkChangeGrid">
+                                                        <DataGrid.Columns>
+                                                            <DataGridTextColumn Header="Field" Binding="{Binding Field}" Width="120" />
+                                                            <DataGridTextColumn Header="Before" Binding="{Binding Before}" Width="*" />
+                                                            <DataGridTextColumn Header="After" Binding="{Binding After}" Width="*" />
+                                                        </DataGrid.Columns>
+                                                    </DataGrid>
                                                     <TextBlock Text="{Binding ReconciliationCaseAuditStatusText}" Style="{StaticResource CardDescriptionStyle}" Margin="0,8,0,0" />
                                                     <DataGrid ItemsSource="{Binding ReconciliationCaseAuditRows}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="220" Margin="0,6,0,0"
                                                               AutomationProperties.AutomationId="ReconciliationCaseAuditGrid">

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -321,11 +320,13 @@ def _contract_catalog_markdown(
     contracts: Mapping[str, Any], config: Mapping[str, Any]
 ) -> str:
     types = _type_items(contracts)
-    classifications = Counter(
+    classifications = {
         str(item.get("classification") or item.get("kind") or "unknown")
         for item in types
-    )
-    namespaces = Counter(str(item.get("namespace") or "(global)") for item in types)
+    }
+    # No object totals or per-classification counts: every pull request that
+    # added a contract rewrote the same lines, so they conflicted between
+    # otherwise independent branches. Counts stay in the schema-control report.
     lines = [
         GENERATED_NOTICE,
         "",
@@ -333,28 +334,22 @@ def _contract_catalog_markdown(
         "",
         "This is a source inventory of public DTOs and related contract objects. Database-to-contract links are explicit module associations; they do not assert one-to-one structural equivalence.",
         "",
-        f"- Public contract objects: {len(types)}",
-        f"- Namespaces: {len(namespaces)}",
-        "",
         "## Classifications",
         "",
-        "| Classification | Count |",
-        "| --- | ---: |",
     ]
-    for name, count in sorted(classifications.items()):
-        lines.append(f"| `{name}` | {count} |")
+    for name in sorted(classifications):
+        lines.append(f"- `{name}`")
     lines.extend(["", "## Database-adjacent diagrams", ""])
     for contract_set in config.get("contract_sets", []) or []:
         if not isinstance(contract_set, Mapping) or not contract_set.get("diagram"):
             continue
         set_id = str(contract_set.get("id") or "")
-        mapped = [item for item in types if set_id in _contract_set_ids(item)]
         schemas = (
             ", ".join(f"`{item}`" for item in contract_set.get("schemas", []) or [])
             or "none"
         )
         lines.append(
-            f"- [`{set_id}`](contracts/{set_id}.md): {len(mapped)} objects; mapped schemas: {schemas}."
+            f"- [`{set_id}`](contracts/{set_id}.md): mapped schemas: {schemas}."
         )
     return "\n".join(lines) + "\n"
 

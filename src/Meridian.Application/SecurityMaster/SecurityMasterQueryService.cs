@@ -10,6 +10,7 @@ namespace Meridian.Application.SecurityMaster;
 public sealed class SecurityMasterQueryService :
     ISecurityMasterQueryService,
     ISecurityMasterReportingQueryService,
+    ISecurityTradingParameterHistory,
     ICurrentSecurityBatchReader
 {
     private readonly ISecurityMasterEventStore _eventStore;
@@ -293,12 +294,29 @@ public sealed class SecurityMasterQueryService :
 
     public async Task<TradingParametersDto?> GetTradingParametersAsync(Guid securityId, DateTimeOffset asOf, CancellationToken ct = default)
     {
+        var terms = await new SecurityMasterValidTimeQuery(_eventStore)
+            .GetAsync(securityId, asOf, asOf, ct).ConfigureAwait(false);
+        return terms is null ? null : TradingParameters(securityId, terms.Definition.CommonTerms, asOf);
+    }
+
+    public async Task<TradingParametersDto?> GetCurrentTradingParametersAsync(Guid securityId, CancellationToken ct = default)
+    {
         var detail = await _store.GetDetailAsync(securityId, ct).ConfigureAwait(false);
-        if (detail is null)
-            return null;
+        return detail is null ? null : TradingParameters(securityId, detail.CommonTerms, DateTimeOffset.UtcNow);
+    }
 
-        var common = detail.CommonTerms;
+    public async Task<IReadOnlyList<TradingParametersDto>> GetTradingParameterHistoryAsync(
+        Guid securityId, DateTimeOffset through, CancellationToken ct = default)
+    {
+        var events = await _eventStore.LoadAsync(securityId, ct).ConfigureAwait(false);
+        var changes = new List<TradingParametersDto>();
+        foreach (var terms in SecurityMasterValidTimeQuery.ReplayChanges(securityId, events, through, ct))
+            changes.Add(TradingParameters(securityId, terms.Definition.CommonTerms, terms.ValidAt));
+        return changes;
+    }
 
+    private static TradingParametersDto TradingParameters(Guid securityId, System.Text.Json.JsonElement common, DateTimeOffset asOf)
+    {
         return new TradingParametersDto(
             SecurityId: securityId,
             LotSize: ReadDecimal(common, "lotSize") ?? ReadDecimal(common, "minimumTradeIncrement"),
@@ -313,6 +331,8 @@ public sealed class SecurityMasterQueryService :
             IsShortable = ReadBool(common, "isShortable"),
             IsEasyToBorrow = ReadBool(common, "isEasyToBorrow"),
             IsFractionable = ReadBool(common, "isFractionable"),
+            RoundLotSize = common.TryGetProperty("roundLotSize", out var lot) && lot.ValueKind == System.Text.Json.JsonValueKind.Number
+                && lot.TryGetInt32(out var size) && size > 0 ? size : null,
             MinimumOrderSize = ReadDecimal(common, "minimumOrderSize"),
             MinimumTradeIncrement = ReadDecimal(common, "minimumTradeIncrement"),
             PriceIncrement = ReadDecimal(common, "priceIncrement")

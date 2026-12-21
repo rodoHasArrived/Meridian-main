@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-15
+**Reviewed:** 2026-12-20
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -281,7 +281,80 @@ open pull request diffs.
 | `BacktestToLivePromoter.MeetsPromotionThresholds` / `EvaluatePromotionThresholds`, F# `PromotionInterop.EvaluateBacktestPromotion` | No production caller. They fed fixed "every other gate passes" inputs to the F# policy, so they skipped the walk-forward, trust-evidence, circuit-breaker and override rules that `PromotionService` enforces (brainstorm `DEP-3`). | Removed. `PromotionService` -> `PromotionInterop.EvaluatePromotionPolicy` is the only evaluation path. `BacktestToLivePromoter.CreatePromotionRecord` stays. The three tests now build the equivalent paper-target policy input. |
 | `Meridian.Risk.Rules.DrawdownCircuitBreaker`, F# `RiskRules.drawdownCircuitBreaker`, `RiskInterop.EvaluateDrawdownCircuitBreaker`, `RiskContext.InitialCapital` / `MaxDrawdownPercent` | Never composed by a host. It reported under the same rule name as the enforced `DrawdownGuardrailRule` but measured loss since inception, not from the persisted high-water mark. | Removed with its nine unit tests. `RiskInterop.CreateContext` loses its two drawdown parameters. The HTTP rule name `DrawdownCircuitBreaker` belongs to the guardrail and is unchanged. |
 | `IPositionTracker.GetPortfolioValue`, `GetCash`, `GetUnrealizedPnl`, `GetRealizedPnl` | `GetPortfolioValue` lost its only rule consumer with the breaker. | Retain. Public SDK interface with two implementations; narrow it in a separate change. |
-| `docs/diagrams/uml/sequence-diagram-strategy-promotion.puml` and `sequence-diagram-paper-trading.puml` | Still draw `MeetsPromotionThresholds` and a `DrawdownCircuitBreaker.Validate()` step. The promotion diagram was already stale (it also names an `EvaluatePaperPromotion` that never existed). | Candidate. Redraw with the rendered SVG and PNG in a change that can run the PlantUML render. |
+| `docs/diagrams/uml/sequence-diagram-strategy-promotion.puml` and `sequence-diagram-paper-trading.puml` | Still draw `MeetsPromotionThresholds` and a `DrawdownCircuitBreaker.Validate()` step. The promotion diagram was already stale (it also names an `EvaluatePaperPromotion` that never existed). | Redrawn 2026-12-16 (see that pass). |
+
+### 2026-12-16 pass: duplicate artifacts, a second maintenance lane and stale diagrams
+
+Baseline `0c2a2b73`. Each item was traced through C#, F#, XAML, Python, shell, make, workflows,
+skills (all three hosts), docs and open pull request diffs.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| 13 kebab-case PNGs in `docs/diagrams/uml/` (`use-case-diagram.png`, `sequence-diagram.png`, `state-diagram*.png`, `timing-diagram*.png` and others) | LFS copies of older renders. PlantUML names output after the `@startuml` title, so the render step writes only the titled `{png,svg}` files listed in `maintained-generation-outputs.json`; nothing regenerated or linked these. The only other mention is the dated `lfs-migration.json` evidence manifest. | Removed. The README inventory lists only the titled artifacts. The evidence manifest is unchanged: it records the files at its capture commit, and git history keeps them. |
+| `sequence-diagram-strategy-promotion.puml`, `sequence-diagram-paper-trading.puml` (2026-12-15 candidate) | Drew the removed `MeetsPromotionThresholds` / `EvaluatePaperPromotion` path and the removed `DrawdownCircuitBreaker` rule. | Redrawn: promotion goes through `PromotionService.EvaluateAsync` -> `PromotionInterop.EvaluatePromotionPolicy` and `ApproveAsync` -> `BacktestToLivePromoter.CreatePromotionRecord`; the paper-trading risk step names `DrawdownGuardrailRule`. Rendered with PlantUML 1.2026.9, the version in the committed SVGs; the CI image may lay text out slightly differently. |
+| `scripts/ai/maintenance.sh` and the `ai-repo-updater.py` `maintenance-light` / `maintenance-full` commands | A second implementation of the maintenance lanes. `make ai-maintenance-*` and `route-maintenance.sh` run `maintenance-light.sh` / `maintenance-full.sh`; the Python lane was reached only through `maintenance.sh`, which only `setup.sh` help text named. It had drifted (it advised installing the .NET 9 SDK and built the whole solution). | Removed, with `MaintenanceStep`, `detect_environment` and the `--status-file` / `--summary-file` flags. `setup.sh` now suggests the two shell lanes. `MaintenanceEntryPointTests` fails if setup or make suggests a missing `scripts/ai` script or the updater regains a maintenance command. |
+| `SecurityMasterMapping.FromProjectionPayload`, `SecurityMasterConflictDetection.DetectForProjection`, `SecurityEconomicDefinitionAdapter.GetSubType` | `internal` helpers with no caller. Ingest conflict detection uses the batch `DetectForProjections` in both conflict services. | Removed. No behavior change. |
+| `IAggregatePortfolioService.GetCrossStrategyExposure` / `GetNetPositionForSymbol` | `[Obsolete]` since 2026-12-04 with only test callers. | Retain until the two-minor-release or 60-day window in `contract-compatibility-matrix.md` ends (not before 2027-02-02). |
+| Dash-named wrappers in `build/scripts/ai/` (`context-budget.py`, `promptfoo-adapter.py`, `throughput-metrics.py` and three more) | Six-line CLIs over importable underscore modules. | Retain: deliberate pattern (dash-named CLI, importable module), and the docs name the dash form. |
+| Scripts cited only by docs or their own tests (`prepare-next-work-acceptance.ps1`, `wpf_finance_ux_checks.py`, `measure-size.ps1`, `duplication-audit.ps1`, `desktop-workspace-generator.ps1`, `ui-shared-inventory.py`, `validate-design-module-conformance.py`, `compare_benchmarks.py` and others) | No workflow, make target or hook runs them. Several are cited by dated evidence. | Candidates; owner decision per script. |
+| Unused public members found by a declared-name scan: `StatementReconciliationRun`, `ProviderTrustSnapshot`, `DrawdownSchedule`, `UflOutboxMessage<T>`, `IDecisionKernel`, unused Contracts DTOs, `JsonElementExtensions` getters, `MarketEvent.Create*` factories, `PathValidation.IsWithinBase` | Public or SDK surface, or (for `IsWithinBase`) a security guard whose missing caller should be reviewed before removal. | Candidates. Remove public members in a separate reviewed change. |
+| `docs/engineering/plans/browser-workstation-ux-program.md` and four overlapping browser UX plans | Implemented plan plus several active plans on one subject. | Candidate for a docs consolidation pass; two are cited from roadmap data and source READMEs. |
+
+### 2026-12-19 pass: unwired execution models and a multiplier-blind valuation
+
+Baseline `574dc36a`. An architectural-subtraction review of strategy, backtest, portfolio, order and
+execution code. Each removal was traced through C#, F#, XAML, TypeScript, DI registrations, JSON
+contexts, project files, docs and open pull request diffs. None had a production constructor,
+registration, serializer or caller, so no booked amount, order decision or persisted value changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `IPosition.NotionalValue`, `ExecutionPosition.NotionalValue`, `Meridian.Backtesting.Sdk.Position.NotionalValue` | Three copies of `Quantity * lastPrice` with no caller in `src`, `tests` or `benchmarks`. They ignored `ContractMultiplier` and percent-of-par quotation, so the first caller would have valued an option, future or bond position at the wrong scale. Every live valuation already goes through `LotQuantity.ValueAtPrice` or the portfolio's multiplier-aware market value. | Removed. `OpenLot.NotionalValue` (multiplier-aware, used by the ledger export) stays. |
+| `Meridian.Execution.Derivatives` (`IDerivativePosition`, `OptionPosition`, `FuturePosition`, `DerivativeKind`) and `Meridian.Execution.Sdk.Derivatives` (`OptionDetails`, `FutureDetails`, `OptionGreeks`) | A second position model used only by `DerivativePositionTests`. Production holds options and futures as `ExecutionPosition` / `PaperPosition` with `ContractMultiplier`, and `PaperTradingPortfolio.ApplyVariationMarginSettlement` owns daily settlement. The copy was still being maintained: a 2026-11 audit fix changed `FuturePosition.UnrealizedPnl`, which nothing reads. | Removed with its 16 test cases. `PaperTradingPortfolioVariationMarginTests` and `OrderFillProcessorTests` hold the hand-calculated futures and option expectations for the path that runs. |
+| `Meridian.Execution.MultiCurrency` (`IFxRateProvider`, `InMemoryFxRateProvider`, `FxRate`, `MultiCurrencyCashBalance`) | An FX rate seam with one in-memory implementation, no consumer and no registration, plus a second cash-balance model beside the portfolio's cash. The 2026-12-07 reference-rates review rejected wiring a fixing source into it. | Removed with its 25 test cases. `IReconciliationFxRateProvider` is the FX seam that has consumers and is unchanged. |
+| `OrderManagementSystem.CreateDeterministicFillId` and the private `OrderFillProcessor.CreateDeterministicFillId` | Two wrappers that discarded two of their three arguments and forwarded to `PaperSessionFillRecord.ComputeCanonicalFillId`. The OMS one was called only by a test. | Removed. `OrderFillProcessor` calls the identity authority directly, and `CreateTradeExecutedEvent` loses the cumulative-quantity parameter that only fed the wrapper. A new `OrderFillProcessorTests` case asserts the published fill id is the canonical id for any account or prior filled quantity. |
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `Meridian.Execution.TaxLotAccounting` (`ITaxLotSelector`, `TaxLotSelectors`, `TaxLotAccountingMethod`) | No production caller, and a fourth FIFO/LIFO/HIFO ordering beside `OpenLotReliefService`, `SimulatedPortfolio` and `PaperPosition`. | Retain. `CanonicalLotReliefParityTests` uses it as the execution leg of the three-way relief parity check, and the 2026-12-14 open-source acquisition plan (NO03) names `TaxLotSelectors.SpecificId` as its relief entry point. |
+| `Meridian.Execution.Allocation` (`IAllocationEngine`, `ProportionalAllocationEngine`, `BlockTradeAllocator`) | Tests only. `BlockTradeAllocator` posts ledger lines directly, outside the governed fill-posting path. | Owner decision. The 2026-12-11 session-fill review describes block allocation as an existing capability, so removing it is a product statement, not cleanup. If it is wired, route its postings through the fill-accounting handoff. |
+| `CanonicalOpenLotAdapter`, `CanonicalTaxLotAdapter` | Called only by tests. | Retain: documented shadow-cutover guards for the canonical lot contract. |
+| `ExecutionFill` and `FillType` | Reached only through `PaperSessionPersistenceService.RecordPaperFillAsync`, whose callers are tests. | Candidate. It sits on the persisted paper-session path, so confirm no stored record needs it first. |
+| `IShadowBookValuationService`, `IWalkForwardService`, `IReconciliationCaseWorkflowService` | Single-implementation interfaces with no substitute and no interface-typed consumer (the walk-forward one is registered only by the WPF feature module). | Candidates for a separate change; the WPF registration needs a Windows build. |
+| `ICarryForecastOverlay` and `CarryTradeBacktestStrategy` | The interface has no implementation and the strategy is never constructed. | Candidate. Public Backtesting SDK surface. |
+
+### 2026-12-20 pass: retired ADR-001 scaffolding and consolidated intercompany guards
+
+Baseline `c5390856`. Each removal was traced through C#, F#, XAML, TypeScript, JSON, project files,
+DI registrations, reflection attributes, docs, tooling and the diffs of all 14 open pull requests.
+None had a constructor, registration, serializer or caller, so no booked amount, order decision or
+persisted value changes. ADR-001 keeps more than 80 `[ImplementsAdr]` implementers, so dropping
+these three carriers does not leave the decision without evidence.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `src/Meridian.Core/Config/IConfigurationProvider.cs` (`IConfigurationProvider`, `ConfigurationProviderExtensions`, `ConfigurationSection`, `ProviderOptionsBase`, `ConfigurationChangedEventArgs`, `ConfigurationSource`, `ConfigurationMetadata`, `ConfigurationValidation*`) | A second, never-implemented configuration abstraction beside the one hosts use (`ConfigStore`, `AppConfig`, `ConfigurationPipeline`). No implementation, caller or test; the only same-named use (`HostConfigurationLayering`) is `Microsoft.Extensions.Configuration.IConfigurationProvider`. | Removed (2026-12-14 "decide with `ServiceRegistry`" item). |
+| `src/Meridian.Application/Services/ServiceRegistry.cs` (`ServiceRegistry`, `ServiceRegistryExtensions`, `ServiceInfo`, `ServiceCategory`) | A service-locator registry parallel to `Microsoft.Extensions.DependencyInjection`; never constructed or registered. | Removed (2026-12-07 ADR-001 item). Composition stays in `ServiceCompositionRoot`. |
+| `src/Meridian.Infrastructure/Shared/ISymbolStateStore.cs` (`ISymbolStateStore<T>`, `SymbolStateStore<T>`, `ExpiringSymbolStateStore<T>`, `TimestampedState<T>`) | Generic symbol-keyed state store that no collector, provider or service adopted. | Removed (2026-12-07 ADR-001 item). |
+| `DocumentedContractAttribute` (`Meridian.ProviderSdk`) | Never applied; no tool reads it. | Removed (2026-12-08 candidate). `ImplementsAdrAttribute` stays. |
+| `ConflictStrategy` (`Meridian.Storage`) | No member, column or serializer typed as it. | Removed. `docs/architecture/storage-design.md` now labels the conflict-resolution snippet as an unimplemented design sketch. |
+| Five identical single-tenant guards: `Tenant(string)` on `IntercompanyRateFixingStoreRules`, `IntercompanyObligationHorizonStoreRules`, `IntercompanyConfirmationClosePolicyStoreRules`, `IntercompanyAccrualScheduleStoreRules`, and the private copy in `IntercompanyObligationHorizonService` | Byte-identical security checks (refuse blank and `all`, then trim and lower-case) maintained in five places across the file and PostgreSQL stores. | Consolidated into `Meridian.Storage.Ledger.IntercompanyTenantScope.RequireSingle`; all 22 call sites migrated. `IntercompanyTenantScopeTests` pins the shared behaviour. |
+| Identical private `ParseId` (5) and `Date` (4) parsers in `src/Meridian.Ui.Services/Services/Accounting/Intercompany*Workspace.cs` | Copies of the same trimmed GUID and `yyyy-MM-dd` parsing and error text. | Consolidated into internal `IntercompanyWorkspaceInput`; `IntercompanyWorkspaceInputTests` pins messages and edge cases. |
+| Five private `FormatBytes(long) => FormatHelpers.FormatBytes(bytes)` forwarders in `Meridian.Ui.Services` | Pure forwarding. | Removed; callers use `FormatHelpers.FormatBytes` directly. |
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| Other intercompany `Tenant` guards (`IntercompanyRateFixingService`, `IntercompanyConfirmationClosePolicyService`, `Ui.Shared` `IntercompanyAccrualScheduleService`, `IntercompanyAccountingArrangementStoreRules`) | They do **not** refuse `all` at the service layer, or throw `ArgumentException`. Merging them would change which requests fail and with which status. | Retain. Unifying the service-layer rule is a behaviour change for a separate reviewed PR; the stores still refuse `all`. |
+| `IntercompanyAgreementWorkspace.ParseId` / `Date` | Does not trim input, unlike the shared helper. | Retain; adopting the helper would accept padded input, a small behaviour change. |
+| Public `StorageAnalyticsService.FormatBytes`, `StorageServiceBase.FormatBytes` | Public, called by WPF and tests. | Retain until a Windows-validated change. |
+| `ICarryForecastOverlay`, `CarryTradeBacktestStrategy` | Received a 2026-12-12 correction (strategy-source risk G3), so the strategy is maintained rather than abandoned. | Retain; owner decision whether to expose it. |
+| `FileShadowProjectionWriter`, `IShadowProjectionWriter` | `DomainCutoverModeConfig.ShadowWritesEnabled` is a configuration switch for the cutover seam. | Retain as the documented cutover seam. |
+| `scripts/dev/screenshot_diff_report.py`, `scripts/dev/screenshot_workflow_plan.py` | Referenced only by their own tests. | Candidates; owner decision with the screenshot-capture workflows. |
+| `Meridian.Ui.Shared.Services.BackfillCoordinator` | All 20 members forward to the Application coordinator; about ten endpoint consumers. | Candidate for its own refactor PR. |
 
 ## Removal Rules
 

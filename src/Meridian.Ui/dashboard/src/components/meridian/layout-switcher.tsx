@@ -1,3 +1,4 @@
+import { usePersonalDesk } from "./personal-workstation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, CloudOff, LayoutGrid, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -79,6 +80,7 @@ export function LayoutSwitcher({
   generateId = generateLayoutId,
   syncRemote = apiWorkspaceSyncRemote
 }: LayoutSwitcherProps) {
+  const desk = usePersonalDesk();
   const toast = useToast();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -177,6 +179,7 @@ export function LayoutSwitcher({
         route,
         operatingScope,
         density: readDensity(),
+        arrangement: desk?.arrangement,
         panes: readPanes()
       })
     });
@@ -311,8 +314,7 @@ export function LayoutSwitcher({
           <DialogHeader>
             <DialogTitle id="save-layout-title">Save this layout</DialogTitle>
             <DialogDescription id="save-layout-help">
-              Captures the current route, operating scope, display density, and any popped-out companion
-              panes as a named layout you can restore in one click.
+              Saves the route, operating scope, display density, navigation order, inspector layout and open companion panes.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 pt-2">

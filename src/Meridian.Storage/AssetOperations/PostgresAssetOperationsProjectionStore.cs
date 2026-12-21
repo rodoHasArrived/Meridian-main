@@ -81,10 +81,7 @@ public sealed partial class PostgresAssetOperationsProjectionStore :
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentNullException.ThrowIfNull(approval);
 
-        if (projection.Subject.SecurityId == Guid.Empty)
-        {
-            throw new ArgumentException("Asset Operations projections require a non-empty security_id.", nameof(projection));
-        }
+        AssetOperationsProjectionRules.ValidateSubject(projection);
 
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection
@@ -153,7 +150,7 @@ public sealed partial class PostgresAssetOperationsProjectionStore :
                     true,
                     ct)
                 .ConfigureAwait(false);
-            ValidateCompatibilityRoleTransition(persistedRole, role);
+            InstrumentPositionProjectionRules.ValidateRoleTransition(persistedRole, role, requireConsecutiveVersion: false);
             await UpsertInstrumentRoleAsync(connection, transaction, projection.Subject.SecurityId, role, approval, ct).ConfigureAwait(false);
         }
 
@@ -175,7 +172,7 @@ public sealed partial class PostgresAssetOperationsProjectionStore :
                     true,
                     ct)
                 .ConfigureAwait(false);
-            ValidateCompatibilityPositionTransition(persistedPosition, position);
+            InstrumentPositionProjectionRules.ValidateCompatibilityPositionVersion(persistedPosition, position);
             ValidatePositionIdentity(persistedPosition, position);
             await EnsureRoleCoversPositionsAsync(
                 connection,
@@ -221,7 +218,7 @@ public sealed partial class PostgresAssetOperationsProjectionStore :
                     ct)
                 .ConfigureAwait(false);
             InstrumentPositionProjectionRules.ValidateEconomicState(position, state);
-            ValidateCompatibilityStateVersion(position, state);
+            InstrumentPositionProjectionRules.ValidateCompatibilityStateVersion(position, state);
             await ValidateEconomicStateAppendAsync(
                 connection,
                 transaction,
@@ -230,6 +227,13 @@ public sealed partial class PostgresAssetOperationsProjectionStore :
                 persistedState,
                 ct).ConfigureAwait(false);
             await AppendEconomicStateAsync(connection, transaction, projection.Subject.SecurityId, position, state, approval, ct).ConfigureAwait(false);
+        }
+
+        foreach (var lineage in incomingLineages.DistinctBy(static lineage => lineage.ProjectionRunId))
+        {
+            var positionId = lineage.BookPositionId ?? lineage.TriggerEvent.BookPositionId
+                ?? throw new InvalidOperationException("Projection lineage must reference a book position.");
+            await AppendProjectionLineageAsync(connection, transaction, positionId, lineage, ct).ConfigureAwait(false);
         }
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);

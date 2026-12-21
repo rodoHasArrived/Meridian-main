@@ -163,7 +163,7 @@ public sealed partial class IntercompanyAccrualScheduleWorkspace : ObservableObj
 
     private Task LoadAsync() => RunAsync(async token =>
     {
-        var book = ParseId(SourceBook, "Ledger book");
+        var book = IntercompanyWorkspaceInput.ParseId(SourceBook, "Ledger book");
         var keep = SelectedSchedule?.ScheduleId;
         StatusText = "Listing the book's accrual schedules…";
         try
@@ -236,9 +236,9 @@ public sealed partial class IntercompanyAccrualScheduleWorkspace : ObservableObj
 
     private Task ProposeAsync() => RunAsync(async token =>
     {
-        var book = ParseId(SourceBook, "Ledger book");
-        var interest = ParseId(InterestProfile, "Loan-interest accounting profile");
-        var principal = ParseId(PrincipalProfile, "Loan principal accounting profile");
+        var book = IntercompanyWorkspaceInput.ParseId(SourceBook, "Ledger book");
+        var interest = IntercompanyWorkspaceInput.ParseId(InterestProfile, "Loan-interest accounting profile");
+        var principal = IntercompanyWorkspaceInput.ParseId(PrincipalProfile, "Loan principal accounting profile");
         var reason = ProposeReason.Trim();
         var schedule = Require(await _client.ProposeAccrualScheduleAsync(new(Identity($"propose|{book:D}|{interest:D}|{principal:D}|{reason}"), book,
             IntercompanyAccrualScheduleKindDto.LoanInterest, interest, principal, reason), token));
@@ -435,7 +435,6 @@ public sealed partial class IntercompanyAccrualScheduleWorkspace : ObservableObj
             : response.StatusCode is 401 or 403 ? "Your signed-in account cannot perform this action on this book."
             : response.StatusCode == 404 ? "The accrual schedule is unavailable in this scope."
             : response.ErrorMessage ?? "The intercompany accrual schedule service is unavailable.";
-    private static Guid ParseId(string value, string label) => Guid.TryParse(value?.Trim(), out var id) && id != Guid.Empty ? id : throw new InvalidOperationException($"{label} must be a valid nonempty ID.");
 
     private void NotifyCommands()
     {

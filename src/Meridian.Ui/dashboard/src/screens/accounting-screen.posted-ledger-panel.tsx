@@ -268,15 +268,15 @@ export function AccountingPostedLedgerSection({ workstream }: { workstream: Acco
           </div>
           <CardDescription>{view.pnl.description}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="@container">
           {view.pnl.state === "ready" ? (
-            <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="grid grid-cols-1 gap-2 text-xs @min-[26rem]:grid-cols-2">
               {view.pnl.items.map((item) => (
                 <div key={item.id} className="rounded-md border border-border/70 bg-background px-3 py-2">
                   <span className="block text-muted-foreground">{item.label}</span>
                   <span
                     className={cn(
-                      "mt-1 block font-mono text-foreground",
+                      "mt-1 block wrap-anywhere font-mono text-foreground",
                       item.tone === "success" ? "text-success" : "",
                       item.tone === "warning" ? "text-warning" : "",
                       item.tone === "danger" ? "text-danger" : ""

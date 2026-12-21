@@ -57,7 +57,14 @@ public sealed class EventCanonicalizer : IEventCanonicalizer
 
         // Venue normalization
         var rawVenue = ExtractVenue(raw.Payload);
-        var canonicalVenue = _venues.TryMapVenue(rawVenue, raw.Source);
+        var canonicalVenue = raw.Payload switch
+        {
+            Trade { Origin.IsOffExchange: true } => null,
+            Trade { Origin.Exchange: { } reference } => reference.Type == "exchange" ? reference.Mic : null,
+            BboQuotePayload { Origin: { } origin } => origin.BidExchange?.Mic == origin.AskExchange?.Mic
+                ? origin.BidExchange?.Mic : null,
+            _ => _venues.TryMapVenue(rawVenue, raw.Source)
+        };
 
         var result = raw with
         {
