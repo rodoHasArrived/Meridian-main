@@ -32,7 +32,10 @@ public interface ISecurityMasterChangeOutbox
     /// <summary>Marks claimed records processed; only rows still claimed by <paramref name="consumer"/> change.</summary>
     Task<int> MarkProcessedAsync(string consumer, IReadOnlyCollection<Guid> changeIds, CancellationToken ct = default);
 
-    /// <summary>Persists the restatement routing a publish computed for the change at <paramref name="streamVersion"/>.</summary>
+    /// <summary>
+    /// Attaches a decision once, or confirms the same decision on retry. A different decision,
+    /// wrong pending revision, missing row or late first write after a claim returns false.
+    /// </summary>
     Task<bool> RecordRestatementDecisionAsync(Guid securityId, long streamVersion, string decisionJson, CancellationToken ct = default);
 
     /// <summary>The change records of one security, oldest first.</summary>
@@ -65,10 +68,17 @@ public sealed class PostgresSecurityMasterChangeOutbox : ISecurityMasterChangeOu
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"""
-            insert into {schema}.security_master_change_outbox (change_id, security_id, stream_version, event_type, actor)
-            values (@change_id, @security_id, @stream_version, @event_type, @actor)
+            insert into {schema}.security_master_change_outbox (change_id, security_id, stream_version, event_type, actor, restatement_decision)
+            values (@change_id, @security_id, @stream_version, @event_type, @actor,
+                case when @revision_id is null then null else jsonb_build_object('pendingRevisionId', @revision_id) end)
             on conflict (security_id, stream_version) do nothing;
             """;
+        // A governed merge may commit before its publication handlers have all succeeded.
+        // Persist pending ownership in the same transaction so a consumer cannot race review.
+        command.Parameters.Add(new NpgsqlParameter("revision_id", NpgsqlDbType.Uuid)
+        {
+            Value = (object?)SecurityMasterEventPayloads.ApprovedRevisionId(@event.Metadata) ?? DBNull.Value
+        });
         command.Parameters.AddWithValue("change_id", Guid.NewGuid());
         command.Parameters.AddWithValue("security_id", @event.SecurityId);
         command.Parameters.AddWithValue("stream_version", @event.StreamVersion);
@@ -88,6 +98,7 @@ public sealed class PostgresSecurityMasterChangeOutbox : ISecurityMasterChangeOu
                 select change_id
                 from {Table}
                 where processed_at is null
+                  and restatement_decision ->> 'pendingRevisionId' is null
                   and (claimed_at is null or claimed_at < now() - @claim_timeout)
                 order by recorded_at, change_id
                 limit @batch_size
@@ -130,12 +141,19 @@ public sealed class PostgresSecurityMasterChangeOutbox : ISecurityMasterChangeOu
     public async Task<bool> RecordRestatementDecisionAsync(Guid securityId, long streamVersion, string decisionJson, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(decisionJson);
-        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
+        command.Transaction = lease.Transaction;
         command.CommandText = $"""
             update {Table}
             set restatement_decision = @decision
-            where security_id = @security_id and stream_version = @stream_version;
+            where security_id = @security_id and stream_version = @stream_version
+              and (@decision ->> 'pendingRevisionId') is null
+              and jsonb_typeof(@decision -> 'restatementRequired') = 'boolean'
+              and (restatement_decision = @decision or (
+                   processed_at is null and claimed_at is null
+                   and (restatement_decision is null
+                        or restatement_decision ->> 'pendingRevisionId' = @decision ->> 'revisionId')));
             """;
         command.Parameters.AddWithValue("security_id", securityId);
         command.Parameters.AddWithValue("stream_version", streamVersion);

@@ -134,7 +134,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     {
         ArgumentNullException.ThrowIfNull(request);
         await EnsureApprovedRevisionAuthorityAsync(request.SecurityId, request.SourceRecordId, "a new security", ct).ConfigureAwait(false);
-        return await ExecuteCreateAsync(request, ct).ConfigureAwait(false);
+        return await ExecuteCreateAsync(request, ct, approvedPublication: true).ConfigureAwait(false);
     }
 
     private void EnsureDirectAmendmentPermitted()
@@ -289,7 +289,8 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
                 request.SourceSystem,
                 request.Reason,
                 projection.Version,
-                validFrom: request.EffectiveFrom);
+                validFrom: request.EffectiveFrom,
+                approvedRevisionId: approvedPublication && Guid.TryParse(request.SourceRecordId, out var revisionId) ? revisionId : null);
 
             // A governed field that just changed invalidates any prior conflict-resolution attribution
             // for that path: the recorded winner no longer supplied the current value. Changed paths

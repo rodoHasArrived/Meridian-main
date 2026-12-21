@@ -59,7 +59,7 @@ public sealed partial class SecurityMasterService
         }
     }
 
-    private async Task<SecurityDetailDto> ExecuteCreateAsync(CreateSecurityRequest request, CancellationToken ct)
+    private async Task<SecurityDetailDto> ExecuteCreateAsync(CreateSecurityRequest request, CancellationToken ct, bool approvedPublication = false)
     {
         var (preparedRequest, result, assetClassOverride, assetTermsOverride, projection) =
             await PrepareCreateAsync(request, ct).ConfigureAwait(false);
@@ -79,7 +79,8 @@ public sealed partial class SecurityMasterService
             request.SourceSystem,
             request.Reason,
             projection.Version,
-            validFrom: request.EffectiveFrom);
+            validFrom: request.EffectiveFrom,
+            approvedRevisionId: approvedPublication && Guid.TryParse(request.SourceRecordId, out var revisionId) ? revisionId : null);
 
         // Creation is the first canonical write of every governed field the record supplies, so it
         // seeds the per-field attribution the same way an amend does — diffed against an empty

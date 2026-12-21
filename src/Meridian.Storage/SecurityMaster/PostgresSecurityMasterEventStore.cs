@@ -21,8 +21,12 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
         ILogger<PostgresSecurityMasterEventStore>? logger = null)
     {
         _options = options;
+        ChangeOutbox = new PostgresSecurityMasterChangeOutbox(options);
         _logger = logger ?? NullLogger<PostgresSecurityMasterEventStore>.Instance;
     }
+
+    /// <summary>Change records co-written with this stream, including for manually composed workbenches.</summary>
+    public ISecurityMasterChangeOutbox ChangeOutbox { get; }
 
     public async Task AppendAsync(Guid securityId, long expectedVersion, IReadOnlyList<SecurityMasterEventEnvelope> events, CancellationToken ct = default)
     {

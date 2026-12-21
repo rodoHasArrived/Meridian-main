@@ -119,7 +119,8 @@ internal static partial class SecurityMasterMapping
         string sourceSystem,
         string? reason,
         long streamVersion,
-        DateTimeOffset? validFrom = null)
+        DateTimeOffset? validFrom = null,
+        Guid? approvedRevisionId = null)
     {
         var entries = new Dictionary<string, object?>
         {
@@ -128,6 +129,10 @@ internal static partial class SecurityMasterMapping
             [SecurityMasterEventPayloads.SchemaVersionMetadataKey] = SecurityMasterEventPayloads.EconomicDefinitionVersion,
             [SecurityMasterEventPayloads.PayloadTypeMetadataKey] = SecurityMasterEventPayloads.EconomicDefinition
         };
+        // Explicit null distinguishes a direct write using an operator label from historical
+        // workbench events that predate the authoritative revision marker.
+        if (approvedRevisionId.HasValue || sourceSystem == SecurityMasterWriteAuthority.WorkbenchSourceSystem)
+            entries[SecurityMasterEventPayloads.ApprovedRevisionIdMetadataKey] = approvedRevisionId?.ToString("D");
         if (validFrom is { } assertedFrom)
         {
             // ADR-034: the request's intended effective date, kept separately from the economic
