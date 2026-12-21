@@ -1,10 +1,10 @@
 {
-  "health_score": 84,
+  "health_score": 85,
   "rating": "Good",
   "components": {
     "orphans": {
       "weight_points": 30,
-      "orphaned_percent": 29
+      "orphaned_percent": 28
     },
     "headings": {
       "weight_points": 25,

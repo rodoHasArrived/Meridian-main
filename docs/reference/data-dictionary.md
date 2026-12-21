@@ -1,12 +1,12 @@
 # Meridian - Data Dictionary
 
-**Version:** 2.0.0
-**Generated:** 2026-02-22
+**Version:** 2.1.0
+**Reviewed:** 2026-12-16
 **Schema Version:** 1
 
 This document describes selected Meridian event contracts, field types, ranges, and provider codes.
-The generation date above identifies the original baseline, not a fresh schema or release
-certification. Follow the linked source types for the complete current contract; the runtime
+The review date above records when the tables were last checked against source, not a fresh schema or
+release certification. Follow the linked source types for the complete current contract; the runtime
 envelope and JSONL serialization sections below distinguish those from compatibility DTOs.
 
 ---
@@ -75,6 +75,7 @@ concrete polymorphic payload during deserialization.
 | `CanonicalizationVersion` | `byte` | Version of canonicalization applied | No | Version byte | `0` | `1` |
 | `SecurityId` | `Guid?` | Security Master cross-reference | No | Security identity | `null` | UUID |
 | `TraceId` / `ParentSpanId` | `string?` | Trace context captured at pipeline ingress | No | Trace identifiers | `null` | OpenTelemetry context |
+| `BackfillRevisionId` | `string?` | Content address of the retained backfill response that supplied a historical bar; written only when non-null | No | Content address | `null` | Backfill revision hash |
 
 **JSON excerpt** (payload shortened; see serialization details below):
 ```json
@@ -101,6 +102,11 @@ concrete polymorphic payload during deserialization.
 
 All event payloads inherit from `MarketEventPayload` abstract record and use JSON polymorphism via the `"kind"` discriminator property.
 
+Field tables give enum members by name. The sample JSON below shows enum fields as the numbers the
+storage serializer writes (see [Serialization Settings](#serialization-settings) and
+[Enumerations](#enumerations) for the codes); `HistoricalPriceBasis` is the exception and is written
+as its name.
+
 ### Trade
 
 Represents a single executed trade (tick-by-tick trade print) with sequence validation.
@@ -118,6 +124,8 @@ Represents a single executed trade (tick-by-tick trade print) with sequence vali
 | `SequenceNumber` | `long` | Trade sequence for ordering | Yes | >= 0 | No | `12345` |
 | `StreamId` | `string?` | Multi-stream reconciliation identifier | No | Any string | Yes | `"STREAM-001"` |
 | `Venue` | `string?` | Exchange/venue identifier | No | Any string | Yes | `"XNAS"` |
+| `RawConditions` | `string[]?` | Provider condition codes exactly as received | No | Provider codes | Yes | `["@", "I"]` |
+| `CanonicalConditions` | `CanonicalTradeCondition[]?` | Conditions mapped from `RawConditions` by `EventCanonicalizer`; null until canonicalized | No | See [Trade Conditions](#trade-conditions) | Yes | Canonical members |
 
 **Validation Rules:**
 - `Price` must be greater than 0
@@ -137,7 +145,7 @@ Represents a single executed trade (tick-by-tick trade print) with sequence vali
   "symbol": "AAPL",
   "price": 185.2500,
   "size": 100,
-  "aggressor": "Buy",
+  "aggressor": 1,
   "sequenceNumber": 12345,
   "streamId": "STREAM-001",
   "venue": "XNAS"
@@ -178,16 +186,16 @@ Full Level-2 order book state snapshot with bid/ask ladders.
   "timestamp": "2026-01-09T14:30:00Z",
   "symbol": "AAPL",
   "bids": [
-    { "side": "Bid", "level": 0, "price": 185.24, "size": 500 },
-    { "side": "Bid", "level": 1, "price": 185.23, "size": 300 }
+    { "side": 0, "level": 0, "price": 185.24, "size": 500 },
+    { "side": 0, "level": 1, "price": 185.23, "size": 300 }
   ],
   "asks": [
-    { "side": "Ask", "level": 0, "price": 185.25, "size": 400 },
-    { "side": "Ask", "level": 1, "price": 185.26, "size": 600 }
+    { "side": 1, "level": 0, "price": 185.25, "size": 400 },
+    { "side": 1, "level": 1, "price": 185.26, "size": 600 }
   ],
   "midPrice": 185.245,
   "imbalance": 0.111,
-  "marketState": "Normal",
+  "marketState": 0,
   "sequenceNumber": 12345
 }
 ```
@@ -214,6 +222,7 @@ Best Bid and Offer (BBO/NBBO) snapshot with calculated spread and mid-price.
 | `SequenceNumber` | `long` | Per-symbol sequence number | Yes | >= 0 | No | `12345` |
 | `StreamId` | `string?` | Stream identifier | No | Any string | Yes | `"QUOTE-001"` |
 | `Venue` | `string?` | Exchange identifier | No | Any string | Yes | `"XNAS"` |
+| `IsProviderSequence` | `bool` | `true` when `SequenceNumber` came from the provider's feed (gap detection is meaningful); `false` when a local per-symbol counter assigned it | No | `true`, `false` | No | `false` |
 
 **Calculation Rules:**
 - `MidPrice` and `Spread` are populated only when:
@@ -255,7 +264,7 @@ Rolling order-flow statistics derived from recent trades including VWAP, imbalan
 | `UnknownVolume` | `long` | Volume with unknown aggressor | Yes | >= 0 | No | `5000` |
 | `VWAP` | `decimal` | Volume-weighted average price | Yes | > 0 | No | `185.2467` |
 | `Imbalance` | `decimal` | Ratio: (BuyVolume - SellVolume) / TotalVolume | Yes | -1.0 to 1.0 | No | `0.05` |
-| `TradeCount` | `int` | Number of trades in rolling window | Yes | >= 0 | No | `1234` |
+| `TradeCount` | `ushort` | Number of trades in rolling window | Yes | >= 0 | No | `1234` |
 | `SequenceNumber` | `long` | Event sequence number | Yes | >= 0 | No | `12345` |
 | `StreamId` | `string?` | Stream identifier | No | Any string | Yes | `"FLOW-001"` |
 | `Venue` | `string?` | Exchange identifier | No | Any string | Yes | `"XNAS"` |
@@ -296,23 +305,39 @@ Data integrity and continuity anomalies for trade sequences.
 |-------|------|-------------|----------|-------------|----------|---------|
 | `Timestamp` | `DateTimeOffset` | When anomaly was detected | Yes | Any valid datetime | No | `2026-01-09T14:30:00Z` |
 | `Symbol` | `string` | Affected trading symbol | Yes | Non-empty | No | `"AAPL"` |
-| `Severity` | `IntegritySeverity` | Severity level of the anomaly | Yes | `Info`, `Warning`, `Error` | No | `Warning` |
-| `Description` | `string` | Human-readable error message | Yes | Non-empty | No | `"Sequence gap detected"` |
-| `ErrorCode` | `int?` | Numeric error code | No | See table below | Yes | `1001` |
+| `Severity` | `IntegritySeverity` | Severity level of the anomaly | Yes | `Info`, `Warning`, `Error` | No | `Error` |
+| `Description` | `string` | Human-readable error message | Yes | Non-empty | No | `"Sequence gap: expected 12346 but received 12350."` |
+| `ErrorCode` | `ushort?` | Numeric error code | No | See table below | Yes | `1001` |
 | `SequenceNumber` | `long` | Received/anomalous sequence number | Yes | >= 0 | No | `12350` |
 | `StreamId` | `string?` | Stream identifier | No | Any string | Yes | `"TRADE-001"` |
 | `Venue` | `string?` | Exchange identifier | No | Any string | Yes | `"XNAS"` |
 
 **Error Codes:**
 
-| Code | Name | Description |
-|------|------|-------------|
-| `1001` | SequenceGap | Gap in sequence numbers (expected vs. received) |
-| `1002` | OutOfOrder | Message received out of sequence order |
+| Code | Name | Severity | Description |
+|------|------|----------|-------------|
+| `1001` | SequenceGap | `Error` | Gap in sequence numbers (expected vs. received) |
+| `1002` | OutOfOrder | `Warning` | Message received out of sequence order |
+| `1003` | InvalidSymbol | `Error` | Symbol failed format validation |
+| `1004` | InvalidSequenceNumber | `Error` | Sequence number rejected as invalid |
+| `1005` | UnresolvedSymbol | `Warning` | Canonicalization found no canonical mapping for the provider symbol |
+| `1006` | CanonicalizationHardFail | `Error` | Canonicalization failed because required fields are missing |
+| `1007` | ResyncRequested | `Error` | Resync requested for the stream (emitted by `MarketEvent.ResyncRequested`) |
+| `1008` | MissingSource | `Error` | Ingress update without a provider source was rejected |
+| `1009` | UnremediatedCoverageGap | `Warning` | Known coverage gap deliberately left unremediated; `SequenceNumber` is `0` |
+| `1010` | ProviderFailover | `Warning` | Coverage-uncertain window while a composite client fails over between providers; `SequenceNumber` is `0` |
 
 **Factory Methods:**
 - `IntegrityEvent.SequenceGap(timestamp, symbol, expectedNext, received)` → ErrorCode: 1001
 - `IntegrityEvent.OutOfOrder(timestamp, symbol, lastSeq, received)` → ErrorCode: 1002
+- `IntegrityEvent.InvalidSymbol(timestamp, symbol, reason, sequenceNumber)` → ErrorCode: 1003
+- `IntegrityEvent.InvalidSequenceNumber(timestamp, symbol, sequenceNumber, reason)` → ErrorCode: 1004
+- `IntegrityEvent.UnresolvedSymbol(timestamp, symbol, provider, sequenceNumber)` → ErrorCode: 1005
+- `IntegrityEvent.CanonicalizationHardFail(timestamp, symbol, reason, sequenceNumber)` → ErrorCode: 1006
+- `MarketEvent.ResyncRequested(timestamp, symbol, reason, source)` → ErrorCode: 1007 (wraps an `IntegrityEvent`)
+- `IntegrityEvent.MissingSource(timestamp, symbol, updateKind, sequenceNumber)` → ErrorCode: 1008
+- `IntegrityEvent.UnremediatedCoverageGap(timestamp, symbol, provider, gapStart, gapEnd, reason)` → ErrorCode: 1009
+- `IntegrityEvent.ProviderFailover(timestamp, symbol, fromProvider, toProvider, reason, windowStart, windowEnd)` → ErrorCode: 1010
 
 **Sample JSON:**
 ```json
@@ -320,8 +345,8 @@ Data integrity and continuity anomalies for trade sequences.
   "kind": "integrity",
   "timestamp": "2026-01-09T14:30:00Z",
   "symbol": "AAPL",
-  "severity": "Warning",
-  "description": "Sequence gap detected: expected 12346, received 12350",
+  "severity": 2,
+  "description": "Sequence gap: expected 12346 but received 12350.",
   "errorCode": 1001,
   "sequenceNumber": 12350
 }
@@ -340,9 +365,9 @@ Order book integrity violations (gaps, out-of-order, invalid positions, stale da
 |-------|------|-------------|----------|-------------|----------|---------|
 | `Timestamp` | `DateTimeOffset` | When violation was detected | Yes | Any valid datetime | No | `2026-01-09T14:30:00Z` |
 | `Symbol` | `string` | Affected trading symbol | Yes | Non-empty | No | `"AAPL"` |
-| `Kind` | `DepthIntegrityKind` | Type of integrity violation | Yes | See [DepthIntegrityKind](#depthintegritykind) | No | `Gap` |
+| `Kind` | `DepthIntegrityKind` | Type of integrity violation; JSON name `integrityKind` because `kind` is the payload discriminator | Yes | See [DepthIntegrityKind](#depthintegritykind) | No | `Gap` |
 | `Description` | `string` | Detailed error description | Yes | Non-empty | No | `"Gap at position 5"` |
-| `Position` | `int` | Level/position of offending update | Yes | >= 0 | No | `5` |
+| `Position` | `ushort` | Level/position of offending update | Yes | >= 0 | No | `5` |
 | `Operation` | `DepthOperation` | Operation that caused the violation | Yes | `Insert`, `Update`, `Delete` | No | `Insert` |
 | `Side` | `OrderBookSide` | Bid or Ask side | Yes | `Bid`, `Ask` | No | `Bid` |
 | `SequenceNumber` | `long` | Violation sequence number | Yes | >= 0 | No | `12345` |
@@ -357,11 +382,11 @@ Order book integrity violations (gaps, out-of-order, invalid positions, stale da
   "kind": "depth_integrity",
   "timestamp": "2026-01-09T14:30:00Z",
   "symbol": "AAPL",
-  "kind": "Gap",
+  "integrityKind": 2,
   "description": "Gap detected at position 5 on Bid side",
   "position": 5,
-  "operation": "Insert",
-  "side": "Bid",
+  "operation": 0,
+  "side": 0,
   "sequenceNumber": 12345
 }
 ```
@@ -371,6 +396,9 @@ Order book integrity violations (gaps, out-of-order, invalid positions, stale da
 ## Historical Event Types
 
 Event types for historical/backfill data from various providers.
+
+The calculated properties listed for these types are plain getters without `[JsonIgnore]`, so the
+serializer writes them alongside the stored fields. The samples omit them for brevity.
 
 ### HistoricalBar
 
@@ -390,12 +418,19 @@ Daily OHLCV (Open-High-Low-Close-Volume) bars from backfill providers.
 | `Volume` | `long` | Total volume during session | Yes | >= 0 | No | `45000000` |
 | `Source` | `string` | Provider name | No | Non-empty | No | `"stooq"` |
 | `SequenceNumber` | `long` | Event sequence | No | >= 0 | No | `1` |
+| `IsAdjusted` | `bool?` | Legacy coarse adjustment flag; derived from `PriceBasis` when a basis is declared | No | `true`, `false` | Yes | `false` |
+| `PriceBasis` | `HistoricalPriceBasis` | Declared basis of the whole OHLC set: `Unknown`, `Raw`, `SplitAdjusted`, `DividendAdjusted`, `FullyAdjusted`. Written as the name by a custom converter; omitted when `Unknown` | No | See values | No | `"Raw"` |
+| `AggregateWindow` | `HistoricalAggregateWindow?` | Optional provider window evidence (`StartUtc`, `RequestedInterval`, `Duration`, `Session`, `Delayed`); omitted when null | No | - | Yes | - |
 
 **Validation Rules:**
 - All OHLC values must be > 0
 - `Low` <= `Open`, `Close`, `High`
 - `High` >= `Open`, `Close`, `Low`
 - `Volume` >= 0
+- `PriceBasis` must be a defined value, and a non-null `IsAdjusted` must agree with it (`Raw` → `false`; any adjusted basis → `true`)
+
+**Calculated Properties:**
+- `Range`, `BodySize`, `IsBullish`, `IsBearish`, `ChangePercent`, `TypicalPrice`, `Notional` (Close × Volume)
 
 **Helper Methods:**
 - `ToTimestampUtc()`: Converts SessionDate to DateTimeOffset at UTC midnight
@@ -435,7 +470,7 @@ National Best Bid and Offer (NBBO) quote data from historical providers.
 | `AskExchange` | `string` | Exchange with best ask | Yes | Exchange code | No | `"XNYS"` |
 | `AskPrice` | `decimal` | Best ask price | Yes | >= 0 | No | `185.25` |
 | `AskSize` | `long` | Best ask quantity | Yes | >= 0 | No | `400` |
-| `Conditions` | `IReadOnlyList<string>?` | Quote condition codes | No | See [Quote Conditions](#quote-conditions) | Yes | `["Q"]` |
+| `Conditions` | `string[]?` | Quote condition codes | No | See [Quote Conditions](#quote-conditions) | Yes | `["Q"]` |
 | `Tape` | `string?` | Tape identifier | No | See [Tape Identifiers](#tape-identifiers) | Yes | `"A"` |
 | `Source` | `string` | Provider name | No | Non-empty | No | `"alpaca"` |
 | `SequenceNumber` | `long` | Event sequence | No | >= 0 | No | `12345` |
@@ -482,7 +517,7 @@ Individual executed trades from historical data providers.
 | `Size` | `long` | Trade quantity | Yes | > 0 | No | `100` |
 | `TradeId` | `string` | Trade identifier; see `TradeIdSource` for whether it is the provider's own | Yes | Non-empty | No | `"T123456789"` |
 | `TradeIdSource` | `HistoricalTradeIdSource` | Where `TradeId` came from: `Unspecified` (0, older records), `ProviderNative` (1) or `RetrievalLocal` (2, a placeholder unique only within one retrieval) | No | `0`–`2` | No | `1` |
-| `Conditions` | `IReadOnlyList<string>?` | Trade condition codes | No | See [Trade Conditions](#trade-conditions) | Yes | `["@", "F"]` |
+| `Conditions` | `string[]?` | Trade condition codes | No | See [Trade Conditions](#trade-conditions) | Yes | `["@", "F"]` |
 | `Tape` | `string?` | Tape identifier | No | See [Tape Identifiers](#tape-identifiers) | Yes | `"A"` |
 | `Source` | `string` | Provider name | No | Non-empty | No | `"alpaca"` |
 | `SequenceNumber` | `long` | Event sequence | No | >= 0 | No | `12345` |
@@ -571,7 +606,7 @@ Represents a single price level in the order book.
 | Field | Type | Description | Required | Valid Range | Nullable | Example |
 |-------|------|-------------|----------|-------------|----------|---------|
 | `Side` | `OrderBookSide` | Bid or Ask | Yes | `Bid`, `Ask` | No | `Bid` |
-| `Level` | `int` | Level in book (0 = best) | Yes | >= 0 | No | `0` |
+| `Level` | `ushort` | Level in book (0 = best) | Yes | >= 0 | No | `0` |
 | `Price` | `decimal` | Price at this level | Yes | > 0 | No | `185.24` |
 | `Size` | `decimal` | Total quantity at this level | Yes | >= 0 | No | `500` |
 | `MarketMaker` | `string?` | Market maker identifier (NASDAQ) | No | Any string | Yes | `"GSCO"` |
@@ -579,7 +614,7 @@ Represents a single price level in the order book.
 **Sample JSON:**
 ```json
 {
-  "side": "Bid",
+  "side": 0,
   "level": 0,
   "price": 185.24,
   "size": 500,
@@ -625,6 +660,11 @@ Input to `TradeDataCollector`; converted to `Trade` payload.
 | `SequenceNumber` | `long` | Sequence number |
 | `StreamId` | `string?` | Stream identifier |
 | `Venue` | `string?` | Exchange identifier |
+| `RawConditions` | `string[]?` | Provider condition codes as received |
+| `Source` | `string?` | Provider identity stamped at the adapter; a sourceless update is rejected with integrity code `1008` |
+| `SequenceIsContiguous` | `bool` | Whether the provider's sequence domain is dense; `false` keeps out-of-order checks but stops gap reports (default `true`) |
+| `SequenceStreamId` | `string?` | Overrides `StreamId`/`Venue` for the collector's continuity and order-flow state |
+| `SequenceSessionDate` | `DateOnly?` | Provider-market session date that scopes a sequence the provider resets each session |
 
 ---
 
@@ -645,6 +685,7 @@ Input to `QuoteCollector`; converted to `BboQuotePayload`.
 | `SequenceNumber` | `long?` | Sequence number |
 | `StreamId` | `string?` | Stream identifier |
 | `Venue` | `string?` | Exchange identifier |
+| `Source` | `string?` | Provider identity stamped at the adapter; a sourceless update is rejected with integrity code `1008` |
 
 ---
 
@@ -658,7 +699,7 @@ Input to `MarketDepthCollector`; applied to order book state.
 |-------|------|-------------|
 | `Timestamp` | `DateTimeOffset` | Update timestamp |
 | `Symbol` | `string` | Trading symbol |
-| `Position` | `int` | Level position in book |
+| `Position` | `ushort` | Level position in book |
 | `Operation` | `DepthOperation` | Insert, Update, or Delete |
 | `Side` | `OrderBookSide` | Bid or Ask |
 | `Price` | `decimal` | Price at level |
@@ -667,6 +708,7 @@ Input to `MarketDepthCollector`; applied to order book state.
 | `SequenceNumber` | `long` | Sequence number |
 | `StreamId` | `string?` | Stream identifier |
 | `Venue` | `string?` | Exchange identifier |
+| `Source` | `string?` | Provider identity stamped at the adapter; a sourceless update is rejected with integrity code `1008` |
 
 ---
 
@@ -700,6 +742,11 @@ Discriminator for event types in the `MarketEvent` container.
 | `OptionGreeks` | `17` | Option greeks snapshot |
 | `OptionChain` | `18` | Option chain snapshot |
 | `OpenInterest` | `19` | Option open interest update |
+| `OrderAdd` | `20` | Order added to the venue order book |
+| `OrderModify` | `21` | Existing order modified (price, size or flags) |
+| `OrderCancel` | `22` | Existing order cancelled (full or partial) |
+| `OrderExecute` | `23` | Resting order executed (full or partial fill) |
+| `OrderReplace` | `24` | Venue-side replace that reassigns the order identifier |
 
 ---
 
@@ -774,11 +821,12 @@ Type of order book integrity violation.
 
 | Value | Code | Description |
 |-------|------|-------------|
-| `Unknown` | `0` | Unknown violation type |
-| `Gap` | `1` | Gap in order book levels |
-| `OutOfOrder` | `2` | Updates received out of order |
-| `InvalidPosition` | `3` | Invalid position index |
-| `Stale` | `4` | Data is stale/outdated |
+| `Ok` | `0` | No integrity issue detected |
+| `Unknown` | `1` | Unknown violation type |
+| `Gap` | `2` | Gap in order book levels |
+| `OutOfOrder` | `3` | Updates received out of order |
+| `InvalidPosition` | `4` | Invalid position index |
+| `Stale` | `5` | Data is stale/outdated |
 
 ---
 
@@ -794,6 +842,9 @@ Current trading state of the market.
 | `Closed` | `1` | Market closed |
 | `Halted` | `2` | Trading halted |
 | `Unknown` | `3` | Unknown state |
+| `PreMarket` | `4` | Pre-market trading session |
+| `AfterHours` | `5` | After-hours trading session |
+| `Auction` | `6` | Market is in an auction phase |
 
 ---
 
@@ -856,6 +907,14 @@ Standard exchange identifiers used in the system. Based on Market Identifier Cod
 ## Trade Conditions
 
 Trade condition codes indicating special circumstances of a trade. May appear in the `Conditions` array field.
+
+This table is a generic consolidated-tape reference for reading raw codes. It is not the mapping the
+pipeline applies: `ConditionCodeMapper` maps each provider's raw codes to
+[`CanonicalTradeCondition`](../../src/Meridian.Contracts/Domain/Enums/CanonicalTradeCondition.cs) values
+using the per-provider tables in [`config/condition-codes.json`](../../config/condition-codes.json), and
+those meanings can differ by provider (for example, the `ALPACA` table maps `I` to `Intermarket_Sweep`,
+`U` to `OddLot`, `H` to `Halted` and `7` to `Acquisition`, and has no entry for `F`). Use
+`Trade.CanonicalConditions` for cross-provider filtering.
 
 | Code | Name | Description |
 |------|------|-------------|
@@ -970,6 +1029,7 @@ Event payloads use JSON polymorphic serialization with a `"kind"` discriminator 
 
 | Event Type | JSON Kind Value |
 |------------|-----------------|
+| HeartbeatPayload | `"heartbeat"` |
 | Trade | `"trade"` |
 | LOBSnapshot | `"l2"` |
 | BboQuotePayload | `"bbo"` |
@@ -981,6 +1041,20 @@ Event payloads use JSON polymorphic serialization with a `"kind"` discriminator 
 | HistoricalTrade | `"historical_trade"` |
 | HistoricalAuction | `"historical_auction"` |
 | L2SnapshotPayload | `"l2payload"` |
+| AggregateBarPayload | `"aggregate_bar"` |
+| OptionQuote | `"option_quote"` |
+| OptionTrade | `"option_trade"` |
+| GreeksSnapshot | `"greeks"` |
+| OptionChainSnapshot | `"option_chain"` |
+| OpenInterestUpdate | `"open_interest"` |
+| OrderAdd | `"order_add"` |
+| OrderModify | `"order_modify"` |
+| OrderCancel | `"order_cancel"` |
+| OrderExecute | `"order_execute"` |
+| OrderReplace | `"order_replace"` |
+
+The list is registered on [`MarketEventPayload`](../../src/Meridian.Contracts/Domain/Events/MarketEventPayload.cs)
+(mirrored in `src/Meridian.Domain/Events/MarketEventPayload.cs`).
 
 ### Serialization Settings
 
@@ -1040,10 +1114,11 @@ See `docs/ai/claude/CLAUDE.fsharp.md` for F# domain model details.
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 2.1.0 | 2026-12-16 | Reviewed against code: `integrityKind` JSON name, `DepthIntegrityKind.Ok`, numeric enum samples, complete event types, discriminators and integrity codes, missing fields |
 | 2.0.0 | 2026-01-09 | Added HistoricalQuote, HistoricalTrade, HistoricalAuction; comprehensive exchange codes |
 | 1.5.0 | 2025-10-01 | Added OrderFlowStatistics, DepthIntegrityEvent |
 | 1.0.0 | 2025-01-01 | Initial release with Trade, LOBSnapshot, BboQuote, IntegrityEvent, HistoricalBar |
 
 ---
 
-*Generated for Meridian v1.0.0 (repository snapshot)*
+*Reviewed against the repository on 2026-12-16*

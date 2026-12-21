@@ -141,7 +141,7 @@ public sealed record AlmEngineInputs(string RunId, AccountCashForecastScopeDto S
 /// </summary>
 public static class AssetLiabilityEngine
 {
-    public const string MethodologyVersion = "alm-analysis-v3";
+    public const string MethodologyVersion = "alm-analysis-v4";
 
     /// <summary>The key-rate bump in basis points; DV01s are central differences of ±1bp.</summary>
     public const decimal KeyRateBumpBps = 1m;
@@ -529,6 +529,23 @@ public static class AssetLiabilityEngine
         DateOnly? firstShortfall = null;
         DateOnly? firstShortfallBucketEnd = null;
         decimal? largest = null;
+        var episodes = new List<AlmReserveBreachEpisodeDto>();
+        AlmReserveBreachEpisodeDto? active = null;
+
+        // Keep full precision until the episode ends, including across reporting boundaries.
+        void FinishEpisode(AlmReserveBreachStatus status, DateOnly? recovery = null)
+        {
+            if (active is null)
+                return;
+            episodes.Add(active with
+            {
+                WorstShortfall = Money(active.WorstShortfall, currency)!.Value,
+                RecoveryDate = recovery,
+                Status = status
+            });
+            active = null;
+        }
+
         var reinvestment = inputs.Reinvestment.SingleOrDefault(r => r.Currency == currency);
         var reinvested = reinvestment is null ? null : closing;
         var reinvestedFrom = start;
@@ -568,7 +585,19 @@ public static class AssetLiabilityEngine
                 {
                     firstShortfall ??= movement.Date;
                     firstShortfallBucketEnd ??= end;
-                    largest = Math.Max(largest ?? 0m, minimum - balance);
+                    var gap = minimum - balance;
+                    largest = Math.Max(largest ?? 0m, gap);
+                    if (active is null)
+                        active = new(movement.Date, gap, movement.Date, null, AlmReserveBreachStatus.Open);
+                    else if (gap > active.WorstShortfall)
+                        active = active with { WorstShortfall = gap, WorstShortfallDate = movement.Date };
+                }
+                else if (active is not null)
+                {
+                    if (closing is null)
+                        FinishEpisode(AlmReserveBreachStatus.Indeterminate);
+                    else
+                        FinishEpisode(AlmReserveBreachStatus.Recovered, movement.Date);
                 }
             }
             if (reinvestment is not null)
@@ -588,6 +617,7 @@ public static class AssetLiabilityEngine
                 break;
             bucketStart = end.AddDays(1);
         }
+        FinishEpisode(AlmReserveBreachStatus.Open);
         var unavailableFlows = buckets.Sum(b => b.UnavailableLiabilityFlows);
         if (unavailableFlows > 0)
             issues.Add($"{unavailableFlows} {currency} liability payment(s) within the horizon have no amount; liquidity after the first is unavailable and shortfalls cover only earlier dates.");
@@ -598,6 +628,7 @@ public static class AssetLiabilityEngine
             complete, issues)
         {
             FirstShortfallDate = firstShortfall,
+            ReserveBreachEpisodes = episodes.ToArray(),
             Reinvestment = reinvestment is null ? null : new(reinvestment.Label, reinvestment.AnnualEffectiveRate,
                 reinvested is null ? null : Money(reinvestmentIncome, currency), Money(reinvested, currency),
                 reinvestedFirstShortfall, Money(reinvestedLargest, currency),

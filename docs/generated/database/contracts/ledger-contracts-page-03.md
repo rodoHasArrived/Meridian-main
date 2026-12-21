@@ -2,11 +2,25 @@
 
 # `ledger-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 689. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 691. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionBasisDto["AccountingPolicyRuleSelectionBasisDto"] {
+    }
+    class Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto["AccountingPolicyRuleSelectionDto"] {
+        +AccountingPolicyRuleSelectionBasisDto Basis
+        +IReadOnlyList~string~ CandidateRuleIds
+        +AccountingPolicyRuleSelectionOutcomeDto Outcome
+        +string PolicyId
+        +string PolicyVersion
+        +string Reason
+        +AccountingPolicyRuleSelectionRequestDto Request
+        +AccountingPolicyRuleDto? Rule
+        +string? RulePackId
+        +string? RulePackVersion
+    }
     class Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionOutcomeDto["AccountingPolicyRuleSelectionOutcomeDto"] {
     }
     class Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionRequestDto["AccountingPolicyRuleSelectionRequestDto"] {
@@ -637,29 +651,11 @@ classDiagram
         +Guid SourceWorkflowId
         +Guid? TemplateId
     }
-    class Meridian_Contracts_Ledger_CertifyAccountingReportPackageRequestDto["CertifyAccountingReportPackageRequestDto"] {
-        +OperationsActionOriginDto ActionOrigin
-        +string Actor
-        +string? CompanyId
-        +string? CorrelationId
-        +IReadOnlyList~string~ EvidenceLinks
-        +string Notes
-        +string PackageId
-        +string? TenantId
-    }
-    class Meridian_Contracts_Ledger_ChartOfAccountsNodeDto["ChartOfAccountsNodeDto"] {
-        +string? AccountCode
-        +string AccountName
-        +string AccountType
-        +string? FinancialAccountId
-        +IntercompanyAccountRoleDto? IntercompanyRole
-        +bool IsArchived
-        +string NodeId
-        +string? ParentPath
-        +string Path
-        +string? Symbol
-    }
+    Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionBasisDto
+    Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionOutcomeDto
+    Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionRequestDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionRequestDto --> Meridian_Contracts_Ledger_AccountingTreatmentKindDto
+    Meridian_Contracts_Ledger_AccountingPolicySelectionReportDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto
     Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingApprovalStateDto
     Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingEvidenceReferenceDto
     Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingIntentDto

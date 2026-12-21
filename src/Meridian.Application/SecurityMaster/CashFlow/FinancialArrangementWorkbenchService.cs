@@ -12,6 +12,7 @@ public interface IFinancialArrangementWorkbenchService
     Task<FinancialArrangementPreview> PreviewAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     Task<FinancialArrangementComparison> CompareAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default);
     FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request);
+    FinancialArrangementRevisionHistory ReconstructRevisions(FinancialArrangementRevisionHistoryRequest request);
     Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     FinancialArrangementEvidenceReplay ReplayEvidence(string packageJson, CancellationToken ct = default);
     Task<FinancialArrangementPeriodComparison> ComparePeriodsAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default);
@@ -19,6 +20,9 @@ public interface IFinancialArrangementWorkbenchService
     FinancialArrangementCallScenarios CallScenarios(ArrangementCallScenarioRequest request, CancellationToken ct = default);
     Task<FinancialArrangementFixingInventory> FixingRequirementsAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     Task<FinancialArrangementPrepaymentScenario> PrepaymentScenarioAsync(ArrangementPrepaymentScenarioRequest request, CancellationToken ct = default);
+    Task<FinancialArrangementBreakEven> BreakEvenAsync(FinancialArrangementBreakEvenRequest request, CancellationToken ct = default);
+    FinancialArrangementPutScenarios PutScenarios(ArrangementPutScenarioRequest request, CancellationToken ct = default);
+    Task<FinancialArrangementRateShiftGrid> RateShiftGridAsync(FinancialArrangementRateShiftRequest request, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -87,6 +91,10 @@ public sealed class FinancialArrangementWorkbenchService(
     public FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request)
         => FinancialArrangementAnalysis.PreviewAmendment(request, calendars);
 
+    /// <summary>Recorded amendments applied in order against the installed calendars; nothing is stored or applied.</summary>
+    public FinancialArrangementRevisionHistory ReconstructRevisions(FinancialArrangementRevisionHistoryRequest request)
+        => FinancialArrangementRevisions.Reconstruct(request, calendars);
+
     /// <summary>
     /// Calculates once against the installed dependencies and returns a complete, user-held evidence
     /// packet. The caller may save these bytes; no authoritative record or server draft is created.
@@ -153,6 +161,50 @@ public sealed class FinancialArrangementWorkbenchService(
         ct.ThrowIfCancellationRequested();
         var scenario = FinancialArrangementPrepayments.Scenario(request, calendars, curves);
         return issues.Count == 0 ? scenario : scenario with { Diagnostics = [.. issues, .. scenario.Diagnostics] };
+    }
+
+    /// <summary>
+    /// Solves one alternative term against a baseline, with curves resolved as the comparison resolves
+    /// them (common start date, the arrangements' currency). Nothing is offered, recorded or priced.
+    /// </summary>
+    public async Task<FinancialArrangementBreakEven> BreakEvenAsync(FinancialArrangementBreakEvenRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        if (request.Baseline is null || request.Alternative is null)
+            return FinancialArrangementBreakEvenSolver.Solve(request, calendars);
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Alternative.Currency, request.Baseline.StartDate,
+            request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var result = FinancialArrangementBreakEvenSolver.Solve(request, calendars, curves);
+        return issues.Count == 0 ? result : result with { Diagnostics = [.. issues, .. result.Diagnostics] };
+    }
+
+    /// <summary>
+    /// The to-maturity projection beside each hypothetical holder put, against installed calendars. Puts
+    /// are fixed-rate bullet terms, so no curve is resolved. Nothing is exercised, recorded or valued.
+    /// </summary>
+    public FinancialArrangementPutScenarios PutScenarios(ArrangementPutScenarioRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        return FinancialArrangementScenarios.PutScenarios(request, calendars);
+    }
+
+    /// <summary>
+    /// A floating arrangement under the engine's parallel reference-rate shifts, with pinned curves
+    /// resolved exactly as the preview resolves them. Nothing is recorded, hedged or posted.
+    /// </summary>
+    public async Task<FinancialArrangementRateShiftGrid> RateShiftGridAsync(FinancialArrangementRateShiftRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Definition);
+        ct.ThrowIfCancellationRequested();
+        var asOf = request.AsOfDate ?? request.Definition.StartDate;
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Definition.Currency, asOf, request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var grid = FinancialArrangementRateShifts.Grid(request, calendars, curves);
+        return issues.Count == 0 ? grid : grid with { Diagnostics = [.. issues, .. grid.Diagnostics] };
     }
 
     private async Task<(IReadOnlyList<CashFlowCurveSnapshot> Curves, IReadOnlyList<ArrangementDiagnostic> Issues)> ResolveCurvesAsync(

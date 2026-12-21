@@ -33,6 +33,8 @@ type CommonTerms = {
     SettlementCycleDays: int option
     /// Named holiday calendar used for settlement and accrual calculations (e.g. "NYSE", "LDN", "T2S").
     HolidayCalendarId: string option
+    /// Shares per quoted round lot. Independent of the executable quantity increment.
+    RoundLotSize: int option
 }
 
 [<RequireQualifiedAccess>]

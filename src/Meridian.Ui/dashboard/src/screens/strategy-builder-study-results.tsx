@@ -18,6 +18,7 @@ import type {
   StrategyBuilderWalkForwardEvidence,
   StrategyBuilderWalkForwardResponse
 } from "@/types";
+import { matchesStudy, SelectionReview, type CandidateEditor } from "./strategy-builder-selection";
 import { DatasetScope } from "@/screens/strategy-builder-source-impact";
 import { SweepHeatmap, WalkForwardBars } from "@/screens/strategy-builder-charts";
 import { SECURITY_MASTER_UNAVAILABLE_TITLE, STUDY_STALE_DETAIL, STUDY_STALE_TITLE } from "@/screens/strategy-builder-screen.copy";
@@ -251,12 +252,14 @@ export function SweepResults({ result, stale, onApply }: {
 
 // --- Walk-forward ---
 
-export function WalkForwardResults({ result, stale }: { result: StrategyBuilderWalkForwardResponse; stale: boolean }) {
+export function WalkForwardResults({ result, stale, editor }: { result: StrategyBuilderWalkForwardResponse; stale: boolean; editor?: CandidateEditor }) {
   return (
     <div className="min-w-0 space-y-4" data-testid="strategy-builder-walk-forward-results">
       <StudyNotices subject="walk-forward study" error={result.error} validation={result.validation} completed={Array.isArray(result.windows)}
-        stale={stale} warnings={result.warnings} />
-      {Array.isArray(result.windows) && <WalkForwardAnalysis result={result} />}
+        stale={stale} warnings={result.warnings} staleTitle="Walk-forward inputs have changed"
+        staleDetail="Run the study again for the current definition, backtest settings, grid and training plan." />
+      {Array.isArray(result.windows) && <WalkForwardAnalysis result={result}
+        editor={!stale && editor && matchesStudy(result, editor) ? editor : undefined} />}
     </div>
   );
 }
@@ -289,7 +292,7 @@ function WindowCoverage({ study }: { study: StrategyBuilderWalkForwardDiagnostic
 }
 
 /** Saved and current studies share the server's review basis, including any missing comparisons. */
-export function WalkForwardAnalysis({ result }: { result: StrategyBuilderWalkForwardResponse | StrategyBuilderWalkForwardEvidence }) {
+export function WalkForwardAnalysis({ result, editor }: { result: StrategyBuilderWalkForwardResponse | StrategyBuilderWalkForwardEvidence; editor?: CandidateEditor }) {
   const diagnostics = result.diagnostics;
   const retained = typeof result.windows === "number";
   const closedTrades = diagnostics && result.outOfSampleNetPnl == null ? null : result.outOfSampleClosedTrades;
@@ -390,6 +393,7 @@ export function WalkForwardAnalysis({ result }: { result: StrategyBuilderWalkFor
         {paired.length ? <WalkForwardBars rows={paired.slice(start, start + chartPageSize)} objective={objective} />
           : <p className="text-sm text-muted-foreground">No window has both scores.</p>}
       </section>
+      {diagnostics && <SelectionReview study={diagnostics} editor={retained ? undefined : editor} />}
       <DenseDataTable ariaLabel="Walk-forward windows" columns={diagnostics ? [...columns, ...coverageColumns] : columns}
         rows={rows} getRowId={(row) => row.id} maxVisibleRows={25} emptyText="The study returned no windows." />
     </div>

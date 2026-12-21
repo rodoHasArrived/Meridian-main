@@ -67,19 +67,28 @@ public sealed class QuantDataContext(
             To: toUtc,
             EventType: MarketEventType.Trade);
 
+        // This research API exposes a restated UTC day. An Alpaca amendment in the
+        // same Eastern session may lie on an adjacent UTC date.
+        var lifecycle = new TradeLifecycle();
+        var amendments = query with
+        {
+            EventType = MarketEventType.TradeAmendment,
+            From = date == DateOnly.MinValue ? fromUtc : fromUtc.AddDays(-1),
+            To = date.DayNumber >= DateOnly.MaxValue.DayNumber - 1 ? toUtc : toUtc.AddDays(1)
+        };
+        await foreach (var item in store.QueryAsync(amendments, ct))
+            if (item.Payload is TradeAmendment change)
+                lifecycle.Add(item.Source, change, item.ReceivedAtUtc);
+
         var trades = new List<ScriptTrade>();
+        var originals = new NativeTradeIndex();
         await foreach (var evt in store.QueryAsync(query, ct))
         {
-            if (evt.Payload is Contracts.Domain.Models.Trade t)
-            {
-                trades.Add(new ScriptTrade(
-                    evt.Timestamp,
-                    t.Price,
-                    t.Size,
-                    t.Aggressor.ToString()));
-            }
+            if (evt.Payload is Trade original && originals.Add(evt.Source, original) &&
+                lifecycle.Resolve(evt.Source, original).Effective is { } t)
+                trades.Add(new ScriptTrade(t.Timestamp, t.Price, t.Quantity, t.Aggressor.ToString()) { ExactSize = t.ExactSize });
         }
-        return trades;
+        return trades.OrderBy(t => t.Timestamp).ToArray();
     }
 
     public async Task<ScriptOrderBook?> OrderBookAsync(

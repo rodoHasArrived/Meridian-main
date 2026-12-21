@@ -252,7 +252,8 @@ public static class DeclarativeConnectorEvidence
                 .Append(Canonical(bar.Low)).Append('|')
                 .Append(Canonical(bar.Close)).Append('|')
                 .Append(bar.Volume.ToString(CultureInfo.InvariantCulture)).Append('|')
-                .Append(bar.PriceBasis.ToString()).Append('\n');
+                .Append(bar.PriceBasis.ToString())
+                .Append(bar.AggregateWindow?.MeasurementIdentitySuffix()).Append('\n');
         }
 
         return "sha256:" + Sha256Digest.ComputeUtf8(builder.ToString());

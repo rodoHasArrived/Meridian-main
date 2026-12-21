@@ -132,6 +132,7 @@ public static partial class WorkstationEndpoints
         MapRecordSearchEndpoint(group, jsonOptions);
         MapOperatorTriageEndpoints(group, jsonOptions);
         MapBookReceiptQueueEndpoints(group, jsonOptions);
+        MapObligationAgendaEndpoints(group, jsonOptions);
         MapCloseChecklistHistoryEndpoints(group, jsonOptions);
         MapApprovalCollaborationEndpoints(group, jsonOptions);
         MapWorkstationChartEvidenceEndpoints(group, jsonOptions);

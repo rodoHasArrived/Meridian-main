@@ -18,7 +18,7 @@ that the listed financial workflows are implemented or verified.
 | --- | --- | --- |
 | Provider parsing and HTTP acquisition | `tests/Meridian.Tests/Infrastructure/Providers/` | Actual DTO/parser and request-capturing handler |
 | Contracts and economics value types | `tests/Meridian.Contracts.UnitTests/` | Owning assembly and existing unit coverage |
-| Execution/risk | `tests/Meridian.Tests/Execution/` (the files are linked into `tests/Meridian.Execution.Tests/` by `ExecutionTestSources.props`; that project holds no `.cs` files of its own) | Order/fill/portfolio boundaries and side effects |
+| Execution/risk | `tests/Meridian.Tests/Execution/` (the files are linked into `tests/Meridian.Execution.Tests/` by `ExecutionTestSources.props`; add a file to that project directly only for the few tests that need its own references) | Order/fill/portfolio boundaries and side effects |
 | Backtesting | `tests/Meridian.Backtesting.Tests/` | Deterministic input/replay/metrics seams |
 | Direct lending | `tests/Meridian.DirectLending.Tests/` | Principal, interest, posting, and lifecycle ownership |
 | Storage | `tests/Meridian.Tests/Storage/` (linked into `tests/Meridian.Storage.Tests/` by `StorageCoreTestSources.props`; that project holds no `.cs` files of its own) | Real backing-store tests versus fakes |

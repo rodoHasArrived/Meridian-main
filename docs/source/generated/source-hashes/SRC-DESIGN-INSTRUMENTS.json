@@ -2,6 +2,6 @@
   "id": "SRC-DESIGN-INSTRUMENTS",
   "path": "src/Meridian.Instruments",
   "readme": "src/Meridian.Instruments/README.md",
-  "readme_hash": "74118d3c87ff49010ae7137a77f51569cf08fb894e815e012416bcb279463599",
-  "source_hash": "1efae8821d40ca000c76ab9d87c6500c8369d2359fb472f07c3fe7d9fe2b2e92"
+  "readme_hash": "8b55f567b4151cb3a0e13e453fadc7d760df8901c7c1fb5ee792eb2f6d034ccd",
+  "source_hash": "fffa14b61ca38585ccbdfb529a8ad517a371bf7dd0aeace7484e04dc443c3313"
 }

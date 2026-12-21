@@ -28,3 +28,25 @@
 }
 /* Selected rows retain the stronger financial-state foreground on the blue wash. */
 .workspace-workbench-shell tr[aria-selected="true"] .text-success { color: var(--severity-ready-fg); }
+
+/* Let narrow workbenches retain their list/detail switch and keyboard handoff. */
+@media (min-width: 1280px) {
+  [data-inspector-layout="wide"] .workspace-workbench-shell-layout--with-inspector {
+    --workbench-inspector-width: 29rem;
+  }
+  [data-inspector-layout="wide"] .workspace-workbench-shell-layout--with-context.workspace-workbench-shell-layout--with-inspector {
+    grid-template-columns: minmax(10rem,14rem) minmax(0,1fr) minmax(19rem,29rem);
+  }
+  [data-inspector-layout="wide"] .reconciliation-workbench-shell .workspace-workbench-shell-layout--with-inspector:not(.workspace-workbench-shell-layout--with-context) {
+    grid-template-columns: minmax(21rem, 30%) minmax(0, 1fr);
+  }
+  [data-inspector-layout="below"] .workspace-workbench-shell .workspace-workbench-shell-layout.workspace-workbench-shell-layout--with-inspector {
+    grid-template-columns: minmax(0,1fr);
+  }
+  [data-inspector-layout="below"] .workspace-workbench-shell-layout--with-inspector > :is(.workspace-workbench-shell-inspector, .workspace-workbench-shell-context-rail) {
+    position: static;
+    contain: none;
+    height: auto;
+    max-height: none;
+  }
+}

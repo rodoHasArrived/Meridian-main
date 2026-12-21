@@ -56,6 +56,46 @@ function snapshot(quotes: Partial<QuotesSnapshotResponse["quotes"][number]>[]): 
 }
 
 describe("usePriceAlertsService", () => {
+  it.each(["bid", "ask", "mid"] as const)("does not cross a %s alert at a withdrawal", (field) => {
+    const { result } = renderHook(() => usePriceAlertsService({
+      storage: new MemoryStorage(),
+      fetchSnapshot: vi.fn().mockResolvedValue(snapshot([]))
+    }));
+    act(() => {
+      result.current.createAlert({ symbol: "AAPL", field, condition: "below", threshold: 24 });
+    });
+    function observe(price: number, second: number) {
+      act(() => result.current.evaluateSnapshot(snapshot([{
+        timestamp: `2026-12-07T14:30:0${second}Z`, bidPrice: price, askPrice: price, midPrice: price
+      }])));
+    }
+    observe(25, 1);
+    observe(0, 3);
+    observe(22, 2); // A late poll must not revive the withdrawn quote.
+    expect(result.current.state.triggers).toHaveLength(0);
+    expect(result.current.state.alerts[0]?.lastObservedPrice).toBe(25);
+    observe(23, 4);
+    expect(result.current.state.triggers).toHaveLength(1);
+  });
+
+  it("does not alert on a cancelled print in a late HTTP snapshot", () => {
+    const { result } = renderHook(() => usePriceAlertsService({
+      storage: new MemoryStorage(), fetchSnapshot: vi.fn().mockResolvedValue(snapshot([]))
+    }));
+    act(() => { result.current.createAlert({ symbol: "PREF", field: "last", condition: "above", threshold: 24.90 }); });
+    const evaluate = (timestamp: string, lastPrice: number | null) => {
+      const frame = snapshot([{ symbol: "PREF", timestamp: "2026-12-07T14:30:01Z", lastPrice,
+        lastTradeTimestamp: lastPrice === null ? null : "2026-12-07T14:30:00Z" }]);
+      act(() => result.current.evaluateSnapshot({ ...frame, timestamp }));
+    };
+    evaluate("2026-12-07T14:30:03.0000002Z", null);
+    evaluate("2026-12-07T14:30:03.0000001Z", 25);
+    expect(result.current.state.alerts[0]?.lastObservedPrice).toBeNull();
+    expect(result.current.state.triggers).toHaveLength(0);
+    evaluate("2026-12-07T14:30:03.0000003Z", 24.75);
+    expect(result.current.state.alerts[0]?.lastObservedPrice).toBe(24.75);
+  });
+
   it("creates an alert that watches its symbol and persists it", () => {
     const storage = new MemoryStorage();
     const { result } = renderHook(() =>

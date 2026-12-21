@@ -2,11 +2,19 @@
 
 # `security-master-contracts` data objects - page 6 of 9
 
-Objects 401-480 of 675. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 677. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalDto["SecurityAssetProfilePromotionSignalDto"] {
+        +string Code
+        +string Detail
+        +string Label
+        +SecurityAssetProfilePromotionSignalSeverityDto Severity
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalSeverityDto["SecurityAssetProfilePromotionSignalSeverityDto"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityAssetProfileRollbackRequestDto["SecurityAssetProfileRollbackRequestDto"] {
         +string ApprovalReference
         +string? CorrelationId
@@ -424,15 +432,7 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityFactorSource["SecurityFactorSource"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityFieldProvenance["SecurityFieldProvenance"] {
-        +DateTimeOffset? AsOf
-        +decimal? Confidence
-        +string FieldPath
-        +string SourceSystem
-        +string? UpdatedBy
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityFieldProvenanceOrigins["SecurityFieldProvenanceOrigins"] {
-    }
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalSeverityDto
     Meridian_Contracts_SecurityMaster_SecurityAssetProfileTermsDto --> Meridian_Contracts_SecurityMaster_SecurityEvidenceLinkDto
     Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
     Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsV0ToCurrentUpcaster --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms

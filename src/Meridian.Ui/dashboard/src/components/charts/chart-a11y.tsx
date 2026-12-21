@@ -27,6 +27,8 @@ export interface ChartA11yProps {
 }
 
 const VISUALLY_HIDDEN: CSSProperties = {
+  // Prevent long accessible rows from widening the page at narrow viewport sizes.
+  tableLayout: "fixed",
   position: "absolute",
   width: 1,
   height: 1,

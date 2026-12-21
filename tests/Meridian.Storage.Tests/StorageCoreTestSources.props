@@ -15,6 +15,7 @@
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/Jsonl*Tests.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/MemoryMappedJsonlReaderTests.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/PortableDataPackagerTests.cs" />
+    <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/PortableDataPackageVerificationTests.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/Parquet*Tests.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/QuotaEnforcementServiceTests.cs" />
     <StorageCoreTestSource Include="$(MSBuildThisFileDirectory)../Meridian.Tests/Storage/QualityTrendStoreTests.cs" />

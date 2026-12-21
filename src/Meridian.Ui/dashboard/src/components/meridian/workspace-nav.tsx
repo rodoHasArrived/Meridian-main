@@ -1,3 +1,6 @@
+import { usePersonalDesk } from "./personal-workstation";
+import { ordered } from "@/lib/workstation-personalization";
+import { Star } from "lucide-react";
 import React from "react";
 import { CalendarCheck, ChevronRight } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
@@ -47,6 +50,7 @@ export function WorkspaceNav({
   attentionItems = []
 }: WorkspaceNavProps) {
   const location = useLocation();
+  const desk = usePersonalDesk();
   const viewModel = buildWorkspaceNavViewModel(location.pathname, undefined, location.search, operatingContextScope, attention, attentionItems);
   // scrollIntoView changes Chromium's first Tab destination on direct entry.
   // Scroll just the navigation container so the skip link stays first.
@@ -58,6 +62,10 @@ export function WorkspaceNav({
     if (row.top < frame.top) rail.scrollTop += row.top - frame.top;
     else if (row.bottom > frame.bottom) rail.scrollTop += row.bottom - frame.bottom;
   }, []);
+  const items = ordered(viewModel.items, desk?.arrangement.order, item => item.key);
+  const pinned = ordered(items.flatMap(item => item.subItems
+    .filter(page => desk?.favorites.includes(page.destination))
+    .map(page => ({ ...page, workspace: item.label }))), desk?.favorites, page => page.destination);
   const compact = density === "compact";
   const activeWorkspaceKey = viewModel.activeWorkspaceKey ?? undefined;
   const { expandedWorkspaces, toggleWorkspace } = useWorkspaceExpansion(activeWorkspaceKey, location.pathname);
@@ -94,6 +102,20 @@ export function WorkspaceNav({
           <AttentionCount count={viewModel.today.attentionCount} />
         </div>
       </div>
+      {desk && !rootsOnly && <div className={designSystemNavRailClasses.group}>
+        <button type="button" className={cn(designSystemNavRailClasses.item, FOCUS_VISIBLE_RING_CLASS)}
+          aria-label="Favorites and recent records" title="Favorites and recent records"
+          onClick={() => { onNavigate?.(); desk.setPanel("favorites"); }}>
+          <Star className={designSystemNavRailClasses.itemIcon} width={16} height={16} aria-hidden="true" />
+          <span className="operator-nav-label truncate">Favorites</span>
+        </button>
+        {pinned.map(page =>
+          <Link key={page.destination} to={page.route} onClick={onNavigate}
+            aria-label={`Favorite ${page.workspace} / ${page.label}`} title={`${page.workspace} / ${page.label}`}
+            className={cn(designSystemNavRailClasses.subItem, FOCUS_VISIBLE_RING_CLASS)}>
+            <span className="operator-nav-label truncate">{page.label}</span>
+          </Link>)}
+      </div>}
       {!rootsOnly && <div className={designSystemNavRailClasses.section}>{viewModel.navEyebrow}</div>}
       {!compact && viewModel.operatingScopeLabel ? (
         <div className={designSystemNavRailClasses.scope} aria-label={viewModel.operatingScopeAriaLabel ?? undefined}>
@@ -101,7 +123,7 @@ export function WorkspaceNav({
           <span>{viewModel.operatingScopeLabel}</span>
         </div>
       ) : null}
-      {viewModel.items.map((item) => {
+      {items.map((item) => {
         const iconSrc = meridianWorkspaceIconAssets[item.key];
         const expanded = !rootsOnly && expandedWorkspaces.has(item.key);
         const subMenuId = `workspace-nav-${density}-${item.key}-sections`;
@@ -182,7 +204,7 @@ export function WorkspaceNav({
                 aria-hidden={!expanded}
               >
                 {/* Accounting's rail rows are its groups; each page carries its group's own menu. */}
-                {expanded ? item.railSubItems.map(renderSubItem) : null}
+                {expanded ? ordered(item.railSubItems, desk?.arrangement.pages[item.key], page => page.destination).map(renderSubItem) : null}
               </div>
             )}
           </React.Fragment>

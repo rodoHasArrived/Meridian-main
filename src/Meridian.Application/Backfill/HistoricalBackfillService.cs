@@ -11,6 +11,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
+using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Platform.Tracing;
 using Meridian.ProviderSdk;
 using Serilog;
@@ -63,6 +64,33 @@ public sealed class HistoricalBackfillService : IDisposable
 
     public IReadOnlyCollection<IHistoricalDataProvider> Providers => _providers.Values.ToList();
 
+    /// <summary>
+    /// On-demand, read-only reconciliation of one closed range of US stock minutes.
+    /// Does not advance coverage checkpoints, issue repairs or change a sealed dataset.
+    /// </summary>
+    public async Task<StreamingReconciliationReceipt> ReconcilePolygonMinutesAsync(
+        Meridian.Storage.StorageOptions storage, string symbol, DateTimeOffset from, DateTimeOffset toExclusive,
+        bool delayedFeed = false, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        if (!_providers.TryGetValue("polygon", out var selected) || selected is not PolygonHistoricalDataProvider provider)
+            throw new InvalidOperationException("Polygon historical data is not configured.");
+        var session = StreamingMinuteReconciliation.ValidateRange(from, toExclusive, DateTimeOffset.UtcNow);
+        HistoricalAcquisitionAttestation? acquisition = null;
+        async Task<IReadOnlyList<AdjustedHistoricalBar>> Fetch(CancellationToken token)
+        {
+            var result = await provider.AcquireRawMinutesAsync(symbol, session, token).ConfigureAwait(false);
+            acquisition = result.Attestation;
+            return result.Bars;
+        }
+        var admission = DirectRoutingAdmission;
+        var bars = await FetchWithQuotaAsync(provider, () => admission is null ? Fetch(ct) :
+            admission.FetchPinnedAsync(provider, symbol, Fetch, CaptureRoutingAttempt, ct), admission is null, ct)
+            .ConfigureAwait(false);
+        return await StreamingMinuteReconciliation.CompareAndRetainAsync(storage, symbol.Trim().ToUpperInvariant(),
+            from, toExclusive, delayedFeed, bars, acquisition!, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Calendar evidence for instruments whose listing is known to the host.</summary>
     public Func<string, DateOnly, DateOnly, CancellationToken, Task<HistoricalSessionSchedule?>>? ResolveSessionsAsync { get; init; }
     public Func<string, MarketDataInputEvidence?>? CaptureInputEvidence { get; init; }
@@ -97,11 +125,9 @@ public sealed class HistoricalBackfillService : IDisposable
         if (request.SourcePolicy is not { } policy)
             return provider;
 
-        var sources = provider is CompositeHistoricalDataProvider composite
+        IReadOnlyCollection<IHistoricalDataProvider> sources = provider is CompositeHistoricalDataProvider composite
             ? composite.Providers
-            : string.Equals(provider.Name, "composite", StringComparison.OrdinalIgnoreCase)
-                ? _providers.Values.Where(static p => !string.Equals(p.Name, "composite", StringComparison.OrdinalIgnoreCase)).ToList()
-                : [provider];
+            : [provider];
         return new SourcePolicyHistoricalDataProvider(provider.Name, sources, policy, SourceDeclarations, _log)
         {
             ResolveExpectedSessionsAsync = ResolveSessionsAsync is { } resolve
@@ -115,7 +141,8 @@ public sealed class HistoricalBackfillService : IDisposable
     private BackfillProvenanceCapture DescribeRoute(BackfillRequest request, IHistoricalDataProvider routed) => new(
         routed, request.Granularity,
         !request.Granularity.IsIntraday() && request.From.HasValue && _symbolTimelineResolver is not null,
-        resolveStaleToleranceDays: ResolveStaleToleranceDays, resolvePriority: ResolveRoutingPriority);
+        resolveStaleToleranceDays: ResolveStaleToleranceDays, resolvePriority: ResolveRoutingPriority)
+    { SourceDeclarations = SourceDeclarations };
 
     private int ResolveStaleToleranceDays(string provider) =>
         ProviderValidationProfile.ResolveProfiles(_validationProfiles, provider).StaleToleranceDays;
@@ -171,6 +198,8 @@ public sealed class HistoricalBackfillService : IDisposable
         var observation = HistoricalBackfillRequestScope.Current;
         var composite = provider as CompositeHistoricalDataProvider;
         var provenance = DescribeRoute(request, provider);
+        if (provider is SourcePolicyHistoricalDataProvider gate)
+            gate.Resolved += result => provenance.RecordResolution(gate, result);
         await using var receiptLease = _checkpointStore is not null
             ? await _checkpointStore.Batches.AcquireRunLeaseAsync(ct).ConfigureAwait(false)
             : null;
@@ -458,15 +487,29 @@ public sealed class HistoricalBackfillService : IDisposable
                     composite is not null
                         ? composite.GetDailyBarsAsync(eraSymbol, from, to, provenance, ct,
                             CaptureRoutingAttempt is { } capture ? attempt => capture(attempt with { Symbol = symbol }) : null,
-                            attestation => ObserveAcquisition(attestation, from, to))
-                        : provider is IHistoricalAcquisitionEvidenceProvider evidence
-                            ? FetchDirectAsync(async token =>
+                            attestation => ObserveAcquisition(attestation, from, to), ExpectedSessions(schedule, from, to))
+                        : FetchDirectAsync(async token =>
+                        {
+                            HistoricalDailyBarAcquisition acquired;
+                            try
                             {
-                                var acquired = await evidence.AcquireDailyBarsAsync(eraSymbol, from, to, token).ConfigureAwait(false);
-                                ObserveAcquisition(acquired.Attestation, from, to);
-                                return acquired.Bars;
-                            })
-                            : FetchDirectAsync(token => provider.GetDailyBarsAsync(eraSymbol, from, to, token));
+                                acquired = await HistoricalAcquisitionEvidence.AcquireAsync(provider, eraSymbol, from, to, token).ConfigureAwait(false);
+                            }
+                            catch (Exception ex) when (provider is not SourcePolicyHistoricalDataProvider && !token.IsCancellationRequested)
+                            {
+                                provenance.RecordFailure(provider, eraSymbol, from, to, ex);
+                                throw;
+                            }
+                            if (provider is not SourcePolicyHistoricalDataProvider)
+                            {
+                                var expected = ExpectedSessions(schedule, from, to);
+                                provenance.RecordAcquisition(ResolvedHistoricalSourceReader.Describe(provider), eraSymbol, from, to,
+                                    acquired.Attestation, acquired.Bars.Count == 0 ? "empty" : "served",
+                                    expected is null ? null : HistoricalSessionCoverage.Of(expected, acquired.Bars));
+                            }
+                            ObserveAcquisition(acquired.Attestation, from, to);
+                            return acquired.Bars;
+                        });
 
                 void ObserveAcquisition(HistoricalAcquisitionAttestation attestation, DateOnly? from, DateOnly? to)
                 {
@@ -514,8 +557,9 @@ public sealed class HistoricalBackfillService : IDisposable
                         var evt = MarketEvent.AggregateBar(bar.EndTime, bar.Symbol, bar, eventSource, bar.SequenceNumber);
                         // Coverage belongs to the session containing the start of the bar.
                         // The exclusive end may already be in the following UTC day.
-                        var sessionDate = DateOnly.FromDateTime(
-                            TimeZoneInfo.ConvertTime(bar.StartTime, _intradaySessionTimeZone).DateTime);
+                        var sessionDate = string.Equals(eventSource, "polygon", StringComparison.OrdinalIgnoreCase)
+                            ? UsEquityTradeDate.Resolve(bar.StartTime)
+                            : DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(bar.StartTime, _intradaySessionTimeZone).DateTime);
                         events.Add((evt, sessionDate));
                     }
 
@@ -748,7 +792,8 @@ public sealed class HistoricalBackfillService : IDisposable
             ProvenanceAccess = provenance.Access,
             ProviderProvenance = provenance.Complete(BackfillProvenanceCapture.DescribeRequest(
                 request.From, request.To, symbols, request.Granularity, maxConcurrent, normalizedPriorities,
-                request.ResumeFromCheckpoint), started, completed),
+                request.ResumeFromCheckpoint), started, completed,
+                request.SourcePolicy is null ? null : "Resolve the source policy again before running another acquisition."),
             BatchReceipts = batchReceipts.Length > 0 ? batchReceipts : null
         };
 

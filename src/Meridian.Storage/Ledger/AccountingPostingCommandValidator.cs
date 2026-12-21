@@ -28,6 +28,9 @@ public static class AccountingPostingCommandValidator
         ArgumentNullException.ThrowIfNull(write);
         ArgumentNullException.ThrowIfNull(write.Entry);
         ValidateAgreementTagTargets(write.Entry);
+        // Per-line component lineage must describe this journal's lines exactly; a stale or re-pointed
+        // record would misstate which measured component a posted amount is.
+        write.Entry.Metadata.EconomicComponentLineage?.Validate(write.Entry.Lines);
 
         ConsolidationPostingEvidenceGuard.Validate(write);
 

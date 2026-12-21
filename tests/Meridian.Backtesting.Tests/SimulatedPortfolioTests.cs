@@ -153,6 +153,30 @@ public sealed class SimulatedPortfolioTests
             positions["SPY"].Quantity.Should().Be(expectedRemaining);
     }
 
+    [Theory]
+    [InlineData(0L, long.MinValue)]
+    [InlineData(-1L, -long.MaxValue)]
+    [InlineData(1L, long.MaxValue)]
+    public void ProcessFill_UnrepresentableLotMagnitude_RefusesBeforeCashOrJournalChanges(long held, long execution)
+    {
+        var ledger = NewLedger();
+        var portfolio = new SimulatedPortfolio(1_000m, new FixedCommissionModel(), 0, 0, ledger);
+        var proposed = new FillEvent(Guid.NewGuid(), Guid.NewGuid(), "SPY", execution, 1m, 0m, DateTimeOffset.UtcNow);
+        if (held != 0)
+            portfolio.ProcessFill(proposed with { FilledQuantity = held, FillId = Guid.NewGuid() });
+        var cash = portfolio.Cash;
+        var entries = ledger.Journal.Count;
+        var lots = portfolio.GetOpenLots().ToArray();
+
+        var apply = () => portfolio.ProcessFill(proposed);
+
+        apply.Should().Throw<FillRejectedException>().WithMessage("*lot quantity*");
+        portfolio.Cash.Should().Be(cash);
+        ledger.Journal.Count.Should().Be(entries);
+        portfolio.GetOpenLots().Should().Equal(lots);
+        (portfolio.GetCurrentPositions().GetValueOrDefault("SPY")?.Quantity ?? 0L).Should().Be(held);
+    }
+
     [Fact]
     public void ProcessFill_AccountRefusals_AreFillRejectedExceptionsRaisedBeforeAnyStateChanges()
     {

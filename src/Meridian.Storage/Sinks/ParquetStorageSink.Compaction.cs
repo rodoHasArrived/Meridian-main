@@ -147,6 +147,18 @@ public sealed partial class ParquetStorageSink
         if (parts.Count == 0)
             return;
 
+        await using var lease = await _seals.EnterWriteAsync(ct).ConfigureAwait(false);
+        var sealedPaths = new List<string>();
+        dayPath = await _seals.WritablePathAsync(dayPath, ct, sealedPaths).ConfigureAwait(false);
+        // A crash may leave a merged part beside a file that was subsequently sealed.
+        var previous = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var sealedPath in sealedPaths)
+        {
+            var footer = await ReadCustomMetadataAsync(sealedPath, ct).ConfigureAwait(false);
+            if (footer.TryGetValue(CompactedPartsMetadataKey, out var names))
+                previous.UnionWith(names.Split('|'));
+        }
+
         var schema = parts[0].Schema;
         var appendToExisting = File.Exists(dayPath) && await CanAppendToExistingFileAsync(dayPath, schema, ct).ConfigureAwait(false);
         var metadata = appendToExisting
@@ -158,7 +170,7 @@ public sealed partial class ParquetStorageSink
             : new HashSet<string>(StringComparer.Ordinal);
 
         // A part already listed was merged before a crash stopped its delete: do not merge it twice.
-        var pending = parts.Where(p => !merged.Contains(p.Name)).ToList();
+        var pending = parts.Where(p => !merged.Contains(p.Name) && !previous.Contains(p.Name)).ToList();
         if (pending.Count > 0)
         {
             foreach (var part in pending)

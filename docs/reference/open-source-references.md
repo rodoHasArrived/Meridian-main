@@ -1,6 +1,11 @@
 # Open Source References and Code Improvement Resources
 
+**Status:** active
+**Reviewed:** 2026-12-16
+
 This document catalogs publicly available codebases, libraries, and resources that can help improve the Meridian project. It also notes the current integration status for items that are already represented in the codebase or docs so the list reflects the project’s current state.
+
+This page is a learning catalog, **not a dependency inventory**: many pinned packages (for example QuickFIX/n, HiGHS, QuestPDF, ClosedXML, DuckDB.NET) are not listed here. Version pins live in [`Directory.Packages.props`](../../Directory.Packages.props), the manifest map is [Dependencies](../DEPENDENCIES.md), and provenance and licence records for incorporated components are in [third-party components](third-party-components.md).
 
 ## Table of Contents
 1. [Market Data Collection Systems](#market-data-collection-systems)
@@ -42,7 +47,7 @@ This document catalogs publicly available codebases, libraries, and resources th
 - **Language**: C#
 - **License**: ⚠️ **Proprietary StockSharp custom licence (EULA)** at upstream HEAD `1f01647091e0` (checked 2026-12-07); this entry previously said Apache 2.0. Do not add StockSharp packages or source without a separate licence review — see the [open-source financial technology assessment](../engineering/open-source-financial-technology-assessment-2026-12-07.md).
 - **Relevance**: Professional trading platform with extensive market data handling
-- **Integration Status**: ⚠️ **Scaffolded** (connector + converters in repo; requires StockSharp packages/credentials)
+- **Integration Status**: ❌ **Not integrated** (reference only). No StockSharp connector, converter or package is in the repo; `Directory.Packages.props` pins no StockSharp package. `AddHostedBrokerageGateways` keeps only an optional reflection hook for a `StockSharpBrokerageGateway` type that this build does not contain, and the hosted runtime surface reports it as `stocksharp-runtime-type-missing`.
 - **Key Features**:
   - 70+ broker/exchange connectors
   - Advanced order book reconstruction
@@ -97,7 +102,7 @@ This document catalogs publicly available codebases, libraries, and resources th
 - **Language**: C#
 - **License**: Apache 2.0
 - **Relevance**: Official Alpaca SDK for .NET
-- **Integration Status**: ✅ **Implemented** (streaming provider + configuration)
+- **Integration Status**: 📝 **Reference only**. Meridian does not reference this SDK; Alpaca streaming, data and trading use Meridian's own clients (`AlpacaMarketDataClient`, `AlpacaBrokerageGateway` and related adapters under `src/Meridian.Infrastructure/Adapters/Alpaca/`).
 - **Key Features**:
   - WebSocket streaming
   - Real-time market data
@@ -114,7 +119,7 @@ This document catalogs publicly available codebases, libraries, and resources th
 - **Language**: Multiple (including C#)
 - **License**: MIT
 - **Relevance**: Client libraries for Polygon market data API
-- **Integration Status**: ⚠️ **Partial** (provider exists; streaming parsing remains in progress)
+- **Integration Status**: 📝 **Reference only** for these client libraries. Meridian has its own Polygon adapters: `PolygonMarketDataClient` (WebSocket streaming of trades, quotes and aggregates) plus historical, symbol-search and options-chain providers, all catalogued in `ProviderCapabilityDescriptorCatalog`.
 - **Key Features**:
   - REST and WebSocket APIs
   - Real-time and historical data
@@ -231,7 +236,7 @@ This document catalogs publicly available codebases, libraries, and resources th
 - **Language**: C#
 - **License**: MIT
 - **Relevance**: Performance benchmarking and profiling
-- **Integration Status**: 📝 **Reference only** (benchmarks not yet in repo)
+- **Integration Status**: ✅ **In use**: `benchmarks/Meridian.Benchmarks` references BenchmarkDotNet 0.15.8 (pinned in `Directory.Packages.props`).
 - **What to Learn**:
   - Micro-benchmarking best practices
   - Performance regression detection
@@ -264,7 +269,7 @@ This document catalogs publicly available codebases, libraries, and resources th
 - **Language**: C#
 - **License**: Apache 2.0
 - **Relevance**: Unified observability framework (traces, metrics, logs)
-- **Integration Status**: 📝 **Reference only** (not wired yet)
+- **Integration Status**: ✅ **Implemented, opt-in**: `src/Meridian.Platform/Tracing/OpenTelemetrySetup.cs` (`AddOpenTelemetryTracing`) registers tracing when `Tracing.Enabled` is set or the host enables it; console and OTLP exporters are off by default. Packages: OpenTelemetry 1.22.0 and the 1.21.0 instrumentation packages (`Directory.Packages.props`).
 - **Key Features**:
   - Distributed tracing
   - Metrics collection
@@ -363,6 +368,8 @@ This document catalogs publicly available codebases, libraries, and resources th
 
 ## Implementation Recommendations
 
+> **Note (checked against code 2026-12-16):** this section and [Next Steps](#next-steps) are an older backlog, not reference material. Statuses that code contradicts are corrected or struck through; the sections are otherwise unmaintained.
+
 ### Immediate Integration Opportunities
 
 1. **Structured Logging with Serilog** ✅ Implemented
@@ -388,7 +395,7 @@ This document catalogs publicly available codebases, libraries, and resources th
 ### Medium-Term Enhancements
 
 1. **Adopt System.IO.Pipelines for WebSocket Processing**
-   - Replace current StringBuilder approach in AlpacaMarketDataClient
+   - ~~Replace current StringBuilder approach in AlpacaMarketDataClient~~ (stale: `AlpacaMarketDataClient` no longer uses `StringBuilder`; checked 2026-12-16)
    - Implement zero-copy parsing
    - Reduce memory allocations in hot path
 
@@ -397,7 +404,7 @@ This document catalogs publicly available codebases, libraries, and resources th
    - Benchmark against current implementation
    - Measure allocation reduction
 
-3. **Add OpenTelemetry for Distributed Tracing**
+3. **Add OpenTelemetry for Distributed Tracing** ✅ Implemented (opt-in; see entry #15)
    - Trace events from provider → collector → storage
    - Monitor end-to-end latency
    - Identify bottlenecks in the pipeline
@@ -440,7 +447,7 @@ This document catalogs publicly available codebases, libraries, and resources th
 ### 23. **FluentAssertions**
 - **Repository**: https://github.com/fluentassertions/fluentassertions
 - **Language**: C#
-- **License**: Apache 2.0
+- **License**: ⚠️ **Needs verification for the pinned version.** Meridian pins `FluentAssertions` 8.11.0 (`Directory.Packages.props`). This entry previously said Apache 2.0; that has not been confirmed for the 8.x line. Check the restored package's `LICENSE`; [Dependencies](../DEPENDENCIES.md) carries a note on FluentAssertions 8.x licensing.
 - **Relevance**: Fluent assertion library
 - **Recommended for**: More readable test assertions
 
@@ -494,17 +501,17 @@ This document catalogs publicly available codebases, libraries, and resources th
 ## Next Steps
 
 1. **Expand Provider Validation**
-   - Finish Polygon streaming parsing and validation
-   - Validate StockSharp connectors with production credentials
+   - ~~Finish Polygon streaming parsing~~ (done: `PolygonMarketDataClient` streams); provider validation remains
+   - ~~Validate StockSharp connectors with production credentials~~ (stale: StockSharp is not integrated; see entry #2)
    - Harden IBAPI build flag workflow and documentation
 
 2. **Extend Observability**
-   - Add OpenTelemetry tracing for provider → pipeline → storage
+   - ~~Add OpenTelemetry tracing for provider → pipeline → storage~~ (done, opt-in; see entry #15)
    - Publish additional Prometheus histograms for latency hot paths
    - Curate Grafana dashboards for Meridian metrics
 
 3. **Benchmark Performance**
-   - Introduce BenchmarkDotNet suites for ingestion and export paths
+   - ~~Introduce BenchmarkDotNet suites~~ (done: `benchmarks/Meridian.Benchmarks`); extend coverage for ingestion and export paths as needed
    - Track allocation trends for hot-path serializers
    - Compare Channels vs. Disruptor-style pipeline performance
 
@@ -517,17 +524,26 @@ This document catalogs publicly available codebases, libraries, and resources th
 
 ## License Considerations
 
-All recommended open-source projects use permissive licenses (Apache 2.0, MIT, BSD) compatible with commercial use. Always verify license terms before integration.
+Not every project on this page is permissively licensed. Exceptions recorded on this page or in code:
+
+- StockSharp: proprietary StockSharp licence (see entry #2).
+- Marketstore: MPL 2.0 (file-level copyleft).
+- leboeuf/OrderBook: no licence specified, so no reuse rights are granted.
+- FluentAssertions: licence for the pinned 8.x line needs verification (see entry #23).
+- NautilusTrader (not listed above): LGPL-3.0-or-later; Meridian runs it only as an operator-installed, isolated worker process (`ExternalComponentCatalog.NautilusTrader`, [third-party components](third-party-components.md#nautilustrader-isolated-worker)).
+
+Always verify licence terms at the exact version before integration, and record anything Meridian ships or ports in [third-party components](third-party-components.md).
 
 ---
 
 ## Additional Resources Discovered (2026)
 
-### 25. **Skender.Stock.Indicators**
+### 25. **Skender.Stock.Indicators** ✅ IN USE (2.x)
 - **Repository**: https://github.com/DaveSkender/Stock.Indicators
 - **Language**: C#
 - **License**: Apache 2.0
 - **Relevance**: Stock Indicators for .NET - transforms raw price quotes into technical indicators
+- **Integration Status**: ✅ Version 2.7.4 is referenced by `Meridian.Instruments` and `Meridian.QuantScript` (pinned in `Directory.Packages.props`). The v3 streaming features below do not apply to the pinned 2.x line.
 - **Key Features**:
   - 200+ technical indicators (MACD, RSI, Bollinger Bands, etc.)
   - v3 introduces comprehensive streaming capabilities
@@ -571,12 +587,12 @@ All recommended open-source projects use permissive licenses (Apache 2.0, MIT, B
   - Order book data structures
   - C# performance optimization patterns
 
-### 28. **QLNet** ✅ INTEGRATED (test-only verification engine)
+### 28. **QLNet** ✅ INTEGRATED (independent verification engine: tests plus opt-in runtime check)
 - **Repository**: https://github.com/amaggiulli/QLNet
 - **Language**: C#
 - **License**: BSD-3-Clause
 - **Relevance**: .NET port of QuantLib; used as an independent reference engine for Meridian's fixed-income, day-count, XIRR and Black-Scholes kernels
-- **Integration Status**: ✅ **Test-only NuGet `QLNet` 1.13.2** in `Meridian.Contracts.UnitTests` and `Meridian.Backtesting.Tests` (never referenced by `src/`). Record: [third-party components](third-party-components.md#qlnet); assessment: [open-source financial technology assessment](../engineering/open-source-financial-technology-assessment-2026-12-07.md)
+- **Integration Status**: ✅ **NuGet `QLNet` 1.13.2**, referenced by `tests/Meridian.Contracts.UnitTests` and `tests/Meridian.Backtesting.Tests` (differential suites) **and by `src/Meridian.Instruments`** for the opt-in runtime bond cross-checks (`QlNetBondPricingCheck`, `QlNetBondScheduleCheck`). It never produces an authoritative figure. Because `QLNet.dll` ships with any host that includes `Meridian.Instruments`, the BSD-3 notice ([`THIRD-PARTY-NOTICES.QLNet.txt`](../../src/Meridian.Instruments/THIRD-PARTY-NOTICES.QLNet.txt)) is copied to the build output and must stay with distributions. Record: [third-party components](third-party-components.md#qlnet); assessment: [open-source financial technology assessment](../engineering/open-source-financial-technology-assessment-2026-12-07.md)
 
 ### WebSocket Resilience Best Practices (2025)
 
@@ -639,7 +655,7 @@ Recent optimizations and patterns:
 
 ---
 
-**Version:** 1.6.1
-**Last Updated:** 2026-01-30
+**Version:** 1.6.2
+**Last Updated:** 2026-12-16
 **Maintainer:** Meridian Team
 **See Also:** [DEPENDENCIES.md](../DEPENDENCIES.md) | [Architecture](../architecture/overview.md)

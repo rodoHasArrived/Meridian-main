@@ -9,6 +9,8 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Domain.Events;
 using Meridian.Storage;
 using Meridian.Storage.Backfill;
+using Meridian.Storage.Lifecycle;
+using Meridian.Storage.Policies;
 using Meridian.Storage.Replay;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -381,6 +383,46 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
         reordered.SourceMixHash.Should().Be(coverage.SourceMixHash);
         request.ToRealismDescriptor().SourceMixHash.Should().BeNull();
         result.ToResolvedRealismDescriptor().SourceMixHash.Should().Be(coverage.SourceMixHash).And.NotBeNull();
+    }
+
+    [Fact]
+    public async Task RunAsync_LaterGridCannotRepriceAnEarlierBar()
+    {
+        var day = new DateOnly(2024, 1, 2);
+        WriteBarJsonl("SPY", day, day.AddDays(1), basePrice: 100.03m);
+        var ticks = new ChangingGrid();
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance,
+            new StorageCatalogService(_dataRoot, new StorageOptions()),
+            securityMasterQueryService: ticks, securityIdentityQueryService: new ListingLookup());
+        var result = await engine.RunAsync(new BacktestRequest(
+            From: day, To: day.AddDays(1), DataRoot: _dataRoot, SlippageBasisPoints: 0m,
+            FillTiming: FillTiming.SameBar), new BuyFirstBarStrategy("SPY", quantity: 10));
+
+        ticks.Reads.Should().Be(1);
+        ticks.Through.Should().Be(new DateTimeOffset(2024, 1, 4, 0, 0, 0, TimeSpan.Zero).AddTicks(-1));
+        result.Fills.Should().ContainSingle().Which.FillPrice.Should().Be(100.04m);
+    }
+
+    private sealed class ChangingGrid : ISecurityTradingParametersQueryService, ISecurityTradingParameterHistory
+    {
+        public int Reads { get; private set; }
+        public DateTimeOffset Through { get; private set; }
+
+        public Task<TradingParametersDto?> GetTradingParametersAsync(Guid securityId, DateTimeOffset asOf, CancellationToken ct = default)
+            => throw new InvalidOperationException("A replay-capable reader should load history once.");
+
+        public Task<IReadOnlyList<TradingParametersDto>> GetTradingParameterHistoryAsync(
+            Guid securityId, DateTimeOffset through, CancellationToken ct = default)
+        {
+            Reads++;
+            Through = through;
+            var start = new DateTimeOffset(2024, 1, 2, 0, 0, 0, TimeSpan.Zero);
+            return Task.FromResult<IReadOnlyList<TradingParametersDto>>(
+            [
+                new(securityId, 1m, 0.02m, null, null, null, null, start),
+                new(securityId, 1m, 0.05m, null, null, null, null, start.AddDays(1))
+            ]);
+        }
     }
 
     private sealed class ListingLookup : ISecurityIdentityQueryService
@@ -1025,6 +1067,208 @@ public sealed class BacktestEngineIntegrationTests : IDisposable
     // ------------------------------------------------------------------ //
     //  JSONL fixture helpers                                              //
     // ------------------------------------------------------------------ //
+
+    [Theory]
+    [InlineData(null, true, false, false)]
+    [InlineData("stocks", false, false, false)]
+    [InlineData("stocks", true, true, false)]
+    [InlineData("stocks", true, false, true)]
+    public async Task StreamingAggregates_OnlyAdmittedWindowsContributeToSessionCoverage(
+        string? feed, bool received, bool partial, bool admitted)
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var bar = new AggregateBarPayload("SPY", at, at.AddMinutes(1), 25, 26, 24, 25, 1000, 25, 5,
+            AggregateTimeframe.Minute, "POLYGON", 0)
+        { Feed = feed, IsPartial = partial };
+        var item = new MarketEvent(bar.EndTime, "SPY", MarketEventType.AggregateBar, bar, Source: "POLYGON",
+            ReceivedAtUtc: received ? bar.EndTime.AddSeconds(2) : default);
+        var dir = Directory.CreateDirectory(Path.Combine(_dataRoot, "SPY"));
+        await File.WriteAllLinesAsync(Path.Combine(dir.FullName, "SPY_trade_2026-12-07.jsonl"),
+            [JsonSerializer.Serialize(item, MarketDataJsonContext.HighPerformanceOptions)]);
+
+        var engine = new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_dataRoot, new StorageOptions()),
+            securityMasterQueryService: null, securityIdentityQueryService: new ListingLookup());
+        var result = await engine.RunAsync(new BacktestRequest(From: day, To: day, DataRoot: _dataRoot,
+            Symbols: ["SPY"], AdjustForCorporateActions: false), new NoOpStrategy());
+
+        result.TotalEventsProcessed.Should().Be(admitted ? 1 : 0);
+        var coverage = result.EngineMetadata!.InputCoverage!;
+        var instrument = coverage.Instruments.Should().ContainSingle().Which;
+        instrument.Status.Should().Be(admitted ? "Complete" : "Incomplete");
+        if (admitted)
+        {
+            instrument.MissingSessions.Should().BeEmpty();
+            coverage.SourceMix.Should().Equal(new BacktestSourceCount("SPY", "POLYGON", 1));
+        }
+        else
+        {
+            instrument.MissingSessions.Should().Equal(day);
+            coverage.SourceMix.Should().BeNullOrEmpty();
+        }
+    }
+
+    [Fact]
+    public void CorrectionBeforeOriginal_CannotBackdateEffectivePriceEvidence()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var ts = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var change = new TradeAmendment(ts.AddSeconds(2), "PREF", "sip", day, "N", "A",
+            "123", 25, 1000, null, "correction", "127", 24.75m, 800);
+        var original = new Trade(ts, "PREF", 25, 1000, AggressorSide.Unknown, 123, "ALPACA", "N")
+        {
+            Origin = new("sip", day, "123", "A")
+        };
+        var changes = new TradeLifecycle();
+        changes.Add("ALPACA", change, change.Timestamp);
+        var effective = changes.Resolve("ALPACA", original).Effective!;
+        var receipt = ts.AddSeconds(10);
+        var evidence = new BacktestInputEvidence(_dataRoot, new Meridian.Platform.Scheduling.HistoricalSessionScheduleResolver(null));
+        evidence.Observe(MarketEvent.Trade(receipt, "PREF", effective, "ALPACA") with { ReceivedAtUtc = receipt });
+        evidence.PriceInputEvidence("PREF", receipt.AddTicks(-1)).Should().BeEmpty();
+        var price = evidence.PriceInputEvidence("PREF", receipt).Should().ContainSingle().Which;
+        price.ObservedAt.Should().Be(receipt);
+        price.ContentHash.Should().Be(change.Identity());
+    }
+
+    [Fact]
+    public async Task StreamingReceipts_DoNotRestateEarlierDecisionsOrReplayFills()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var ts = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var print = new Trade(ts, "PREF", 25, 1000, AggressorSide.Unknown, 123, "ALPACA", "N")
+        {
+            Origin = new("sip", day, "123", "A")
+        };
+        var trade = MarketEvent.Trade(ts, "PREF", print, "ALPACA") with { ReceivedAtUtc = ts.AddSeconds(1) };
+        var change = new TradeAmendment(ts.AddSeconds(2), "PREF", "sip", day, "N", "A",
+            "123", 25, 1000, null, "correction", "127", 24.75m, 800);
+        var cancel = new TradeAmendment(ts.AddSeconds(3), "PREF", "sip", day, "N", "A",
+            "127", 24.75m, 800, null, "C");
+        var original = new AggregateBarPayload("PREF", ts, ts.AddMinutes(1), 25, 26, 24, 25, 1000, 25, 4,
+            AggregateTimeframe.Minute, "POLYGON", 0)
+        { Feed = "stocks" };
+        var bar = new MarketEvent(original.EndTime, "PREF", MarketEventType.AggregateBar, original,
+            Source: "POLYGON", ReceivedAtUtc: ts.AddSeconds(62));
+        var second = bar with
+        {
+            Payload = original with { StartTime = ts.AddSeconds(59), Timeframe = AggregateTimeframe.Second, Volume = 10 },
+            ReceivedAtUtc = ts.AddSeconds(69)
+        };
+        var revised = bar with { Payload = original with { Close = 25.10m, Volume = 1500 }, ReceivedAtUtc = ts.AddSeconds(75) };
+        MarketEvent Quote(int seconds, decimal bid)
+        {
+            var at = ts.AddSeconds(seconds);
+            var quote = BboQuotePayload.FromUpdate(at, "PREF", bid, 3, bid > 0 ? bid + 2m : 0m, 1, seconds) with
+            {
+                Origin = new("stocks", QuoteSizeUnit.Shares, null, null, null, null, null, null)
+            };
+            return MarketEvent.BboQuote(at, "PREF", quote, "POLYGON") with { ReceivedAtUtc = at };
+        }
+        var oldQuote = Quote(90, 30);
+        WriteStream("PREF", trade, trade with { ReceivedAtUtc = ts.AddSeconds(3) },
+            new MarketEvent(change.Timestamp, "PREF", MarketEventType.TradeAmendment, change,
+                Source: "ALPACA", ReceivedAtUtc: ts.AddSeconds(10)),
+            new MarketEvent(cancel.Timestamp, "PREF", MarketEventType.TradeAmendment, cancel,
+                Source: "ALPACA", ReceivedAtUtc: ts.AddSeconds(20)), second, revised, bar, bar with { ReceivedAtUtc = ts.AddSeconds(80) },
+            oldQuote, Quote(95, 0), oldQuote with { ReceivedAtUtc = ts.AddSeconds(99) });
+        WriteStream("CLOCK", new[] { 5, 15, 25, 65, 76, 81, 92, 101 }.Select(seconds =>
+        {
+            var at = ts.AddSeconds(seconds);
+            return MarketEvent.BboQuote(at, "CLOCK", BboQuotePayload.FromUpdate(at, "CLOCK", 1, 1, 2, 1, seconds), "test");
+        }).ToArray());
+
+        var strategy = new ReceiptStrategy();
+        var result = await _engine.RunAsync(new BacktestRequest(From: day, To: day, DataRoot: _dataRoot,
+            Symbols: ["PREF", "CLOCK"]), strategy);
+        strategy.Observed.Should().Equal(25m, 24.75m, null, 25m, 25.10m, 25.10m, 31m, null);
+        strategy.PrintCount.Should().Be(1);
+        result.TotalEventsProcessed.Should().Be(13); // eight probes, a print, two windows and two quotes
+
+        void WriteStream(string symbol, params MarketEvent[] events)
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(_dataRoot, symbol));
+            File.WriteAllLines(Path.Combine(dir.FullName, $"{symbol}_trade_2026-12-07.jsonl"),
+                events.Select(e => JsonSerializer.Serialize(e, MarketDataJsonContext.HighPerformanceOptions)));
+        }
+    }
+
+    [Fact]
+    public async Task SealedBacktest_DoesNotAdmitARotationCreatedByStrategyInitialization()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        var at = new DateTimeOffset(2026, 12, 7, 14, 30, 0, TimeSpan.Zero);
+        var settings = new StorageOptions { RootPath = _dataRoot, Compress = false };
+        var policy = new JsonlStoragePolicy(settings);
+        var bar = new AggregateBarPayload("PREF", at, at.AddMinutes(1), 25, 26, 24, 25, 1000, 25, 5,
+            AggregateTimeframe.Minute, "POLYGON", 0)
+        { Feed = "stocks" };
+        var original = new MarketEvent(bar.EndTime, "PREF", MarketEventType.AggregateBar,
+            bar, Source: "POLYGON", ReceivedAtUtc: at.AddMinutes(1));
+        var revised = original with { Payload = bar with { Close = 25.10m, Volume = 1500 }, ReceivedAtUtc = at.AddSeconds(65) };
+        var probe = MarketEvent.BboQuote(at.AddSeconds(70), "CLOCK",
+            BboQuotePayload.FromUpdate(at.AddSeconds(70), "CLOCK", 20, 2, 21, 2, 1), "ALPACA");
+        foreach (var item in new[] { original, probe })
+        {
+            var name = policy.GetPath(item);
+            Directory.CreateDirectory(Path.GetDirectoryName(name)!);
+            await File.WriteAllLinesAsync(name, [JsonSerializer.Serialize(item, MarketDataJsonContext.HighPerformanceOptions)]);
+        }
+        var store = new FileResearchWorkingSetStore(settings);
+        var manifest = await store.SealAsync(new("first", ["PREF", "CLOCK"], day, day), "researcher");
+        var rotation = Path.ChangeExtension(policy.GetPath(original), ".revision-000001.jsonl");
+        var strategy = new ReceiptStrategy
+        {
+            OnInitialize = () => File.WriteAllLines(rotation, [JsonSerializer.Serialize(revised, MarketDataJsonContext.HighPerformanceOptions)])
+        };
+        var request = new BacktestRequest(From: day, To: day, DataRoot: _dataRoot,
+            Symbols: ["PREF", "CLOCK"])
+        { ResearchWorkingSetId = manifest.WorkingSetId };
+        var result = await _engine.RunAsync(request, strategy);
+        strategy.Observed.Should().Equal(25m);
+        result.ResearchWorkingSet!.DatasetIdentity.Should().Be(manifest.DatasetIdentity);
+        File.Exists(rotation).Should().BeTrue();
+        var rerun = () => _engine.RunAsync(request, new ReceiptStrategy());
+        await rerun.Should().ThrowAsync<InvalidOperationException>().WithMessage("*working set*");
+    }
+
+    [Fact]
+    public async Task StreamingMark_DoesNotExpireNextBarDayOrderBeforeTheFirstExecutableBar()
+    {
+        var day = new DateOnly(2026, 12, 7);
+        WritePriceBasisBarsJsonl("PREF", day, (25, HistoricalPriceBasis.Raw), (26, HistoricalPriceBasis.Raw));
+        var at = new DateTimeOffset(2026, 12, 7, 22, 0, 0, TimeSpan.Zero);
+        var payload = new AggregateBarPayload("PREF", at, at.AddMinutes(1), 25, 26, 24, 25, 1000, 25, 5,
+            AggregateTimeframe.Minute, "POLYGON", 0)
+        { Feed = "stocks" };
+        var bar = new MarketEvent(payload.EndTime, "PREF", MarketEventType.AggregateBar, payload,
+            Source: "POLYGON", ReceivedAtUtc: at.AddSeconds(62));
+        await File.WriteAllLinesAsync(Path.Combine(_dataRoot, "PREF", "PREF_aggregate_2026-12-07.jsonl"),
+            [JsonSerializer.Serialize(bar, MarketDataJsonContext.HighPerformanceOptions)]);
+        var result = await _engine.RunAsync(new BacktestRequest(From: day, To: day.AddDays(1), DataRoot: _dataRoot,
+            Symbols: ["PREF"]), new BuyFirstBarStrategy("PREF", 1));
+        DateOnly.FromDateTime(result.Fills.Should().ContainSingle().Which.FilledAt.UtcDateTime).Should().Be(day.AddDays(1));
+    }
+
+    private sealed class ReceiptStrategy : IBacktestStrategy
+    {
+        public string Name => "ReceiptClock";
+        public List<decimal?> Observed { get; } = [];
+        public int PrintCount { get; private set; }
+        public Action? OnInitialize { get; init; }
+        public void Initialize(IBacktestContext ctx) => OnInitialize?.Invoke();
+        public void OnTrade(Trade trade, IBacktestContext ctx) => PrintCount++;
+        public void OnQuote(BboQuotePayload quote, IBacktestContext ctx)
+        {
+            if (quote.Symbol == "CLOCK")
+                Observed.Add(ctx.GetLastPrice("PREF"));
+        }
+        public void OnBar(HistoricalBar bar, IBacktestContext ctx) { }
+        public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) { }
+        public void OnOrderFill(FillEvent fill, IBacktestContext ctx) { }
+        public void OnDayEnd(DateOnly date, IBacktestContext ctx) { }
+        public void OnFinished(IBacktestContext ctx) { }
+    }
 
     private void WritePriceBasisBarsJsonl(string symbol, DateOnly from,
         params (decimal Price, HistoricalPriceBasis Basis)[] bars)

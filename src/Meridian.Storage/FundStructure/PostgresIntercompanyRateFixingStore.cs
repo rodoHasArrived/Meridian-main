@@ -4,6 +4,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Tenancy;
 using Npgsql;
 using NpgsqlTypes;
+using Meridian.Storage.Ledger;
 
 namespace Meridian.Storage.FundStructure;
 
@@ -117,8 +118,8 @@ public sealed class PostgresIntercompanyRateFixingStore : IIntercompanyRateFixin
 
     private string Scope(string tenantId)
     {
-        var tenant = IntercompanyRateFixingStoreRules.Tenant(tenantId);
-        if (_tenants.ResolveCallerTenant() is { Length: > 0 } active && !string.Equals(IntercompanyRateFixingStoreRules.Tenant(active), tenant, StringComparison.Ordinal))
+        var tenant = IntercompanyTenantScope.RequireSingle(tenantId);
+        if (_tenants.ResolveCallerTenant() is { Length: > 0 } active && !string.Equals(IntercompanyTenantScope.RequireSingle(active), tenant, StringComparison.Ordinal))
             throw new UnauthorizedAccessException("The caller is scoped to a different tenant.");
         return tenant;
     }

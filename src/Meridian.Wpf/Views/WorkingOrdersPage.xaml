@@ -1,0 +1,118 @@
+<Page x:Class="Meridian.Wpf.Views.WorkingOrdersPage"
+      FontFamily="{DynamicResource MeridianBodyFontFamily}"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Background="{DynamicResource ShellWindowBackgroundBrush}"
+      Loaded="OnPageLoaded"
+      Unloaded="OnPageUnloaded"
+      AutomationProperties.Name="Working Orders"
+      AutomationProperties.AutomationId="WorkingOrdersPage">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Working orders and the authority that created each one. -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,8">
+            <TextBlock Text="Working Orders" FontSize="20" FontWeight="SemiBold" />
+            <TextBlock Text="Orders the order manager reports as working, with the origin of each: an operator ticket, a position action, an approver's release, a strategy run, or an untyped legacy order."
+                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <TextBlock Text="{Binding OrdersStatus}" TextWrapping="Wrap" Margin="0,4,0,0"
+                       AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="WorkingOrdersStatus" />
+            <TextBlock Text="{Binding ManualOrderEntryText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                       Foreground="{StaticResource ConsoleTextMutedBrush}" AutomationProperties.AutomationId="WorkingOrdersManualEntry" />
+            <Button Content="Reload" Command="{Binding RefreshCommand}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                    AutomationProperties.Name="Reload working orders and strategies" AutomationProperties.AutomationId="WorkingOrdersRefresh" />
+        </StackPanel>
+
+        <DataGrid Grid.Row="1"
+                  ItemsSource="{Binding Orders}"
+                  AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" Margin="0,0,0,12"
+                  AutomationProperties.Name="Working orders" AutomationProperties.AutomationId="WorkingOrdersGrid">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Order" Binding="{Binding OrderId}" />
+                <DataGridTextColumn Header="Symbol" Binding="{Binding Symbol}" />
+                <DataGridTextColumn Header="Side" Binding="{Binding Side}" />
+                <DataGridTextColumn Header="Type" Binding="{Binding Type}" />
+                <DataGridTextColumn Header="Quantity" Binding="{Binding Quantity}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                <DataGridTextColumn Header="Limit" Binding="{Binding LimitPrice}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                <DataGridTextColumn Header="Status" Binding="{Binding Status}" />
+                <DataGridTextColumn Header="Submitted" Binding="{Binding SubmittedAt}" />
+                <DataGridTemplateColumn Header="Origin">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Origin}" ToolTip="{Binding OriginDescription}"
+                                       AutomationProperties.HelpText="{Binding OriginDescription}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <!-- Pause and stop preview: the server's statement of what the command would act on. Read-only. -->
+        <StackPanel Grid.Row="2" Margin="0,0,0,8">
+            <TextBlock Text="Strategy pause and stop preview" FontSize="16" FontWeight="SemiBold" />
+            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,4,0,0"
+                       Text="Shows what pausing or stopping a registered strategy would act on and leave in place, as the server reports it. This page does not pause or stop anything; send those commands from the browser trading screen." />
+            <TextBlock Text="{Binding StrategiesStatus}" Margin="0,4,0,0" AutomationProperties.AutomationId="WorkingOrdersStrategiesStatus" />
+            <WrapPanel Margin="0,8,0,0">
+                <Label Content="_Strategy" Target="{Binding ElementName=StrategyPicker}" Padding="0,0,8,0" VerticalAlignment="Center" />
+                <ComboBox x:Name="StrategyPicker"
+                          ItemsSource="{Binding Strategies}"
+                          SelectedItem="{Binding SelectedStrategy, Mode=TwoWay}"
+                          MinWidth="220" Margin="0,0,12,0"
+                          AutomationProperties.Name="Strategy to preview" AutomationProperties.AutomationId="WorkingOrdersStrategyPicker">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock><Run Text="{Binding StrategyId, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Status, Mode=OneWay}" /></TextBlock>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Content="Preview pause" Command="{Binding PreviewPauseCommand}" Margin="0,0,8,0"
+                        AutomationProperties.AutomationId="WorkingOrdersPreviewPause" />
+                <Button Content="Preview stop" Command="{Binding PreviewStopCommand}"
+                        AutomationProperties.AutomationId="WorkingOrdersPreviewStop" />
+            </WrapPanel>
+            <TextBlock Text="{Binding PreviewHeadline}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,0"
+                       AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="WorkingOrdersPreviewHeadline" />
+            <TextBlock Text="{Binding PreviewCommandText}" TextWrapping="Wrap" Margin="0,4,0,0"
+                       AutomationProperties.AutomationId="WorkingOrdersPreviewCommand" />
+            <TextBlock Text="{Binding WorkingOrdersSummary}" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <TextBlock Text="{Binding ApprovalQueueSummary}" TextWrapping="Wrap" Margin="0,2,0,0" />
+            <TextBlock Text="{Binding PositionsSummary}" TextWrapping="Wrap" Margin="0,2,0,0" />
+            <TextBlock Text="{Binding AuthorizationSummary}" TextWrapping="Wrap" Margin="0,2,0,0" />
+            <TextBlock Text="{Binding PreviewWarningsText}" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+        </StackPanel>
+
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <DataGrid Grid.Column="0" ItemsSource="{Binding PreviewEffects}"
+                      AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" Margin="0,0,12,0"
+                      AutomationProperties.Name="Preview effects" AutomationProperties.AutomationId="WorkingOrdersPreviewEffects">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Applies" Binding="{Binding AppliesLabel}" />
+                    <DataGridTextColumn Header="Effect" Binding="{Binding Text}" Width="*" />
+                </DataGrid.Columns>
+            </DataGrid>
+            <DataGrid Grid.Column="1" ItemsSource="{Binding PreviewOrders}"
+                      AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                      AutomationProperties.Name="Orders the preview lists" AutomationProperties.AutomationId="WorkingOrdersPreviewOrders">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Symbol" Binding="{Binding Symbol}" />
+                    <DataGridTextColumn Header="Side" Binding="{Binding Side}" />
+                    <DataGridTextColumn Header="Type" Binding="{Binding Type}" />
+                    <DataGridTextColumn Header="Quantity" Binding="{Binding QuantityText}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
+                    <DataGridTextColumn Header="Status" Binding="{Binding Status}" />
+                    <DataGridTextColumn Header="Detail" Binding="{Binding Detail}" Width="*" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </Grid>
+    </Grid>
+</Page>

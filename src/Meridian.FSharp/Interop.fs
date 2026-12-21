@@ -366,6 +366,21 @@ type RiskInterop private () =
             MaxPriceDeviationPercent = if maxPriceDeviationPercent.HasValue then Some maxPriceDeviationPercent.Value else None
         }
 
+    static member WorkingQuantity(request: Meridian.Execution.Sdk.OrderRequest,
+                                  orders: System.Collections.Generic.IReadOnlyList<Meridian.Execution.Sdk.OrderState>) =
+        RiskRules.workingQuantity request orders
+
+    static member ProjectPosition(ctx: RiskContext) = RiskRules.projectedPosition ctx
+
+    static member AggressiveDeviationPercent(side: Meridian.Execution.Sdk.OrderSide,
+                                             price: Nullable<decimal>, reference: Nullable<decimal>) =
+        if price.GetValueOrDefault() > 0m && reference.GetValueOrDefault() > 0m then
+            Nullable (RiskRules.aggressiveDeviationPercent side price.Value reference.Value)
+        else Nullable()
+
+    static member ConcentrationWarning(ctx: RiskContext, fraction: decimal) =
+        RiskRules.concentrationWarning ctx fraction |> Option.toNullable
+
     static member EvaluatePositionLimit(ctx: RiskContext) : RiskDecisionDto =
         RiskRules.positionLimit ctx |> RiskInterop.ToDto
 

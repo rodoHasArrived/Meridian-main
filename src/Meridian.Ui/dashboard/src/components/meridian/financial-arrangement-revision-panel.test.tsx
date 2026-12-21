@@ -1,0 +1,115 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { axe } from "jest-axe";
+import * as revisionsApi from "@/lib/api/financial-arrangement-revisions.api";
+import { FinancialArrangementRevisionPanel } from "./financial-arrangement-revision-panel";
+import type { ArrangementCashFlowTotals, FinancialArrangementDefinition, FinancialArrangementPreview } from "@/types/financial-arrangement.types";
+import type { FinancialArrangementRevisionHistory } from "@/types/financial-arrangement-revisions.types";
+
+vi.mock("@/lib/api/financial-arrangement-revisions.api", () => ({
+  reconstructFinancialArrangementRevisions: vi.fn()
+}));
+
+const api = vi.mocked(revisionsApi);
+afterEach(() => vi.resetAllMocks());
+
+const bullet: FinancialArrangementDefinition = {
+  templateId: "fixed-rate-bullet", name: "Synthetic bullet", currency: "USD", startDate: "2026-01-01", maturityDate: "2029-01-01",
+  principal: "100000", paymentMonths: 12, dayCount: "Thirty360", rateUnit: "Percent", repayment: { kind: "Bullet" }, fixedRate: "5"
+};
+
+const totals = (interest: string, total: string): ArrangementCashFlowTotals => ({
+  interest, capitalizedInterest: "0", principal: "100000", fees: "0", totalPayments: total, finalBalance: "0",
+  weightedAverageLifeYears: "3", firstPaymentDate: "2027-01-01", lastPaymentDate: "2029-01-01"
+});
+
+// Hand-worked (see the C# regression): 5% → 6% from 2027-01-01 adds 1,000 to each of the last two coupons.
+const repricedTerms = { definition: { ...bullet, rateRevisions: [] }, totals: totals("17000", "117000") } as unknown as FinancialArrangementPreview;
+const history: FinancialArrangementRevisionHistory = {
+  revisions: [
+    { revisionNumber: 0, revisionId: "original", recordedOn: "2025-12-15", effectiveDate: null, reason: null, definition: bullet, definitionHash: "h0",
+      totals: totals("15000", "115000"), changesFromPrior: [], effectiveBeforeRecorded: false },
+    { revisionNumber: 1, revisionId: "rev-1", recordedOn: "2026-11-30", effectiveDate: "2027-01-01", reason: "Synthetic repricing", definition: bullet, definitionHash: "h1",
+      totals: totals("17000", "117000"), effectiveBeforeRecorded: false,
+      changesFromPrior: [
+        { date: "2028-01-01", component: "Interest", original: "5000", amended: "6000", delta: "1000" },
+        { date: "2029-01-01", component: "Interest", original: "5000", amended: "6000", delta: "1000" }
+      ] }
+  ],
+  asRecordedOn: null,
+  revisionInForce: 1,
+  termsInForce: repricedTerms,
+  governingRevisions: [
+    { date: "2027-01-01", component: "Interest", componentId: "main", amount: "5000", revisionNumber: 0, revisionId: "original" },
+    { date: "2028-01-01", component: "Interest", componentId: "main", amount: "6000", revisionNumber: 1, revisionId: "rev-1" }
+  ],
+  diagnostics: [],
+  methodology: "Revision 0 is the original definition.",
+  accountingImpact: "NotDetermined: an amendment preview is not an accounting adjustment.",
+  isHypothetical: true, isApplied: false, isPostable: false, grantsTransactionAuthority: false, isComplete: true
+};
+
+function fillRevision() {
+  fireEvent.change(screen.getByLabelText("Original recorded on"), { target: { value: "2025-12-15" } });
+  fireEvent.change(screen.getByLabelText("Revision 1 recorded on"), { target: { value: "2026-11-30" } });
+  fireEvent.change(screen.getByLabelText("Revision 1 effective date"), { target: { value: "2027-01-01" } });
+  fireEvent.change(screen.getByLabelText("Revision 1 new rate"), { target: { value: "6" } });
+  fireEvent.change(screen.getByLabelText("Revision 1 reason"), { target: { value: "Synthetic repricing" } });
+}
+
+describe("FinancialArrangementRevisionPanel", () => {
+  it("refuses an amendment without a reason before calling the API", () => {
+    render(<FinancialArrangementRevisionPanel definition={bullet} />);
+    fillRevision();
+    fireEvent.change(screen.getByLabelText("Revision 1 reason"), { target: { value: " " } });
+    fireEvent.click(screen.getByRole("button", { name: "Reconstruct revision history" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("record why the terms change");
+    expect(api.reconstructFinancialArrangementRevisions).not.toHaveBeenCalled();
+  });
+
+  it("refuses a rate that is not a plain decimal rather than guessing its unit", () => {
+    render(<FinancialArrangementRevisionPanel definition={bullet} />);
+    fillRevision();
+    fireEvent.change(screen.getByLabelText("Revision 1 new rate"), { target: { value: "6%" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reconstruct revision history" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("plain decimal number in Percent");
+    expect(api.reconstructFinancialArrangementRevisions).not.toHaveBeenCalled();
+  });
+
+  it("sends exact strings and shows each revision and which revision set each cash line", async () => {
+    api.reconstructFinancialArrangementRevisions.mockResolvedValue(history);
+    const { container } = render(<FinancialArrangementRevisionPanel definition={bullet} />);
+    fillRevision();
+    fireEvent.click(screen.getByRole("button", { name: "Reconstruct revision history" }));
+
+    const revisions = await screen.findByRole("table", { name: "Arrangement revisions" });
+    expect(api.reconstructFinancialArrangementRevisions).toHaveBeenCalledWith(
+      {
+        original: bullet,
+        originalRecordedOn: "2025-12-15",
+        amendments: [{ revisionId: "rev-1", recordedOn: "2026-11-30",
+          amendment: { effectiveDate: "2027-01-01", reason: "Synthetic repricing", newRate: "6", newMaturityDate: null } }],
+        asRecordedOn: null
+      },
+      expect.anything());
+    expect(within(revisions).getByText("115,000")).toBeInTheDocument();
+    expect(within(revisions).getByText("1 · rev-1 (in force)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Terms in force")).toHaveTextContent("Latest recorded terms: revision 1 (rev-1)");
+    const lines = screen.getByRole("table", { name: "Cash lines by governing revision" });
+    expect(within(lines).getByText("0 · original")).toBeInTheDocument();
+    expect(within(lines).getByText("6,000")).toBeInTheDocument();
+    expect(screen.getByText(/not applied · not postable/)).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("withdraws a shown history when an input changes", async () => {
+    api.reconstructFinancialArrangementRevisions.mockResolvedValue(history);
+    render(<FinancialArrangementRevisionPanel definition={bullet} />);
+    fillRevision();
+    fireEvent.click(screen.getByRole("button", { name: "Reconstruct revision history" }));
+    await screen.findByRole("table", { name: "Arrangement revisions" });
+
+    act(() => { fireEvent.change(screen.getByLabelText("Terms as recorded on"), { target: { value: "2026-06-30" } }); });
+    expect(screen.queryByRole("table", { name: "Arrangement revisions" })).not.toBeInTheDocument();
+  });
+});

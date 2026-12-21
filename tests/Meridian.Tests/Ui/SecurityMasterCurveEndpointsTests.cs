@@ -42,13 +42,27 @@ public sealed class SecurityMasterCurveEndpointsTests
         await using var app = await CreateAppAsync(store);
         var client = app.GetTestClient();
         var url = $"/api/security-master/curves/{definition.CurveId}/versions?headersOnly=true";
-        using var json = await client.GetFromJsonAsync<JsonDocument>(url);
+        using var response = await client.GetAsync(url);
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        using var json = await response.Content.ReadFromJsonAsync<JsonDocument>();
         var header = json!.RootElement[0];
         header.GetProperty("curveVersionId").GetGuid().Should().Be(row.CurveVersionId);
         header.GetProperty("contentSha256").GetString().Should().Be(row.ContentSha256);
         header.TryGetProperty("points", out _).Should().BeFalse();
         (await client.GetAsync(url + "&asOf=2026-01-01")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetAsync(url + "&knownAt=2026-01-01T00:00:00Z")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         await store.DidNotReceiveWithAnyArgs().ListVersionsAsync(default, default);
+    }
+
+    [Fact]
+    public async Task History_DeniedSessionCannotReadHeadersOrSelectedEvidence()
+    {
+        var store = Substitute.For<ISecurityCurveStore>();
+        await using var denied = await CreateAppAsync(store, permissions: (UserPermission)0);
+        var path = $"/api/security-master/curves/{Guid.NewGuid()}/versions";
+        (await denied.GetTestClient().GetAsync(path + "?headersOnly=true")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await denied.GetTestClient().GetAsync(path + "/1")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        store.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]

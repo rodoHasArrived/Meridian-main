@@ -15,6 +15,7 @@ import { Select } from "@/components/ui/select";
 import { TextArea } from "@/components/ui/text-area";
 import { formatCurrencyAmount, formatNumber, formatQuantity, VALUE_STATE_LABELS } from "@/lib/format";
 import type {
+  EdgarReportingPeriod,
   StrategyBuilderDiscoveryCompareSeries,
   StrategyBuilderDiscoveryComparison,
   StrategyBuilderDiscoveryMembershipChange,
@@ -37,6 +38,9 @@ import {
   MAX_COMPARED,
   metricLabel,
   metricOption,
+  REPORTED_FACT_PRESETS,
+  REPORTING_PERIOD_LABELS,
+  type ReportedFactDraft,
   runsAwaitingReview,
   STABILITY_LABELS,
   STATUS_LABELS
@@ -178,6 +182,36 @@ function MetricSelect({ id, value, onChange, adjusted }: { id: string; value: St
   );
 }
 
+/** Which issuer-reported value a reported-fact term reads: concept, unit and period shape, nothing converted. */
+function ReportedFactFields({ id, draft, onChange }: { id: string; draft: ReportedFactDraft; onChange: (patch: Partial<ReportedFactDraft>) => void }) {
+  const listId = `${id}-concepts`;
+  return (
+    <div className="grid min-w-0 gap-2 rounded-[var(--radius-control)] bg-muted/40 p-2 sm:grid-cols-3" data-testid="discovery-reported-fact">
+      <Labelled id={`${id}-concept`} label="Reported concept (us-gaap)">
+        <Input id={`${id}-concept`} className="font-mono" list={listId} value={draft.concept}
+          onChange={(event) => {
+            const preset = REPORTED_FACT_PRESETS.find((item) => item.concept === event.target.value);
+            onChange(preset ? { concept: preset.concept, unit: preset.unit, period: preset.period } : { concept: event.target.value });
+          }} />
+        <datalist id={listId}>
+          {REPORTED_FACT_PRESETS.map((preset) => <option key={preset.concept} value={preset.concept}>{preset.label}</option>)}
+        </datalist>
+      </Labelled>
+      <Labelled id={`${id}-unit`} label="Reported unit">
+        <Input id={`${id}-unit`} className="font-mono" value={draft.unit} onChange={(event) => onChange({ unit: event.target.value })} />
+      </Labelled>
+      <Labelled id={`${id}-period`} label="Period">
+        <Select id={`${id}-period`} value={draft.period} onChange={(event) => onChange({ period: event.target.value as EdgarReportingPeriod })}>
+          {(Object.keys(REPORTING_PERIOD_LABELS) as EdgarReportingPeriod[]).map((period) => <option key={period} value={period}>{REPORTING_PERIOD_LABELS[period]}</option>)}
+        </Select>
+      </Labelled>
+      <p className="text-xs leading-5 text-muted-foreground sm:col-span-3">
+        Read from the issuer's retained EDGAR filings: the latest period filed before the screen date, in the unit reported, with the filing shown beside each value. Not converted, not a valuation multiple.
+      </p>
+    </div>
+  );
+}
+
 function CriteriaEditor({ discovery }: { discovery: StrategyBuilderDiscoveryState }) {
   const id = useId();
   const { form } = discovery;
@@ -189,7 +223,8 @@ function CriteriaEditor({ discovery }: { discovery: StrategyBuilderDiscoveryStat
         const option = metricOption(row.metric);
         const rowId = `${id}-${index}`;
         return (
-          <div key={rowId} className="grid min-w-0 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_repeat(4,minmax(0,1fr))_auto]">
+          <div key={rowId} className="min-w-0 space-y-2">
+          <div className="grid min-w-0 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_repeat(4,minmax(0,1fr))_auto]">
             <Labelled id={`${rowId}-metric`} label="Metric"><MetricSelect id={`${rowId}-metric`} value={row.metric} adjusted={form.priceBasis === "Adjusted"} onChange={(metric) => discovery.updateCriterion(index, { metric })} /></Labelled>
             <Labelled id={`${rowId}-cmp`} label="Comparison">
               <Select id={`${rowId}-cmp`} value={row.comparison} onChange={(event) => discovery.updateCriterion(index, { comparison: event.target.value as StrategyBuilderDiscoveryComparison })}>
@@ -214,6 +249,8 @@ function CriteriaEditor({ discovery }: { discovery: StrategyBuilderDiscoveryStat
               <Trash2 className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
+          {option.reported ? <ReportedFactFields id={`${rowId}-fact`} draft={row} onChange={(patch) => discovery.updateCriterion(index, patch)} /> : null}
+          </div>
         );
       })}
       <Button type="button" size="sm" variant="outline" onClick={discovery.addCriterion}>Add criterion</Button>
@@ -232,7 +269,8 @@ function RankingEditor({ discovery }: { discovery: StrategyBuilderDiscoveryState
         const option = metricOption(row.metric);
         const rowId = `${id}-${index}`;
         return (
-          <div key={rowId} className="grid min-w-0 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_repeat(3,minmax(0,1fr))_auto]">
+          <div key={rowId} className="min-w-0 space-y-2">
+          <div className="grid min-w-0 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_repeat(3,minmax(0,1fr))_auto]">
             <Labelled id={`${rowId}-metric`} label="Metric"><MetricSelect id={`${rowId}-metric`} value={row.metric} adjusted={form.priceBasis === "Adjusted"} onChange={(metric) => discovery.updateRank(index, { metric })} /></Labelled>
             <Labelled id={`${rowId}-dir`} label="Prefer">
               <Select id={`${rowId}-dir`} value={row.direction} onChange={(event) => discovery.updateRank(index, { direction: event.target.value as typeof row.direction })}>
@@ -252,6 +290,8 @@ function RankingEditor({ discovery }: { discovery: StrategyBuilderDiscoveryState
             <Button type="button" size="sm" variant="ghost" aria-label={`Remove ranking term ${index + 1}`} onClick={() => discovery.removeRank(index)}>
               <Trash2 className="h-4 w-4" aria-hidden="true" />
             </Button>
+          </div>
+          {option.reported ? <ReportedFactFields id={`${rowId}-fact`} draft={row} onChange={(patch) => discovery.updateRank(index, patch)} /> : null}
           </div>
         );
       })}
@@ -321,12 +361,18 @@ function resultColumns(discovery: StrategyBuilderDiscoveryState): DenseDataTable
               <li key={criterion.criterion} className={criterion.outcome === "Met" ? "text-foreground" : criterion.outcome === "NotMet" ? "text-danger" : "text-warning"}>
                 {criterion.outcome === "Met" ? "Met" : criterion.outcome === "NotMet" ? "Not met" : "Unknown"}: {criterion.description}
                 {criterion.reason ? ` — ${criterion.reason}` : ""}
+                {criterion.evidence && criterion.outcome !== "Unknown" ? <div className="text-muted-foreground">Source: {criterion.evidence}</div> : null}
               </li>
             ))}
           </ul>
           <details className="mt-1 text-xs">
             <summary className="text-muted-foreground">Values</summary>
-            <ul>{row.metrics.map((metric) => <li key={`${metric.metric}-${metric.window}-${metric.unit}`} title={metric.basis ?? metric.unavailable ?? undefined}>{metricLabel(metric)}: {formatMetricValue(metric)}</li>)}</ul>
+            <ul>{row.metrics.map((metric) => (
+              <li key={`${metric.metric}-${metric.window}-${metric.unit}-${metric.fact?.concept ?? ""}-${metric.fact?.period ?? ""}`} title={metric.basis ?? metric.unavailable ?? undefined}>
+                {metricLabel(metric)}: {formatMetricValue(metric)}
+                {metric.reported ? <div className="text-muted-foreground">{metric.basis ?? metric.unavailable}</div> : null}
+              </li>
+            ))}</ul>
           </details>
         </>
       )

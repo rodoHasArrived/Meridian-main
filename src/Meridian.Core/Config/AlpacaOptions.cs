@@ -28,6 +28,10 @@ public sealed record AlpacaOptions(
     string OptionsUnderlyingFeed = "iex" // independent options underlying trade source: iex, sip or delayed_sip
 )
 {
+    /// <summary>Request minute, updated minute and daily equity bars for subscribed trade symbols.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SubscribeBars { get; init; }
+
     /// <summary>Equity feed retained under its original configuration name for compatibility.</summary>
     [JsonIgnore]
     public string EquitiesFeed => Feed;

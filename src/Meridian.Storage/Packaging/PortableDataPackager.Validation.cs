@@ -133,7 +133,7 @@ public sealed partial class PortableDataPackager
                         if (manifestEntry != null && !string.IsNullOrEmpty(manifestEntry.ChecksumSha256))
                         {
                             var actualChecksum = await ComputeFileChecksumAsync(stagedPath, ct);
-                            if (actualChecksum == manifestEntry.ChecksumSha256)
+                            if (Sha256Digest.Compare(actualChecksum, manifestEntry.ChecksumSha256) == Sha256DigestComparison.Match)
                             {
                                 result.FilesValidated++;
                             }
@@ -436,11 +436,26 @@ public sealed partial class PortableDataPackager
                         new PackageSchemaField { Name = "Timestamp", Type = "datetime", Description = "Event timestamp in UTC" },
                         new PackageSchemaField { Name = "Symbol", Type = "string", Description = "Ticker symbol" },
                         new PackageSchemaField { Name = "Price", Type = "decimal", Description = "Trade price" },
-                        new PackageSchemaField { Name = "Size", Type = "long", Description = "Trade size in shares" },
+                        new PackageSchemaField { Name = "Size", Type = "long", Description = "Legacy whole-share measurement" },
+                        new PackageSchemaField { Name = "ExactSize", Type = "decimal", Nullable = true, Description = "Exact shares when supplied" },
+                        new PackageSchemaField { Name = "Origin", Type = "object", Nullable = true, Description = "Native trade and venue evidence" },
                         new PackageSchemaField { Name = "Side", Type = "string", Nullable = true, Description = "Aggressor side (Buy/Sell)" },
                         new PackageSchemaField { Name = "Exchange", Type = "string", Nullable = true, Description = "Exchange code" },
                         new PackageSchemaField { Name = "SequenceNumber", Type = "long", Nullable = true, Description = "Sequence number for ordering" }
                     }
+                },
+                "aggregatebar" => new PackageSchema
+                {
+                    EventType = "AggregateBar",
+                    Version = "1.0",
+                    Fields =
+                    [
+                        new PackageSchemaField { Name = "StartTime", Type = "datetime", Description = "Window start" },
+                        new PackageSchemaField { Name = "Timeframe", Type = "enum", Description = "Window resolution" },
+                        new PackageSchemaField { Name = "Volume", Type = "long", Description = "Reported whole volume" },
+                        new PackageSchemaField { Name = "ExactVolume", Type = "decimal", Nullable = true, Description = "Exact volume when supplied" },
+                        new PackageSchemaField { Name = "ExactAccumulatedVolume", Type = "decimal", Nullable = true, Description = "Exact cumulative session volume" }
+                    ]
                 },
                 "bboquote" or "quote" => new PackageSchema
                 {
@@ -451,9 +466,9 @@ public sealed partial class PortableDataPackager
                         new PackageSchemaField { Name = "Timestamp", Type = "datetime", Description = "Event timestamp in UTC" },
                         new PackageSchemaField { Name = "Symbol", Type = "string", Description = "Ticker symbol" },
                         new PackageSchemaField { Name = "BidPrice", Type = "decimal", Description = "Best bid price" },
-                        new PackageSchemaField { Name = "BidSize", Type = "long", Description = "Bid size in shares" },
+                        new PackageSchemaField { Name = "BidSize", Type = "long", Description = "Bid size in the origin's size unit" },
                         new PackageSchemaField { Name = "AskPrice", Type = "decimal", Description = "Best ask price" },
-                        new PackageSchemaField { Name = "AskSize", Type = "long", Description = "Ask size in shares" },
+                        new PackageSchemaField { Name = "AskSize", Type = "long", Description = "Ask size in the origin's size unit" },
                         new PackageSchemaField { Name = "Spread", Type = "decimal", Nullable = true, Description = "Bid-ask spread" },
                         new PackageSchemaField { Name = "MidPrice", Type = "decimal", Nullable = true, Description = "Mid price" }
                     }

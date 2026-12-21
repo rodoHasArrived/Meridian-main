@@ -599,6 +599,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
 
         AddIfNotNull(common, "issuerName", filer?.Name ?? GetString(existingCommon, "issuerName") ?? association.Name);
         AddIfNotNull(common, "exchange", exchange);
+        AddIfNotNull(common, "roundLotSize", GetInt(existingCommon, "roundLotSize"));
         AddIfNotNull(common, "lotSize", GetDecimal(existingCommon, "lotSize"));
         AddIfNotNull(common, "tickSize", GetDecimal(existingCommon, "tickSize"));
         AddIfNotNull(common, "primaryListingMic", GetString(existingCommon, "primaryListingMic"));
