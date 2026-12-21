@@ -2,11 +2,13 @@
 
 # `security-master-contracts` data objects - page 4 of 9
 
-Objects 241-320 of 678. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 690. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_ISecurityTradingParameterHistory["ISecurityTradingParameterHistory"] {
+    }
     class Meridian_Contracts_SecurityMaster_ISecurityTradingParametersQueryService["ISecurityTradingParametersQueryService"] {
     }
     class Meridian_Contracts_SecurityMaster_ISecurityUnderlyingGraphStore["ISecurityUnderlyingGraphStore"] {
@@ -110,6 +112,11 @@ classDiagram
         +bool? IsPartial
         +bool? IsVoluntary
         +decimal? OfferPricePerUnit
+    }
+    class Meridian_Contracts_SecurityMaster_OmittedReplaySecurityInputs["OmittedReplaySecurityInputs"] {
+        +string ContentHash
+        +int Instruments
+        +long TickChanges
     }
     class Meridian_Contracts_SecurityMaster_OperatorOverrideDecisionRequest["OperatorOverrideDecisionRequest"] {
         +string? Comment
@@ -479,19 +486,6 @@ classDiagram
         +decimal? PaydownRatio
         +decimal? PostPaydownFactor
         +decimal? PrincipalAmount
-    }
-    class Meridian_Contracts_SecurityMaster_ProposeCorporateActionLotPlanRequestDto["ProposeCorporateActionLotPlanRequestDto"] {
-        +Guid CaseId
-        +string CompanyId
-        +string TenantId
-    }
-    class Meridian_Contracts_SecurityMaster_ProviderAssetClassCode["ProviderAssetClassCode"] {
-        +string CatalogAssetClass
-        +string Code
-        +IReadOnlyList~string~ InputAliases
-        +string Provider
-        +ProviderAssetClassCodeRoles Roles
-        +ProviderAssetClassCodeTraits Traits
     }
     Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorCatalog --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException
     Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelException --> Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelField
