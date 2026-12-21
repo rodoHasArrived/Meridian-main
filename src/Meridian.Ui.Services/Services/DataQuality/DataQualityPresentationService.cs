@@ -72,10 +72,14 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
             StatusCode = response.Status,
             StatusText = SourceAgreementStatusText(response.Status),
             ExplanationText = response.StatusExplanation,
-            ScopeText = $"{response.EventType} observations · {response.UtcDate:yyyy-MM-dd} (UTC date)",
+            ScopeText = string.Create(CultureInfo.InvariantCulture, $"{response.EventType} observations · {response.UtcDate:yyyy-MM-dd} (UTC date)"),
+            CoverageText = string.Create(
+                CultureInfo.InvariantCulture,
+                $"Providers {response.Providers.Count:N0} · Comparisons {response.ComparisonsPerformed:N0} · Alerting differences {response.AlertingDisagreementCount:N0} · Informational {response.InformationalDifferenceCount:N0} · Detail rows {response.DisagreementsReturned:N0} of {response.AlertingDisagreementCount + response.InformationalDifferenceCount:N0}"),
+            ComparedAtText = response.ComparedAt.UtcDateTime.ToString("'Compared' yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture),
             MethodText = string.Create(
                 CultureInfo.InvariantCulture,
-                $"Tolerances now: price {method.PriceTolerancePercent:0.###}%, quote {method.QuoteTolerancePercent:0.###}%, volume {method.VolumeTolerancePercent:0.###}% ({method.VolumeMode}) · compared within {method.ComparisonWindowSeconds}s · {method.Retention}"),
+                $"Tolerances now: price {method.PriceTolerancePercent:G}%, quote {method.QuoteTolerancePercent:G}%, volume {method.VolumeTolerancePercent:G}% ({method.VolumeMode}) · compared within {method.ComparisonWindowSeconds}s · {method.Retention}"),
             Providers = response.Providers.Select(provider => new DataQualityProviderComparisonItem
             {
                 Name = provider.Provider,
@@ -90,10 +94,10 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
                 Field = row.Field,
                 ValuesText = $"{row.Provider1} {row.Value1} vs {row.Provider2} {row.Value2}",
                 DifferenceText = row.RelativeDifferencePercent is { } relative
-                    ? string.Create(CultureInfo.InvariantCulture, $"{row.AbsoluteDifference:0.####} ({relative:0.####}%)")
-                    : string.Create(CultureInfo.InvariantCulture, $"{row.AbsoluteDifference:0.####} (relative difference not recorded)"),
+                    ? string.Create(CultureInfo.InvariantCulture, $"{row.AbsoluteDifference:G} ({relative:0.######}%)")
+                    : string.Create(CultureInfo.InvariantCulture, $"{row.AbsoluteDifference:G} (relative difference not recorded)"),
                 ToleranceText = row.TolerancePercent is { } tolerance
-                    ? string.Create(CultureInfo.InvariantCulture, $"tolerance {tolerance:0.###}%")
+                    ? string.Create(CultureInfo.InvariantCulture, $"tolerance {tolerance:G}%")
                     : "tolerance not recorded",
                 Severity = row.Informational ? "Informational" : row.Severity,
                 Informational = row.Informational
@@ -156,6 +160,9 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
 
     private static DataQualityPresentationSnapshot BuildSnapshot(QualityDashboardResponse? dashboard)
     {
+        var recentAnomalies = dashboard?.RecentAnomalies ?? [];
+        var alerts = recentAnomalies.Where(static anomaly => !anomaly.IsAcknowledged).Select(MapAlert).ToArray();
+        var alertCount = dashboard?.RecentAnomalies is null ? "--" : alerts.Length.ToString();
         if (dashboard?.Composite is null)
         {
             return new DataQualityPresentationSnapshot
@@ -170,8 +177,12 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
                 LastUpdateText = dashboard is null ? "Last updated: unavailable" : $"Last updated: {dashboard.Timestamp:HH:mm:ss}",
                 Symbols = Array.Empty<DataQualitySymbolPresentation>(),
                 Gaps = Array.Empty<DataQualityGapPresentation>(),
-                Alerts = dashboard?.RecentAnomalies.Select(MapAlert).ToArray() ?? [],
-                Anomalies = dashboard?.RecentAnomalies.Select(MapAnomaly).ToArray() ?? []
+                AlertsUnavailable = dashboard?.RecentAnomalies is null,
+                UnacknowledgedText = alertCount,
+                AlertCountBadgeText = alertCount,
+                IsAlertCountBadgeVisible = alerts.Length > 0,
+                Alerts = alerts,
+                Anomalies = recentAnomalies.Select(MapAnomaly).ToArray()
             };
         }
 
@@ -183,8 +194,6 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
         var greenCount = composite.Symbols.Count(static symbol => symbol.Status == "Green");
         var amberCount = composite.Symbols.Count(static symbol => symbol.Status == "Amber" || symbol.Status == "Unavailable");
         var redCount = composite.Symbols.Count(static symbol => symbol.Status == "Red");
-        var recentAnomalies = dashboard.RecentAnomalies;
-        var unacknowledged = recentAnomalies.Count(static anomaly => !anomaly.IsAcknowledged);
 
         return new DataQualityPresentationSnapshot
         {
@@ -206,10 +215,11 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
             GapsTone = composite.OpenGaps.Count == 0 ? DataQualityVisualTones.Success : DataQualityVisualTones.Warning,
             ErrorsCountText = dashboard.SequenceStats.TotalErrors.ToString("N0"),
             ErrorsTone = dashboard.SequenceStats.TotalErrors == 0 ? DataQualityVisualTones.Success : DataQualityVisualTones.Error,
-            UnacknowledgedText = unacknowledged.ToString(),
+            AlertsUnavailable = dashboard.RecentAnomalies is null,
+            UnacknowledgedText = alertCount,
             TotalActiveAlertsText = composite.AnomalyCount.ToString("N0"),
-            AlertCountBadgeText = unacknowledged.ToString(),
-            IsAlertCountBadgeVisible = unacknowledged > 0,
+            AlertCountBadgeText = alertCount,
+            IsAlertCountBadgeVisible = alerts.Length > 0,
             CrossedMarketCount = CountAnomalies(recentAnomalies, 10).ToString(),
             StaleDataCount = CountAnomalies(recentAnomalies, 5).ToString(),
             InvalidPriceCount = CountAnomalies(recentAnomalies, 11).ToString(),
@@ -225,7 +235,7 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
             P99Text = dashboard.LatencyStats.GlobalP99Ms > 0 ? $"{dashboard.LatencyStats.GlobalP99Ms:F0}ms" : "--",
             Symbols = symbols,
             Gaps = composite.OpenGaps.Select(gap => MapGap(gap, composite.Version)).ToArray(),
-            Alerts = recentAnomalies.Where(static anomaly => !anomaly.IsAcknowledged).Select(MapAlert).ToArray(),
+            Alerts = alerts,
             Anomalies = recentAnomalies.Select(MapAnomaly).ToArray()
         };
     }
@@ -269,8 +279,10 @@ public sealed class DataQualityPresentationService : IDataQualityPresentationSer
         {
             GapId = response.GapId,
             Symbol = response.Symbol,
-            Description = $"{response.EventType}: {response.EstimatedMissingEvents:N0} estimated missing events ({response.Provider ?? "default provider"})",
+            Description = $"{response.EventType}: {response.EstimatedMissingEvents:N0} estimated missing events ({(string.IsNullOrWhiteSpace(response.Provider) ? "provider unavailable" : response.Provider)})",
             Duration = durationText,
+            From = response.From,
+            To = response.To,
             DashboardVersion = dashboardVersion,
             Provider = response.Provider,
             CanRepair = response.CanBackfill,

@@ -22,6 +22,7 @@ import type {
 } from "@/types/account-oversight";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 interface AccountCashForecastsPanelProps {
   scope: OversightScope;
   context: OversightContext;
@@ -207,7 +208,7 @@ function ScopedCashForecastsPanel({ scope, context, onDirtyChange }: AccountCash
       </TechnicalDetails> : null}
       {pending ? <section aria-label={pendingOrigin === "handoff" ? "Cash forecast source file preview" : "Prepared cash forecast preview"} className="space-y-3">
         <h3 className="text-sm font-semibold">Review inputs: {fileName}</h3>
-        <p className="text-sm">{pending.periodStart} – {pending.periodEnd} · Run {pending.runId} · Recorded {pending.recordedAtUtc}</p>
+        <p className="text-sm">{pending.periodStart} – {pending.periodEnd} · Run {pending.runId} · Recorded <TimeText value={pending.recordedAtUtc} precision="second" /></p>
         <p className="text-sm text-muted-foreground">Preview has no certification result. Only validated server evidence can reconcile cash.</p>
         <p className="text-sm">{pending.previousSnapshotId ? `Correction of ${pending.previousSnapshotId} · ${pending.correctionRationale || "Rationale missing"}` : "Original forecast for this period"}</p>
         {correctionError ? <StatusBanner role="alert" tone="warning" title={<span className="text-foreground">Correction linkage needs attention</span>} detail={correctionError} /> : null}
@@ -305,9 +306,9 @@ function Provenance({ provenance }: { provenance: AccountCashProvenance }) {
       <div><dt className="font-semibold">Source</dt><dd>{provenance.sourceDomain} · {provenance.sourceEntityId}</dd></div>
       <div><dt className="font-semibold">Source content hash</dt><dd className="font-mono">{provenance.sourceContentHash}</dd></div>
       <div><dt className="font-semibold">Role</dt><dd>{["Observation", "Projection", "Declared FX"][provenance.role]}</dd></div>
-      <div><dt className="font-semibold">Review</dt><dd>{evidence.reviewStatus} · {evidence.reviewedBy} · {evidence.reviewedAtUtc}</dd></div>
+      <div><dt className="font-semibold">Review</dt><dd>{evidence.reviewStatus} · {evidence.reviewedBy} · <TimeText value={evidence.reviewedAtUtc} precision="second" /></dd></div>
       <div><dt className="font-semibold">Evidence version</dt><dd>{evidence.evidenceVersion} · {evidence.evidenceId}</dd></div>
-      <div><dt className="font-semibold">Retained</dt><dd>{evidence.retainedAtUtc} · {evidence.retainedBy}</dd></div>
+      <div><dt className="font-semibold">Retained</dt><dd><TimeText value={evidence.retainedAtUtc} precision="second" /> · {evidence.retainedBy}</dd></div>
       <div><dt className="font-semibold">Evidence content hash</dt><dd className="font-mono">{evidence.contentHashSha256}</dd></div>
       <div><dt className="font-semibold">Source reference</dt><dd>{evidence.sourceSystem} · {evidence.sourceReference}</dd></div>
     </dl>

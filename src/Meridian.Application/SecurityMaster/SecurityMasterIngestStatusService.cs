@@ -1,3 +1,5 @@
+using Meridian.Contracts.Api;
+
 namespace Meridian.Application.SecurityMaster;
 
 /// <summary>
@@ -5,7 +7,10 @@ namespace Meridian.Application.SecurityMaster;
 /// </summary>
 public sealed record SecurityMasterIngestStatusSnapshot(
     SecurityMasterActiveImportStatus? ActiveImport,
-    SecurityMasterCompletedImportStatus? LastCompleted);
+    SecurityMasterCompletedImportStatus? LastCompleted)
+{
+    public SecurityMasterInterruptedImport? LastInterrupted { get; init; }
+}
 
 /// <summary>
 /// Active Security Master ingest progress.
@@ -36,6 +41,8 @@ public sealed record SecurityMasterCompletedImportStatus(
     DateTimeOffset CompletedAtUtc)
 {
     public string? FileError { get; init; }
+    public bool? ConflictComparisonAvailable { get; init; }
+    public int UnconfirmedWrites { get; init; }
 
     internal static SecurityMasterCompletedImportStatus FromResult(
         string fileExtension, DateTimeOffset startedAtUtc, SecurityMasterImportResult result)
@@ -45,6 +52,8 @@ public sealed record SecurityMasterCompletedImportStatus(
             fileExtension, countedRows, countedRows, result.Imported, result.Skipped, result.Failed,
             result.ConflictsDetected, result.Errors.Count, startedAtUtc, DateTimeOffset.UtcNow)
         {
+            ConflictComparisonAvailable = result.ConflictComparisonAvailable,
+            UnconfirmedWrites = result.UnconfirmedWrites,
             FileError = result.FileError is null ? null : "Import file refused. See the import result for details."
         };
     }

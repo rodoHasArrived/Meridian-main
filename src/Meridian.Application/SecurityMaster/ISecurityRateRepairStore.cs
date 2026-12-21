@@ -20,6 +20,7 @@ public interface ISecurityRateRepairStore
     Task<SecurityRateRepairRetainedBatch> CreateAsync(SecurityRateRepairManifest manifest, CancellationToken ct = default);
     Task<SecurityRateRepairRetainedBatch?> GetAsync(Guid batchId, string tenantId, CancellationToken ct = default);
     Task<IReadOnlyList<SecurityRateRepairRetainedBatch>> ListAsync(string tenantId, CancellationToken ct = default);
+    Task<IReadOnlyList<SecurityRateRepairSummaryDto>> ListSummariesAsync(string tenantId, string? companyId, CancellationToken ct = default);
     Task<IAsyncDisposable> AcquireCommandLeaseAsync(Guid batchId, string tenantId, long expectedVersion, CancellationToken ct = default);
     Task ExecuteItemAsync(Guid batchId, string tenantId, Guid securityId,
         Func<SecurityRateRepairProgress, Task<SecurityRateRepairProgress>> operation, CancellationToken ct = default);

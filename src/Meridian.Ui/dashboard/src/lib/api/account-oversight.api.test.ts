@@ -375,3 +375,27 @@ describe("funding preview evidence", () => {
     expect(post).not.toHaveBeenCalled();
   });
 });
+
+it("binds receipt stress to the selected source and rejects partial or imprecise responses", async () => {
+  const retained = snapshot();
+  retained.currencyLadders = [retained.forecastLadder];
+  retained.residuals = [{ expectedFlowId: "coupon-1", currency: "USD", remainingAmount: "0.01",
+    includedInForecast: true, status: "Expected", originalReceiptDate: businessDate, revisedReceiptDate: null }];
+  const baseline = { minimumCash: precise, minimumCashDate: businessDate, minimumAtOpening: true,
+    firstBreachDate: null, firstRecoveryDate: null, additionalFundingRequired: "0" };
+  const credit = { expectedFlowId: "coupon-1", versionId: "coupon-v1", receiptDate: businessDate,
+    amount: "0.01", deferred: baseline, increase: "0" };
+  const usd = { currency: "USD", reserve: "0", baseline, joint: baseline, jointIncrease: "0", jointOnlyIncrease: false,
+    baselineAtJointMinimum: precise, withheldAtJointMinimum: "0", receipts: [credit] };
+  const valid = { snapshotId: retained.snapshotId, method: "native-receipt-deferral-v1", scope: retained.inputs.scope,
+    recordedAtUtc: timestamp, through: businessDate, currencies: [usd] };
+  get.mockResolvedValueOnce(valid);
+  expect(await api.stressReceipts(scope, retained)).toEqual(valid);
+  expect(get).toHaveBeenCalledWith(base + "/cash-forecasts/forecast%20%2F%20snapshot%201/receipt-stress", { allowDevelopmentFallback: false });
+  for (const invalid of [{ snapshotId: "other" }, { scope: { ...valid.scope, companyId: "other" } },
+    { currencies: [] }, { currencies: [{ ...usd, receipts: [] }] }, { currencies: [{ ...usd, jointIncrease: 0 }] },
+    { currencies: [{ ...usd, receipts: [{ ...credit, versionId: "other" }] }] }]) {
+    get.mockResolvedValueOnce({ ...valid, ...invalid });
+    await expect(api.stressReceipts(scope, retained)).rejects.toThrow();
+  }
+});

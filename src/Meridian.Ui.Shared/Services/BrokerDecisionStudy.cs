@@ -18,13 +18,16 @@ internal sealed record Outage(string Id, decimal Probability, decimal Due, decim
     decimal BackupFunds, decimal OtherLoss, decimal OtherLossWithBackup);
 internal sealed record BackupTerms(decimal AnnualBackupPrice, decimal CostPerUnfundedUnit, Outage[] States, decimal? AssumedSettledCash = null);
 internal sealed record StudyAssumptions(ShortThesis? Short = null, RunWithdrawal? Withdrawal = null,
-    DataQuestion[]? Questions = null, LoanChange? Amendment = null, BackupTerms? Dependency = null);
+    DataQuestion[]? Questions = null, LoanChange? Amendment = null, BackupTerms? Dependency = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EconomicInputs? Economics = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ReceiptId = null);
 
 internal sealed record StudyHolding(string Symbol, string AssetClass, decimal Quantity, decimal Mark,
     decimal MarketValue, decimal? BorrowRate);
 internal sealed record StudyPortfolio(StudyScope Scope, string Provider, bool Reconciled,
     decimal Cash, decimal Equity, decimal GrossExposure, decimal NetExposure, StudyHolding[] Holdings,
-    string? RateSource, decimal? AnnualRate, string? LiquiditySource, decimal? UsableCash, StudyResult? Result);
+    string? RateSource, decimal? AnnualRate, string? LiquiditySource, decimal? UsableCash, StudyResult? Result,
+    EconomicReport? Economics = null);
 
 internal static class BrokerDecisionStudy
 {
@@ -37,8 +40,13 @@ internal static class BrokerDecisionStudy
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    internal static StudyAssumptions Parse(JsonElement input) =>
-        input.Deserialize<StudyAssumptions>(InputOptions) ?? throw new JsonException("Supply an assumptions object.");
+    internal static StudyAssumptions Parse(JsonElement input)
+    {
+        var study = input.Deserialize<StudyAssumptions>(InputOptions) ?? throw new JsonException("Supply an assumptions object.");
+        if ((study.Economics != null || study.ReceiptId != null) && input.EnumerateObject().Count() != 1)
+            throw new JsonException("A connected comparison cannot be combined with other studies.");
+        return study;
+    }
 
     internal static StudyPortfolio Build(Guid account, string provider, string externalAccount,
         BrokeragePortfolioSnapshotDto snapshot, DateTimeOffset now, TimeSpan maximumAge,
@@ -104,6 +112,12 @@ internal static class BrokerDecisionStudy
             }));
         var scope = new StudyScope(account.ToString("D"), balance.Currency, version,
             now, stamps.Max(), stamps.Min() + maximumAge);
+        if (input.Economics is { } economics)
+        {
+            var comparison = ConnectedEconomics.Evaluate(scope, snapshot, holdings, economics, out var available, out var origin);
+            return new(scope, provider, reconciled, balance.Cash, balance.Equity, holdings.Sum(p => Math.Abs(p.MarketValue)),
+                net, holdings.ToArray(), null, null, origin, available, null, comparison);
+        }
         ShortCase? carry = null;
         string? source = null;
         if (input.Short is { } thesis)

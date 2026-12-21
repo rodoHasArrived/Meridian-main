@@ -39,6 +39,8 @@ public sealed class ProviderSdkContractTests
     [InlineData("1")]
     [InlineData("42")]
     [InlineData("-1")]
+    [InlineData("---")]
+    [InlineData(" _-_ ")]
     public void TryParseValue_RefusesUnknownAndNumericText(string? text)
     {
         // An integer string used to parse as whatever enum value it named, including undefined

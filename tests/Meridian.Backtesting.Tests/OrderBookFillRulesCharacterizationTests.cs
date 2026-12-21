@@ -66,6 +66,33 @@ public sealed class OrderBookFillRulesCharacterizationTests
     }
 
     [Fact]
+    public void Replay_UsesTheGridAtEachEvent_ForBothFillModels()
+    {
+        var id = Guid.NewGuid();
+        var history = new ReplayTickHistory();
+        Meridian.Contracts.SecurityMaster.TradingParametersDto Row(DateTimeOffset at, decimal? tick)
+            => new(id, 1m, tick, null, null, null, null, at);
+        history.Add("spy", id, [Row(At, 0.02m), Row(At.AddMinutes(1), 0.05m), Row(At.AddMinutes(2), null)]);
+        var book = new OrderBookFillModel(new FixedCommissionModel(0m)) { TickHistory = history };
+        var bars = new BarMidpointFillModel(new FixedCommissionModel(0m), 0m) { TickHistory = history };
+        const decimal raw = 100.03m;
+        // Query out of order so a cached latest grid cannot pass.
+        foreach (var (when, price) in new[]
+        {
+            (At.AddMinutes(1), 100.05m), (At.AddMinutes(1).AddTicks(-1), 100.04m),
+            (At.AddMinutes(2), raw), (At.AddTicks(-1), raw), (At, 100.04m)
+        })
+        {
+            var order = NewOrder(OrderType.Market, 10);
+            var snapshot = Book(raw) with { Timestamp = when };
+            var bar = MarketEvent.HistoricalBar(when, "SPY",
+                new HistoricalBar("SPY", new DateOnly(2024, 1, 2), raw, raw, raw, raw, 1000L, "test"), source: "TEST");
+            book.TryFill(order, snapshot).Fills.Should().ContainSingle().Which.FillPrice.Should().Be(price);
+            bars.TryFill(order, bar).Fills.Should().ContainSingle().Which.FillPrice.Should().Be(price);
+        }
+    }
+
+    [Fact]
     public void ImmediateOrCancel_TakesAvailableDepth_ThenCancelsTheRemainder()
     {
         // 150 wanted, 50 + 50 available: two fills, 50 left unfilled and cancelled.

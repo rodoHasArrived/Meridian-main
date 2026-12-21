@@ -451,7 +451,7 @@ public static class DataGranularityExtensions
             "1month" or "monthly" => true,
             // Accept enum member names only. Enum.TryParse also accepts any integer string, so
             // "42" would succeed with an undefined granularity and "1" would silently mean Minute5.
-            _ => char.IsAsciiLetter(normalized[0])
+            _ => normalized.Length > 0 && char.IsAsciiLetter(normalized[0])
                 && Enum.TryParse<DataGranularity>(value.Trim(), ignoreCase: true, out granularity)
                 && Enum.IsDefined(granularity)
         };

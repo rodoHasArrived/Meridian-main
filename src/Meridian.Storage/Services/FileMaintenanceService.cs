@@ -2,9 +2,11 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading;
 using Meridian.Contracts.Integrity;
+using Meridian.Core.IO;
 using Meridian.Core.Logging;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Policies;
 using Serilog;
 
@@ -17,13 +19,48 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
 {
     private readonly ILogger _log = LoggingSetup.ForContext<FileMaintenanceService>();
     private readonly StorageOptions _options;
+    private readonly RootedPathGuard _paths;
+    private readonly ResearchWorkingSetSealedPartitions _seals;
     private readonly ISourceRegistry? _sourceRegistry;
     private static readonly string[] DataExtensions = { ".jsonl", ".jsonl.gz", ".jsonl.zst", ".jsonl.lz4", ".jsonl.br", ".parquet" };
 
     public FileMaintenanceService(StorageOptions options, ISourceRegistry? sourceRegistry = null)
     {
         _options = options;
+        _paths = new RootedPathGuard(options.RootPath);
+        _seals = new ResearchWorkingSetSealedPartitions(options);
         _sourceRegistry = sourceRegistry;
+    }
+
+    // Take after all writer leases and keep through publication and retirement. Sealing uses
+    // this same root lease from selection through manifest publication.
+    private async Task<FileStream> EnterUnsealedAsync(IEnumerable<string> paths, CancellationToken ct)
+    {
+        var lease = await MarketDataEvidenceLock.EnterAsync(_paths.RootPath, ct).ConfigureAwait(false);
+        try
+        {
+            var snapshot = await _seals.ReadFreshAsync(ct).ConfigureAwait(false);
+            foreach (var path in paths)
+            {
+                _paths.EnsurePath(path);
+                EnsureUnsealed(snapshot, path);
+            }
+            return lease;
+        }
+        catch
+        {
+            await lease.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private void EnsureUnsealed(ResearchWorkingSetSealedPartitionSnapshot snapshot, string path)
+    {
+        if (!snapshot.IsComplete)
+            throw new InvalidDataException("Cannot establish research seals because working-set evidence is incomplete.");
+        var relative = Path.GetRelativePath(_paths.RootPath, path).Replace('\\', '/');
+        if (snapshot.SealedBy.TryGetValue(relative, out var ids))
+            throw new IOException($"Partition '{relative}' is sealed by active research working set(s) {string.Join(", ", ids)}.");
     }
 
     public async Task<HealthReport> RunHealthCheckAsync(HealthCheckOptions options, CancellationToken ct = default)
@@ -42,7 +79,7 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
             if (!Directory.Exists(path))
                 continue;
 
-            var files = Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
+            var files = MarketDataMaintenanceFiles.Enumerate(_options, path)
                 .Where(f => DataExtensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
                 .Select(f => new FileInfo(f))
                 .ToList();
@@ -253,7 +290,7 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
         // Find small files eligible for merging. Only plain .jsonl files qualify: merging is a
         // text concatenation, and running it over compressed (.gz/.zst/.lz4) or parquet files
         // corrupted their bytes irreversibly before the originals were deleted.
-        var allSmallDataFiles = Directory.EnumerateFiles(_options.RootPath, "*", SearchOption.AllDirectories)
+        var allSmallDataFiles = MarketDataMaintenanceFiles.Enumerate(_options, _options.RootPath)
             .Where(f => DataExtensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
             .Select(f => new FileInfo(f))
             .Where(f => f.Length < options.MinFileSizeBytes && f.LastWriteTimeUtc < cutoffDate)
@@ -291,9 +328,20 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
             long plannedBytes = 0;
             var plannedFiles = 0;
             var plannedGroups = 0;
+            var seals = await _seals.ReadFreshAsync(ct).ConfigureAwait(false);
             foreach (var group in groups)
             {
                 var candidates = group.Take(options.MaxFilesPerMerge).ToList();
+                try
+                {
+                    foreach (var file in candidates)
+                        EnsureUnsealed(seals, file.FullName);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException)
+                {
+                    errors.Add(ex.Message);
+                    continue;
+                }
                 plannedFiles += candidates.Count;
                 plannedBytes += candidates.Sum(f => f.Length);
                 plannedGroups++;
@@ -313,7 +361,7 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
                 MergeGroupsAttempted: plannedGroups,
                 MergeGroupsSucceeded: 0,
                 FilesDeleted: 0,
-                Errors: []
+                Errors: errors
             );
         }
 
@@ -342,6 +390,7 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
                     leases.Add(writerLock!);
                     RequireUnchangedSource(file.FullName, (file.Length, file.LastWriteTimeUtc));
                 }
+                await using var evidence = await EnterUnsealedAsync(filesToMerge.Select(file => file.FullName), ct).ConfigureAwait(false);
                 var mergedPath = await MergeFilesAsync(filesToMerge, options, ct);
                 if (!string.IsNullOrEmpty(mergedPath))
                 {
@@ -423,7 +472,7 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
     {
         var orphans = new List<OrphanedFile>();
 
-        var allFiles = Directory.EnumerateFiles(_options.RootPath, "*", SearchOption.AllDirectories)
+        var allFiles = MarketDataMaintenanceFiles.Enumerate(_options, _options.RootPath, includeTemporary: true)
             .Where(f => DataExtensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
             .ToList();
 
@@ -679,6 +728,7 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
         if (!JsonlWriterLock.TryAcquireExclusive(filePath, out var writerLock))
             throw new IOException($"Refusing to repair a file another process has open for writing: {filePath}");
         using var writerLease = writerLock;
+        await using var evidence = await EnterUnsealedAsync([filePath], ct).ConfigureAwait(false);
 
         // Pass 1: stream the file, buffering only the rejected lines (bounded by corruption
         // volume) so multi-GB day files are never loaded whole into memory.

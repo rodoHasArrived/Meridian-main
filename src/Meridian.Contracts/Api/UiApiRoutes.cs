@@ -157,10 +157,18 @@ public static class UiApiRoutes
     public const string ProviderRoutingConnectionInstitution = "/api/provider-routing/connections/{connectionId}/institution";
     public const string ProviderRoutingBindings = "/api/provider-routing/bindings";
     public const string PortfolioBrokerReportedAccounts = "/api/portfolio/broker-reported-accounts";
+    public const string PortfolioBrokerFinancingCapacity = "/api/portfolio/broker-financing-capacity";
     public const string ProviderRoutingTrustSnapshots = "/api/provider-routing/trust-snapshots";
     public const string ProviderRoutingPreview = "/api/provider-routing/preview";
 
     // Plaid governed provider endpoints
+    public const string FinancialSyncConnections = "/api/financial-sync/connections";
+    public const string FinancialSyncRuns = "/api/financial-sync/runs";
+    public const string FinancialSyncRun = "/api/financial-sync/runs/{runId:guid}";
+    public const string FinancialSyncExceptions = "/api/financial-sync/runs/{runId:guid}/exceptions";
+    public const string FinancialSyncRetry = "/api/financial-sync/runs/{runId:guid}/retry";
+    public const string FinancialSyncRevalidate = "/api/financial-sync/runs/{runId:guid}/revalidate";
+    public const string FinancialSyncResolve = "/api/financial-sync/exceptions/{exceptionId:guid}/resolve";
     public const string PlaidItems = "/api/plaid/items";
     public const string PlaidAccounts = "/api/plaid/accounts";
     public const string PlaidInstitutionSearch = "/api/plaid/institutions/search";
@@ -260,6 +268,8 @@ public static class UiApiRoutes
     public const string StorageCapacityForecast = "/api/storage/capacity-forecast";
     public const string StorageLifecycleHolds = "/api/storage/lifecycle/holds";
     public const string StorageLifecycleHoldRelease = "/api/storage/lifecycle/holds/{holdId}/release";
+    public const string StorageLifecycleScopePreview = "/api/storage/lifecycle/scope/preview";
+    public const string StorageLifecycleScopeExecute = "/api/storage/lifecycle/scope/execute";
     public const string StorageLifecycleDispositionPreview = "/api/storage/lifecycle/disposition-preview";
     public const string StorageLifecycleOrphanPreview = "/api/storage/lifecycle/orphan-preview";
     public const string StorageLifecycleDispositionReceipts = "/api/storage/lifecycle/disposition-receipts";
@@ -421,6 +431,7 @@ public static class UiApiRoutes
     // Security Master endpoints
     public const string SecurityMasterById = "/api/security-master/{securityId:guid}";
     public const string SecurityMasterValidation = "/api/security-master/{securityId:guid}/validation";
+    public const string SecurityMasterResolveRecorded = "/api/security-master/resolve/recorded";
     public const string SecurityMasterResolve = "/api/security-master/resolve";
     public const string SecurityMasterSearch = "/api/security-master/search";
     public const string SecurityMasterAssetClasses = "/api/security-master/asset-classes";
@@ -558,6 +569,7 @@ public static class UiApiRoutes
     public const string FinancialArrangementCallScenarios = "/api/financial-arrangements/call-scenarios";
     public const string FinancialArrangementFixingRequirements = "/api/financial-arrangements/fixing-requirements";
     public const string FinancialArrangementPrepaymentScenario = "/api/financial-arrangements/prepayment-scenario";
+    public const string FinancialArrangementBreakEven = "/api/financial-arrangements/break-even";
     public const string FinancialArrangementPutScenarios = "/api/financial-arrangements/put-scenarios";
     public const string FinancialArrangementRateShifts = "/api/financial-arrangements/rate-shifts";
     public const string FinancialArrangementRevisionHistory = "/api/financial-arrangements/revisions/history";
@@ -897,6 +909,8 @@ public static class UiApiRoutes
     public const string WorkstationDataUploadWorkbook = "/api/workstation/data/uploads/templates/workbook";
     public const string WorkstationDataUploadWorkbookPreview = "/api/workstation/data/uploads/workbook/preview";
     public const string WorkstationBankStatementImport = "/api/workstation/data/uploads/bank-statements/import";
+    public const string WorkstationBankStatementPublications = "/api/workstation/data/uploads/bank-statements/{accountId:guid}/publications";
+    public const string WorkstationBankStatementRetry = "/api/workstation/data/uploads/bank-statements/{accountId:guid}/publications/{runId:guid}/retry";
     public const string WorkstationProviderIntegrationTemplates = "/api/workstation/provider-integrations/templates";
     public const string WorkstationProviderIntegrationTemplateById = "/api/workstation/provider-integrations/templates/{manifestId}";
     public const string WorkstationProviderIntegrationOpenApiImport = "/api/workstation/provider-integrations/import/openapi";
@@ -1113,6 +1127,7 @@ public static class UiApiRoutes
     public const string ReconciliationCashTransferCases = "/api/workstation/reconciliation/cash-transfers/cases";
     public const string ReconciliationOpenCases = "/api/workstation/reconciliation/cases";
     public const string DirectLendingPortfolioSummary = "/api/loans/portfolio";
+    public const string DirectLendingFacilityPreview = "/api/loans/{loanId:guid}/facility/preview";
     public const string DirectLendingProjectionPreview = "/api/loans/{loanId:guid}/projections/preview";
     /// <summary>Read-only view of a loan's projected obligations beside the retained receipts attributed to them.</summary>
     public const string DirectLendingObligations = "/api/loans/{loanId:guid}/obligations";
@@ -1144,6 +1159,12 @@ public static class UiApiRoutes
     public const string InvestmentThesisCandidates = "/api/workstation/theses/{thesisId}/candidates";
     public const string InvestmentThesisCandidateWithdrawals = "/api/workstation/theses/{thesisId}/candidate-withdrawals";
     public const string InvestmentThesisConclusions = "/api/workstation/theses/{thesisId}/conclusions";
+    /// <summary>The deployment drafts that concern a run. Read-only.</summary>
+    public const string RunsDeploymentDrafts = "/api/workstation/runs/{runId}/deployment-drafts";
+    public const string DeploymentDrafts = "/api/workstation/deployment-drafts";
+    public const string DeploymentDraftById = "/api/workstation/deployment-drafts/{draftId}";
+    public const string DeploymentDraftRevisions = "/api/workstation/deployment-drafts/{draftId}/revisions";
+    public const string DeploymentDraftWithdrawals = "/api/workstation/deployment-drafts/{draftId}/withdrawals";
     public const string RunsStrategyVersionDiff = "/api/workstation/runs/{runId}/strategy-version-diff";
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
     public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";
@@ -1179,6 +1200,7 @@ public static class UiApiRoutes
     public const string LedgerAccountClosePriceSet = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/close-price-sets/{valuationDate}/{snapshotId:guid}";
     public const string LedgerAccountClosePriceSetApproval = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/close-price-sets/{valuationDate}/{snapshotId:guid}/approval";
     public const string LedgerAccountCashForecasts = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts";
+    public const string LedgerAccountReceiptStress = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/receipt-stress";
     public const string LedgerAccountCashForecastImpact = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}/impact";
     public const string LedgerAccountCashForecast = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/cash-forecasts/{snapshotId}";
     public const string LedgerAccountBondWorkflow = "/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-workflows/{securityId:guid}";
@@ -1332,6 +1354,7 @@ public static class UiApiRoutes
     public const string StrategyCostAndFillPresets = "/api/strategies/cost-and-fill-presets";
     public const string StrategyCostAndFillPresetById = "/api/strategies/cost-and-fill-presets/{presetId}";
     public const string StrategyCostAndFillPresetDefault = "/api/strategies/cost-and-fill-presets/default";
+    public const string StrategyBrokerFeeSchedules = "/api/strategies/broker-fee-schedules";
     public const string WorkstationStrategyDesignerTemplates = "/api/workstation/strategy/designer/templates";
     public const string WorkstationStrategyDesignerFieldCatalog = "/api/workstation/strategy/designer/field-catalog";
     public const string WorkstationStrategyDesignerDrafts = "/api/workstation/strategy/designer/drafts";

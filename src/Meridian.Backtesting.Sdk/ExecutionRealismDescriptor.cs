@@ -52,12 +52,28 @@ public sealed record ExecutionRealismDescriptor(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CorporateActionSnapshotHash { get; init; }
 
+    /// <summary>Absent for the legacy independent order-book model.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OrderBookReplayPolicy? OrderBookReplay { get; init; }
+
     /// <summary>Resolved replay bar distribution for a completed run.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceMixHash { get; init; }
 
+    /// <summary>Only present when replay retained its security and tick inputs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecurityInputsHash { get; init; }
+
     /// <summary>Null preserves the canonical fingerprint of descriptors retained before this option existed.</summary>
     public bool? ApplyStoredCorporateActions { get; init; }
+
+    /// <summary>Broker fee schedule id for <see cref="BacktestCommissionKind.BrokerSchedule"/> runs; null otherwise.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommissionScheduleId { get; init; }
+
+    /// <summary>Pinned broker fee schedule version; a rate-table change produces a different fingerprint.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommissionScheduleVersion { get; init; }
 
     /// <summary>
     /// Field-order-stable canonical form used for hashing and for human-readable disclosure.
@@ -77,10 +93,25 @@ public sealed record ExecutionRealismDescriptor(
         Append(builder, nameof(CommissionRate), Canonical(CommissionRate));
         Append(builder, nameof(CommissionMinimum), Canonical(CommissionMinimum));
         Append(builder, nameof(CommissionMaximum), Canonical(CommissionMaximum));
+        // Emitted only when present so descriptors retained before broker schedules existed keep
+        // their original canonical form. The version is part of identity: the same schedule id with
+        // a different rate table is a different experiment.
+        if (CommissionScheduleId is not null)
+            Append(builder, nameof(CommissionScheduleId), CommissionScheduleId);
+        if (CommissionScheduleVersion is not null)
+            Append(builder, nameof(CommissionScheduleVersion), CommissionScheduleVersion);
         Append(builder, nameof(SlippageBasisPoints), Canonical(SlippageBasisPoints));
         Append(builder, nameof(MaxParticipationRate), Canonical(MaxParticipationRate));
         Append(builder, nameof(MarketImpactCoefficient), Canonical(MarketImpactCoefficient));
         Append(builder, nameof(OrderBookQueueAheadFraction), Canonical(OrderBookQueueAheadFraction));
+        if (OrderBookReplay is { } book)
+        {
+            Append(builder, nameof(OrderBookReplay), "shared-depth-v1");
+            Append(builder, "BookLatencyTicks", book.MinimumLatency.Ticks.ToString(CultureInfo.InvariantCulture));
+            Append(builder, "BookMaxAgeTicks", book.MaximumAge.Ticks.ToString(CultureInfo.InvariantCulture));
+            Append(builder, "BookMaxLevels", book.MaximumLevels.ToString(CultureInfo.InvariantCulture));
+            Append(builder, "BookParticipation", Canonical(book.Participation));
+        }
         Append(builder, nameof(AdjustForCorporateActions), AdjustForCorporateActions ? "true" : "false");
         if (ApplyStoredCorporateActions is { } applyStored)
             Append(builder, nameof(ApplyStoredCorporateActions), applyStored ? "true" : "false");
@@ -116,6 +147,8 @@ public sealed record ExecutionRealismDescriptor(
             Append(builder, nameof(CorporateActionSnapshotHash), CorporateActionSnapshotHash);
         if (SourceMixHash is not null)
             Append(builder, nameof(SourceMixHash), SourceMixHash);
+        if (SecurityInputsHash is not null)
+            Append(builder, nameof(SecurityInputsHash), SecurityInputsHash);
 
         return builder.ToString();
     }

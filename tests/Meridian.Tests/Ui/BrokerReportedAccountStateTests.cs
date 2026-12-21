@@ -129,6 +129,82 @@ public sealed class BrokerReportedAccountStateTests
         state.ReportedAt.Should().Be(Synced.AddMinutes(-1));
     }
 
+    // ---- Balances the adapters already read ----
+
+    [Fact]
+    public void From_SettledCashAndMarginFigures_AreRetainedAsReported()
+    {
+        var account = Account(cash: 40_000m) with
+        {
+            SettledCash = 31_250.75m,
+            UnsettledCash = 8_749.25m,
+            InitialMargin = 90_000m,
+            RegTBuyingPower = 320_000m,
+            SpecialMemorandumAccount = 160_000m,
+            LongMarketValue = 260_000m,
+            ShortMarketValue = -50_000m
+        };
+
+        var state = BrokerReportedAccountState.From(Fund, Link, Portfolio(account), Synced);
+
+        state.SettledCash.Should().Be(31_250.75m);
+        state.UnsettledCash.Should().Be(8_749.25m);
+        state.InitialMargin.Should().Be(90_000m);
+        state.RegTBuyingPower.Should().Be(320_000m);
+        state.SpecialMemorandumAccount.Should().Be(160_000m);
+        state.LongMarketValue.Should().Be(260_000m);
+        state.ShortMarketValue.Should().Be(-50_000m, "the broker's sign is kept");
+        state.Cash.Should().Be(40_000m, "settled cash never replaces the cash figure");
+        state.BuyingPower.Should().Be(400_000m, "Regulation T buying power is a separate figure");
+    }
+
+    [Fact]
+    public void From_FiguresTheBrokerOmitted_StayUnknown_AndAreNotDerivedFromCash()
+    {
+        var state = BrokerReportedAccountState.From(Fund, Link, Portfolio(Account(cash: 40_000m)), Synced);
+
+        state.SettledCash.Should().BeNull("total cash is not evidence of settled cash");
+        state.UnsettledCash.Should().BeNull();
+        state.InitialMargin.Should().BeNull();
+        state.RegTBuyingPower.Should().BeNull();
+        state.SpecialMemorandumAccount.Should().BeNull();
+    }
+
+    [Fact]
+    public void From_ReportedZeroSettledCash_IsAReportedZero()
+    {
+        var state = BrokerReportedAccountState.From(Fund, Link, Portfolio(Account(cash: 5_000m) with { SettledCash = 0m }), Synced);
+
+        state.SettledCash.Should().Be(0m);
+    }
+
+    [Fact]
+    public void From_AnAccountWithNoReportedCurrency_WithholdsEveryAmountThatNeedsOne()
+    {
+        var account = Account(cash: 40_000m) with
+        {
+            SettledCash = 31_250.75m,
+            InitialMargin = 90_000m,
+            Gaps = BrokerageBalanceGaps.Currency
+        };
+
+        var state = BrokerReportedAccountState.From(Fund, Link, Portfolio(account), Synced);
+
+        state.Currency.Should().BeNull();
+        state.SettledCash.Should().BeNull("an amount with no denomination cannot be placed in a currency");
+        state.InitialMargin.Should().BeNull();
+    }
+
+    [Fact]
+    public void From_CarriesTheEnvironmentTheLinkStates_AndNothingWhenItStatesNone()
+    {
+        var paper = Link with { Environment = " paper " };
+
+        BrokerReportedAccountState.From(Fund, paper, Portfolio(Account(cash: 1m)), Synced).Environment.Should().Be("paper");
+        BrokerReportedAccountState.From(Fund, paper, portfolio: null, Synced).Environment.Should().Be("paper");
+        BrokerReportedAccountState.From(Fund, Link, Portfolio(Account(cash: 1m)), Synced).Environment.Should().BeNull();
+    }
+
     // ---- Treasury margin ----
 
     [Fact]

@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 335,
-    "warning": 335
+    "total": 336,
+    "warning": 336
   },
   "failed": false,
   "findings": [
@@ -154,6 +154,16 @@
       },
       "message": "Business table asset_operations.position_economic_state_projections does not have a table comment.",
       "object": "asset_operations.position_economic_state_projections",
+      "rule_id": "business-table-must-have-comment",
+      "severity": "warning"
+    },
+    {
+      "details": {
+        "schema": "asset_operations",
+        "table": "position_projection_lineages"
+      },
+      "message": "Business table asset_operations.position_projection_lineages does not have a table comment.",
+      "object": "asset_operations.position_projection_lineages",
       "rule_id": "business-table-must-have-comment",
       "severity": "warning"
     },
@@ -3726,5 +3736,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "0fa7f3da01cff4d50b24716a5381514c74b73f7e23325dbbbbf490fd57b7269e"
+  "fingerprint": "33454a4bbe9c7ab3b969484046561570bb139d6fe6f52bbd3576844adee79de2"
 }

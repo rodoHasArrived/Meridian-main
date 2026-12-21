@@ -1,3 +1,4 @@
+using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
 using Microsoft.Extensions.Logging;
@@ -77,7 +78,7 @@ public sealed class SecurityMasterCostBasisAdjustmentService : ISecurityMasterCo
             // One typed term resolve shared with the cash-flow projection path, so factor and
             // day-count reads cannot diverge from the terms the projections themselves use.
             var terms = StructuredCashFlowTermsResolver.Resolve(security);
-            AddFactorAdjustment(adjustments, terms, securityId, asOf, priorFactor);
+            AddFactorAdjustment(adjustments, terms, security, asOf, priorFactor);
             AddAmortizationAdjustments(adjustments, security, terms, openLots, securityId, asOf);
         }
 
@@ -205,10 +206,11 @@ public sealed class SecurityMasterCostBasisAdjustmentService : ISecurityMasterCo
     private void AddFactorAdjustment(
         List<LedgerTaxLotBasisAdjustment> adjustments,
         StructuredCashFlowTerms terms,
-        Guid securityId,
+        SecurityDetailDto security,
         DateOnly asOf,
         decimal priorFactor)
     {
+        var securityId = security.SecurityId;
         if (priorFactor <= 0m)
         {
             _logger.LogDebug("Skipping factor adjustment for {SecurityId}: prior factor {PriorFactor} is not positive.", securityId, priorFactor);
@@ -218,7 +220,7 @@ public sealed class SecurityMasterCostBasisAdjustmentService : ISecurityMasterCo
         // The dated factor schedule (factor in effect on asOf) takes priority over the scalar
         // currentFactor — the same sourcing rule the cash-flow projector applies — so cost-basis
         // relief and projected paydowns read one factor for the same date.
-        var currentFactor = terms.FactorAsOf(asOf);
+        var (currentFactor, _, fromSchedule) = SecurityPrincipalBalance.ResolveFactor(security, terms, asOf);
         if (currentFactor is not > 0m)
             return;
 
@@ -226,7 +228,7 @@ public sealed class SecurityMasterCostBasisAdjustmentService : ISecurityMasterCo
         if (ratio >= 1m)
             return; // No paydown (factor unchanged or increased): nothing to relieve from basis.
 
-        var reference = terms.FactorSchedule.Any(entry => entry.AsOfDate <= asOf)
+        var reference = fromSchedule
             ? "factor-schedule"
             : "current-factor";
         adjustments.Add(new LedgerTaxLotBasisAdjustment(
@@ -248,7 +250,7 @@ public sealed class SecurityMasterCostBasisAdjustmentService : ISecurityMasterCo
         if (terms.MaturityDate is not DateOnly maturity)
             return;
 
-        var convention = DayCountConventions.Parse(terms.DayCountConvention);
+        var context = new DayCountPeriodContext([], null, TerminationDate: maturity);
 
         // Relief unit cost is money per recorded quantity, not a market quote. The lot's shared
         // quantity states how much face one recorded unit carries, whether one or one hundred.
@@ -272,8 +274,13 @@ public sealed class SecurityMasterCostBasisAdjustmentService : ISecurityMasterCo
             if (premiumOrDiscount == 0m)
                 continue;
 
-            var elapsed = DayCountConventions.Fraction(convention, lot.AcquiredDate, amortizeTo);
-            var life = DayCountConventions.Fraction(convention, lot.AcquiredDate, maturity);
+            // Only a premium or discount needs a basis convention. Never silently replace
+            // ICMA reference periods or a BUS/252 calendar with an analytics approximation.
+            if (!DayCountConventions.TryParseTerm(terms.DayCountConvention, out var convention))
+                throw new InvalidOperationException($"Lot '{lot.LotId}' requires a recognized day count for amortization.");
+            if (!DayCountConventions.TryFraction(convention, lot.AcquiredDate, amortizeTo, context, out var elapsed, out var reason)
+                || !DayCountConventions.TryFraction(convention, lot.AcquiredDate, maturity, context, out var life, out reason))
+                throw new InvalidOperationException($"Lot '{lot.LotId}' cannot apply day count '{terms.DayCountConvention}': {reason}");
             if (life <= 0m)
                 continue;
 

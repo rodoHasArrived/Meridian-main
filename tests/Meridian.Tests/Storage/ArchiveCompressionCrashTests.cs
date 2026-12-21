@@ -204,7 +204,7 @@ public sealed class ArchiveCompressionCrashTests : TempDirectoryAsyncTestBase
     {
         var path = await CreateSourceAsync();
         await WriteGzipAsync(path + ".gz", await File.ReadAllBytesAsync(path));
-        var blocked = Path.Combine(TestDataRoot, "blocked-backup-directory");
+        var blocked = Path.Combine(TestDataRoot, "backups");
         await File.WriteAllTextAsync(blocked, "not a directory");
         var before = Directory.GetFiles(TestDataRoot).ToDictionary(file => file, File.ReadAllBytes);
         var service = new FileMaintenanceService(new StorageOptions { RootPath = TestDataRoot });

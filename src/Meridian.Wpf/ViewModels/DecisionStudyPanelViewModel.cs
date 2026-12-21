@@ -24,7 +24,9 @@ public sealed partial class DecisionStudyPanelViewModel : BindableBase
     public string[] StudyNames { get; } =
     [
         "Portfolio reconstruction", "Short financing", "Strategy withdrawal",
-        "Data certainty", "Loan amendment", "Institutional dependency"
+        "Data certainty", "Loan amendment", "Institutional dependency",
+        "Capital competition", "Collateral sensitivity and dispute", "Cash and PIK alternatives",
+        "Redemption costs", "Open economic receipt"
     ];
 
     // Nulls force the operator to supply assumptions rather than silently trading example values.
@@ -35,7 +37,12 @@ public sealed partial class DecisionStudyPanelViewModel : BindableBase
         """{"withdrawal":{"runId":"","priceChange":null,"marginFraction":null,"annualShortRate":null,"days":null,"exitCost":null}}""",
         """{"questions":[{"id":"","probabilityA":null,"actNetA":null,"holdNetA":null,"actNetB":null,"holdNetB":null,"resolutionCost":null,"delayCost":null}]}""",
         """{"amendment":{"id":"","cashFloor":null,"offeredUpfrontFee":null,"steps":[{"end":"YYYY-MM-DD","existingCash":null,"proposedCash":null,"otherNetCash":null,"discountFactor":null}]}}""",
-        """{"dependency":{"annualBackupPrice":null,"costPerUnfundedUnit":null,"assumedSettledCash":null,"states":[{"id":"","probability":null,"due":null,"accessibleFraction":null,"backupFunds":null,"otherLoss":null,"otherLossWithBackup":null}]}}"""
+        """{"dependency":{"annualBackupPrice":null,"costPerUnfundedUnit":null,"assumedSettledCash":null,"states":[{"id":"","probability":null,"due":null,"accessibleFraction":null,"backupFunds":null,"otherLoss":null,"otherLossWithBackup":null}]}}""",
+        """{"economics":{"assumedSettledCash":null,"capital":{"incumbentCash":null,"incumbentMargin":null,"incumbentProfit":null,"incumbentCost":null,"candidateCash":null,"candidateMargin":null,"candidateProfit":null,"candidateCost":null,"borrowLimit":null,"annualRate":null,"marginBudget":null,"days":null}}}""",
+        """{"economics":{"assumedSettledCash":null,"collateral":{"symbol":"","alternatePrice":null,"threshold":null,"minimumTransfer":null,"rounding":null,"posted":null,"reserve":null,"annualRate":null,"days":null,"borrowLimit":null,"undisputed":null,"handlingFee":null,"disputeAuthority":""}}}""",
+        """{"economics":{"assumedSettledCash":null,"credit":{"principal":null,"quarterlyCoupon":null,"cashFraction":null,"cashFloor":null,"firstNetFlow":null,"secondNetFlow":null,"offeredFee":null}}}""",
+        """{"economics":{"assumedSettledCash":null,"redemption":{"request":null,"saleCost":null,"financingCost":null,"borrowLimit":null,"departingShare":null,"firstCohortWeight":null,"saleAuthority":"","facilityAuthority":""}}}""",
+        """{"receiptId":""}"""
     ];
 
     private static readonly JsonSerializerOptions Display = new() { WriteIndented = true };
@@ -96,6 +103,8 @@ public sealed partial class DecisionStudyPanelViewModel : BindableBase
                 return;
             }
             var assumptions = JsonSerializer.Deserialize<JsonElement>(Assumptions);
+            if (assumptions.ValueKind == JsonValueKind.Object && assumptions.TryGetProperty("receiptId", out _))
+                refresh = false;
             var response = await _client.PostWithResponseAsync<JsonObject>(UiApiRoutes.WorkstationDecisionStudy,
                 new { fundAccountId = _account, assumptions, refresh });
             if (revision != _revision || _endpoint != _client.Configuration)
@@ -121,6 +130,13 @@ public sealed partial class DecisionStudyPanelViewModel : BindableBase
             if (portfolio["usableCash"] is { } liquid)
                 Summary += $"\nUsable cash {liquid} · {portfolio["liquiditySource"]}";
             Details = portfolio.ToJsonString(Display);
+            if (portfolio["economics"] is JsonObject economics)
+            {
+                var label = response.Data["historical"]?.GetValue<bool>() == true ? "Historical" : "Saved";
+                Summary += $"\n{label} receipt {response.Data["receiptId"]} · {economics["model"]}" +
+                    "\nHypothetical USD results. Operator terms and permissions are unverified.";
+                return;
+            }
             if (response.Data["review"] is JsonObject review)
             {
                 ReviewText = $"{review["environment"]} · Buy {review["quantity"]} {review["symbol"]} at market " +

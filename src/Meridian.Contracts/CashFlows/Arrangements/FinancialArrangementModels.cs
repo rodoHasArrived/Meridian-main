@@ -103,12 +103,28 @@ public sealed record FinancialArrangementDefinition(
     public ArrangementPrepaymentTerms? Prepayment { get; init; }
 
     /// <summary>
+    /// Payment-in-kind terms: the stated share of each period's interest is added to principal at the
+    /// accrual end instead of being paid in cash. Absent means all interest is paid in cash. Omitted
+    /// from JSON when absent, so existing definitions keep their hashes.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ArrangementCapitalizedInterestTerms? CapitalizedInterest { get; init; }
+
+    /// <summary>
     /// Holder put rights: the lender may require early redemption. Absent means no put is stated.
     /// Omitted from JSON when absent, so existing definitions keep their hashes.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ArrangementPutProvision>? Puts { get; init; }
 }
+
+/// <summary>
+/// A fixed payment-in-kind (PIK) election. <paramref name="CapitalizedSharePercent"/> is the percent of
+/// every period's contractual interest that capitalizes (greater than 0, at most 100); the remainder is
+/// paid in cash. The unit is fixed in the name so the share is never read as a fraction. A
+/// borrower-elected toggle between cash and PIK is not represented.
+/// </summary>
+public sealed record ArrangementCapitalizedInterestTerms([property: JsonRequired] decimal CapitalizedSharePercent);
 
 /// <summary>
 /// A voluntary prepayment right exercisable on scheduled payment dates. <paramref name="FeeRate"/> is an
@@ -200,6 +216,9 @@ public sealed record FinancialArrangementTemplateDescriptor(
 {
     /// <summary>Whether the template accepts a voluntary prepayment right and its early-repayment fee.</summary>
     public bool AllowsPrepayment { get; init; }
+
+    /// <summary>Whether the template accepts payment-in-kind (capitalized) interest with bullet repayment.</summary>
+    public bool AllowsCapitalizedInterest { get; init; }
 
     /// <summary>Whether the template accepts holder put rights.</summary>
     public bool AllowsPuts { get; init; }
@@ -371,6 +390,7 @@ public static class FinancialArrangementVersions
     public const string OpeningBalanceFee = "financial-arrangement-opening-balance-fee-v1";
     public const string Builder = "financial-arrangement-builder-v1";
     public const string PrepaymentScenario = "financial-arrangement-prepayment-scenario-v1";
+    public const string BreakEven = "financial-arrangement-break-even-v1";
     public const string PutScenario = "financial-arrangement-put-scenario-v1";
     public const string RateShiftGrid = "financial-arrangement-rate-shift-grid-v1";
 }

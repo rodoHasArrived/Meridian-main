@@ -481,7 +481,7 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
 
         result.Success.Should().BeFalse();
         result.ValidationFailures.Should().Be(1);
-        File.Exists(Path.Combine(extractDir, "AAPL/Trade/2026-01-03.jsonl")).Should().BeFalse();
+        File.Exists(Path.Combine(extractDir, "data/AAPL/Trade/2026-01-03.jsonl")).Should().BeFalse();
     }
 
     [Fact]
@@ -860,7 +860,25 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
         await File.WriteAllTextAsync(fullPath, sb.ToString());
     }
 
-    private static async Task CreateTraversalPackageAsync(string packagePath)
+    [Theory]
+    [InlineData(".mdc/test.json")]
+    [InlineData("_wal/test.json")]
+    [InlineData("data/.mdc/test.json")]
+    [InlineData("data/../.mdc/test.json")]
+    [InlineData("data/..\\_wal/test.json")]
+    [InlineData("unknown/test.json")]
+    public async Task ImportPackageAsync_RefusesControlPathsEvenWhenDeclared(string path)
+    {
+        var package = Path.Combine(TestOutputDir, "control.zip");
+        var destination = Path.Combine(TestOutputDir, "control-import");
+        Directory.CreateDirectory(destination);
+        await CreateTraversalPackageAsync(package, path);
+        var result = await _packager.ImportPackageAsync(package, destination, validateChecksums: false);
+        result.Success.Should().BeFalse();
+        Directory.EnumerateFileSystemEntries(destination).Should().BeEmpty();
+    }
+
+    private static async Task CreateTraversalPackageAsync(string packagePath, string entryPath = "../escaped.txt")
     {
         var manifest = new PackageManifest
         {
@@ -871,7 +889,7 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
             {
                 new SupplementaryFileInfo
                 {
-                    Path = "../escaped.txt",
+                    Path = entryPath,
                     Type = "readme",
                     Description = "malicious"
                 }
@@ -887,7 +905,7 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
             await writer.WriteAsync(JsonSerializer.Serialize(manifest));
         }
 
-        var maliciousEntry = archive.CreateEntry("../escaped.txt");
+        var maliciousEntry = archive.CreateEntry(entryPath);
         await using (var maliciousStream = maliciousEntry.Open())
         await using (var writer = new StreamWriter(maliciousStream, Encoding.UTF8, 1024, leaveOpen: false))
         {
@@ -897,7 +915,7 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
 
     private static async Task CreateChecksumMismatchPackageAsync(string packagePath)
     {
-        const string filePath = "AAPL/Trade/2026-01-03.jsonl";
+        const string filePath = "data/AAPL/Trade/2026-01-03.jsonl";
         const string payload = "{\"symbol\":\"AAPL\",\"price\":185.50}\n";
 
         var manifest = new PackageManifest

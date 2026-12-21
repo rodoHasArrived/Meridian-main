@@ -47,6 +47,46 @@ public sealed class DataQualityRefreshCoordinatorTests
     }
 
     [Fact]
+    public async Task StopDuringFirstRead_DoesNotArmOrReplaceAnotherSessionsScheduler()
+    {
+        var scheduler = new FakeRefreshScheduler();
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        using var coordinator = new DataQualityRefreshCoordinator(
+            scheduler, _ => ++calls == 1 ? first.Task : Task.CompletedTask);
+        var loading = coordinator.StartAsync(TimeSpan.FromSeconds(5));
+        await coordinator.StartAsync(TimeSpan.FromSeconds(5));
+        calls.Should().Be(1);
+        coordinator.Stop();
+
+        await coordinator.StartAsync(TimeSpan.FromSeconds(5));
+        first.SetResult();
+        await loading;
+
+        scheduler.StartCalls.Should().Be(1);
+        coordinator.IsStarted.Should().BeTrue();
+        await scheduler.TriggerAsync();
+        calls.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task CancelledFirstRead_LeavesTheNextActivationFreeToRefresh()
+    {
+        var scheduler = new FakeRefreshScheduler();
+        using var source = new CancellationTokenSource();
+        using var coordinator = new DataQualityRefreshCoordinator(scheduler, _ =>
+        {
+            source.Cancel();
+            return Task.CompletedTask;
+        });
+        await coordinator.StartAsync(TimeSpan.FromSeconds(5), source.Token);
+        coordinator.IsStarted.Should().BeFalse();
+        scheduler.StartCalls.Should().Be(0);
+        await coordinator.StartAsync(TimeSpan.FromSeconds(5));
+        scheduler.StartCalls.Should().Be(1);
+    }
+
+    [Fact]
     public async Task RefreshAsync_ShouldInvokeRefreshWithoutScheduler()
     {
         var scheduler = new FakeRefreshScheduler();

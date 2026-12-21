@@ -203,6 +203,13 @@ erDiagram
         uuid projection_run_id
         uuid projection_event_id
     }
+    asset_operations_position_projection_lineages {
+        uuid projection_run_id PK
+        uuid position_id FK
+        date projection_as_of_date
+        jsonb payload
+    }
     asset_operations_book_position_projections ||--o{ asset_operations_asset_accounting_event_projections : "fk_asset_accounting_event_book_position"
     asset_operations_book_position_projections ||--o{ asset_operations_position_economic_state_projections : "fk_position_economic_state_position_scope"
+    asset_operations_book_position_projections ||--o{ asset_operations_position_projection_lineages : "position_projection_lineages_position_id_fkey"
     asset_operations_instrument_role_projections ||--o{ asset_operations_book_position_projections : "fk_book_position_projection_role_scope"

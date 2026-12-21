@@ -167,6 +167,7 @@ public static class UiEndpoints
         app.MapProviderCredentialEndpoints(jsonOptions);
         app.MapProviderRoutingEndpoints(jsonOptions);
         app.MapPlaidEndpoints(jsonOptions);
+        app.MapFinancialSyncEndpoints(jsonOptions);
         app.MapAccountingSystemEndpoints(jsonOptions);
         app.MapExternalGlPostingEndpoints(jsonOptions);
         app.MapOnboardingEndpoints(jsonOptions);
@@ -363,6 +364,8 @@ public static class UiEndpoints
     /// </summary>
     public const string MutationRateLimitPolicy = "mutation";
 
+    public const string IndependentRateLimitPolicy = "independent-authentication";
+
     /// <summary>
     /// Direct-lending command limiter. Kept separate from the general mutation budget so loan
     /// servicing writes have an explicit, independently auditable abuse-control boundary.
@@ -402,6 +405,16 @@ public static class UiEndpoints
                 }
                 return ValueTask.CompletedTask;
             };
+
+            options.AddPolicy(IndependentRateLimitPolicy, context =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: (context.GetEndpoint(), context.Connection.RemoteIpAddress),
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 60,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
 
             options.AddPolicy(MutationRateLimitPolicy, httpContext => !forceEnable && CanBypassRateLimiting(httpContext)
                 ? RateLimitPartition.GetNoLimiter<string>("global")

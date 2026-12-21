@@ -35,7 +35,11 @@ public sealed record RetainedStatementMatchEvidence(
     IReadOnlyList<string> RuleIds,
     IReadOnlyList<StatementMatchAllocation> SourceAllocations,
     IReadOnlyList<StatementMatchAllocation> LedgerAllocations,
-    IReadOnlyList<StatementMatchResidual> Residuals);
+    IReadOnlyList<StatementMatchResidual> Residuals)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BankActivityMatchEvidence? BankActivity { get; init; }
+}
 
 /// <summary>Case evidence from the immutable match artifact of the originating run.</summary>
 public sealed record RetainedStatementCaseEvidence(

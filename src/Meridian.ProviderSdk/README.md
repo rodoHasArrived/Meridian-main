@@ -11,6 +11,10 @@ last_reviewed: 2026-09-28
 
 # src/Meridian.ProviderSdk
 
+Use `DataGranularityExtensions.TryParseValue` to check saved backfill intervals before
+resuming. Empty, separator-only and numeric values cannot establish a supported interval.
+Keep the saved request available for inspection when parsing fails.
+
 `OptionsDataUnavailableException` gives options adapters explicit `Unavailable` and `Incomplete`
 outcomes with fixed reason codes and page counts. It distinguishes failed acquisition from a
 successful empty listing while preserving existing `IOptionsChainProvider` signatures and fallback

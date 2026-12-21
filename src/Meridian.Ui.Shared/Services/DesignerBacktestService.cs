@@ -11,6 +11,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Replay;
 using Meridian.Strategies.Artifacts;
 using Meridian.Strategies.Interfaces;
@@ -107,6 +108,8 @@ public sealed class DesignerBacktestService(
         var (costSettings, costPreset) = await ResolveCostPresetAsync(costPresetId, ct).ConfigureAwait(false);
 
         var symbol = document.Universe.Single();
+        // Capture reads the configured host dataset before the running reference exists.
+        using var readLease = await MarketDataEvidenceLock.AcquireReadLeaseAsync(dataRoot, ct).ConfigureAwait(false);
         var snapshot = await CaptureReplayAsync(scope, symbol, from, to, ct).ConfigureAwait(false);
         using var replayDirectory = new ReplayDirectory(snapshot, symbol);
         await replayDirectory.StageAsync(ct).ConfigureAwait(false);

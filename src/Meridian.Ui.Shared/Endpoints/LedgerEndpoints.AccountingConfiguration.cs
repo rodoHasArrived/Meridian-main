@@ -1,3 +1,5 @@
+using Meridian.Application.Subscriptions.HoldingsMigration;
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.AssetOperations;
@@ -239,6 +241,49 @@ public static partial class LedgerEndpoints
         // SEC-005 slice 4c-iii: body-scoped fund EVALUATION (read-permission POST). The fund-scope read
         // gate above is fail-open; this adds the write/evaluate tenant gate so enforcement fails closed.
         .RequireFundScopedWriteTenant();
+
+        app.MapPost("/api/portfolio/activity-exchange/stages/{stageId}/rows/{rowNumber:int}/journal-preview",
+            async (string stageId, int rowNumber, string fundProfileId, Guid? ledgerBookId, string? entityId, HttpContext context) =>
+            {
+                var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                if (!HasLedgerReadPermission(context) || !scope.HasTenantScope || !Meridian.Contracts.Tenancy.TenantReadPredicate.IsResolvedTenant(scope.CompanyId)
+                    || string.IsNullOrWhiteSpace(scope.Actor) || string.IsNullOrWhiteSpace(fundProfileId)
+                    || !await IsBodyFundScopeAccessibleAsync(context, scope, fundProfileId).ConfigureAwait(false))
+                    return EndpointHelpers.Forbidden();
+
+                var rules = ResolveAccountingConfigurationService(context);
+                if (rules is null)
+                    return ServiceUnavailable();
+                var exchange = context.RequestServices.GetRequiredService<AccountActivityExchangeService>();
+                var ct = context.RequestAborted;
+                try
+                {
+                    var stage = await exchange.GetStageAsync(scope.TenantId!, scope.CompanyId!, stageId, ct);
+                    var row = stage?.Rows.SingleOrDefault(r => r.RowNumber == rowNumber);
+                    if (stage is null || row is null)
+                        return Results.NotFound();
+                    if (row.JournalPreview is not { ReviewReason: null, JournalLines.Count: > 0 } draft
+                        || row.Classification != ActivityRegisterClassification.New || stage.AccountId is null)
+                        return Results.Conflict("Only a new, reconciled activity can generate an originating journal.");
+                    var register = await exchange.GetRegisterAsync(scope.TenantId!, scope.CompanyId!,
+                        stage.SourceSystem, stage.AccountId, ct);
+                    if (register.HeadHash != stage.RegisterHeadHash)
+                        return Results.Conflict("Activity changed. Restage before generating a journal.");
+
+                    var workspace = await rules.GetWorkspaceAsync(fundProfileId, ledgerBookId, ct, scope.TenantId, scope.CompanyId);
+                    return Results.Json(AccountingConfigurationService.PreviewMeasuredActivity(workspace, draft,
+                        row.TradeDate!.Value, scope.Actor, new LedgerDimensionSetDto(FundId: fundProfileId, EntityId: entityId),
+                        row.InstrumentId, stage.StageHash + "/" + rowNumber), jsonOptions);
+                }
+                catch (ArgumentException ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+            })
+            .WithName("PreviewAccountActivityJournal")
+            .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageFundStructure)
+            .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports)
+            .RequireFundScopedWriteTenant();
 
         app.MapPost(UiApiRoutes.LedgerAccountingConfigurationPostingRuleDryRun, async (RuleDryRunRequestDto request, HttpContext context) =>
         {

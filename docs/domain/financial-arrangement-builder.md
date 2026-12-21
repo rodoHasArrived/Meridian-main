@@ -1,6 +1,6 @@
 # Financial Arrangement Builder
 
-**Status:** hypothetical calculations, call, put and prepayment scenarios, a floating-rate shift grid, fixing requirements, account funding analysis and portable evidence. No posting authority.
+**Status:** hypothetical calculations, call, put and prepayment scenarios, a floating-rate shift grid, fixing requirements, account funding analysis and portable evidence (optionally with retained call and prepayment scenarios). No posting authority.
 **Owner:** Security Master / Direct Lending (shared contractual cash-flow engine)
 **Reviewed:** 2026-12-16
 
@@ -318,8 +318,14 @@ uses the respective payment dates when discounting each alternative.
 
 In the browser, open **Portfolio → Loan book → Model a hypothetical loan or bond**, choose a supported
 amortizing template, enter the coupon and repayment terms, then elect the annual fee. Its rate uses
-the same unit selector as the coupon. The browser supports equal principal, level payment and the
-interest-only lead-in. Callers can also submit explicit principal installments through the API.
+the same unit selector as the coupon. The browser supports equal principal, level payment, the
+interest-only lead-in and an explicit principal schedule. For an explicit schedule, choose
+**Explicit principal schedule**, then add one dated row per repayment. Amounts stay exact decimal
+strings. The server refuses rows above the principal, outside the term or on duplicate dates; any
+unscheduled principal is a disclosed balloon at maturity. A repayment between payment dates
+reduces the balance from that day, splitting the accrual, and the interest accrued on the repaid
+principal is paid on the next payment date. For example, 100,000 at 6% 30/360 repaying 30,000 on
+2027-06-15 pays 100,000 × 6% × 164/360 + 70,000 × 6% × 196/360 = 5,020 interest on 2028-01-01.
 
 For the five-year example, submit the following body to `POST /api/financial-arrangements/preview`.
 The comparison endpoint accepts the same definition in its `alternatives` array.
@@ -407,6 +413,41 @@ before export. No server draft is retained, and the user-held file is the persis
 
 The builder preview is transient. Download the calculated definition to retain the entered terms and exact decimal strings.
 
+### Retained call and prepayment scenarios
+
+An evidence package can also keep the hypothetical call scenarios and one prepayment scenario
+calculated for the same arrangement. The export request gains an optional `scenarios` member:
+`{ "calls": { "exerciseDates", "discountRate", "discountRateUnit" }, "prepayment": { "prepayments": [{ "date", "amount" }], "application", "discountRate", "discountRateUnit" } }`.
+A selection carries no definition, as-of date, cutoff, rate scenario or curve pins of its own. It
+always uses the packet's own values, so a retained scenario cannot describe different terms. The
+prepayment `application` election is required and is never defaulted.
+
+Export calculates each selected scenario once against the same installed calendars and resolved
+curves as the preview. A scenario is retained only if it calculates completely with no error or
+unsupported diagnostic. Its base case (the to-maturity call projection, or the contractual
+prepayment projection) must also have the same engine output hash as the retained preview. Call
+scenarios run without forward curves, so a curve-dependent floating preview cannot retain them.
+Otherwise the whole export is refused; a partial or clipped scenario is never saved. A packet with
+scenarios uses schema version 2 (`FinancialArrangementEvidence.ScenarioSchemaVersion`). A packet
+without them is still version 1, with unchanged bytes and digest, because the `scenarios` member is
+omitted when absent.
+
+Replay recalculates every retained scenario from the packet's definition and retained calendar and
+curve snapshots, under the packet's calculation culture. It compares the complete scenario JSON,
+including cash lines, totals, deltas, applied prepayments, present values and diagnostics. A forged
+result or selection is refused with `EvidenceScenarioMismatch`, even when the content digest was
+recomputed to match. So is a schema version that disagrees with scenario presence, or a selection
+without its result. Retained scenarios remain hypothetical: not a confirmed redemption or prepayment,
+not option value or fair value, not postable and without transaction authority. Annual
+opening-balance fee arrangements still cannot be exported; adding a scenario does not bypass that
+refusal.
+
+In the browser, after **Project hypothetical calls** or **Project hypothetical prepayment**
+calculates, the evidence section offers **Include the calculated …** (checked by default). Changing
+any scenario input withdraws the scenario from the download until it is recalculated. Opening a
+package with retained scenarios shows them under **Saved hypothetical scenarios** only after the
+server has reproduced them.
+
 A definition electing the opening-balance charge uses source version
 `financial-arrangement-opening-balance-fee-v1`. The engine output hash covers the underlying
 loan projection. Reproduce fee obligations using the definition, fee methodology, request and
@@ -425,12 +466,13 @@ All routes require View Security Master or View Direct Lending and change nothin
 - `POST /api/financial-arrangements/obligation-ladder` — `{ "arrangements": [...], "asOfDate", "bucket": "Month" | "Quarter" | "Year", "knowledgeCutoff", "rateScenario", "curvePins" }`; one to 25 arrangements, `asOfDate` required.
 - `POST /api/financial-arrangements/amendments/preview` — `{ "original": {...}, "amendment": { "effectiveDate", "reason", "newRate", "newMaturityDate" } }`
 - `POST /api/financial-arrangements/revisions/history` — `{ "original": {...}, "originalRecordedOn", "amendments": [{ "revisionId", "recordedOn", "amendment": {...} }], "asRecordedOn", "knowledgeCutoff" }`; at most 50 amendments.
-- `POST /api/financial-arrangements/evidence/export` — the same request as preview; returns the complete package as JSON bytes after successful calculation and reproduction.
+- `POST /api/financial-arrangements/evidence/export` — the same request as preview, plus an optional `scenarios` selection (see *Retained call and prepayment scenarios*); returns the complete package as JSON bytes after successful calculation and reproduction.
 - `POST /api/financial-arrangements/call-scenarios` — `{ "definition": {...}, "asOfDate", "exerciseDates", "discountRate", "discountRateUnit" }`
 - `POST /api/financial-arrangements/fixing-requirements` — the same request as preview.
 - `POST /api/financial-arrangements/put-scenarios` — `{ "definition": {...}, "asOfDate", "knowledgeCutoff", "exerciseDates", "discountRate", "discountRateUnit" }`
 - `POST /api/financial-arrangements/rate-shifts` — `{ "definition": {...}, "asOfDate", "knowledgeCutoff", "curvePins" }`; floating templates only.
 - `POST /api/financial-arrangements/prepayment-scenario` — `{ "definition": {...}, "prepayments": [{ "date", "amount" }], "application": "PreserveInstallments" | "RecastInstallments", "asOfDate", "knowledgeCutoff", "discountRate", "discountRateUnit", "rateScenario", "curvePins" }`
+- `POST /api/financial-arrangements/break-even` — `{ "baseline": {...}, "alternative": {...}, "term": "FixedRate" | "FloatingSpread" | "UpfrontFee", "discountRate", "discountRateUnit", "knowledgeCutoff", "rateScenario", "curvePins" }`; returns the solved value in the alternative's unit, the three discounted totals, the residual and a solved hypothetical definition.
 - `POST /api/financial-arrangements/evidence/replay` — `{ "packageJson": "<original file text>" }`; returns `verified`, `packet`, `replay` and diagnostics. Monetary operands in this response are exact strings.
 
 The base engine contract carries principal and coupon economics. Arrangement-level fees are
@@ -518,12 +560,71 @@ For a USD 100,000 two-year bullet at 6% with annual 30/360 accrual and a 1% upfr
 projected payments are USD 1,000 at inception, USD 6,000 in year one and USD 106,000 at maturity.
 An explicitly selected zero-rate discount yields a USD 113,000 economic liability value.
 
+## Payment-in-kind interest
+
+`ArrangementCapitalizedInterestTerms` states the percent of every accrual period's interest that is
+added to principal at the accrual end instead of being paid (`capitalizedSharePercent`, above 0 and
+at most 100; the unit is in the name so the share is never read as a fraction). The builder maps it
+onto the engine's existing `PikFraction`, so later interest accrues on the accreted balance and the
+final bullet repays original principal plus everything capitalized. Each capitalization is its own
+`CapitalizedInterest` line with basis `CapitalizedNotCash`; totals, present value, effective annual
+cost and the obligation ladder already exclude it from cash, so it is counted once, inside repaid
+principal. The term is omitted from JSON when absent, so earlier definitions keep their hashes and
+evidence packets.
+
+Supported on `fixed-rate-bullet` and on `floating-rate-loan` with bullet repayment. Refused rather
+than approximated: amortizing repayment (how capitalized amounts amortize is a separate term), call
+provisions and holder puts (a call or put price in percent of par does not say whether par is
+original or accreted), a prepayment right (coverage of capitalized interest is unstated), a negative
+fixed rate or revision, a floating PIK without a floor that keeps the all-in rate at or above zero
+(an all-in floor of at least zero, or a reference-rate floor plus the lowest stated spread of at
+least zero), and a resolved schedule whose final principal payment precedes a capitalization (for
+example `Preceding` with unadjusted accruals, `CapitalizedInterestAfterFinalRepayment`). A borrower
+PIK toggle is not represented. In the obligation ladder, principal repaid on or after a
+curve-dependent capitalization, and later interest on the accreted balance, are labelled
+`ProjectedFromCurve`. The `CapitalizedInterest` capability is stated only for PIK definitions and leaves PIK
+income recognition, accretion accounting and impairment undetermined.
+
+Worked example: USD 100,000 at 10% for three annual 30/360 periods with 50% PIK pays 5,000, 5,250
+and 5,512.50 in cash, capitalizes the same amounts, and repays 115,762.50 at maturity: 131,525 of
+cash in total. At 100% PIK nothing is paid until 133,100 (100,000 × 1.1³) at maturity.
+
+## Break-even terms
+
+`FinancialArrangementBreakEvenSolver.Solve` answers “what would this alternative have to charge to
+cost the same as the baseline?”. It varies one alternative term, the fixed rate, the floating
+spread or an additional fixed-amount upfront fee (`break-even-upfront-fee`), until the alternative's
+discounted payments equal the baseline's at one stated analytical discount rate. Discounting is the
+comparison's own present value (annual compounding over Act/365F years from the common start date;
+capitalized interest excluded), and every evaluation is a full builder preview, so fees, fixings,
+curves and PIK are exactly what a preview of the solved definition shows.
+
+Both arrangements must advance the same principal on the same start date in the same currency and
+from the same perspective; the discount rate and its unit are required. A rate or spread is
+searched between 0% and 100% by bisection and reported to sixteen decimal places of a fraction, in
+the alternative's own rate unit; an upfront fee is the start-date gap rounded to the cent. The solved
+definition is recalculated and its residual is reported against a bound of a cent per cash date; a
+residual above the bound is a blocking `BreakEvenResidualAboveTolerance` error, so the result is not
+solved and its terms cannot be added to the comparison. The request's `term` is required; an omitted
+term is refused with 400 rather than defaulting. The response writes decimals as exact strings so the
+solved definition round-trips through the browser unchanged.
+A dearer alternative has no nonnegative fee, an alternative dearer even at 0% or unable to reach
+the baseline at 100% (for example under a binding cap) has no break-even in range, and a fixed
+alternative with dated rate revisions is refused because the rate to solve is ambiguous.
+
+Worked examples, discounting at 6% over whole years: a 6% two-year bullet with a 1% upfront fee
+discounts to 101,000, so a fee-free alternative breaks even at
+6% + 1,000 / (100,000 × (1/1.06 + 1/1.06²)) = 6.5454369%; a 5.5% alternative needs an upfront fee of
+100,000 × 0.5% × (1/1.06 + 1/1.06²) = 916.70 against a fee-free 6%. The result is analytical: it is
+not a price, an offer, a recommendation or fair value, and the browser only adds the solved terms
+to the comparison when the analyst chooses to.
+
 ## Not supported
 
 Fair value, option value, exercise probability or optimization, call and put scenarios with periodic or exit fees, partial calls or puts,
 puts on loan templates, non-parallel or explicit-path rate stresses, separate bounds on both the reference and the all-in rate, mid-period spread steps, spread steps on fixed-rate templates, notice-period modeling, prepayment between payment dates, prepayment scenarios with periodic or exit fees, behavioural prepayment speeds on arrangements, risk and exposure, inclusion of the
 arrangement obligation ladder in governed treasury or account cash forecasts, reporting-currency
-conversion of the ladder, accounting accrual or fee amortization, drawdowns and revolving balances, commitment
+conversion of the ladder, accounting accrual or fee amortization, PIK toggles or PIK with amortization, calls, puts or prepayment, break-even solves of more than one term, drawdowns and revolving balances, commitment
 fees, multi-currency or multi-leg arrangements, server persistence or lossless editing of imported
 drafts, document ingestion, and any
 transaction authority.
@@ -577,7 +678,23 @@ JavaScript integer precision and malformed/tampered package refusal.
 required fields, duplicate/unknown terms, exact decimal admission, explicit zero and numeric exponents.
 `FinancialArrangementEvidenceEndpointTests` exercises export, file persistence, a fresh HTTP host,
 replay and the existing comparison consumer, plus cutoff/currency/permission/cancellation failures.
+`FinancialArrangementEvidenceScenarioTests` adds hand-worked retained call scenarios (108,000 and
+114,000 against 118,000 to maturity) and a retained prepayment scenario (interest 11,400, fee 600,
+total 112,000). It covers byte-identical re-export, unchanged version 1 packets, refusal of forged
+results and selections with recomputed digests, schema/presence disagreement, clipped prepayments,
+non-callable selections and strict admission of the `scenarios` request member. The endpoint tests
+retain a floating prepayment scenario (interest 1,250 then 631.94444444) and replay it on a host
+without the curve. `Preview_ExplicitRepaymentBetweenPaymentDates_SplitsAccrualAndPaysInterestOnTheNextPaymentDate`
+fixes the mid-period explicit repayment methodology, and the browser builder tests cover the
+installment editor.
 The browser evidence panel and API tests verify raw-byte preservation and stale-result rejection.
+`FinancialArrangementCapitalizedInterestTests` adds hand-worked half and full PIK, borrower signs,
+floating PIK with a zero floor, JSON and capability stability without PIK, nine refused combinations
+and an evidence round trip. `FinancialArrangementBreakEvenTests` adds hand-worked rate, fee, spread,
+basis-point and PIK break-evens, a binding cap, out-of-range and dearer-alternative refusals and
+nine comparability refusals. `FinancialArrangementBreakEvenEndpointTests` (`Meridian.Tests`) covers
+the route, PIK terms over HTTP and permissions, and `financial-arrangement-break-even-panel.test.tsx`
+covers the browser solver and PIK authoring.
 The [implementation assessment](../engineering/financial-arrangement-replay-assessment.md) records
 the reviewed baseline, ownership, opportunity portfolio, selected scope and executed validation.
 `FinancialArrangementPutAndRateShiftTests` (`Meridian.Contracts.UnitTests`) adds hand-worked put and

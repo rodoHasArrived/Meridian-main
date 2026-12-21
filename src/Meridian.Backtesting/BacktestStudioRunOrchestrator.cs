@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Workstation;
+using Meridian.Storage;
+using Meridian.Storage.Lifecycle;
 using Meridian.Strategies.Artifacts;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
@@ -19,6 +21,7 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
     private readonly ILogger<BacktestStudioRunOrchestrator> _logger;
     private readonly IReadOnlyDictionary<StrategyRunEngine, IBacktestStudioEngine> _engines;
     private readonly StrategyArtifactRegistry? _artifacts;
+    private readonly string? _hostRoot;
     private readonly ConcurrentDictionary<string, BacktestStudioRunHandle> _runHandles = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Task> _monitorTasks = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _shutdown = new();
@@ -27,7 +30,8 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
         IStrategyRepository repository,
         IEnumerable<IBacktestStudioEngine> engines,
         ILogger<BacktestStudioRunOrchestrator> logger,
-        StrategyArtifactRegistry? artifacts = null)
+        StrategyArtifactRegistry? artifacts = null,
+        StorageOptions? storage = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -35,6 +39,7 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
 
         _engines = engines.ToDictionary(static engine => engine.Engine);
         _artifacts = artifacts;
+        _hostRoot = storage is null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(storage.RootPath));
     }
 
     /// <summary>
@@ -67,6 +72,14 @@ public sealed class BacktestStudioRunOrchestrator : IAsyncDisposable
                 request.Parameters ?? new Dictionary<string, string>(), request.NativeRequest, request.DatasetReference);
             artifactId = await _artifacts.RetainAsync(artifact, ct).ConfigureAwait(false);
         }
+
+        // A native engine can begin reading before StartAsync returns the ID needed to record
+        // its running dependency. External engines and isolated callers have no host lease.
+        using var readLease = engine is MeridianNativeBacktestStudioEngine && _hostRoot is not null
+            && string.Equals(_hostRoot, Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.NativeRequest.DataRoot)),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            ? await MarketDataEvidenceLock.AcquireReadLeaseAsync(_hostRoot, ct).ConfigureAwait(false)
+            : null;
         var handle = await engine.StartAsync(request, ct).ConfigureAwait(false);
 
         var entry = StrategyRunEntry.StartWithEvidence(

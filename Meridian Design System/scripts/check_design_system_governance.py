@@ -63,6 +63,8 @@ def strip_comments(src):
 def blank_comments(src):
     return strip_comments(src).splitlines()
 
+MIRRORED_GUIDES = ("BRAND_GUIDELINES.md", "CONTENT_FUNDAMENTALS.md", "ICONOGRAPHY.md", "PATTERNS.md", "VISUAL_FOUNDATIONS.md")
+
 class Document(HTMLParser):
     def __init__(self, text):
         super().__init__(convert_charrefs=True)
@@ -268,7 +270,19 @@ class Audit:
                 for route in re.findall(r'["\'](\.\./[^"\'<>]+\.dc\.html)["\']', text):
                     target = self.target(owner, route)
                     if target is not None and not target.exists(): self.add("routes", owner, f"Broken route {route}")
+    def mirrored_guide_checks(self):
+        """A guide kept at the package root and under guidelines/ is one text.
+
+        The root copies are the agent and export entry points; the guidelines/ copies are what the
+        guideline index links. They drifted once — the root pattern guide went on recommending
+        retired exports — so a pair that both exist must be byte-identical.
+        """
+        for name in MIRRORED_GUIDES:
+            root_copy, guide_copy = self.root / name, self.root / "guidelines" / name
+            if root_copy.is_file() and guide_copy.is_file() and root_copy.read_bytes() != guide_copy.read_bytes():
+                self.add("mirror", root_copy, f"Differs from guidelines/{name}; edit both copies to the same text")
     def package_checks(self):
+        self.mirrored_guide_checks()
         retired_path = self.root / "api/retired-exports.json"
         for name, record in sorted(self.retired.items()):
             if not isinstance(record, dict):

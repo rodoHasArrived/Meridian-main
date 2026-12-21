@@ -1,3 +1,4 @@
+using Actions = Meridian.FSharp.Ledger.CorporateActions;
 using Meridian.Backtesting.Engine;
 using Meridian.Contracts.SecurityMaster;
 
@@ -23,8 +24,7 @@ internal sealed partial class SimulatedPortfolio
             return;
         var factor = item.Action.SplitRatio!.Value;
         if (_accounts.Values.Any(account =>
-                account.Positions.GetValueOrDefault(item.Symbol) * factor is var quantity &&
-                (quantity < 0 || quantity != decimal.Truncate(quantity) || quantity > long.MaxValue)))
+                !Actions.SupportsWholeShareSplit(account.Positions.GetValueOrDefault(item.Symbol), factor)))
             throw new NotSupportedException($"Split '{item.Action.CorpActId}' requires integral long-share entitlements in canonical replay.");
         ApplyAssetEvent(new AssetEvent(
             At(item.Action.ExDate), item.Symbol, AssetEventType.Split,
@@ -45,7 +45,7 @@ internal sealed partial class SimulatedPortfolio
             var shares = account.Positions.GetValueOrDefault(item.Symbol);
             if (shares <= 0)
                 continue;
-            var amount = shares * item.Action.DividendPerShare!.Value;
+            var amount = Actions.Dividend(shares, item.Action.DividendPerShare!.Value);
             var accountId = account.Account.AccountId;
             PostCanonicalDividend(item, contentHash, "declaration", account,
                 _chart.Resolve(LedgerAccountRole.DividendReceivable, accountId, SimulationKey(item.Symbol)),
