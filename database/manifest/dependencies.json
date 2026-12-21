@@ -73786,6 +73786,25 @@
       "target": "database:asset_operations.book_position_projections"
     },
     {
+      "constraint": "position_projection_lineages_position_id_fkey",
+      "kind": "foreign-key",
+      "label": "position_id",
+      "source": "database:asset_operations.position_projection_lineages",
+      "target": "database:asset_operations.book_position_projections"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:asset_operations.position_projection_lineages_position_id_fkey on asset_operations.position_projection_lineages",
+      "target": "database:asset_operations.book_position_projections.position_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:asset_operations.position_projection_lineages_position_id_fkey on asset_operations.position_projection_lineages",
+      "target": "database:asset_operations.book_position_projections_pkey"
+    },
+    {
       "constraint": "fk_bank_transactions_pending_payment",
       "kind": "foreign-key",
       "label": "pending_payment_id",
@@ -82990,6 +83009,12 @@
       "label": "",
       "source": "schema:asset_operations",
       "target": "database:asset_operations.position_economic_state_projections"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:asset_operations",
+      "target": "database:asset_operations.position_projection_lineages"
     },
     {
       "kind": "hosts-migration-module",
@@ -115302,6 +115327,17 @@
       "id": "database:asset_operations.position_economic_state_projections.version",
       "kind": "database-object",
       "label": "asset_operations.position_economic_state_projections.version"
+    },
+    {
+      "id": "database:asset_operations.position_projection_lineages",
+      "kind": "database-table",
+      "label": "asset_operations.position_projection_lineages",
+      "schema": "asset_operations"
+    },
+    {
+      "id": "database:asset_operations.position_projection_lineages_position_id_fkey on asset_operations.position_projection_lineages",
+      "kind": "database-object",
+      "label": "asset_operations.position_projection_lineages_position_id_fkey on asset_operations.position_projection_lineages"
     },
     {
       "id": "database:asset_operations.ux_book_position_projection_scope",

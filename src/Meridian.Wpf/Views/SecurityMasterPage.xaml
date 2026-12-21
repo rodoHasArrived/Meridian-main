@@ -221,7 +221,7 @@
                                 Command="{Binding RefreshWorkflowCommand}"
                                 Style="{StaticResource GhostButtonStyle}"
                                 Margin="0,0,8,8" />
-                        <Button Content="Backfill Trading Parameters"
+                        <Button Content="Backfill Polygon Round Lots"
                                 Command="{Binding BackfillTradingParamsCommand}"
                                 IsEnabled="{Binding IsBackfillingTradingParams, Converter={StaticResource InvertBoolConverter}}"
                                 Style="{StaticResource SecondaryButtonStyle}"
@@ -1690,7 +1690,7 @@
                                     HorizontalAlignment="Stretch"
                                     Margin="0,0,0,8"
                                     Visibility="{Binding HasSelectedSecurity, Converter={StaticResource BoolToVisibilityConverter}}" />
-                            <Button Content="Backfill Trading Parameters"
+                            <Button Content="Backfill Polygon Round Lots"
                                     Command="{Binding BackfillTradingParamsCommand}"
                                     Style="{StaticResource GhostButtonStyle}"
                                     HorizontalAlignment="Stretch"

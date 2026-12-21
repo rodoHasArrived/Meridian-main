@@ -71,7 +71,7 @@ internal static partial class SecurityMasterMapping
         => new(
             SecurityId.NewSecurityId(record.SecurityId),
             ToSecurityStatus(record.Status),
-            ToCommonTerms(record.CommonTerms),
+            ToCommonTerms(record.CommonTerms, SecurityKindMappingMode.Read),
             ToFSharpList(record.Identifiers.Select(ToIdentifier)),
             ToSecurityKind(record.AssetClass, record.AssetSpecificTerms, record.CommonTerms),
             record.Version,
@@ -278,7 +278,7 @@ internal static partial class SecurityMasterMapping
             SecurityIdentifierNormalizer.NormalizeProvider(identifier.Provider));
     }
 
-    private static CommonTerms ToCommonTerms(JsonElement json)
+    private static CommonTerms ToCommonTerms(JsonElement json, SecurityKindMappingMode mode = SecurityKindMappingMode.Write)
         => new(
             GetRequiredString(json, "displayName"),
             GetRequiredString(json, "currency"),
@@ -290,7 +290,8 @@ internal static partial class SecurityMasterMapping
             ToOption(GetOptionalString(json, "primaryListingMic")),
             ToOption(GetOptionalString(json, "countryOfIncorporation")),
             ToOption(GetOptionalInt(json, "settlementCycleDays")),
-            ToOption(GetOptionalString(json, "holidayCalendarId")));
+            ToOption(GetOptionalString(json, "holidayCalendarId")),
+            ToOption(GetOptionalInt(json, "roundLotSize", mode)));
 
     /// <summary>
     /// Distinguishes command mapping (create/amend requests) from record reconstruction. Write
