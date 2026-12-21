@@ -85,6 +85,9 @@ revisions and include the requested warm-up when assessing a frozen population.
 `StrategyBuilderResearchService.ProviderSensitivityAsync` compares actual source-restricted
 replays. `StrategyBuilderProviderImpact` separates equity and simulated fills from terminal
 agreement. Both the response and revision-bound advisory review use those measurements.
+For each pair, the engine can retain the earliest disputed and one-sided closes, a
+one-sided rule entry and a differing exit. The two prices travel as decimal strings.
+Older records can lack these examples. Never reconstruct them from current bars.
 See the [study methodology and upgrade notes](../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
 
 ## Purpose

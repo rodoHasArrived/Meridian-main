@@ -183,6 +183,13 @@ public sealed partial class StrategyBuilderResearchService
             || warning.Contains("bars came from", StringComparison.Ordinal))
             .Select(warning => $"As stored: {warning}");
 
+    // The retained example must satisfy exactly the same unrounded test as the study.
+    internal static decimal CloseDifferenceBasisPoints(decimal leftClose, decimal rightClose)
+    {
+        var average = (leftClose + rightClose) / 2m;
+        return average == 0m ? 0m : Math.Abs(leftClose - rightClose) / Math.Abs(average) * 10_000m;
+    }
+
     /// <summary>Sets two finished runs of the same request against each other.</summary>
     internal static StrategyBuilderProviderComparison Compare(
         string first,
@@ -196,8 +203,12 @@ public sealed partial class StrategyBuilderResearchService
         var prices = new List<StrategyBuilderProviderPriceDifference>();
         var disputed = new HashSet<DateOnly>();
         var oneSided = new HashSet<DateOnly>();
+        // Pick a single example across the entire pair. Definition order breaks same-day ties.
+        StrategyBuilderProviderCloseObservation? firstDispute = null, firstMissing = null;
         foreach (var instrument in definition.Instruments.Where(instrument => !string.IsNullOrWhiteSpace(instrument.Alias)))
         {
+            ct.ThrowIfCancellationRequested();
+            var symbol = instrument.Symbol.Trim().ToUpperInvariant();
             var left = Closes(a.Daily, instrument.Alias);
             var right = Closes(b.Daily, instrument.Alias);
             int shared = 0, differing = 0;
@@ -205,34 +216,49 @@ public sealed partial class StrategyBuilderResearchService
             DateOnly? widestDate = null;
             foreach (var (date, leftClose) in left)
             {
+                ct.ThrowIfCancellationRequested();
                 if (!right.TryGetValue(date, out var rightClose))
                 {
                     oneSided.Add(date);
+                    if (firstMissing is null || date < firstMissing.Date)
+                        firstMissing = new(date, instrument.Alias, symbol, leftClose, null);
                     continue;
                 }
 
                 shared++;
-                var average = (leftClose + rightClose) / 2m;
-                var difference = average == 0m ? 0m : Math.Abs(leftClose - rightClose) / Math.Abs(average) * 10_000m;
+                var difference = CloseDifferenceBasisPoints(leftClose, rightClose);
                 if (difference > toleranceBasisPoints)
                 {
                     differing++;
                     disputed.Add(date);
+                    if (firstDispute is null || date < firstDispute.Date)
+                        firstDispute = new(date, instrument.Alias, symbol, leftClose, rightClose);
                 }
 
                 if (widest is null || difference > widest)
                     (widest, widestDate) = (difference, date);
             }
 
-            var onlyRight = right.Keys.Where(date => !left.ContainsKey(date)).ToArray();
-            oneSided.UnionWith(onlyRight);
+            var onlyRight = 0;
+            foreach (var (date, rightClose) in right)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (left.ContainsKey(date))
+                    continue;
+
+                onlyRight++;
+                oneSided.Add(date);
+                if (firstMissing is null || date < firstMissing.Date)
+                    firstMissing = new(date, instrument.Alias, symbol, null, rightClose);
+            }
+
             prices.Add(new StrategyBuilderProviderPriceDifference(
                 instrument.Alias,
-                instrument.Symbol.Trim().ToUpperInvariant(),
+                symbol,
                 shared,
                 differing,
                 left.Count - shared,
-                onlyRight.Length,
+                onlyRight,
                 widest is { } value ? Math.Round(value, 2) : null,
                 widestDate,
                 widestDate is { } day ? left[day] : null,
@@ -249,6 +275,7 @@ public sealed partial class StrategyBuilderResearchService
         {
             foreach (var (key, trade) in mine)
             {
+                ct.ThrowIfCancellationRequested();
                 if (theirs.ContainsKey(key))
                     continue;
                 var cause = disputed.Contains(key.EntryDate) ? StrategyBuilderProviderDifferenceCause.PriceDisputedThatDay
@@ -263,9 +290,27 @@ public sealed partial class StrategyBuilderResearchService
         var onlyFirst = differences.Count(difference => difference.TakenBy == first);
         var onlySecond = differences.Count - onlyFirst;
         var sharedEntries = leftTrades.Count - onlyFirst;
-        var exitDifferences = leftTrades.Count(pair =>
-            rightTrades.TryGetValue(pair.Key, out var other)
-            && (other.ExitDate != pair.Value.ExitDate || !string.Equals(other.ExitReason, pair.Value.ExitReason, StringComparison.Ordinal)));
+        var listedEntries = differences
+            .OrderBy(difference => difference.EntryDate)
+            .ThenBy(difference => difference.Rule, StringComparer.Ordinal)
+            .ThenBy(difference => difference.TakenBy, StringComparer.Ordinal)
+            .Take(MaxListedEntryDifferences)
+            .ToArray();
+        var exitDifferences = 0;
+        StrategyBuilderProviderExitObservation? firstExit = null;
+        foreach (var (key, trade) in leftTrades)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!rightTrades.TryGetValue(key, out var other)
+                || (trade.ExitDate == other.ExitDate && string.Equals(trade.ExitReason, other.ExitReason, StringComparison.Ordinal)))
+                continue;
+
+            exitDifferences++;
+            var observation = new StrategyBuilderProviderExitObservation(key.Rule, key.EntryDate,
+                trade.ExitDate, trade.ExitReason, other.ExitDate, other.ExitReason);
+            if (observation.Date is { } date && (firstExit is null || date < firstExit.Date))
+                firstExit = observation;
+        }
 
         var (summaryA, summaryB) = (a.Summary!, b.Summary!);
         var netDifference = summaryB.NetPnl - summaryA.NetPnl;
@@ -289,15 +334,16 @@ public sealed partial class StrategyBuilderResearchService
             OppositeSigns(summaryA.NetPnl, summaryB.NetPnl),
             contributionSign,
             prices,
-            [
-                .. differences
-                    .OrderBy(difference => difference.EntryDate)
-                    .ThenBy(difference => difference.Rule, StringComparer.Ordinal)
-                    .ThenBy(difference => difference.TakenBy, StringComparer.Ordinal)
-                    .Take(MaxListedEntryDifferences)
-            ])
+            listedEntries)
         {
-            Impact = StrategyBuilderProviderImpact.Measure(a, b, ct)
+            Impact = StrategyBuilderProviderImpact.Measure(a, b, ct) with
+            {
+                FirstDisputedClose = firstDispute,
+                FirstOneSidedClose = firstMissing,
+                FirstOneSidedEntry = listedEntries.FirstOrDefault() is { } entry
+                    ? new(entry.EntryDate, entry.Rule, entry.TakenBy) : null,
+                FirstDifferentExit = firstExit
+            }
         };
     }
 

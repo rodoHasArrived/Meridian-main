@@ -123,8 +123,23 @@ describe("rate-unit repair queue", () => {
     expect(screen.getByRole("button", { name: "Approve reviewed records" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Inspect impact for Synthetic CD" }));
     await user.click(screen.getByRole("button", { name: "Inspect retained impact contents" }));
+    expect(screen.getByRole("button", { name: "Approve reviewed records" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Inspect impact for Synthetic CD" }));
+    expect(screen.getByRole("button", { name: "Approve reviewed records" })).toBeDisabled();
+    expect(screen.getByText("Inspection required")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Inspect retained impact contents" }));
     await user.click(screen.getByRole("button", { name: "Approve reviewed records" }));
     expect(onCommand).toHaveBeenCalledWith("approve", { expectedVersion: 1, reviewer: null, rationale: "Reviewed original evidence and impact." });
+  });
+  it("blocks a duplicated receipt from satisfying review for two distinct corrections", () => {
+    const batch = retainedBatch();
+    batch.items[0] = { ...batch.items[0], state: "Submitted", revisionId: "revision-1", impactReceiptId: "same-receipt" };
+    batch.items.push({ ...batch.items[0], securityId: "other-security", revisionId: "revision-2", displayName: "Other CD" });
+    batch.actions = [{ command: "Approve", enabled: true, disabledReason: null }];
+    renderWithRouter(<RateRepairBatchReview batch={batch} busy={null} needsRefresh={false} onCommand={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Multiple records reference the same impact receipt");
+    expect(screen.getByRole("button", { name: "Inspect impact for Synthetic CD" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Approve reviewed records" })).toBeDisabled();
   });
   it("keeps approval blocked when a loaded impact belongs to a different security", async () => {
     const user = userEvent.setup(); const onCommand = vi.fn(); const batch = retainedBatch();

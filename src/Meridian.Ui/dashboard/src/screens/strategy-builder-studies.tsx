@@ -213,6 +213,7 @@ export function StrategyBuilderStudiesPanel({ studies, onApplyParameters }: {
       </CardHeader>
       <CardContent className="p-4">
         <Tabs
+          className="grid-cols-1"
           value={active}
           tabs={TABS.map((item) => ({ ...item, disabled: studies.running !== null && studies.running !== item.id }))}
           onValueChange={(value) => {

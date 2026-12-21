@@ -14,9 +14,12 @@ export interface ApiRequestOptions {
   signal?: AbortSignal;
   /** Disable development fixtures for authoritative or security-sensitive read paths. */
   allowDevelopmentFallback?: boolean;
-  /** Evidence reads require an uncached HTTP 200 without fixture substitution or partial content. */
+  /** Evidence reads require a direct, uncached HTTP 200 with a complete, non-null body. */
   requireCompleteResponse?: boolean;
 }
+
+/** Only GET readers that need original JSON tokens opt into a response decoder. */
+type JsonReadOptions<T> = ApiRequestOptions & { decodeJson?: (body: string) => T };
 
 let developmentFixtureUsage = false;
 
@@ -28,10 +31,10 @@ export function hasDevelopmentFixtureUsage() {
   return developmentFixtureUsage;
 }
 
-export async function getJson<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+export async function getJson<T>(path: string, options: JsonReadOptions<T> = {}): Promise<T> {
   const response = await fetch(path, {
     signal: options.signal,
-    ...(options.requireCompleteResponse ? { cache: "no-store" as const } : {}),
+    ...(options.requireCompleteResponse ? { cache: "no-store" as const, redirect: "error" as const } : {}),
     headers: {
       Accept: "application/json"
     }
@@ -50,14 +53,19 @@ export async function getJson<T>(path: string, options: ApiRequestOptions = {}):
   }
 
   const fixtureResponse = response.headers?.get?.(developmentFixtureHeader) === "true";
-  if (options.requireCompleteResponse && (response.status !== 200 || fixtureResponse || response.headers?.has?.("content-range"))) {
+  if (options.requireCompleteResponse && (response.status !== 200 || response.redirected ||
+    fixtureResponse || response.headers?.has?.("content-range"))) {
     throw new ApiResponseFormatError(path, new Error("Expected a complete response from the service."));
   }
   if (fixtureResponse) {
     markDevelopmentFixtureUsage();
   }
 
-  return readJsonResponse<T>(path, response);
+  const result = await readJsonResponse<T>(path, response, options.decodeJson);
+  if (options.requireCompleteResponse && result == null) {
+    throw new ApiResponseFormatError(path, new Error("The service returned no evidence."));
+  }
+  return result;
 }
 
 const developmentFallbackStatuses = new Set([404, 500, 502, 503, 504]);
@@ -158,7 +166,7 @@ export async function apiPostFileBody<T>(path: string, body: Blob, options: ApiR
   return readJsonResponse<T>(path, response);
 }
 
-export function apiGetJson<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+export function apiGetJson<T>(path: string, options: JsonReadOptions<T> = {}): Promise<T> {
   return getJson<T>(path, options);
 }
 
@@ -278,9 +286,17 @@ function readCookie(name: string): string | undefined {
   return decodeURIComponent(cookie.slice(prefix.length));
 }
 
-async function readJsonResponse<T>(path: string, response: Response): Promise<T> {
+async function readJsonResponse<T>(path: string, response: Response, decodeJson?: (body: string) => T): Promise<T> {
   if (response.status === 204 || response.status === 205) {
     return null as T;
+  }
+
+  if (decodeJson) {
+    try {
+      return decodeJson(await response.text());
+    } catch (error) {
+      throw new ApiResponseFormatError(path, error);
+    }
   }
 
   const textFallback = typeof response.clone === "function" ? response.clone() : response;

@@ -237,7 +237,8 @@ public sealed partial class StrategyBuilderEvidenceStore
             StrategyBuilderEvidenceKind.Sweep => record.Sweep is not null,
             StrategyBuilderEvidenceKind.SourceAgreement => record.SourceAgreement is { Sources: not null, Comparisons: not null } study
                 && study.Sources.All(static source => source is { Source: not null })
-                && study.Comparisons.All(static pair => pair is { First: not null, Second: not null })
+                && study.Comparisons.All(pair => pair is { First: not null, Second: not null }
+                    && SourceExamplesIntact(record, study, pair))
                 && (study.StoredSources is null || study.StoredSources.All(static source => source is not null)),
             _ => false
         }
@@ -245,6 +246,72 @@ public sealed partial class StrategyBuilderEvidenceStore
         && IsValidRecordId(record.EvidenceId)
         && string.Equals(record.DefinitionRevision, StrategyDefinitionStore.ComputeRevision(record.Definition), StringComparison.Ordinal)
         && string.Equals(record.EconomicFingerprint, StrategyDefinitionStore.ComputeEconomicFingerprint(record.Definition), StringComparison.Ordinal);
+
+    // Older files can have totals alone. An example, when retained, must agree with the
+    // recorded runs, definition and study window. Never fill gaps from today's storage.
+    private static bool SourceExamplesIntact(StrategyBuilderEvidenceRecord record,
+        StrategyBuilderSourceEvidence study, StrategyBuilderSourcePairEvidence pair)
+    {
+        if (pair.Impact is not { } impact || impact is
+            { FirstDisputedClose: null, FirstOneSidedClose: null, FirstOneSidedEntry: null, FirstDifferentExit: null })
+            return true;
+
+        bool Ran(string name) => !string.IsNullOrWhiteSpace(name)
+            && study.Sources.Any(run => run.Source == name && run.Status == StrategyBuilderProviderRunStatus.Ran);
+        bool InWindow(DateOnly date) => date >= record.Assumptions.From && date <= record.Assumptions.To;
+        bool KnownClose(StrategyBuilderProviderCloseObservation point) =>
+            InWindow(point.Date) && !string.IsNullOrWhiteSpace(point.Alias) && !string.IsNullOrWhiteSpace(point.Symbol)
+            && record.Definition?.Instruments?.Any(item => item is not null && item.Alias == point.Alias
+                && item.Symbol?.Trim().ToUpperInvariant() == point.Symbol) == true;
+        bool KnownEntry(string rule, DateOnly date) => InWindow(date) && !string.IsNullOrWhiteSpace(rule)
+            && record.Definition?.Rules?.Any(item => item?.Name == rule) == true;
+
+        if (pair.First == pair.Second || !Ran(pair.First) || !Ran(pair.Second)
+            || study.PriceToleranceBasisPoints is < 0m or > 10_000m)
+            return false;
+
+        if (impact.FirstDisputedClose is { } disputed)
+        {
+            if (!KnownClose(disputed) || disputed.FirstClose is not { } left || disputed.SecondClose is not { } right
+                || pair.DisputedDays <= 0 || pair.DisputedDays > pair.SharedDays || pair.LargestDifferenceBasisPoints is not { } widest)
+                return false;
+            try
+            {
+                var gap = StrategyBuilderResearchService.CloseDifferenceBasisPoints(left, right);
+                if (gap <= study.PriceToleranceBasisPoints || Math.Round(gap, 2) > widest)
+                    return false;
+            }
+            catch (OverflowException)
+            {
+                // Malformed input must not prevent the rest of the evidence folder from loading.
+                return false;
+            }
+        }
+
+        if (impact.FirstOneSidedClose is { } missing
+            && (!KnownClose(missing) || missing.FirstClose.HasValue == missing.SecondClose.HasValue
+                || (missing.FirstClose.HasValue ? pair.DaysOnlyInFirst : pair.DaysOnlyInSecond) <= 0
+                || (impact.FirstDisputedClose is { } same && same.Date == missing.Date && same.Alias == missing.Alias)))
+            return false;
+
+        if (impact.FirstOneSidedEntry is { } entry
+            && (pair.Agreement != StrategyBuilderProviderAgreement.DifferentTrades || !KnownEntry(entry.Rule, entry.Date)
+                || !((entry.TakenBy == pair.First && pair.OnlyInFirst > 0) || (entry.TakenBy == pair.Second && pair.OnlyInSecond > 0))))
+            return false;
+
+        if (impact.FirstDifferentExit is not { } exit)
+            return true;
+
+        bool ValidSignal(DateOnly? date, string? reason) =>
+            date is { } day ? day >= exit.EntryDate && InWindow(day) : reason is null;
+        return pair.Agreement == StrategyBuilderProviderAgreement.DifferentTrades
+            && pair.ExitDifferences > 0 && pair.ExitDifferences <= pair.SharedEntries
+            && KnownEntry(exit.Rule, exit.EntryDate) && exit.Date.HasValue
+            && !(impact.FirstOneSidedEntry is { } single && single.Date == exit.EntryDate && single.Rule == exit.Rule)
+            && ValidSignal(exit.FirstExitDate, exit.FirstExitReason)
+            && ValidSignal(exit.SecondExitDate, exit.SecondExitReason)
+            && (exit.FirstExitDate != exit.SecondExitDate || exit.FirstExitReason != exit.SecondExitReason);
+    }
 
     private static string Actor(string actor) => string.IsNullOrWhiteSpace(actor) ? "unknown" : actor;
 

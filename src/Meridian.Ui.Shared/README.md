@@ -34,6 +34,12 @@ quantity, cost and contract multiplier. The host withholds comparable monetary t
 when contribution details, multipliers or a single recognized cost currency are missing.
 The existing trade-read permission and account filtering apply before calculation.
 
+For a retained ledger figure, `ReportLedgerAmountProvenanceService` explains the
+verified statement row and its effective date. An opening balance uses the period
+start. A comparative uses its retained close. The evidence identity continues to use
+the certified report cutoff. A cash bridge reconciles ledger flows within that report.
+External bank reconciliation requires separate evidence.
+
 The broker cash endpoints authorize a statement run and use Financial Operations for
 comparison and retention. Brokerage sync supplies the verified, scoped raw delivery.
 The statement-run broker cash routes require reconciliation visibility and account-scoped

@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
-import { AmountPassportTrigger } from "@/components/meridian/amount-passport";
+import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
-import { formatAmountWithCode, pluralizeCount } from "@/lib/format";
+import { pluralizeCount } from "@/lib/format";
 import { getReportAmountBindings } from "@/lib/report-amount-proof-api";
 import type { ReportLedgerAmountBinding } from "@/types/report-amount-proof";
 import type { GovernedReportingRun } from "@/types/reporting-governance";
+import { isCurrentCashLine, RetainedCashBridge } from "./reporting-retained-amounts.cash-bridge";
+import { RetainedAmountValue } from "./reporting-retained-amounts.value";
 
 interface AmountState {
   key: string;
@@ -21,11 +22,14 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
     run.scope.fundId, run.scope.bookId, run.scope.periodId, run.snapshot.sourceCheckpointHash]);
   const [result, setResult] = useState<AmountState | null>(null);
   const [retry, setRetry] = useState(0);
+  const [cashLinesOnly, setCashLinesOnly] = useState(false);
+  const recordsId = useId();
 
   useEffect(() => {
     const controller = new AbortController();
     const [runId, tenantId, companyId, organizationId, fundId, bookId, periodId, checkpointHash] = JSON.parse(scopeKey) as string[];
     setResult(null);
+    setCashLinesOnly(false);
     void getReportAmountBindings(runId!, { signal: controller.signal }).then((bindings) => {
       if (controller.signal.aborted) return;
       const valid = Array.isArray(bindings) && bindings.every((binding) =>
@@ -65,12 +69,14 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
   }, [scopeKey, retry]);
 
   const current = result?.key === scopeKey ? result : null;
+  const hasStatements = current?.bindings.some(binding => binding.statementRow != null);
+  const cashLines = current?.bindings.filter(isCurrentCashLine) ?? [];
 
   return (
     <Card className="panel-surface">
       <CardHeader>
-        <CardTitle>Retained trial-balance amounts</CardTitle>
-        <CardDescription>Inspect each account balance against the ledger population retained for this run. Select an amount to verify its supporting evidence.</CardDescription>
+        <CardTitle>{hasStatements ? "Retained statement amounts" : "Retained trial-balance amounts"}</CardTitle>
+        <CardDescription>Inspect the ledger population retained for this run. Select an amount to check its supporting evidence.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {!current ? <p role="status">Loading retained report amounts…</p> : current.error ? (
@@ -86,28 +92,31 @@ export function ReportingRetainedAmountsPanel({ run }: { run: Pick<GovernedRepor
             <StatusBanner role="status" tone="info" title="Amount proof needs ledger report access"
               detail="You can review these retained balances. Opening their supporting evidence requires ledger report access." />
           ) : null}
+          <RetainedCashBridge bindings={current.bindings} />
+          {cashLines.length > 0 ? <div className="space-y-2">
+            <Button type="button" size="sm" variant="outline" aria-controls={recordsId} aria-pressed={cashLinesOnly}
+              onClick={() => setCashLinesOnly(active => !active)}>
+              Current cash-flow lines only ({cashLines.length})
+            </Button>
+            {cashLinesOnly ? <p role="status" className="text-sm text-muted-foreground">
+              These lines are included in the three cash-flow categories. Journal support spans all period cash activity.
+            </p> : null}
+          </div> : null}
           <div className="overflow-x-auto">
-            <table className="w-full text-sm" aria-label="Retained report account balances">
+            <table className="w-full text-sm" id={recordsId} aria-label={cashLinesOnly ? "Current cash-flow lines"
+              : hasStatements ? "Retained report amounts" : "Retained report account balances"}>
               <thead className="border-b border-border text-xs text-muted-foreground">
-                <tr><th scope="col" className="px-3 py-2 text-left">Account</th><th scope="col" className="px-3 py-2 text-right">Balance</th><th scope="col" className="px-3 py-2 text-left">Retained journal support</th></tr>
+                <tr>
+                  <th scope="col" className="px-3 py-2 text-left">{hasStatements ? "Account or statement row" : "Account"}</th>
+                  <th scope="col" className="px-3 py-2 text-right">{hasStatements ? "Amount" : "Balance"}</th>
+                  <th scope="col" className="px-3 py-2 text-left">Retained journal support</th>
+                </tr>
               </thead>
               <tbody>
-                {current.bindings.map((binding) => (
+                {(cashLinesOnly ? cashLines : current.bindings).map((binding) => (
                   <tr key={binding.amountId} className="border-b border-border/60 align-top">
                     <th scope="row" className="px-3 py-3 text-left font-medium">{binding.label}</th>
-                    <td className="px-3 py-3 text-right">
-                      <AmountPassportTrigger className="whitespace-nowrap font-mono"
-                        ariaLabel={binding.proofAvailable === true
-                          ? `Inspect ${binding.label} balance ${formatAmountWithCode(binding.amount, binding.currency)}`
-                          : `Amount passport restricted for ${binding.label} balance`}
-                        selection={{
-                          label: `${binding.label} report balance`, category: "Report amount",
-                          displayValue: formatAmountWithCode(binding.amount, binding.currency), currency: binding.currency,
-                          unit: "currency", origin: "calculated", zero: binding.amount === 0,
-                          reference: binding.proofAvailable === true ? binding.amountPassport : null,
-                          restricted: binding.proofAvailable !== true
-                        }}>{formatAmountWithCode(binding.amount, binding.currency)}</AmountPassportTrigger>
-                    </td>
+                    <td className="px-3 py-3 text-right"><RetainedAmountValue binding={binding} /></td>
                     <td className="min-w-[16rem] px-3 py-3">
                       <TechnicalDetails label={`${pluralizeCount(binding.journalEntryIds.length, "journal entry", { plural: "journal entries" })} · ${pluralizeCount(binding.ledgerEntryIds.length, "ledger entry", { plural: "ledger entries" })}`}>
                         <dl className="space-y-2 text-xs">
