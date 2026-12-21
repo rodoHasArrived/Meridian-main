@@ -121,7 +121,7 @@ public sealed record AlmFundingStressCurrencyDto(string Currency, bool IsComplet
 }
 
 /// <summary>
-/// One signed cash flow in either funding window. Asset identity is the retained position and
+/// One signed funding flow or changed out-of-window payment. Asset identity is the retained position and
 /// schedule index (zero-based) plus security. Liability IDs come directly from the profile.
 /// A null stressed date denotes removal. A dated null amount denotes unavailable evidence.
 /// </summary>

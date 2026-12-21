@@ -328,9 +328,13 @@ public static class AssetLiabilityEngine
             var effective = date < start ? start : date;
             if (amount != flow.Amount || date != flow.PaymentDate)
                 changed[flow.Currency] = changed.GetValueOrDefault(flow.Currency) + 1;
-            if (effective <= horizon)
+            if (effective <= horizon || amount != flow.Amount || date != flow.PaymentDate)
             {
                 var reasons = new List<string>();
+                if (effective > horizon)
+                    reasons.Add("Outside funding horizon");
+                else if (original > horizon)
+                    reasons.Add("Moved into funding horizon");
                 if (flow.PaymentDate < start)
                     reasons.Add("Overdue payment due at start");
                 if (effective != original)

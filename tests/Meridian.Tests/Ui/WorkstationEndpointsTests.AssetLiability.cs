@@ -246,6 +246,11 @@ public sealed partial class WorkstationEndpointsTests
         using var retained = JsonDocument.Parse(await client.GetStringAsync(fixture.Route + "/asset-liability/alm-stress-1"));
         retained.RootElement.GetProperty("request").GetProperty("fundingStresses")[0].GetProperty("projectedLiabilityIncreasePercent")
             .GetString().Should().Be("50", "the retained request keeps the exact stress definition");
+        var savedUsd = retained.RootElement.GetProperty("result").GetProperty("fundingStresses")[0]
+            .GetProperty("currencies").EnumerateArray().Single(c => c.GetProperty("currency").GetString() == "USD");
+        var movement = savedUsd.GetProperty("movements").EnumerateArray().Single(m => m.GetProperty("flowId").GetString() == "w1");
+        movement.GetProperty("scenario").GetString().Should().Be("withdrawal surge");
+        decimal.Parse(movement.GetProperty("stressedAmount").GetString()!, System.Globalization.CultureInfo.InvariantCulture).Should().Be(-150m);
 
         using var refused = await client.PostAsJsonAsync(fixture.Route + "/asset-liability", request with
         { RunId = "alm-stress-2", FundingStresses = [new("noop")] }, BondWorkflowEndpointsTests.Transport);

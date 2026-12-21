@@ -516,6 +516,14 @@ accepted bond holdings with a liability profile you supply. The current methodol
   the base meets the reserve throughout and the stress does not. That flag is unavailable when either
   ladder is incomplete. Stresses do not reprice either side, apply reinvestment, assume recoveries
   or convert currencies. The base ladder, economic measures and immunization checks are unchanged.
+  Open **stress movements** for the scenario and currency to inspect the retained breach, worst gap,
+  recovery and signed cash flows. For example, with zero opening cash and reserve, a 40 USD coupon
+  on January 1 funds a 40 USD claim on January 5. A ten-day delay leaves a 40 USD gap until January 11
+  even though both paths close at zero. The receipt is marked missing at the first breach.
+  Asset references use the original zero-based position and flow indices within the run plus security ID.
+  Removed receipts have no stressed date. A dated payment with an unavailable amount remains unknown.
+  Changed payments outside the horizon explain counts only. Older summaries without movements cannot
+  identify displaced flows. Reopening uses saved evidence and authorizes no trades or postings.
   Results carry `alm-funding-stress-v1`. For example, Fixture A with receipts 10 days late keeps
   the USD 20,000 closing balance. Its worst gap deepens from USD 20,000 to USD 60,000.
 - **Economic valuation.** Liabilities are discounted only on an explicitly selected basis: a retained

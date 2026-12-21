@@ -27,7 +27,14 @@ export interface AlmFundingStress {
   name: string; projectedLiabilityIncreasePercent?: BondDecimal; projectedLiabilityAccelerationDays?: number;
   assetReceiptDelayDays?: number; defaultedSecurityIds?: string[] | null; excludeForecastReceipts?: boolean;
 }
+export interface AlmStressMovement {
+  scenario: string; currency: string; flowId: string; securityId: string | null; basis: string;
+  paymentDate: string; originalEffectiveDate: string; stressedEffectiveDate: string | null;
+  originalAmount: BondDecimal | null; stressedAmount: BondDecimal | null; reason: string;
+}
 export interface AlmFundingStressCurrency {
+  movements?: AlmStressMovement[] | null;
+  reserveBreachEpisodes?: AlmReserveBreachEpisode[] | null;
   currency: string; isComplete: boolean; closingLiquidity: BondDecimal | null; firstShortfallDate: string | null; largestShortfall: BondDecimal | null;
   closingLiquidityChange: BondDecimal | null; newShortfall: boolean | null; receiptsRemoved: number; receiptsPushedBeyondHorizon: number;
   liabilityFlowsStressed: number; issues: string[];
