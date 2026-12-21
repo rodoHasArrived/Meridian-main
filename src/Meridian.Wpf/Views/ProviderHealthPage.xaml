@@ -108,6 +108,17 @@
                             </ComboBox>
                         </DockPanel>
                         <TextBlock Text="{Binding RunSummary}" TextWrapping="Wrap" Margin="0,6"/>
+                        <ItemsControl ItemsSource="{Binding CurrentBalances}" AutomationProperties.Name="Current statement comparisons">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,4">
+                                        <TextBlock Text="Current statement comparison" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="Original run controls" FontWeight="SemiBold" Margin="0,6,0,0"/>
                         <ItemsControl ItemsSource="{Binding ControlTotals}" AutomationProperties.Name="Balance controls by account and currency">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,4"/></DataTemplate>
@@ -124,7 +135,7 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                         <StackPanel Visibility="{Binding NeedsReason, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <TextBlock Text="Review reason · Required for a decision or fresh retrieval. Omit credentials and personal data." TextWrapping="Wrap"/>
+                            <TextBlock Text="Review reason · Required for a decision, delivery retry or fresh retrieval. Omit credentials and personal data." TextWrapping="Wrap"/>
                             <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" MaxLength="500" AutomationProperties.Name="Review reason" Margin="0,4"/>
                         </StackPanel>
                         <TextBlock Text="Fetch corrected rows from the last publication after the bank fixes the source. Prior evidence is retained."
@@ -132,6 +143,10 @@
                         <WrapPanel Margin="0,4">
                             <Button Content="Retry run" Command="{Binding Retry}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4"
                                     Visibility="{Binding View.CanRetry, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}"/>
+                            <Button Command="{Binding RetryDelivery}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4"
+                                    Visibility="{Binding View.CanRetryDelivery, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">
+                                <TextBlock>Retry delivery · <Run Text="{Binding View.RetryableDelivery.AccountId, Mode=OneWay}"/> <Run Text="{Binding View.RetryableDelivery.Currency, Mode=OneWay}"/></TextBlock>
+                            </Button>
                             <Button Content="Revalidate saved rows" Command="{Binding Revalidate}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4"
                                     Visibility="{Binding View.CanRevalidate, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}"/>
                             <Button Content="Fetch corrected rows" Command="{Binding Refetch}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4"

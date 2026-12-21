@@ -16,6 +16,21 @@ public sealed class FinancialSyncMonitorServiceTests
             new(Guid.NewGuid(), 2, null, "unsupported-currency", true)], [], [], []);
     }
 
+    [Fact]
+    public void CurrentBalanceWarningsTakePriorityOverAPreviouslyVerifiedRun()
+    {
+        var detail = Detail(FinancialSyncStatus.Completed, FinancialVerification.Verified);
+        var assessment = new FinancialBalanceAssessment(Guid.NewGuid(), null, DateTimeOffset.UtcNow, 2,
+            Guid.NewGuid(), 1, 2, 1, "digest", FinancialBalanceReason.Compared,
+            new(Guid.NewGuid(), "USD", new(2026, 1, 1), new(2026, 1, 31), 100, 5, 0, 104, 105, -1,
+                FinancialVerification.Variance, Guid.NewGuid(), Guid.NewGuid()));
+        var view = FinancialSyncMonitorService.Describe(detail with { BalanceAssessments = [assessment] }, false, false);
+        view.Guidance.Should().Contain("difference").And.NotContain("verified");
+        view.Detail.Run.Verification.Should().Be(FinancialVerification.Verified);
+        FinancialSyncMonitorService.Describe(detail with { BalanceRefreshPending = true }, false, false)
+            .Guidance.Should().Contain("Refresh shortly");
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
@@ -30,6 +45,20 @@ public sealed class FinancialSyncMonitorServiceTests
             view.CanReview.Should().BeFalse();
             view.ExcludableIssueIds.Should().BeEmpty();
         }
+    }
+
+    [Fact]
+    public void DeliveryRecoveryIsIndependentOfProviderRetryAndNeverOverridesBadEvidence()
+    {
+        var failure = new FinancialDeliveryFailure(Guid.NewGuid(), "USD", 2, "delivery-interrupted", 5);
+        var detail = Detail(FinancialSyncStatus.Completed) with { FailedDeliveries = [failure] };
+        var manager = FinancialSyncMonitorService.Describe(detail, true, false, false);
+        manager.RetryableDelivery.Should().Be(failure);
+        manager.CanRetry.Should().BeFalse();
+        FinancialSyncMonitorService.Describe(detail, false, false).CanRetryDelivery.Should().BeFalse();
+        FinancialSyncMonitorService.Describe(detail, true, true).CanRetryDelivery.Should().BeFalse();
+        FinancialSyncMonitorService.Describe(detail with { FailedDeliveries = [failure with { Code = "invalid-evidence" }] },
+            true, false).CanRetryDelivery.Should().BeFalse();
     }
 
     [Fact]

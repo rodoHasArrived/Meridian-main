@@ -1,8 +1,21 @@
+using Meridian.FSharp.Trading;
+
 namespace Meridian.QuantScript.Api;
 
 public sealed record ReturnPoint(DateOnly Date, double Value);
 
 public enum ReturnKind { Arithmetic, Log, Cumulative, Rolling, DrawdownSeries, RollingStat }
+
+/// <summary>Matched observations only. Null ratios have insufficient data or an undefined denominator.</summary>
+public sealed record PerformanceComparison(
+    int Count, double ArithmeticMean, double GeometricMean, double CumulativeReturn, double? Cagr,
+    double? AnnualVolatility, double? Sharpe, double? Sortino, double DownsideDeviation, double? Omega,
+    double MaxDrawdown, int LongestUnderwaterPeriods, int? RecoveryPeriods, double UlcerIndex, double? Calmar,
+    double BenchmarkReturn, double ActiveReturn, double? AnnualTrackingError, double? InformationRatio,
+    double? Beta, double? AnnualAlpha, double? Correlation);
+
+public sealed record RollingComparisonPoint(
+    DateOnly Date, double CumulativeReturn, double BenchmarkReturn, double? Correlation);
 
 /// <summary>
 /// An ordered series of per-period returns (arithmetic or log).
@@ -68,6 +81,50 @@ public sealed class ReturnSeries
     {
         var (a, b) = StatisticsEngine.AlignByDate(this, other);
         return StatisticsEngine.Correlation(a, b);
+    }
+
+    /// <summary>
+    /// Compound simple returns on a common ordered calendar. Drawdown is a positive loss fraction.
+    /// Requiring equal dates prevents silently dropping a loss from either compounded path.
+    /// </summary>
+    public PerformanceComparison CompareWith(ReturnSeries benchmark, int periodsPerYear = 252, double annualHurdle = 0)
+    {
+        var series = new PerformanceSeries(periodsPerYear, annualHurdle);
+        foreach (var (point, other) in MatchedPeriods(benchmark))
+            series.Add(point.Value, other);
+        var s = series.Snapshot();
+        return new(s.Count, s.ArithmeticMean, s.GeometricMean, s.CumulativeReturn, s.Cagr, s.AnnualVolatility,
+            s.Sharpe, s.Sortino, s.DownsideDeviation, s.Omega, s.MaxDrawdown, s.LongestUnderwaterPeriods,
+            s.RecoveryPeriods, s.UlcerIndex, s.Calmar, s.BenchmarkReturn, s.ActiveReturn, s.AnnualTrackingError,
+            s.InformationRatio, s.Beta, s.AnnualAlpha, s.Correlation);
+    }
+
+    /// <summary>Trailing compounded returns and correlation for every complete matched window.</summary>
+    public IReadOnlyList<RollingComparisonPoint> RollingComparison(ReturnSeries benchmark, int window)
+    {
+        if (window < 1 || window > Count)
+            throw new ArgumentOutOfRangeException(nameof(window));
+        var rolling = new RollingPerformance(window);
+        var results = new List<RollingComparisonPoint>(Count - window + 1);
+        foreach (var (point, other) in MatchedPeriods(benchmark))
+        {
+            if (rolling.Add(point.Value, other) is { } value)
+                results.Add(new(point.Date, value.CumulativeReturn, value.BenchmarkReturn, value.Correlation));
+        }
+        return results;
+    }
+
+    private IEnumerable<(ReturnPoint Point, double Other)> MatchedPeriods(ReturnSeries benchmark)
+    {
+        ArgumentNullException.ThrowIfNull(benchmark);
+        if (Kind != ReturnKind.Arithmetic || benchmark.Kind != ReturnKind.Arithmetic || Count != benchmark.Count)
+            throw new ArgumentException("Use equally sized arithmetic return series.", nameof(benchmark));
+        for (var i = 0; i < Count; i++)
+        {
+            if (Points[i].Date != benchmark.Points[i].Date || (i > 0 && Points[i].Date <= Points[i - 1].Date))
+                throw new ArgumentException("Expected identical, strictly increasing period dates.", nameof(benchmark));
+            yield return (Points[i], benchmark.Points[i].Value);
+        }
     }
 
     /// <summary>Sample skewness.</summary>

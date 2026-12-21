@@ -14,6 +14,7 @@ const run: FinancialRun = {
 };
 
 const connection: FinancialConnection = {
+  delivery: { outstanding: 3, exhausted: 1, pendingReviewDates: 2, suggestedRunId: "run" },
   itemId: "bank", connectionId: "operating", institution: "Synthetic Bank", accountIds: ["checking"],
   environment: "sandbox", accessStatus: "Linked", canSync: false, lastAttempt: run, lastSuccessfulAt: null, nextDueAt: null
 };
@@ -44,10 +45,72 @@ function fixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Bank activity sync", () => {
+  it("separates later comparisons from original controls and exposes both revisions", async () => {
+    const { api, detail } = fixture();
+    api.detail.mockResolvedValue({ ...detail, detail: { ...detail.detail, balanceAssessments: [{
+      assessmentId: "new-proof", previousAssessmentId: "prior-proof", recordedAt: timestamp,
+      feedReceiptId: "feed-receipt", checkpointVersion: 3, openingRevision: 1, closingRevision: 2,
+      movementCount: 2, evidenceDigest: "digest", reason: "Compared",
+      control: { accountId: "checking", currency: "USD", from: "2026-01-01", through: "2026-01-31",
+        opening: "100", inflows: "12", outflows: "2", expectedClosing: "110", observedClosing: "109.999999",
+        variance: "-0.000001", verification: "Variance", openingBatchId: "opening-v1", closingBatchId: "closing-v2" }
+    }] } });
+    render(<FinancialSyncPanel services={api} />);
+    expect(await screen.findByText("Current statement comparisons")).toBeVisible();
+    expect(screen.getByText("Original run controls")).toBeVisible();
+    expect(screen.getByText("-0.000001")).toBeVisible();
+    fireEvent.click(screen.getByText("Statement and feed evidence"));
+    expect(screen.getByText(/closing-v2/)).toHaveTextContent("Revision 2");
+    expect(screen.getByText(/prior-proof/)).toBeVisible();
+    expect(screen.getByText(/feed-receipt/)).toBeVisible();
+  });
+
+  it("rejects an unverified comparison that also claims a zero variance", async () => {
+    const { api, detail } = fixture();
+    api.detail.mockResolvedValue({ ...detail, detail: { ...detail.detail, balanceAssessments: [{
+      assessmentId: "missing", previousAssessmentId: null, recordedAt: timestamp,
+      feedReceiptId: "feed-receipt", checkpointVersion: 4, openingRevision: null, closingRevision: null,
+      movementCount: 0, evidenceDigest: "digest", reason: "MissingClosing",
+      control: { ...detail.detail.controls[0], variance: "0" }
+    }] } });
+    render(<FinancialSyncPanel services={api} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
+    expect(screen.queryByText("Current statement comparisons")).not.toBeInTheDocument();
+  });
+
+  it("keeps stale comparisons out of the current results while refresh is pending", async () => {
+    const { api, detail } = fixture();
+    api.detail.mockResolvedValue({ ...detail, detail: { ...detail.detail, balanceRefreshPending: true } });
+    render(<FinancialSyncPanel services={api} />);
+    expect(await screen.findByText(/Bank evidence changed/)).toBeVisible();
+    expect(screen.queryByRole("table", { name: "Current balances by statement window" })).toBeNull();
+    expect(api.sync).not.toHaveBeenCalled();
+  });
+
+  it("only retries delivery for the account and cycle shown by the server", async () => {
+    const { api, detail } = fixture();
+    const failure = { accountId: "checking", currency: "USD", code: "worker-expired", attempts: 5, cycle: 2 };
+    const published = { ...run, status: "Completed", receiptId: "receipt" };
+    api.runs.mockResolvedValue([published]);
+    api.detail.mockResolvedValue({ ...detail, canRefetch: false, canReview: false, canRevalidate: false,
+      retryableDelivery: failure, detail: { ...detail.detail, run: published, failedDeliveries: [failure] } });
+    render(<FinancialSyncPanel services={api} />);
+    const retry = await screen.findByRole("button", { name: /Retry delivery/ });
+    expect(retry).toBeDisabled();
+    expect(screen.getByText(/worker expired/)).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: /Review reason/ }), { target: { value: " Restored worker " } });
+    fireEvent.click(retry);
+    await waitFor(() => expect(api.recover).toHaveBeenCalledExactlyOnceWith(published, false, expect.any(AbortSignal), undefined,
+      { accountId: "checking", currency: "USD", cycle: 2, reason: "Restored worker" }));
+    expect(api.sync).not.toHaveBeenCalled();
+  });
+
   it("keeps exact decimals, shows separate outcomes and requires a reason for exclusions", async () => {
     const { api } = fixture();
     const { container } = render(<FinancialSyncPanel services={api} />);
     expect(await screen.findByText("98765432101234.99999999")).toBeInTheDocument();
+    expect(screen.getByText(/Reconciliation delivery/)).toHaveTextContent("3 waiting · 2 account dates for review");
+    expect(screen.getByText(/1 failed/)).toBeInTheDocument();
     expect(screen.getAllByText("Not available").length).toBeGreaterThanOrEqual(4);
     expect(screen.getByText("0")).toBeInTheDocument();
     expect(screen.getByText("Needs review")).toBeInTheDocument();

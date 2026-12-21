@@ -38,6 +38,28 @@ const retainedMatch: RetainedStatementCaseEvidence = {
 };
 
 describe("retained reconciliation case evidence", () => {
+  it("keeps the signed bank difference separate from the journal residual and exposes line and receipt IDs", async () => {
+    const bankActivity = {
+      rule: "bank-transaction-id-v1", status: "AmountConflict", candidateCount: 1, accountId: "operating",
+      currency: "USD", statementReceiptId: "statement-receipt", statementBatchId: "statement-batch", statementRevision: 2,
+      statementLineIds: ["line-s"], ledgerEntryIds: ["entry-a"], evidenceDigest: "evidence-digest",
+      statementTotal: "-9007199254740992.123456", feedTotal: "-9007199254740992.123455", residual: "-0.000001",
+      feed: [{ receiptId: "feed-receipt", batchId: "feed-batch", lineId: "line-b", revision: 3,
+        bookingDate: "2026-11-20", amount: "-9007199254740992.123455" }]
+    };
+    const statementEvidence = { ...retainedMatch, match: { ...retainedMatch.match, bankActivity } };
+    render(<MemoryRouter><ReconciliationCaseEvidence item={{ ...item, statementEvidence }} /></MemoryRouter>);
+    const comparison = within(screen.getByRole("region", { name: "Bank activity at reconciliation" }));
+    expect(comparison.getByText(/Amounts disagree/)).toBeVisible();
+    expect(comparison.getByText(/0\.000001/)).toBeVisible();
+    expect(comparison.getAllByText(/9,007,199,254,740,992\.123455/)).toHaveLength(2);
+    expect(comparison.getByText(/Bank line line-b/)).not.toBeVisible();
+    await userEvent.click(comparison.getByText("Bank and ledger identifiers"));
+    expect(comparison.getByText(/Bank line line-b/)).toHaveTextContent("feed-receipt");
+    expect(comparison.getByText(/Statement revision 2/)).toHaveTextContent("statement-receipt");
+    expect(comparison.getByText("Ledger entry entry-a")).toBeVisible();
+  });
+
   it("retains exact source-run identities under disclosure while keeping clearing state and dates visible", async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><ReconciliationCaseEvidence item={{ ...item, lineage: { ...lineage,

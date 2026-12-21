@@ -1,3 +1,4 @@
+using Meridian.Core.IO;
 using System.IO.Compression;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -101,8 +102,7 @@ public sealed class CsvPartnerFileParser : IPartnerFileParser
         var sheetEntry = ResolveFirstWorksheetEntry(archive)
             ?? throw new InvalidOperationException($"Excel workbook '{file.FileName}' does not contain a readable worksheet.");
 
-        using var sheetStream = sheetEntry.Open();
-        var sheet = XDocument.Load(sheetStream);
+        var sheet = BoundedXml.LoadPart(sheetEntry);
         string[]? headers = null;
         long recordIndex = 0;
 
@@ -171,10 +171,8 @@ public sealed class CsvPartnerFileParser : IPartnerFileParser
         if (workbookEntry is null || relsEntry is null)
             return archive.GetEntry("xl/worksheets/sheet1.xml");
 
-        using var workbookStream = workbookEntry.Open();
-        using var relsStream = relsEntry.Open();
-        var workbook = XDocument.Load(workbookStream);
-        var rels = XDocument.Load(relsStream);
+        var workbook = BoundedXml.LoadPart(workbookEntry);
+        var rels = BoundedXml.LoadPart(relsEntry);
         var firstSheet = workbook.Descendants(Spreadsheet + "sheet").FirstOrDefault();
         var relationshipId = firstSheet?.Attribute(Relationships + "id")?.Value;
         if (string.IsNullOrWhiteSpace(relationshipId))
@@ -220,8 +218,7 @@ public sealed class CsvPartnerFileParser : IPartnerFileParser
         if (entry is null)
             return [];
 
-        using var stream = entry.Open();
-        var document = XDocument.Load(stream);
+        var document = BoundedXml.LoadPart(entry);
         return document.Descendants(Spreadsheet + "si")
             .Select(si => string.Concat(si.Descendants(Spreadsheet + "t").Select(t => t.Value)))
             .ToArray();

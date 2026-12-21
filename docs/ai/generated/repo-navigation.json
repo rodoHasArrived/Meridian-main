@@ -345,6 +345,7 @@
         "Meridian.FSharp",
         "Meridian.FSharp.DirectLending.Aggregates",
         "Meridian.FSharp.Ledger",
+        "Meridian.FSharp.Pricing",
         "Meridian.FSharp.Trading"
       ],
       "projectPaths": [
@@ -353,6 +354,7 @@
         "src/Meridian.FSharp",
         "src/Meridian.FSharp.DirectLending.Aggregates",
         "src/Meridian.FSharp.Ledger",
+        "src/Meridian.FSharp.Pricing",
         "src/Meridian.FSharp.Trading"
       ],
       "commonTasks": [
@@ -372,6 +374,7 @@
         "interop",
         "ledger",
         "posting",
+        "pricing",
         "trading"
       ],
       "keyContracts": [
@@ -379,6 +382,7 @@
         "src/Meridian.FSharp",
         "src/Meridian.FSharp.DirectLending.Aggregates",
         "src/Meridian.FSharp.Ledger",
+        "src/Meridian.FSharp.Pricing",
         "src/Meridian.FSharp.Trading",
         "src/Meridian.Ledger"
       ],
@@ -386,6 +390,7 @@
         "src/Meridian.Domain/Collectors",
         "src/Meridian.FSharp.DirectLending.Aggregates",
         "src/Meridian.FSharp.Ledger",
+        "src/Meridian.FSharp.Pricing",
         "src/Meridian.FSharp.Trading",
         "src/Meridian.FSharp/Domain",
         "src/Meridian.Ledger"
@@ -651,6 +656,7 @@
         "Meridian.FSharp",
         "Meridian.FSharp.DirectLending.Aggregates",
         "Meridian.FSharp.Ledger",
+        "Meridian.FSharp.Pricing",
         "Meridian.FinancialOperations",
         "Meridian.Identity",
         "Meridian.Infrastructure",
@@ -692,6 +698,7 @@
       "projectReferences": [
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.FSharp",
         "Meridian.FSharp.Ledger",
         "Meridian.FSharp.Trading",
         "Meridian.Instruments",
@@ -726,6 +733,7 @@
       ],
       "projectReferences": [
         "Meridian.Contracts",
+        "Meridian.FSharp.Pricing",
         "Meridian.Ledger"
       ],
       "relatedDocs": []
@@ -910,6 +918,7 @@
         "Meridian.Core",
         "Meridian.Domain",
         "Meridian.Execution.Sdk",
+        "Meridian.FSharp.Pricing",
         "Meridian.IbApi.SmokeStub",
         "Meridian.ProviderSdk"
       ],
@@ -1420,6 +1429,7 @@
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
         "Meridian.Execution.Sdk",
+        "Meridian.FSharp.Pricing",
         "Meridian.Identity"
       ],
       "relatedDocs": [
@@ -1484,6 +1494,34 @@
       ]
     },
     {
+      "name": "Meridian.FSharp.Pricing",
+      "path": "src/Meridian.FSharp.Pricing",
+      "kind": "fsharp-domain",
+      "subsystem": "domain-ledger-fsharp",
+      "summary": "Option pricing, calibration and fixed-income calculations.",
+      "commonTasks": [
+        "option pricing",
+        "yield curves"
+      ],
+      "keywords": [
+        "domain",
+        "fsharp",
+        "pricing"
+      ],
+      "entrypoints": [
+        "src/Meridian.FSharp.Pricing"
+      ],
+      "keyContracts": [
+        "src/Meridian.FSharp.Pricing"
+      ],
+      "projectReferences": [
+        "Meridian.Contracts"
+      ],
+      "relatedDocs": [
+        "docs/ai/claude/CLAUDE.fsharp.md"
+      ]
+    },
+    {
       "name": "Meridian.FSharp.Trading",
       "path": "src/Meridian.FSharp.Trading",
       "kind": "fsharp-domain",
@@ -1505,7 +1543,8 @@
         "src/Meridian.FSharp.Trading"
       ],
       "projectReferences": [
-        "Meridian.Execution.Sdk"
+        "Meridian.Execution.Sdk",
+        "Meridian.FSharp.Pricing"
       ],
       "relatedDocs": [
         "docs/ai/claude/CLAUDE.fsharp.md"
@@ -1610,6 +1649,7 @@
         "Meridian.Contracts",
         "Meridian.Core",
         "Meridian.Domain",
+        "Meridian.FSharp.Pricing",
         "Meridian.Optimization",
         "Meridian.ProviderSdk",
         "Meridian.Storage",
@@ -1786,6 +1826,7 @@
         "Meridian.FSharp",
         "Meridian.FSharp.DirectLending.Aggregates",
         "Meridian.FSharp.Ledger",
+        "Meridian.FSharp.Pricing",
         "Meridian.FinancialOperations",
         "Meridian.Identity",
         "Meridian.Infrastructure",
@@ -1820,6 +1861,7 @@
       "projectReferences": [
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.FSharp",
         "Meridian.FSharp.Ledger",
         "Meridian.FSharp.Trading",
         "Meridian.Instruments",
@@ -1837,6 +1879,7 @@
       "subsystem": "backtesting-research",
       "projectReferences": [
         "Meridian.Contracts",
+        "Meridian.FSharp.Pricing",
         "Meridian.Ledger"
       ]
     },
@@ -1956,6 +1999,7 @@
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
         "Meridian.Execution.Sdk",
+        "Meridian.FSharp.Pricing",
         "Meridian.Identity"
       ]
     },
@@ -1979,13 +2023,24 @@
       "projectReferences": []
     },
     {
+      "name": "Meridian.FSharp.Pricing",
+      "path": "src/Meridian.FSharp.Pricing",
+      "area": "source",
+      "catalogued": true,
+      "subsystem": "domain-ledger-fsharp",
+      "projectReferences": [
+        "Meridian.Contracts"
+      ]
+    },
+    {
       "name": "Meridian.FSharp.Trading",
       "path": "src/Meridian.FSharp.Trading",
       "area": "source",
       "catalogued": true,
       "subsystem": "domain-ledger-fsharp",
       "projectReferences": [
-        "Meridian.Execution.Sdk"
+        "Meridian.Execution.Sdk",
+        "Meridian.FSharp.Pricing"
       ]
     },
     {
@@ -2040,6 +2095,7 @@
         "Meridian.Core",
         "Meridian.Domain",
         "Meridian.Execution.Sdk",
+        "Meridian.FSharp.Pricing",
         "Meridian.IbApi.SmokeStub",
         "Meridian.ProviderSdk"
       ]
@@ -2054,6 +2110,7 @@
         "Meridian.Contracts",
         "Meridian.Core",
         "Meridian.Domain",
+        "Meridian.FSharp.Pricing",
         "Meridian.Optimization",
         "Meridian.ProviderSdk",
         "Meridian.Storage",
@@ -3847,6 +3904,11 @@
     },
     {
       "from": "Meridian.Application",
+      "to": "Meridian.FSharp.Pricing",
+      "reason": "Meridian.Application references Meridian.FSharp.Pricing directly via project reference."
+    },
+    {
+      "from": "Meridian.Application",
       "to": "Meridian.FinancialOperations",
       "reason": "Meridian.Application references Meridian.FinancialOperations directly via project reference."
     },
@@ -3927,6 +3989,11 @@
     },
     {
       "from": "Meridian.Backtesting",
+      "to": "Meridian.FSharp",
+      "reason": "Meridian.Backtesting references Meridian.FSharp directly via project reference."
+    },
+    {
+      "from": "Meridian.Backtesting",
       "to": "Meridian.FSharp.Ledger",
       "reason": "Meridian.Backtesting references Meridian.FSharp.Ledger directly via project reference."
     },
@@ -3964,6 +4031,11 @@
       "from": "Meridian.Backtesting.Sdk",
       "to": "Meridian.Contracts",
       "reason": "Meridian.Backtesting.Sdk references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Backtesting.Sdk",
+      "to": "Meridian.FSharp.Pricing",
+      "reason": "Meridian.Backtesting.Sdk references Meridian.FSharp.Pricing directly via project reference."
     },
     {
       "from": "Meridian.Backtesting.Sdk",
@@ -4117,6 +4189,11 @@
     },
     {
       "from": "Meridian.FSharp",
+      "to": "Meridian.FSharp.Pricing",
+      "reason": "Meridian.FSharp references Meridian.FSharp.Pricing directly via project reference."
+    },
+    {
+      "from": "Meridian.FSharp",
       "to": "Meridian.Identity",
       "reason": "Meridian.FSharp references Meridian.Identity directly via project reference."
     },
@@ -4131,9 +4208,19 @@
       "reason": "Meridian.FSharp.DirectLending.Aggregates references Meridian.FSharp directly via project reference."
     },
     {
+      "from": "Meridian.FSharp.Pricing",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.FSharp.Pricing references Meridian.Contracts directly via project reference."
+    },
+    {
       "from": "Meridian.FSharp.Trading",
       "to": "Meridian.Execution.Sdk",
       "reason": "Meridian.FSharp.Trading references Meridian.Execution.Sdk directly via project reference."
+    },
+    {
+      "from": "Meridian.FSharp.Trading",
+      "to": "Meridian.FSharp.Pricing",
+      "reason": "Meridian.FSharp.Trading references Meridian.FSharp.Pricing directly via project reference."
     },
     {
       "from": "Meridian.FinancialOperations",
@@ -4227,6 +4314,11 @@
     },
     {
       "from": "Meridian.Infrastructure",
+      "to": "Meridian.FSharp.Pricing",
+      "reason": "Meridian.Infrastructure references Meridian.FSharp.Pricing directly via project reference."
+    },
+    {
+      "from": "Meridian.Infrastructure",
       "to": "Meridian.IbApi.SmokeStub",
       "reason": "Meridian.Infrastructure references Meridian.IbApi.SmokeStub directly via project reference."
     },
@@ -4249,6 +4341,11 @@
       "from": "Meridian.Instruments",
       "to": "Meridian.Domain",
       "reason": "Meridian.Instruments references Meridian.Domain directly via project reference."
+    },
+    {
+      "from": "Meridian.Instruments",
+      "to": "Meridian.FSharp.Pricing",
+      "reason": "Meridian.Instruments references Meridian.FSharp.Pricing directly via project reference."
     },
     {
       "from": "Meridian.Instruments",

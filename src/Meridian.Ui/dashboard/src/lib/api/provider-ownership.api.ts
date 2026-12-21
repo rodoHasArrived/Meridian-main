@@ -3,6 +3,7 @@ import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { ProviderRoutingConnection } from "@/types";
 import type {
   ApplyProviderRuntimeCredentialRequest,
+  BrokerFinancingCapacity,
   BrokerReportedAccountState,
   BindProviderRuntimeCredentialRequest,
   CreateOwnedProviderConnectionRequest,
@@ -85,6 +86,14 @@ export function getProviderConnectionEntitlements(options: ApiRequestOptions = {
 /** What each linked broker last reported about its account, from retained sync views. Read-only. */
 export function getBrokerReportedAccountStates(options: ApiRequestOptions = {}) {
   return apiGetJson<BrokerReportedAccountState[]>(UI_API_ROUTES.PortfolioBrokerReportedAccounts, strict(options));
+}
+
+/**
+ * Borrowing and margin room each linked broker last reported, totalled per environment and
+ * currency. Retained sync views only; nothing is converted. Read-only.
+ */
+export function getBrokerFinancingCapacity(options: ApiRequestOptions = {}) {
+  return apiGetJson<BrokerFinancingCapacity>(UI_API_ROUTES.PortfolioBrokerFinancingCapacity, strict(options));
 }
 
 /** The tenant's connections grouped by the institution each one states. Read-only. */

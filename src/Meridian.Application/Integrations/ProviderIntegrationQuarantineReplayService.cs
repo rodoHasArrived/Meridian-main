@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 using Meridian.Contracts.Integrations;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using static Meridian.Application.Integrations.ProviderIntegrationFieldTransforms;
+using static Meridian.Application.Integrations.ProviderIntegrationJsonMapping;
 using Meridian.Contracts.Integrity;
 
 namespace Meridian.Application.Integrations;
@@ -211,7 +211,7 @@ public sealed partial class ProviderIntegrationQuarantineReplayService
             var rowIssues = new List<ValidationIssueDto>();
             var mappedRecord = sourceRecordFormat == ManualCsvRecordFormat
                 ? ProviderIntegrationDryRunService.MapRetainedManualCsvRecord(sourceRecord.RawRecord, mappings, rowIssues)
-                : MapRecord(sourceRecord.RawRecord, mappings, rowIssues);
+                : MapJsonRecord(sourceRecord.RawRecord, mappings, rowIssues);
             foreach (var requiredField in requiredCanonicalFields)
             {
                 if (!HasJsonPath(mappedRecord, requiredField))
@@ -517,188 +517,6 @@ public sealed partial class ProviderIntegrationQuarantineReplayService
             : store is IProviderIntegrationTenantManifestStoreFactory factory
                 ? factory.ForTenant(tenantId)
                 : store;
-
-    private static JsonObject MapRecord(
-        JsonElement record,
-        IReadOnlyList<FieldMappingDto> mappings,
-        List<ValidationIssueDto> issues)
-    {
-        var mapped = new JsonObject();
-        foreach (var mapping in mappings)
-        {
-            var value = ResolveMappedValue(record, mapping);
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                if (mapping.Required)
-                {
-                    issues.Add(new ValidationIssueDto(
-                        "source.required.missing",
-                        ProviderIntegrationIssueSeverityDto.Critical,
-                        $"Required source path '{mapping.SourcePath}' is blank or missing.",
-                        mapping.TargetField,
-                        "Map a populated provider response field, provide a constant, or configure a default value."));
-                }
-
-                continue;
-            }
-
-            var transformed = ApplyTransform(value, mapping, record, issues);
-            if (transformed is not null)
-            {
-                SetJsonPath(mapped, mapping.TargetField, transformed);
-            }
-        }
-
-        return mapped;
-    }
-
-    private static string? ResolveMappedValue(JsonElement record, FieldMappingDto mapping)
-    {
-        if (!string.IsNullOrWhiteSpace(mapping.ConstantValue))
-        {
-            return mapping.ConstantValue;
-        }
-
-        var value = ReadJsonString(record, mapping.SourcePath);
-        return string.IsNullOrWhiteSpace(value) ? mapping.DefaultValue : value;
-    }
-
-    private static object? ApplyTransform(
-        string value,
-        FieldMappingDto mapping,
-        JsonElement record,
-        List<ValidationIssueDto> issues)
-    {
-        var transformType = mapping.Transform?.Type.Trim();
-        if (string.IsNullOrWhiteSpace(transformType))
-        {
-            return value;
-        }
-
-        return transformType.ToLowerInvariant() switch
-        {
-            "trim" => value.Trim(),
-            "uppercase" or "trimuppercase" => value.Trim().ToUpperInvariant(),
-            "lowercase" or "trimlowercase" => value.Trim().ToLowerInvariant(),
-            "decimal" or "decimalparsing" => ParseDecimal(value, mapping.TargetField, issues),
-            "boolean" => ProviderIntegrationFieldTransforms.ParseBoolean(value, mapping.TargetField, issues),
-            "json" => ProviderIntegrationFieldTransforms.ParseJson(value, mapping.TargetField, issues),
-            "signedamount" => ParseSignedAmount(
-                value,
-                mapping,
-                path => ReadJsonString(record, path),
-                issues),
-            "date" or "dateparsing" or "isodate" => ParseDate(value, mapping.TargetField, issues),
-            "enum" or "enummapping" => MapEnum(value, mapping, issues),
-            _ => value
-        };
-    }
-
-    private static object? MapEnum(string value, FieldMappingDto mapping, List<ValidationIssueDto> issues)
-    {
-        var normalized = value.Trim();
-        if (mapping.Transform?.Parameters.TryGetValue(normalized, out var mapped) == true ||
-            mapping.Transform?.Parameters.TryGetValue(normalized.ToUpperInvariant(), out mapped) == true)
-        {
-            return mapped;
-        }
-
-        issues.Add(new ValidationIssueDto(
-            "transform.enum.unmapped",
-            ProviderIntegrationIssueSeverityDto.Critical,
-            $"Value '{value}' is not mapped to an allowed canonical value.",
-            mapping.TargetField,
-            "Add this provider value to the enum mapping before activation."));
-        return null;
-    }
-
-    private static string? ReadJsonString(JsonElement root, string sourcePath)
-    {
-        var current = root;
-        foreach (var part in NormalizeSourcePath(sourcePath).Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (current.ValueKind != JsonValueKind.Object ||
-                !current.TryGetProperty(part, out current))
-            {
-                return null;
-            }
-        }
-
-        return current.ValueKind switch
-        {
-            JsonValueKind.String => current.GetString(),
-            JsonValueKind.Number => current.GetRawText(),
-            JsonValueKind.True => bool.TrueString,
-            JsonValueKind.False => bool.FalseString,
-            _ => null
-        };
-    }
-
-    private static bool HasJsonPath(JsonObject root, string targetField)
-    {
-        JsonNode? current = root;
-        foreach (var part in targetField.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (current is not JsonObject currentObject ||
-                !currentObject.TryGetPropertyValue(part, out current) ||
-                current is null)
-            {
-                return false;
-            }
-        }
-
-        return current switch
-        {
-            JsonValue value when value.TryGetValue<string>(out var text) => !string.IsNullOrWhiteSpace(text),
-            _ => true
-        };
-    }
-
-    private static void SetJsonPath(JsonObject root, string targetField, object value)
-    {
-        var parts = targetField.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0)
-        {
-            return;
-        }
-
-        var current = root;
-        for (var index = 0; index < parts.Length - 1; index++)
-        {
-            if (current[parts[index]] is not JsonObject child)
-            {
-                child = [];
-                current[parts[index]] = child;
-            }
-
-            current = child;
-        }
-
-        current[parts[^1]] = value switch
-        {
-            decimal decimalValue => JsonValue.Create(decimalValue),
-            bool boolValue => JsonValue.Create(boolValue),
-            JsonNode nodeValue => nodeValue.DeepClone(),
-            _ => JsonValue.Create(value.ToString())
-        };
-    }
-
-    private static string NormalizeSourcePath(string sourcePath)
-    {
-        var normalized = sourcePath.Trim();
-        if (normalized.StartsWith("$.", StringComparison.Ordinal))
-        {
-            normalized = normalized[2..];
-        }
-
-        if (normalized.StartsWith("$['", StringComparison.Ordinal) &&
-            normalized.EndsWith("']", StringComparison.Ordinal))
-        {
-            normalized = normalized[3..^2];
-        }
-
-        return normalized;
-    }
 
     private static JsonElement ToJsonElement<T>(T value)
     {

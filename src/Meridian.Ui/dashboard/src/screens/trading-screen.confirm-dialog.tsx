@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FieldSupportText, joinDescribedByIds } from "@/components/ui/field-support";
 import { cn } from "@/lib/utils";
@@ -100,24 +101,20 @@ export function ConfirmActionDialog({ vm }: { vm: TradingConfirmViewModel }) {
 
         {!vm.isCompleted && (
           <div className="space-y-3 pt-2">
-            <label
-              htmlFor={vm.acknowledgement.id}
-              className="flex items-start gap-3 rounded-md border border-border/70 bg-secondary/20 px-3 py-2 text-sm"
-            >
-              <input
+            <div className="rounded-md border border-border/70 bg-secondary/20 px-3 py-2">
+              <Checkbox
                 id={vm.acknowledgement.id}
-                type="checkbox"
+                className="text-sm"
                 aria-labelledby={`${vm.acknowledgement.id}-label`}
                 checked={vm.acknowledgement.checked}
                 disabled={vm.acknowledgement.disabled}
-                onChange={(event) => vm.setReviewAcknowledged(event.target.checked)}
+                onCheckedChange={vm.setReviewAcknowledged}
                 aria-describedby={joinDescribedByIds(
                   `${vm.acknowledgement.id}-description`,
                   `${vm.acknowledgement.id}-disabled-reason`
                 )}
-                className="mt-1 h-4 w-4 accent-primary"
-              />
-              <span>
+                label={(
+                  <>
                 <span id={`${vm.acknowledgement.id}-label`} className="block font-medium text-foreground">{vm.acknowledgement.label}</span>
                 <span id={`${vm.acknowledgement.id}-description`} className="mt-1 block text-xs leading-5 text-muted-foreground">
                   {vm.acknowledgement.description}
@@ -127,8 +124,10 @@ export function ConfirmActionDialog({ vm }: { vm: TradingConfirmViewModel }) {
                   disabledReasonId={`${vm.acknowledgement.id}-disabled-reason`}
                   disabledReasonClassName="mt-1 block"
                 />
-              </span>
-            </label>
+                  </>
+                )}
+              />
+            </div>
             <div className="panel-action-zone">
               <Button variant="outline" onClick={vm.closeConfirm} disabled={!vm.canClose}>
                 {vm.cancelButtonLabel}

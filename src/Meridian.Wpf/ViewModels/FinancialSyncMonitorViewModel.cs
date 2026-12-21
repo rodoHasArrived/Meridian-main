@@ -27,6 +27,7 @@ public sealed class FinancialSyncMonitorViewModel : BindableBase
         Sync = Command(() => LoadAsync(_connection!.ItemId, mutation: async ct =>
             Require(await _api!.SyncAsync(_connection.ItemId, Guid.NewGuid(), ct))), () => _connection?.CanSync == true);
         Retry = Command(() => RecoverAsync(false), () => View?.CanRetry == true);
+        RetryDelivery = Command(RetryDeliveryAsync, () => View?.CanRetryDelivery == true && HasReason);
         Revalidate = Command(() => RecoverAsync(true), () => View?.CanRevalidate == true);
         Refetch = Command(() => RecoverAsync(false, Reason.Trim()), () => View?.CanRefetch == true && HasReason);
         Exclude = Command(() => DecideAsync(FinancialReviewAction.Exclude), () => MayExclude && HasReason);
@@ -39,6 +40,7 @@ public sealed class FinancialSyncMonitorViewModel : BindableBase
     public IAsyncRelayCommand Older { get; }
     public IAsyncRelayCommand Sync { get; }
     public IAsyncRelayCommand Retry { get; }
+    public IAsyncRelayCommand RetryDelivery { get; }
     public IAsyncRelayCommand Revalidate { get; }
     public IAsyncRelayCommand Refetch { get; }
     public IAsyncRelayCommand Exclude { get; }
@@ -53,7 +55,7 @@ public sealed class FinancialSyncMonitorViewModel : BindableBase
     public bool MayExclude => View?.CanReview == true && Issue is { Resolved: false } issue && View.ExcludableIssueIds.Contains(issue.IssueId);
     public bool MayAcknowledge => View?.CanReview == true && Issue is { Code: "balance-variance", Resolved: false };
     private bool HasReason => !string.IsNullOrWhiteSpace(Reason) && Reason.Length <= 500;
-    public bool NeedsReason => MayExclude || MayAcknowledge || View?.CanRefetch == true;
+    public bool NeedsReason => MayExclude || MayAcknowledge || View?.CanRefetch == true || View?.CanRetryDelivery == true;
 
     public FinancialConnectionSummary? Connection
     {
@@ -108,18 +110,50 @@ public sealed class FinancialSyncMonitorViewModel : BindableBase
 
     public string ConnectionSummary => Connection is { } c
         ? $"{c.AccessStatus} · {c.AccountIds.Count} accounts · Last publication {When(c.LastSuccessfulAt)} · Last attempt {c.LastAttempt?.Status.ToString() ?? "None"} · Next check {When(c.NextDueAt)}"
+            + (c.Delivery is { } d ? $" · Reconciliation delivery: {d.Outstanding} waiting, {d.Exhausted} failed, {d.PendingReviewDates} account dates for review" : "")
+            + (c.Delivery?.SuggestedRunId is { } id ? $" · Inspect run {id}" : "")
         : string.Empty;
 
     public string RunSummary => View?.Detail.Run is { } r
-        ? $"{r.Status} · {(r.RetrievalComplete ? "Retrieval complete" : "Retrieval incomplete")} · {(r.ReceiptId.HasValue ? "Published" : "Unpublished")} · Balance check {r.Verification}\n" +
+        ? $"{r.Status} · {(r.RetrievalComplete ? "Retrieval complete" : "Retrieval incomplete")} · {(r.ReceiptId.HasValue ? "Published" : "Unpublished")} · At import {r.Verification}\n" +
           $"Updated {When(r.UpdatedAt)} · Attempt {r.Attempt} · Pages {r.PageCount} · {r.FailureCode}\n" +
           (r.RetrievalComplete ? $"Received {r.Counts.Received} · Accepted {r.Counts.Accepted} · Duplicates {r.Counts.Duplicates} · Quarantined {r.Counts.Quarantined} · Excluded {r.Counts.Excluded}\n" +
               $"Booked at bank {r.Counts.Posted} · Pending {r.Counts.Pending} · Removals {r.Counts.Removed}" : string.Empty)
         : string.Empty;
 
-    public IEnumerable<string> ControlTotals => View?.Detail.Controls.Select(c =>
+    public IEnumerable<string> ControlTotals => View?.Detail.Controls.Select(DescribeControl) ?? [];
+
+    private string DescribeControl(FinancialControlTotal c) =>
         $"{Connection?.AccountNames.GetValueOrDefault(c.AccountId)} · {c.AccountId} · {c.Currency} · {c.Verification} · {Date(c.From)} – {Date(c.Through)}\n" +
-        $"Opening {Amount(c.Opening)} · Inflows {Amount(c.Inflows)} · Outflows {Amount(c.Outflows)} · Expected {Amount(c.ExpectedClosing)} · Statement {Amount(c.ObservedClosing)} · Variance {Amount(c.Variance)}") ?? [];
+        $"Opening {Amount(c.Opening)} · Inflows {Amount(c.Inflows)} · Outflows {Amount(c.Outflows)} · Expected {Amount(c.ExpectedClosing)} · Statement {Amount(c.ObservedClosing)} · Variance {Amount(c.Variance)}";
+
+    public IEnumerable<string> CurrentBalances
+    {
+        get
+        {
+            if (View?.Detail is not { } detail)
+                yield break;
+            if (detail.BalanceRefreshPending)
+                yield return "Bank evidence changed. Refresh shortly for updated comparisons.";
+            foreach (var item in detail.BalanceAssessments)
+            {
+                var reason = item.Reason switch
+                {
+                    FinancialBalanceReason.MissingClosing => "Missing closing statement",
+                    FinancialBalanceReason.MissingOpening => "Missing opening statement",
+                    FinancialBalanceReason.MissingTerminalBalance => "Missing booked close",
+                    FinancialBalanceReason.ConflictingStatements => "Conflicting statement revisions",
+                    FinancialBalanceReason.IncompleteStatement => "Incomplete statement",
+                    FinancialBalanceReason.ExcludedActivity => "Excluded bank activity",
+                    FinancialBalanceReason.InvalidActivity => "Invalid bank activity",
+                    FinancialBalanceReason.MissingCoverage => "No booked activity in this window",
+                    _ => "Compared"
+                };
+                yield return $"{DescribeControl(item.Control)}\n{reason} · {item.MovementCount} booked movements · " +
+                    $"Statement revisions {item.OpeningRevision?.ToString() ?? "—"} to {item.ClosingRevision?.ToString() ?? "—"} · {When(item.RecordedAt)}";
+            }
+        }
+    }
 
     public IEnumerable<string> Audit
     {
@@ -128,6 +162,12 @@ public sealed class FinancialSyncMonitorViewModel : BindableBase
             if (View?.Detail is not { } d)
                 yield break;
             yield return $"Run {d.Run.RunId} · Receipt {d.Run.ReceiptId?.ToString() ?? "None"}";
+            foreach (var check in d.BalanceAssessments)
+                yield return $"Assessment {check.AssessmentId} · Previous {check.PreviousAssessmentId?.ToString() ?? "None"} · " +
+                    $"Opening batch {check.Control.OpeningBatchId} · Closing batch {check.Control.ClosingBatchId} · " +
+                    $"Checkpoint {check.CheckpointVersion} · Feed receipt {check.FeedReceiptId} · Evidence {check.EvidenceDigest}";
+            foreach (var f in d.FailedDeliveries)
+                yield return $"Delivery failed · {f.AccountId} · {f.Currency} · {f.Code} · Attempts {f.Attempts}";
             foreach (var a in d.Attempts)
                 yield return $"Attempt {a.Number} · Checkpoint {a.CheckpointVersion} · {a.Outcome} · {a.RequestedBy} {a.RefetchReason}";
             foreach (var p in d.Pages)
@@ -164,6 +204,16 @@ public sealed class FinancialSyncMonitorViewModel : BindableBase
             Require(await _api!.RecoverAsync(run.RunId, revalidate, new(run.ItemId, run.Version, reason), ct)));
     }
 
+    private Task RetryDeliveryAsync()
+    {
+        var run = View!.Detail.Run;
+        var failed = View.RetryableDelivery!;
+        var request = new FinancialRecoveryRequest(run.ItemId, run.Version,
+            Delivery: new(failed.AccountId, failed.Currency, failed.Cycle, Reason.Trim()));
+        return LoadAsync(run.ItemId, _offset, run.RunId, async ct =>
+            Require(await _api!.RecoverAsync(run.RunId, false, request, ct)));
+    }
+
     private Task DecideAsync(FinancialReviewAction action)
     {
         var run = View!.Detail.Run;
@@ -196,7 +246,17 @@ public sealed class FinancialSyncMonitorViewModel : BindableBase
             var run = id.HasValue ? runs.Single(r => r.RunId == id) : runs.FirstOrDefault();
             var view = run is null ? null : Require(await _api.DetailAsync(run.ItemId, run.RunId, token));
             if (view is not null && (view.Detail.Run.RunId != run!.RunId || view.Detail.Run.ItemId != run.ItemId ||
-                view.Detail.Run.ConnectionId != run.ConnectionId || view.Detail.Run.Version < run.Version))
+                view.Detail.Run.ConnectionId != run.ConnectionId || view.Detail.Run.Version < run.Version ||
+                view.Detail.BalanceAssessments.Any(a => a.AssessmentId == Guid.Empty || a.FeedReceiptId == Guid.Empty ||
+                    a.CheckpointVersion < 1 || a.MovementCount < 0 || !connection!.AccountIds.Contains(a.Control.AccountId) ||
+                    !Enum.IsDefined(a.Reason) || !Enum.IsDefined(a.Control.Verification) ||
+                    (a.Control.Verification == FinancialVerification.Unavailable
+                        ? a.Reason == FinancialBalanceReason.Compared || a.Control.Variance.HasValue || a.Control.ExpectedClosing.HasValue
+                        : a.Reason != FinancialBalanceReason.Compared || !a.Control.Variance.HasValue ||
+                          (a.Control.Verification == FinancialVerification.Verified) != (a.Control.Variance == 0) ||
+                          !a.Control.Opening.HasValue || !a.Control.ObservedClosing.HasValue || !a.Control.ExpectedClosing.HasValue ||
+                          !a.Control.From.HasValue || !a.Control.Through.HasValue ||
+                          !a.Control.OpeningBatchId.HasValue || !a.Control.ClosingBatchId.HasValue))))
                 throw new InvalidDataException();
             token.ThrowIfCancellationRequested();
             Connections = connections;
@@ -279,7 +339,7 @@ public sealed class FinancialSyncMonitorViewModel : BindableBase
 
     private void UpdateCommands()
     {
-        foreach (var command in new[] { ShowHistory, Inspect, Newer, Older, Sync, Retry, Revalidate, Refetch, Exclude, Acknowledge })
+        foreach (var command in new[] { ShowHistory, Inspect, Newer, Older, Sync, Retry, RetryDelivery, Revalidate, Refetch, Exclude, Acknowledge })
             command.NotifyCanExecuteChanged();
     }
 }

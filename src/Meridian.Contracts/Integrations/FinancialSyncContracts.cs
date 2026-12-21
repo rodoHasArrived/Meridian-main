@@ -89,4 +89,10 @@ public sealed record FinancialSyncResult(Guid RunId, FinancialSyncStatus Status,
 public sealed record FinancialRunDetail(
     FinancialSyncRun Run, IReadOnlyList<FinancialSyncAttempt> Attempts, IReadOnlyList<FinancialSyncPageEvidence> Pages,
     IReadOnlyList<FinancialImportIssue> Exceptions, IReadOnlyList<FinancialControlTotal> Controls,
-    IReadOnlyList<FinancialReviewDecision> Decisions, IReadOnlyList<FinancialRevisionSummary> Revisions);
+    IReadOnlyList<FinancialReviewDecision> Decisions, IReadOnlyList<FinancialRevisionSummary> Revisions)
+{
+    /// <summary>Latest assessment of the connection, distinct from the original run controls.</summary>
+    public IReadOnlyList<FinancialBalanceAssessment> BalanceAssessments { get; init; } = [];
+    public bool BalanceRefreshPending { get; init; }
+    public IReadOnlyList<FinancialDeliveryFailure> FailedDeliveries { get; init; } = [];
+}

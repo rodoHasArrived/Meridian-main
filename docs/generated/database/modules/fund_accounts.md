@@ -2,7 +2,7 @@
 
 # `fund_accounts` schema
 
-- Relations: 32
+- Relations: 39
 - Functions/procedures: 0
 - Triggers: 0
 - Row-level security policies: 0
@@ -148,6 +148,40 @@ erDiagram
         boolean transaction_feed
         jsonb feed_delivery
     }
+    fund_accounts_bank_statement_import {
+        uuid run_id PK
+        text scope_key
+        text tenant_id
+        text company_id
+        uuid account_id FK
+        uuid entity_id
+        text currency
+        date statement_date
+        integer statement_revision
+        text command_key
+        text source_digest
+        bytea source_bytes
+        text plan_digest
+        text normalized_plan
+        text profile_id
+        integer profile_version
+        text channel
+        jsonb counts
+        text status
+        text failure_code
+        bigint version
+        text created_by
+        timestamp_with_time_zone created_at
+        timestamp_with_time_zone updated_at
+    }
+    fund_accounts_bank_statement_import_event {
+        uuid run_id PK,FK
+        bigint version PK
+        text actor
+        text outcome
+        text reason
+        timestamp_with_time_zone recorded_at
+    }
     fund_accounts_bank_statement_line {
         uuid statement_line_id PK
         uuid batch_id FK
@@ -161,6 +195,18 @@ erDiagram
         text external_reference
         numeric_24_6_ running_balance
         integer line_sequence
+    }
+    fund_accounts_bank_statement_publication {
+        uuid receipt_id PK
+        uuid run_id FK
+        uuid batch_id FK
+        uuid account_id FK
+        date statement_date
+        integer statement_revision
+        text currency
+        uuid replaces_batch_id FK
+        numeric_24_6_ closing_balance
+        timestamp_with_time_zone published_at
     }
     fund_accounts_custodian_position_line {
         uuid position_line_id PK
@@ -189,6 +235,57 @@ erDiagram
         text loaded_by
         jsonb authority
         text content_sha256
+    }
+    fund_accounts_financial_activity_delivery {
+        uuid receipt_id PK,FK
+        uuid account_id PK,FK
+        text currency PK,FK
+        text consumer PK
+        integer attempts
+        jsonb retries
+        uuid claim_id
+        text status
+        timestamp_with_time_zone available_at
+        text failure_code
+        timestamp_with_time_zone completed_at
+    }
+    fund_accounts_financial_activity_impact {
+        text tenant_id
+        text company_id
+        text scope_key
+        uuid account_id PK,FK
+        text currency PK
+        text source_kind PK
+        uuid receipt_id PK
+        bigint source_version
+        date affected_date PK
+        jsonb evidence
+        text review_status
+        timestamp_with_time_zone created_at
+    }
+    fund_accounts_financial_balance_assessment {
+        uuid assessment_id PK
+        text scope_key FK
+        uuid account_id FK
+        text currency
+        text window_key
+        uuid previous_assessment_id FK
+        uuid feed_receipt_id FK
+        bigint checkpoint_version
+        text evidence_digest
+        jsonb evidence
+        jsonb assessment
+        text actor
+        timestamp_with_time_zone recorded_at
+    }
+    fund_accounts_financial_balance_refresh {
+        text scope_key PK,FK
+        uuid account_id PK,FK
+        text currency PK
+        bigint checkpoint_version
+        text statement_version
+        uuid[] assessment_ids
+        timestamp_with_time_zone refreshed_at
     }
     fund_accounts_financial_import_exception {
         uuid issue_id PK
@@ -360,9 +457,14 @@ erDiagram
     fund_accounts_account_definition ||--o{ fund_accounts_account_reconciliation_run : "account_reconciliation_run_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_account_sync_history : "account_sync_history_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_bank_statement_batch : "bank_statement_batch_account_id_fkey"
+    fund_accounts_account_definition ||--o{ fund_accounts_bank_statement_import : "bank_statement_import_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_bank_statement_line : "bank_statement_line_account_id_fkey"
+    fund_accounts_account_definition ||--o{ fund_accounts_bank_statement_publication : "bank_statement_publication_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_custodian_position_line : "custodian_position_line_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_custodian_statement_batch : "custodian_statement_batch_account_id_fkey"
+    fund_accounts_account_definition ||--o{ fund_accounts_financial_activity_impact : "financial_activity_impact_account_id_fkey"
+    fund_accounts_account_definition ||--o{ fund_accounts_financial_balance_assessment : "financial_balance_assessment_account_id_fkey"
+    fund_accounts_account_definition ||--o{ fund_accounts_financial_balance_refresh : "financial_balance_refresh_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_financial_source_transaction : "financial_source_transaction_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_financial_sync_control_total : "financial_sync_control_total_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_financial_sync_outbox : "financial_sync_outbox_account_id_fkey"
@@ -370,11 +472,18 @@ erDiagram
     fund_accounts_account_reconciliation_run ||--o{ fund_accounts_account_reconciliation_breaks : "account_reconciliation_breaks_reconciliation_run_id_fkey"
     fund_accounts_account_sync_history ||--o{ fund_accounts_account_sync_history : "account_sync_history_superseded_by_sync_history_id_fkey"
     fund_accounts_bank_statement_batch ||--o{ fund_accounts_bank_statement_line : "bank_statement_line_batch_id_fkey"
+    fund_accounts_bank_statement_batch ||--o{ fund_accounts_bank_statement_publication : "bank_statement_publication_batch_id_fkey"
+    fund_accounts_bank_statement_batch ||--o{ fund_accounts_bank_statement_publication : "bank_statement_publication_replaces_batch_id_fkey"
+    fund_accounts_bank_statement_import ||--o{ fund_accounts_bank_statement_import_event : "bank_statement_import_event_run_id_fkey"
+    fund_accounts_bank_statement_import ||--o{ fund_accounts_bank_statement_publication : "bank_statement_publication_run_id_fkey"
     fund_accounts_custodian_statement_batch ||--o{ fund_accounts_custodian_position_line : "custodian_position_line_batch_id_fkey"
+    fund_accounts_financial_balance_assessment ||--o{ fund_accounts_financial_balance_assessment : "financial_balance_assessment_previous_assessment_id_fkey"
     fund_accounts_financial_import_exception ||--o{ fund_accounts_financial_import_exception_decision : "financial_import_exception_decision_issue_id_fkey"
     fund_accounts_financial_source_transaction ||--o{ fund_accounts_financial_transaction_revision : "financial_transaction_revision_scope_key_source_key_fkey"
     fund_accounts_financial_sync_attempt ||--o{ fund_accounts_financial_sync_evaluation : "financial_sync_evaluation_run_id_attempt_fkey"
     fund_accounts_financial_sync_attempt ||--o{ fund_accounts_financial_sync_page : "financial_sync_page_run_id_attempt_fkey"
+    fund_accounts_financial_sync_checkpoint ||--o{ fund_accounts_financial_balance_assessment : "financial_balance_assessment_scope_key_fkey"
+    fund_accounts_financial_sync_checkpoint ||--o{ fund_accounts_financial_balance_refresh : "financial_balance_refresh_scope_key_fkey"
     fund_accounts_financial_sync_checkpoint ||--o{ fund_accounts_financial_source_transaction : "financial_source_transaction_scope_key_fkey"
     fund_accounts_financial_sync_checkpoint ||--o{ fund_accounts_financial_sync_account_scope : "financial_sync_account_scope_scope_key_fkey"
     fund_accounts_financial_sync_checkpoint ||--o{ fund_accounts_financial_sync_lease : "financial_sync_lease_scope_key_fkey"
@@ -383,7 +492,9 @@ erDiagram
     fund_accounts_financial_sync_checkpoint ||--o{ fund_accounts_financial_sync_run : "financial_sync_run_scope_key_fkey"
     fund_accounts_financial_sync_evaluation ||--o{ fund_accounts_financial_import_exception : "financial_import_exception_run_id_version_fkey"
     fund_accounts_financial_sync_evaluation ||--o{ fund_accounts_financial_sync_control_total : "financial_sync_control_total_run_id_version_fkey"
+    fund_accounts_financial_sync_outbox ||--o{ fund_accounts_financial_activity_delivery : "financial_activity_delivery_receipt_id_account_id_currency_fkey"
     fund_accounts_financial_sync_page ||--o{ fund_accounts_financial_sync_staged_record : "financial_sync_staged_record_run_id_attempt_page_fkey"
+    fund_accounts_financial_sync_receipt ||--o{ fund_accounts_financial_balance_assessment : "financial_balance_assessment_feed_receipt_id_fkey"
     fund_accounts_financial_sync_receipt ||--o{ fund_accounts_financial_sync_outbox : "financial_sync_outbox_receipt_id_fkey"
     fund_accounts_financial_sync_run ||--o{ fund_accounts_financial_sync_attempt : "financial_sync_attempt_run_id_fkey"
     fund_accounts_financial_sync_run ||--o{ fund_accounts_financial_sync_evaluation : "financial_sync_evaluation_run_id_fkey"
@@ -402,9 +513,16 @@ erDiagram
 | `account_reconciliation_run` | table | 11 | `reconciliation_run_id` | 1 | 2 | - |
 | `account_sync_history` | table | 19 | `sync_history_id` | 2 | 3 | - |
 | `bank_statement_batch` | table | 11 | `batch_id` | 1 | 1 | - |
+| `bank_statement_import` | table | 24 | `run_id` | 1 | 3 | Scoped source bytes, immutable normalized rows and row dispositions, with recovery state for a bank statement delivery. |
+| `bank_statement_import_event` | table | 6 | `run_id`, `version` | 1 | 1 | Append-only evidence for each staging, recovery, failure, conflict and successful publication transition. |
 | `bank_statement_line` | table | 12 | `statement_line_id` | 2 | 3 | - |
+| `bank_statement_publication` | table | 10 | `receipt_id` | 4 | 5 | Immutable link to one complete statement revision. The bank batch, its cash lines and reconciliation impacts commit together. |
 | `custodian_position_line` | table | 13 | `position_line_id` | 2 | 2 | - |
 | `custodian_statement_batch` | table | 11 | `batch_id` | 1 | 2 | - |
+| `financial_activity_delivery` | table | 11 | `receipt_id`, `account_id`, `currency`, `consumer` | 1 | 2 | Fenced worker claims, bounded retries and final reconciliation delivery results for published bank events. |
+| `financial_activity_impact` | table | 12 | `source_kind`, `receipt_id`, `account_id`, `currency`, `affected_date` | 1 | 3 | Account and booking dates requiring reconciliation review, with retained source revisions and delivery identity. |
+| `financial_balance_assessment` | table | 13 | `assessment_id` | 4 | 5 | Immutable bank comparisons with opening and closing statement revisions, posted movement lineage and prior assessment. |
+| `financial_balance_refresh` | table | 7 | `scope_key`, `account_id`, `currency` | 2 | 2 | One current assessment set per financial account and currency, invalidated by feed or statement changes. |
 | `financial_import_exception` | table | 4 | `issue_id` | 1 | 2 | Individual source or balance concern linked to the assessment that first identified it. |
 | `financial_import_exception_decision` | table | 3 | `issue_id` | 1 | 1 | Retained operator decision, actor and reason for an import exception. An acknowledgment does not change cash. |
 | `financial_source_transaction` | table | 6 | `source_key` | 2 | 5 | Stable relation between a scoped external transaction and its internal account and bank feed line. |

@@ -1,6 +1,6 @@
 using System.Data;
-using System.Text.RegularExpressions;
 using Meridian.Contracts.Workstation;
+using Meridian.Storage;
 using Meridian.Storage.Ledger;
 using Npgsql;
 using NpgsqlTypes;
@@ -23,7 +23,7 @@ public sealed class PostgresOnboardingWorkspaceStore : IOnboardingWorkspaceStore
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         ArgumentException.ThrowIfNullOrWhiteSpace(options.ConnectionString);
-        if (!Regex.IsMatch(options.SchemaName, "^[a-zA-Z_][a-zA-Z0-9_]*$"))
+        if (!PostgresIdentifier.IsValid(options.SchemaName))
             throw new ArgumentException("Invalid ledger schema name.", nameof(options));
         _table = $"\"{options.SchemaName}\".\"onboarding_workspaces\"";
     }

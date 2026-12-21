@@ -329,3 +329,14 @@ retained history.
 Acceptance proof is in `AccountCashReconciliationContinuityTests`,
 `SecurityMasterClosePriceServiceTests`, `PostgresSecurityMasterClosePriceTests`,
 `AccountCashForecastTests` and the account oversight endpoint/source-adapter tests.
+
+## Compare receipt delays
+
+1. Open **Reconciliation casework → Account oversight → Cash forecast** for an owned account book. Select an open v4 forecast recorded within its inclusive period. Inspect recording time, source versions, corrections, settlement dates and cash receipts. Use the latest applicable evidence for a current investigation. Older selections reproduce historical assumptions.
+2. Under **Funding by currency**, choose **Compare receipt delays**. This sends an authenticated read to `GET cash-forecasts/{snapshotId}/receipt-stress` under the book/account prefix. Ledger report read permission suffices. The comparison starts after observed movements, including receipts already observed on the recording day. The retained ladder below spans the full period and may include earlier deficits.
+3. Read each currency separately. The reserve is the retained minimum in the book currency and zero elsewhere. The funding gap is the positive shortfall at the lowest projected balance, including the opening point. The increase is relative to the forward baseline. Inspect the first breach even when the peak gap stays unchanged. A joint increase can occur when either credit alone would suffice.
+4. Expand individual rows to match the source version to retained inputs. Confirm disputed dates and any further deductions with the source. Enter plausible dates in **Preview funding** for a separate full-period scenario. The scan keeps the original evidence and ignores manual edits.
+
+This hypothetical calculation withholds positive included residuals through the end date. All obligations stay fixed. Already allocated gross cash reduces the claim, actual cash enters net once, and remaining gross cash assumes no further deductions. Overdue or out-of-window credits excluded by v4 remain excluded. A missing close blocks certification and missing FX blocks translation. Neither is required for native scenarios. Other evidence blockers, closing observations, unsupported precision, more than 2,000 flows or more than 250 included credits prevent analysis. Resolve evidence or choose an appropriate retained period. Never omit obligations to fit a limit.
+
+The comparison gives no assurance about unreported movements, current freshness, intraday order, transfer rights, restricted cash or available borrowing. It cannot certify, post, trade or initiate payments. See the [synthetic example](../product/receipt-dependency-review.md).

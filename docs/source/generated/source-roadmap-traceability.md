@@ -136,6 +136,8 @@ do_not_edit: true
 | `SRC-FSHARP-DIRECTLENDING` | FSharp direct lending aggregates | `W4-RPT-001` | Governed report pack readiness |
 | `SRC-FSHARP-LEDGER` | FSharp ledger | `W4-RECON-001` | Portfolio ledger reconciliation readiness |
 | `SRC-FSHARP-LEDGER` | FSharp ledger | `W4-RPT-001` | Governed report pack readiness |
+| `SRC-FSHARP-PRICING` | FSharp pricing | `W2-TRD-001` | Paper trading cockpit reliability |
+| `SRC-FSHARP-PRICING` | FSharp pricing | `W3-CONT-001` | Research to paper continuity |
 | `SRC-FSHARP-TRADING` | FSharp trading | `W2-TRD-001` | Paper trading cockpit reliability |
 | `SRC-FSHARP-TRADING` | FSharp trading | `W3-CONT-001` | Research to paper continuity |
 | `SRC-HOST` | Meridian host | `W1-DATA-001` | Provider trust gate and data confidence baseline |

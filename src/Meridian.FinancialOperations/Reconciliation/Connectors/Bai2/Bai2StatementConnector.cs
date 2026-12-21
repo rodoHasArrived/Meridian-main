@@ -232,7 +232,8 @@ public sealed class Bai2StatementConnector : IStatementConnector
                         return Task.FromResult(EmptyResult(issues));
                     }
 
-                    var balanceResult = ResolveClosingBalance(fields, _ledgerStatusCode, _availableStatusCode, out var balanceMinorUnits);
+                    var balanceResult = ResolveClosingBalance(fields, _ledgerStatusCode, _availableStatusCode,
+                        out var balanceMinorUnits, out var availableOnly);
                     if (balanceResult == Bai2BalanceResult.BadAmount)
                     {
                         issues.Add(StatementParseIssue.Error("BAI2_BAD_BALANCE_AMOUNT",
@@ -271,7 +272,8 @@ public sealed class Bai2StatementConnector : IStatementConnector
                             SettlementDate: null,
                             Currency: accountCurrency,
                             FeesCommission: null,
-                            ExternalTransactionId: null));
+                            ExternalTransactionId: null,
+                            ProviderActivityCode: availableOnly ? _availableStatusCode : null));
                     }
 
                     break;
@@ -569,13 +571,15 @@ public sealed class Bai2StatementConnector : IStatementConnector
         BadLayout,
     }
 
-    private static Bai2BalanceResult ResolveClosingBalance(string[] fields, string ledgerStatusCode, string? availableStatusCode, out long minorUnits)
+    private static Bai2BalanceResult ResolveClosingBalance(string[] fields, string ledgerStatusCode, string? availableStatusCode,
+        out long minorUnits, out bool availableOnly)
     {
         // Walk status/amount/item-count/funds-type tuples. Searching every field for 015/045
         // mistakes an amount, count or availability value for a status code. Funds types S/V/D
         // have variable-width payloads, so a fixed four-field stride is not sufficient either.
         long? ledger = null;
         long? available = null;
+        availableOnly = false;
         minorUnits = 0;
         for (var index = 3; index < fields.Length;)
         {
@@ -596,10 +600,14 @@ public sealed class Bai2StatementConnector : IStatementConnector
                 }
                 if (status == ledgerStatusCode)
                 {
+                    if (ledger.HasValue && ledger.Value != amount)
+                        return Bai2BalanceResult.BadLayout;
                     ledger ??= amount;
                 }
                 else
                 {
+                    if (available.HasValue && available.Value != amount)
+                        return Bai2BalanceResult.BadLayout;
                     available ??= amount;
                 }
             }
@@ -611,6 +619,7 @@ public sealed class Bai2StatementConnector : IStatementConnector
         }
 
         var selected = ledger ?? available;
+        availableOnly = ledger is null && available.HasValue;
         minorUnits = selected ?? 0;
         return selected.HasValue ? Bai2BalanceResult.Ok : Bai2BalanceResult.Missing;
     }

@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Npgsql;
@@ -17,7 +16,7 @@ public sealed class PostgresIntercompanyConfirmationClosePolicyStore : IIntercom
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
-        if (!Regex.IsMatch(options.SchemaName, "^[a-zA-Z_][a-zA-Z0-9_]*$"))
+        if (!PostgresIdentifier.IsValid(options.SchemaName))
             throw new ArgumentException("Invalid ledger schema name.", nameof(options));
         _table = $"\"{options.SchemaName}\".\"intercompany_confirmation_close_policies\"";
     }

@@ -118,17 +118,22 @@ public static partial class BackfillEndpoints
         .RequirePermission(UserPermission.TriggerBackfill);
 
         // Get available providers
-        group.MapGet(UiApiRoutes.BackfillProviders, ([FromServices] BackfillCoordinator? backfill, HttpContext context) =>
+        group.MapGet(UiApiRoutes.BackfillProviders, ([FromServices] BackfillCoordinator? backfill,
+            HttpContext context, [FromQuery] bool? includeRoutes) =>
         {
             if (backfill is null)
                 return ApiProblemDetails.ServiceUnavailable(context, "backfill coordinator");
 
-            var providers = backfill.DescribeProviders(HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId);
+            var tenantId = HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId;
+            var providers = includeRoutes == true
+                ? backfill.DescribeRequestProviders(tenantId)
+                : backfill.DescribeProviders(tenantId);
             return Results.Json(providers, jsonOptions);
         })
         .WithName("GetBackfillProviders")
-        .WithDescription("Returns list of available historical data providers for backfill operations.")
+        .WithDescription("Lists historical data adapters. Set includeRoutes=true for selectable request routes, including configured multi-source routing.")
         .Produces<BackfillProviderInfo[]>(200)
+        .Produces(400)
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
         .RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.TriggerBackfill);
 

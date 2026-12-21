@@ -1,4 +1,6 @@
+using Meridian.Application.Integrations;
 using Meridian.Application.Tenancy;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Contracts.Tenancy;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
@@ -19,6 +21,11 @@ internal static class PortfolioRecordsServiceRegistration
         services.TryAddSingleton(sp => new LocalTenantMigrationGate(
             sp.GetService<TenantScopeEnforcementOptions>() ?? TenantScopeEnforcementOptions.FailClosed));
 
+        // Command discovery and ordinary cash reads also use custom account stores
+        // without statement support. Resolve the capability only for a scoped bank read.
+        services.TryAddSingleton<Func<IBankReconciliationStore?>>(sp =>
+            () => sp.GetService<IBankReconciliationStore>() ?? sp.GetService<IFundAccountStore>() as IBankReconciliationStore);
+
         if (configuration.IsConfigured(FundAccountsStartup.ConnectionStringVariable))
         {
             if (configuration.UsesEnvironment)
@@ -31,6 +38,10 @@ internal static class PortfolioRecordsServiceRegistration
             services.TryAddSingleton<IFundAccountStore, PostgresFundAccountStore>();
             services.TryAddSingleton<IFinancialSyncStore>(sp =>
                 (IFinancialSyncStore)sp.GetRequiredService<IFundAccountStore>());
+            services.TryAddSingleton<IStatementPublicationStore>(sp =>
+                (IStatementPublicationStore)sp.GetRequiredService<IFundAccountStore>());
+            services.TryAddSingleton<StatementPublicationCoordinator>();
+            services.TryAddSingleton<IStatementPublicationSink>(sp => sp.GetRequiredService<StatementPublicationCoordinator>());
             services.TryAddSingleton<PostgresFundAccountService>();
             services.TryAddSingleton<IFundAccountService>(sp => sp.GetRequiredService<PostgresFundAccountService>());
             services.TryAddSingleton<IAccountManagementService>(sp => sp.GetRequiredService<PostgresFundAccountService>());

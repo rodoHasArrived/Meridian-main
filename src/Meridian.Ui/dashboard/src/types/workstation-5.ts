@@ -42,7 +42,26 @@ export interface StatementMatchResidual {
   tolerance: string | null;
 }
 
+export interface BankActivityMatchEvidence {
+  rule: string;
+  status: string;
+  candidateCount: number;
+  accountId: string;
+  currency: string;
+  statementReceiptId: string;
+  statementBatchId: string;
+  statementRevision: number;
+  statementLineIds: string[];
+  feed: Array<{ receiptId: string; batchId: string; lineId: string; revision: number; bookingDate: string; amount: string }>;
+  ledgerEntryIds: string[];
+  statementTotal: string | null;
+  feedTotal: string | null;
+  residual: string | null;
+  evidenceDigest: string;
+}
+
 export interface RetainedStatementMatchEvidence {
+  bankActivity?: BankActivityMatchEvidence | null;
   tier: "Exact" | "Tolerance" | "Candidate" | "Unmatched";
   explanation: string;
   confidence: string | null;

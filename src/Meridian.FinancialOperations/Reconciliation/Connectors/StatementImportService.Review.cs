@@ -91,6 +91,8 @@ public sealed partial class StatementImportService
         if (connector is null || (connector is Camt.Camt053StatementConnector && preview.RecordCount == 0))
             return preview;
         var parse = RequireCurrencyEvidence(await connector.ParseAsync(request.Document, ct).ConfigureAwait(false));
+        if (preview.BankStatement != parse.BankStatement)
+            throw new InvalidOperationException("The bank mapping changed while the statement was being previewed.");
         if (parse.TotalRetainedRows > _ingressLimits.MaxRecords)
             return preview;
         // Account mismatch is an authority error, not an exception that may be excluded.
@@ -106,7 +108,7 @@ public sealed partial class StatementImportService
         var reviewId = "sir-" + Sha256Digest.ComputeUtf8(binding);
         var canExclude = request.RetryReviewId is null && !parse.HasErrors && parse.TotalRetainedRows == parse.Records.Count;
         var rows = parse.Records.Select((record, index) => new StatementImportReviewRowDto(
-            "row-" + Sha256Digest.ComputeUtf8($"{reviewId}\n{index}"), index, null, ToReviewRecord(record),
+            "row-" + Sha256Digest.ComputeUtf8($"{reviewId}\n{index}"), index, record.BankSource?.RowNumber, ToReviewRecord(record),
             [], canExclude, request.RetryReviewId is not null ? "Retry includes all previously accepted and repaired rows."
                 : parse.HasErrors ? "Correct the blocking source or mapping errors before excluding normalized rows."
                 : !canExclude ? "Supplemental account, activity, lot, or borrow evidence has no exact row mapping; exclude rows in the source and preview again." : null,
@@ -234,7 +236,8 @@ public sealed partial class StatementImportService
     }
 
     private async Task<StatementParseResult> ApplyReviewedDispositionsAsync(
-        StatementImportCommitRequest request, StatementParseResult parse, CancellationToken ct)
+        StatementImportCommitRequest request, StatementParseResult parse, CancellationToken ct,
+        Dictionary<int, string>? reasons = null)
     {
         if (string.IsNullOrWhiteSpace(request.ReviewId))
             return parse;
@@ -264,6 +267,7 @@ public sealed partial class StatementImportService
             }
             if (parse.TotalRetainedRows != parse.Records.Count || !row.CanExclude || !excluded.Add(row.NormalizedIndex))
                 throw new InvalidDataException("The row cannot be excluded or was dispositioned more than once.");
+            reasons?.Add(row.NormalizedIndex, decision.Reason);
         }
         return parse with { Records = parse.Records.Where((_, index) => !excluded.Contains(index)).ToArray() };
     }
@@ -293,8 +297,17 @@ public sealed partial class StatementImportService
             request.ToleranceProfileId?.Trim() ?? StatementToleranceProfile.DefaultProfileId,
             request.AccountingScope is null ? "no-accounting-scope" : $"{request.AccountingScope.FundProfileId}|{request.AccountingScope.LedgerBookId:D}|{request.AccountingScope.AccountingPeriodId:D}|{request.AccountingScope.AsOfDate:yyyy-MM-dd}",
             parse.ConnectorId, parse.ProfileId, parse.ExecutedMappingFingerprint, parse.Fingerprint.Sha256, request.AllowAcceptAsBreak.ToString(),
-            Sha256Digest.Compute(request.Document.Content.Span) + (parse.SelectedStatement is { } selected ? "|" + selected.Selector : string.Empty),
-            Sha256Digest.ComputeUtf8(RenderCanonicalArtifact(parse.Records)));
+            Sha256Digest.Compute(request.Document.Content.Span) + (parse.SelectedStatement is { } selected ? "|" + selected.Selector : string.Empty)
+                + (parse.BankStatement is { } bank ? "|" + bank.NormalizedDigest : string.Empty),
+            ReviewRowsDigest(parse.Records));
+
+    private static string ReviewRowsDigest(IReadOnlyList<StatementCanonicalRecord> records)
+    {
+        var artifact = RenderCanonicalArtifact(records);
+        return records.Any(record => record.BankSource is not null)
+            ? Sha256Digest.ComputeUtf8(artifact + "\n" + JsonSerializer.Serialize(records.Select(record => record.BankSource)))
+            : Sha256Digest.ComputeUtf8(artifact);
+    }
 
     private static void ValidateRetainedRows(StatementImportReviewSnapshot review)
     {
@@ -306,7 +319,7 @@ public sealed partial class StatementImportService
             if (record.QuantityExact != record.Quantity.ToString(CultureInfo.InvariantCulture)
                 || record.PriceExact != record.Price.ToString(CultureInfo.InvariantCulture)
                 || record.CashAmountExact != record.CashAmount.ToString(CultureInfo.InvariantCulture)
-                || row.SourceRowNumber is not null)
+                || row.SourceRowNumber != record.BankSource?.RowNumber)
                 throw new InvalidDataException("Retained preview amount or source-row metadata changed.");
             if (!Enum.TryParse<StatementRecordKind>(record.Kind, out var kind)
                 || !DateOnly.TryParseExact(record.TradeDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var tradeDate))
@@ -314,9 +327,10 @@ public sealed partial class StatementImportService
             return new StatementCanonicalRecord(kind, record.Account, record.Symbol, record.Quantity, record.Price, record.CashAmount,
                 record.ActivityType, tradeDate, record.SettlementDate is null ? null : DateOnly.ParseExact(record.SettlementDate, "yyyy-MM-dd", CultureInfo.InvariantCulture),
                 record.Currency, record.FeesCommission, record.ExternalTransactionId, record.ActivityCategory, record.ActivitySubtype,
-                record.ProviderActivityCode, record.RelatedTransactionId, record.OrderId, record.Description);
+                record.ProviderActivityCode, record.RelatedTransactionId, record.OrderId, record.Description)
+            { BankSource = record.BankSource };
         }).ToArray();
-        if (Sha256Digest.ComputeUtf8(RenderCanonicalArtifact(records)) != review.Binding.Split('\n')[^1])
+        if (ReviewRowsDigest(records) != review.Binding.Split('\n')[^1])
             throw new InvalidDataException("Retained preview rows do not match the reviewed normalized source digest.");
     }
 
@@ -334,7 +348,8 @@ public sealed partial class StatementImportService
         {
             QuantityExact = record.Quantity.ToString(CultureInfo.InvariantCulture),
             PriceExact = record.Price.ToString(CultureInfo.InvariantCulture),
-            CashAmountExact = record.CashAmount.ToString(CultureInfo.InvariantCulture)
+            CashAmountExact = record.CashAmount.ToString(CultureInfo.InvariantCulture),
+            BankSource = record.BankSource
         };
 
     private static string ReviewRoute(string reviewId, string kind)

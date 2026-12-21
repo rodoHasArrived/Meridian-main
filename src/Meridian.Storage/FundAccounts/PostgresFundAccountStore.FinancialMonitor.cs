@@ -4,7 +4,8 @@ using Npgsql;
 
 namespace Meridian.Storage.FundAccounts;
 
-public sealed record FinancialConnectionHealth(DateTimeOffset? LastPublishedAt, DateTimeOffset? NextDueAt, bool InProgress, long CheckpointVersion);
+public sealed record FinancialConnectionHealth(DateTimeOffset? LastPublishedAt, DateTimeOffset? NextDueAt, bool InProgress, long CheckpointVersion,
+    FinancialDeliveryHealth? Delivery = null);
 
 public partial interface IFinancialSyncStore
 {
@@ -49,12 +50,23 @@ public sealed partial class PostgresFundAccountStore
             SELECT (SELECT last_success_at FROM {Qualified("financial_sync_checkpoint")} WHERE scope_key=@scope),
                 (SELECT next_due FROM {Qualified("financial_sync_schedule")} WHERE scope_key=@scope),
                 EXISTS(SELECT FROM {Qualified("financial_sync_lease")} WHERE scope_key=@scope AND expires_at>clock_timestamp()),
-                COALESCE((SELECT version FROM {Qualified("financial_sync_checkpoint")} WHERE scope_key=@scope),0)
+                COALESCE((SELECT version FROM {Qualified("financial_sync_checkpoint")} WHERE scope_key=@scope),0),
+                COUNT(*) FILTER (WHERE d.status IS DISTINCT FROM 'Exhausted'),
+                COUNT(*) FILTER (WHERE d.status='Exhausted'),
+                (SELECT COUNT(DISTINCT (account_id,currency,affected_date)) FROM {Qualified("financial_activity_impact")}
+                 WHERE scope_key=@scope AND review_status='Required'),
+                (array_agg(r.run_id ORDER BY (d.failure_code='invalid-evidence'),r.checkpoint_version)
+                   FILTER (WHERE d.status='Exhausted'))[1]
+            FROM {Qualified("financial_sync_outbox")} o JOIN {Qualified("financial_sync_receipt")} r USING(receipt_id)
+            LEFT JOIN {Qualified("financial_activity_delivery")} d ON d.receipt_id=o.receipt_id AND d.account_id=o.account_id
+              AND d.currency=o.currency AND d.consumer='reconciliation'
+            WHERE r.scope_key=@scope AND o.delivered_at IS NULL
             """);
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         await reader.ReadAsync(ct).ConfigureAwait(false);
         return new(reader.IsDBNull(0) ? null : reader.GetFieldValue<DateTimeOffset>(0),
-            reader.IsDBNull(1) ? null : reader.GetFieldValue<DateTimeOffset>(1), reader.GetBoolean(2), reader.GetInt64(3));
+            reader.IsDBNull(1) ? null : reader.GetFieldValue<DateTimeOffset>(1), reader.GetBoolean(2), reader.GetInt64(3),
+            new(reader.GetInt64(4), reader.GetInt64(5), reader.GetInt64(6), reader.IsDBNull(7) ? null : reader.GetGuid(7)));
     }
 
     public async Task<FinancialRunDetail?> DetailAsync(FinancialMonitorScope access, Guid runId, CancellationToken ct)
@@ -80,7 +92,11 @@ public sealed partial class PostgresFundAccountStore
               (SELECT max(version) FROM {Qualified("financial_sync_evaluation")} WHERE run_id=@run
                 AND attempt=(SELECT attempt FROM {Qualified("financial_sync_run")} WHERE run_id=@run)) ORDER BY account_id,currency;
             SELECT evidence::text FROM {Qualified("financial_transaction_revision")}
-              WHERE scope_key=@scope AND run_id=@run ORDER BY source_key,revision
+              WHERE scope_key=@scope AND run_id=@run ORDER BY source_key,revision;
+            SELECT account_id,currency,jsonb_array_length(retries),failure_code,attempts
+              FROM {Qualified("financial_activity_delivery")} d JOIN {Qualified("financial_sync_receipt")} r USING(receipt_id)
+              WHERE r.scope_key=@scope AND r.run_id=@run AND d.consumer='reconciliation' AND d.status='Exhausted'
+              ORDER BY account_id,currency
             """, ("run", runId));
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -119,6 +135,13 @@ public sealed partial class PostgresFundAccountStore
             revisions.Add(new(revision.AccountId, revision.Revision, observation.Operation, revision.PreviousDate,
                 observation.BookingDate, observation.Currency, observation.IsPosted ? -observation.ProviderAmount : null));
         }
-        return new(run, attempts, pages, issues, totals, decisions, revisions);
+        var failed = new List<FinancialDeliveryFailure>();
+        await reader.NextResultAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            failed.Add(new(reader.GetGuid(0), reader.GetString(1), reader.GetInt32(2),
+                reader.IsDBNull(3) ? "unknown" : reader.GetString(3), reader.GetInt32(4)));
+        await reader.CloseAsync().ConfigureAwait(false);
+        var detail = new FinancialRunDetail(run, attempts, pages, issues, totals, decisions, revisions) { FailedDeliveries = failed };
+        return await WithAssessmentsAsync(db, tx, access, detail, ct).ConfigureAwait(false);
     }
 }

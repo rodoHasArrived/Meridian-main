@@ -82,8 +82,8 @@ Order routing, gateways, risk rules, and strategy lifecycle management.
 
 Core domain rules, F# interop, ledger logic, and direct lending aggregates.
 
-- Projects: `Meridian.Domain`, `Meridian.Ledger`, `Meridian.FSharp`, `Meridian.FSharp.DirectLending.Aggregates`, `Meridian.FSharp.Ledger`, `Meridian.FSharp.Trading`
-- Entrypoints: `src/Meridian.Domain/Collectors`, `src/Meridian.FSharp.DirectLending.Aggregates`, `src/Meridian.FSharp.Ledger`, `src/Meridian.FSharp.Trading`
+- Projects: `Meridian.Domain`, `Meridian.Ledger`, `Meridian.FSharp`, `Meridian.FSharp.DirectLending.Aggregates`, `Meridian.FSharp.Ledger`, `Meridian.FSharp.Pricing`, `Meridian.FSharp.Trading`
+- Entrypoints: `src/Meridian.Domain/Collectors`, `src/Meridian.FSharp.DirectLending.Aggregates`, `src/Meridian.FSharp.Ledger`, `src/Meridian.FSharp.Pricing`
 - Key contracts: `src/Meridian.Domain`, `src/Meridian.FSharp`, `src/Meridian.FSharp.DirectLending.Aggregates`, `src/Meridian.FSharp.Ledger`
 - Common tasks: fsharp interop, domain rule, ledger behavior, direct lending
 - Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/claude/CLAUDE.fsharp.md`, `docs/ai/navigation/README.md`
@@ -130,7 +130,7 @@ Trace report generation, retained ledger evidence, and shared reporting reads wh
 
 ## Project Index
 
-Every project under `src/` (48) and `tests/` (22). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
+Every project under `src/` (49) and `tests/` (22). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
 
 14 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, so no subsystem or task route points at them yet.
 
@@ -155,6 +155,7 @@ Every project under `src/` (48) and `tests/` (22). Subsystem routing above cover
 | `Meridian.FSharp` | `src/Meridian.FSharp` | `domain-ledger-fsharp` |
 | `Meridian.FSharp.DirectLending.Aggregates` | `src/Meridian.FSharp.DirectLending.Aggregates` | `domain-ledger-fsharp` |
 | `Meridian.FSharp.Ledger` | `src/Meridian.FSharp.Ledger` | `domain-ledger-fsharp` |
+| `Meridian.FSharp.Pricing` | `src/Meridian.FSharp.Pricing` | `domain-ledger-fsharp` |
 | `Meridian.FSharp.Trading` | `src/Meridian.FSharp.Trading` | `domain-ledger-fsharp` |
 | `Meridian.FinancialOperations` | `src/Meridian.FinancialOperations` | `accounting-operations` |
 | `Meridian.IbApi.SmokeStub` | `src/Meridian.IbApi.SmokeStub` | _uncatalogued_ |
