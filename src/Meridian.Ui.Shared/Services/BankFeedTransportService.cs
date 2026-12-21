@@ -4,6 +4,7 @@ using System.Text;
 using Meridian.Contracts.Etl;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Plaid;
+using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Workstation;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Contracts.Integrity;
@@ -259,9 +260,15 @@ public sealed class BankFeedTransportService
             return Failed(schedule, nowUtc, "Plaid API bank feed schedules require a Plaid item id.");
         }
 
+        var command = new Guid(Sha256Digest.ComputeBytesUtf8(
+            $"scheduled:{schedule.ScheduleId}:{schedule.PlaidItemId.Trim()}:{schedule.LastRunAtUtc?.UtcTicks ?? nowUtc.UtcTicks}")[..16]);
         var result = await _plaidIngestionService
-            .SyncItemAsync(new PlaidSyncRequest(schedule.PlaidItemId.Trim(), RequestedBy: schedule.RequestedBy), ct)
-            .ConfigureAwait(false);
+            .SyncItemAsync(new PlaidSyncRequest(schedule.PlaidItemId.Trim(), SyncInvestments: false, SyncIdentity: false, RequestedBy: schedule.RequestedBy)
+            { CommandId = command }, ct).ConfigureAwait(false);
+        if (result.TransactionSync is { } sync && (sync.Status != FinancialSyncStatus.Completed || sync.ReceiptId is null))
+            return Failed(schedule, nowUtc, $"Financial synchronization {sync.RunId} is {sync.Status}.");
+        if (result.StreamOutcomes?.Any(pair => pair.Value != FinancialSyncStatus.Completed) == true)
+            return Failed(schedule, nowUtc, "One or more requested financial streams did not complete.");
 
         return new BankFeedTransportRunResult(
             schedule.ScheduleId,

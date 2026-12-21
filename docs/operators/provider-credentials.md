@@ -669,3 +669,16 @@ governed flow if the decision still matters; the new version records the signed-
 - [Provider credential management (legacy source)](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/operations/provider-credential-management.md)
 - [Interactive Brokers setup archive](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/providers/interactive-brokers-setup.md)
 - [Alpaca setup archive](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/providers/alpaca-setup.md)
+
+## Governed Plaid synchronization
+
+A host can authorize a financial connection through `Plaid:FinancialSync:Bindings`.
+Each entry pins `TenantId`, `CompanyId`, `ConnectionId`, `ExternalAccountId`,
+`Environment`, `ItemId` and an `Accounts` array of external account IDs and Meridian
+account IDs. These are identifiers only. Keep credentials in the scoped provider vault.
+Use the same environment and external account as the enabled provider connection.
+The item token must be stored in that connection's vault record. Configure one owner
+per item and one source per target bank account. A revoked connection, an ambiguous
+mapping, or changed credential generation stops the operation. Correct the binding
+or renew consent before retrying. Scoped connections cannot fall back to global
+credentials. Transfer authorization remains separate. Live connectivity is untested.

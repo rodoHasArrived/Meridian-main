@@ -167,6 +167,7 @@ public static class UiEndpoints
         app.MapProviderCredentialEndpoints(jsonOptions);
         app.MapProviderRoutingEndpoints(jsonOptions);
         app.MapPlaidEndpoints(jsonOptions);
+        app.MapFinancialSyncEndpoints(jsonOptions);
         app.MapAccountingSystemEndpoints(jsonOptions);
         app.MapExternalGlPostingEndpoints(jsonOptions);
         app.MapOnboardingEndpoints(jsonOptions);

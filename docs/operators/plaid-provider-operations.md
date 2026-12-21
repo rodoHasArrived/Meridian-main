@@ -295,3 +295,94 @@ sync time/result, and sanitized error status.
 | Revoked/expired consent or rejected item sync | Restore consent through the provider connection flow, confirm the existing item/account mapping, then repeat sync and reconciliation checks. |
 | Stale balances or incomplete transaction evidence | Retain the sync error/cursor context and keep reconciliation blocked until a successful sync covers the required period. |
 | Transfer remains blocked | Read the specific readiness/approval failure. A sandbox connection or true configuration flag does not supply missing payment approval. |
+
+## Durable bank transaction sync
+
+Configure PostgreSQL for fund accounts and a shared persistent ASP.NET Core Data Protection key
+ring across workers. Keep old decryption keys when rotating. The file repository still owns
+links and consent. PostgreSQL owns transaction checkpoints after cutover. Use scoped
+[provider credentials](provider-credentials.md) and opt in per item using a server-side binding.
+The identifiers below are synthetic. This is an opt-in cutover for known items. Establish the
+provider link and identify the institution, item and account IDs before enabling the binding.
+Use the reviewed owner, tenant, environment and external institution on the provider connection.
+Every internal account must be an active bank account owned by that tenant with an entity and
+a supported base currency. The session must grant access to every mapped account. A binding is
+host configuration. Restart all workers together after a change.
+
+For callbacks, set `WebhookVerificationKeyPem` and `WebhookVerificationKeyId` in the
+`Plaid` configuration section to the trusted public key and its identifier. Environment fallbacks are
+`PLAID_WEBHOOK_VERIFICATION_KEY_PEM` and `PLAID_WEBHOOK_VERIFICATION_KEY_ID`.
+Rotate the pinned key through the host's controlled configuration process. Callbacks require
+a valid signature, body digest and recent issued-at time. Without a trusted key the callback
+endpoint fails closed. Manual and periodic reads can operate without callbacks.
+
+```json
+{
+  "Plaid": {
+    "FinancialSync": {
+      "Bindings": [{
+        "TenantId": "tenant-a",
+        "CompanyId": "company-a",
+        "ConnectionId": "synthetic-plaid",
+        "Environment": "sandbox",
+        "ExternalAccountId": "synthetic-institution",
+        "ItemId": "synthetic-item",
+        "Accounts": [{
+          "ExternalAccountId": "synthetic-deposit",
+          "AccountId": "11111111-2222-3333-4444-555555555555"
+        }],
+        "IntervalMinutes": 0,
+        "AllowRebaseline": false
+      }]
+    }
+  }
+}
+```
+
+A zero interval disables periodic retrieval. Signed transaction callbacks enqueue deduplicated
+work for configured bindings. A positive interval enables scheduled reads. The worker reads
+the provider from the committed checkpoint, so delayed callbacks cannot restore older balances.
+Worker retries are bounded. Check failed runs and renew consent before retrying a blocked item.
+The queue defers while another run owns the item or is awaiting review. Distinct verified
+deliveries may carry identical payloads. Replays of the same signed claims are deduplicated.
+
+### Inspecting a run
+
+In the browser, open **Data → Providers → Bank activity sync**. In the desktop workstation,
+open **Data → Provider health → Bank activity sync**, choose the connection and select **Show history**.
+Select the run in the browser or use **Inspect run** on desktop. Confirm the institution,
+environment, account, last publication and selected run before acting. The workstation's refresh
+action reloads server evidence. The audit section shows page and attempt evidence, review history,
+booked cash revisions and any publication receipt. The monitor never displays continuation cursors.
+
+1. **Retrieval complete** means the selected attempt reached the terminal provider page.
+   Only a publication receipt confirms changes to the bank projection. Received operations equal
+   accepted, duplicate, quarantined and excluded operations together. Pending observations create no cash.
+2. **Verified** requires two comparable independent statement closes. Only authoritative complete
+   batches with a terminal balance qualify. A currency mismatch, competing revision or missing
+   terminal balance precludes verification. A balance snapshot can be intraday and supplies no
+   statement closing authority.
+3. **Variance** equals statement close minus expected close. Expected close equals opening
+   plus inflows minus outflows. Acknowledging a variance records the reason and leaves the
+   difference in place. Reconcile the account separately.
+4. **Unverified** means comparable closing evidence is unavailable. With no comparable window
+   the inflows and outflows describe retained booked activity for the account and currency.
+
+For a held or interrupted run, follow the [financial sync recovery steps](verified-outcome-recovery.md#bank-activity-sync).
+
+### Cutover and recovery
+
+1. Back up connection metadata, retained transaction windows, key ring and the fund-account database together.
+2. Verify each existing item, entity and bank account. Check the selected vault environment and tenant.
+3. Start synchronization. A complete digest chain starting at the first provider page must agree
+   with current Plaid feed activity before the worker adopts its cursor. The migration receipt
+   and baseline commit together. Repeating startup or a completed command leaves the receipt intact.
+4. When the retained cursor lacks coverage, review the statement history and provider retention
+   boundary. Only after that review, set `AllowRebaseline` on the affected binding to true and
+   restart the host. The provider is read from the beginning. Missing legacy bookings stop publication.
+   Remove that permission after cutover. Never attribute a CSV by bank name alone.
+5. Restore the matching database, file evidence and key ring together if rollback is required.
+   Do not resume a migrated stream from the old file cursor.
+
+The source feed creates no journals or transfers. An independent balance variance requires
+reconciliation. Synthetic tests cover recovery and publication. Live connectivity is untested.

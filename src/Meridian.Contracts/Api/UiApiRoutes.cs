@@ -161,6 +161,13 @@ public static class UiApiRoutes
     public const string ProviderRoutingPreview = "/api/provider-routing/preview";
 
     // Plaid governed provider endpoints
+    public const string FinancialSyncConnections = "/api/financial-sync/connections";
+    public const string FinancialSyncRuns = "/api/financial-sync/runs";
+    public const string FinancialSyncRun = "/api/financial-sync/runs/{runId:guid}";
+    public const string FinancialSyncExceptions = "/api/financial-sync/runs/{runId:guid}/exceptions";
+    public const string FinancialSyncRetry = "/api/financial-sync/runs/{runId:guid}/retry";
+    public const string FinancialSyncRevalidate = "/api/financial-sync/runs/{runId:guid}/revalidate";
+    public const string FinancialSyncResolve = "/api/financial-sync/exceptions/{exceptionId:guid}/resolve";
     public const string PlaidItems = "/api/plaid/items";
     public const string PlaidAccounts = "/api/plaid/accounts";
     public const string PlaidInstitutionSearch = "/api/plaid/institutions/search";

@@ -2,7 +2,7 @@
 
 # `fund_accounts` schema
 
-- Relations: 13
+- Relations: 32
 - Functions/procedures: 0
 - Triggers: 0
 - Row-level security policies: 0
@@ -190,6 +190,153 @@ erDiagram
         jsonb authority
         text content_sha256
     }
+    fund_accounts_financial_import_exception {
+        uuid issue_id PK
+        uuid run_id FK
+        bigint version FK
+        jsonb evidence
+    }
+    fund_accounts_financial_import_exception_decision {
+        uuid issue_id PK,FK
+        jsonb decision
+        timestamp_with_time_zone decided_at
+    }
+    fund_accounts_financial_source_transaction {
+        text source_key PK
+        text scope_key FK
+        text external_account_id
+        text transaction_id
+        uuid account_id FK
+        uuid line_id
+    }
+    fund_accounts_financial_sync_account_scope {
+        text scope_key PK,FK
+        jsonb accounts
+    }
+    fund_accounts_financial_sync_attempt {
+        uuid run_id PK,FK
+        integer attempt PK
+        bigint checkpoint_version
+        timestamp_with_time_zone started_at
+        text outcome
+        text requested_by
+        text refetch_reason
+    }
+    fund_accounts_financial_sync_checkpoint {
+        text scope_key PK
+        text tenant_id
+        text company_id
+        jsonb scope
+        bigint version
+        bytea cursor
+        uuid last_run_id
+        timestamp_with_time_zone last_success_at
+    }
+    fund_accounts_financial_sync_control_total {
+        uuid run_id PK,FK
+        bigint version PK,FK
+        uuid account_id PK,FK
+        text currency PK
+        jsonb evidence
+    }
+    fund_accounts_financial_sync_evaluation {
+        uuid run_id PK,FK
+        bigint version PK
+        integer attempt FK
+        jsonb plan
+        timestamp_with_time_zone evaluated_at
+    }
+    fund_accounts_financial_sync_lease {
+        text scope_key PK,FK
+        uuid run_id FK
+        uuid worker_id
+        bigint fence
+        timestamp_with_time_zone expires_at
+    }
+    fund_accounts_financial_sync_migration_receipt {
+        text scope_key PK,FK
+        text item_key
+        text evidence_digest
+        text decision
+        integer baseline_count
+        text actor
+        timestamp_with_time_zone created_at
+    }
+    fund_accounts_financial_sync_outbox {
+        uuid receipt_id PK,FK
+        uuid account_id PK,FK
+        text currency PK
+        jsonb event
+        timestamp_with_time_zone created_at
+        timestamp_with_time_zone delivered_at
+    }
+    fund_accounts_financial_sync_page {
+        uuid run_id PK,FK
+        integer attempt PK,FK
+        integer ordinal PK
+        text request_id
+        integer received
+        boolean has_more
+        text digest
+        bytea next_cursor
+    }
+    fund_accounts_financial_sync_receipt {
+        uuid receipt_id PK
+        uuid run_id FK
+        text scope_key FK
+        bigint checkpoint_version
+        timestamp_with_time_zone published_at
+        jsonb evidence
+    }
+    fund_accounts_financial_sync_run {
+        uuid run_id PK
+        text scope_key FK
+        uuid command_id
+        jsonb request
+        text status
+        timestamp_with_time_zone started_at
+        timestamp_with_time_zone updated_at
+        bigint version
+        integer attempt
+        integer page_count
+        boolean retrieval_complete
+        uuid receipt_id
+        jsonb stream_response
+        text failure_code
+        jsonb counts
+        text verification
+    }
+    fund_accounts_financial_sync_schedule {
+        text scope_key PK
+        timestamp_with_time_zone next_due
+    }
+    fund_accounts_financial_sync_staged_record {
+        uuid run_id PK,FK
+        integer attempt PK,FK
+        integer page PK,FK
+        integer ordinal PK
+        jsonb evidence
+    }
+    fund_accounts_financial_sync_trigger {
+        text scope_key PK
+        uuid command_id PK
+        text trigger_kind
+        timestamp_with_time_zone due_at
+        integer claims
+        timestamp_with_time_zone finished_at
+    }
+    fund_accounts_financial_transaction_current {
+        text source_key PK,FK
+        integer revision FK
+    }
+    fund_accounts_financial_transaction_revision {
+        text scope_key FK
+        text source_key PK,FK
+        integer revision PK
+        uuid run_id FK
+        jsonb evidence
+        timestamp_with_time_zone recorded_at
+    }
     fund_accounts_fund_account_legacy_import_receipt {
         text source_hash PK
         timestamp_with_time_zone imported_at
@@ -216,11 +363,34 @@ erDiagram
     fund_accounts_account_definition ||--o{ fund_accounts_bank_statement_line : "bank_statement_line_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_custodian_position_line : "custodian_position_line_account_id_fkey"
     fund_accounts_account_definition ||--o{ fund_accounts_custodian_statement_batch : "custodian_statement_batch_account_id_fkey"
+    fund_accounts_account_definition ||--o{ fund_accounts_financial_source_transaction : "financial_source_transaction_account_id_fkey"
+    fund_accounts_account_definition ||--o{ fund_accounts_financial_sync_control_total : "financial_sync_control_total_account_id_fkey"
+    fund_accounts_account_definition ||--o{ fund_accounts_financial_sync_outbox : "financial_sync_outbox_account_id_fkey"
     fund_accounts_account_reconciliation_breaks ||--o{ fund_accounts_account_reconciliation_breaks : "account_reconciliation_breaks_superseded_by_result_id_fkey"
     fund_accounts_account_reconciliation_run ||--o{ fund_accounts_account_reconciliation_breaks : "account_reconciliation_breaks_reconciliation_run_id_fkey"
     fund_accounts_account_sync_history ||--o{ fund_accounts_account_sync_history : "account_sync_history_superseded_by_sync_history_id_fkey"
     fund_accounts_bank_statement_batch ||--o{ fund_accounts_bank_statement_line : "bank_statement_line_batch_id_fkey"
     fund_accounts_custodian_statement_batch ||--o{ fund_accounts_custodian_position_line : "custodian_position_line_batch_id_fkey"
+    fund_accounts_financial_import_exception ||--o{ fund_accounts_financial_import_exception_decision : "financial_import_exception_decision_issue_id_fkey"
+    fund_accounts_financial_source_transaction ||--o{ fund_accounts_financial_transaction_revision : "financial_transaction_revision_scope_key_source_key_fkey"
+    fund_accounts_financial_sync_attempt ||--o{ fund_accounts_financial_sync_evaluation : "financial_sync_evaluation_run_id_attempt_fkey"
+    fund_accounts_financial_sync_attempt ||--o{ fund_accounts_financial_sync_page : "financial_sync_page_run_id_attempt_fkey"
+    fund_accounts_financial_sync_checkpoint ||--o{ fund_accounts_financial_source_transaction : "financial_source_transaction_scope_key_fkey"
+    fund_accounts_financial_sync_checkpoint ||--o{ fund_accounts_financial_sync_account_scope : "financial_sync_account_scope_scope_key_fkey"
+    fund_accounts_financial_sync_checkpoint ||--o{ fund_accounts_financial_sync_lease : "financial_sync_lease_scope_key_fkey"
+    fund_accounts_financial_sync_checkpoint ||--o{ fund_accounts_financial_sync_migration_receipt : "financial_sync_migration_receipt_scope_key_fkey"
+    fund_accounts_financial_sync_checkpoint ||--o{ fund_accounts_financial_sync_receipt : "financial_sync_receipt_scope_key_fkey"
+    fund_accounts_financial_sync_checkpoint ||--o{ fund_accounts_financial_sync_run : "financial_sync_run_scope_key_fkey"
+    fund_accounts_financial_sync_evaluation ||--o{ fund_accounts_financial_import_exception : "financial_import_exception_run_id_version_fkey"
+    fund_accounts_financial_sync_evaluation ||--o{ fund_accounts_financial_sync_control_total : "financial_sync_control_total_run_id_version_fkey"
+    fund_accounts_financial_sync_page ||--o{ fund_accounts_financial_sync_staged_record : "financial_sync_staged_record_run_id_attempt_page_fkey"
+    fund_accounts_financial_sync_receipt ||--o{ fund_accounts_financial_sync_outbox : "financial_sync_outbox_receipt_id_fkey"
+    fund_accounts_financial_sync_run ||--o{ fund_accounts_financial_sync_attempt : "financial_sync_attempt_run_id_fkey"
+    fund_accounts_financial_sync_run ||--o{ fund_accounts_financial_sync_evaluation : "financial_sync_evaluation_run_id_fkey"
+    fund_accounts_financial_sync_run ||--o{ fund_accounts_financial_sync_lease : "financial_sync_lease_scope_key_run_id_fkey"
+    fund_accounts_financial_sync_run ||--o{ fund_accounts_financial_sync_receipt : "financial_sync_receipt_scope_key_run_id_fkey"
+    fund_accounts_financial_sync_run ||--o{ fund_accounts_financial_transaction_revision : "financial_transaction_revision_scope_key_run_id_fkey"
+    fund_accounts_financial_transaction_revision ||--o{ fund_accounts_financial_transaction_current : "financial_transaction_current_source_key_revision_fkey"
 ```
 
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
@@ -235,6 +405,25 @@ erDiagram
 | `bank_statement_line` | table | 12 | `statement_line_id` | 2 | 3 | - |
 | `custodian_position_line` | table | 13 | `position_line_id` | 2 | 2 | - |
 | `custodian_statement_batch` | table | 11 | `batch_id` | 1 | 2 | - |
+| `financial_import_exception` | table | 4 | `issue_id` | 1 | 2 | Individual source or balance concern linked to the assessment that first identified it. |
+| `financial_import_exception_decision` | table | 3 | `issue_id` | 1 | 1 | Retained operator decision, actor and reason for an import exception. An acknowledgment does not change cash. |
+| `financial_source_transaction` | table | 6 | `source_key` | 2 | 5 | Stable relation between a scoped external transaction and its internal account and bank feed line. |
+| `financial_sync_account_scope` | table | 2 | `scope_key` | 1 | 1 | Retained account bindings required to authorize access to historical runs and publication evidence. |
+| `financial_sync_attempt` | table | 7 | `run_id`, `attempt` | 1 | 1 | Retrieval attempts from a committed checkpoint, including abandoned pagination windows and refetch reasons. |
+| `financial_sync_checkpoint` | table | 8 | `scope_key` | 0 | 1 | Published provider continuation for one tenant, company, connection, environment, item and stream. Advances only with a receipt. |
+| `financial_sync_control_total` | table | 5 | `run_id`, `version`, `account_id`, `currency` | 2 | 2 | Account and currency totals for an assessment with independent statement balances when comparable. |
+| `financial_sync_evaluation` | table | 5 | `run_id`, `version` | 2 | 2 | Versioned assessment of a complete attempt. Publication must match the evaluated plan. |
+| `financial_sync_lease` | table | 5 | `scope_key` | 2 | 2 | Expiring exclusive worker claim and fencing token for one synchronization scope. |
+| `financial_sync_migration_receipt` | table | 7 | `scope_key` | 1 | 2 | Cutover decision and evidence digest for a fresh stream, verified legacy history or authorized rebaseline. |
+| `financial_sync_outbox` | table | 6 | `receipt_id`, `account_id`, `currency` | 2 | 3 | Account and currency changes awaiting reconciliation review. These messages are not ledger postings. |
+| `financial_sync_page` | table | 8 | `run_id`, `attempt`, `ordinal` | 1 | 1 | Ordered page counts, digests and protected candidate continuations within a single retrieval attempt. |
+| `financial_sync_receipt` | table | 6 | `receipt_id` | 2 | 4 | Atomic publication evidence linking a completed run to the new checkpoint, bank deliveries and balance observations. |
+| `financial_sync_run` | table | 16 | `run_id` | 1 | 4 | One idempotent synchronization command. Completion records publication, independently of statement balance verification. |
+| `financial_sync_schedule` | table | 2 | `scope_key` | 0 | 1 | Next host-configured retrieval time for a synchronization scope. |
+| `financial_sync_staged_record` | table | 5 | `run_id`, `attempt`, `page`, `ordinal` | 1 | 1 | Source operations retained by page and ordinal for validation, review and revalidation before publication. |
+| `financial_sync_trigger` | table | 6 | `scope_key`, `command_id` | 0 | 2 | Deduplicated schedule or verified webhook wake-ups with claim and retry state, independent of provider evidence. |
+| `financial_transaction_current` | table | 2 | `source_key` | 1 | 2 | Latest retained revision for each source identity, including inactive or pending observations. |
+| `financial_transaction_revision` | table | 6 | `source_key`, `revision` | 2 | 3 | Immutable source observations, corrections, pending replacements and removals. Baseline revisions may predate a governed run. |
 | `fund_account_legacy_import_receipt` | table | 3 | `source_hash` | 0 | 1 | - |
 | `fund_account_schema_migrations` | table | 3 | `filename` | 0 | 1 | - |
 | `private_capital_record` | table | 6 | `tenant_id`, `company_id`, `record_kind`, `record_id` | 0 | 2 | Append-only, tenant/company-scoped private-capital source records and replay receipts; financial authority follows explicit correction links. |

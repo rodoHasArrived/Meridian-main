@@ -29,6 +29,8 @@ internal static class PortfolioRecordsServiceRegistration
                 Schema = configuration.GetSchema(FundAccountsStartup.SchemaVariable, FundAccountsStartup.DefaultSchema)
             });
             services.TryAddSingleton<IFundAccountStore, PostgresFundAccountStore>();
+            services.TryAddSingleton<IFinancialSyncStore>(sp =>
+                (IFinancialSyncStore)sp.GetRequiredService<IFundAccountStore>());
             services.TryAddSingleton<PostgresFundAccountService>();
             services.TryAddSingleton<IFundAccountService>(sp => sp.GetRequiredService<PostgresFundAccountService>());
             services.TryAddSingleton<IAccountManagementService>(sp => sp.GetRequiredService<PostgresFundAccountService>());

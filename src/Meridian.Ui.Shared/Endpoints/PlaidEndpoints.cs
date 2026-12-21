@@ -27,7 +27,7 @@ public static class PlaidEndpoints
             }
 
             var items = await service.ListItemsAsync(context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(items, jsonOptions);
+            return Results.Json(items.Select(PublicItem), jsonOptions);
         })
         .WithName("ListPlaidItems").RequireAnyPermission(UserPermission.ManageCredentials, UserPermission.ViewTrades, UserPermission.ViewDirectLending)
         .Produces<IReadOnlyList<PlaidItemDto>>(StatusCodes.Status200OK);
@@ -67,6 +67,10 @@ public static class PlaidEndpoints
                     .ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
@@ -91,6 +95,10 @@ public static class PlaidEndpoints
                 var result = await service.CreateLinkTokenAsync(trusted, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
@@ -114,7 +122,11 @@ public static class PlaidEndpoints
             try
             {
                 var result = await service.ExchangePublicTokenAsync(trusted, context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions, statusCode: StatusCodes.Status201Created);
+                return Results.Json(result with { Item = PublicItem(result.Item) }, jsonOptions, statusCode: StatusCodes.Status201Created);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
             }
             catch (InvalidOperationException ex)
             {
@@ -151,6 +163,10 @@ public static class PlaidEndpoints
                 return Results.Problem("Plaid synchronization could not finish. Check the item status and retry the read.",
                     statusCode: StatusCodes.Status502BadGateway);
             }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
@@ -173,9 +189,10 @@ public static class PlaidEndpoints
             await context.Request.Body.CopyToAsync(bodyBuffer, context.RequestAborted).ConfigureAwait(false);
             var rawBody = bodyBuffer.ToArray();
 
+            var delivery = context.Request.Headers["Plaid-Verification"].ToString();
             var verification = PlaidWebhookVerifier.Verify(
                 options,
-                context.Request.Headers["Plaid-Verification"].ToString(),
+                delivery,
                 rawBody,
                 DateTimeOffset.UtcNow);
             if (verification != PlaidWebhookVerifier.VerificationOutcome.Verified)
@@ -198,16 +215,22 @@ public static class PlaidEndpoints
             var itemId = GetString(body, "item_id") ?? GetString(body, "itemId") ?? "unknown";
             var webhookType = GetString(body, "webhook_type") ?? GetString(body, "webhookType") ?? "unknown";
             var webhookCode = GetString(body, "webhook_code") ?? GetString(body, "webhookCode") ?? "unknown";
-            var raw = body.GetRawText();
             var webhook = new PlaidWebhookEventDto(
-                BuildWebhookEventId(itemId, webhookType, webhookCode, raw),
+                BuildWebhookEventId(itemId, webhookType, webhookCode, delivery),
                 itemId,
                 webhookType,
                 webhookCode,
                 DateTimeOffset.UtcNow,
-                PayloadHash: Sha256Digest.ComputeUtf8(raw));
-            var result = await service.RecordWebhookAsync(webhook, context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(result, jsonOptions);
+                PayloadHash: Sha256Digest.Compute(rawBody));
+            try
+            {
+                var result = await service.RecordWebhookAsync(webhook, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(result, jsonOptions);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
+            }
         })
         .WithName("RecordPlaidWebhook")
         .DeclareIndependentAuthentication(
@@ -284,9 +307,14 @@ public static class PlaidEndpoints
             .Distinct()
             .ToArray();
 
-    private static string BuildWebhookEventId(string itemId, string webhookType, string webhookCode, string payload)
+    // Multiple legitimate updates can have identical bodies. The verified claims bind the
+    // delivery time to the body digest. Never retain the authentication token itself.
+    internal static string BuildWebhookEventId(string itemId, string webhookType, string webhookCode, string delivery)
     {
-        var hash = Sha256Digest.ComputeUtf8(payload);
-        return $"{itemId}:{webhookType}:{webhookCode}:{hash[..16]}";
+        var hash = Sha256Digest.ComputeUtf8(delivery[..delivery.LastIndexOf('.')]);
+        return $"{itemId}:{webhookType}:{webhookCode}:{hash}";
     }
+
+    private static PlaidItemDto PublicItem(PlaidItemDto item) =>
+        item with { AccessTokenKey = string.Empty, TransactionsCursor = null, FinancialOwnerKey = null, LastError = null };
 }
