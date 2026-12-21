@@ -191,8 +191,20 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     {
         await _termsCapabilityVerifier.VerifyAsync(ct).ConfigureAwait(false);
         var aliasProjection = await _store.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
-        var current = await _rebuilder.RebuildEconomicDefinitionAsync(request.SecurityId, aliasProjection, ct).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Security '{request.SecurityId}' was not found.");
+        var (current, history) = await _rebuilder.ReadEconomicStateAsync(request.SecurityId, aliasProjection, ct).ConfigureAwait(false);
+        if (current is null)
+            throw new InvalidOperationException($"Security '{request.SecurityId}' was not found.");
+
+        Guid? approvedRevisionId = approvedPublication && Guid.TryParse(request.SourceRecordId, out var id) ? id : null;
+        // A later edit can restore the exact draft base. Value equality then passes the stale
+        // proposal check even though this revision has already consumed its one canonical write.
+        // Normal retries that still match the approved value converge in the publication handler.
+        if (approvedRevisionId is { } approved &&
+            history.FirstOrDefault(e => e.SecurityId == request.SecurityId && SecurityMasterWriteAuthority.BelongsToRevision(e, approved)) is { } prior)
+        {
+            throw new SecurityMasterWriteRefusedException(
+                $"Revision '{approved:D}' already committed at version {prior.StreamVersion}. Reconcile the later edit before publication.");
+        }
 
         var currentProjection = SecurityEconomicDefinitionAdapter.ToProjection(current, aliasProjection?.Aliases);
         // An unrecognized class is refused before the decode: its repair is on a node that supports the
@@ -290,7 +302,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
                 request.Reason,
                 projection.Version,
                 validFrom: request.EffectiveFrom,
-                approvedRevisionId: approvedPublication && Guid.TryParse(request.SourceRecordId, out var revisionId) ? revisionId : null);
+                approvedRevisionId: approvedRevisionId);
 
             // A governed field that just changed invalidates any prior conflict-resolution attribution
             // for that path: the recorded winner no longer supplied the current value. Changed paths
