@@ -195,6 +195,16 @@ public sealed partial class AnalysisExportService
         if (profile is null)
             return string.Empty;
 
+        Directory.CreateDirectory(outputDir);
+        if (string.Equals(profile.TargetTool, "PostgreSQL", StringComparison.OrdinalIgnoreCase))
+        {
+            // A standalone script describes the exported v2 schema. There may be
+            // zero or many source partitions, none of which is a COPY input.
+            await Archival.AtomicFileWriter.WriteAsync(Path.Combine(outputDir, "create_tables.sql"), ObservationDdl, ct);
+            await GenerateDataDictionaryAsync(outputDir, ["Trade", "BboQuote"], profile, ct);
+            return await GenerateLoaderScriptAsync(outputDir, profile, [new ExportedFile { RelativePath = "observations.csv" }], ct);
+        }
+
         // Build mock file list from what's in storage
         var sourceFiles = FindSourceFiles(new ExportRequest
         {
@@ -218,10 +228,8 @@ public sealed partial class AnalysisExportService
             }
         }).ToList();
 
-        Directory.CreateDirectory(outputDir);
         var scriptPath = await GenerateLoaderScriptAsync(outputDir, profile, exportedFiles, ct);
-        var dictPath = await GenerateDataDictionaryAsync(
-            outputDir, new[] { "Trade", "BboQuote" }, profile, ct);
+        await GenerateDataDictionaryAsync(outputDir, ["Trade", "BboQuote"], profile, ct);
 
         return scriptPath;
     }
@@ -318,7 +326,7 @@ public sealed partial class AnalysisExportService
             switch (profile.Format)
             {
                 case ExportFormat.Csv:
-                    exportedFiles = await ExportToCsvAsync(sourceFiles, request, profile, ct);
+                    exportedFiles = await ExportToCsvAsync(sourceFiles, request, profile, outputSnapshot, ct);
                     break;
                 case ExportFormat.Parquet:
                     exportedFiles = await ExportToParquetAsync(
@@ -332,10 +340,10 @@ public sealed partial class AnalysisExportService
                     exportedFiles = await ExportToJsonlAsync(sourceFiles, request, profile, ct);
                     break;
                 case ExportFormat.Lean:
-                    exportedFiles = await ExportToLeanAsync(sourceFiles, request, profile, ct);
+                    exportedFiles = await ExportToLeanAsync(sourceFiles, request, profile, outputSnapshot, ct);
                     break;
                 case ExportFormat.Sql:
-                    exportedFiles = await ExportToSqlAsync(sourceFiles, request, profile, ct);
+                    exportedFiles = await ExportToSqlAsync(sourceFiles, request, profile, outputSnapshot, ct);
                     break;
                 case ExportFormat.Xlsx:
                     exportedFiles = await ExportToXlsxAsync(
@@ -458,6 +466,12 @@ public sealed partial class AnalysisExportService
         if (!Directory.Exists(_dataRoot))
             return new List<SourceFile>();
 
+        // A trade-only Lean export is a restated projection. Its amendment dependencies
+        // must pass the same usage-rights check and be frozen with the source inputs.
+        var includeAmendments = (request.CustomProfile ?? GetProfile(request.ProfileId))?.Format == ExportFormat.Lean &&
+            (request.EventTypes is not { Length: > 0 } || request.EventTypes.Contains("Trade", StringComparer.OrdinalIgnoreCase));
+        bool Amendment(SourceFile f) => includeAmendments && string.Equals(f.EventType, "TradeAmendment", StringComparison.OrdinalIgnoreCase);
+
         return JsonlSourcePatterns
             .SelectMany(pattern => Directory.GetFiles(_dataRoot, pattern, SearchOption.AllDirectories))
             .Distinct(GetPathComparer())
@@ -466,9 +480,8 @@ public sealed partial class AnalysisExportService
             .Select(f => f!)
             .Where(f => request.Symbols is not { Length: > 0 } ||
                         request.Symbols.Contains(f.Symbol, StringComparer.OrdinalIgnoreCase))
-            .Where(f => !f.Date.HasValue ||
-                        (f.Date.Value >= request.StartDate.Date && f.Date.Value <= request.EndDate.Date))
-            .Where(f => request.EventTypes is not { Length: > 0 } ||
+            .Where(f => _validator.OverlapsPartition(request, f.Date, Amendment(f) ? 1 : 0))
+            .Where(f => Amendment(f) || request.EventTypes is not { Length: > 0 } ||
                         request.EventTypes.Contains(requireEvent ? CanonicalEvent(f.EventType) : f.EventType,
                             StringComparer.OrdinalIgnoreCase))
             .OrderBy(f => f.Symbol)

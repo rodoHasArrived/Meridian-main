@@ -45,7 +45,13 @@ public sealed class CanonicalBacktestQueryTests
             data.CanonicalSecurityMasterAsync("XYZ", Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(security);
             data.CanonicalCorporateActionsAsync("XYZ", id, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
                 .Returns([dividend]);
-            var options = Options.Create(new QuantScriptOptions { DefaultDataRoot = root, RunTimeoutSeconds = 30 });
+            var options = Options.Create(new QuantScriptOptions
+            {
+                TrustedLocalExecution = true,
+                RequireHardResourceLimits = OperatingSystem.IsWindows(),
+                DefaultDataRoot = root,
+                RunTimeoutSeconds = 30
+            });
             var logger = new RecordingLogger();
             var runner = new ScriptRunner(new RoslynScriptCompiler(options, NullLogger<RoslynScriptCompiler>.Instance),
                 data, new PlotQueue(), options, logger, null,

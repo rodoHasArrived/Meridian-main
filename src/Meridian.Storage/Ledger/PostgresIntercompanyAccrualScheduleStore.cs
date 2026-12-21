@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Npgsql;
@@ -17,7 +16,7 @@ public sealed class PostgresIntercompanyAccrualScheduleStore : IIntercompanyAccr
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
-        if (!Regex.IsMatch(options.SchemaName, "^[a-zA-Z_][a-zA-Z0-9_]*$"))
+        if (!PostgresIdentifier.IsValid(options.SchemaName))
             throw new ArgumentException("Invalid ledger schema name.", nameof(options));
         _table = $"\"{options.SchemaName}\".\"intercompany_accrual_schedules\"";
     }
@@ -114,8 +113,8 @@ public sealed class PostgresIntercompanyAccrualScheduleStore : IIntercompanyAccr
 
     private string Scope(string tenantId)
     {
-        var tenant = IntercompanyAccrualScheduleStoreRules.Tenant(tenantId);
-        if (_tenants.ResolveCallerTenant() is { Length: > 0 } active && IntercompanyAccrualScheduleStoreRules.Tenant(active) != tenant)
+        var tenant = IntercompanyTenantScope.RequireSingle(tenantId);
+        if (_tenants.ResolveCallerTenant() is { Length: > 0 } active && IntercompanyTenantScope.RequireSingle(active) != tenant)
             throw new UnauthorizedAccessException("The caller is scoped to a different tenant.");
         return tenant;
     }

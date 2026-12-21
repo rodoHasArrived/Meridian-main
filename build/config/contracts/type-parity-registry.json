@@ -109,7 +109,11 @@
       "csharp_file": "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",
       "csharp_record": "StrategyRunExecutionAssumptionsDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-6.ts",
-      "typescript_interface": "StrategyRunExecutionAssumptions"
+      "typescript_interface": "StrategyRunExecutionAssumptions",
+      "ignore_members": [
+        "commissionScheduleId",
+        "commissionScheduleVersion"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Api/UiDashboardModels.cs",

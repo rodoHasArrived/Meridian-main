@@ -3,6 +3,7 @@ using Meridian.Contracts.Integrity;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Workstation;
 using Meridian.Storage.SecurityMaster;
 using Npgsql;
 
@@ -70,16 +71,61 @@ public sealed class PostgresSecurityRateRepairStore(SecurityMasterOptions option
         await using var connection = new NpgsqlConnection(options.ConnectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            select b.manifest_json::text, s.version, s.state_json::text
-            from {Table("security_rate_repair_batches")} b join {Table("security_rate_repair_state")} s using(batch_id)
-            where b.tenant_id = @tenant order by b.created_at desc limit 200;
-            """;
+        command.CommandText = ListSql;
         command.Parameters.AddWithValue("tenant", tenantId);
         var results = new List<SecurityRateRepairRetainedBatch>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
             results.Add(Read(reader.GetString(0), reader.GetInt64(1), reader.GetString(2)));
+        return results;
+    }
+
+    // Bound the joined tenant history before applying the manifest's company scope.
+    private string RecentBatches => $"""
+        from {Table("security_rate_repair_batches")} b join {Table("security_rate_repair_state")} s using(batch_id)
+        where b.tenant_id = @tenant order by b.created_at desc limit 200
+        """;
+
+    internal string ListSql => $"select b.manifest_json::text, s.version, s.state_json::text {RecentBatches}";
+
+    internal string SummarySql => $"""
+        with recent as (
+            select b.created_at, b.manifest_json as manifest, s.state_json as progress {RecentBatches}
+        )
+        select (manifest -> 'request' ->> 'requestId')::uuid, manifest ->> 'createdAt',
+               manifest -> 'request' -> 'cohort' ->> 'sourceSystem', jsonb_array_length(manifest -> 'items'),
+               not exists (
+                   select 1 from jsonb_array_elements(manifest -> 'items') frozen
+                   left join (
+                       select (item ->> 'securityId')::uuid as id, count(*) as matches
+                       from jsonb_array_elements(progress) item group by 1
+                   ) outcomes on outcomes.id = (frozen ->> 'securityId')::uuid
+                   where outcomes.matches is distinct from 1
+               )
+        from recent
+        where (manifest ->> 'companyId') collate "C" is not distinct from @company
+        order by created_at desc
+        """;
+
+    public async Task<IReadOnlyList<SecurityRateRepairSummaryDto>> ListSummariesAsync(
+        string tenantId, string? companyId, CancellationToken ct = default)
+    {
+        await using var connection = new NpgsqlConnection(options.ConnectionString);
+        await connection.OpenAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = SummarySql;
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("company", NpgsqlTypes.NpgsqlDbType.Text, (object?)companyId ?? DBNull.Value);
+        var results = new List<SecurityRateRepairSummaryDto>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            // Mirror the detail projection's Single() check without transferring the roster.
+            if (!reader.GetBoolean(4))
+                throw new InvalidOperationException("A retained repair item has missing or duplicate progress.");
+            results.Add(new(reader.GetGuid(0), DateTimeOffset.Parse(reader.GetString(1), System.Globalization.CultureInfo.InvariantCulture),
+                reader.GetString(2), reader.GetInt32(3)));
+        }
         return results;
     }
 

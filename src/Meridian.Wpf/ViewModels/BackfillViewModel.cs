@@ -11,6 +11,8 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Backfill;
+using Meridian.Contracts.Configuration;
+using Meridian.Core.Diagnostics;
 using Meridian.Ui.Services;
 using Meridian.Wpf.Contracts;
 using Meridian.Wpf.Models;
@@ -43,20 +45,34 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
     private readonly WpfServices.ConfigService _configService;
     private readonly BackfillApiService _backfillApiService;
     private readonly UiBackfillService _backfillService;
-    private readonly BackfillCheckpointService _checkpointService;
+    private readonly WpfServices.DesktopAuthenticationSession _authenticationSession;
     private readonly WpfServices.TaskbarProgressService _taskbarProgressService;
     private readonly WpfServices.ToastNotificationService _toastNotificationService;
     private readonly CommandPaletteService _commandPaletteService;
 
     private readonly DispatcherTimer _progressPollTimer;
     private CancellationTokenSource? _activationCts;
-    private CancellationTokenSource? _backfillCts;
+    private string? _displayedHostKey;
+    private string? _displayedOperatorKey;
+    private bool _isPolling;
+    private long _historyRead;
+    private long _recoveryRead;
+    private long _statusRead;
+    private long _progressRead;
+    private bool _showLocalResult;
+    private string _requestRange = "Range unavailable";
+    private bool _hasLocalRequest;
+    private long _localAttempt;
+    internal Action? FocusDraft { private get; set; }
+    internal Func<bool>? ConfirmStopWaiting { private get; set; }
+
+    public bool HasLocalRequest
+    {
+        get => _hasLocalRequest;
+        private set => SetProperty(ref _hasLocalRequest, value);
+    }
     private bool _isActive;
     private bool _isDisposed;
-
-    // Last known symbol counts — used to restore taskbar progress after a resume.
-    private ulong _lastCompletedSymbols;
-    private ulong _lastTotalSymbols;
 
     // ── Public collections ──────────────────────────────────────────────────
     public ObservableCollection<SymbolProgressInfo> SymbolProgress => WorkbenchSection.SymbolProgress;
@@ -94,13 +110,24 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
 
     private bool _isBackfillActive;
     private bool _lastStartSetupCanStart;
+    private bool _isWaitingForOtherHost;
+    public bool IsWaitingForOtherHost
+    {
+        get => _isWaitingForOtherHost;
+        private set
+        {
+            if (SetProperty(ref _isWaitingForOtherHost, value))
+                CanStartBackfill = _lastStartSetupCanStart && !IsBackfillActive && !value;
+        }
+    }
+
     public bool IsBackfillActive
     {
         get => _isBackfillActive;
         private set
         {
             if (SetProperty(ref _isBackfillActive, value))
-                CanStartBackfill = _lastStartSetupCanStart && !value;
+                CanStartBackfill = _lastStartSetupCanStart && !value && !IsWaitingForOtherHost;
         }
     }
 
@@ -146,13 +173,6 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         private set => SetBackfillSectionProperty(WorkbenchSection.HasNoResumableJobs, empty => WorkbenchSection.HasNoResumableJobs = empty, value);
     }
 
-    private string _providerPrioritySummaryText = "Priority: No providers selected";
-    public string ProviderPrioritySummaryText
-    {
-        get => _providerPrioritySummaryText;
-        private set => SetProperty(ref _providerPrioritySummaryText, value);
-    }
-
     private string _granularityHintText = "Daily is recommended for broad symbol lists and long history windows.";
     public string GranularityHintText
     {
@@ -182,12 +202,6 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
     {
         get => WorkbenchSection.IsGapListVisible;
         private set => SetBackfillSectionProperty(WorkbenchSection.IsGapListVisible, visible => WorkbenchSection.IsGapListVisible = visible, value);
-    }
-
-    public bool IsGapActionPanelVisible
-    {
-        get => WorkbenchSection.IsGapActionPanelVisible;
-        private set => SetBackfillSectionProperty(WorkbenchSection.IsGapActionPanelVisible, visible => WorkbenchSection.IsGapActionPanelVisible = visible, value);
     }
 
     public Meridian.Contracts.Api.BackfillResultDto? LastApiStatus
@@ -297,7 +311,7 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
     private string _startReadinessScopeText = "No request configured";
     public string StartReadinessScopeText
     {
-        get => _startReadinessScopeText;
+        get => $"{_startReadinessScopeText} · {(ResumeFromRetainedCoverage ? "Use retained coverage" : "Refresh range")}";
         private set => SetProperty(ref _startReadinessScopeText, value);
     }
 
@@ -372,14 +386,6 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         private set => SetProperty(ref _dateRangeHintText, value);
     }
 
-    /// <summary>Opacity for the schedule settings panel (1.0 when enabled, 0.5 when disabled).</summary>
-    private double _schedulePanelOpacity = 0.5;
-    public double SchedulePanelOpacity
-    {
-        get => _schedulePanelOpacity;
-        private set => SetProperty(ref _schedulePanelOpacity, value);
-    }
-
     // ── M1 update methods (called from code-behind after reading form controls) ──
 
     /// <summary>Updates the symbol count label from the parsed symbols array.</summary>
@@ -390,68 +396,14 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
     public void UpdateDateRangeHint(int lookbackDays, int symbolCount, string granularityDisplay) =>
         DateRangeHintText = $"Smart range applied: last {lookbackDays} days for {Math.Max(symbolCount, 1)} symbol(s) at {granularityDisplay} granularity.";
 
-    /// <summary>Reflects the scheduled-backfill toggle state on the settings panel opacity.</summary>
-    public void SetScheduleEnabled(bool enabled) =>
-        SchedulePanelOpacity = enabled ? 1.0 : 0.5;
-
-    // ── M2: Delegate collection mutation to the ViewModel ───────────────────────
-
-    /// <summary>
-    /// Updates an existing scheduled job in the collection.
-    /// Code-behind must not directly index into <see cref="ScheduledJobs"/>.
-    /// </summary>
-    public void UpdateScheduledJob(ScheduledJobInfo job, string name, string nextRun)
-    {
-        var index = ScheduledJobs.IndexOf(job);
-        if (index >= 0)
-            ScheduledJobs[index] = new ScheduledJobInfo { Name = name, NextRun = nextRun };
-
-        _notificationService.ShowNotification(
-            "Job Updated",
-            $"Scheduled job '{name}' has been updated.",
-            NotificationType.Success);
-    }
-
-    // ── Backfill page delegated actions ───────────────────────────────────────
-
-    public void HandleValidateData() =>
-        _notificationService.ShowNotification("Data Validation", "Starting data validation...", NotificationType.Info);
-
-    public void HandleRepairGaps() =>
-        _notificationService.ShowNotification("Gap Repair", "Checking for data gaps...", NotificationType.Info);
-
-    public void HandleFillAllGaps() =>
-        _notificationService.ShowNotification("Fill Gaps", "Analyzing all symbols for gaps...", NotificationType.Info);
-
-    public void HandleSaveSchedule() =>
-        _notificationService.ShowNotification("Schedule Saved", "Backfill schedule has been saved.", NotificationType.Success);
-
-    public void HandleRunScheduledJob(ScheduledJobInfo job) =>
-        _notificationService.ShowNotification("Running Job", $"Starting scheduled job: {job.Name}", NotificationType.Info);
+    public void HandleValidateData() => _navigationService.NavigateTo("DataQuality");
+    public void NavigateToSchedules() => _navigationService.NavigateTo("Schedules");
 
     public void HandleUpdateToLatest() =>
         _notificationService.ShowNotification(
-            "Update to Latest",
-            "Configured to update all subscribed symbols to latest data.",
+            "Recent range prepared",
+            "Review the symbols, provider and dates. No download has been submitted.",
             NotificationType.Info);
-
-    public void HandleRefreshStatusNotification() =>
-        _notificationService.ShowNotification("Status Refreshed", "Backfill status has been refreshed.", NotificationType.Info);
-
-    public void HandleNoGapsFound() =>
-        _notificationService.ShowNotification("No Gaps", "No gaps detected to fill.", NotificationType.Info);
-
-    public void HandleAutoFillGapsNotification(string[] symbolsWithGaps) =>
-        _notificationService.ShowNotification(
-            "Gap Fill",
-            $"Configured to fill gaps for {symbolsWithGaps.Length} symbols. Press Start Backfill to begin.",
-            NotificationType.Info);
-
-    public void HandleJobDeletedNotification(string jobName) =>
-        _notificationService.ShowNotification(
-            "Job Deleted",
-            $"Scheduled job '{jobName}' has been deleted.",
-            NotificationType.Success);
 
     public BackfillViewModel(
         WpfServices.NotificationService notificationService,
@@ -459,7 +411,8 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         WpfServices.LoggingService loggingService,
         WpfServices.ConfigService configService,
         UiBackfillService backfillService,
-        BackfillCheckpointService checkpointService,
+        BackfillApiService backfillApiService,
+        WpfServices.DesktopAuthenticationSession authenticationSession,
         WpfServices.TaskbarProgressService taskbarProgressService,
         WpfServices.ToastNotificationService toastNotificationService,
         CommandPaletteService commandPaletteService)
@@ -469,9 +422,9 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         _loggingService = loggingService;
         _configService = configService;
 
-        _backfillApiService = new BackfillApiService();
+        _backfillApiService = backfillApiService;
         _backfillService = backfillService;
-        _checkpointService = checkpointService;
+        _authenticationSession = authenticationSession;
         _taskbarProgressService = taskbarProgressService;
         _toastNotificationService = toastNotificationService;
         _commandPaletteService = commandPaletteService;
@@ -482,6 +435,8 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
 
     // ── Lifecycle ───────────────────────────────────────────────────────────
     public bool IsActive => _isActive;
+
+    internal string? DraftPageTag => _backfillService.CurrentOperatorKey is { } owner ? $"Backfill.{owner}" : null;
 
     public CancellationToken ActivationToken => _activationCts?.Token ?? CancellationToken.None;
 
@@ -503,23 +458,46 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
 
         _backfillService.ProgressUpdated += OnBackfillProgressUpdated;
         _backfillService.BackfillCompleted += OnBackfillCompleted;
+        _backfillApiService.ServiceUrlChanged += OnHostChanged;
+        _authenticationSession.SignedOut += OnSignedOut;
+        if (_displayedHostKey != _backfillApiService.CurrentHostKey ||
+            _displayedOperatorKey != _backfillService.CurrentOperatorKey)
+            ResetHostPresentation();
+        IsWaitingForOtherHost = _backfillService.IsRunning && !_backfillService.IsCurrentRequestOnActiveHost;
 
         // Populate action bar.
         Actions.Clear();
-        Actions.Add(new ActionEntry("Start Backfill", new RelayCommand(() => _navigationService.NavigateTo("Backfill")), "\uE768", "Start a new backfill", IsPrimary: true));
-        Actions.Add(new ActionEntry("View Status", new RelayCommand(() => _navigationService.NavigateTo("Backfill")), "\uE9D9", "View backfill status"));
+        Actions.Add(new ActionEntry("Review request", new RelayCommand(ReviewDraft), "\uE70F",
+            "Return to the symbols in the current draft", IsPrimary: true));
+        Actions.Add(new ActionEntry("Refresh status",
+            new AsyncRelayCommand(() => WpfServices.AsyncHandlerGuard.RunAsync(RefreshHostAsync, nameof(RefreshHostAsync))),
+            "\uE72C", "Refresh host status, providers and recovery records"));
 
-        await LoadScheduledJobsAsync(ActivationToken);
-        await LoadResumableJobsAsync(ActivationToken);
-        await RefreshStatusFromApiAsync(ActivationToken);
-        await RefreshProviderProgressAsync(ActivationToken);
+        var activation = ActivationToken;
+        await LoadProvidersAsync(activation);
+        await LoadScheduledJobsAsync(activation);
+        await LoadResumableJobsAsync(activation);
+        await RefreshStatusFromApiAsync(activation);
+        activation.ThrowIfCancellationRequested();
+        if (_backfillService.IsCurrentRequestOnActiveHost &&
+            _backfillService.CurrentProgress is { } local && (_backfillService.IsRunning || HasLocalRequest))
+        {
+            HasLocalRequest = IsBackfillActive = !local.IsComplete;
+            _showLocalResult = local.IsComplete;
+            UpdateProgressDisplay(local);
+            if (HasLocalRequest)
+            {
+                PauseButtonContent = "Pause updates";
+                _progressPollTimer.Start();
+            }
+        }
+        await RefreshProviderProgressAsync(activation);
     }
 
     public void Stop() => Deactivate();
 
     public void CancelActivation()
     {
-        CancelAndDispose(Interlocked.Exchange(ref _backfillCts, null));
         CancelAndDispose(Interlocked.Exchange(ref _activationCts, null));
     }
 
@@ -531,21 +509,97 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         }
 
         _isActive = false;
+        InvalidatePreview();
         _progressPollTimer.Stop();
         _backfillService.ProgressUpdated -= OnBackfillProgressUpdated;
         _backfillService.BackfillCompleted -= OnBackfillCompleted;
+        _backfillApiService.ServiceUrlChanged -= OnHostChanged;
+        _authenticationSession.SignedOut -= OnSignedOut;
         CancelActivation();
     }
 
+    private void OnSignedOut(object? sender, EventArgs e)
+    {
+        // The main window can return after another operator signs in.
+        // Stop observing the old reads and remove their cached presentation.
+        Deactivate();
+        ResetHostPresentation();
+    }
+
+    private void OnHostChanged(object? sender, ServiceUrlChangedEventArgs e)
+    {
+        _ = _progressPollTimer.Dispatcher.InvokeAsync(async () =>
+        {
+            if (!_isActive || _isDisposed)
+                return;
+            ResetHostPresentation();
+            var activation = ActivationToken;
+            try
+            {
+                await RefreshHostAsync();
+            }
+            catch (OperationCanceledException) when (activation.IsCancellationRequested)
+            {
+                // This view no longer owns the read.
+            }
+        });
+    }
+
+    private void ResetHostPresentation()
+    {
+        if (_displayedHostKey is not null)
+            _taskbarProgressService.Clear();
+        _displayedHostKey = _backfillApiService.CurrentHostKey;
+        _displayedOperatorKey = _backfillService.CurrentOperatorKey;
+        ResetProviders("Reading providers from the host…");
+        InvalidatePreview();
+        _showLocalResult = false;
+        _progressPollTimer.Stop();
+        ClearLastApiStatus();
+        SymbolProgress.Clear();
+        ScheduledJobs.Clear();
+        ResumableJobs.Clear();
+        RemediationQueue.Clear();
+        HasNoResumableJobs = HasNoScheduledJobs = true;
+        HasProviderProgress = HasRemediationQueue = false;
+        ExecutionHistoryStatus = "Loading execution history…";
+        RemediationDefaultProviderText = "Automatic remediation provider unavailable";
+        IsWaitingForOtherHost = _backfillService.IsRunning && !_backfillService.IsCurrentRequestOnActiveHost;
+        HasLocalRequest = IsBackfillActive = IsProgressVisible =
+            _backfillService.IsRunning && _backfillService.IsCurrentRequestOnActiveHost;
+        OverallProgressPercent = 0;
+        ProviderProgressObservedText = OverallProgressText = string.Empty;
+        BackfillStatusText = "Host activity unconfirmed";
+        HostStatusMessage = "Loading host status…";
+        if (HasLocalRequest && _backfillService.CurrentProgress is { } local)
+        {
+            UpdateProgressDisplay(local);
+            _progressPollTimer.Start();
+        }
+    }
+
     // ── Data loading ────────────────────────────────────────────────────────
+    private string _executionHistoryStatus = "Loading execution history…";
+    public string ExecutionHistoryStatus
+    {
+        get => _executionHistoryStatus;
+        private set => SetProperty(ref _executionHistoryStatus, value);
+    }
+
     public async Task LoadScheduledJobsAsync(CancellationToken ct = default)
     {
-        ScheduledJobs.Clear();
-        RemediationQueue.Clear();
-        HasRemediationQueue = false;
+        var read = ++_historyRead;
+        var revision = _backfillApiService.EndpointRevision;
         try
         {
             var response = await _backfillApiService.GetExecutionHistoryResponseAsync(limit: 50, ct);
+            ct.ThrowIfCancellationRequested();
+            if (read != _historyRead || _backfillApiService.EndpointRevision != revision)
+                return;
+            ScheduledJobs.Clear();
+            ExecutionHistoryStatus = response?.Executions is null
+                ? "Execution history unavailable. Check the service and access permissions."
+                : "No recent executions returned.";
             foreach (var exec in response?.Executions ?? [])
             {
                 ScheduledJobs.Add(new ScheduledJobInfo
@@ -553,19 +607,29 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
                     Name = string.IsNullOrWhiteSpace(exec.ScheduleName)
                         ? $"{exec.Status}: {exec.SymbolsProcessed} symbols"
                         : $"{exec.ScheduleName}: {exec.Status}",
-                    NextRun = exec.CompletedAt?.ToString("g") ?? exec.StartedAt.ToString("g")
+                    NextRun = exec.CompletedAt is { } completed
+                        ? $"Completed {FormatHelpers.FormatDisplayTimestamp(completed)}"
+                        : $"Started {FormatHelpers.FormatDisplayTimestamp(exec.StartedAt)}"
                 });
             }
 
             ApplyRemediationQueue(response);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
-            // Fallback if API unavailable
+            if (read != _historyRead || _backfillApiService.EndpointRevision != revision)
+                return;
+            ScheduledJobs.Clear();
+            ApplyRemediationQueue(null);
+            ExecutionHistoryStatus = "Execution history unavailable. Check the workstation service.";
             _loggingService.LogDebug(
                 "Loading scheduled backfill jobs failed; API unavailable.",
                 ("exception", ex.GetType().Name),
-                ("message", ex.Message));
+                ("message", RuntimeDiagnosticRedactor.SanitizeText(ex.Message)));
         }
 
         HasNoScheduledJobs = ScheduledJobs.Count == 0;
@@ -573,63 +637,124 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
 
     public async Task LoadResumableJobsAsync(CancellationToken ct = default)
     {
-        ResumableJobs.Clear();
+        var read = ++_recoveryRead;
         try
         {
-            var resumable = await _checkpointService.GetResumableJobsAsync();
+            var resumable = await _backfillService.GetResumableJobsAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            if (read != _recoveryRead)
+                return;
+            ResumableJobs.Clear();
+            var hostKey = _backfillApiService.CurrentHostKey;
             foreach (var job in resumable)
-            {
-                var pendingSymbols = await _checkpointService.GetPendingSymbolsAsync(job.JobId);
-                ResumableJobs.Add(new ResumableJobInfo
-                {
-                    JobId = job.JobId,
-                    Provider = job.Provider,
-                    Status = job.Status.ToString(),
-                    CreatedAt = FormatHelpers.FormatDisplayTimestamp(job.CreatedAt),
-                    SymbolsSummary = $"{job.CompletedCount}/{job.SymbolCheckpoints.Count} symbols done, {pendingSymbols.Length} remaining",
-                    PendingCount = pendingSymbols.Length,
-                    TotalBarsDownloaded = job.TotalBarsDownloaded,
-                    DateRange = $"{job.FromDate:d} — {job.ToDate:d}"
-                });
-            }
+                ResumableJobs.Add(BuildRecoveryRow(job, hostKey));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            // Checkpoint storage unavailable
+            if (read != _recoveryRead)
+                return;
+            ResumableJobs.Clear();
+            _notificationService.ShowNotification("Recovery files unavailable",
+                "Check local storage permissions before starting another backfill.", NotificationType.Warning);
             _loggingService.LogDebug(
                 "Loading resumable backfill jobs failed; checkpoint storage unavailable.",
                 ("exception", ex.GetType().Name),
-                ("message", ex.Message));
+                ("message", RuntimeDiagnosticRedactor.SanitizeText(ex.Message)));
         }
 
         HasNoResumableJobs = ResumableJobs.Count == 0;
     }
 
-    public async Task RefreshStatusFromApiAsync(CancellationToken ct = default)
+    internal static ResumableJobInfo BuildRecoveryRow(BackfillCheckpoint job, string hostKey) => new()
     {
+        JobId = job.JobId,
+        Provider = job.Provider,
+        Status = job.Status.ToString(),
+        CreatedAt = FormatHelpers.FormatDisplayTimestamp(job.CreatedAt),
+        SymbolsSummary = $"{job.SymbolCheckpoints.Count - job.PendingCount} of {job.SymbolCheckpoints.Count} processed · {job.PendingCount} remaining",
+        RemainingSymbols = string.Join(", ", job.GetRemainingSymbols()),
+        PendingCount = job.PendingCount,
+        TotalBarsDownloaded = job.TotalBarsDownloaded,
+        DateRange = $"{job.FromDate:yyyy-MM-dd} — {job.ToDate:yyyy-MM-dd}",
+        Interval = job.RequestVersion == BackfillCheckpoint.CurrentRequestVersion && !string.IsNullOrWhiteSpace(job.Granularity)
+            ? GetGranularityDisplay(job.Granularity) : "Interval unavailable",
+        ResumeBlockReason = job.CheckResumeHost(hostKey),
+        LastIssue = string.Join(Environment.NewLine, new[] { job.ErrorMessage }
+            .Concat(job.SymbolCheckpoints.Where(s => !string.IsNullOrWhiteSpace(s.ErrorMessage))
+                .Select(s => $"{s.Symbol} · {s.ErrorMessage}")).Where(issue => !string.IsNullOrWhiteSpace(issue)))
+    };
+
+    private string _hostStatusMessage = "Loading host status…";
+    public string HostStatusMessage
+    {
+        get => _hostStatusMessage;
+        private set => SetProperty(ref _hostStatusMessage, value);
+    }
+
+    public async Task RefreshHostAsync()
+    {
+        var ct = ActivationToken;
         try
         {
-            var lastStatus = await _backfillApiService.GetLastStatusAsync(ct);
-            if (lastStatus != null)
+            await Task.WhenAll(LoadProvidersAsync(ct), LoadResumableJobsAsync(ct), RefreshStatusFromApiAsync(ct),
+                RefreshProviderProgressAsync(ct), LoadScheduledJobsAsync(ct));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The activation ended while refreshing.
+        }
+    }
+
+    public async Task RefreshStatusFromApiAsync(CancellationToken ct = default)
+    {
+        var read = ++_statusRead;
+        var revision = _backfillApiService.EndpointRevision;
+        try
+        {
+            var response = await _backfillApiService.GetLastStatusResponseAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            if (read != _statusRead || _backfillApiService.EndpointRevision != revision)
+                return;
+            if (response.Success && response.Data is { } lastStatus)
             {
                 UpdateLastApiStatus(lastStatus);
             }
             else
             {
                 ClearLastApiStatus();
+                HostStatusMessage = response.StatusCode switch
+                {
+                    404 => "No completed backfill was returned for this host.",
+                    401 or 403 => "Sign in and check access to historical data to view the last run.",
+                    _ => "Last run unavailable. Check the connection and refresh status."
+                };
             }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {
-            ClearLastApiStatus();
+            if (read == _statusRead && _backfillApiService.EndpointRevision == revision)
+                ClearLastApiStatus();
         }
     }
 
     public async Task RefreshProviderProgressAsync(CancellationToken ct = default)
     {
+        var read = ++_progressRead;
+        var revision = _backfillApiService.EndpointRevision;
         try
         {
             var progress = await _backfillApiService.GetProgressAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            if (read != _progressRead || _backfillApiService.EndpointRevision != revision)
+                return;
             ApplyProviderProgress(progress);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -638,20 +763,53 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         }
         catch (Exception ex)
         {
+            if (read == _progressRead && _backfillApiService.EndpointRevision == revision)
+                ApplyProviderProgress(null);
             _loggingService.LogDebug(
-                "Loading typed provider-attempt progress failed; retaining the last snapshot.",
+                "Loading typed provider-attempt progress failed.",
                 ("exception", ex.GetType().Name),
-                ("message", ex.Message));
+                ("message", RuntimeDiagnosticRedactor.SanitizeText(ex.Message)));
         }
     }
 
     internal void ApplyProviderProgress(BackfillRunProgressResponse? response)
     {
-        if (response?.ProviderProgress is not { } snapshot)
+        // A busy host can still return a previous request's provider tracker.
+        // Even identical symbols and dates cannot tie it to our in-flight POST.
+        if (HasLocalRequest)
+            return;
+        if (response?.ProviderProgress is not { Symbols: not null } snapshot)
         {
+            IsBackfillActive = false;
+            _progressPollTimer.Stop();
+            if (!_showLocalResult)
+            {
+                SymbolProgress.Clear();
+                HasProviderProgress = IsProgressVisible = false;
+                _taskbarProgressService.Clear();
+            }
+            BackfillStatusText = "Host activity unavailable · refresh status";
             return;
         }
-
+        if (_showLocalResult)
+        {
+            // Keep the result visible but gate new work while another host job is active.
+            if (!HasLocalRequest)
+            {
+                IsBackfillActive = response.IsActive;
+                if (response.IsActive)
+                {
+                    BackfillStatusText = "Host busy · showing previous request";
+                    _progressPollTimer.Start();
+                }
+                else
+                {
+                    _progressPollTimer.Stop();
+                    BackfillStatusText = _backfillService.CurrentProgress?.Status ?? "Request finished";
+                }
+            }
+            return;
+        }
         var rows = BackfillPresentationService.BuildSymbolProgress(response);
         SymbolProgress.Clear();
         foreach (var row in rows)
@@ -668,7 +826,7 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
                 BarsText = row.BarsText,
                 StatusText = row.LiveState,
                 TimeText = row.LastUpdatedText,
-                ErrorText = row.Error ?? string.Empty,
+                ErrorText = RuntimeDiagnosticRedactor.SanitizeText(row.Error),
                 StatusBackground = BuildProgressStatusBackground(row.LiveState)
             });
         }
@@ -677,22 +835,28 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         IsProgressVisible = HasProviderProgress;
         IsBackfillActive = response.IsActive;
         OverallProgressPercent = Math.Clamp(snapshot.OverallPercentComplete, 0d, 100d);
-        OverallProgressText = $"Overall: {snapshot.CompletedSymbols:N0} / {snapshot.TotalSymbols:N0} symbols complete · {OverallProgressPercent:N1}%";
-        ProviderProgressObservedText = $"Observed {FormatHelpers.FormatDisplayTimestamp(snapshot.Timestamp)} · {snapshot.DroppedProviderNotifications:N0} provider notification(s) dropped";
+        OverallProgressText = $"Last provider snapshot · {snapshot.CompletedSymbols:N0} / {snapshot.TotalSymbols:N0} symbols complete · {OverallProgressPercent:N1}%";
+        ProviderProgressObservedText = $"{FormatHelpers.FormatDisplayTimestamp(snapshot.Timestamp)} · {snapshot.DroppedProviderNotifications:N0} notifications dropped";
 
         if (response.IsActive)
         {
-            BackfillStatusText = "Running...";
-            _lastCompletedSymbols = (ulong)Math.Max(0, snapshot.CompletedSymbols);
-            _lastTotalSymbols = (ulong)Math.Max(1, snapshot.TotalSymbols);
-            _taskbarProgressService.SetNormal(_lastCompletedSymbols, _lastTotalSymbols);
+            BackfillStatusText = "Host busy · last snapshot may describe a previous run";
+            _taskbarProgressService.SetIndeterminate();
+            _progressPollTimer.Start();
+        }
+        else
+        {
+            _progressPollTimer.Stop();
+            _taskbarProgressService.Clear();
+            BackfillStatusText = "Host idle";
         }
     }
 
     internal void ApplyRemediationQueue(BackfillExecutionHistoryResponse? response)
     {
         var defaultProvider = response?.AutoRemediation?.DefaultProvider;
-        RemediationDefaultProviderText = $"Automatic remediation default: {(string.IsNullOrWhiteSpace(defaultProvider) ? "stooq" : defaultProvider)}";
+        RemediationDefaultProviderText = string.IsNullOrWhiteSpace(defaultProvider)
+            ? "Automatic remediation provider unavailable" : $"Automatic remediation default: {defaultProvider}";
 
         RemediationQueue.Clear();
         foreach (var row in BackfillPresentationService.BuildRemediationQueue(response))
@@ -720,10 +884,10 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         HasApiStatus = true;
         LastStatusVisibility = Visibility.Visible;
         EmptyStatusVisibility = Visibility.Collapsed;
-        LastRunStatusText = status.Success ? "Completed" : "Failed";
-        LastRunStatusBrush = status.Success
-            ? new SolidColorBrush(Color.FromRgb(63, 185, 80))
-            : new SolidColorBrush(Color.FromRgb(244, 67, 54));
+        var passed = BackfillResultEvidence.HasPassedHostChecks(status);
+        LastRunStatusText = !status.Success ? "Failed" : passed ? "Host checks passed" : "Review coverage";
+        LastRunStatusBrush = !status.Success ? new SolidColorBrush(Color.FromRgb(244, 67, 54))
+            : passed ? new SolidColorBrush(Color.FromRgb(63, 185, 80)) : new SolidColorBrush(Color.FromRgb(255, 193, 7));
         LastRunProviderText = status.Provider ?? "Unknown";
         LastRunSymbolsText = status.Symbols is { Length: > 0 }
             ? string.Join(", ", status.Symbols)
@@ -736,6 +900,7 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
 
     private void ClearLastApiStatus()
     {
+        HostStatusMessage = "Last run unavailable. Check the connection and refresh status.";
         LastApiStatus = null;
         HasApiStatus = false;
         LastStatusVisibility = Visibility.Collapsed;
@@ -809,7 +974,14 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
     public bool ResumeFromRetainedCoverage
     {
         get => _resumeFromRetainedCoverage;
-        set => SetProperty(ref _resumeFromRetainedCoverage, value);
+        set
+        {
+            if (SetProperty(ref _resumeFromRetainedCoverage, value))
+            {
+                InvalidatePreview();
+                RaisePropertyChanged(nameof(StartReadinessScopeText));
+            }
+        }
     }
 
     public async Task StartBackfillAsync(
@@ -819,34 +991,14 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         DateTime toDate,
         string granularity, CancellationToken ct = default)
     {
-        SymbolProgress.Clear();
-        var rangeText = $"{DateOnly.FromDateTime(fromDate):yyyy-MM-dd} — {DateOnly.FromDateTime(toDate):yyyy-MM-dd}";
-        foreach (var symbol in symbols)
-        {
-            SymbolProgress.Add(new SymbolProgressInfo
-            {
-                Symbol = symbol.Trim().ToUpper(),
-                RangeText = rangeText,
-                CurrentProvider = provider,
-                FallbackAttemptText = "Primary · attempt 1",
-                RetryText = "Initial try",
-                Progress = 0,
-                ProgressText = "0.0%",
-                BarsText = "0 bars",
-                StatusText = "Pending",
-                TimeText = "--",
-                StatusBackground = new SolidColorBrush(Color.FromArgb(40, 139, 148, 158))
-            });
-        }
-
+        if (IsBackfillActive || IsWaitingForOtherHost)
+            return;
+        BeginLocalRequest($"{fromDate:yyyy-MM-dd} — {toDate:yyyy-MM-dd}", GetGranularityDisplay(granularity));
         BackfillStatusText = "Running...";
         OverallProgressText = $"Overall: 0 / {symbols.Length} symbols complete";
         OverallProgressPercent = 0;
         IsBackfillActive = true;
         IsProgressVisible = true;
-        HasProviderProgress = SymbolProgress.Count > 0;
-        ProviderProgressObservedText = "Local run initialized · awaiting provider-attempt snapshot";
-        PauseButtonContent = "Pause";
         _taskbarProgressService.SetIndeterminate();
 
         _notificationService.ShowNotification(
@@ -855,12 +1007,11 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
             NotificationType.Info);
 
         _progressPollTimer.Start();
-        _backfillCts = new CancellationTokenSource();
 
         try
         {
             await _backfillService.StartBackfillAsync(
-                symbols.Select(s => s.Trim().ToUpper()).ToArray(),
+                symbols.Select(s => s.Trim().ToUpperInvariant()).ToArray(),
                 provider,
                 fromDate,
                 toDate,
@@ -872,58 +1023,79 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         {
             _progressPollTimer.Stop();
             BackfillStatusText = "Cancelled";
-            IsBackfillActive = false;
+            HasLocalRequest = IsBackfillActive = false;
             _taskbarProgressService.Clear();
         }
         catch (Exception ex)
         {
             _progressPollTimer.Stop();
             BackfillStatusText = "Failed";
-            IsBackfillActive = false;
+            HasLocalRequest = IsBackfillActive = false;
             _taskbarProgressService.SetError();
 
             _notificationService.ShowNotification(
                 "Backfill Failed",
-                ex.Message,
+                RuntimeDiagnosticRedactor.SanitizeText(ex.Message),
                 NotificationType.Error);
         }
     }
 
+    private void BeginLocalRequest(string range, string interval)
+    {
+        _localAttempt++;
+        InvalidatePreview();
+        _showLocalResult = false;
+        HasLocalRequest = true;
+        _requestRange = range;
+        SymbolProgress.Clear();
+        HasProviderProgress = false;
+        ProviderProgressObservedText = $"Requested {interval} · awaiting host evidence";
+        PauseButtonContent = "Pause updates";
+    }
+
     public void PauseOrResumeBackfill()
     {
-        if (_backfillService.IsPaused)
+        if (!HasLocalRequest)
+            return;
+        // The synchronous run endpoint does not have a server pause command.
+        if (_progressPollTimer.IsEnabled)
         {
-            _backfillService.Resume();
-            BackfillStatusText = "Running...";
-            PauseButtonContent = "Pause";
-            _taskbarProgressService.SetNormal(_lastCompletedSymbols, _lastTotalSymbols);
-            _notificationService.ShowNotification("Backfill Resumed", "Backfill operation has been resumed.", NotificationType.Info);
+            _progressPollTimer.Stop();
+            PauseButtonContent = "Resume updates";
+            BackfillStatusText = "Updates paused · request continues";
         }
         else
         {
-            _backfillService.Pause();
-            BackfillStatusText = "Paused";
-            PauseButtonContent = "Resume";
-            _taskbarProgressService.SetPaused();
-            _notificationService.ShowNotification("Backfill Paused", "Backfill operation has been paused.", NotificationType.Warning);
+            _progressPollTimer.Start();
+            PauseButtonContent = "Pause updates";
+            BackfillStatusText = "Awaiting request result";
         }
     }
 
     public void CancelBackfill()
     {
+        if (!_isActive || !HasLocalRequest)
+            return;
+        // A modal confirmation can pump completion and navigation events. Never apply
+        // the answer to a subsequent request or to a desk that has changed owners.
+        var attempt = _localAttempt;
+        var owner = _backfillService.CurrentOperatorKey;
+        var activation = ActivationToken;
+        if (ConfirmStopWaiting?.Invoke() != true || activation.IsCancellationRequested ||
+            !HasLocalRequest || attempt != _localAttempt || owner != _backfillService.CurrentOperatorKey)
+            return;
+        BackfillStatusText = "Stopping the local wait…";
         _backfillService.Cancel();
-        _backfillCts?.Cancel();
-        _progressPollTimer.Stop();
-        BackfillStatusText = "Cancelled";
-        IsBackfillActive = false;
-        IsProgressVisible = false;
-        _taskbarProgressService.Clear();
-        _notificationService.ShowNotification("Backfill Cancelled", "The backfill operation was cancelled.", NotificationType.Warning);
     }
 
     public async Task ResumeJobAsync(ResumableJobInfo job, CancellationToken ct = default)
     {
-        if (_backfillService.IsRunning)
+        if (!job.CanResume)
+        {
+            _notificationService.ShowNotification("Review backfill", job.ResumeBlockReason ?? "No remaining symbols.", NotificationType.Warning);
+            return;
+        }
+        if (IsBackfillActive || _backfillService.IsRunning || _backfillService.IsPaused)
         {
             _notificationService.ShowNotification(
                 "Cannot Resume",
@@ -934,10 +1106,10 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
 
         try
         {
+            BeginLocalRequest(job.DateRange, job.Interval);
             BackfillStatusText = $"Resuming ({job.PendingCount} symbols remaining)...";
             IsBackfillActive = true;
             IsProgressVisible = true;
-            PauseButtonContent = "Pause";
             _taskbarProgressService.SetIndeterminate();
 
             _notificationService.ShowNotification(
@@ -946,23 +1118,23 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
                 NotificationType.Info);
 
             _progressPollTimer.Start();
-            await _backfillService.ResumeBackfillAsync(job.JobId);
+            await _backfillService.ResumeBackfillAsync(job.JobId, ct: ct);
         }
         catch (OperationCanceledException)
         {
             _progressPollTimer.Stop();
             BackfillStatusText = "Cancelled";
-            IsBackfillActive = false;
+            HasLocalRequest = IsBackfillActive = false;
             _taskbarProgressService.Clear();
         }
         catch (Exception ex)
         {
             _progressPollTimer.Stop();
             BackfillStatusText = "Resume Failed";
-            IsBackfillActive = false;
+            HasLocalRequest = IsBackfillActive = false;
             _taskbarProgressService.SetError();
 
-            _notificationService.ShowNotification("Resume Failed", ex.Message, NotificationType.Error);
+            _notificationService.ShowNotification("Resume Failed", RuntimeDiagnosticRedactor.SanitizeText(ex.Message), NotificationType.Error);
         }
     }
 
@@ -971,15 +1143,9 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         ResumableJobs.Remove(job);
         HasNoResumableJobs = ResumableJobs.Count == 0;
         _notificationService.ShowNotification(
-            "Job Dismissed",
-            "Resumable job has been dismissed from the list.",
+            "Request hidden until refresh",
+            "The recovery record remains on disk.",
             NotificationType.Info);
-    }
-
-    public void DeleteScheduledJob(ScheduledJobInfo job)
-    {
-        ScheduledJobs.Remove(job);
-        HasNoScheduledJobs = ScheduledJobs.Count == 0;
     }
 
     // ── Progress event handlers ─────────────────────────────────────────────
@@ -989,47 +1155,90 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
             return;
         _ = System.Windows.Application.Current?.Dispatcher.InvokeAsync(() =>
         {
-            UpdateProgressDisplay(e.Progress);
+            if (_isActive && _backfillService.IsCurrentRequestOnActiveHost && ReferenceEquals(e.Progress, _backfillService.CurrentProgress))
+                UpdateProgressDisplay(e.Progress);
         });
     }
 
     private void UpdateProgressDisplay(Meridian.Contracts.Backfill.BackfillProgress progress)
     {
-        BackfillStatusText = progress.Status;
-        var completedCount = progress.CompletedSymbols;
-        OverallProgressText = $"Overall: {completedCount} / {progress.TotalSymbols} symbols complete";
-        OverallProgressPercent = progress.ProgressPercent;
-        HasProviderProgress = SymbolProgress.Count > 0;
-
-        // Reflect symbol-level progress on the taskbar icon.
-        _lastCompletedSymbols = (ulong)Math.Max(0, completedCount);
-        _lastTotalSymbols = (ulong)Math.Max(1, progress.TotalSymbols);
-        _taskbarProgressService.SetNormal(_lastCompletedSymbols, _lastTotalSymbols);
-
-        if (progress.SymbolProgress == null)
-            return;
-        for (var i = 0; i < progress.SymbolProgress.Length && i < SymbolProgress.Count; i++)
+        if (_backfillService.CurrentRequestScope is { } scope)
         {
-            var sp = progress.SymbolProgress[i];
-            var item = SymbolProgress[i];
-            item.Progress = sp.CalculatedProgress;
-            item.ProgressText = $"{sp.CalculatedProgress:N1}%";
-            item.BarsText = $"{sp.BarsDownloaded:N0} bars";
-            item.StatusText = sp.Status;
-            item.TimeText = sp.Duration?.ToString(@"mm\:ss") ?? "--";
-            item.CurrentProvider = sp.Provider ?? progress.CurrentProvider ?? item.CurrentProvider;
-            item.RetryText = sp.RetryCount <= 0 ? "Initial try" : $"Retry {sp.RetryCount}";
-            item.ErrorText = sp.ErrorMessage ?? string.Empty;
-            item.StatusBackground = BuildProgressStatusBackground(sp.Status);
+            _requestRange = $"{scope.From:yyyy-MM-dd} — {scope.To:yyyy-MM-dd}";
+            if (!progress.IsComplete)
+                ProviderProgressObservedText = $"{GetGranularityDisplay(scope.Interval)} · " +
+                    (scope.UseRetainedCoverage ? "checking retained coverage" : "refreshing range");
         }
+        BackfillStatusText = progress.Status;
+        OverallProgressText = progress.IsComplete
+            ? $"{progress.CompletedSymbols:N0} of {progress.TotalSymbols:N0} symbols passed host checks"
+            : $"Awaiting host result for {progress.TotalSymbols:N0} symbols";
+        OverallProgressPercent = progress.ProgressPercent;
+        if (!progress.IsComplete)
+            _taskbarProgressService.SetIndeterminate();
+        else
+        {
+            _showLocalResult = true;
+            ProviderProgressObservedText = progress.Status == BackfillJobStatus.Cancelled
+                ? "Local request cancelled · check host coverage"
+                : progress.Status == BackfillJobStatus.Completed
+                    ? $"Request result · {progress.DownloadedBars:N0} new writes · check session gaps"
+                    : "Request incomplete · verify host coverage";
+        }
+
+        SymbolProgress.Clear();
+        foreach (var row in progress.SymbolProgress ?? [])
+            SymbolProgress.Add(BuildRequestRow(row, _requestRange, progress.CurrentProvider));
+        HasProviderProgress = IsProgressVisible = SymbolProgress.Count > 0;
+    }
+
+    internal static SymbolProgressInfo BuildRequestRow(
+        SymbolBackfillProgress row, string range, string? provider)
+    {
+        var passed = row.Status is SymbolBackfillStatus.Completed or SymbolBackfillStatus.Skipped;
+        var state = row.Status switch
+        {
+            SymbolBackfillStatus.Skipped => "Skipped by host",
+            SymbolBackfillStatus.Pending when row.ErrorMessage is not null => "Needs review",
+            _ => row.Status
+        };
+        return new SymbolProgressInfo
+        {
+            Symbol = row.Symbol,
+            RangeText = range,
+            CurrentProvider = row.Provider ?? provider ?? "Unavailable",
+            FallbackAttemptText = "—",
+            Progress = row.Progress,
+            ProgressText = passed ? "100%" : "—",
+            BarsText = row.Status switch
+            {
+                SymbolBackfillStatus.Completed => $"{row.BarsDownloaded:N0} retained",
+                SymbolBackfillStatus.Skipped => "0 fetched",
+                _ => "—"
+            },
+            StatusText = state,
+            TimeText = row.CompletedAt.HasValue ? FormatHelpers.FormatDisplayTimestamp(row.CompletedAt.Value) : "—",
+            RetryText = "—",
+            ErrorText = row.ErrorMessage ?? string.Empty,
+            StatusBackground = BuildProgressStatusBackground(row.Status)
+        };
     }
 
     private void OnBackfillCompleted(object? sender, UiBackfillCompletedEventArgs e)
     {
         _ = System.Windows.Application.Current?.Dispatcher.InvokeAsync(async () =>
         {
+            if (!_isActive || !ReferenceEquals(e.Progress, _backfillService.CurrentProgress))
+                return;
+            if (!_backfillService.IsCurrentRequestOnActiveHost)
+            {
+                IsWaitingForOtherHost = false;
+                await RefreshHostAsync();
+                return;
+            }
             _progressPollTimer.Stop();
-            IsBackfillActive = false;
+            HasLocalRequest = IsBackfillActive = false;
+            _showLocalResult = true;
 
             if (e.Success)
             {
@@ -1037,7 +1246,7 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
                 BackfillStatusText = "Completed";
                 _notificationService.ShowNotification(
                     "Backfill Complete",
-                    $"Successfully downloaded data for {e.Progress?.CompletedSymbols ?? 0} symbols.",
+                    $"{e.Progress?.CompletedSymbols ?? 0} symbols passed host checks · {e.Progress?.DownloadedBars ?? 0:N0} new bars.",
                     NotificationType.Success);
 
                 var symbolCount = e.Progress?.CompletedSymbols ?? 0;
@@ -1050,22 +1259,30 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
             else if (e.WasCancelled)
             {
                 _taskbarProgressService.Clear();
-                BackfillStatusText = "Cancelled";
+                BackfillStatusText = "Local request cancelled";
+                _notificationService.ShowNotification("Check host coverage", e.Progress?.ErrorMessage ?? "Host outcome unknown.", NotificationType.Warning);
             }
             else
             {
                 _taskbarProgressService.SetError();
-                BackfillStatusText = "Failed";
+                BackfillStatusText = "Review coverage";
                 _notificationService.ShowNotification(
-                    "Backfill Failed",
+                    "Review backfill coverage",
                     e.Error?.Message ?? "Unknown error occurred.",
                     NotificationType.Error);
             }
 
-            await RefreshStatusFromApiAsync();
-            await RefreshProviderProgressAsync();
-            await LoadScheduledJobsAsync();
-            await LoadResumableJobsAsync();
+            var activation = ActivationToken;
+            try
+            {
+                await LoadResumableJobsAsync(activation);
+                await RefreshStatusFromApiAsync(activation);
+                await LoadScheduledJobsAsync(activation);
+            }
+            catch (OperationCanceledException) when (activation.IsCancellationRequested)
+            {
+                // Navigation ended this view's refresh.
+            }
         });
     }
 
@@ -1084,12 +1301,15 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
     /// </summary>
     internal async Task TickPollAsync()
     {
+        if (_isPolling)
+            return;
+        _isPolling = true;
         try
         {
-            await _backfillService.PollBackendStatusAsync();
-            await RefreshStatusFromApiAsync(ActivationToken);
-            await RefreshProviderProgressAsync(ActivationToken);
-            await LoadScheduledJobsAsync(ActivationToken);
+            var activation = ActivationToken;
+            await RefreshStatusFromApiAsync(activation);
+            await RefreshProviderProgressAsync(activation);
+            await LoadScheduledJobsAsync(activation);
         }
         catch (OperationCanceledException)
         {
@@ -1100,95 +1320,63 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         }
         catch (Exception ex)
         {
-            _loggingService.LogWarning("Progress poll tick failed", ("Error", ex.Message));
+            _loggingService.LogWarning("Progress poll tick failed", ("Error", RuntimeDiagnosticRedactor.SanitizeText(ex.Message)));
+        }
+        finally
+        {
+            _isPolling = false;
         }
     }
 
-    // ── Gap scanning ────────────────────────────────────────────────────────
-    public async Task ScanGapsAsync(string[] symbols, DateTime fromDate, DateTime toDate, CancellationToken ct = default)
+    private CancellationTokenSource? _previewCts;
+
+    private void InvalidatePreview()
     {
-        if (symbols.Length == 0)
-        {
-            IsGapAnalysisCardVisible = true;
-            GapAnalysisSummaryText = "Enter symbols above before scanning for gaps.";
-            return;
-        }
-
-        var totalDays = Math.Max(1, (int)(toDate - fromDate).TotalDays);
-
+        _previewCts?.Cancel();
+        _previewCts = null;
+        IsGapAnalysisCardVisible = IsGapListVisible = false;
         GapItems.Clear();
+        GapAnalysisSummaryText = GapActionHintText = string.Empty;
+    }
+
+    public async Task PreviewRequestAsync(BackfillStartRequest request)
+    {
+        InvalidatePreview();
+        using var pending = CancellationTokenSource.CreateLinkedTokenSource(ActivationToken);
+        _previewCts = pending;
         IsGapAnalysisCardVisible = true;
-        IsGapListVisible = false;
-        IsGapActionPanelVisible = false;
-        GapAnalysisSummaryText = "Scanning for data gaps\u2026";
-
-        var totalGapDays = 0;
-        var apiReachable = false;
-
-        foreach (var symbol in symbols)
+        GapAnalysisSummaryText = "Checking file dates and provider quota…";
+        try
         {
-            var sym = symbol.Trim().ToUpper();
-            try
+            var preview = await _backfillApiService.PreviewAsync(request.Provider, request.Symbols, request.FromDate,
+                request.ToDate, request.Granularity, ResumeFromRetainedCoverage, pending.Token);
+            if (pending.IsCancellationRequested || !ReferenceEquals(_previewCts, pending))
+                return;
+
+            GapAnalysisSummaryText = preview.Summary;
+            GapActionHintText = preview.Guidance;
+            foreach (var row in preview.Rows)
             {
-                var result = await _backfillApiService.GetSymbolGapAnalysisAsync(sym);
-                apiReachable = true;
-
-                int coveragePct;
-                int gapDays;
-                if (result != null)
-                {
-                    coveragePct = Math.Max(0, Math.Min(100, (int)Math.Round(result.DataAvailabilityPercent)));
-                    gapDays = totalDays - (int)Math.Round(totalDays * coveragePct / 100.0);
-                }
-                else
-                {
-                    coveragePct = 0;
-                    gapDays = totalDays;
-                }
-
-                totalGapDays += gapDays;
-
-                var coverageBrush = coveragePct >= 95
-                    ? new SolidColorBrush(Color.FromRgb(63, 185, 80))
-                    : coveragePct >= 70
-                        ? new SolidColorBrush(Color.FromRgb(227, 179, 65))
-                        : new SolidColorBrush(Color.FromRgb(244, 67, 54));
-
                 GapItems.Add(new GapAnalysisItem
                 {
-                    Symbol = sym,
-                    CoveragePercent = coveragePct,
-                    CoverageText = $"{coveragePct}%",
-                    GapDays = gapDays,
-                    GapDaysText = gapDays == 0 ? "Complete" : $"{gapDays}d gaps",
-                    CoverageBrush = coverageBrush,
-                    CoverageWidth = Math.Max(4, coveragePct * 3.5)
+                    Symbol = row.Symbol,
+                    EstimatedBars = row.EstimatedBars,
+                    FileCount = row.FileCount,
+                    FileRange = row.FileRange
                 });
             }
-            catch (Exception ex)
-            {
-                _loggingService.LogError("Gap scan failed for symbol: {Symbol}", ex, ("Symbol", sym));
-            }
+            IsGapListVisible = GapItems.Count > 0;
         }
-
-        if (!apiReachable)
+        catch (OperationCanceledException) when (pending.IsCancellationRequested)
         {
-            GapAnalysisSummaryText = "Service unavailable. Ensure the backend is running to scan for gaps.";
-            return;
+            // Navigation, edits or a newer request superseded this preview.
         }
-
-        IsGapListVisible = true;
-        IsGapActionPanelVisible = totalGapDays > 0;
-        GapActionHintText = totalGapDays > 0
-            ? $"{totalGapDays} total gap days across {symbols.Length} symbols"
-            : string.Empty;
-        GapAnalysisSummaryText = totalGapDays == 0
-            ? "All symbols have complete coverage for the selected date range."
-            : $"Found gaps in {GapItems.Count(g => g.GapDays > 0)} of {symbols.Length} symbols.";
+        finally
+        {
+            if (ReferenceEquals(_previewCts, pending))
+                _previewCts = null;
+        }
     }
-
-    public string[] GetSymbolsWithGaps() =>
-        GapItems.Where(g => g.GapDays > 0).Select(g => g.Symbol).ToArray();
 
     // ── UI hint helpers ─────────────────────────────────────────────────────
     public void UpdateGranularityHint(string granularity)
@@ -1205,18 +1393,6 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         };
     }
 
-    public void UpdateProviderPrioritySummary(string primary, string secondary, string tertiary)
-    {
-        var sequence = new[] { primary, secondary, tertiary }
-            .Where(v => !string.IsNullOrWhiteSpace(v) && v != "No fallback")
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-        ProviderPrioritySummaryText = sequence.Length > 0
-            ? $"Priority: {string.Join(" → ", sequence)}"
-            : "Priority: No providers selected";
-    }
-
     public void UpdateStartSetupState(
         string? symbolsText,
         DateTime? fromDate,
@@ -1225,14 +1401,24 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         string? provider,
         string? granularity)
     {
+        InvalidatePreview();
         var state = BuildStartSetupState(symbolsText, fromDate, toDate, providerDisplay, provider, granularity);
+        var choice = Providers.SingleOrDefault(p => p.Name == provider);
+        if (choice is null || !choice.Supports(granularity ?? "Daily"))
+            state = state with
+            {
+                CanStart = false,
+                ReadinessTitle = "Backfill setup incomplete",
+                ReadinessDetail = choice is null ? "Select a provider listed by this host."
+                    : $"Choose an interval supported by {choice.Label}. {choice.Guidance}"
+            };
         ApplyStartSetupState(state);
     }
 
     private void ApplyStartSetupState(BackfillStartSetupState state)
     {
         _lastStartSetupCanStart = state.CanStart;
-        CanStartBackfill = state.CanStart && !IsBackfillActive;
+        CanStartBackfill = state.CanStart && !IsBackfillActive && !IsWaitingForOtherHost;
         SymbolCountText = state.SymbolCountText;
         StartReadinessTitle = state.ReadinessTitle;
         StartReadinessDetail = state.ReadinessDetail;
@@ -1378,9 +1564,12 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
             return false;
         }
 
+        var choice = Providers.SingleOrDefault(p => p.Name == provider);
+        if (choice is null || !choice.Supports(granularity ?? "Daily"))
+            return false;
         request = new BackfillStartRequest(
             symbols,
-            provider ?? "composite",
+            choice.Name,
             resolvedFromDate,
             resolvedToDate,
             granularity ?? "Daily");
@@ -1411,36 +1600,66 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
         };
     }
 
-    public async Task<string> GetSubscribedSymbolsTextAsync()
+    public async Task<string[]> ReadConfiguredSymbolsAsync(CancellationToken ct)
     {
         try
         {
-            var configSymbols = await _configService.GetConfiguredSymbolsAsync();
-            if (configSymbols.Length > 0)
-                return string.Join(", ", configSymbols.Select(s => s.Symbol));
+            var configured = await _configService.GetConfiguredSymbolsAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            if (configured.Length > 0)
+            {
+                var symbols = UnqualifiedSymbols(configured);
+                if (symbols.Length == 0)
+                    _notificationService.ShowNotification("Review configured instruments",
+                        "A symbol is missing, repeated, or qualified by contract, currency or venue. Enter the provider’s exact symbols. Your draft is unchanged.",
+                        NotificationType.Warning);
+                return symbols;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return [];
         }
         catch (Exception ex)
         {
-            _loggingService.LogWarning("Failed to load configured symbols for backfill page", ("Error", ex.Message));
+            _loggingService.LogWarning("Failed to load configured symbols for backfill page", ("Error", RuntimeDiagnosticRedactor.SanitizeText(ex.Message)));
         }
 
-        return "SPY, QQQ, AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA";
+        _notificationService.ShowNotification("Configured symbols unavailable",
+            "No usable symbol list was found in the local configuration. Enter symbols or review the configuration. Your draft is unchanged.",
+            NotificationType.Warning);
+        return [];
     }
 
-    public string AppendSymbols(string? existingSymbolsText, params string[] symbolsToAppend)
+    // The backfill request accepts provider symbols only. Dropping an expiry, strike or
+    // venue could silently turn a configured contract into a request for its underlying.
+    internal static string[] UnqualifiedSymbols(IEnumerable<SymbolConfigDto> configured)
     {
-        var mergedSymbols = (existingSymbolsText ?? string.Empty)
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Concat(symbolsToAppend)
-            .Select(symbol => symbol.Trim().ToUpperInvariant())
-            .Where(symbol => !string.IsNullOrWhiteSpace(symbol))
-            .Distinct(StringComparer.OrdinalIgnoreCase);
-
-        return string.Join(", ", mergedSymbols);
+        var symbols = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var instrument in configured)
+        {
+            if (instrument is null || string.IsNullOrWhiteSpace(instrument.Symbol) || instrument.Symbol.Contains(',') ||
+                !string.Equals(instrument.SecurityType, "STK", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(instrument.Exchange, "SMART", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(instrument.Currency, "USD", StringComparison.OrdinalIgnoreCase) ||
+                !string.IsNullOrWhiteSpace(instrument.PrimaryExchange) || !string.IsNullOrWhiteSpace(instrument.LocalSymbol) ||
+                !string.IsNullOrWhiteSpace(instrument.InstrumentType) || !string.IsNullOrWhiteSpace(instrument.LastTradeDateOrContractMonth) ||
+                !string.IsNullOrWhiteSpace(instrument.Right) || !string.IsNullOrWhiteSpace(instrument.OptionStyle) ||
+                !string.IsNullOrWhiteSpace(instrument.UnderlyingSymbol) || instrument.Strike.HasValue || instrument.Multiplier.HasValue ||
+                !seen.Add(instrument.Symbol.Trim()))
+                return [];
+            symbols.Add(instrument.Symbol.Trim());
+        }
+        return symbols.ToArray();
     }
+
+    internal static string AppendSymbols(string? existingSymbolsText, params string[] symbolsToAppend) =>
+        symbolsToAppend.Length == 0 ? existingSymbolsText ?? string.Empty :
+            string.Join(", ", ParseSymbols($"{existingSymbolsText},{string.Join(",", symbolsToAppend)}"));
 
     public (DateTime From, DateTime To, string SymbolsText) BuildLatestUpdatePreset(string? existingSymbolsText) =>
-        (DateTime.Today.AddDays(-5), DateTime.Today, AppendSymbols(existingSymbolsText));
+        (DateTime.Today.AddDays(-5), DateTime.Today, string.Join(", ", ParseSymbols(existingSymbolsText)));
 
     // ── Navigation helper ───────────────────────────────────────────────────
     public void NavigateToOwnedCredentials() => _navigationService.NavigateTo("CredentialManagement");
@@ -1451,42 +1670,31 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
 
     public string ContextKey => "Backfill";
 
+    private void ReviewDraft() => FocusDraft?.Invoke();
+
     public IReadOnlyList<CommandEntry> GetContextualCommands()
     {
         var commands = new List<CommandEntry>();
 
-        // Start/resume backfill command
-        var startCommand = new RelayCommand(() =>
-        {
-            // Open the backfill start dialog via UI interaction
-            _navigationService.NavigateTo("Backfill");
-        });
         commands.Add(new CommandEntry(
-            "Start Backfill",
-            "Begin a new backfill operation for selected symbols",
+            "Review backfill request",
+            "Return to the current symbols, dates and provider before starting",
             "Backfill",
-            startCommand,
+            new RelayCommand(ReviewDraft),
             "Ctrl+B"));
 
-        // Pause/Resume command
-        var pauseResumeCommand = new RelayCommand(PauseOrResumeBackfill);
-        commands.Add(new CommandEntry(
-            IsBackfillActive && !(_backfillService?.IsPaused ?? false) ? "Pause Backfill" : "Resume Backfill",
-            IsBackfillActive && !(_backfillService?.IsPaused ?? false)
-                ? "Pause the currently running backfill operation"
-                : "Resume a paused backfill operation",
-            "Backfill",
-            pauseResumeCommand));
-
-        // Cancel command
-        if (IsBackfillActive)
+        if (HasLocalRequest)
         {
-            var cancelCommand = new RelayCommand(CancelBackfill);
             commands.Add(new CommandEntry(
-                "Cancel Backfill",
-                "Stop and cancel the current backfill operation",
+                PauseButtonContent,
+                "Toggle progress updates while the host continues the request",
                 "Backfill",
-                cancelCommand));
+                new RelayCommand(PauseOrResumeBackfill)));
+            commands.Add(new CommandEntry(
+                "Stop waiting for backfill",
+                "Stop waiting for the backfill and check host coverage before resuming",
+                "Backfill",
+                new RelayCommand(CancelBackfill)));
         }
 
         // View status command
@@ -1508,7 +1716,7 @@ public sealed partial class BackfillViewModel : BindableBase, IPageActivationLif
             _navigationService.NavigateTo("Schedules"));
         commands.Add(new CommandEntry(
             "View Backfill Schedule",
-            "Open backfill schedule settings",
+            "Review scheduled jobs",
             "Backfill",
             scheduleCommand));
 

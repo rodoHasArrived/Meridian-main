@@ -493,8 +493,8 @@ enum DataClassification
 
 The host JSONL writer and the guarded `RetentionEnforcement` maintenance task use
 `MarketDataRetentionSweep`. The writer checks configured age and then capacity every 15 seconds,
-waiting for a sweep to finish before starting another. The schedule and the operator preview
-cover age only. No configuration period or byte limit changes. Only recognized `.jsonl` and
+waiting for a sweep to finish before starting another. The schedule covers age. The preview
+reports age decisions separately from the configured writer budget. No configuration period or byte limit changes. Only recognized `.jsonl` and
 `.jsonl.gz` partitions beneath the data root are in scope. Both paths exclude known financial
 directories, system folders, and links. The discovery scan can omit inaccessible directories.
 A mixed historical layout can require manual review. Treat an unknown extension as outside
@@ -510,14 +510,17 @@ the measured population, including legacy `.jsonl.gzip`.
 
 Only `Eligible` files are deleted. Unknown is never read as absent.
 
+- **Renamed partitions.** A path segment carrying the `DELETED_` operator marker is assessed under
+  both its stored scope and the scope without the marker, so `DELETED_SPY/Trade/2024-01-02.jsonl`
+  stays under a hold or retained backtest on `SPY`. Both scopes must be identified. The marker is
+  never treated as a disposition decision. This applies to retention, capacity and orphan cleanup.
 - **Holds** never expire. They are released explicitly, with a reason and an actor, and the released
   record stays in the register. The WPF Retention Assurance page places and releases holds on this
   host register (through the shared `MarketDataPreservationHoldClient`). Holds created earlier and
   kept only in the WPF client's local settings (`RetentionAssuranceService.LegalHolds`) are listed
   as "this desktop only": they still protect cleanup on that desktop, but the host sweep never sees
-  them, so place them again on the host. WPF local cleanup also honours active host holds
-  (symbol-level, so broader than the host's own scope), re-reads them immediately before deleting,
-  and deletes nothing when a host hold covers every symbol or the register cannot be read.
+  them. Use an authorized host hold when all clients must preserve a selection. Desktop cleanup
+  requires a host preview. The client never unlinks local files.
 - **Dependency sources.** `RetainedBacktestMarketDataDependencySource` (registered with the
   workstation services) reports each retained backtest run from the strategy-run history: its
   requested symbols, or the universe it actually read when it requested none, over `From..To`. An
@@ -534,24 +537,41 @@ Only `Eligible` files are deleted. Unknown is never read as absent.
   statements with the ledger.
   `MarketDataDependencyCoverage.ForHost` reports an absent strategy reader as unavailable even
   when the manifest store is healthy. The repository interface's compatibility enumeration can
-  yield nothing. Only `StrategyRunStore` currently establishes complete run enumeration.
+  yield nothing. The workstation checks that `StrategyRunStore` uses the operational history
+  instance under the same root. Builder evidence without its reader blocks disposal. The Builder
+  reader lease protects research from input reads through initial evidence publication.
   An unreadable manifest or active seal with a different naming convention or date partition
   blocks disposal. Matching IDs from partial scans remain visible. A missing register with no
   other evidence of its prior existence is indistinguishable from first use.
 - **Capacity.** `MaxTotalBytes` measures file lengths plus checksum sidecars. Held files count
   toward the limit. The writer considers the oldest eligible, unlocked files first and plans
   one batch. A busy file, changed plan or blocked dependency can leave storage over budget.
-  Provision headroom and investigate the coverage reports before retrying. Never release a
+  The preview's `capacity` reports observed, protected and excess bytes plus the minimum excess
+  even if every eligible file could be removed. It uses all observed writer partitions and their
+  checksums, independently of the displayed age sample. This is an estimate without writer-lock
+  probes. Plan additional capacity or investigate coverage before retrying. Never release a
   hold solely to meet a target. Standalone sinks, including temporary backfill writers, have
   no assessor by default and cannot delete. Only the composed host applies automatic cleanup.
 - **Concurrency.** Guarded sweeps serialize on `.market-data-retention.lock` at the root.
   The sweep retains the SHA-256 intent, confirms directory durability, takes the partition
   writer lock, refreshes dependency and hold evidence, rehashes the bytes and checks eligibility
-  again. It removes the checksum before deleting the file under that lock. A failed delete
-  can leave a file without its sidecar. Investigate it against the recorded digest before repair.
-  Writers of holds, manifests and run history do not share an atomic commit with file deletion.
-  An external change after the final check can still race. Quiesce competing changes for
-  coordinated maintenance and never use a past preview as execution authority.
+  again. Hold, seal, strategy-run and Builder writers advance a revision while holding
+  `.market-data-evidence.lock`. Disposal samples that revision before its last scan and
+  checks it afterwards under the same lock. A change preserves the file. No owner's private
+  gate is awaited inside the final critical section. The lease remains held through unlink.
+  The source is removed first so a refused unlink leaves its checksum. A leftover checksum or
+  missing outcome requires investigation. Upgrade all processes sharing the root together.
+  Older software, readers without an in-flight record and external writers cannot participate.
+  Quiesce those processes before maintenance.
+- **Continuity and recovery.** Include hidden files when backing up the root. Hold revisions,
+  manifest membership and the latest retained strategy record are bound to independent
+  `.market-data-*.v1.sha256` files. Builder research uses
+  `_lifecycle/strategy-builder-research/membership` and a marker beside retained records.
+  Older histories are anchored during a permitted write or enforcement. Preview never repairs
+  missing evidence. Stop writers and restore the owner files, receipts and checkpoints from the
+  same verified backup into isolation. Recheck the evidence before resuming. Removing a
+  checkpoint to clear a warning could conceal loss. An entire root lost or rolled back with its
+  checkpoints, or loss before adoption, requires independent recovery evidence.
 - **Evidence.** `{root}/_lifecycle/market-data-disposition-receipts.jsonl` receives an `Intent`
   receipt (files, SHA-256 of their content, policy authority, basis fingerprint, hold revision,
   dependency coverage) before any delete and an `Outcome` receipt after (`Deleted`, `Skipped`,
@@ -559,9 +579,15 @@ Only `Eligible` files are deleted. Unknown is never read as absent.
   intent without an outcome marks an interrupted run. Receipts prove what was deleted; they do not
   make it recoverable. For an unmatched intent check the actual files and independent backups
   before a fresh assessment. Do not infer success or resume by replaying a deletion list.
+  Appends verify the prior prefix under an exclusive file lease and sync the new line. The
+  root checkpoint `.market-data-disposition-receipts.v1` detects truncation or changed bytes.
+  Verification still reads historical bytes. The API retains the latest 50 receipt details
+  plus identifiers needed to find interrupted runs.
 - **Policy authority.** Receipts and previews label the retention period as `HostConfiguration`,
   `MaintenanceScheduleOverride`, `ImplicitDefault` (the sweep's 365-day fallback when nothing is
-  configured; not a regulatory period) or `OperatorWhatIf` (a period typed into a preview).
+  configured; not a regulatory period), `OperatorWhatIf` (a period typed into a preview) or
+  `OrphanCleanup` (guarded orphan cleanup; `retentionDays` is the schedule's orphan quiet period,
+  not a retention period, and is not host-attested).
   The additive optional `policy.maxTotalBytes` identifies a host capacity receipt. In that case
   `retentionDays` is zero because no age test applies. Existing age receipts omit the field
   or have a null value. This is a host configuration decision, never a provider entitlement.
@@ -571,9 +597,12 @@ Read-only and operator endpoints (`StorageLifecycleEndpoints`):
 | Route | Permission | Effect |
 |---|---|---|
 | `GET /api/storage/lifecycle/disposition-preview?retentionDays=&maxItems=` | ViewDiagnostics or ManageStorage | Read-only; per-file decision, blocking references, coverage, limitations |
+| `POST /api/storage/lifecycle/scope/preview` | ManageStorage and signed-in operator | Checks exact local root, symbols, policy categories, relative names, lengths, hashes, configured age, holds and dependencies. Returns a 10-minute, one-use token for an entirely eligible selection. |
+| `POST /api/storage/lifecycle/scope/execute` | ManageStorage and same signed-in operator | Revalidates the same ordered selection and returns the receipt ID and per-file outcomes. A token expires on restart or eviction. |
 | `GET /api/storage/lifecycle/holds` | ViewDiagnostics or ManageStorage | Active and released holds with the register revision |
 | `POST /api/storage/lifecycle/holds` | ManageStorage | Places a hold (`reason`, optional `symbols`, `from`, `to`, `eventTypes`) |
 | `POST /api/storage/lifecycle/holds/{holdId}/release` | ManageStorage | Releases with a required `reason`; the record is kept |
+| `GET /api/storage/lifecycle/orphan-preview?orphanAgeDays=&maxItems=` | ViewDiagnostics or ManageStorage | Read-only; each `DELETED_`/`_temp` orphan candidate, whether it meets the quiet period, and the same hold, dependency, coverage and scope decision as retention (see 6) |
 | `GET /api/storage/lifecycle/disposition-receipts` | ViewDiagnostics or ManageStorage | Latest receipts and the ids of interrupted runs |
 | `GET /api/storage/lifecycle/archive-integrity?maxItems=` | ViewDiagnostics or ManageStorage | Read-only; re-hashes archived partitions against their tier-transition receipts (see 2c) |
 | `GET /api/storage/lifecycle/archive-retrieval/preview?logicalPath=` | ViewDiagnostics or ManageStorage | Read-only; whether the latest verified archive of a partition can be copied back, and where (see 2d) |
@@ -593,10 +622,22 @@ links a file kept for a retained backtest to that run (`/strategy/runs?runId=`),
 with interrupted runs flagged. The WPF Admin Maintenance "Apply Retention" action calls the apply
 route above.
 
-A scheduled maintenance service constructed without an assessor (the legacy constructor) keeps
-the age-only behaviour. The admin route refuses this service. The WPF local cleanup path has
-no equivalent proof of retained dependents. Use the guarded host for retention decisions.
-The [lifecycle review](../engineering/market-data-retention-review.md) covers remaining risks.
+The host requires an exact partition date and an unambiguous symbol. In particular, a
+monthly partition encountered under daily settings cannot be treated as the first day of
+the month. Conflicting by-type and by-symbol layouts require operator review. The host
+compares the desktop's symbol and policy category with its own before allowing cleanup.
+A scheduled maintenance service without an assessor refuses retention. WPF Retention Assurance
+requires a matching loopback host, an explicit host age policy, a fresh desktop policy and the
+same selection of up to 2,000 partitions. A mixed preview can narrow to eligible files for a
+second review. Execution never requests a general sweep. Each partition can be skipped if
+conditions change after the batch starts. The operation is not all-or-nothing. After a lost
+reply, reconcile the intent, outcome and actual files before issuing a new preview.
+
+Generic orphan cleanup is limited to scratch `.tmp` files in the root or its `_temp` area.
+A missing manifest grants no disposal authority. Tier and file maintenance prune fixed-path
+records including portfolio history and reject link escapes. The
+[original lifecycle review](../engineering/market-data-retention-review.md) describes the
+baseline before these safeguards.
 
 `LifecyclePolicyEngine.ExecuteAsync` refuses `Delete` actions (counted as failed with
 `LifecyclePolicyEngine.DeleteRefusal`): it cannot see holds or retained dependents and keeps no
@@ -1120,6 +1161,11 @@ data/
 
 ### 3. Source Conflict Resolution
 
+> **Design sketch, not implemented.** No storage type implements this policy. An unused
+> `ConflictStrategy` enum that mirrored it was removed from `Meridian.Storage` on 2026-12-20.
+> Cross-provider price disagreement is bounded today by `CrossProviderTolerancePolicy`
+> (`src/Meridian.Core/Config/CrossProviderTolerancePolicy.cs`).
+
 **When multiple sources have overlapping data:**
 
 ```csharp
@@ -1481,6 +1527,35 @@ record CompactionResult(
 ```
 
 ### 6. Orphan Detection & Cleanup
+
+**Implemented today.** `FileMaintenanceService.FindOrphansAsync` nominates data files beneath the
+root whose path has a `DELETED_` or `_temp` segment (quarantine excluded). Discovery does not
+descend into fixed-path record stores, so ledger, strategy and reporting records are never
+nominated. The `Cleanup`
+maintenance task (`DeleteOrphans`, enabled by the `WeeklyFullMaintenance` preset) handles them:
+
+- **Guarded host (an assessor is composed, as `MaintenanceFeatureRegistration` does).**
+  `MarketDataRetentionSweep.RunOrphansAsync` assesses every candidate with
+  `MarketDataDispositionAssessor.AssessOrphan`. A candidate is eligible only when it has not been
+  written for `OrphanAgeDays` and the assessment is `Eligible`. Records in protected stores
+  (`ledger/`, `strategies/`, `reporting/` and the rest of `MarketDataRetentionScope`), system
+  folders, `.parquet` and other non-partition files, quarantine, held or depended-on partitions
+  (including through a `DELETED_` rename), and every candidate while coverage is incomplete are
+  preserved and logged with the reason. Eligible files go through the same intent receipt,
+  writer lock, revalidation, content-hash binding and outcome receipt as retention, labelled
+  `OrphanCleanup`. A dry run deletes nothing and writes no receipt.
+- **Legacy constructor (no assessor).** Orphan deletion is limited to aged `.tmp` scratch files
+  in the root or its `_temp` area; no partition or record is deleted by name and age alone.
+  Retention is refused. The admin retention route refuses such a service. Hosts should not
+  compose it.
+- **Preview.** `GET /api/storage/lifecycle/orphan-preview` reports the decision for each candidate
+  without changing anything. A run reassesses every candidate itself; a past preview is never
+  execution authority.
+
+`DeleteTemporaryFiles` (`*.tmp` older than 24 hours, quarantine excluded) is a separate step and is
+not assessed by the guard. It does not touch `.jsonl` or `.parquet` data.
+
+The configuration below is the original design sketch. It is not implemented.
 
 ```csharp
 record OrphanDetectionConfig(

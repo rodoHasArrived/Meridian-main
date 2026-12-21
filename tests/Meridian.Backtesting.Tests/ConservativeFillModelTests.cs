@@ -209,6 +209,29 @@ public sealed class ConservativeFillModelTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void UntriggeredStop_ReusesOrderUntilFirstCrossing(bool useMarketImpact)
+    {
+        var commission = new FixedCommissionModel(0m);
+        IFillModel model = useMarketImpact
+            ? new MarketImpactFillModel(commission, impactCoefficient: 0m, slippageBasisPoints: 0m)
+            : new BarMidpointFillModel(commission, slippageBasisPoints: 0m);
+        var order = new Order(Guid.NewGuid(), "SPY", OrderType.StopMarket, 10L,
+            LimitPrice: null, StopPrice: 410m, DateTimeOffset.UtcNow, TimeInForce.ImmediateOrCancel);
+
+        var resting = model.TryFill(order, MakeBarEvent("SPY", 400m, 405m, 395m, 402m));
+        resting.UpdatedOrder.Should().BeSameAs(order);
+        resting.RemoveOrder.Should().BeFalse();
+        resting.WasTriggered.Should().BeFalse();
+
+        var crossing = model.TryFill(resting.UpdatedOrder, MakeBarEvent("SPY", 408m, 412m, 405m, 411m));
+        crossing.WasTriggered.Should().BeTrue();
+        crossing.RemoveOrder.Should().BeTrue();
+        crossing.Fills.Should().NotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void StopLimitSell_GapBelowLimit_StaysTriggeredUntilRestingFill(bool useMarketImpact)
     {
         var commission = new FixedCommissionModel(0m);

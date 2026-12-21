@@ -1,10 +1,14 @@
+using System.Globalization;
 using System.Text.Json;
 using Meridian.Application.EntityMaster;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Workstation;
+using Meridian.Core.ReferenceData;
 using Meridian.Identity.Auth;
 using Meridian.Strategies.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -37,7 +41,8 @@ public static partial class WorkstationEndpoints
         .Produces(503)
         .RequirePermission(UserPermission.ViewTrades);
 
-        portfolioGroup.MapGet(PortfolioSubroute(UiApiRoutes.PortfolioExposure), async (HttpContext context) =>
+        portfolioGroup.MapGet(PortfolioSubroute(UiApiRoutes.PortfolioExposure), async (
+            HttpContext context, [FromQuery] bool? includePositions) =>
         {
             var aggregator = context.RequestServices.GetService<IAggregatePortfolioService>();
             if (aggregator is null)
@@ -50,7 +55,7 @@ public static partial class WorkstationEndpoints
             // weighted-average cost can go negative and produce nonsensical gross).
             var scoped = await FilterToAuthorizedAccountsAsync(
                 context, aggregator.GetAggregatedPositions()).ConfigureAwait(false);
-            var report = BuildExposureReport(scoped);
+            var report = BuildExposureReport(scoped, includePositions == true);
             if (context.RequestServices.GetService<IssuerConcentrationService>() is { } issuers)
             {
                 report = report with
@@ -65,6 +70,7 @@ public static partial class WorkstationEndpoints
         })
         .WithName("GetPortfolioExposure")
         .Produces<CrossStrategyExposureReport>(200)
+        .Produces(400)
         .Produces(403)
         .Produces(503)
         .RequirePermission(UserPermission.ViewTrades);
@@ -99,13 +105,6 @@ public static partial class WorkstationEndpoints
     }
 
     /// <summary>
-    /// Computes gross/net exposure from individual run contributions valued at their own
-    /// positive cost basis. Netting first (as the aggregation service's weighted-average
-    /// cost does) is wrong whenever runs hold opposing quantities of a symbol: long 100 at
-    /// $100 against short 90 at $200 nets to a negative weighted cost and would report
-    /// negative gross exposure.
-    /// </summary>
-    /// <summary>
     /// One contribution's absolute exposure. Same multiplier the risk snapshot applies: an
     /// operator-facing exposure figure that contradicts enforcement is worse than no figure at all.
     /// </summary>
@@ -120,17 +119,39 @@ public static partial class WorkstationEndpoints
             .Select(static position => (position.Symbol, position.Contributions.Sum(ContributionGross)))
             .ToArray();
 
-    internal static CrossStrategyExposureReport BuildExposureReport(IReadOnlyList<AggregatedPosition> positions)
+    /// <summary>
+    /// Calculate each authorized contribution before netting. Opposing quantities can produce
+    /// a negative signed weighted-average cost even when both lots have positive costs.
+    /// Keep the legacy risk inputs unchanged. Publish comparable monetary amounts only when
+    /// the whole population carries a usable multiplier and one recognized cost currency.
+    /// </summary>
+    internal static CrossStrategyExposureReport BuildExposureReport(
+        IReadOnlyList<AggregatedPosition> positions, bool includePositions = false)
     {
         var longExposure = 0m;
         var shortExposure = 0m;
+        var total = 0;
+        var covered = 0;
+        string? currency = null;
+        var mixedCurrencies = false;
+        var missingContributions = false;
         var symbolGross = new List<(string Symbol, decimal Gross)>(positions.Count);
 
         foreach (var position in positions)
         {
+            missingContributions |= position.Contributions.Count == 0;
             var gross = 0m;
             foreach (var contribution in position.Contributions)
             {
+                total++;
+                if (contribution.ContractMultiplier > 0m &&
+                    CurrencyCodeCatalog.TryNormalizeRecognized(contribution.CostBasisCurrency, out var code))
+                {
+                    covered++;
+                    currency ??= code;
+                    mixedCurrencies |= currency != code;
+                }
+
                 var value = ContributionGross(contribution);
                 gross += value;
                 if (contribution.Quantity >= 0m)
@@ -146,15 +167,38 @@ public static partial class WorkstationEndpoints
             symbolGross.Add((position.Symbol, gross));
         }
 
+        var reason = missingContributions ? "Some positions have no contribution detail."
+            : total == 0 ? "No contributions in the authorized scope."
+            : covered != total ? "Some cost currencies or contract multipliers are missing or invalid."
+            : mixedCurrencies ? "Cost currencies differ. No FX conversion was applied."
+            : null;
+
+        WorkstationFinancialValueDto CostEvidence(decimal amount, string basis) => new(
+            ExactValue: reason is null ? amount.ToString(CultureInfo.InvariantCulture) : null,
+            Currency: reason is null ? currency : null,
+            Basis: basis,
+            ObservedAtUtc: null,
+            Availability: reason is null ? WorkstationFinancialAvailability.Complete : WorkstationFinancialAvailability.Unavailable,
+            CoveredCount: covered,
+            TotalCount: total,
+            UnavailableReason: reason);
+
+        var grossCost = longExposure + shortExposure;
+        var netCost = longExposure - shortExposure;
         return new CrossStrategyExposureReport(
-            GrossExposure: longExposure + shortExposure,
-            NetExposure: longExposure - shortExposure,
+            GrossExposure: grossCost,
+            NetExposure: netCost,
             Top5Concentrations: symbolGross
                 .OrderByDescending(static entry => entry.Gross)
                 .Take(5)
                 .Select(static entry => entry.Symbol)
                 .ToArray(),
-            AsOf: DateTimeOffset.UtcNow);
+            AsOf: DateTimeOffset.UtcNow)
+        {
+            GrossCostExposure = CostEvidence(grossCost, nameof(CrossStrategyExposureReport.GrossCostExposure)),
+            NetCostExposure = CostEvidence(netCost, nameof(CrossStrategyExposureReport.NetCostExposure)),
+            Positions = includePositions ? positions : null
+        };
     }
 
     /// <summary>

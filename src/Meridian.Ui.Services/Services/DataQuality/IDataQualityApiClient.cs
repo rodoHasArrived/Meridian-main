@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Meridian.Ui.Services.Services;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.Api.Quality;
 
 namespace Meridian.Ui.Services.DataQuality;
@@ -14,6 +15,10 @@ namespace Meridian.Ui.Services.DataQuality;
 /// </summary>
 public interface IDataQualityApiClient
 {
+    /// <summary>Identifies the service generation that owns a dashboard and its alert IDs.</summary>
+    ApiEndpointConfiguration Configuration { get; }
+    event EventHandler<ServiceUrlChangedEventArgs>? ServiceUrlChanged;
+
     Task<QualityDashboardResponse?> GetDashboardAsync(CancellationToken ct = default);
     Task<IReadOnlyList<QualityGapResponse>> GetGapsAsync(int count, CancellationToken ct = default);
     Task<IReadOnlyList<QualityAnomalyResponse>> GetAnomaliesAsync(int count, CancellationToken ct = default);
@@ -28,6 +33,10 @@ public interface IDataQualityApiClient
         string eventType = "Trade",
         CancellationToken ct = default);
     Task<bool> AcknowledgeAnomalyAsync(string anomalyId, CancellationToken ct = default);
+    Task<bool> AcknowledgeAnomalyAsync(ApiEndpointConfiguration expectedEndpoint, string anomalyId, CancellationToken ct = default);
+    Task<ApiResponse<QualityGapRemediationResponse>> RequestGapRepairAsync(
+        ApiEndpointConfiguration expectedEndpoint, string symbol,
+        QualityGapRemediationRequest request, CancellationToken ct = default);
     Task<QualityGapRemediationResponse?> RepairGapAsync(
         string symbol,
         QualityGapRemediationRequest request,

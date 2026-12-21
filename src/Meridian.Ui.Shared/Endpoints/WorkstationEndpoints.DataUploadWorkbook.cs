@@ -1,3 +1,4 @@
+using Meridian.Core.IO;
 using Meridian.Identity.Auth;
 using System.Globalization;
 using System.IO.Compression;
@@ -26,7 +27,6 @@ public static partial class WorkstationEndpoints
     // cells materialized per sheet. A lone far-right cell (e.g. XFD1) would otherwise force
     // gap-filling of thousands of empty cells per row, and many such rows can still exhaust memory
     // while staying under the byte cap.
-    private const long MaxWorkbookPartUncompressedBytes = 64 * 1024 * 1024;
     private const int MaxWorkbookColumns = 256;
     private const int MaxWorkbookRowsPerSheet = 200_000;
     private const int MaxWorkbookCellsPerSheet = 1_000_000;
@@ -935,7 +935,7 @@ public static partial class WorkstationEndpoints
                 continue;
             }
 
-            var document = LoadWorkbookXml(entry);
+            var document = BoundedXml.LoadPart(entry);
             var rows = new List<IReadOnlyList<string>>();
             var rowNumbers = new List<int>();
             var truncated = false;
@@ -978,40 +978,6 @@ public static partial class WorkstationEndpoints
         return sheets;
     }
 
-    /// <summary>
-    /// Loads a workbook part into memory while enforcing a hard decompressed-byte ceiling, so a
-    /// small compressed <c>.xlsx</c> cannot expand a single part into hundreds of megabytes. The
-    /// declared entry length is only a hint; the copy aborts on the actual byte count.
-    /// </summary>
-    private static XDocument LoadWorkbookXml(ZipArchiveEntry entry)
-    {
-        if (entry.Length > MaxWorkbookPartUncompressedBytes)
-        {
-            throw new InvalidDataException(
-                $"Workbook part '{entry.FullName}' declares {entry.Length} decompressed bytes, over the limit.");
-        }
-
-        using var source = entry.Open();
-        using var buffer = new MemoryStream();
-        var chunk = new byte[81920];
-        long total = 0;
-        int read;
-        while ((read = source.Read(chunk, 0, chunk.Length)) > 0)
-        {
-            total += read;
-            if (total > MaxWorkbookPartUncompressedBytes)
-            {
-                throw new InvalidDataException(
-                    $"Workbook part '{entry.FullName}' exceeds the {MaxWorkbookPartUncompressedBytes} byte decompression limit.");
-            }
-
-            buffer.Write(chunk, 0, read);
-        }
-
-        buffer.Position = 0;
-        return XDocument.Load(buffer);
-    }
-
     private static IEnumerable<(string Name, string EntryPath)> ResolveWorkbookSheetOrder(ZipArchive archive)
     {
         var workbookEntry = archive.GetEntry("xl/workbook.xml");
@@ -1027,7 +993,7 @@ public static partial class WorkstationEndpoints
             yield break;
         }
 
-        var rels = LoadWorkbookXml(relsEntry);
+        var rels = BoundedXml.LoadPart(relsEntry);
         var relationshipTargets = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var relationship in rels.Descendants(WorkbookPackageRelationshipsNamespace + "Relationship"))
         {
@@ -1043,7 +1009,7 @@ public static partial class WorkstationEndpoints
             }
         }
 
-        var workbook = LoadWorkbookXml(workbookEntry);
+        var workbook = BoundedXml.LoadPart(workbookEntry);
 
         foreach (var sheetElement in workbook.Descendants(WorkbookSpreadsheetNamespace + "sheet"))
         {
@@ -1098,7 +1064,7 @@ public static partial class WorkstationEndpoints
             return [];
         }
 
-        var document = LoadWorkbookXml(entry);
+        var document = BoundedXml.LoadPart(entry);
         return document
             .Descendants(WorkbookSpreadsheetNamespace + "si")
             .Select(si => string.Concat(si.Descendants(WorkbookSpreadsheetNamespace + "t").Select(text => text.Value)))
@@ -1190,7 +1156,7 @@ public static partial class WorkstationEndpoints
             return false;
         }
 
-        var document = LoadWorkbookXml(entry);
+        var document = BoundedXml.LoadPart(entry);
         var flag = document
             .Descendants(WorkbookSpreadsheetNamespace + "workbookPr")
             .Select(properties => properties.Attribute("date1904")?.Value)
@@ -1213,7 +1179,7 @@ public static partial class WorkstationEndpoints
             return dateStyles;
         }
 
-        var document = LoadWorkbookXml(entry);
+        var document = BoundedXml.LoadPart(entry);
 
         var customDateFormatIds = new HashSet<int>();
         foreach (var numberFormat in document.Descendants(WorkbookSpreadsheetNamespace + "numFmt"))

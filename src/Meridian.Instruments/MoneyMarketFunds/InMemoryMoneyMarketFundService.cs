@@ -38,7 +38,7 @@ public sealed class InMemoryMoneyMarketFundService : IMoneyMarketFundService, IM
             securityId,
             displayName.Trim(),
             currency.Trim().ToUpperInvariant(),
-            NormalizeFamily(fundFamily),
+            MmfSearchRules.NormalizeFamily(fundFamily),
             isSweepEligible,
             weightedAverageMaturityDays,
             hasLiquidityFee,
@@ -77,28 +77,14 @@ public sealed class InMemoryMoneyMarketFundService : IMoneyMarketFundService, IM
 
         lock (_gate)
         {
-            IEnumerable<StoredMmf> results = _funds.Values;
-
-            if (query.ActiveOnly)
-                results = results.Where(static f => f.IsActive);
-
-            if (query.FundFamily is not null)
-            {
-                var normalized = NormalizeFamily(query.FundFamily);
-                results = results.Where(f =>
-                    string.Equals(f.FundFamily, normalized, StringComparison.Ordinal));
-            }
-
-            if (query.IsSweepEligible.HasValue)
-                results = results.Where(f => f.IsSweepEligible == query.IsSweepEligible.Value);
-
-            if (query.HasLiquidityFee.HasValue)
-                results = results.Where(f => f.HasLiquidityFee == query.HasLiquidityFee.Value);
+            var family = MmfSearchRules.NormalizeFamily(query.FundFamily);
+            var results = _funds.Values.Where(f => MmfSearchRules.MatchesReference(
+                query, family, f.FundFamily, f.IsActive, f.IsSweepEligible, f.HasLiquidityFee));
 
             results = results.Where(f => MmfLiquidity.Matches(
                 query, f.SecurityId, f.IsActive, f.WeightedAverageMaturityDays, _liquidityOverrides));
 
-            var list = results
+            var list = MmfSearchRules.Order(results, static f => f.DisplayName, static f => f.SecurityId)
                 .Skip(query.Skip)
                 .Take(query.Take)
                 .Select(ToDto)
@@ -145,7 +131,7 @@ public sealed class InMemoryMoneyMarketFundService : IMoneyMarketFundService, IM
     public Task<MmfFundFamilyDto?> GetFundFamilyAsync(string normalizedFamilyName, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(normalizedFamilyName);
-        return Task.FromResult(BuildFamilyDto(NormalizeFamily(normalizedFamilyName)!));
+        return Task.FromResult(BuildFamilyDto(MmfSearchRules.NormalizeFamily(normalizedFamilyName)!));
     }
 
     /// <inheritdoc/>
@@ -191,11 +177,12 @@ public sealed class InMemoryMoneyMarketFundService : IMoneyMarketFundService, IM
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(normalizedFamilyName);
 
-        var family = NormalizeFamily(normalizedFamilyName)!;
+        var family = MmfSearchRules.NormalizeFamily(normalizedFamilyName)!;
         lock (_gate)
         {
-            var members = _funds.Values
-                .Where(f => string.Equals(f.FundFamily, family, StringComparison.Ordinal))
+            var members = MmfSearchRules.Order(
+                    _funds.Values.Where(f => string.Equals(f.FundFamily, family, StringComparison.Ordinal)),
+                    static f => f.DisplayName, static f => f.SecurityId)
                 .Select(ToDto)
                 .ToList();
 
@@ -208,9 +195,10 @@ public sealed class InMemoryMoneyMarketFundService : IMoneyMarketFundService, IM
     {
         lock (_gate)
         {
-            var liquid = _funds.Values
-                .Where(f => MmfLiquidity.Classify(f.SecurityId, f.IsActive, f.WeightedAverageMaturityDays, _liquidityOverrides)
-                    == MmfLiquidityState.Liquid)
+            var liquid = MmfSearchRules.Order(
+                _funds.Values.Where(f => MmfLiquidity.Classify(f.SecurityId, f.IsActive, f.WeightedAverageMaturityDays, _liquidityOverrides)
+                    == MmfLiquidityState.Liquid),
+                static f => f.DisplayName, static f => f.SecurityId)
                 .Select(f => new MmfLiquidityDto(
                     f.SecurityId,
                     MmfLiquidityState.Liquid,
@@ -228,8 +216,9 @@ public sealed class InMemoryMoneyMarketFundService : IMoneyMarketFundService, IM
     {
         lock (_gate)
         {
-            var members = _funds.Values
-                .Where(f => string.Equals(f.FundFamily, normalizedFamily, StringComparison.Ordinal))
+            var members = MmfSearchRules.Order(
+                    _funds.Values.Where(f => string.Equals(f.FundFamily, normalizedFamily, StringComparison.Ordinal)),
+                    static f => f.DisplayName, static f => f.SecurityId)
                 .Select(static f => f.SecurityId)
                 .ToList();
 
@@ -256,15 +245,6 @@ public sealed class InMemoryMoneyMarketFundService : IMoneyMarketFundService, IM
         f.Version,
         f.EffectiveFrom,
         f.EffectiveTo);
-
-    /// <summary>
-    /// Normalises a fund-family name to upper-case trimmed form for consistent grouping.
-    /// Returns <c>null</c> for blank or whitespace-only input.
-    /// </summary>
-    private static string? NormalizeFamily(string? name) =>
-        string.IsNullOrWhiteSpace(name)
-            ? null
-            : name.Trim().ToUpperInvariant();
 
     // ── Internal record ──────────────────────────────────────────────────────
 

@@ -261,12 +261,16 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
         return true;
     }
 
+    public FinancialSyncMonitorViewModel FinancialSync { get; }
+
     public ProviderHealthViewModel(
         WpfServices.StatusService statusService,
         WpfServices.ConnectionService connectionService,
         WpfServices.LoggingService loggingService,
-        WpfServices.NotificationService notificationService)
+        WpfServices.NotificationService notificationService,
+        WpfServices.IWorkstationFinancialSyncApiClient? financialSync = null)
     {
+        FinancialSync = new(financialSync);
         _statusService = statusService;
         _connectionService = connectionService;
         _loggingService = loggingService;
@@ -312,7 +316,9 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
         Actions.Add(new ActionEntry("Run Diagnostics", new RelayCommand(RunSelectedProviderDiagnostics), "\uE9D9", "Run selected provider diagnostics"));
         Actions.Add(new ActionEntry("Reconnect All", new RelayCommand(() => _notificationService.NotifyInfo("Reconnecting", "Initiating provider reconnection...")), "\uE71B", "Reconnect all providers"));
 
-        await RefreshDataAsync(ActivationToken);
+        await Task.WhenAll(RefreshDataAsync(ActivationToken), FinancialSync.RefreshAsync(ActivationToken));
+        if (!_isActive)
+            return;
 
         _refreshTimer.Start();
         _staleCheckTimer.Start();
@@ -337,6 +343,7 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
         }
 
         _isActive = false;
+        FinancialSync.Deactivate();
         _connectionService.StateChanged -= OnConnectionStateChanged;
         _connectionService.ConnectionHealthUpdated -= OnConnectionHealthUpdated;
         _refreshTimer.Stop();
@@ -347,7 +354,7 @@ public sealed class ProviderHealthViewModel : CommandHostViewModel, IPageActivat
 
     public async Task RefreshAsync(CancellationToken ct = default)
     {
-        await RefreshDataAsync();
+        await Task.WhenAll(RefreshDataAsync(ct), FinancialSync.RefreshAsync(ct));
         _notificationService.ShowNotification(
             "Refreshed",
             "Provider health data has been refreshed.",

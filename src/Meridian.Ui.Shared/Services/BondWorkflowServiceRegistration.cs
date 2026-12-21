@@ -38,7 +38,10 @@ internal static class BondWorkflowServiceRegistration
         services.TryAddSingleton<IBondWorkflowObservationSource>(sp => sp.GetRequiredService<BondMarketWorkflowObservationSource>());
         services.TryAddSingleton<IBondWorkflowQuoteSource>(sp => sp.GetRequiredService<BondMarketWorkflowObservationSource>());
         services.TryAddSingleton<IBondWorkflowService, BondWorkflowService>();
-        services.TryAddSingleton<IAccountBondHoldingsSource, AccountBondHoldingsSource>();
+        // A reporting-only host can read securities without an account authority. Resolve the
+        // default lazily so late account registrations and explicit holdings providers still work.
+        services.TryAddSingleton<IAccountBondHoldingsSource>(sp =>
+            sp.GetService<IAccountQueryService>() is { } accounts ? new AccountBondHoldingsSource(accounts) : null!);
         services.TryAddSingleton<BondHoldingImportService>();
         services.TryAddSingleton<IBondMonitoringStore>(sp => new BondMonitoringFileStore(sp.GetRequiredService<StorageOptions>().RootPath));
         services.TryAddSingleton<IBondMonitoringService, BondMonitoringService>();

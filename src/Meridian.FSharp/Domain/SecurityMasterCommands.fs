@@ -52,6 +52,8 @@ module SecurityMaster =
         []
         @ requireNotBlank "display_name_required" "DisplayName" common.DisplayName
         @ requireNotBlank "currency_required" "Currency" common.Currency
+        @ require (common.RoundLotSize |> Option.forall (fun size -> size > 0))
+            (error "round_lot_invalid" "RoundLotSize must be positive.")
 
     let private validateProvenance (provenance: Provenance) =
         []
@@ -763,7 +765,7 @@ module SecurityMaster =
             current.Identifiers
             |> List.filter (fun identifier ->
                 identifier.IsPrimary
-                && (identifier.ValidTo.IsNone || identifier.ValidTo.Value > command.EffectiveFrom)
+                && SecurityIdentifier.isActiveAt command.EffectiveFrom identifier
                 && command.IdentifiersToExpire |> List.exists (SecurityIdentifier.sameIdentity identifier))
 
         // Primary-identifier rotation (integrity plan slice 2a): a primary may close at
@@ -794,6 +796,11 @@ module SecurityMaster =
             (error "security_inactive" "Inactive securities cannot be amended.")
         @ require (command.EffectiveFrom >= current.EffectiveFrom)
             (error "amend_effective_from_invalid" "AmendTerms.EffectiveFrom cannot be earlier than the security EffectiveFrom.")
+        @ require (command.IdentifiersToExpire |> List.forall (fun target ->
+            current.Identifiers |> List.exists (fun identifier ->
+                SecurityIdentifier.isActiveAt command.EffectiveFrom identifier
+                && SecurityIdentifier.sameIdentity identifier target)))
+            (error "identifier_expiry_not_active" "An identifier can only be expired while it is active at EffectiveFrom.")
         @ require primaryExpiryIsRotation
             (error
                 "primary_identifier_expiry_forbidden"
@@ -819,7 +826,10 @@ module SecurityMaster =
     let private collectExpiredIdentifiers (identifiersToExpire: Identifier list) (effectiveFrom: DateTimeOffset) (identifiers: Identifier list) =
         identifiers
         |> List.map (fun identifier ->
-            if identifiersToExpire |> List.exists (SecurityIdentifier.sameIdentity identifier) then
+            // The same canonical identifier can recur in disjoint eras. Expiry closes
+            // the live interval only, never an earlier interval or a future assignment.
+            if SecurityIdentifier.isActiveAt effectiveFrom identifier
+               && identifiersToExpire |> List.exists (SecurityIdentifier.sameIdentity identifier) then
                 { identifier with ValidTo = Some effectiveFrom }
             else
                 identifier)

@@ -252,85 +252,73 @@
             <!-- Cross-Provider Comparison -->
             <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
                 <StackPanel>
-                    <Grid Margin="0,0,0,16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE8AB;" FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                       Foreground="{StaticResource InfoColorBrush}" FontSize="20" VerticalAlignment="Center" />
-                            <TextBlock Text="Cross-Provider Comparison" Style="{StaticResource CardHeaderStyle}" Margin="8,0,0,0" VerticalAlignment="Center" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <TextBox Width="100" Margin="0,0,8,0"
+                    <TextBlock Text="Cross-Provider Comparison" Style="{StaticResource CardHeaderStyle}" />
+                    <WrapPanel Margin="0,12,0,0">
+                        <StackPanel Margin="0,0,12,8">
+                            <TextBlock Text="Symbol" Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                            <TextBox Width="128" AutomationProperties.Name="Comparison symbol"
                                      Text="{Binding CompareSymbol, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      Background="{StaticResource ConsoleBackgroundBrush}" Foreground="{StaticResource ConsoleTextBrush}" />
-                            <DatePicker Margin="0,0,8,0"
-                                        SelectedDate="{Binding CompareDate, Mode=TwoWay}" />
-                            <Button Content="Compare" Command="{Binding CompareProvidersCommand}" Style="{StaticResource SecondaryButtonStyle}" />
                         </StackPanel>
-                    </Grid>
-
-                    <TextBlock AutomationProperties.Name="Advanced analytics comparison guidance"
+                        <StackPanel Margin="0,0,12,8">
+                            <TextBlock Text="UTC date" Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                            <DatePicker MinWidth="144" AutomationProperties.Name="Comparison UTC date"
+                                        SelectedDate="{Binding CompareDate, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,8">
+                            <TextBlock Text="Event type" Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                            <ComboBox MinWidth="112" AutomationProperties.Name="Comparison event type"
+                                      SelectedValuePath="Tag" SelectedValue="{Binding CompareEventType, Mode=TwoWay}">
+                                <ComboBoxItem Content="Trade" Tag="Trade" />
+                                <ComboBoxItem Content="Quote" Tag="Quote" />
+                            </ComboBox>
+                        </StackPanel>
+                        <Button Content="Compare" VerticalAlignment="Bottom" Margin="0,0,0,8"
+                                Command="{Binding CompareProvidersCommand}" Style="{StaticResource SecondaryButtonStyle}" />
+                    </WrapPanel>
+                    <TextBlock AutomationProperties.LiveSetting="Polite"
                                Text="{Binding CompareGuidanceText}"
-                               Foreground="{StaticResource ConsoleTextMutedBrush}" TextWrapping="Wrap"
-                               Margin="0,0,0,12" />
+                               Foreground="{StaticResource ConsoleTextMutedBrush}" TextWrapping="Wrap" />
 
-                    <ProgressBar IsIndeterminate="True" Margin="0,0,0,16"
+                    <ProgressBar IsIndeterminate="True" Margin="0,8,0,0" AutomationProperties.Name="Loading provider comparison"
                                  Visibility="{Binding IsComparisonBusy, Converter={StaticResource BoolToVisibility}}" />
 
-                    <Border Background="{StaticResource PremiumPanelBrush}"
+                    <Border Background="{StaticResource PremiumPanelBrush}" Margin="0,12,0,0"
                             BorderBrush="{StaticResource ConsoleBorderBrush}" BorderThickness="1"
                             CornerRadius="12" Padding="16"
                             Visibility="{Binding IsComparisonResultsVisible, Converter={StaticResource BoolToVisibility}}">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Margin="0,0,32,0">
-                                    <TextBlock Text="{Binding ConsistencyScoreText}" FontSize="24" FontWeight="Bold"
-                                               Foreground="{StaticResource InfoColorBrush}" />
-                                    <TextBlock Text="Consistency Score" Foreground="{StaticResource ConsoleTextMutedBrush}" FontSize="11" />
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock Text="{Binding DiscrepancyCountText}" FontSize="24" FontWeight="Bold"
-                                               Foreground="{StaticResource ConsoleTextBrush}" />
-                                    <TextBlock Text="Discrepancies" Foreground="{StaticResource ConsoleTextMutedBrush}" FontSize="11" />
-                                </StackPanel>
-                            </Grid>
-
-                            <ListView ItemsSource="{Binding DiscrepancyItems}" MaxHeight="150" Background="Transparent" BorderThickness="0">
+                        <StackPanel DataContext="{Binding Comparison}">
+                            <TextBlock Text="{Binding StatusText}" Style="{StaticResource CardHeaderStyle}"
+                                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock Text="{Binding ExplanationText}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Foreground="{StaticResource ConsoleTextBrush}" />
+                            <TextBlock Text="{Binding CoverageText}" TextWrapping="Wrap"
+                                       Foreground="{StaticResource ConsoleTextBrush}" />
+                            <TextBlock Text="{Binding ComparedAtText}" TextWrapping="Wrap"
+                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                            <ItemsControl ItemsSource="{Binding Providers}" AutomationProperties.Name="Recorded providers">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding EvidenceText}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                                   Foreground="{StaticResource ConsoleTextBrush}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <ListView ItemsSource="{Binding Disagreements}" AutomationProperties.Name="Recorded provider differences"
+                                      MaxHeight="240" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListView.ItemContainerStyle>
-                                    <Style TargetType="ListViewItem">
-                                        <Setter Property="Padding" Value="8,4" />
-                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                        <Setter Property="Background" Value="Transparent" />
+                                    <Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding EvidenceText}" />
                                     </Style>
                                 </ListView.ItemContainerStyle>
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="120" />
-                                                <ColumnDefinition Width="100" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="100" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding TimestampText}" Foreground="{StaticResource ConsoleTextBrush}" />
-                                            <TextBlock Grid.Column="1" Text="{Binding DiscrepancyType}" Foreground="{StaticResource ConsoleTextMutedBrush}" />
-                                            <TextBlock Grid.Column="2" Text="{Binding Values}" Foreground="{StaticResource ConsoleTextBrush}" />
-                                            <TextBlock Grid.Column="3" Text="{Binding DifferenceText}" Foreground="{StaticResource InfoColorBrush}" />
-                                        </Grid>
+                                        <TextBlock Text="{Binding EvidenceText}" TextWrapping="Wrap" />
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
+                            <TextBlock Text="{Binding MethodText}" TextWrapping="Wrap"
+                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

@@ -15,7 +15,12 @@ immutable curve pins before calculation. Results are always nonpostable.
 streams and exercise entries. Rates are annual fractions; exercise prices are clean percentages.
 Each stream declares principal, cadence, day count, fixed/stepped or floating rate, direction,
 principal exchanges, and optional explicit coupon periods/amounts, principal or notional schedules,
-caps/floors, cash/PIK split, amortization and prepayment permission/penalty.
+caps/floors, cash/PIK split, amortization and prepayment permission/penalty. `Floor`/`Cap` bound the
+all-in rate. An indexed stream may also state `ReferenceFloor`/`ReferenceCap`, which bound the reference
+rate before the spread is added, and `SpreadSteps`, dated spreads in basis points that apply from their
+date (slices split there) until the next step. The rate order is reference, reference bounds, spread in
+force, all-in bounds. These three members are written only when stated, so earlier contracts keep their
+serialized bytes and input hashes; fixed streams that state them are refused.
 
 A contract projects one currency. Retained cross-currency swap legs require separate currency-specific
 inputs and are blocked rather than being relabeled or implicitly converted.
@@ -157,3 +162,43 @@ live in `ContractualCashFlowPreviewTests` and `ContractualCashFlowEndpointTests`
 `SecurityVanillaSwapProfileTests` covers signed fixed/floating flows and the bounded profile's
 source, convention, fixing and unsupported-shape refusals.
 Terms-version manifests retain all earlier versions and append only the new companion versions.
+
+## Revolving facility preview
+
+Lending owns the calculation and servicing history. Security Master supplies the optional security
+identity on the selected loan terms. In Portfolio → Loan book, select a facility and choose
+**Load facility**. View or manage permission allows a read-only scenario. A draft requires the
+recorded version, terms hash and a reason. Borrower and currency come from the loan. Changes are
+discarded on reload. The endpoint `POST /api/loans/{loanId}/facility/preview` accepts `asOf`,
+an optional `knownAt` timestamp and an optional `draft`. It performs no command or posting.
+
+The latest terms recorded by the cutoff apply to the entire scenario. Availability defaults to
+origination through maturity, inclusive. Drafts may narrow that window. Replay applies settled
+draws and applied principal in effective-date order, breaking ties by aggregate version. Repayment
+restores capacity. Cancellation permanently reduces the limit. Unused commitment equals the limit
+less cancellations and outstanding principal. Before activation or outside the window the drawable
+amount and daily fee are zero. The annual fractional rate on drawable commitment uses Lending's
+ACT/360 or ACT/365F calculation and two-decimal rounding. The result is a single day's estimate.
+
+The synthetic USD lifecycle in `DirectLendingServiceTests` starts at 1,000,000.
+
+| Servicing fact | Funded principal | Unused commitment |
+| --- | ---: | ---: |
+| Draw 800,000 | 800,000 | 200,000 |
+| Repay 500,000 | 300,000 | 700,000 |
+| Redraw 400,000 | 700,000 | 300,000 |
+| Cancel 100,000 | 700,000 | 200,000 |
+| Later evidence replaces repayment with 600,000 | 600,000 | 300,000 |
+
+**Composition decision.** Defer a new instrument class. Three movements use existing servicing
+commands directly. Two use proposed schema-1 servicing payloads on `LoanEventLineageDto` in fixtures
+only. `loan.commitment-cancelled` carries a positive reduction. `loan.amount-corrected` references
+one original movement and replaces its amount at the original effective date once known. Production
+intake for those facts remains open. Do not also amend the gross limit for the same cancellation.
+No facility balance is persisted. A separate Security Master commitment lot would duplicate
+exposure and introduce capital-call semantics.
+
+The prototype assumes one currency, one terms version per scenario and no PIK, write-offs or
+restructurings. A later amendment below a historical peak can invalidate replay under that version.
+Use an effective-dated cancellation for the reduction fixture. This preview confers no approval
+to draw and does not change servicing capacity.

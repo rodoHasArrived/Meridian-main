@@ -296,7 +296,7 @@ public sealed class FileMaintenanceServiceTests : TempDirectoryAsyncTestBase
         foreach (var path in dataPaths)
             await AtomicFileWriter.WriteWithChecksumAsync(path, Encoding.UTF8.GetBytes(original));
         var sidecars = await Task.WhenAll(dataPaths.Select(path => File.ReadAllTextAsync(path + ".sha256")));
-        var blockedBackupPath = Path.Combine(TestDataRoot, "backup-destination");
+        var blockedBackupPath = Path.Combine(TestDataRoot, "backups");
         await File.WriteAllTextAsync(blockedBackupPath, "a file cannot hold the required backup directory");
         var service = new FileMaintenanceService(new StorageOptions { RootPath = TestDataRoot });
 

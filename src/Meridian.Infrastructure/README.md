@@ -397,6 +397,25 @@ This layer owns external integration details while depending on lower contracts 
 
 ## Important workflows
 
+The Alpaca equity handoff verifies each trade symbol against both automatic correction and
+cancellation lists on the current connection. A trade subscription alone can keep the normal
+transport connected without qualifying the client for a verified failover.
+
+`PolygonHistoricalDataProvider.GetEquityMarketStatusAsync` retains the overall market state,
+optional overnight flag, server time, trading date and response digest. A missing overnight flag
+stays unknown. The endpoint grants no trading permissions.
+
+`PolygonOptionsChainProvider.GetBinaryResearchContractAsync` is a read-only listing lookup for
+binary and KPI terms. A hypothetical payout requires matching settlement evidence. These
+observations remain outside the standard contract resolver and execution paths.
+
+Alpaca and Polygon equity adapters isolate financial messages from subscription control traffic.
+The failover client requires acknowledgment of the complete requested set and gates candidate
+publication until handoff. Polygon uses retained exchange evidence, the Massive trading date,
+separate execution and reporting clocks, decimal share fields and side-specific BBO venues.
+See [streaming integrity](../../docs/development/provider-implementation.md#streaming-equity-observations)
+for channel settings, offline evidence and known limits.
+
 ### Alpaca execution workflow evidence
 
 Alpaca maps explicit equity session intent to `extended_hours`, exposes broker `last_equity` as nullable prior-close evidence, and supplies activity completeness cursors only after successful pagination. Canonical activity metadata distinguishes day precision from an exact transaction time. Existing execution envelope hashes remain unchanged. See [execution workflows](../../docs/engineering/execution-workflows.md) for reconciliation and the separately enabled paper probe.

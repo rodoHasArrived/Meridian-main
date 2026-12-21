@@ -65,6 +65,8 @@ FAIL = f"{RED}✗ FAIL{NC}"
 _DEFAULT_ISOLATION_RETENTION_DAYS = 14
 _DEFAULT_ISOLATION_RETAIN_LATEST = 10
 _DEFAULT_ISOLATION_MAX_ROOT_SIZE_MB = 4096
+# `dotnet test` exits 0 when no test ran; buildctl reports that as this distinct failure.
+NO_TESTS_EXECUTED_EXIT_CODE = 3
 _ISOLATED_BUILD_ARTIFACT_ROOTS = ("artifacts/bin", "artifacts/obj")
 _VALIDATION_LOCK_RELATIVE_PATH = ".ai/locks/validation.lock"
 _VALIDATION_RUNS_RELATIVE_PATH = ".ai/validation-runs"
@@ -1527,7 +1529,6 @@ def cmd_test(args: argparse.Namespace) -> int:
                 "project, configuration, framework, runtime, properties, and isolation selection.",
                 file=sys.stderr,
             )
-        status = "passed" if test_code == 0 else "failed"
         test_results = None
         try:
             from gated_tests import render_trx_summary, summarize_trx
@@ -1536,11 +1537,28 @@ def cmd_test(args: argparse.Namespace) -> int:
                 print("\n".join(render_trx_summary(test_results)))
         except (OSError, ValueError, ImportError) as exc:
             print(f"WARN: could not summarize TRX results: {exc}", file=sys.stderr)
+        failure_reason = None
+        if test_code == 0 and test_results is not None and test_results.get("total") == 0:
+            # `dotnet test` exits 0 when nothing ran ("No test matches the given testcase filter").
+            # A run that executed no test is not evidence, so it is not recorded as passed.
+            test_code = NO_TESTS_EXECUTED_EXIT_CODE
+            failure_reason = "no-tests-executed"
+            test_filter = getattr(args, "filter", "")
+            print(
+                "No tests executed: "
+                + (f"the filter `{test_filter}` matched nothing in {project}. Check the class or method name "
+                   "(FullyQualifiedName~<TestClass>) and that the test lives in this project."
+                   if test_filter else f"{project} ran zero tests.")
+                + " This run is recorded as failed, not passed.",
+                file=sys.stderr,
+            )
+        status = "passed" if test_code == 0 else "failed"
         finish_run(
             status=status,
             exitCode=test_code,
             resultsDirectory=str(results_directory),
             testResults=test_results,
+            failureReason=failure_reason,
         )
         print(f"Validation run artifact: {run_path}")
         return test_code

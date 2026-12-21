@@ -103,6 +103,12 @@
           "notes": "Capture the Portfolio import screen from the registered WPF shell catalog."
         },
         {
+          "title": "Obligations",
+          "pageTag": "ObligationAgenda",
+          "captureName": "wpf-obligation-agenda",
+          "notes": "Capture the Obligations screen from the registered WPF shell catalog."
+        },
+        {
           "title": "Direct lending",
           "pageTag": "DirectLending",
           "captureName": "wpf-direct-lending",
@@ -575,12 +581,6 @@
           "pageTag": "NotificationCenter",
           "captureName": "wpf-notification-center",
           "notes": "Capture the Notification center screen from the registered WPF shell catalog."
-        },
-        {
-          "title": "Obligations",
-          "pageTag": "ObligationAgenda",
-          "captureName": "wpf-obligation-agenda",
-          "notes": "Capture the Obligations screen from the registered WPF shell catalog."
         },
         {
           "title": "Workflow library",

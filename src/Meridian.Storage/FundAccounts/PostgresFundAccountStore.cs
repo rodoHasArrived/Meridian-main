@@ -11,7 +11,7 @@ namespace Meridian.Storage.FundAccounts;
 /// PostgreSQL-backed implementation of <see cref="IFundAccountStore"/>.
 /// Uses raw Npgsql for all persistence; complex nested objects are stored as JSONB.
 /// </summary>
-public sealed class PostgresFundAccountStore : IFundAccountStore
+public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinancialSyncStore
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
     private readonly FundAccountStoreOptions _options;
@@ -27,8 +27,10 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
     public PostgresFundAccountStore(
         FundAccountStoreOptions options,
         IFundScopeTenantAccessor? tenantAccessor = null,
-        TenantScopeEnforcementOptions? tenantScope = null)
+        TenantScopeEnforcementOptions? tenantScope = null,
+        IFinancialCursorProtector? cursorProtector = null)
     {
+        _cursorProtector = cursorProtector;
         _options = options;
         _tenantAccessor = tenantAccessor;
         _tenantScope = tenantScope ?? TenantScopeEnforcementOptions.DeploymentBoundary;
@@ -703,13 +705,25 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
             await using var retain = connection.CreateCommand();
             retain.Transaction = transaction;
             retain.CommandText = $"""
+                WITH superseded AS (
+                    SELECT to_jsonb(l) AS retained_row,
+                           jsonb_build_object(
+                               'lineId', l.statement_line_id, 'batchId', l.batch_id,
+                               'accountId', l.account_id, 'transactionDate', l.statement_date,
+                               'valueDate', l.value_date, 'amount', l.amount, 'currency', l.currency,
+                               'transactionType', l.transaction_type, 'description', l.description,
+                               'reference', l.external_reference, 'closingBalance', l.running_balance,
+                               'lineSequence', l.line_sequence, 'statementRevision', b.statement_revision,
+                               'statementAsOfDate', b.statement_date, 'isTransactionFeed', true) AS retained_line
+                    FROM {Qualified("bank_statement_line")} l
+                    JOIN {Qualified("bank_statement_batch")} b ON b.batch_id = l.batch_id AND b.account_id = l.account_id
+                    WHERE l.account_id = @account AND b.bank_name = @source AND b.transaction_feed
+                      AND l.statement_line_id = ANY(@affected)
+                )
                 UPDATE {Qualified("bank_statement_batch")} SET feed_delivery =
-                    @receipt || jsonb_build_object('supersededRows', (
-                        SELECT COALESCE(jsonb_agg(to_jsonb(l)), '[]'::jsonb)
-                        FROM {Qualified("bank_statement_line")} l
-                        JOIN {Qualified("bank_statement_batch")} b ON b.batch_id = l.batch_id AND b.account_id = l.account_id
-                        WHERE l.account_id = @account AND b.bank_name = @source AND b.transaction_feed
-                          AND l.statement_line_id = ANY(@affected)))
+                    @receipt || jsonb_build_object(
+                        'supersededRows', (SELECT COALESCE(jsonb_agg(retained_row), '[]'::jsonb) FROM superseded),
+                        'supersededLines', (SELECT COALESCE(jsonb_agg(retained_line), '[]'::jsonb) FROM superseded))
                 WHERE batch_id = @batch AND account_id = @account;
                 DELETE FROM {Qualified("bank_statement_line")} l USING {Qualified("bank_statement_batch")} b
                 WHERE l.batch_id = b.batch_id AND l.account_id = b.account_id AND l.account_id = @account
@@ -822,6 +836,70 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
             if (await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
                 throw new InvalidOperationException("A retained bank statement line cannot change; use a new statement revision.");
         }
+    }
+
+    public async Task<BankStatementBatchDto?> GetBankStatementBatchAsync(
+        Guid accountId, Guid batchId, CancellationToken ct = default)
+    {
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await RequireAccountOwnerAsync(connection, transaction: null, accountId, ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT b.batch_id, b.account_id, b.statement_date, b.bank_name, b.line_count,
+                   b.ingested_at, b.loaded_by, b.statement_revision, b.transaction_feed,
+                   b.feed_delivery::text,
+                   COALESCE(NULLIF(b.feed_delivery->'supersededLines', 'null'::jsonb), (
+                       SELECT jsonb_agg(jsonb_build_object(
+                           'lineId', r.value->'statement_line_id', 'batchId', r.value->'batch_id',
+                           'accountId', r.value->'account_id', 'transactionDate', r.value->'statement_date',
+                           'valueDate', r.value->'value_date', 'amount', r.value->'amount',
+                           'currency', r.value->'currency', 'transactionType', r.value->'transaction_type',
+                           'description', r.value->'description', 'reference', r.value->'external_reference',
+                           'closingBalance', r.value->'running_balance', 'lineSequence', r.value->'line_sequence',
+                           'statementRevision', source.statement_revision,
+                           'statementAsOfDate', source.statement_date, 'isTransactionFeed', true))
+                       FROM jsonb_array_elements(COALESCE(b.feed_delivery->'supersededRows', '[]'::jsonb)) r
+                       JOIN {Qualified("bank_statement_batch")} source
+                         ON source.batch_id = (r.value->>'batch_id')::uuid
+                        AND source.account_id = b.account_id
+                        AND source.transaction_feed AND source.bank_name = b.bank_name
+                        AND source.feed_delivery IS NOT NULL
+                       WHERE (r.value->>'account_id')::uuid = b.account_id
+                   ), '[]'::jsonb)::text,
+                   COALESCE(jsonb_array_length(b.feed_delivery->'supersededRows'), 0)
+            FROM {Qualified("bank_statement_batch")} b
+            WHERE b.account_id = @account AND b.batch_id = @batch
+            """;
+        command.Parameters.AddWithValue("account", accountId);
+        command.Parameters.AddWithValue("batch", batchId);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+            return null;
+
+        BankFeedDeliveryReceiptDto? receipt = null;
+        if (!reader.IsDBNull(9))
+        {
+            receipt = JsonSerializer.Deserialize<BankFeedDeliveryReceiptDto>(reader.GetString(9), JsonOpts)
+                ?? throw new InvalidOperationException("The retained bank feed delivery is malformed.");
+            var superseded = JsonSerializer.Deserialize<BankStatementLineDto[]>(reader.GetString(10), JsonOpts)
+                ?? throw new InvalidOperationException("The retained bank feed history is malformed.");
+            if (superseded.Length != reader.GetInt32(11))
+                throw new InvalidOperationException("The retained bank feed history has missing, mismatched, or unverifiable source authority.");
+            if (superseded.Any(line => line.AccountId != accountId))
+                throw new InvalidOperationException("The retained bank feed history has mismatched ownership.");
+            receipt = receipt with
+            {
+                SupersededLines = superseded
+                .OrderBy(line => line.TransactionDate)
+                .ThenBy(line => line.Reference, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(line => line.LineId)
+                .ToArray()
+            };
+        }
+
+        return new BankStatementBatchDto(reader.GetGuid(0), reader.GetGuid(1), reader.GetFieldValue<DateOnly>(2),
+            reader.GetString(3), reader.GetInt32(4), reader.GetFieldValue<DateTimeOffset>(5), reader.GetString(6),
+            reader.GetInt32(7), reader.GetBoolean(8) ? true : null, receipt);
     }
 
     public async Task<IReadOnlyList<CustodianPositionLineDto>> GetCustodianPositionsAsync(
@@ -1440,17 +1518,18 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
 
     // ── Margin snapshots ──────────────────────────────────────────────────────
 
-    public async Task UpsertMarginSnapshotAsync(MarginSnapshotDto snapshot, CancellationToken ct = default)
+    public async Task<Guid> UpsertMarginSnapshotAsync(MarginSnapshotDto snapshot, CancellationToken ct = default)
     {
         RequireWriteTenant();
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await RequireAccountOwnerAsync(connection, transaction, snapshot.AccountId, ct).ConfigureAwait(false);
-        await UpsertMarginSnapshotAsync(connection, transaction, snapshot, ct).ConfigureAwait(false);
+        var retainedId = await UpsertMarginSnapshotAsync(connection, transaction, snapshot, ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return retainedId;
     }
 
-    private async Task UpsertMarginSnapshotAsync(
+    private async Task<Guid> UpsertMarginSnapshotAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction? transaction,
         MarginSnapshotDto snapshot,
@@ -1497,7 +1576,6 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                  @requirements_json::jsonb, @warnings_json::jsonb, @provider_id, @external_account_id,
                  @fresh_until, @agreement_evidence_path, @snapshot_evidence_path, @correlation_id)
             ON CONFLICT (account_id, effective_at) DO UPDATE SET
-                margin_snapshot_id                      = EXCLUDED.margin_snapshot_id,
                 recorded_at                             = EXCLUDED.recorded_at,
                 currency                                = EXCLUDED.currency,
                 margin_type                             = EXCLUDED.margin_type,
@@ -1527,6 +1605,10 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                 agreement_evidence_path                 = EXCLUDED.agreement_evidence_path,
                 snapshot_evidence_path                  = EXCLUDED.snapshot_evidence_path,
                 correlation_id                          = EXCLUDED.correlation_id
+             WHERE {Qualified("account_margin_snapshot")}.margin_snapshot_id = EXCLUDED.margin_snapshot_id
+                OR (EXCLUDED.correlation_id IS NOT NULL
+                    AND lower({Qualified("account_margin_snapshot")}.correlation_id) = lower(EXCLUDED.correlation_id))
+            RETURNING margin_snapshot_id
             """;
         cmd.Parameters.AddWithValue("margin_snapshot_id", snapshot.MarginSnapshotId);
         cmd.Parameters.AddWithValue("account_id", snapshot.AccountId);
@@ -1560,7 +1642,11 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
         cmd.Parameters.AddWithValue("agreement_evidence_path", (object?)snapshot.AgreementEvidencePath ?? DBNull.Value);
         cmd.Parameters.AddWithValue("snapshot_evidence_path", (object?)snapshot.SnapshotEvidencePath ?? DBNull.Value);
         cmd.Parameters.AddWithValue("correlation_id", (object?)snapshot.CorrelationId ?? DBNull.Value);
-        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        // A correlated first delivery that lost a concurrent race keeps the winner's identity
+        // (the conflict update leaves margin_snapshot_id untouched); any other occupant is rejected.
+        return await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is Guid retainedId
+            ? retainedId
+            : throw new InvalidOperationException("A different margin snapshot already exists at the requested effective time.");
     }
 
     public async Task<IReadOnlyList<MarginSnapshotDto>> GetMarginSnapshotsAsync(

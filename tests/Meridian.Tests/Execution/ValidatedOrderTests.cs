@@ -89,6 +89,34 @@ public sealed class ValidatedOrderTests
     }
 
     [Fact]
+    public void SpreadWithAnUndefinedLegSide_IsRejectedBeforePricing()
+    {
+        var request = Request(OrderType.Limit) with
+        {
+            LimitPrice = 1m,
+            Legs =
+            [
+                new OrderLeg { Symbol = "AAPL260116C00150000", Side = OrderSide.Buy, RatioQuantity = 1m },
+                new OrderLeg { Symbol = "AAPL260116C00155000", Side = (OrderSide)99, RatioQuantity = 1m }
+            ]
+        };
+
+        ValidatedOrder.TryCreate(request, out var order, out var errors).Should().BeFalse();
+
+        order.Should().BeNull();
+        errors.Should().ContainSingle(e => e.Field == "Legs[1].Side" && e.Code == "UNDEFINED_ENUM");
+    }
+
+    [Fact]
+    public void MissingOrderLeg_ReportsItsIndex()
+    {
+        var request = Request() with { Legs = [null!] };
+        ValidatedOrder.TryCreate(request, out var order, out var errors).Should().BeFalse();
+        order.Should().BeNull();
+        errors.Should().ContainSingle(e => e.Field == "Legs[0]" && e.Code == "REQUIRED");
+    }
+
+    [Fact]
     public void UndefinedEnums_AreAllReported()
     {
         var request = Request() with

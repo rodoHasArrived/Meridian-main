@@ -14,12 +14,14 @@ public interface IFinancialArrangementWorkbenchService
     FinancialArrangementAmendmentPreview PreviewAmendment(FinancialArrangementAmendmentRequest request);
     FinancialArrangementRevisionHistory ReconstructRevisions(FinancialArrangementRevisionHistoryRequest request);
     Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
+    Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, FinancialArrangementEvidenceScenarioSelection? scenarios, CancellationToken ct = default);
     FinancialArrangementEvidenceReplay ReplayEvidence(string packageJson, CancellationToken ct = default);
     Task<FinancialArrangementPeriodComparison> ComparePeriodsAsync(FinancialArrangementComparisonRequest request, CancellationToken ct = default);
     Task<FinancialArrangementObligationLadder> BuildObligationLadderAsync(FinancialArrangementObligationLadderRequest request, CancellationToken ct = default);
     FinancialArrangementCallScenarios CallScenarios(ArrangementCallScenarioRequest request, CancellationToken ct = default);
     Task<FinancialArrangementFixingInventory> FixingRequirementsAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default);
     Task<FinancialArrangementPrepaymentScenario> PrepaymentScenarioAsync(ArrangementPrepaymentScenarioRequest request, CancellationToken ct = default);
+    Task<FinancialArrangementBreakEven> BreakEvenAsync(FinancialArrangementBreakEvenRequest request, CancellationToken ct = default);
     FinancialArrangementPutScenarios PutScenarios(ArrangementPutScenarioRequest request, CancellationToken ct = default);
     Task<FinancialArrangementRateShiftGrid> RateShiftGridAsync(FinancialArrangementRateShiftRequest request, CancellationToken ct = default);
 }
@@ -98,12 +100,32 @@ public sealed class FinancialArrangementWorkbenchService(
     /// Calculates once against the installed dependencies and returns a complete, user-held evidence
     /// packet. The caller may save these bytes; no authoritative record or server draft is created.
     /// </summary>
-    public async Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default)
+    public Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request, CancellationToken ct = default)
+        => ExportEvidenceAsync(request, null, ct);
+
+    /// <summary>
+    /// As <see cref="ExportEvidenceAsync(FinancialArrangementPreviewRequest, CancellationToken)"/>, also retaining the
+    /// selected hypothetical call or prepayment scenarios. Each is calculated once against the same installed
+    /// calendars and resolved curves as the preview, then must reproduce from the packet's retained snapshots
+    /// before the bytes are returned. A refused or partial scenario refuses the whole export.
+    /// </summary>
+    public async Task<string> ExportEvidenceAsync(FinancialArrangementPreviewRequest request,
+        FinancialArrangementEvidenceScenarioSelection? scenarios, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(request.Definition);
         ct.ThrowIfCancellationRequested();
-        var preview = await PreviewAsync(request, ct).ConfigureAwait(false);
+        var asOf = request.AsOfDate ?? request.Definition.StartDate;
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Definition.Currency, asOf, request.KnowledgeCutoff, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        return FinancialArrangementEvidence.Export(request, preview);
+        var preview = FinancialArrangementBuilder.Preview(request, calendars, curves);
+        if (issues.Count > 0)
+            preview = preview with { Diagnostics = [.. issues, .. preview.Diagnostics] };
+        var retained = scenarios is null || !preview.IsCalculated
+            ? null
+            : FinancialArrangementEvidence.CalculateScenarios(request, preview, scenarios, calendars, curves);
+        ct.ThrowIfCancellationRequested();
+        return FinancialArrangementEvidence.Export(request, preview, scenarios: retained);
     }
 
     /// <summary>
@@ -160,6 +182,23 @@ public sealed class FinancialArrangementWorkbenchService(
         ct.ThrowIfCancellationRequested();
         var scenario = FinancialArrangementPrepayments.Scenario(request, calendars, curves);
         return issues.Count == 0 ? scenario : scenario with { Diagnostics = [.. issues, .. scenario.Diagnostics] };
+    }
+
+    /// <summary>
+    /// Solves one alternative term against a baseline, with curves resolved as the comparison resolves
+    /// them (common start date, the arrangements' currency). Nothing is offered, recorded or priced.
+    /// </summary>
+    public async Task<FinancialArrangementBreakEven> BreakEvenAsync(FinancialArrangementBreakEvenRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+        if (request.Baseline is null || request.Alternative is null)
+            return FinancialArrangementBreakEvenSolver.Solve(request, calendars);
+        var (curves, issues) = await ResolveCurvesAsync(request.CurvePins, request.Alternative.Currency, request.Baseline.StartDate,
+            request.KnowledgeCutoff, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var result = FinancialArrangementBreakEvenSolver.Solve(request, calendars, curves);
+        return issues.Count == 0 ? result : result with { Diagnostics = [.. issues, .. result.Diagnostics] };
     }
 
     /// <summary>

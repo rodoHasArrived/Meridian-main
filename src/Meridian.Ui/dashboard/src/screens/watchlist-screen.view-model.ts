@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ApiRequestOptions } from "@/lib/api";
 import { describeApiError, isAbortError, type ApiErrorDisplay } from "@/lib/api-errors";
 import { useQuotesStream } from "@/hooks/use-quotes-stream";
+import { isOlderSnapshot, quoteFeedLabel, retainLatestQuote } from "@/lib/quote-publication";
 import { useVisibleInterval } from "@/hooks/use-visible-interval";
 import { isIsoDate } from "@/lib/reporting-periods";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
@@ -44,11 +45,12 @@ const QUOTE_STALE_THRESHOLD_MS = 15_000;
 const QUOTE_INSTANT = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)$/;
 export const WATCHLIST_EMPTY_VALUE = VALUE_STATE_LABELS.unavailable;
 export const WATCHLIST_NO_QUOTE_LABEL = "No quote";
+const EMPTY_MARKET_LABEL = "Empty market";
 
 export interface WatchlistApi {
   getSymbols: (options?: ApiRequestOptions) => Promise<SymbolRecord[]>;
   getSymbolsStatistics: (options?: ApiRequestOptions) => Promise<SymbolStatistics>;
-  getLiveQuotesSnapshot: (symbols?: readonly string[], options?: ApiRequestOptions) => Promise<{ quotes: QuotesSnapshotItem[] }>;
+  getLiveQuotesSnapshot: (symbols?: readonly string[], options?: ApiRequestOptions) => Promise<WatchlistQuoteSnapshot>;
   addSymbol: (symbol: string) => Promise<{ success: boolean; symbol: string }>;
   bulkAddSymbols: (symbols: string[]) => Promise<{ added: number; skipped: number; errors: string[] }>;
   removeSymbol: (symbol: string) => Promise<{ success: boolean; symbol: string }>;
@@ -260,7 +262,9 @@ function hasSymbol(item: { symbol: string } | null): boolean {
   return typeof item?.symbol === "string" && item.symbol.trim().length > 0;
 }
 
-function hasQuoteRows(snapshot: Pick<QuotesSnapshotResponse, "quotes"> | null): snapshot is Pick<QuotesSnapshotResponse, "quotes"> {
+type WatchlistQuoteSnapshot = Pick<QuotesSnapshotResponse, "quotes"> & { timestamp?: string };
+
+function hasQuoteRows(snapshot: WatchlistQuoteSnapshot | null): snapshot is WatchlistQuoteSnapshot {
   return Array.isArray(snapshot?.quotes) && snapshot.quotes.every((quote) => hasSymbol(quote)
     && Number.isFinite(quote.bidPrice) && Number.isFinite(quote.bidSize)
     && Number.isFinite(quote.askPrice) && Number.isFinite(quote.askSize));
@@ -275,6 +279,7 @@ export function useWatchlistScreenViewModel(api: WatchlistApi): WatchlistScreenV
   const [submitting, setSubmitting] = useState(false);
   const [submitFeedback, setSubmitFeedback] = useState<WatchlistSubmitFeedback | null>(null);
   const [removing, setRemoving] = useState<Record<string, boolean>>({});
+  const lastSnapshotAt = useRef<string | undefined>(undefined);
   const [quotes, setQuotes] = useState<Record<string, QuotesSnapshotItem>>({});
   const [quoteError, setQuoteError] = useState<ApiErrorDisplay | null>(null);
   const [quoteFetchedAt, setQuoteFetchedAt] = useState<number | null>(null);
@@ -340,6 +345,7 @@ export function useWatchlistScreenViewModel(api: WatchlistApi): WatchlistScreenV
           // Invalidate the old snapshot in the same render that changes subscriptions.
           currentQuoteSymbolsKeyRef.current = nextKey;
           cancelQuoteRequest();
+          lastSnapshotAt.current = undefined;
           setQuotes({});
           setQuoteError(null);
           setQuoteFetchedAt(null);
@@ -519,11 +525,13 @@ export function useWatchlistScreenViewModel(api: WatchlistApi): WatchlistScreenV
 
   const quoteStreamHealthy = quotesStream.healthy && hasQuoteRows(quotesStream.snapshot);
 
-  const applyQuotesSnapshot = useCallback((response: Pick<QuotesSnapshotResponse, "quotes"> | null) => {
+  const applyQuotesSnapshot = useCallback((response: WatchlistQuoteSnapshot | null) => {
     if (!hasQuoteRows(response)) {
       setQuoteError({ summary: "Invalid quote snapshot. Fetch latest prices to retry.", details: [] });
       return;
     }
+    if (isOlderSnapshot(response.timestamp, lastSnapshotAt.current)) return;
+    lastSnapshotAt.current = response.timestamp;
     const next: Record<string, QuotesSnapshotItem> = {};
     for (const quote of response.quotes) {
       next[quote.symbol.toUpperCase()] = quote;
@@ -531,13 +539,15 @@ export function useWatchlistScreenViewModel(api: WatchlistApi): WatchlistScreenV
 
     setQuotes((current) => {
       const previous: Record<string, number> = {};
+      const updated = { ...next };
       for (const [symbol, quote] of Object.entries(current)) {
-        if (quote.midPrice !== null && quote.midPrice !== undefined) {
+        if (next[symbol]) updated[symbol] = retainLatestQuote(next[symbol], quote);
+        if (quote.bidPrice > 0 && quote.askPrice > 0 && quote.midPrice !== null && quote.midPrice !== undefined) {
           previous[symbol] = quote.midPrice;
         }
       }
       previousMidRef.current = previous;
-      return next;
+      return updated;
     });
     const receivedAt = Date.now();
     setQuoteFetchedAt(receivedAt);
@@ -787,19 +797,22 @@ export function buildWatchlistRows(
       const removeStatusId = (isRemoving || removeConfirmationPending)
         ? `watchlist-remove-${stableSymbolId(record.symbol)}-status`
         : null;
-      const providerLabel = record.provider ?? "No provider";
       const lastEventLabel = formatRelative(record.lastEventAt);
       const eventCountLabel = formatCount(record.eventCount);
       const historyLabel = record.hasHistoricalData ? "Available" : "Missing";
       const quote = quotes[record.symbol.toUpperCase()];
+      const providerLabel = quoteFeedLabel(quote, record.provider ?? "No provider");
+      const hasBid = !!quote && quote.bidPrice > 0;
+      const hasAsk = !!quote && quote.askPrice > 0;
+      const hasQuote = hasBid || hasAsk;
       const priorMid = previousMid[record.symbol.toUpperCase()];
       // A quote needs an offset-bearing observation time. Never substitute the snapshot or trade time.
       const observedAt = typeof quote?.timestamp === "string" && QUOTE_INSTANT.test(quote.timestamp)
         && isIsoDate(quote.timestamp.slice(0, 10)) ? Date.parse(quote.timestamp) : NaN;
-      const quoteAgeMs = receivedAt !== null && observedAt <= receivedAt && observedAt <= now ? now - observedAt : null;
+      const quoteAgeMs = hasQuote && receivedAt !== null && observedAt <= receivedAt && observedAt <= now ? now - observedAt : null;
       const quoteStale = quoteAgeMs !== null && quoteAgeMs > QUOTE_STALE_THRESHOLD_MS;
-      const quoteAgeLabel = !quote ? WATCHLIST_NO_QUOTE_LABEL : quoteAgeMs === null ? "Age unknown" : formatRelative(quote.timestamp, now);
-      const quoteAgeDescription = !quote ? WATCHLIST_NO_QUOTE_LABEL : quoteAgeMs === null ? "Quote age unknown"
+      const quoteAgeLabel = !quote ? WATCHLIST_NO_QUOTE_LABEL : !hasQuote ? EMPTY_MARKET_LABEL : quoteAgeMs === null ? "Age unknown" : formatRelative(quote.timestamp, now);
+      const quoteAgeDescription = !quote ? WATCHLIST_NO_QUOTE_LABEL : !hasQuote ? EMPTY_MARKET_LABEL : quoteAgeMs === null ? "Quote age unknown"
         : (quoteStale ? "Stale quote, " : "Quote observed ") + quoteAgeLabel;
       const lastTone = resolveLastTone(quote, priorMid);
       const session = quote?.session ?? null;
@@ -823,9 +836,9 @@ export function buildWatchlistRows(
         changeLabel,
         changePercentLabel,
         dayRangeLabel,
-        spreadLabel: quote ? formatSpread(quote.spread, quote.midPrice) : WATCHLIST_EMPTY_VALUE,
+        spreadLabel: hasBid && hasAsk ? formatSpread(quote.spread, quote.midPrice) : WATCHLIST_EMPTY_VALUE,
         quoteAgeLabel,
-        hasQuote: quote !== undefined,
+        hasQuote,
         quoteStale,
         lastTone,
         changeTone,
@@ -846,11 +859,11 @@ export function buildWatchlistRows(
             : `Remove ${record.symbol} from watchlist`,
         removeDisabledReason: isRemoving ? `${record.symbol} removal is already running.` : null,
         rowSelectAriaLabel: `Select ${record.symbol} watchlist row. ${record.symbol}. Status ${record.status}. ${quoteAgeDescription}.${removeConfirmationPending ? " Remove confirmation pending." : ""}`,
-        ariaLabel: `${record.symbol}. Status ${record.status}. ${quoteAgeDescription}. Bid ${quote ? formatPriceSize(quote.bidPrice, quote.bidSize) : "not available"}. Ask ${quote ? formatPriceSize(quote.askPrice, quote.askSize) : "not available"}. Last ${quote ? formatPrice(quote.lastPrice) : "not available"}. Change ${changeLabel}. Change percent ${changePercentLabel}. Day high low ${dayRangeLabel}. Provider ${providerLabel}. Last event ${lastEventLabel}. ${eventCountLabel} events. History ${historyLabel}.${removeConfirmationPending ? " Remove confirmation pending." : ""}`,
+        ariaLabel: `${record.symbol}. Status ${record.status}. ${quoteAgeDescription}. Bid ${hasBid ? formatPriceSize(quote.bidPrice, quote.bidSize) : "not available"}. Ask ${hasAsk ? formatPriceSize(quote.askPrice, quote.askSize) : "not available"}. Last ${quote ? formatPrice(quote.lastPrice) : "not available"}. Change ${changeLabel}. Change percent ${changePercentLabel}. Day high low ${dayRangeLabel}. Provider ${providerLabel}. Last event ${lastEventLabel}. ${eventCountLabel} events. History ${historyLabel}.${removeConfirmationPending ? " Remove confirmation pending." : ""}`,
         lastPriceValue: toFiniteNumber(quote?.lastPrice),
         changeValue: toFiniteNumber(session?.change),
         changePercentValue: toFiniteNumber(session?.changePercent),
-        spreadValue: toFiniteNumber(quote?.spread),
+        spreadValue: hasBid && hasAsk ? toFiniteNumber(quote.spread) : null,
         quoteAgeMs
       };
     });
@@ -936,7 +949,9 @@ export function buildWatchlistSelectedDetail(
   }
 
   const description = !row.hasQuote
-    ? "No live quote has been returned for this symbol yet. Check provider setup or refresh prices after the subscription settles."
+    ? row.quoteAgeLabel === EMPTY_MARKET_LABEL
+      ? "The latest update withdrew both sides. There is no bid, ask or current spread."
+      : "No live quote has been returned for this symbol yet. Check provider setup or refresh prices after the subscription settles."
     : row.quoteAgeMs === null
       ? "The quote time cannot be verified. Fetch latest prices before relying on this quote."
       : row.quoteStale
@@ -1421,6 +1436,7 @@ function formatSize(value: number | null | undefined): string {
 }
 
 function formatPriceSize(price: number | null | undefined, size: number | null | undefined): string {
+  if (!price || price <= 0) return WATCHLIST_EMPTY_VALUE;
   return `${formatPrice(price)} x ${formatSize(size)}`;
 }
 

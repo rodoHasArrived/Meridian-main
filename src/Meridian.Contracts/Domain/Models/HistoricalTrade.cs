@@ -3,7 +3,7 @@ using Meridian.Contracts.Domain.Events;
 namespace Meridian.Contracts.Domain.Models;
 
 /// <summary>
-/// Historical trade data from Alpaca Markets API.
+/// An immutable historical trade observation.
 /// Represents a single executed trade at a specific exchange.
 /// </summary>
 public sealed record HistoricalTrade : MarketEventPayload
@@ -32,6 +32,15 @@ public sealed record HistoricalTrade : MarketEventPayload
     /// Gets the number of shares traded.
     /// </summary>
     public long Size { get; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactSize { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal Quantity => ExactSize ?? Size;
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TradeOrigin? Origin { get; init; }
 
     /// <summary>
     /// Gets the identifier for this trade. Whether it is the provider's own transaction identity
@@ -81,6 +90,7 @@ public sealed record HistoricalTrade : MarketEventPayload
     /// <param name="Source">The data source identifier.</param>
     /// <param name="SequenceNumber">The sequence number for ordering.</param>
     /// <param name="TradeIdSource">Where the trade identifier came from.</param>
+    /// <param name="ExactSize">Source-reported decimal quantity, if available.</param>
     public HistoricalTrade(
         string Symbol,
         DateTimeOffset Timestamp,
@@ -92,7 +102,8 @@ public sealed record HistoricalTrade : MarketEventPayload
         string? Tape = null,
         string Source = "alpaca",
         long SequenceNumber = 0,
-        HistoricalTradeIdSource TradeIdSource = HistoricalTradeIdSource.Unspecified)
+        HistoricalTradeIdSource TradeIdSource = HistoricalTradeIdSource.Unspecified,
+        decimal? ExactSize = null)
     {
         if (string.IsNullOrWhiteSpace(Symbol))
             throw new ArgumentException("Symbol is required", nameof(Symbol));
@@ -100,7 +111,7 @@ public sealed record HistoricalTrade : MarketEventPayload
         if (Price <= 0)
             throw new ArgumentOutOfRangeException(nameof(Price), "Price must be greater than zero.");
 
-        if (Size <= 0)
+        if (Size < 0 || (ExactSize ?? Size) <= 0)
             throw new ArgumentOutOfRangeException(nameof(Size), "Size must be greater than zero.");
 
         if (string.IsNullOrWhiteSpace(TradeId))
@@ -111,6 +122,7 @@ public sealed record HistoricalTrade : MarketEventPayload
         this.Exchange = Exchange;
         this.Price = Price;
         this.Size = Size;
+        this.ExactSize = ExactSize;
         this.TradeId = TradeId;
         this.Conditions = Conditions;
         this.Tape = Tape;
@@ -122,7 +134,7 @@ public sealed record HistoricalTrade : MarketEventPayload
     /// <summary>
     /// Notional value of the trade (Price * Size).
     /// </summary>
-    public decimal NotionalValue => Price * Size;
+    public decimal NotionalValue => Price * Quantity;
 }
 
 /// <summary>

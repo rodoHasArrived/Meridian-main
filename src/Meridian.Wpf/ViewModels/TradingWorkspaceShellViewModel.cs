@@ -3,6 +3,7 @@ using Meridian.Wpf.Copy;
 using Meridian.Wpf.Models;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.Workstation.Models;
+using ExecutionSafetyReceipt = Meridian.Ui.Services.ExecutionSafetyReceipt;
 using WpfLoggingService = Meridian.Wpf.Services.LoggingService;
 
 namespace Meridian.Wpf.ViewModels;
@@ -37,6 +38,11 @@ public sealed class TradingWorkspaceShellViewModel : WorkspaceShellViewModelBase
     private string _marketCoreText = "Live data, order book, portfolio, and accounting consequences are ready to dock below.";
     private string _riskRailText = "Risk, reconciliation, and audit surfaces become specific once an active run is selected.";
     private string _deskActionStatusText = "Desk actions update here after Stop or Cancel All reports what the execution service did.";
+    private ExecutionSafetyReceipt? _safetyReceipt;
+    private (string? Context, string? Account, string? Fund)? _receiptScope;
+    private long _safetyRevision;
+    private long? _pendingStop;
+    private long? _pendingCancel;
     private string _tradingStatusSummaryText = TradingWorkspaceShellPresentationDefaults.StatusCard.SummaryText;
     private string _tradingStatusBadgeText = TradingWorkspaceShellPresentationDefaults.StatusCard.BadgeText;
     private TradingWorkspaceStatusTone _tradingStatusBadgeTone = TradingWorkspaceShellPresentationDefaults.StatusCard.BadgeTone;
@@ -82,6 +88,11 @@ public sealed class TradingWorkspaceShellViewModel : WorkspaceShellViewModelBase
         _safetyCommands = safetyCommands;
         PaperReconciliation = paperReconciliation;
         CommandGroup = TradingWorkspaceShellPresentationService.BuildCommandGroup();
+        ReviewWorkingOrdersCommand = new RelayCommand(() =>
+        {
+            if (!TryOpenVerificationPane("WorkingOrders") && SafetyReceipt is { } current)
+                SafetyReceipt = WithPaneWarning(current);
+        });
     }
 
     public event EventHandler? RefreshRequested;
@@ -216,9 +227,34 @@ public sealed class TradingWorkspaceShellViewModel : WorkspaceShellViewModelBase
 
     public string DeskActionStatusText
     {
-        get => _deskActionStatusText;
-        private set => SetProperty(ref _deskActionStatusText, value);
+        get => SafetyReceipt?.Message ?? _deskActionStatusText;
+        private set
+        {
+            if (SetProperty(ref _deskActionStatusText, value))
+                RaisePropertyChanged(nameof(DeskReadinessStatusText));
+        }
     }
+
+    public string DeskReadinessStatusText => _deskActionStatusText;
+
+    public IRelayCommand ReviewWorkingOrdersCommand { get; }
+
+    public ExecutionSafetyReceipt? SafetyReceipt
+    {
+        get => _safetyReceipt;
+        private set
+        {
+            if (!SetProperty(ref _safetyReceipt, value))
+                return;
+            RaisePropertyChanged(nameof(SafetyReceiptVisibility));
+            RaisePropertyChanged(nameof(DeskActionStatusText));
+        }
+    }
+
+    public Visibility SafetyReceiptVisibility => SafetyReceipt is null ? Visibility.Collapsed : Visibility.Visible;
+
+    private bool IsReceiptScopeCurrent => _presentationService is null ||
+        (_presentationService.CanInspectSafetyReceipt && _receiptScope is { } scope && scope == _presentationService.SafetyDisplayScope);
 
     public string TradingStatusSummaryText
     {
@@ -458,9 +494,12 @@ public sealed class TradingWorkspaceShellViewModel : WorkspaceShellViewModelBase
         }
 
         _isStarted = true;
+        if (_safetyCommands is not null)
+            _safetyCommands.ServiceUrlChanged += OnSafetyScopeChanged;
         if (_presentationService is not null)
         {
             _presentationService.PresentationInvalidated += OnPresentationInvalidated;
+            _presentationService.SafetyScopeChanged += OnSafetyScopeChanged;
             _presentationService.Start();
         }
 
@@ -469,22 +508,29 @@ public sealed class TradingWorkspaceShellViewModel : WorkspaceShellViewModelBase
 
     public void Stop()
     {
+        ClearSafetyReceipt();
         if (!_isStarted)
         {
             return;
         }
 
         _isStarted = false;
+        if (_safetyCommands is not null)
+            _safetyCommands.ServiceUrlChanged -= OnSafetyScopeChanged;
         PaperReconciliation?.Clear();
         if (_presentationService is not null)
         {
             _presentationService.PresentationInvalidated -= OnPresentationInvalidated;
+            _presentationService.SafetyScopeChanged -= OnSafetyScopeChanged;
             _presentationService.Stop();
         }
     }
 
     public async Task RefreshAsync()
     {
+        if (SafetyReceipt is not null && !IsReceiptScopeCurrent)
+            ClearSafetyReceipt();
+
         if (_presentationService is null)
         {
             ApplyState(new TradingWorkspaceShellPresentationState
@@ -527,31 +573,102 @@ public sealed class TradingWorkspaceShellViewModel : WorkspaceShellViewModelBase
             return;
         }
 
-        DeskActionStatusText = actionId switch
-        {
-            "Stop" => "Halting the desk…",
-            "CancelAll" => "Cancelling every open order…",
-            _ => DeskActionStatusText
-        };
+        // Stop must remain available during Cancel All. Do not repeat either command or
+        // replace a pending halt with a cancellation that cannot confirm the breaker.
+        if (_pendingStop.HasValue || (actionId == "CancelAll" && _pendingCancel.HasValue))
+            return;
 
-        // Pane layout still belongs to the mapper: open the verification surface while the
-        // command runs, then report the service's own verdict — never local confirmation copy.
-        RaiseActionRequest(TradingWorkspaceShellPresentationService.CreateActionRequest(actionId, _activeRunContext));
+        var revision = ++_safetyRevision;
+        if (actionId == "Stop")
+            _pendingStop = revision;
+        else
+            _pendingCancel = revision;
+        _receiptScope = _presentationService?.SafetyDisplayScope;
+        var label = actionId == "Stop" ? "Stop" : "Cancel All";
+        var pending = $"{label} · Awaiting the execution service.";
+        SafetyReceipt = new(false, pending, pending,
+            "Orders may still fill. This desk ignores repeat clicks while awaiting confirmation.");
 
         var safetyCommands = _safetyCommands ?? new TradingSafetyCommandService();
         SafetyCommandOutcome outcome;
+        var paneOpened = false;
         try
         {
-            outcome = await safetyCommands.ExecuteAsync(actionId).ConfigureAwait(true);
+            // The dock only displays a verification view. It must not delay or prevent
+            // dispatch, or turn an independently returned verdict into a failure.
+            var command = safetyCommands.ExecuteAsync(actionId);
+            paneOpened = TryOpenVerificationPane(actionId);
+            outcome = await command.ConfigureAwait(true);
         }
         catch (Exception ex)
         {
-            WpfLoggingService.Instance.LogError("[TradingWorkspaceShell] Safety command '{Action}' failed: {Error}", ex,
-                ("Action", actionId), ("Error", ex.Message));
-            outcome = SafetyCommandOutcome.Failed(actionId is "Stop" ? "Stop" : "Cancel all");
+            WpfLoggingService.Instance.LogError("[TradingWorkspaceShell] {Action} outcome unknown after {Failure}.", null,
+                ("Action", actionId), ("Failure", ex.GetType().Name));
+            outcome = SafetyCommandOutcome.Failed(label);
+        }
+        finally
+        {
+            if (_pendingStop == revision)
+                _pendingStop = null;
+            if (_pendingCancel == revision)
+                _pendingCancel = null;
         }
 
-        DeskActionStatusText = outcome.Message;
+        // A late reply belongs to its original operator, context and request. A shell
+        // refresh may update readiness, but it cannot certify or replace this receipt.
+        if (revision != _safetyRevision)
+            return;
+        if (!IsReceiptScopeCurrent)
+        {
+            ClearSafetyReceipt();
+            DeskActionStatusText = "Receipt unavailable in this context. Verify order status and execution controls.";
+            return;
+        }
+
+        var receipt = outcome.Receipt ?? new ExecutionSafetyReceipt(outcome.Succeeded, outcome.Message, outcome.Message,
+            $"{label} · No structured receipt was returned.");
+        SafetyReceipt = paneOpened ? receipt : WithPaneWarning(receipt);
+    }
+
+    private bool TryOpenVerificationPane(string actionId)
+    {
+        try
+        {
+            RaiseActionRequest(TradingWorkspaceShellPresentationService.CreateActionRequest(actionId, _activeRunContext));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            WpfLoggingService.Instance.LogError("Could not open the {Action} verification pane after {Failure}.", null,
+                ("Action", actionId), ("Failure", ex.GetType().Name));
+            return false;
+        }
+    }
+
+    private static ExecutionSafetyReceipt WithPaneWarning(ExecutionSafetyReceipt receipt)
+    {
+        const string warning = "The verification pane could not open. Check the affected account in Web Trading and verify at the broker.";
+        return receipt.Details.StartsWith(warning, StringComparison.Ordinal)
+            ? receipt
+            : receipt with { Details = $"{warning}{Environment.NewLine}{receipt.Details}" };
+    }
+
+    private void OnSafetyScopeChanged(object? sender, EventArgs e)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+            dispatcher.Invoke(ClearSafetyReceipt);
+        else
+            ClearSafetyReceipt();
+    }
+
+    private void ClearSafetyReceipt()
+    {
+        _safetyRevision++;
+        _pendingStop = null;
+        _pendingCancel = null;
+        _receiptScope = null;
+        SafetyReceipt = null;
     }
 
     public void ExecuteHeroPrimaryAction()

@@ -6,10 +6,14 @@ module_id: SRC-LEDGER
 path: src/Meridian.Ledger
 status: active
 owner_lane: Accounting and Ledger
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.Ledger
+
+`SecurityTradePosting` and `LotBasisRelief` use `Meridian.FSharp.Ledger.TradeAccounting`
+for realized profit and single-lot relief. The C# ledger validates carrying value, selects
+accounts and projects the retained financial facts into journal entries.
 
 ## Purpose
 
@@ -32,6 +36,12 @@ from authority to approve or post journals.
 - `LedgerRunAttribution.cs` requires retained typed execution ownership and its exact matching run label; historical strategy labels alone provide no ownership proof.
 
 ## Important workflows
+
+`LotBasisRelief.Allocate` freezes the requested slices and checks aggregate quantity
+before invoking selectors. For individual lots it validates every open quantity
+before reading any basis. Pooled relief uses the retained pool and skips the basis
+selector. The final parcel reconciles the total at decimal precision. A positive
+pool that cannot supply a positive share for each parcel is rejected.
 
 `Ledger.GetEntries(account, from, to)` and `Ledger.GetRunningBalance(account, from, to)` read the
 account's own lines from its balance index, in journal order (timestamp, then posting order), so

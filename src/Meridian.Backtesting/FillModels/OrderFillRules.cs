@@ -28,34 +28,36 @@ internal static class OrderFillRules
                 bestPrice = book.Bids.Max(static level => level.Price);
         }
 
-        return FillRules.ResolveTrigger(Kind(order.Type), isBuy, order.IsTriggered, order.StopPrice, bestPrice);
+        return EvaluateBook(order, bestPrice);
     }
 
-    internal static (TriggerDecision Trigger, decimal? Price) EvaluateBar(
-        Order order, HistoricalBar bar, FillConservatism conservatism) =>
-        FillRules.EvaluateBar(Kind(order.Type), order.Quantity > 0, order.IsTriggered,
-            conservatism == FillConservatism.Conservative, order.StopPrice, order.LimitPrice,
-            bar.Open, bar.High, bar.Low, bar.Close);
+    internal static TriggerDecision EvaluateBook(Order order, decimal? bestPrice) =>
+        FillRules.ResolveTrigger(Kind(order.Type), order.Quantity > 0, order.IsTriggered, order.StopPrice, bestPrice);
 
-    /// <summary>
-    /// Moves <paramref name="price"/> against the order by <paramref name="slippageBasisPoints"/>:
-    /// up for a buy, down for a sell.
-    /// </summary>
-    public static decimal ApplySlippage(decimal price, decimal slippageBasisPoints, bool isBuy)
+    internal static (TriggerDecision Trigger, decimal? Price, PriceConstraint Bound) EvaluateBar(
+        Order order, HistoricalBar bar, FillConservatism conservatism, decimal slippageBasisPoints,
+        decimal volatilityMultiplier = 0m)
     {
-        var slip = price * (slippageBasisPoints / 10_000m);
-        return isBuy ? price + slip : price - slip;
+        var isBuy = order.Quantity > 0;
+        var conservative = conservatism == FillConservatism.Conservative;
+        var (trigger, price) = FillRules.EvaluateBar(Kind(order.Type), isBuy, order.IsTriggered,
+            conservative, order.StopPrice, order.LimitPrice, bar.Open, bar.High, bar.Low, bar.Close);
+        if (trigger.Action.IsMarket && price is { } raw && slippageBasisPoints != 0m)
+        {
+            price = FillPricing.ApplySlippage(isBuy, raw, slippageBasisPoints, bar.High, bar.Low,
+                volatilityMultiplier).ExecutablePrice;
+        }
+
+        var bound = conservative && trigger.NewlyTriggered && order.Type == OrderType.StopMarket
+            ? PriceConstraint.NewStop(order.StopPrice.GetValueOrDefault())
+            : LimitOrMarket(order, trigger);
+        return (trigger, price, bound);
     }
 
-    /// <summary>
-    /// Rounds <paramref name="price"/> to the nearest multiple of the symbol's tick size, with
-    /// exact half-ticks going to the even multiple. A symbol with no positive tick size is
-    /// returned unchanged.
-    /// </summary>
-    public static decimal SnapToTick(decimal price, string symbol, IReadOnlyDictionary<string, decimal>? tickSizes)
-    {
-        if (tickSizes is null || !tickSizes.TryGetValue(symbol, out var tickSize) || tickSize <= 0m)
-            return price;
-        return Math.Round(price / tickSize, MidpointRounding.ToEven) * tickSize;
-    }
+    internal static PriceConstraint LimitOrMarket(Order order, TriggerDecision trigger) =>
+        trigger.Action.IsLimit ? PriceConstraint.NewLimit(order.LimitPrice.GetValueOrDefault()) : PriceConstraint.Market;
+
+    internal static decimal TickAt(string symbol, IReadOnlyDictionary<string, decimal>? tickSizes,
+        ReplayTickHistory? history, DateTimeOffset at) =>
+        history is null ? tickSizes?.GetValueOrDefault(symbol) ?? 0m : history.TickAt(symbol, at);
 }

@@ -33,7 +33,11 @@ public sealed record StatementMappingProfileDto(
 public sealed record StatementMappingProfileCsvOptionsDto(
     string Delimiter,
     string Quote,
-    bool HasHeader);
+    bool HasHeader)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementMappingOptionsDto? Bank { get; init; }
+}
 
 public sealed record StatementMappingProfileFieldDto(
     string CanonicalField,
@@ -93,6 +97,10 @@ public sealed record StatementRecordPreviewDto(
     public string? QuantityExact { get; init; }
     public string? PriceExact { get; init; }
     public string? CashAmountExact { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementSourceRowDto? BankSource { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Ledger.ActivityJournalPreview? JournalPreview { get; init; }
 }
 
 public sealed record StatementImportReviewRowDto(
@@ -187,6 +195,8 @@ public sealed record StatementImportPreviewDto(
     string NextAction = default!)
 {
     public string? QuarantineToken { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BankStatementPreviewDto? BankStatement { get; init; }
     public IReadOnlyList<int> QuarantinedRows { get; init; } = [];
     public IReadOnlyList<StatementChoiceDto> StatementChoices { get; init; } = [];
     public IReadOnlyList<StatementAccountSnapshotPreviewDto>? AccountSnapshots { get; init; } = [];
@@ -200,7 +210,11 @@ public sealed record StatementImportPreviewDto(
     public string? RowsRoute { get; init; }
 }
 
-public sealed record StatementImportAccountDto(Guid AccountId, string AccountCode, string Institution);
+public sealed record StatementImportAccountDto(Guid AccountId, string AccountCode, string Institution)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SupportsBankPublication { get; init; }
+}
 
 public sealed record StatementImportCommitResultDto(
     string RunId,
@@ -225,6 +239,8 @@ public sealed record StatementImportCommitResultDto(
     public IReadOnlyList<StatementImportReconciliationCaseLinkDto> ReconciliationCaseLinks { get; init; } = [];
     public IReadOnlyList<string> NextActions { get; init; } = [];
     public string? RetainedCanonicalEvidencePath { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Integrations.StatementPublicationRun? StatementPublication { get; init; }
     public string? StatementReconciliationReportWorkflowId { get; init; }
     public string? StatementReconciliationReportStatusRoute { get; init; }
     public Guid? OperationsWorkflowId { get; init; }

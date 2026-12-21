@@ -1797,6 +1797,12 @@ export type AssetOperationsProjection = AssetOperationsDetail;
 
 
 export interface StatementRunSummary {
+  bankReview?: {
+    categories?: Array<{ category: string; movements: number; reviewRequired: number }> | null;
+    receiptId: string; digest?: string | null; current: boolean; matchedMovements: number;
+    reportWorkflowId?: string | null;
+    corroboratedMovements: number; cashMatches: number; unallocatedFeedMovements: number;
+  } | null;
   runId: string;
   importId: string;
   startedAtUtc: string;
@@ -1853,6 +1859,7 @@ export interface StatementMappingProfileActivityCode {
 }
 
 export interface StatementMappingProfileCsvOptions {
+  bank?: { version: number; encoding: string; signConvention: string } | null;
   delimiter: string;
   quote: string;
   hasHeader: boolean;
@@ -1891,7 +1898,36 @@ export interface StatementImportIssue {
   message: string;
 }
 
+interface ActivityMeasurement {
+  componentId: string;
+  sourceField: string;
+  sourceTransactionId: string | null;
+  sourceRevision: number;
+  amount: number | null;
+  currency: string | null;
+}
+
 export interface StatementRecordPreview {
+  journalPreview?: {
+    classification: string;
+    ruleId: string;
+    reviewReason?: string | null;
+    cash: ActivityMeasurement;
+    components: ActivityMeasurement[];
+    remainingCashDifference: number | null;
+    journalLines: {
+      lineId: string;
+      accountPath: string;
+      amount: number;
+      currency: string;
+      economicComponentId?: string | null;
+      side: "Debit" | "Credit";
+    }[];
+  } | null;
+  bankSource?: {
+    rowNumber: number; sequence: number; reference: string | null; counterparty: string | null;
+    runningBalance: string | null; statementDate: string | null; revision: number; rowDigest: string;
+  } | null;
   kind: string;
   account: string;
   symbol: string;

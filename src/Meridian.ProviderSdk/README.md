@@ -11,6 +11,10 @@ last_reviewed: 2026-09-28
 
 # src/Meridian.ProviderSdk
 
+Use `DataGranularityExtensions.TryParseValue` to check saved backfill intervals before
+resuming. Empty, separator-only and numeric values cannot establish a supported interval.
+Keep the saved request available for inspection when parsing fails.
+
 `OptionsDataUnavailableException` gives options adapters explicit `Unavailable` and `Incomplete`
 outcomes with fixed reason codes and page counts. It distinguishes failed acquisition from a
 successful empty listing while preserving existing `IOptionsChainProvider` signatures and fallback
@@ -80,6 +84,11 @@ This layer is the plugin contract for provider adapters. It should expose stable
 - Shared provider metadata, attribute types, module loading, and plugin assembly discovery.
 
 ## Important workflows
+
+`ISubscriptionReadiness` binds an active-publication gate and proves transport, authentication,
+requested IDs, acknowledged IDs and feed entitlement for a handoff. Historical recovery is
+independent. The readiness decision never infers failure from an illiquid symbol's last trade.
+Declarative acquisition fingerprints include supported daily measurement fields only when supplied.
 
 Use this module when a provider abstraction must be consumed by multiple adapters or higher-level services.
 `ProviderIdentity` owns canonical adapter-family IDs and an explicit immutable map of accepted

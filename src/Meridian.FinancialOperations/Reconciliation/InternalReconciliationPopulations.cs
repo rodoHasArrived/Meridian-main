@@ -1,3 +1,4 @@
+using Meridian.Contracts.Integrations;
 using Meridian.Domain.Reconciliation;
 
 namespace Meridian.FinancialOperations.Reconciliation;
@@ -16,6 +17,8 @@ public sealed record InternalReconciliationPopulationContext(
 {
     /// <summary>The resolved fund, ledger book, and exact period retained by governed intake.</summary>
     public StatementAccountingScope? AccountingScope { get; init; }
+    public string? SourceFileHash { get; init; }
+    public Guid? ExpectedBankStatementReceiptId { get; init; }
 }
 
 /// <summary>
@@ -30,6 +33,7 @@ public sealed record InternalReconciliationPopulations(
 {
     /// <summary>An empty internal book. Every statement row then surfaces as an unmatched break.</summary>
     public static InternalReconciliationPopulations Empty { get; } = new([], [], []);
+    public StatementBankActivity? BankActivity { get; init; }
 }
 
 /// <summary>

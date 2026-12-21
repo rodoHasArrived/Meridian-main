@@ -10,6 +10,7 @@ import { ApiError } from "@/lib/api-errors";
 import { computeIntradayMetrics, LiveQuotesScreen } from "@/screens/live-quotes-screen";
 import {
   LIVE_QUOTES_EMPTY_VALUE,
+  buildLiveMarketDataWorkspaceViewModel,
   buildLiveQuoteRefreshCommand,
   buildLiveQuoteSymbolLookupViewModel,
   buildLiveQuotesSessionStatsViewModel,
@@ -206,6 +207,16 @@ describe("computeIntradayMetrics", () => {
     sequenceNumber: overrides.sequenceNumber ?? 1,
     streamId: null,
     venue: null
+  });
+
+  it("uses the provider quantity for both volume and VWAP, including a sub-share print", () => {
+    const metrics = computeIntradayMetrics([
+      { ...trade({ price: 30, size: 1 }), exactSize: 1.25 },
+      { ...trade({ price: 20, size: 0 }), exactSize: 0.5 }
+    ]);
+    expect(metrics.volume).toBe(1.75);
+    expect(metrics.vwap).toBeCloseTo(47.5 / 1.75);
+    expect(formatMarketSize(0.000001)).toBe("0.000001");
   });
 
   it("returns empty metrics when no trades", () => {
@@ -943,6 +954,56 @@ describe("useQuickTradeTicket review step", () => {
 });
 
 describe("buildLiveQuotesMarketViewModel", () => {
+  it("retires the session banner on a later cancellation without an intervening book change", () => {
+    const cancelled = { ...quoteFixture.quote, session: null, lastPrice: null, lastSize: null, lastTradeTimestamp: null };
+    const marketFor = (snapshotAt: string) => buildLiveQuotesMarketViewModel({
+      activeSymbol: "AAPL", quote: { data: quoteFixture, error: null }, snapshotQuote: cancelled, snapshotAt,
+      trades: { data: tradesFixture, error: null }, orderbook: { data: null, error: null },
+      refreshing: false, tradeTableLimit: 25
+    });
+    const after = marketFor("2026-05-08T15:00:00.0000001Z");
+    expect(after.quoteRow?.bidPrice).toBe(188.05);
+    expect(after.quoteRow?.session).toBeNull();
+    expect(after.sessionStats).toBeNull();
+    expect(marketFor("2026-05-08T14:59:59.9999999Z").sessionStats).not.toBeNull();
+  });
+
+  it("keeps side venues, lot basis and a newer withdrawal consistent with the order shortcuts", () => {
+    const timestamp = new Date().toISOString();
+    const full = {
+      ...quoteFixture.quote, timestamp, lastPrice: 188, lastSize: 10, lastTradeTimestamp: timestamp,
+      origin: {
+        feed: "stocks", sizeUnit: "RoundLots" as const, bidExchange: null, askExchange: null,
+        bidExchangeCode: "XASE", askExchangeCode: "XNAS", participantTime: null,
+        condition: null, indicators: null, tape: null
+      }
+    };
+    const marketFor = (snapshotQuote: typeof full) => buildLiveQuotesMarketViewModel({
+      activeSymbol: "AAPL", quote: { data: quoteFixture, error: null }, snapshotQuote,
+      trades: { data: tradesFixture, error: null }, orderbook: { data: null, error: null },
+      refreshing: false, tradeTableLimit: 25
+    });
+    const fullMarket = marketFor(full);
+    expect(fullMarket.venueLabel).toBe("XASE / XNAS");
+    expect(fullMarket.bboPanels.map((panel) => panel.sizeLabel)).toEqual(["200 round lots · XASE", "150 round lots · XNAS"]);
+    const bid = { ...full, askPrice: 0, askSize: 0, sequenceNumber: 43 };
+    const halfMarket = marketFor(bid);
+    expect(halfMarket.bboPanels[1]).toMatchObject({ price: 0, priceLabel: "No ask", sizeLabel: LIVE_QUOTES_EMPTY_VALUE });
+    expect(halfMarket.quoteMetrics.slice(0, 2).map((row) => row.value)).toEqual([LIVE_QUOTES_EMPTY_VALUE, LIVE_QUOTES_EMPTY_VALUE]);
+    const empty = { ...bid, bidPrice: 0, bidSize: 0, sequenceNumber: 44 };
+    const workspace = buildLiveMarketDataWorkspaceViewModel({
+      market: marketFor(empty), symbolSet: ["AAPL"], selectedSymbol: "AAPL",
+      snapshot: { data: { timestamp, count: 1, quotes: [full] }, error: null },
+      snapshotRefreshing: false, paused: false, selectSymbol: vi.fn(), removeSelectedSymbol: vi.fn(),
+      loadStarterSet: vi.fn(), pinSymbolSet: vi.fn(), togglePaused: vi.fn()
+    });
+    expect(workspace.matrixRows[0]).toMatchObject({
+      stateLabel: "Empty market", stateTone: "warning", venueLabel: "Unreported",
+      bidLabel: LIVE_QUOTES_EMPTY_VALUE, askLabel: LIVE_QUOTES_EMPTY_VALUE, spreadLabel: LIVE_QUOTES_EMPTY_VALUE
+    });
+    expect(workspace.selectedDetail.fields.find((entry) => entry.id === "mid")?.value).toBe(LIVE_QUOTES_EMPTY_VALUE);
+  });
+
   it("separates initial loading from empty quote, depth, and trades states", () => {
     const vm = buildLiveQuotesMarketViewModel({
       activeSymbol: "AAPL",
@@ -1174,14 +1235,14 @@ describe("buildLiveQuotesMarketViewModel", () => {
       expect.objectContaining({
         id: "bid",
         priceLabel: "188.05",
-        sizeLabel: "200 shares",
+        sizeLabel: "200 reported units",
         seedSide: "Sell",
         seedLabel: "Sell AAPL at bid 188.05"
       }),
       expect.objectContaining({
         id: "ask",
         priceLabel: "188.07",
-        sizeLabel: "150 shares",
+        sizeLabel: "150 reported units",
         seedSide: "Buy",
         seedLabel: "Buy AAPL at ask 188.07"
       })

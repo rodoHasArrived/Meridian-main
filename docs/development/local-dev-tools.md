@@ -138,6 +138,10 @@ tests/Meridian.Tests/Meridian.Tests.csproj: 10 class(es), ~145 test(s)
     ...
 ```
 
+A filtered run that executes no test is a failure, not a pass: `buildctl test` exits 3 and records
+`failureReason: no-tests-executed` in the run receipt when the filter matches nothing. Plain
+`dotnet test --filter` exits 0 in that case.
+
 - A test file is selected when it names a type (or F# module) declared in a changed `src/` file,
   including fully qualified names, or when the test file itself changed. Names under eight
   characters are not searched; the output lists them.

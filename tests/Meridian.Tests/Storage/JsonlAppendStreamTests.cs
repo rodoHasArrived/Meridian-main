@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Contracts.Operations;
 using Meridian.Core.Serialization;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
@@ -76,10 +77,14 @@ public sealed class JsonlAppendStreamTests : TempDirectoryTestBase
         new FileInfo(dayFile).Length.Should().BeGreaterThan(prefixLength, "later batches append new bytes");
         HashPrefix(dayFile, prefixLength).Should().Equal(prefixHash,
             "appending must never rewrite previously written bytes");
-        // The only other file is the stateless cross-process writer lock beside the source.
+        // Writers share a seal lease in addition to the per-partition append lock.
         Directory.GetFiles(TestDataRoot, "*", SearchOption.AllDirectories)
             .Where(f => !f.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
-            .Should().Equal([JsonlWriterLock.PathFor(dayFile)], "append-stream mode must not create copy-on-write temp files");
+            .Should().BeEquivalentTo(new[]
+            {
+                JsonlWriterLock.PathFor(dayFile),
+                Path.Combine(TestDataRoot, "_lifecycle", "research-partitions.lock")
+            }, "append-stream mode must not create copy-on-write temp files");
     }
 
     [Fact]
@@ -477,7 +482,24 @@ public sealed class JsonlAppendStreamTests : TempDirectoryTestBase
         var digest = await File.ReadAllTextAsync(held + ".sha256");
         var length = Directory.GetFiles(TestDataRoot).Sum(path => new FileInfo(path).Length);
         var operations = Directory.CreateDirectory(Path.Combine(TestDataRoot, "operations")).FullName;
-        await File.WriteAllTextAsync(Path.Combine(operations, "case-history.jsonl"), "{\"review\":1}\n");
+        var history = new OperationalCaseHistoryRecord
+        {
+            CaseId = "review",
+            CaseType = "review",
+            HistoryEventId = "opened",
+            EventType = "review.opened",
+            Sequence = 1,
+            RecordHashSha256 = "",
+            OccurredAtUtc = DateTimeOffset.UnixEpoch,
+            PersistedAtUtc = DateTimeOffset.UnixEpoch,
+            ActorId = "tester",
+            Reason = "fixture",
+            CorrelationId = "review",
+            InputHashSha256 = new string('1', 64)
+        };
+        history = history with { RecordHashSha256 = OperationalCaseHistoryHashing.ComputeRecordHashSha256(history) };
+        await File.WriteAllTextAsync(Path.Combine(operations, "case-history.jsonl"),
+            JsonSerializer.Serialize(history, OperationsContractsJsonContext.Default.OperationalCaseHistoryRecord) + "\n");
         await new FileMarketDataPreservationHoldStore(TestDataRoot).PlaceAsync(
             new MarketDataPreservationHoldRequest("NAV dispute", ["SPY"]), "controller");
 

@@ -140,7 +140,12 @@ public sealed record ResearchWorkingSetReplayDecision(
     string Reason,
     ResearchWorkingSetManifest? Manifest,
     ResearchWorkingSetVerification? Verification,
-    IReadOnlyList<string> CoverageGaps);
+    IReadOnlyList<string> CoverageGaps)
+{
+    /// <summary>Exact verified scope of this in-process read. Never authorize files discovered later.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ResearchWorkingSetEntry> VerifiedPartitions { get; init; } = [];
+}
 
 /// <summary>
 /// Host-side register of research working sets under <c>{root}/_lifecycle/research-working-sets</c>.

@@ -8,6 +8,9 @@ using Meridian.Ui.Services.Services;
 using Meridian.Wpf.Models;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.ViewModels;
+using ApiEndpointConfiguration = Meridian.Ui.Services.ApiEndpointConfiguration;
+using ServiceUrlChangedEventArgs = Meridian.Ui.Services.ServiceUrlChangedEventArgs;
+using RepairReceipt = Meridian.Contracts.Api.ApiResponse<Meridian.Contracts.Api.Quality.QualityGapRemediationResponse>;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
@@ -17,6 +20,8 @@ namespace Meridian.Wpf.Tests.ViewModels;
 /// </summary>
 public sealed class DataQualityViewModelCharacterizationTests
 {
+    private static readonly ApiEndpointConfiguration DashboardEndpoint = new("https://quality.invalid", 30, 60, 1);
+
     [Fact]
     public void BuildAlertModel_MapsNumericSeverityToCurrentPresentationModel()
     {
@@ -208,6 +213,7 @@ public sealed class DataQualityViewModelCharacterizationTests
     public async Task RefreshAndRepairGap_UsesInjectedCompositeServicesAndRetainsExactRemediationIdentity()
     {
         var apiClient = Substitute.For<IDataQualityApiClient>();
+        apiClient.Configuration.Returns(DashboardEndpoint);
         var presentationService = Substitute.For<IDataQualityPresentationService>();
         var observedAt = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
         var snapshot = new DataQualityPresentationSnapshot
@@ -249,6 +255,8 @@ public sealed class DataQualityViewModelCharacterizationTests
                     Provider = "polygon",
                     Description = "Missing minute bars",
                     Duration = "15m",
+                    From = observedAt.AddMinutes(-15),
+                    To = observedAt,
                     DashboardVersion = "quality-v42",
                     CanRepair = true
                 }
@@ -258,12 +266,13 @@ public sealed class DataQualityViewModelCharacterizationTests
             .GetSnapshotAsync("7d", Arg.Any<CancellationToken>())
             .Returns(snapshot);
         apiClient
-            .RepairGapAsync(
+            .RequestGapRepairAsync(
+                DashboardEndpoint,
                 "AAPL",
                 Arg.Is<QualityGapRemediationRequest>(request =>
                     request.GapId == "gap-stable-17" && request.DashboardVersion == "quality-v42"),
                 Arg.Any<CancellationToken>())
-            .Returns(new QualityGapRemediationResponse(
+            .Returns(RepairReceipt.Ok(new QualityGapRemediationResponse(
                 "gap-stable-17",
                 "AAPL",
                 "Completed",
@@ -271,10 +280,12 @@ public sealed class DataQualityViewModelCharacterizationTests
                 new DateOnly(2026, 7, 14),
                 new DateOnly(2026, 7, 15),
                 "repair-17",
-                "Repair queued"));
+                "Repair complete",
+                "quality-v42",
+                observedAt.AddMinutes(-15),
+                observedAt)));
 
         using var viewModel = new DataQualityViewModel(
-            StatusService.Instance,
             LoggingService.Instance,
             NotificationService.Instance,
             apiClient,
@@ -291,12 +302,126 @@ public sealed class DataQualityViewModelCharacterizationTests
             gap.GapId == "gap-stable-17" && gap.DashboardVersion == "quality-v42");
 
         (await viewModel.RepairGapAsync("gap-stable-17")).Should().BeTrue();
-        viewModel.Gaps.Should().BeEmpty();
-        await apiClient.Received(1).RepairGapAsync(
+        viewModel.Gaps.Should().ContainSingle().Which.CanRepair.Should().BeFalse();
+        viewModel.Gaps[0].DisabledReason.Should().Contain("Verify gap coverage");
+        await viewModel.RefreshAsync();
+        (await viewModel.RepairGapAsync("gap-stable-17")).Should().BeFalse();
+        await apiClient.Received(1).RequestGapRepairAsync(
+            DashboardEndpoint,
             "AAPL",
             Arg.Is<QualityGapRemediationRequest>(request =>
                 request.GapId == "gap-stable-17" && request.DashboardVersion == "quality-v42"),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RepairReview_ChangedRevisionDoesNotDispatchOrIncludeAdditionalRows()
+    {
+        var api = Substitute.For<IDataQualityApiClient>();
+        var presentation = Substitute.For<IDataQualityPresentationService>();
+        presentation.GetSnapshotAsync("7d", Arg.Any<CancellationToken>()).Returns(
+            GapSnapshot("v1", "first"), GapSnapshot("v2", "first", "new"));
+        using var viewModel = CreateSubject(api, presentation);
+        await viewModel.RefreshAsync();
+        var plan = viewModel.ReviewGapRepairs();
+        await viewModel.RefreshAsync();
+
+        (await viewModel.RepairReviewedGapsAsync(plan)).Should().BeFalse();
+        viewModel.GapRepairStatus.Should().Contain("Not attempted 1").And.Contain("changed");
+        viewModel.Gaps.Should().HaveCount(2);
+        await api.DidNotReceiveWithAnyArgs().RequestGapRepairAsync(default!, default!, default!);
+    }
+
+    [Fact]
+    public async Task RepairReview_FirstUnconfirmedResultRetainsRemainingRowsAndStopsTheBatch()
+    {
+        var api = Substitute.For<IDataQualityApiClient>();
+        var presentation = Substitute.For<IDataQualityPresentationService>();
+        var snapshot = GapSnapshot("v1", "first", "second", "third");
+        var gap = snapshot.Gaps[0];
+        presentation.GetSnapshotAsync("7d", Arg.Any<CancellationToken>()).Returns(snapshot);
+        api.RequestGapRepairAsync(DashboardEndpoint, "SPY", Arg.Any<QualityGapRemediationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(RepairReceipt.Ok(new QualityGapRemediationResponse(
+                "first", "SPY", "Completed", "synthetic", new DateOnly(2026, 1, 2), new DateOnly(2026, 1, 2),
+                "receipt", "Complete", "v1", gap.From, gap.To)), RepairReceipt.Fail("Pending", 202));
+        using var viewModel = CreateSubject(api, presentation);
+        await viewModel.RefreshAsync();
+
+        (await viewModel.RepairAllGapsAsync()).Should().BeFalse();
+
+        viewModel.Gaps.Select(item => item.GapId).Should().Equal("first", "second", "third");
+        viewModel.Gaps.Select(item => item.CanRepair).Should().Equal(false, true, true);
+        viewModel.GapRepairStatus.Should().Contain("confirmed 1").And.Contain("Unconfirmed 1")
+            .And.Contain("Not attempted 1").And.Contain("pending");
+        await api.Received(2).RequestGapRepairAsync(DashboardEndpoint, "SPY",
+            Arg.Any<QualityGapRemediationRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GapEvidence_OnlyCompleteDashboardCanReportNoOpenGaps()
+    {
+        var presentation = Substitute.For<IDataQualityPresentationService>();
+        presentation.GetSnapshotAsync("7d", Arg.Any<CancellationToken>()).Returns(
+            new DataQualityPresentationSnapshot(),
+            new DataQualityPresentationSnapshot { IsAvailable = true, IsPartial = true },
+            GapSnapshot("v2"));
+        using var viewModel = CreateSubject(Substitute.For<IDataQualityApiClient>(), presentation);
+
+        await viewModel.RefreshAsync();
+        viewModel.GapScopeText.Should().Contain("incomplete");
+        await viewModel.RefreshAsync();
+        viewModel.GapScopeText.Should().Contain("incomplete");
+        await viewModel.RefreshAsync();
+        viewModel.GapScopeText.Should().Contain("No open gaps reported");
+    }
+
+    private static DataQualityPresentationSnapshot GapSnapshot(string revision, params string[] ids) => new()
+    {
+        IsAvailable = true,
+        DashboardVersion = revision,
+        Gaps = ids.Select(id => new DataQualityGapPresentation
+        {
+            GapId = id,
+            Symbol = "SPY",
+            Provider = "synthetic",
+            DashboardVersion = revision,
+            CanRepair = true,
+            From = new DateTimeOffset(2026, 1, 2, 14, 15, 0, TimeSpan.Zero),
+            To = new DateTimeOffset(2026, 1, 2, 14, 30, 0, TimeSpan.Zero)
+        }).ToArray()
+    };
+
+    [Fact]
+    public async Task SignOut_CancelsPendingAcknowledgementsAndDiscardsResultsOnTheSameHost()
+    {
+        var auth = global::Meridian.Wpf.Tests.Services.DesktopAuthenticationSessionTests.CreateSession("Development");
+        var api = Substitute.For<IDataQualityApiClient>();
+        api.Configuration.Returns(DashboardEndpoint);
+        var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var token = CancellationToken.None;
+        api.AcknowledgeAnomalyAsync(DashboardEndpoint, "same-id", Arg.Do<CancellationToken>(ct => token = ct))
+            .Returns(pending.Task);
+        var presentation = Substitute.For<IDataQualityPresentationService>();
+        presentation.GetSnapshotAsync("7d", Arg.Any<CancellationToken>()).Returns(
+            AlertSnapshot(("same-id", "Critical"), ("later", "Critical")),
+            AlertSnapshot(("same-id", "Warning")));
+        using var viewModel = new DataQualityViewModel(LoggingService.Instance, NotificationService.Instance,
+            api, presentation, authenticationSession: auth);
+        await viewModel.StartAsync();
+        var batch = viewModel.AcknowledgeAllAlertsAsync();
+        auth.SignOut();
+        if (System.Windows.Application.Current?.Dispatcher is { } dispatcher)
+            await dispatcher.InvokeAsync(() => { });
+        token.IsCancellationRequested.Should().BeTrue();
+        viewModel.Alerts.Should().BeEmpty();
+        viewModel.CanAcknowledgeAlerts.Should().BeFalse();
+        await viewModel.StartAsync();
+        pending.SetResult(true);
+        await batch;
+
+        viewModel.Alerts.Should().ContainSingle(alert => alert.Id == "same-id" && alert.Severity == "Warning");
+        viewModel.AcknowledgementStatus.Should().BeEmpty();
+        await api.DidNotReceive().AcknowledgeAnomalyAsync(DashboardEndpoint, "later", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -305,46 +430,234 @@ public sealed class DataQualityViewModelCharacterizationTests
         // "Acknowledge All" used to clear every alert even when some acknowledgements failed,
         // hiding alerts the server still considered open.
         var apiClient = Substitute.For<IDataQualityApiClient>();
-        apiClient.AcknowledgeAnomalyAsync("alert-ok", Arg.Any<CancellationToken>()).Returns(true);
-        apiClient.AcknowledgeAnomalyAsync("alert-refused", Arg.Any<CancellationToken>()).Returns(false);
-        apiClient.AcknowledgeAnomalyAsync("alert-throws", Arg.Any<CancellationToken>())
+        apiClient.AcknowledgeAnomalyAsync(DashboardEndpoint, "alert-ok", Arg.Any<CancellationToken>()).Returns(true);
+        apiClient.AcknowledgeAnomalyAsync(DashboardEndpoint, "alert-refused", Arg.Any<CancellationToken>()).Returns(false);
+        apiClient.AcknowledgeAnomalyAsync(DashboardEndpoint, "alert-throws", Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new System.Net.Http.HttpRequestException("boom"));
-        using var viewModel = new DataQualityViewModel(
-            StatusService.Instance,
-            LoggingService.Instance,
-            NotificationService.Instance,
-            apiClient,
-            new DataQualityPresentationService(apiClient));
-        SeedAlerts(viewModel, "alert-ok", "alert-refused", "alert-throws");
+        var presentation = Substitute.For<IDataQualityPresentationService>();
+        presentation.GetSnapshotAsync("7d", Arg.Any<CancellationToken>()).Returns(
+            AlertSnapshot(("alert-ok", "Error"), ("alert-refused", "Error"), ("alert-throws", "Warning")));
+        using var viewModel = CreateSubject(apiClient, presentation);
+        await viewModel.RefreshAsync();
+        viewModel.SelectedAlert = viewModel.Alerts[1];
 
         await viewModel.AcknowledgeAllAlertsAsync();
 
         viewModel.Alerts.Select(alert => alert.Id).Should().BeEquivalentTo(["alert-refused", "alert-throws"]);
+        viewModel.SelectedAlert!.Id.Should().Be("alert-refused");
+        viewModel.UnacknowledgedText.Should().Be("2");
+        viewModel.AcknowledgementStatus.Should().Contain("Confirmed 1").And.Contain("Unconfirmed 2");
     }
 
-    private static void SeedAlerts(DataQualityViewModel viewModel, params string[] ids)
-    {
-        var field = typeof(DataQualityViewModel).GetField("_allAlerts", BindingFlags.Instance | BindingFlags.NonPublic);
-        field.Should().NotBeNull();
-        var alerts = (List<AlertModel>)field!.GetValue(viewModel)!;
-        foreach (var id in ids)
-        {
-            using var document = JsonDocument.Parse(
-                $$"""{"id":"{{id}}","symbol":"SPY","type":"StaleData","description":"d","severity":2}""");
-            alerts.Add(InvokePrivate<AlertModel?>(viewModel, "BuildAlertModel", document.RootElement)!);
-        }
-    }
-
-    private static DataQualityViewModel CreateSubject()
+    [Fact]
+    public async Task AcknowledgeAllAlerts_RetainsOriginalFilterAndExcludesNewAlertsAndConcurrentCommands()
     {
         var apiClient = Substitute.For<IDataQualityApiClient>();
-        var presentationService = new DataQualityPresentationService(apiClient);
+        var first = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        apiClient.AcknowledgeAnomalyAsync(DashboardEndpoint, "first", Arg.Any<CancellationToken>()).Returns(first.Task);
+        apiClient.AcknowledgeAnomalyAsync(DashboardEndpoint, "second", Arg.Any<CancellationToken>()).Returns(true);
+        var presentation = Substitute.For<IDataQualityPresentationService>();
+        var initial = AlertSnapshot(("first", "Error"), ("hidden", "Warning"), ("second", "Error"));
+        var updated = AlertSnapshot(("first", "Error"), ("hidden", "Warning"), ("second", "Error"), ("new", "Error"));
+        presentation.GetSnapshotAsync("7d", Arg.Any<CancellationToken>()).Returns(initial, updated);
+        using var viewModel = CreateSubject(apiClient, presentation);
+        await viewModel.RefreshAsync();
+        viewModel.ApplyAlertFilter("Error");
+        viewModel.AlertScopeText.Should().Contain("2 visible").And.Contain("1 hidden");
+        viewModel.AcknowledgeVisibleText.Should().Contain("(2)");
+
+        var batch = viewModel.AcknowledgeAllAlertsAsync();
+        viewModel.IsAcknowledging.Should().BeTrue();
+        viewModel.CanAcknowledgeAlerts.Should().BeFalse();
+        await viewModel.AcknowledgeAlertAsync("second");
+        await viewModel.AcknowledgeAllAlertsAsync();
+        viewModel.ApplyAlertFilter("Warning");
+        await viewModel.RefreshAsync();
+        first.SetResult(true);
+        await batch;
+
+        viewModel.IsAcknowledging.Should().BeFalse();
+        viewModel.Alerts.Select(alert => alert.Id).Should().Equal("hidden");
+        viewModel.AcknowledgementStatus.Should().Contain("Error filter").And.Contain("Confirmed 2");
+        viewModel.ApplyAlertFilter("All");
+        viewModel.Alerts.Select(alert => alert.Id).Should().Equal("hidden", "new");
+        await apiClient.Received(1).AcknowledgeAnomalyAsync(DashboardEndpoint, "first", Arg.Any<CancellationToken>());
+        await apiClient.Received(1).AcknowledgeAnomalyAsync(DashboardEndpoint, "second", Arg.Any<CancellationToken>());
+        await apiClient.DidNotReceive().AcknowledgeAnomalyAsync(DashboardEndpoint, "hidden", Arg.Any<CancellationToken>());
+        await apiClient.DidNotReceive().AcknowledgeAnomalyAsync(DashboardEndpoint, "new", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AcknowledgeAllAlerts_StoppingKeepsUnconfirmedAndUnattemptedRows()
+    {
+        var apiClient = Substitute.For<IDataQualityApiClient>();
+        var active = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var token = CancellationToken.None;
+        apiClient.AcknowledgeAnomalyAsync(DashboardEndpoint, "ok", Arg.Any<CancellationToken>()).Returns(true);
+        apiClient.AcknowledgeAnomalyAsync(DashboardEndpoint, "pending", Arg.Do<CancellationToken>(ct => token = ct)).Returns(active.Task);
+        var presentation = Substitute.For<IDataQualityPresentationService>();
+        presentation.GetSnapshotAsync("7d", Arg.Any<CancellationToken>()).Returns(
+            AlertSnapshot(("ok", "Critical"), ("pending", "Critical"), ("later", "Critical")));
+        using var viewModel = CreateSubject(apiClient, presentation);
+        await viewModel.RefreshAsync();
+
+        var batch = viewModel.AcknowledgeAllAlertsAsync();
+        viewModel.CancelAcknowledgement();
+        token.IsCancellationRequested.Should().BeTrue();
+        active.SetCanceled(token);
+        await batch;
+
+        viewModel.Alerts.Select(alert => alert.Id).Should().Equal("pending", "later");
+        viewModel.AcknowledgementStatus.Should().Contain("Confirmed 1").And.Contain("Unconfirmed 1").And.Contain("Not attempted 1");
+        viewModel.IsAcknowledging.Should().BeFalse();
+        await apiClient.DidNotReceive().AcknowledgeAnomalyAsync(DashboardEndpoint, "later", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AcknowledgeAlert_LateRefreshCannotReintroduceConfirmedAlertAndOutageDisablesActions()
+    {
+        var apiClient = Substitute.For<IDataQualityApiClient>();
+        apiClient.AcknowledgeAnomalyAsync(DashboardEndpoint, "ok", Arg.Any<CancellationToken>()).Returns(true);
+        var presentation = Substitute.For<IDataQualityPresentationService>();
+        var initial = AlertSnapshot(("ok", "Error"), ("pending", "Warning"));
+        var delayed = new TaskCompletionSource<DataQualityPresentationSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        presentation.GetSnapshotAsync("7d", Arg.Any<CancellationToken>()).Returns(
+            Task.FromResult(initial), delayed.Task, Task.FromResult(new DataQualityPresentationSnapshot { AlertsUnavailable = true }));
+        using var viewModel = CreateSubject(apiClient, presentation);
+        await viewModel.RefreshAsync();
+
+        var refresh = viewModel.RefreshAsync();
+        await viewModel.AcknowledgeAlertAsync("ok");
+        delayed.SetResult(AlertSnapshot(("ok", "Error"), ("pending", "Warning"), ("new", "Critical")));
+        await refresh;
+
+        viewModel.Alerts.Select(alert => alert.Id).Should().Equal("pending", "new");
+        viewModel.UnacknowledgedText.Should().Be("2");
+        await viewModel.RefreshAsync();
+        viewModel.Alerts.Select(alert => alert.Id).Should().Equal("pending", "new");
+        viewModel.CanAcknowledgeAlerts.Should().BeFalse();
+        viewModel.AlertScopeText.Should().Contain("unavailable");
+        await viewModel.AcknowledgeAllAlertsAsync();
+        await apiClient.DidNotReceive().AcknowledgeAnomalyAsync(DashboardEndpoint, "pending", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AcknowledgeAlerts_ServiceChangeStopsBatchAndLateConfirmationCannotRemoveTheNewHostsAlert()
+    {
+        var apiClient = Substitute.For<IDataQualityApiClient>();
+        var active = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var token = CancellationToken.None;
+        apiClient.AcknowledgeAnomalyAsync(DashboardEndpoint, "same-id", Arg.Do<CancellationToken>(ct => token = ct))
+            .Returns(active.Task);
+        var presentation = Substitute.For<IDataQualityPresentationService>();
+        presentation.GetSnapshotAsync("7d", Arg.Any<CancellationToken>()).Returns(
+            AlertSnapshot(("same-id", "Critical"), ("later", "Critical")),
+            AlertSnapshot(("same-id", "Warning")));
+        using var viewModel = CreateSubject(apiClient, presentation);
+        await viewModel.StartAsync();
+        viewModel.SelectedAlert = viewModel.Alerts[0];
+        var batch = viewModel.AcknowledgeAllAlertsAsync();
+
+        SwitchService(apiClient);
+
+        if (System.Windows.Application.Current?.Dispatcher is { } dispatcher)
+            await dispatcher.InvokeAsync(() => { });
+        token.IsCancellationRequested.Should().BeTrue();
+        viewModel.Alerts.Should().BeEmpty();
+        viewModel.SelectedAlert.Should().BeNull();
+        viewModel.CanAcknowledgeAlerts.Should().BeFalse();
+        await viewModel.RefreshAsync();
+        active.SetResult(true);
+        await batch;
+
+        viewModel.Alerts.Should().ContainSingle(alert => alert.Id == "same-id" && alert.Severity == "Warning");
+        viewModel.CanAcknowledgeAlerts.Should().BeTrue();
+        viewModel.AcknowledgementStatus.Should().Contain("Previous connection").And.Contain("Not attempted 1");
+        await apiClient.DidNotReceive().AcknowledgeAnomalyAsync(
+            Arg.Any<ApiEndpointConfiguration>(), "later", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Refresh_ServiceSwitchDiscardsDashboardThatReturnsAfterTheSwitch()
+    {
+        var apiClient = Substitute.For<IDataQualityApiClient>();
+        var presentation = Substitute.For<IDataQualityPresentationService>();
+        var delayed = new TaskCompletionSource<DataQualityPresentationSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        presentation.GetSnapshotAsync("7d", Arg.Any<CancellationToken>()).Returns(
+            Task.FromResult(AlertSnapshot(("previous", "Critical"))), delayed.Task);
+        using var viewModel = CreateSubject(apiClient, presentation);
+        await viewModel.StartAsync();
+        var refresh = viewModel.RefreshAsync();
+
+        SwitchService(apiClient);
+        delayed.SetResult(AlertSnapshot(("late", "Error")));
+        await refresh;
+
+        viewModel.Alerts.Should().BeEmpty();
+        viewModel.CanAcknowledgeAlerts.Should().BeFalse();
+        viewModel.UnacknowledgedText.Should().Be("--");
+        await viewModel.AcknowledgeAllAlertsAsync();
+        await apiClient.DidNotReceive().AcknowledgeAnomalyAsync(
+            Arg.Any<ApiEndpointConfiguration>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    private static void SwitchService(IDataQualityApiClient apiClient)
+    {
+        var next = DashboardEndpoint with { BaseUrl = "https://other.invalid", Revision = 2 };
+        apiClient.Configuration.Returns(next);
+        apiClient.ServiceUrlChanged += Raise.EventWith(apiClient, new ServiceUrlChangedEventArgs
+        {
+            OldUrl = DashboardEndpoint.BaseUrl,
+            NewUrl = next.BaseUrl
+        });
+    }
+
+    [Fact]
+    public void ApplySymbolFilter_RebindsSelectedSymbolToItsUpdatedEvidence()
+    {
+        using var viewModel = CreateSubject();
+        var old = new SymbolQualityModel { Symbol = "SPY", Presentation = new DataQualitySymbolPresentation { Symbol = "SPY" } };
+        viewModel.SymbolQuality.Add(old);
+        viewModel.ApplySymbolFilter("SP");
+        viewModel.SelectedSymbolQuality = old;
+        var current = new SymbolQualityModel
+        {
+            Symbol = "SPY",
+            Presentation = new DataQualitySymbolPresentation { Symbol = "SPY", GapCount = 3 }
+        };
+        viewModel.SymbolQuality[0] = current;
+
+        viewModel.ClearSymbolFilter();
+
+        viewModel.SelectedSymbolQuality.Should().BeSameAs(current);
+        viewModel.DrilldownGapsText.Should().Be("3");
+    }
+
+    private static DataQualityPresentationSnapshot AlertSnapshot(params (string Id, string Severity)[] alerts) => new()
+    {
+        UnacknowledgedText = alerts.Length.ToString(),
+        AlertCountBadgeText = alerts.Length.ToString(),
+        IsAlertCountBadgeVisible = alerts.Length > 0,
+        Alerts = alerts.Select(alert => new DataQualityAlertPresentation
+        {
+            Id = alert.Id,
+            Symbol = "SPY",
+            Severity = alert.Severity,
+            AlertType = "StaleData"
+        }).ToArray()
+    };
+
+    private static DataQualityViewModel CreateSubject(
+        IDataQualityApiClient? apiClient = null,
+        IDataQualityPresentationService? presentationService = null)
+    {
+        apiClient ??= Substitute.For<IDataQualityApiClient>();
+        apiClient.Configuration.Returns(DashboardEndpoint);
         return new DataQualityViewModel(
-            StatusService.Instance,
             LoggingService.Instance,
             NotificationService.Instance,
             apiClient,
-            presentationService);
+            presentationService ?? new DataQualityPresentationService(apiClient));
     }
 
     private static T InvokePrivate<T>(object instance, string methodName, params object[] args)

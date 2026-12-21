@@ -128,9 +128,11 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
                    pik_interest_accrued_unpaid,
                    last_pik_capitalization_date,
                    prepaid_interest,
-                   unapplied_cash
-            from {Qualified("loan_servicing_projection")}
-            where loan_id = @loan_id;
+                   unapplied_cash,
+                   state.servicing_json::text
+            from {Qualified("loan_servicing_projection")} projection
+            join {Qualified("loan_state")} state on state.loan_id = projection.loan_id
+            where projection.loan_id = @loan_id;
             """;
         command.Parameters.AddWithValue("loan_id", loanId);
 
@@ -158,6 +160,8 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         var servicingRevision = reader.GetInt64(12);
         var pikInterestAccruedUnpaid = reader.GetDecimal(13);
         DateOnly? lastPikCapitalizationDate = reader.IsDBNull(14) ? null : DateOnly.FromDateTime(reader.GetDateTime(14));
+        var retained = JsonSerializer.Deserialize<LoanServicingStateDto>(reader.GetString(17), JsonOptions)
+            ?? throw new InvalidOperationException($"Unable to deserialize direct-lending servicing state for {loanId}.");
         await reader.CloseAsync().ConfigureAwait(false);
 
         var drawdownLots = await LoadDrawdownLotsCoreAsync(connection, loanId, ct).ConfigureAwait(false);
@@ -180,6 +184,10 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
             servicingRevision,
             revisions,
             accrualEntries,
+            Collateral: retained.Collateral,
+            UnamortizedDiscount: retained.UnamortizedDiscount,
+            UnamortizedPremium: retained.UnamortizedPremium,
+            IsPikToggled: retained.IsPikToggled,
             PikInterestAccruedUnpaid: pikInterestAccruedUnpaid,
             LastPikCapitalizationDate: lastPikCapitalizationDate,
             RateResetHistory: rateResetHistory.Count == 0 ? null : rateResetHistory,

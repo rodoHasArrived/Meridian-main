@@ -17,6 +17,80 @@ public sealed class SecurityMasterQueryServiceAsOfTests
     private static readonly DateTimeOffset T0 = new(2025, 1, 15, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task TradingParameters_RespectRecordingAndEffectiveBoundaries_WithoutCurrentLeakage()
+    {
+        var id = Guid.NewGuid();
+        var events = Substitute.For<ISecurityMasterEventStore>();
+        SecurityMasterEventEnvelope Change(int version, int recorded, int? valid, decimal? tick, int lot)
+        {
+            var projection = MakeProjection(id, "ACME", version) with
+            {
+                CommonTerms = JsonSerializer.SerializeToElement(new
+                {
+                    displayName = "ACME",
+                    currency = "USD",
+                    tickSize = tick,
+                    lotSize = lot,
+                    roundLotSize = 100
+                })
+            };
+            return MakeEnvelope(id, version, T0.AddDays(recorded), "ACME") with
+            {
+                Payload = JsonSerializer.SerializeToElement(projection, Meridian.Core.Serialization.SecurityMasterJsonContext.Default.SecurityProjectionRecord),
+                Metadata = JsonSerializer.SerializeToElement(new { validFrom = valid.HasValue ? T0.AddDays(valid.Value) : (DateTimeOffset?)null })
+            };
+        }
+
+        SecurityMasterEventEnvelope[] stream =
+        [
+            Change(1, 0, null, 0.01m, 1), // legacy event
+            Change(2, 1, 4, 0.05m, 5), // announced in advance
+            Change(3, 2, 1, 0.02m, 2), // backdated, only known on day two
+            Change(4, 4, 4, 0.10m, 10), // same activation and valid-from as v2
+            Change(5, 5, 1, 0.20m, 20), // cannot supersede the day-four period
+            Change(6, 6, 4, 0.25m, 25),
+            Change(7, 7, 7, null, 30)
+        ];
+        events.LoadAsync(id, Arg.Any<CancellationToken>()).Returns(stream);
+        var service = CreateService(events, MakeProjection(id, "Latest"));
+        var history = await service.GetTradingParameterHistoryAsync(id, T0.AddDays(8));
+        history.Select(row => row.AsOf).Should().Equal(new[] { 0, 2, 4, 6, 7 }.Select(day => T0.AddDays(day)));
+        history.Select(row => row.TickSize).Should().Equal(0.01m, 0.02m, 0.10m, 0.25m, null);
+        history.Select(row => row.LotSize).Should().Equal(1m, 2m, 10m, 25m, 30m);
+        history.Should().OnlyContain(row => row.RoundLotSize == 100);
+        (await service.GetTradingParameterHistoryAsync(id, T0.AddDays(3))).Should().HaveCount(2);
+        foreach (var row in history)
+        {
+            var at = row.AsOf.ToOffset(TimeSpan.FromHours(-5));
+            (await service.GetTradingParametersAsync(id, at)).Should().BeEquivalentTo(row);
+            var before = at.AddTicks(-1);
+            var expected = history.LastOrDefault(r => r.AsOf <= before);
+            var actual = await service.GetTradingParametersAsync(id, before);
+            actual.Should().BeEquivalentTo(expected is null ? null : expected with { AsOf = before });
+        }
+    }
+
+    [Fact]
+    public async Task TradingParameters_ProjectionOnly_IsAvailableForLiveExecutionOnly()
+    {
+        var id = Guid.NewGuid();
+        var store = Substitute.For<ISecurityMasterStore>();
+        var events = Substitute.For<ISecurityMasterEventStore>();
+        events.LoadAsync(id, Arg.Any<CancellationToken>()).Returns(Array.Empty<SecurityMasterEventEnvelope>());
+        store.GetDetailAsync(id, Arg.Any<CancellationToken>()).Returns(SecurityMasterMapping.ToDetail(MakeProjection(id, "ACME") with
+        {
+            CommonTerms = JsonSerializer.SerializeToElement(new { priceIncrement = 0.05m, minimumTradeIncrement = 10m })
+        }));
+        var service = new SecurityMasterQueryService(events, store,
+            new SecurityMasterAggregateRebuilder(events, Substitute.For<ISecurityMasterSnapshotStore>()));
+        (await service.GetTradingParametersAsync(id, T0)).Should().BeNull();
+        (await service.GetTradingParameterHistoryAsync(id, T0)).Should().BeEmpty();
+        var live = await service.GetCurrentTradingParametersAsync(id);
+        live!.TickSize.Should().Be(0.05m);
+        live.LotSize.Should().Be(10m);
+    }
+
+    [Fact]
     public async Task GetByIdAsOfAsync_ReturnsTermsFromTimestampEligibleEvents()
     {
         var securityId = Guid.NewGuid();

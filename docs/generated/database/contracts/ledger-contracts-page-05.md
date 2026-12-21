@@ -2,11 +2,19 @@
 
 # `ledger-contracts` data objects - page 5 of 9
 
-Objects 321-400 of 691. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 693. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_CurrencyMinorUnits["CurrencyMinorUnits"] {
+    }
+    class Meridian_Contracts_Ledger_DecideIntercompanyAccrualScheduleRequest["DecideIntercompanyAccrualScheduleRequest"] {
+        +IntercompanyAccrualScheduleActionDto Action
+        +long ExpectedVersion
+        +string? Reason
+        +Guid RequestId
+    }
     class Meridian_Contracts_Ledger_DecideIntercompanyConfirmationClosePolicyRequest["DecideIntercompanyConfirmationClosePolicyRequest"] {
         +IntercompanyConfirmationClosePolicyActionDto Action
         +long ExpectedVersion
@@ -435,14 +443,7 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_IntercompanyAgreementOverviewJsonContext["IntercompanyAgreementOverviewJsonContext"] {
     }
-    class Meridian_Contracts_Ledger_IntercompanyAgreementProposalChangesDto["IntercompanyAgreementProposalChangesDto"] {
-        +Guid AgreementId
-        +int? BaseAgreementVersion
-        +IReadOnlyList~IntercompanyAgreementFieldChangeDto~ Changes
-        +Guid ProposalId
-    }
-    class Meridian_Contracts_Ledger_IntercompanyAgreementTermsComparer["IntercompanyAgreementTermsComparer"] {
-    }
+    Meridian_Contracts_Ledger_DecideIntercompanyAccrualScheduleRequest --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleActionDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportCertificationDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportLineDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto
@@ -470,5 +471,4 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyAccrualScheduleWindowDto --> Meridian_Contracts_Ledger_IntercompanyAccrualScheduleOutcomeDto
     Meridian_Contracts_Ledger_IntercompanyAgreementOverviewDto --> Meridian_Contracts_Ledger_IntercompanyAgreementOverviewBookDto
     Meridian_Contracts_Ledger_IntercompanyAgreementOverviewDto --> Meridian_Contracts_Ledger_IntercompanyAgreementOverviewHeaderDto
-    Meridian_Contracts_Ledger_IntercompanyAgreementProposalChangesDto --> Meridian_Contracts_Ledger_IntercompanyAgreementFieldChangeDto
 ```

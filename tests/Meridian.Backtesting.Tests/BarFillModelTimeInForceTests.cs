@@ -30,6 +30,34 @@ public sealed class BarFillModelTimeInForceTests
 
     public static TheoryData<string> BarModels => new() { "midpoint", "impact" };
 
+    [Theory]
+    [InlineData(TimeInForce.ImmediateOrCancel)]
+    [InlineData(TimeInForce.FillOrKill)]
+    public void RejectedProposal_SpendsAnImmediateAttemptOnlyAfterTheStopTriggers(TimeInForce tif)
+    {
+        var order = MarketBuy(100, tif) with { Type = OrderType.StopMarket, StopPrice = 101m };
+        var model = Create("midpoint");
+        var waiting = model.TryFill(order, Bar(90m, 95m, 85m, 92m, 100_000));
+        BarTimeInForce.RemainingOrder(order, order, waiting).Should().Be(order);
+
+        var triggered = model.TryFill(order, Bar(100m, 102m, 99m, 101m, 100_000));
+        triggered.Fills.Should().ContainSingle();
+        BarTimeInForce.RemainingOrder(order, order, triggered).Should().BeNull();
+    }
+
+    [Fact]
+    public void RejectedSlices_KeepOnlyAcceptedEconomicsAndRetainTheTrigger()
+    {
+        var order = MarketBuy(100, TimeInForce.GoodTilCancelled) with { Type = OrderType.StopMarket, StopPrice = 101m };
+        var proposal = Create("midpoint").TryFill(order, Bar(100m, 102m, 99m, 101m, 100_000));
+        proposal.RemoveOrder.Should().BeTrue();
+        BarTimeInForce.RemainingOrder(order, order, proposal).Should().Be(order with { IsTriggered = true });
+
+        var accepted = order with { FilledQuantity = 40, CommissionCharged = 2m, FilledNotional = 4_040m };
+        BarTimeInForce.RemainingOrder(order, accepted, proposal).Should().Be(
+            accepted with { IsTriggered = true, Status = OrderStatus.PartiallyFilled });
+    }
+
     private static IFillModel Create(string model, decimal maxParticipationRate = 0m) => model switch
     {
         "midpoint" => new BarMidpointFillModel(new FixedCommissionModel(0m), slippageBasisPoints: 0m,

@@ -1,6 +1,7 @@
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Instruments.AssetOperations;
+using Actions = Meridian.FSharp.Ledger.CorporateActions;
 using ILivePositionCorporateActionAdjuster = Meridian.Contracts.SecurityMaster.ILivePositionCorporateActionAdjuster;
 
 namespace Meridian.Backtesting;
@@ -238,11 +239,7 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
             }
             var dividendAmount = dividendGroup.Sum(static action => action.DividendPerShare!.Value);
 
-            if (previousClose is not > 0m)
-                continue;
-
-            var factor = 1m - (dividendAmount / previousClose.Value);
-            if (factor is > 0m and <= 1m)
+            if (Actions.DividendFactor(previousClose, dividendAmount) is { } factor)
                 factors[dividendGroup.Key] = factor;
         }
 
@@ -357,8 +354,9 @@ public sealed class CorporateActionAdjustmentService : ICorporateActionAdjustmen
                 action.SplitRatio.HasValue &&
                 action.SplitRatio.Value != 0m)
             {
-                adjustedQuantity *= action.SplitRatio.Value;
-                adjustedCostBasis /= action.SplitRatio.Value;
+                var split = Actions.Split(adjustedQuantity, adjustedCostBasis, adjustedTotalCostBasis, action.SplitRatio.Value);
+                adjustedQuantity = split.Quantity;
+                adjustedCostBasis = split.UnitBasis;
                 appliedActions++;
             }
             else if (eventType == CorporateActionEventTypes.MergerAbsorption &&

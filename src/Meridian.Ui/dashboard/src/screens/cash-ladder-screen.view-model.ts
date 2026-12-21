@@ -10,11 +10,11 @@ import type {
 // currency), so all money is rendered through the currency-aware Intl formatter rather than a
 // dollar-only prefix — otherwise a EUR ladder would misleadingly show "$" amounts.
 function formatLadderAmount(value: number, currency: string): string {
-  return formatCurrency(value, { currency, minimumFractionDigits: 0 });
+  return formatCurrency(value, { currency, minimumFractionDigits: 0, maximumFractionDigits: 4 });
 }
 
 export function formatCashLadderThreshold(value: number, currency: string): string {
-  return formatLadderAmount(value, currency);
+  return formatCurrency(value, { currency, minimumFractionDigits: 0, maximumFractionDigits: 20 });
 }
 
 export function formatCashLadderDate(value: string): string {
@@ -36,7 +36,7 @@ function formatLadderSigned(value: number, currency: string): string {
     return VALUE_STATE_LABELS.unavailable;
   }
   const prefix = value > 0 ? "+" : "";
-  return `${prefix}${formatCurrency(value, { currency, minimumFractionDigits: 0 })}`;
+  return `${prefix}${formatCurrency(value, { currency, minimumFractionDigits: 0, maximumFractionDigits: 4 })}`;
 }
 
 function formatLadderCompact(value: number, currency: string): string {

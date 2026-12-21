@@ -1,6 +1,6 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-12-14
+**Date:** 2026-03-04 | **Updated:** 2026-12-20
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
@@ -8,7 +8,8 @@ strategy-run position accounting projection (2026-12-13); private-capital report
 strategy-run reconciliation position checks and continuity (2026-12-14);
 historical replay spool as UTF-8 bytes (2026-12-14);
 posted-ledger position reconciliation and month-over-month attribution (2026-12-15);
-book receipt evidence journal and expectation lookups (2026-12-15)
+book receipt evidence journal and expectation lookups (2026-12-15);
+ledger summary benchmark fixture ids (2026-12-20)
 
 ---
 
@@ -489,7 +490,32 @@ summaries from batch and single-read lookups.
 - `PortfolioReadService.BuildLookupRequests` filters every accounting position per symbol (string
   comparison without allocation; not measured).
 - At 20,000 journals the summary still costs 8.5× the 5,000-journal time for 4× the work; the
-  remainder was not attributed.
+  remainder was not attributed. Attributed on 2026-12-20 to the benchmark fixture; see "Ledger
+  Summary Benchmark Fixture Ids" below.
+
+---
+
+## Ledger Summary Benchmark Fixture Ids (2026-12-20)
+
+**Scope:** the unattributed growth item above. No product code changed.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| `LedgerSummaryReadBenchmarks` grew quadratically with symbols | The fixture's security ids were built from the symbol index. `Guid.GetHashCode` (XOR of four words) folded 1,000 of them into about 10 hash codes, so every dictionary keyed by a security `LedgerAccount` degraded to a scan | Ids are now a SHA-256 digest of the symbol, as production ids are random or digest-derived. `GlobalSetup` fails if fewer than 99% of the ids hash distinctly |
+
+Isolated in one process, a dictionary pass over the fixture's 2,000 security accounts (1,000
+symbols × 2) took 23.5 ms with the old ids against 1.6 ms with the new ones, and 89 ms against
+3.4 ms at 4,000 accounts. On the same product code, `Final` at 1,000 symbols fell from 123.7 ms to
+66–91 ms across three runs on a noisy shared host. Allocation was unchanged. The 2026-12-16
+absolute times include this collision cost. Its before/after ratios compared like with like.
+
+A follow-up change collapsed `IsValuation` to one pass per summary and per account, and halved the
+hash lookups per line in the projector. It produced no reproducible time gain (allocation −3%), so
+it was reverted. Evidence and method:
+[results/ledger-summary-fixture-ids-2026-12-20](results/ledger-summary-fixture-ids-2026-12-20/README.md).
+
+**Still open, not changed here.** `StrategyPositionAccountingProjector.Project` is still about half
+of the summary, and `AsOf` still re-posts the cut journal.
 
 ---
 
