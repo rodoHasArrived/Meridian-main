@@ -236,7 +236,8 @@ public sealed partial class StatementImportService
     }
 
     private async Task<StatementParseResult> ApplyReviewedDispositionsAsync(
-        StatementImportCommitRequest request, StatementParseResult parse, CancellationToken ct)
+        StatementImportCommitRequest request, StatementParseResult parse, CancellationToken ct,
+        Dictionary<int, string>? reasons = null)
     {
         if (string.IsNullOrWhiteSpace(request.ReviewId))
             return parse;
@@ -266,6 +267,7 @@ public sealed partial class StatementImportService
             }
             if (parse.TotalRetainedRows != parse.Records.Count || !row.CanExclude || !excluded.Add(row.NormalizedIndex))
                 throw new InvalidDataException("The row cannot be excluded or was dispositioned more than once.");
+            reasons?.Add(row.NormalizedIndex, decision.Reason);
         }
         return parse with { Records = parse.Records.Where((_, index) => !excluded.Contains(index)).ToArray() };
     }

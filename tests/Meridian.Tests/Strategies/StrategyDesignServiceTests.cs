@@ -365,14 +365,21 @@ public sealed class StrategyDesignServiceTests
 
     private static ScriptRunner BuildRunner()
     {
+        // The built-in designer template runs locally against synthetic data.
+        var options = Microsoft.Extensions.Options.Options.Create(new QuantScriptOptions
+        {
+            TrustedLocalExecution = true,
+            RequireHardResourceLimits = OperatingSystem.IsWindows(),
+            RunTimeoutSeconds = 10
+        });
         var compiler = new RoslynScriptCompiler(
-            Microsoft.Extensions.Options.Options.Create(new QuantScriptOptions()),
+            options,
             NullLogger<RoslynScriptCompiler>.Instance);
         return new ScriptRunner(
             compiler,
             Substitute.For<Meridian.QuantScript.Api.IQuantDataContext>(),
             new PlotQueue(),
-            Microsoft.Extensions.Options.Options.Create(new QuantScriptOptions { RunTimeoutSeconds = 10 }),
+            options,
             NullLogger<ScriptRunner>.Instance,
             null);
     }

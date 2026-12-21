@@ -339,3 +339,6 @@ provider-credentials.json
 # Why: Playwright MCP sessions write page snapshots and screenshots here
 # (.playwright-cli/ is ignored above). They are local scratch, not repo evidence.
 .playwright-mcp/
+
+# Machine-specific agent permissions
+/.claude/settings.local.json

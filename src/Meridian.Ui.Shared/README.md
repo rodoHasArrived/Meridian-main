@@ -11,6 +11,18 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+Submitting C# at `/api/quant/run` requires a separate `ExecuteResearchCode` grant.
+See [QuantScript isolation](../Meridian.QuantScript/README.md#isolated-execution-boundary).
+Independently authenticated callbacks, grant exchanges and shutdown requests accept at most
+64 KiB and 60 attempts per client IP and endpoint per minute. Larger bodies receive HTTP 413
+and excess requests receive HTTP 429.
+
+Maintenance `BackupPath` is relative to `<dataRoot>/backups`. An absolute path must remain
+inside that directory. Omit the option to retain adjacent recovery copies. Update any schedules
+using other paths before running them. Package imports use the storage root by default and accept
+custom destinations only under `imports/`. Package entries must use `data/`, `metadata/`,
+`scripts/`, `README.md` or `manifest.json`.
+
 `GET /api/backfill/providers?includeRoutes=true` uses the existing historical
 read or backfill permission to list routes for the authenticated tenant, including
 multi-source fallback when configured. Omitting the flag lists individual adapters

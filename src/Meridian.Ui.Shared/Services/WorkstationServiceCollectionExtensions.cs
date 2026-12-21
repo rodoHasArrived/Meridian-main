@@ -598,7 +598,10 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton(sp => new BankFeedTransportService(
             sp.GetRequiredService<IFundAccountService>(),
             sp.GetServices<IEtlSourceReader>(),
-            sp.GetService<IPlaidIngestionService>()));
+            sp.GetService<IPlaidIngestionService>(),
+            sp.GetService<StatementPublicationCoordinator>(),
+            sp.GetService<Meridian.FinancialOperations.Reconciliation.Connectors.StatementMappingProfileCatalog>(),
+            sp.GetService<Meridian.Contracts.Tenancy.IFundProfileTenancyRegistry>()));
         services.TryAddSingleton(sp => configuration.UsesEnvironment
             ? BrokeragePortfolioSyncOptions.Default
             : BrokeragePortfolioSyncOptions.Default with

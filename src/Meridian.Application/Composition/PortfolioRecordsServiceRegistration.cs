@@ -1,4 +1,6 @@
+using Meridian.Application.Integrations;
 using Meridian.Application.Tenancy;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Contracts.Tenancy;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
@@ -31,6 +33,10 @@ internal static class PortfolioRecordsServiceRegistration
             services.TryAddSingleton<IFundAccountStore, PostgresFundAccountStore>();
             services.TryAddSingleton<IFinancialSyncStore>(sp =>
                 (IFinancialSyncStore)sp.GetRequiredService<IFundAccountStore>());
+            services.TryAddSingleton<IStatementPublicationStore>(sp =>
+                (IStatementPublicationStore)sp.GetRequiredService<IFundAccountStore>());
+            services.TryAddSingleton<StatementPublicationCoordinator>();
+            services.TryAddSingleton<IStatementPublicationSink>(sp => sp.GetRequiredService<StatementPublicationCoordinator>());
             services.TryAddSingleton<PostgresFundAccountService>();
             services.TryAddSingleton<IFundAccountService>(sp => sp.GetRequiredService<PostgresFundAccountService>());
             services.TryAddSingleton<IAccountManagementService>(sp => sp.GetRequiredService<PostgresFundAccountService>());

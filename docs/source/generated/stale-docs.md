@@ -8,7 +8,7 @@ do_not_edit: true
 
 This report marks registered source modules whose code or README hashes differ from the reviewed baseline.
 
-- Stale modules: 31
+- Stale modules: 33
 - Removed module hash entries: 0
 
 | Module | Path | README | Reason |
@@ -31,11 +31,13 @@ This report marks registered source modules whose code or README hashes differ f
 | `SRC-FSHARP-DIRECTLENDING` | `src/Meridian.FSharp.DirectLending.Aggregates` | `src/Meridian.FSharp.DirectLending.Aggregates/README.md` | `readme_hash_drift` |
 | `SRC-FSHARP-LEDGER` | `src/Meridian.FSharp.Ledger` | `src/Meridian.FSharp.Ledger/README.md` | `source_hash_drift`, `readme_hash_drift` |
 | `SRC-FSHARP-TRADING` | `src/Meridian.FSharp.Trading` | `src/Meridian.FSharp.Trading/README.md` | `source_hash_drift`, `readme_hash_drift` |
+| `SRC-HOST` | `src/Meridian` | `src/Meridian/README.md` | `source_hash_drift` |
 | `SRC-INFRASTRUCTURE` | `src/Meridian.Infrastructure` | `src/Meridian.Infrastructure/README.md` | `source_hash_drift` |
 | `SRC-LEDGER` | `src/Meridian.Ledger` | `src/Meridian.Ledger/README.md` | `source_hash_drift`, `readme_hash_drift` |
 | `SRC-MCP` | `src/Meridian.Mcp` | `src/Meridian.Mcp/README.md` | `source_hash_drift`, `readme_hash_drift` |
 | `SRC-OPTIMIZATION` | `src/Meridian.Optimization` | `src/Meridian.Optimization/README.md` | `source_hash_drift`, `readme_hash_drift` |
 | `SRC-PROVIDER-SDK` | `src/Meridian.ProviderSdk` | `src/Meridian.ProviderSdk/README.md` | `source_hash_drift`, `readme_hash_drift` |
+| `SRC-QUANTSCRIPT` | `src/Meridian.QuantScript` | `src/Meridian.QuantScript/README.md` | `source_hash_drift`, `readme_hash_drift` |
 | `SRC-REPORTING-READMODELS` | `src/Meridian.Reporting.ReadModels` | `src/Meridian.Reporting.ReadModels/README.md` | `source_hash_drift` |
 | `SRC-RISK` | `src/Meridian.Risk` | `src/Meridian.Risk/README.md` | `source_hash_drift`, `readme_hash_drift` |
 | `SRC-STORAGE` | `src/Meridian.Storage` | `src/Meridian.Storage/README.md` | `source_hash_drift`, `readme_hash_drift` |

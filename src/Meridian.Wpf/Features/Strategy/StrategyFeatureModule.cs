@@ -80,6 +80,7 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
             var resolvedDataRoot = configService.ConfiguredDataRoot;
             return Microsoft.Extensions.Options.Options.Create(new Meridian.QuantScript.QuantScriptOptions
             {
+                TrustedLocalExecution = true,
                 DefaultDataRoot = resolvedDataRoot,
                 ScriptsDirectory = Path.Combine(AppContext.BaseDirectory, "scripts")
             });

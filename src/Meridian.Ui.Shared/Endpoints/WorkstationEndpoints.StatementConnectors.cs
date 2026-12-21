@@ -215,7 +215,12 @@ public static partial class WorkstationEndpoints
                 if (await RequireStatementReconciliationReportAccountOwnershipAsync(
                         account.AccountId.ToString("D"), institution, account.AccountCode, tenant, context, account)
                     .ConfigureAwait(false) is null)
-                    available.Add(new(account.AccountId, account.AccountCode, institution));
+                    available.Add(new(account.AccountId, account.AccountCode, institution)
+                    {
+                        SupportsBankPublication = account.AccountType == AccountTypeDto.Bank &&
+                            HasFundAccountEvidenceMutationPermission(context) &&
+                            context.RequestServices.GetService<Meridian.Application.Integrations.StatementPublicationCoordinator>() is not null
+                    });
             }
             return Results.Json(available.OrderBy(account => account.AccountCode, StringComparer.OrdinalIgnoreCase), jsonOptions);
         })
