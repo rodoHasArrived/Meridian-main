@@ -565,6 +565,8 @@ public static partial class WorkstationServiceCollectionExtensions
             EvidenceVaultAccountingProductionCertificationEvidenceAuthority>();
         services.TryAddSingleton<AccountingProductionCertificationCommandService>();
         services.TryAddSingleton<AccountingProductionReadinessService>();
+        services.AddDataProtection();
+        services.TryAddSingleton<Meridian.Storage.FundAccounts.IFinancialCursorProtector, FinancialCursorProtector>();
         services.TryAddSingleton(ResolvePlaidOptions);
         services.TryAddSingleton<IPlaidConnectionRepository>(sp =>
             new FilePlaidConnectionRepository(ResolveWorkstationDataDirectory(sp), sp.GetRequiredService<IAtomicFileWriter>()));

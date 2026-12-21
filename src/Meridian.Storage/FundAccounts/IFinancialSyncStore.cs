@@ -1,0 +1,28 @@
+using Meridian.Contracts.Integrations;
+
+namespace Meridian.Storage.FundAccounts;
+
+/// <summary>The host supplies a shared, persistent, purpose-isolated key ring for protected continuations.</summary>
+public interface IFinancialCursorProtector
+{
+    byte[] Protect(string scope, string cursor);
+    string Unprotect(string scope, byte[] value);
+}
+
+public sealed record FinancialSyncLease(FinancialSyncRequest Request, Guid RunId, Guid WorkerId, long Fence,
+    int Attempt, FinancialSyncCheckpoint Checkpoint);
+public sealed record FinancialSyncClaim(FinancialSyncRun Run, FinancialSyncLease? Lease);
+public sealed record FinancialRecovery(Guid RunId, long ExpectedVersion, bool Revalidate);
+
+/// <summary>Every mutating operation is bound to a scope and the live execution fence.</summary>
+public partial interface IFinancialSyncStore
+{
+    Task<FinancialSyncClaim> BeginAsync(FinancialSyncRequest request, FinancialRecovery? recovery, CancellationToken ct);
+    Task<FinancialSyncLease> RestartAsync(FinancialSyncLease lease, CancellationToken ct);
+    Task RenewAsync(FinancialSyncLease lease, CancellationToken ct);
+    Task StageAsync(FinancialSyncLease lease, FinancialSyncPage page, CancellationToken ct);
+    Task<IReadOnlyList<FinancialSyncPage>> ReadStagedAsync(FinancialSyncLease lease, CancellationToken ct);
+    Task<FinancialSyncRun> FailAsync(FinancialSyncLease lease, FinancialSyncStatus status, string code, CancellationToken ct);
+    Task<FinancialSyncRun?> FindAsync(FinancialSyncScope scope, Guid runId, CancellationToken ct);
+    Task<IReadOnlyList<FinancialSyncRun>> ListAsync(FinancialSyncScope scope, int offset, int limit, CancellationToken ct);
+}
