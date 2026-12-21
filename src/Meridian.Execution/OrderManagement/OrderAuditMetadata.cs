@@ -179,19 +179,6 @@ internal static class OrderAuditMetadata
         return $"{run}/{strategy}/{symbol}";
     }
 
-    internal static IReadOnlyDictionary<string, string>? BuildRiskWarningsAuditMetadata(
-        IReadOnlyList<string> warnings)
-    {
-        if (warnings.Count == 0)
-        {
-            return null;
-        }
-
-        var metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        AppendRiskWarningsMetadata(metadata, warnings);
-        return metadata;
-    }
-
     /// <summary>
     /// Serializes the whole decision into the rejection audit: the headline names one breach, but
     /// every rule is evaluated before a decision is taken, so a rejection can carry several.
