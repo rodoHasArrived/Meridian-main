@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import { PrivateCapitalLifecyclePanel } from "./private-capital-lifecycle-panel";
 import { buildCapitalRows } from "./private-capital-lifecycle.view-model";
-import type { privateCapitalApi } from "@/lib/api/private-capital-records.api";
+import type { privateCapitalApi } from "./private-capital-records.api";
 import type { PrivateCapitalPreview, PrivateCapitalRecordCommitment, PrivateCapitalRecords, PrivateCapitalSnapshot } from "@/types/private-capital.types";
 
 const evidence = { vaultId: "vault", documentId: "source", contentHash: "a".repeat(64) };
