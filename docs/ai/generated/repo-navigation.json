@@ -692,6 +692,7 @@
       "projectReferences": [
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.FSharp.Ledger",
         "Meridian.FSharp.Trading",
         "Meridian.Instruments",
         "Meridian.Platform",
@@ -844,6 +845,8 @@
         "Meridian.Contracts",
         "Meridian.Core",
         "Meridian.Execution.Sdk",
+        "Meridian.FSharp.Ledger",
+        "Meridian.FSharp.Trading",
         "Meridian.Ledger",
         "Meridian.Storage",
         "Meridian.Storage.Accounting"
@@ -1501,7 +1504,9 @@
       "keyContracts": [
         "src/Meridian.FSharp.Trading"
       ],
-      "projectReferences": [],
+      "projectReferences": [
+        "Meridian.Execution.Sdk"
+      ],
       "relatedDocs": [
         "docs/ai/claude/CLAUDE.fsharp.md"
       ]
@@ -1815,6 +1820,7 @@
       "projectReferences": [
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.FSharp.Ledger",
         "Meridian.FSharp.Trading",
         "Meridian.Instruments",
         "Meridian.Platform",
@@ -1923,6 +1929,8 @@
         "Meridian.Contracts",
         "Meridian.Core",
         "Meridian.Execution.Sdk",
+        "Meridian.FSharp.Ledger",
+        "Meridian.FSharp.Trading",
         "Meridian.Ledger",
         "Meridian.Storage",
         "Meridian.Storage.Accounting"
@@ -1976,7 +1984,9 @@
       "area": "source",
       "catalogued": true,
       "subsystem": "domain-ledger-fsharp",
-      "projectReferences": []
+      "projectReferences": [
+        "Meridian.Execution.Sdk"
+      ]
     },
     {
       "name": "Meridian.FinancialOperations",
@@ -3681,6 +3691,11 @@
     },
     {
       "from": "Meridian.Backtesting",
+      "to": "Meridian.FSharp.Ledger",
+      "reason": "Meridian.Backtesting references Meridian.FSharp.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.Backtesting",
       "to": "Meridian.FSharp.Trading",
       "reason": "Meridian.Backtesting references Meridian.FSharp.Trading directly via project reference."
     },
@@ -3821,6 +3836,16 @@
     },
     {
       "from": "Meridian.Execution",
+      "to": "Meridian.FSharp.Ledger",
+      "reason": "Meridian.Execution references Meridian.FSharp.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.Execution",
+      "to": "Meridian.FSharp.Trading",
+      "reason": "Meridian.Execution references Meridian.FSharp.Trading directly via project reference."
+    },
+    {
+      "from": "Meridian.Execution",
       "to": "Meridian.Ledger",
       "reason": "Meridian.Execution references Meridian.Ledger directly via project reference."
     },
@@ -3868,6 +3893,11 @@
       "from": "Meridian.FSharp.DirectLending.Aggregates",
       "to": "Meridian.FSharp",
       "reason": "Meridian.FSharp.DirectLending.Aggregates references Meridian.FSharp directly via project reference."
+    },
+    {
+      "from": "Meridian.FSharp.Trading",
+      "to": "Meridian.Execution.Sdk",
+      "reason": "Meridian.FSharp.Trading references Meridian.Execution.Sdk directly via project reference."
     },
     {
       "from": "Meridian.FinancialOperations",

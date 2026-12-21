@@ -1005,49 +1005,11 @@ public sealed partial class BacktestEngine(
                     pendingOrders.Add(contingentOrder);
             }
 
-            // The fill model decides when an order stops working: an immediate-or-cancel or
-            // fill-or-kill order that takes what its first executable event offers is cancelled,
-            // not left to fill on a later one. An immediate order whose fills this account
-            // rejected has had its one attempt as well.
-            var cancelledByModel = result.RemoveOrder
-                && result.UpdatedOrder.HasEndedUnfilled();
-            var immediateAttemptSpent = result.Fills.Count > 0
-                && order.TimeInForce is TimeInForce.ImmediateOrCancel or TimeInForce.FillOrKill;
-            var stopsWorking = cancelledByModel || immediateAttemptSpent;
-
-            if (acceptedFilledQuantity == 0)
-            {
-                if (stopsWorking)
-                {
-                    filled.Add(order.OrderId);
-                    continue;
-                }
-
-                // Preserve trigger activation even when all generated fills were rejected.
-                pendingOrders[i] = result.WasTriggered
-                    ? order with { IsTriggered = true }
-                    : order;
-                continue;
-            }
-
-            var updatedOrder = order with
-            {
-                FilledQuantity = order.FilledQuantity + acceptedFilledQuantity,
-                CommissionCharged = order.CommissionCharged + acceptedCommission,
-                FilledNotional = order.FilledNotional + acceptedNotional,
-                Status = order.RemainingQuantity - Math.Abs(acceptedFilledQuantity) == 0
-                    ? OrderStatus.Filled
-                    : OrderStatus.PartiallyFilled,
-                IsTriggered = result.UpdatedOrder.IsTriggered
-            };
-
-            if (updatedOrder.IsComplete || stopsWorking)
-            {
+            var updatedOrder = BarTimeInForce.RemainingOrder(order, commissionOrder, result);
+            if (updatedOrder is null)
                 filled.Add(order.OrderId);
-                continue;
-            }
-
-            pendingOrders[i] = updatedOrder;
+            else
+                pendingOrders[i] = updatedOrder;
         }
 
         if (strategy is Meridian.Backtesting.Sdk.Strategies.IBacktestOrderTerminationObserver observer)
