@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-20
+**Reviewed:** 2026-12-21
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -395,6 +395,46 @@ Deferred candidates from the audits (not changed here):
 | Five `benchmarks/*` probe projects | Outside `Meridian.sln` and built by no workflow. |
 | Duplicate make targets | `collect-debug-minimal`, `doctor-fix`, `diagnose-build` and `install-docker` repeat another target's recipe. |
 | Reporting helpers in `Meridian.Ui.Shared` | `ResolveReportWriterGridValidationChecks` (3 copies), `EnsureNoDuplicateProperties` / `EnsureLegacyRootShape` (2 each) and the strategy-briefing formatters shared by the web endpoint and the WPF service. |
+
+### 2026-12-21 second pass: shared rollout rules, small duplicate helpers and unrun script suites
+
+Baseline `d9348c87`. The first 2026-12-21 pass is pull request #4549 (report-writer grid checks,
+unused package references, make targets); nothing below repeats it. Candidates came from a rerun
+of the identical-static-helper scan (310 groups across `src`) and from running the Python suites
+that no lane discovered.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `MissingCanonicalProductionDimensions` | 93 identical lines in `AccountingMigrationRunArtifactStore` (refuses to retain a certified dimensional backfill without full coverage) and `AccountingProductionReadinessService` (reports the same gap for retained artifacts). Two copies of the list of eighteen canonical production dimensions. | Consolidated into `Meridian.Ui.Shared.Services.AccountingMigrationRolloutRules`. Names, order and messages are unchanged; `AccountingMigrationRolloutRulesTests` pins them. |
+| `MigrationKindCode` | Two identical copies (readiness and run execution) of the code retained in issue codes, run identifiers and `evidence://migration/...` references. | `AccountingMigrationRolloutRules.KindCode`. The test pins each code and fails when a new kind has no explicit code. |
+| `NormalizeLimit`, `DefaultRecentRunLimit`, `MaxRecentRunLimit` | Four identical copies in the provider-integration monitoring, staging-review, quarantine-review and identity-preview services. | `ProviderIntegrationRecentRunLimit` (`Default`, `Max`, `Normalize`). |
+| `UniqueSheetName`, `SanitizeSheetName` | Identical in `ClientGradeReportRenderer` and `FinancialReportDocumentRenderer`. | `Meridian.Documents.ExcelSheetNames`; `ExcelSheetNamesTests` pins the 31-character rule. |
+| `TryResolveFundProfileIdFromFundEventId` | Identical in `EvidenceSubjectResolver` and `PrivateCapitalFundEventEvidenceContributor`. | Moved to the existing `EvidenceContributionHelpers`. |
+| `GetArgValue` | Private copies in `DeploymentContext` and `StartupSummary` beside the public `CliModeResolver.GetArgValue` in the same folder. | Both call `CliModeResolver.GetArgValue`. |
+| `build/scripts/tests`, `build/scripts/docs/tests`, `build/scripts/ai/tests` | Of 30 Python test modules (298 tests), 28 ran in no lane: `run-script-tests.py` discovered only `tests/scripts`, and two workflows each run one module by name. Open since the 2026-12-07 review. Run by hand, two tests failed: seven dated plan and review documents had no row in their owning register. | `run-script-tests.py` now visits the three directories after `tests/scripts`, each through a fresh runner process because four module names repeat. `test_run_script_tests.py` fails when a `tests` directory under `build/` is outside the lane. The seven rows are added to `docs/engineering/blueprints/README.md` and `docs/product/review-history.md`. This adds checks to the `verify-workflows` lane: a CI change for owner review. |
+| `AccountingReportPackageService.EvidenceReferencesReportIdentifier` | Found by review of the boundary matchers: this copy of `IsEvidenceTokenBoundary` had no guard for an index before the start, so an evidence link that begins with the package, certification or period identifier read `reference[-1]` and threw `IndexOutOfRangeException`. The copies in `ManualJournalEntryWorkbenchService` and `AccountingSystemIntegrationService` have the guard. | Fixed: the start of the link is a boundary. `AccountingReportPackageEvidenceIdentifierTests` covers it. |
+| `.agents/skills/fluentassertions/` | FluentAssertions 8.12.1 copies its own agent skill into the checkout on every local build (its `buildTransitive` target skips build servers). `check-ai-inventory` then reports drift and `regen` fails locally. | `Directory.Build.props` sets the package's documented opt-out, `FluentAssertionsSkill=false`. |
+
+`SharedRuleOwnershipRatchetTests` fails when a source file other than the owner declares one of
+the removed helpers again under its old name. Like the PostgreSQL identifier ratchet it is a
+tripwire for the spellings found so far, not a proof: the same rule under a new name passes.
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `MigrationKindLabel` in the same two services | The copies differ: readiness says "Ledger-book migration scope" and "Close and reporting evidence migration", run execution says "Ledger-book scope" and "Close and reporting evidence". | Retain both; each is display text for its own message. |
+| `ReferencesScopedValue` / `IsEvidenceTokenBoundary` | Six matchers decide whether an evidence link names a scope value. The loop is identical in `AccountingMigrationRunArtifactStore`, `AccountingReportPackageService` and `AccountingPostingCandidatePostService`, but the boundary sets are not: the posting service does not treat `:` as the end of a value, `ManualJournalEntryWorkbenchService` and `AccountingMigrationRunExecutionService` also accept `=`, and `AccountingSystemIntegrationService` uses a different search. | Retain. One shared matcher changes which evidence links a posting or certification accepts. Candidate for a reviewed accounting change that first decides the boundary set. |
+| `FirstNonEmpty` in five corporate-action providers | Finnhub, Nasdaq Data Link and Twelve Data trim the value; Alpha Vantage and Tiingo return it untrimmed. | Retain; merging changes parsed provider values. |
+| `EnsureEnvironmentDefaults` in seven `*Startup` classes (an eighth, `DirectLendingStartup`, also calls the Security Master one) | Six lines each that default one schema variable. | Retain; a shared helper saves little and hides which variable each domain owns. |
+| `BuildUniqueSheetNames` / `SanitizeSheetName` in `Meridian.Ledger.BuiltInLedgerReportBinaryRenderer` | A third copy of the worksheet-name rule, one layer below `Meridian.Documents`. `XlsxWorkbookWriter.SanitizeSheetName` in `Meridian.Storage` is a different variant. | Deferred: one owner means a public type in `Meridian.Ledger` or a new friend assembly. |
+| Structured-export helpers in `FundOperationsWorkspaceReadService.StructuredExports` and `ReportPackRunReadService` | `BuildStructuredExportValidationChecks`, `ComputeStructuredExportRowHash`, `ResolveStructuredExportRowKey` and `BuildStructuredRow` are identical pairs. | Deferred: pull request #4549 edits `ReportPackRunReadService`. Take after it lands. |
+
+Sharper detail on a deferred item:
+
+| Area | Finding |
+| --- | --- |
+| Environment name resolution | Ten sites, not five. `HostStartup`, `ProductionServiceRegistrationPolicy.IsProductionEnvironment` and `NyseCredentialAccessPolicy` read `ASPNETCORE_ENVIRONMENT` first; `StorageFeatureRegistration.IsInMemoryGovernanceProfileEnabled` and `DemoWorkspaceCli` read `DOTNET_ENVIRONMENT` first; `ConfigurationResolutionRules` and `DeploymentContext` read `MDC_ENVIRONMENT` then `DOTNET_ENVIRONMENT`; `UserProfileRegistry` and `FileProviderCredentialStore` accept either variable saying Development or Test; the WPF fallback host reads `DOTNET_ENVIRONMENT` only. With `DOTNET_ENVIRONMENT=Development` and `ASPNETCORE_ENVIRONMENT=Production` the host environment is Production and `IsProductionEnvironment` is true, while the in-memory governance opt-in check and the two development-like checks see Development. Not traced: what each permissive answer then allows. These are fail-closed security decisions, so unifying them needs owner review and is not cleanup. |
 
 ## Removal Rules
 
