@@ -832,9 +832,9 @@ BARE_REF = re.compile(r"var\(\s*(--[a-zA-Z0-9-]+)\s*\)")
 
 # Each track is self-contained: the browser workstation does not import the package's
 # stylesheets, so a token the package declares is not available to it. Paths are resolved
-# from an explicit base, because the package also carries a governance snapshot at
-# `<package>/src/Meridian.Ui/...` — a frozen pre-restyle copy owned by
-# governance-baseline.json, which must not be read as the live workstation track.
+# from the repository root, never from inside the package: the package once carried a frozen
+# pre-restyle copy at `<package>/src/Meridian.Ui/...`, and a path resolved against the package
+# would read a stale stylesheet as the live workstation track.
 PACKAGE_TRACK = ["tokens/colors.css", "tokens/colors-dark.css", "tokens/theme.css"]
 WORKSTATION_TRACK = ["src/Meridian.Ui/dashboard/src/styles/index.css"]
 
@@ -1648,9 +1648,7 @@ CATALOG_RGB = re.compile(r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s
 def check_catalog_palette(root: Path) -> list[str]:
     """No superseded-identity colour may render from the catalogue.
 
-    Scans literals, not tokens: the swatch sheets paint inline, so a token sweep never saw
-    them. `src/Meridian.Ui/...` under the package is out of scope on purpose — it is the
-    frozen pre-restyle snapshot governance-baseline.json owns, not a surface that renders.
+    Scans literals, not tokens: the swatch sheets paint inline, so a token sweep never saw them.
     """
     failures: list[str] = []
     scanned = files = 0
