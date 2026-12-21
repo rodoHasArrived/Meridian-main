@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { PanelReload } from "@/components/ui/panel-reload";
 import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
-import { privateCapitalApi } from "@/lib/api/private-capital-records.api";
+import { privateCapitalApi } from "./private-capital-records.api";
 import { ApiError } from "@/lib/api-errors";
 import { formatTaxDecimal, isTaxDecimalText } from "@/lib/ledger-tax-results-format";
 import { buildCapitalRows, capitalBarWidth, capitalMeasures } from "./private-capital-lifecycle.view-model";

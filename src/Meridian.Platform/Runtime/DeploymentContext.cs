@@ -173,22 +173,12 @@ public sealed record DeploymentContext
 
     private static int ParseHttpPort(string[] args)
     {
-        var portValue = GetArgValue(args, "--http-port");
+        var portValue = CliModeResolver.GetArgValue(args, "--http-port");
         return int.TryParse(portValue, out var port) ? port : 8080;
     }
 
     private static bool HasFlag(string[] args, string flag)
         => args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
-
-    private static string? GetArgValue(string[] args, string key)
-    {
-        for (var i = 0; i < args.Length - 1; i++)
-        {
-            if (args[i].Equals(key, StringComparison.OrdinalIgnoreCase))
-                return args[i + 1];
-        }
-        return null;
-    }
 
     private static string? GetEnvironmentName()
     {

@@ -1,4 +1,3 @@
-using System.Text;
 using ClosedXML.Excel;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -129,7 +128,7 @@ public sealed class ClientGradeReportRenderer
 
             if (model.HeaderFields.Count > 0)
             {
-                var summary = workbook.Worksheets.Add(UniqueSheetName("Summary", usedNames));
+                var summary = workbook.Worksheets.Add(ExcelSheetNames.Unique("Summary", usedNames));
                 WriteHeaderCells(summary, ["Field", "Value"]);
                 var summaryRow = 2;
                 foreach (var field in model.HeaderFields)
@@ -145,7 +144,7 @@ public sealed class ClientGradeReportRenderer
 
             foreach (var table in model.Tables)
             {
-                var sheet = workbook.Worksheets.Add(UniqueSheetName(table.Title, usedNames));
+                var sheet = workbook.Worksheets.Add(ExcelSheetNames.Unique(table.Title, usedNames));
                 WriteHeaderCells(sheet, table.Headers);
                 var rowNumber = 2;
                 foreach (var row in table.Rows)
@@ -161,7 +160,7 @@ public sealed class ClientGradeReportRenderer
             }
 
             if (!workbook.Worksheets.Any())
-                workbook.Worksheets.Add(UniqueSheetName("Report", usedNames));
+                workbook.Worksheets.Add(ExcelSheetNames.Unique("Report", usedNames));
 
             workbook.Properties.Author = "Meridian";
             workbook.Properties.Title = model.Title;
@@ -291,31 +290,5 @@ public sealed class ClientGradeReportRenderer
                 }
             }
         });
-    }
-
-    private static string UniqueSheetName(string title, HashSet<string> used)
-    {
-        var baseName = SanitizeSheetName(title);
-        var candidate = baseName;
-        var suffix = 2;
-        while (!used.Add(candidate))
-        {
-            // Trim to 25 so even a long suffix keeps the name within Excel's 31-char limit.
-            var trimmed = baseName.Length > 25 ? baseName[..25] : baseName;
-            candidate = $"{trimmed} {suffix++}";
-        }
-
-        return candidate;
-    }
-
-    private static string SanitizeSheetName(string title)
-    {
-        var builder = new StringBuilder(title.Length);
-        foreach (var character in title)
-            builder.Append(character is '\\' or '/' or '?' or '*' or '[' or ']' or ':' ? ' ' : character);
-        var cleaned = builder.ToString().Trim();
-        if (cleaned.Length == 0)
-            cleaned = "Sheet";
-        return cleaned.Length > 31 ? cleaned[..31] : cleaned;
     }
 }

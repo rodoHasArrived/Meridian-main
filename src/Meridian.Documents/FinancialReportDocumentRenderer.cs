@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using ClosedXML.Excel;
 using Meridian.Ledger;
 using QuestPDF.Fluent;
@@ -276,7 +275,7 @@ public sealed class FinancialReportDocumentRenderer : ILedgerReportBinaryRendere
 
     private static void WriteGenericSheet(XLWorkbook workbook, LedgerReportTable table, HashSet<string> usedNames)
     {
-        var sheet = workbook.Worksheets.Add(UniqueSheetName(table.Title, usedNames));
+        var sheet = workbook.Worksheets.Add(ExcelSheetNames.Unique(table.Title, usedNames));
         var headerRow = sheet.Row(1);
         for (var column = 0; column < table.Headers.Count; column++)
         {
@@ -312,7 +311,7 @@ public sealed class FinancialReportDocumentRenderer : ILedgerReportBinaryRendere
         PartnersCapitalStatementLayout layout,
         HashSet<string> usedNames)
     {
-        var sheet = workbook.Worksheets.Add(UniqueSheetName("Partners' Capital", usedNames));
+        var sheet = workbook.Worksheets.Add(ExcelSheetNames.Unique("Partners' Capital", usedNames));
 
         for (var column = 0; column < PartnersCapitalSheetColumns.Length; column++)
         {
@@ -396,32 +395,6 @@ public sealed class FinancialReportDocumentRenderer : ILedgerReportBinaryRendere
     private static string Money(decimal value) => value.ToString(MoneyNumberFormat, CultureInfo.InvariantCulture);
 
     private static string Percent(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture) + "%";
-
-    private static string UniqueSheetName(string title, HashSet<string> used)
-    {
-        var baseName = SanitizeSheetName(title);
-        var candidate = baseName;
-        var suffix = 2;
-        while (!used.Add(candidate))
-        {
-            // Trim to 25 so even a long suffix keeps the name within Excel's 31-char limit.
-            var trimmed = baseName.Length > 25 ? baseName[..25] : baseName;
-            candidate = $"{trimmed} {suffix++}";
-        }
-
-        return candidate;
-    }
-
-    private static string SanitizeSheetName(string title)
-    {
-        var builder = new StringBuilder(title.Length);
-        foreach (var character in title)
-            builder.Append(character is '\\' or '/' or '?' or '*' or '[' or ']' or ':' ? ' ' : character);
-        var cleaned = builder.ToString().Trim();
-        if (cleaned.Length == 0)
-            cleaned = "Sheet";
-        return cleaned.Length > 31 ? cleaned[..31] : cleaned;
-    }
 
     private static string Shorten(string value) => value.Length <= 16 ? value : value[..16];
 }

@@ -213,6 +213,10 @@ its validation, then `merge-vitest-shards.mjs --expected-shards 1`, which reject
 every dashboard test file in the checkout ran exactly once with no failure. It publishes
 `meridian-ci-browser-<run>-<attempt>`. `vitest-files.mjs` is the single definition of the
 test-file roster for both the runner and the verdict. No change classification may skip it.
+When a batch fails, the runner names each failed test (or test file that did not load) from the
+batch's Vitest JSON report: up to ten `::error` annotations on the file, a `#### Failed tests`
+table in the job summary, and `failedTests`/`failedTestTotal` in both summary files. The verdict
+is unchanged; these fields only appear when something failed.
 
 `run-dotnet-ci-tests.py --shard K/N` and `run-vitest-stable.mjs --shard K/N` still derive
 deterministic disjoint slices. To shard again when runner capacity allows, restore a shard

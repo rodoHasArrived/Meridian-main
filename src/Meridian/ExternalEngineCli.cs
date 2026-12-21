@@ -84,9 +84,13 @@ internal static class ExternalEngineCli
         Console.WriteLine();
         Console.WriteLine($"NautilusTrader: {(availability.IsAvailable ? "available" : "not available")} — {availability.Detail}");
         Console.WriteLine();
-        Console.WriteLine("Broker fee schedules (use with --fee-quote --schedule <id>)");
+        Console.WriteLine("Broker fee schedules (use with --fee-quote --schedule <id>; a BrokerSchedule preset pins id and version)");
         foreach (var schedule in BrokerFeeScheduleCatalog.All)
-            Console.WriteLine($"  {schedule.Id,-36} {schedule.DisplayName} [{schedule.Version}]");
+        {
+            var refusal = BrokerFeeScheduleSelection.EquityRefusal(schedule);
+            Console.WriteLine($"  {schedule.Id,-36} {schedule.DisplayName} [{schedule.Version}] "
+                + (refusal is null ? "native backtest: US equities" : "quotes only"));
+        }
         return 0;
     }
 

@@ -3,7 +3,9 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile, appendFile, mkdtemp } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
-import { readEvidence, identityDigest } from "./vitest-evidence.mjs";
+import {
+  readEvidence, identityDigest, failedTests, failedTestAnnotations, failedTestsMarkdown, FAILED_TEST_LIMIT
+} from "./vitest-evidence.mjs";
 import { findTestFiles, applyShard, toPosixPath } from "./vitest-files.mjs";
 
 const root = process.cwd();
@@ -48,20 +50,30 @@ for (const result of results) {
   for (const key of Object.keys(counts)) counts[key] += result.evidence?.counts[key] ?? 0;
 }
 const identities = results.flatMap(result => result.evidence?.identities ?? []);
+// Diagnostics only: the verdict above already failed these batches.
+const failedTestTotal = results.reduce((total, result) => total + (result.failedTestTotal ?? 0), 0);
+const failedTestList = results.flatMap(result => result.failedTests ?? []).slice(0, FAILED_TEST_LIMIT);
 const summary = { counts, testIdentityDigest: identities.length ? identityDigest(identities) : null,
   testSeconds: (performance.now() - started) / 1000, exitCode, batchSize, workers: 2,
   shard: shard ?? null,
   commitSha: process.env.GITHUB_SHA, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT,
-  cacheHit: process.env.MERIDIAN_DEPENDENCY_CACHE_HIT ?? "not reported", queueSeconds: null, results };
+  cacheHit: process.env.MERIDIAN_DEPENDENCY_CACHE_HIT ?? "not reported", queueSeconds: null, results,
+  ...(failedTestTotal ? { failedTests: failedTestList, failedTestTotal } : {}) };
 await writeFile(path.join(outputRoot, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
 const markdown = ["### Browser test evidence", "", `Tests: ${JSON.stringify(counts)}; test execution: ${summary.testSeconds.toFixed(3)}s`,
   `Run attempt: ${summary.runAttempt ?? "local"}; dependency cache hit: ${summary.cacheHit}`,
   "Queue time is reported separately by ci-metrics.py after the run completes.", "",
   "| Batch | Duration (s) | Result |", "| --- | ---: | --- |",
   ...results.map((r, i) => `| ${i + 1} | ${r.seconds.toFixed(3)} | ${r.error ?? r.exitCode} |`), "",
+  ...failedTestsMarkdown(failedTestList, { total: failedTestTotal }),
   "Reproduce: `bash scripts/ci.sh --lane verify-browser`", ""].join("\n");
 await writeFile(path.join(outputRoot, "summary.md"), markdown);
 if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, markdown);
+if (process.env.GITHUB_ACTIONS === "true") {
+  // Annotation paths are repository-relative so they attach to the file on the pull request.
+  const filePrefix = `${toPosixPath(path.relative(path.resolve(root, "../../.."), root))}/`;
+  for (const line of failedTestAnnotations(failedTestList, { total: failedTestTotal, filePrefix })) console.log(line);
+}
 process.exit(exitCode);
 
 async function runBatch(vitestArgs, files) {
@@ -69,12 +81,16 @@ async function runBatch(vitestArgs, files) {
   const batchStart = performance.now();
   const code = await runVitest([...vitestArgs, "--reporter=default", "--reporter=json", `--outputFile=${report}`]);
   const result = { files, report, seconds: (performance.now() - batchStart) / 1000, exitCode: code };
+  let parsed;
   try {
-    result.evidence = readEvidence(JSON.parse(await readFile(report, "utf8")), root, files);
+    parsed = JSON.parse(await readFile(report, "utf8"));
+    result.evidence = readEvidence(parsed, root, files);
   } catch (error) {
     result.error = error.message;
     result.exitCode ||= 1;
     console.error(`[dashboard-test-runner] Invalid evidence: ${error.message}`);
+    const { failures, total } = failedTests(parsed, root);
+    if (total) Object.assign(result, { failedTests: failures, failedTestTotal: total });
   }
   results.push(result);
   return result.exitCode;
