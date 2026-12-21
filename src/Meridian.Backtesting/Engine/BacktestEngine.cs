@@ -379,7 +379,7 @@ public sealed partial class BacktestEngine(
                 continue;
             // Cancellations requested at an earlier day end take effect before this event can
             // fill anything.
-            ApplyStrategyCancellations(ctx, pendingOrders, strategy);
+            ApplyStrategyCancellations(ctx, pendingOrders, strategy, dayAttempts);
 
             // Dispatch to strategy
             DispatchEvent(strategy, ctx, evt);
@@ -395,7 +395,7 @@ public sealed partial class BacktestEngine(
             // seeing the event, so it cannot pre-empt the fills the event itself produced: an
             // order already working traded during the bar, before its close was known. It stops
             // whatever is left from here on.
-            ApplyStrategyCancellations(ctx, pendingOrders, strategy);
+            ApplyStrategyCancellations(ctx, pendingOrders, strategy, dayAttempts);
         }
 
         // Final day-end for the last processed day and any remaining asset-event-only dates.
@@ -972,16 +972,20 @@ public sealed partial class BacktestEngine(
         decimal maxParticipationRate,
         OrderBookReplayPolicy? bookPolicy)
     {
+        if (pendingOrders.Count == 0)
+            return;
+
         var filled = new List<Guid>();
-        // With a participation cap, every working order in the symbol draws on one budget for
-        // the bar, visited in price-time priority. Without one the historical newest-first walk
-        // is kept unchanged.
+        // Only shared budgets need a priority sort. Fix the visit count up front
+        // so contingent orders cannot trade on the event that created them.
         var budget = ParticipationBudget.ForEvent(evt, maxParticipationRate);
-        var visitOrder = budget is null && depth is null
-            ? Enumerable.Range(0, pendingOrders.Count).Reverse().ToArray()
+        var priority = budget is null && depth is null
+            ? null
             : ParticipationBudget.PriorityOrder(pendingOrders, evt.EffectiveSymbol);
-        foreach (var i in visitOrder)
+        var visits = priority?.Count ?? pendingOrders.Count;
+        for (var visit = 0; visit < visits; visit++)
         {
+            var i = priority is null ? visits - visit - 1 : priority[visit];
             var order = pendingOrders[i];
             if (!order.Symbol.Equals(evt.EffectiveSymbol, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -1002,9 +1006,6 @@ public sealed partial class BacktestEngine(
                     : depth is not null)
                     continue;
             }
-            if (fillTiming == FillTiming.NextBar && order.TimeInForce == TimeInForce.Day &&
-                evt.Payload is HistoricalBar or LOBSnapshot)
-                dayAttempts.Add(order.OrderId);
 
             BookSweep? sweep = null;
             var result = depth is not null && model is OrderBookFillModel book
@@ -1084,9 +1085,17 @@ public sealed partial class BacktestEngine(
 
             var updatedOrder = BarTimeInForce.RemainingOrder(order, commissionOrder, result);
             if (updatedOrder is null)
+            {
+                dayAttempts.Remove(order.OrderId);
                 filled.Add(order.OrderId);
+            }
             else
+            {
+                if (fillTiming == FillTiming.NextBar && order.TimeInForce == TimeInForce.Day &&
+                    evt.Payload is HistoricalBar or LOBSnapshot)
+                    dayAttempts.Add(order.OrderId);
                 pendingOrders[i] = updatedOrder;
+            }
         }
 
         if (strategy is Meridian.Backtesting.Sdk.Strategies.IBacktestOrderTerminationObserver observer)
@@ -1103,13 +1112,17 @@ public sealed partial class BacktestEngine(
     /// Stops the working orders the strategy cancelled and tells a strategy that tracks order
     /// outcomes that each has ended.
     /// </summary>
-    private static void ApplyStrategyCancellations(BacktestContext ctx, List<Order> pendingOrders, IBacktestStrategy strategy)
+    private static void ApplyStrategyCancellations(BacktestContext ctx, List<Order> pendingOrders,
+        IBacktestStrategy strategy, HashSet<Guid> dayAttempts)
     {
         var cancelled = ctx.ApplyCancellations(pendingOrders);
-        if (cancelled.Count > 0 && strategy is Meridian.Backtesting.Sdk.Strategies.IBacktestOrderTerminationObserver observer)
+        if (cancelled.Count == 0)
+            return;
+        var observer = strategy as Meridian.Backtesting.Sdk.Strategies.IBacktestOrderTerminationObserver;
+        foreach (var order in cancelled)
         {
-            foreach (var order in cancelled)
-                observer.OnOrderTerminated(order.OrderId);
+            dayAttempts.Remove(order.OrderId);
+            observer?.OnOrderTerminated(order.OrderId);
         }
     }
 

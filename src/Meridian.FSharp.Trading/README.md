@@ -32,7 +32,9 @@ This layer decides lifecycle transitions without broker, storage, or UI side eff
 - `PaperPrices.fs` - quote, trade and bar fallbacks, midpoint and price envelope for paper execution.
 - `OrderBookSimulation.fs` admits timestamped L2 snapshots, normalizes price levels and
   computes spread, depth, imbalance, microprice and side VWAP. `SnapshotDepth.Plan` is
-  read-only. Call `Accept` only for a slice the account actually booked.
+  read-only. Each plan owns its slices. Call `Accept` only for a slice the account
+  actually booked. `OrderPriority` ranks market orders before limits, buys before
+  sells and the best price first. Submission time and placement order break ties.
 - `PerformanceAnalytics.fs` updates aligned return statistics and rolling comparisons.
 - `ResearchStatistics.fs` computes selection-bias statistics and seeded bootstrap intervals.
 - `WalkForward.fs` ranks training results and checks holdout dates before compounding.

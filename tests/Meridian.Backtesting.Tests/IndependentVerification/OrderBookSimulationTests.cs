@@ -23,6 +23,45 @@ public sealed class OrderBookSimulationTests
         Bids: [new(OrderBookSide.Bid, 0, 99, 30), new(OrderBookSide.Bid, 1, 98, 10)],
         Asks: [new(OrderBookSide.Ask, 1, 102, 20), new(OrderBookSide.Ask, 0, 101, 5), new(OrderBookSide.Ask, 0, 101, 5)]);
 
+    [Property(MaxTest = 1000, Replay = "20261226,411")]
+    public void Shared_budget_priority_matches_a_stable_ranking_with_ties_and_mixed_symbols(int seed)
+    {
+        var random = new Random(seed);
+        var orders = Enumerable.Range(0, random.Next(0, 64)).Select(i =>
+        {
+            var kind = (OrderType)random.Next(4);
+            var symbol = i % 5 == 0 ? "OTHER" : "spy";
+            return new Order(Guid.Empty, symbol, kind, random.Next(2) == 0 ? -1 : 1,
+                kind is OrderType.Limit or OrderType.StopLimit ? random.Next(98, 102) : null,
+                kind is OrderType.StopMarket or OrderType.StopLimit ? 100 : null, At.AddTicks(random.Next(3)));
+        }).ToArray();
+        var expected = Enumerable.Range(0, orders.Length)
+            .Where(i => orders[i].Symbol == "spy")
+            .OrderBy(i => orders[i].Type is OrderType.Limit or OrderType.StopLimit)
+            .ThenBy(i => orders[i].Quantity < 0)
+            .ThenBy(i => (orders[i].Quantity > 0 ? -1 : 1) * (orders[i].LimitPrice ?? 0m))
+            .ThenBy(i => orders[i].SubmittedAt);
+        ParticipationBudget.PriorityOrder(orders, "SPY").Should().Equal(expected);
+    }
+
+    [Fact]
+    public void A_plan_retains_its_own_slices_across_later_plans_and_zero_size_fragments()
+    {
+        var lob = Snapshot() with
+        {
+            Asks = [new(OrderBookSide.Ask, 0, 100m, 0), new(OrderBookSide.Ask, 1, 101m, 5),
+                new(OrderBookSide.Ask, 2, 101m, 5), new(OrderBookSide.Ask, 3, 102m, 3)]
+        };
+        var depth = SnapshotDepth.Prepare(lob, At, TimeSpan.Zero, 0, 1, 4);
+        var buy = depth.Plan(true, 20, PriceConstraint.Market, 0, true);
+        var sell = depth.Plan(false, 20, PriceConstraint.Market, 0, true);
+        buy.Slices.Select(x => x.Price).Should().Equal(101m, 102m);
+        buy.Slices.Select(x => x.Quantity).Should().Equal(10, 3);
+        sell.Slices.Should().ContainSingle().Which.Price.Should().Be(99m);
+        depth.Accept(buy.Slices[0]);
+        depth.Plan(true, 20, PriceConstraint.Market, 0, true).Filled.Should().Be(3);
+    }
+
     [Fact]
     public void Unsorted_fragments_share_one_queue_and_only_accepted_slices_move_depth()
     {

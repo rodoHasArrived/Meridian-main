@@ -1,9 +1,30 @@
 namespace Meridian.FSharp.Trading
 
 open System
+open System.Buffers
 open System.Collections.Generic
 open Meridian.Contracts.Domain.Enums
 open Meridian.Contracts.Domain.Models
+
+/// Shared participation order for bar and book budgets. Placement breaks ties
+/// so an unstable sort still preserves submission order for identical signals.
+[<Struct; NoComparison; NoEquality>]
+type OrderPriority =
+    { IsLimit: bool
+      IsBuy: bool
+      LimitPrice: Nullable<decimal>
+      SubmittedAt: DateTimeOffset
+      Placement: int }
+
+    static member Compare(left: OrderPriority, right: OrderPriority) =
+        let mutable result = left.IsLimit.CompareTo(right.IsLimit)
+        if result = 0 then result <- right.IsBuy.CompareTo(left.IsBuy)
+        if result = 0 then
+            let price = Decimal.Compare(left.LimitPrice.GetValueOrDefault(), right.LimitPrice.GetValueOrDefault())
+            result <- if left.IsBuy then -price else price
+        if result = 0 then result <- left.SubmittedAt.CompareTo(right.SubmittedAt)
+        if result = 0 then result <- left.Placement.CompareTo(right.Placement)
+        result
 
 type BookAdmission =
     | InvalidDepth = 0
@@ -64,15 +85,22 @@ type private DepthRow =
 
 module private Depth =
     let prepare (levels: IReadOnlyList<OrderBookLevel>) side maxLevels queue participation =
-        let source = Array.init levels.Count (fun i -> levels[i])
-        for level in source do
+        // Read each provider entry once. Most feeds already deliver price order.
+        let source = Array.zeroCreate<OrderBookLevel> levels.Count
+        let sign = if side = OrderBookSide.Bid then -1 else 1
+        let mutable sorted = true
+        for i = 0 to source.Length - 1 do
+            let level = levels[i]
             if isNull level || level.Side <> side || level.Price <= 0m || level.Size < 0m then
                 invalidArg (nameof levels) "Invalid order book side, price or quantity."
-        let sign = if side = OrderBookSide.Bid then -1 else 1
-        Array.sortInPlaceWith (fun (a: OrderBookLevel) b -> sign * Decimal.Compare(a.Price, b.Price)) source
-        let rows = ResizeArray<DepthRow>(min maxLevels source.Length)
-        let mutable i = 0
-        while i < source.Length && rows.Count < maxLevels do
+            if sorted && i > 0 && sign * Decimal.Compare(source[i-1].Price, level.Price) > 0 then
+                sorted <- false
+            source[i] <- level
+        if not sorted then
+            Array.sortInPlaceWith (fun (a: OrderBookLevel) b -> sign * Decimal.Compare(a.Price, b.Price)) source
+        let mutable rows = Array.zeroCreate<DepthRow> (min maxLevels source.Length)
+        let mutable i, used = 0, 0
+        while i < source.Length && used < rows.Length do
             let price = source[i].Price
             let mutable size = 0m
             while i < source.Length && source[i].Price = price do
@@ -81,8 +109,10 @@ module private Depth =
             if size > 0m then
                 // Aggregate venue fragments first so the queue is reserved only once per price.
                 let available = FillLiquidity.VisibleQuantity(size, queue)
-                rows.Add { Price = price; Size = size; Remaining = int64 (decimal available * participation) }
-        rows.ToArray()
+                rows[used] <- { Price = price; Size = size; Remaining = int64 (decimal available * participation) }
+                used <- used + 1
+        if used <> rows.Length then Array.Resize(&rows, used)
+        rows
 
     let statistics (bids: DepthRow array) (asks: DepthRow array) =
         let totals (side: DepthRow array) =
@@ -152,35 +182,43 @@ type SnapshotDepth private (snapshot: LOBSnapshot, status, quote: Nullable<BookS
               Vwap = Nullable(); SlippageBps = Nullable() }
         if status <> BookAdmission.Admitted then noFill SweepStatus.InvalidObservation
         else
+            let levels = if isBuy then asks else bids
+            // One slice consumes at least one whole unit at a distinct price.
+            // Only the populated prefix is copied into the caller-owned plan.
+            let buffer = ArrayPool<BookSlice>.Shared.Rent(int (min requested (int64 levels.Length)))
             try
-                let levels = if isBuy then asks else bids
-                let slices = ResizeArray<BookSlice>()
-                let mutable left, cost, i = requested, 0m, 0
-                let mutable reason = SweepStatus.InsufficientDepth
-                while left > 0L && i < levels.Length do
-                    let row = levels[i]
-                    if row.Remaining > 0L then
-                        let decision = FillPricing.Replay(isBuy, bound, row.Price, tick)
-                        match decision with
-                        | FillPriceDecision.Rejected PricingIssue.Unrepresentable -> reason <- SweepStatus.Unrepresentable
-                        | FillPriceDecision.Rejected _ -> reason <- SweepStatus.PriceRejected
-                        | FillPriceDecision.Accepted price
-                        | FillPriceDecision.Retained(price, _) ->
-                            let size = min left row.Remaining
-                            cost <- cost + decimal size * price
-                            slices.Add { IsBuy = isBuy; Level = i; Price = price; QuotedPrice = row.Price
-                                         Quantity = size; Available = row.Remaining }
-                            left <- left - size
-                    i <- i + 1
-                if left = requested || (left > 0L && not partial) then noFill reason
-                else
-                    let vwap = cost / decimal (requested - left)
-                    let mid = quote.Value.MidPrice
-                    let difference = if isBuy then vwap - mid else mid - vwap
-                    { Status = if left > 0L then SweepStatus.Partial else SweepStatus.Complete
-                      Slices = slices.ToArray(); Filled = requested - left; Unfilled = left
-                      Vwap = Nullable vwap; SlippageBps = Nullable(difference / mid * 10000m) }
-            with :? OverflowException -> noFill SweepStatus.Unrepresentable
+                try
+                    let mutable count = 0
+                    let mutable left, cost, i = requested, 0m, 0
+                    let mutable reason = SweepStatus.InsufficientDepth
+                    while left > 0L && i < levels.Length do
+                        let row = levels[i]
+                        if row.Remaining > 0L then
+                            let decision = FillPricing.Replay(isBuy, bound, row.Price, tick)
+                            match decision with
+                            | FillPriceDecision.Rejected PricingIssue.Unrepresentable -> reason <- SweepStatus.Unrepresentable
+                            | FillPriceDecision.Rejected _ -> reason <- SweepStatus.PriceRejected
+                            | FillPriceDecision.Accepted price
+                            | FillPriceDecision.Retained(price, _) ->
+                                let size = min left row.Remaining
+                                cost <- cost + decimal size * price
+                                buffer[count] <-
+                                    { IsBuy = isBuy; Level = i; Price = price; QuotedPrice = row.Price
+                                      Quantity = size; Available = row.Remaining }
+                                count <- count + 1
+                                left <- left - size
+                        i <- i + 1
+                    if left = requested || (left > 0L && not partial) then noFill reason
+                    else
+                        let vwap = cost / decimal (requested - left)
+                        let mid = quote.Value.MidPrice
+                        let difference = if isBuy then vwap - mid else mid - vwap
+                        { Status = if left > 0L then SweepStatus.Partial else SweepStatus.Complete
+                          Slices = Array.sub buffer 0 count; Filled = requested - left; Unfilled = left
+                          Vwap = Nullable vwap; SlippageBps = Nullable(difference / mid * 10000m) }
+                with :? OverflowException -> noFill SweepStatus.Unrepresentable
+            finally
+                ArrayPool<BookSlice>.Shared.Return(buffer)
 
     member _.Accept(slice: BookSlice) =
         let levels = if slice.IsBuy then asks else bids
