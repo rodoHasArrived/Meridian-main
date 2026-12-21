@@ -15,14 +15,14 @@ public sealed class FileIntercompanyConfirmationClosePolicyStore(string path, IF
     {
         var tenant = Scope(tenantId);
         return Current(await ReadAsync(ct).ConfigureAwait(false)).FirstOrDefault(item => item.PolicyId == policyId
-            && IntercompanyConfirmationClosePolicyStoreRules.Tenant(item.TenantId) == tenant);
+            && IntercompanyTenantScope.RequireSingle(item.TenantId) == tenant);
     }
 
     public async Task<IReadOnlyList<IntercompanyConfirmationClosePolicyDto>> ListAsync(string tenantId, Guid? ledgerBookId = null, CancellationToken ct = default)
     {
         var tenant = Scope(tenantId);
         return Current(await ReadAsync(ct).ConfigureAwait(false))
-            .Where(item => IntercompanyConfirmationClosePolicyStoreRules.Tenant(item.TenantId) == tenant && (ledgerBookId is null || item.LedgerBookId == ledgerBookId))
+            .Where(item => IntercompanyTenantScope.RequireSingle(item.TenantId) == tenant && (ledgerBookId is null || item.LedgerBookId == ledgerBookId))
             .OrderBy(item => item.PolicyId).ToArray();
     }
 
@@ -52,8 +52,8 @@ public sealed class FileIntercompanyConfirmationClosePolicyStore(string path, IF
 
     private string Scope(string tenantId)
     {
-        var tenant = IntercompanyConfirmationClosePolicyStoreRules.Tenant(tenantId);
-        if (tenants.ResolveCallerTenant() is { Length: > 0 } active && IntercompanyConfirmationClosePolicyStoreRules.Tenant(active) != tenant)
+        var tenant = IntercompanyTenantScope.RequireSingle(tenantId);
+        if (tenants.ResolveCallerTenant() is { Length: > 0 } active && IntercompanyTenantScope.RequireSingle(active) != tenant)
             throw new UnauthorizedAccessException("The caller is scoped to a different tenant.");
         return tenant;
     }

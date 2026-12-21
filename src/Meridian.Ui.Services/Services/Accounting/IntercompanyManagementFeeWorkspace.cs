@@ -150,8 +150,8 @@ public sealed partial class IntercompanyManagementFeeWorkspace : ObservableObjec
 
     private Task PreviewAsync() => RunAsync(async token =>
     {
-        var request = new IntercompanyFeeAccrualRequestDto(ParseId(SourceBook, "Source ledger book"),
-            ParseId(FeeProfile, "Management-fee accounting profile"), Date(AccrualFrom, "First charged day"), Date(AccrualTo, "Charge-up-to date"));
+        var request = new IntercompanyFeeAccrualRequestDto(IntercompanyWorkspaceInput.ParseId(SourceBook, "Source ledger book"),
+            IntercompanyWorkspaceInput.ParseId(FeeProfile, "Management-fee accounting profile"), IntercompanyWorkspaceInput.Date(AccrualFrom, "First charged day"), IntercompanyWorkspaceInput.Date(AccrualTo, "Charge-up-to date"));
         ClearPreview();
         StatusText = "Resolving approved fee terms and profile authority…";
         var capabilities = await _client.GetIntercompanyCapabilitiesAsync(token);
@@ -278,8 +278,6 @@ public sealed partial class IntercompanyManagementFeeWorkspace : ObservableObjec
             response.StatusCode == 409 ? response.ErrorMessage ?? "The approved terms, profile or FX inputs changed. Preview the fee again."
             : response.StatusCode is 401 or 403 ? "Your signed-in account cannot charge a fee in this book."
             : response.ErrorMessage ?? "The governed intercompany fee service is unavailable.");
-    private static Guid ParseId(string value, string label) => Guid.TryParse(value?.Trim(), out var id) && id != Guid.Empty ? id : throw new InvalidOperationException($"{label} must be a valid nonempty ID.");
-    private static DateOnly Date(string value, string label) => DateOnly.TryParseExact(value?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : throw new InvalidOperationException($"{label} must use yyyy-MM-dd.");
 
     private void NotifyCommands()
     {

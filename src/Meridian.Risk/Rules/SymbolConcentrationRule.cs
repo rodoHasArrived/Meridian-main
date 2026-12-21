@@ -47,42 +47,14 @@ public sealed class SymbolConcentrationRule : IRiskRule
             return Task.FromResult(RiskValidationResult.Approved());
         }
 
-        var snapshot = _exposureProvider.GetSnapshot(request.FundAccountId);
-        var symbolExposure = snapshot.GetSymbolExposure(request.Symbol);
-
-        // An order pays the touch, not the midpoint: with a bid of $1 and an ask of $100 a
-        // market buy routes near $100, so measuring it at the $50.50 mid would let it
-        // through at roughly half its real size.
-        decimal? PriceForOrder(string symbol) => _exposureProvider.TryGetExecutablePrice(symbol, request.Side);
-        // A combination's legs each cross their own side of the book.
-        decimal? PriceForLeg(string symbol, OrderSide side) => _exposureProvider.TryGetExecutablePrice(symbol, side);
-
-        // A configured ceiling that an unmeasurable order sails past is not a ceiling. An
-        // order this resolver cannot value — a derivative, or anything with no current
-        // price — consumes no limit and still routes at whatever the market gives it, so
-        // refuse it instead of approving it unmeasured.
-        if (OrderNotionalResolver.DescribeUnmeasurable(request, snapshot, PriceForOrder, PriceForLeg) is { } unmeasurable)
+        var context = OrderNotionalResolver.CreateContext(
+            request, _exposureProvider, incremental: true, maxSymbolConcentrationPercent: maxPercent);
+        if (context is null)
         {
             _logger.LogWarning("Symbol concentration rule rejected an order it cannot value against the configured limits");
-            return Task.FromResult(RiskValidationResult.Unmeasurable(unmeasurable));
+            return Task.FromResult(RiskValidationResult.Unmeasurable(OrderNotionalResolver.UnmeasurableReason));
         }
-        var orderNotional = OrderNotionalResolver.ResolveIncremental(request, snapshot, PriceForOrder, PriceForLeg);
-        var signedOrderNotional = OrderNotionalResolver.ResolveIncrementalSigned(request, snapshot, PriceForOrder, PriceForLeg);
-        // See GrossExposureRule: the projection is only direction-aware when the order's
-        // own account contribution is known.
-        var signedSymbolExposure = symbolExposure.ResolveSignedExposureFor(request.FundAccountId);
-        var context = Interop.RiskInterop.CreatePortfolioContext(
-            request,
-            portfolioExposure: snapshot.GrossExposure,
-            symbolExposure: symbolExposure.GrossExposure,
-            signedSymbolExposure: signedSymbolExposure,
-            portfolioValue: snapshot.PortfolioValue,
-            orderNotional: orderNotional,
-            signedOrderNotional: signedOrderNotional,
-            maxGrossExposure: default,
-            maxSymbolConcentrationPercent: maxPercent,
-            maxOrderNotional: default,
-            escalateOrderNotional: default);
+
         var decision = Interop.RiskInterop.EvaluateSymbolConcentration(context);
 
         if (!decision.Approved)
@@ -92,28 +64,12 @@ public sealed class SymbolConcentrationRule : IRiskRule
             return Task.FromResult(RiskValidationResult.Rejected(reason));
         }
 
-        // Observe band: approved, but flag concentrations at or above the warning fraction
-        // of the cap so operators see pressure building before orders start bouncing.
-        // Direction-aware and gross-preserving, mirroring the F# policy projection.
-        if (snapshot.PortfolioValue > 0m)
+        if (Interop.RiskInterop.ConcentrationWarning(context, ObserveBandFraction) is { } projectedPercent)
         {
-            var projectedExposure = (signedOrderNotional, signedSymbolExposure) switch
-            {
-                ({ } signedOrder, { } signedSymbol) => Math.Max(
-                    0m,
-                    symbolExposure.GrossExposure
-                        - Math.Abs(signedSymbol)
-                        + Math.Abs(signedSymbol + signedOrder)),
-                _ => symbolExposure.GrossExposure + (orderNotional ?? 0m)
-            };
-            var projectedPercent = projectedExposure / snapshot.PortfolioValue * 100m;
-            if (projectedPercent >= maxPercent.Value * ObserveBandFraction)
-            {
-                var warning = string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"SymbolConcentration: {request.Symbol} at {projectedPercent:F2}% of portfolio value is approaching the {maxPercent.Value:F2}% cap.");
-                return Task.FromResult(RiskValidationResult.ApprovedWithWarnings(warning));
-            }
+            var warning = string.Create(
+                CultureInfo.InvariantCulture,
+                $"SymbolConcentration: {request.Symbol} at {projectedPercent:F2}% of portfolio value is approaching the {maxPercent.Value:F2}% cap.");
+            return Task.FromResult(RiskValidationResult.ApprovedWithWarnings(warning));
         }
 
         return Task.FromResult(RiskValidationResult.Approved());

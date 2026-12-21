@@ -86,6 +86,82 @@ Connection readiness must reflect provider-specific authentication and subscript
 not merely an open socket. Test failed authentication, unsupported subscriptions, disconnect/reconnect,
 and restoration of acknowledged subscriptions with deterministic fixtures.
 
+### Streaming equity observations
+
+Evidence as of 2026-12-20 is **synthetic-verified** for the offline scenarios below and
+**live-untested** for both vendor connections. Feed rights and completeness remain separate
+decisions. The [offline fixtures](../../tests/Meridian.Tests/Infrastructure/Providers/StreamingObservationIntegrityTests.cs)
+exercise the same adapters, event envelopes, admission, WAL recovery and storage used by the host.
+
+#### Select a publication without changing history
+
+Use `AggregateRevision.From(event)` on a streaming aggregate. A window groups source, effective
+instrument, feed, timeframe and UTC start. Its content digest covers the exact financial fields,
+end time, available measurements and partial status. A provider revision token can identify a
+new publication that restores an earlier value. The retained event identity also includes the
+original receipt clock. The receipt is never used to turn a reconnect into a fresh revision.
+The backfill branch continues to use a batch revision and canonical row hash.
+
+[Massive minute aggregates](https://massive.com/docs/websocket/stocks/aggregates-per-minute)
+supply a window rather than a monotonic revision token. In its absence a return to previously
+seen identical content is indistinguishable from a redelivery. Meridian chooses the first
+receipt of each distinct content version, then the most recent distinct version at the cutoff.
+For example, closes 25.00, 25.10 and 25.00 with volumes 1,000, 1,500 and 1,000 select 25.10 and
+1,500. An existing window-only ledger entry does not prove which version was retained. The first
+publication after upgrade can therefore produce one additional raw copy. Derive current values
+before aggregation. Preserve the raw files when reproducing earlier research.
+
+* Plain `JsonlReplayer` reads all retained events. Set `EffectiveObservations = true` to select
+  the current financial observations, or add `KnownBy` to require proven receipt by that time.
+  A missing legacy receipt provides no such proof. Partial daily bars stay out of this view.
+* Set `OrderByReceipt = true` for a causal simulation. Do not combine this with the restated view.
+  Source times remain on payloads. Equal receipt ticks use the recorded monotonic order within
+  each symbol before file position.
+* Sealing and physical writes share a cross-process lease. Later observations rotate into a new
+  file and leave the sealed bytes untouched. An already verified replay can pin its partition
+  list. A future replay that discovers an unsealed partition fails closed. Seal the wider scope
+  under a new working-set ID to include the revision.
+
+#### Apply trade changes once
+
+[Alpaca equity streams](https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data)
+send `c` and `x` with `t`. A correction joins an immutable original and replacement across the
+source, symbol, feed, session, exchange, tape and native ID. A cancellation or error retires the
+effective print. An unmatched, conflicting or cyclic chain remains unresolved. Only an effective
+print contributes to volume and VWAP. Replacing 1,000 shares at 25.00 with 800 at 24.75 changes
+notional by −5,200. A second delivery makes no further change. A correction cannot inherit
+an aggressor inferred from the original price. Reject an equity trade without a positive
+native ID before updating the session. A derived order-flow snapshot refers to the native
+print or amendment that caused it. Two cancellations can update the same rolling window
+and share a timestamp without losing the second snapshot. The active collector retains original trades
+and an index for the current session of each amendable symbol and feed. Provide capacity for
+that population. Prior-session changes remain replay evidence.
+
+`Alpaca.SubscribeBars` adds `b`, `u` and `d` channels to the trade request when enabled.
+Daily updates are partial. `Polygon.SubscribeAggregates` includes both `A` and `AM` with trades.
+Select one resolution before summing any interval. An absent aggregate alone cannot establish
+an outage.
+
+#### Preserve native measurements
+
+| Native evidence | Interpretation |
+| --- | --- |
+| [Massive trades](https://massive.com/docs/websocket/stocks/trades) | Keep SIP time, participant time, TRF time, reporting facility, tape, trade ID and ticker sequence separate. Sequence gaps can be normal. |
+| [Exchange directory](https://massive.com/docs/rest/stocks/market-operations/exchanges) | Retain the resolved record and page digest. The offline snapshot is labeled separately. ID 1 is XASE. ID 4 is FINRA reporting, with no inferred execution MIC. Unknown IDs remain unresolved. |
+| [Fractional quantities](https://massive.com/blog/massive-now-returns-fractional-share-precision) | Preserve `ds`, `dv`, `dav` and [REST](https://massive.com/docs/rest/stocks/trades-quotes/trades) `decimal_size` as decimals alongside reported integer fields. Use `Quantity` for calculations. Fractional evidence never upgrades a legacy observation. |
+| [Equity quotes](https://massive.com/docs/websocket/stocks/quotes) | `bx` and `ax` identify independent sides. An absent pair withdraws the side. A fully withdrawn BBO has no midpoint or spread. Preserve the reported sizes as round lots before 2025-11-03 and shares from that date. Use the source timestamp and a caller-selected maximum age for freshness. |
+| [Overnight trade dates](https://massive.com/blog/us-equities-move-to-23-5-trading) | From Sunday 2026-12-06 at 21:00 New York time, Sunday through Thursday evenings belong to the next trade date. Midnight does not reset a session. Use the trade date in custom-bar requests and the previous evening's opening for the daily and split boundary. Daily volume covers the full session. Daily prices and VWAP cover regular hours. |
+
+#### Admit subscriptions and failures
+
+A failover candidate publishes control traffic while waiting for all requested channel
+acknowledgments. Its financial messages produce integrity receipts with code 1012 and a digest
+until the transition commits. A denied, timed-out or disconnected request cannot close the
+switch successfully. The switch marker discloses the uncertain interval. Historical recovery
+requires separate evidence. A quiet but acknowledged market remains subscribed.
+A malformed Alpaca financial element produces code 1011 with a safe reason and leaves other
+elements in the frame eligible. Control acknowledgments still undergo whole-frame validation.
+
 ## 2. Historical (Backfill) Providers (`IHistoricalDataProvider`)
 
 Use the current

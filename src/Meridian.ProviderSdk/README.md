@@ -81,6 +81,11 @@ This layer is the plugin contract for provider adapters. It should expose stable
 
 ## Important workflows
 
+`ISubscriptionReadiness` binds an active-publication gate and proves transport, authentication,
+requested IDs, acknowledged IDs and feed entitlement for a handoff. Historical recovery is
+independent. The readiness decision never infers failure from an illiquid symbol's last trade.
+Declarative acquisition fingerprints include supported daily measurement fields only when supplied.
+
 Use this module when a provider abstraction must be consumed by multiple adapters or higher-level services.
 `ProviderIdentity` owns canonical adapter-family IDs and an explicit immutable map of accepted
 configuration/capability aliases. Discovery metadata and module context lookup normalize through

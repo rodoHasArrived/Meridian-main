@@ -697,8 +697,21 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
         var orphanReport = await _fileMaintenanceService.FindOrphansAsync(ct);
         var deletedFiles = 0;
         long bytesRecovered = 0;
+        MaintenanceResult? guardedOrphans = null;
 
-        if (!options.DryRun && options.DeleteOrphans)
+        if (options.DeleteOrphans && _retentionSweep is not null)
+        {
+            // A DELETED_ or _temp name and an age only nominate a file. The disposition guard decides,
+            // preserves anything outside market data, and retains intent and outcome receipts.
+            guardedOrphans = await _retentionSweep.RunOrphansAsync(orphanReport, options, execution, ct);
+            execution.LogMessages.Add(guardedOrphans.Summary);
+            if (!options.DryRun)
+            {
+                deletedFiles += guardedOrphans.FilesProcessed;
+                bytesRecovered += guardedOrphans.BytesSaved;
+            }
+        }
+        else if (!options.DryRun && options.DeleteOrphans)
         {
             foreach (var orphan in orphanReport.OrphanedFiles)
             {
@@ -762,12 +775,12 @@ public sealed partial class ScheduledArchiveMaintenanceService : BackgroundServi
 
         return new MaintenanceResult
         {
-            Success = true,
+            Success = guardedOrphans?.Success ?? true,
             Summary = $"Cleanup: deleted {deletedFiles} files, recovered {bytesRecovered / 1024.0 / 1024.0:F2} MB",
             TotalFiles = orphanReport.OrphanedFiles.Count,
             FilesProcessed = deletedFiles,
             FilesSkipped = orphanReport.OrphanedFiles.Count - deletedFiles,
-            FilesFailed = 0,
+            FilesFailed = guardedOrphans?.FilesFailed ?? 0,
             TotalBytesScanned = orphanReport.TotalOrphanedBytes,
             BytesSaved = bytesRecovered,
             IssuesFound = orphanReport.OrphanedFiles.Count,

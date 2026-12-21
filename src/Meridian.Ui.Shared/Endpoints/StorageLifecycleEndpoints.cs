@@ -4,6 +4,8 @@ using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
 using Meridian.Storage;
 using Meridian.Storage.Lifecycle;
+using Meridian.Storage.Maintenance;
+using Meridian.Storage.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -145,6 +147,30 @@ public static class StorageLifecycleEndpoints
         })
         .WithName("GetMarketDataDispositionPreview")
         .WithDescription("Read-only. Lists expired market-data files and whether retention may dispose of each, with the holds, retained dependents and dependency coverage behind each answer.")
+        .Produces(200).Produces(400).Produces(503)
+        .RequireAnyPermission(UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+
+        // GET /api/storage/lifecycle/orphan-preview — read-only: what guarded orphan cleanup would delete or preserve
+        group.MapGet(UiApiRoutes.StorageLifecycleOrphanPreview, async (
+            HttpContext context,
+            int? orphanAgeDays,
+            int? maxItems,
+            CancellationToken ct) =>
+        {
+            var assessor = context.RequestServices.GetService<MarketDataDispositionAssessor>();
+            var maintenance = context.RequestServices.GetService<IFileMaintenanceService>();
+            if (assessor is null || maintenance is null)
+                return Unavailable();
+            if (orphanAgeDays is < 1)
+                return Results.BadRequest(new { error = "orphanAgeDays must be at least 1." });
+
+            var report = await maintenance.FindOrphansAsync(ct).ConfigureAwait(false);
+            var preview = await assessor.PreviewOrphansAsync(
+                report.OrphanedFiles, orphanAgeDays ?? new MaintenanceTaskOptions().OrphanAgeDays, maxItems ?? 500, ct).ConfigureAwait(false);
+            return Results.Json(preview, jsonOptions);
+        })
+        .WithName("GetMarketDataOrphanPreview")
+        .WithDescription("Read-only. Lists DELETED_ and _temp orphan candidates and whether guarded cleanup may dispose of each, with the holds, retained dependents, scope and dependency coverage behind each answer.")
         .Produces(200).Produces(400).Produces(503)
         .RequireAnyPermission(UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 

@@ -1,0 +1,91 @@
+<Page x:Class="Meridian.Wpf.Views.ObligationAgendaPage"
+      FontFamily="{DynamicResource MeridianBodyFontFamily}"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:workstation="clr-namespace:Meridian.Wpf.Workstation.Controls"
+      Background="{DynamicResource ShellWindowBackgroundBrush}"
+      Loaded="OnPageLoaded"
+      AutomationProperties.Name="Obligations">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,16,24,32">
+        <Grid MaxWidth="1260">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                <TextBlock Text="Obligations"
+                           Style="{StaticResource CardHeaderStyle}"
+                           Margin="0,0,0,4" />
+                <TextBlock Text="What is expected, when, and whether the owning record shows it received or resolved: loan debt service, bond income, cash dividends and intercompany deadlines. Read-only: nothing is projected, reconciled, paid or posted here."
+                           Style="{StaticResource CardDescriptionStyle}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding StatusText}"
+                           Margin="0,8,0,0"
+                           TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="ObligationAgendaStatus"
+                           AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+
+            <Border Grid.Row="1"
+                    Style="{StaticResource WorkstationFilterBarStyle}"
+                    Padding="12"
+                    Margin="0,0,0,14"
+                    AutomationProperties.AutomationId="ObligationAgendaFilterBar">
+                <WrapPanel>
+                    <StackPanel Width="140" Margin="0,0,16,0">
+                        <TextBlock Text="Show" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding Filters}"
+                                  SelectedItem="{Binding SelectedFilter, Mode=TwoWay}"
+                                  AutomationProperties.Name="Agenda filter"
+                                  AutomationProperties.AutomationId="ObligationAgendaFilter" />
+                    </StackPanel>
+                    <StackPanel Width="110" Margin="0,0,16,0">
+                        <TextBlock Text="Look ahead (days)" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding Horizons}"
+                                  SelectedItem="{Binding HorizonDays, Mode=TwoWay}"
+                                  AutomationProperties.Name="Agenda look-ahead"
+                                  AutomationProperties.AutomationId="ObligationAgendaHorizon" />
+                    </StackPanel>
+                    <StackPanel Width="300" Margin="0,0,16,0">
+                        <TextBlock Text="Ledger book id (optional; needed for bond income and intercompany)" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,0,4" TextWrapping="Wrap" />
+                        <TextBox Text="{Binding LedgerBookIdText, UpdateSourceTrigger=PropertyChanged}"
+                                 Style="{StaticResource FormTextBoxStyle}"
+                                 AutomationProperties.Name="Agenda ledger book id"
+                                 AutomationProperties.AutomationId="ObligationAgendaLedgerBook" />
+                    </StackPanel>
+                    <Button Content="Refresh"
+                            Command="{Binding RefreshCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            VerticalAlignment="Bottom"
+                            AutomationProperties.AutomationId="ObligationAgendaRefreshButton" />
+                </WrapPanel>
+            </Border>
+
+            <TextBlock Grid.Row="2"
+                       Margin="0,0,0,12"
+                       Text="{Binding SourcesText}"
+                       Style="{StaticResource CardDescriptionStyle}"
+                       TextWrapping="Wrap"
+                       AutomationProperties.Name="Agenda sources"
+                       AutomationProperties.AutomationId="ObligationAgendaSources" />
+
+            <workstation:DenseDataGridControl Grid.Row="3"
+                                              Table="{Binding Table}"
+                                              Height="420"
+                                              GridAutomationId="ObligationAgendaGrid"
+                                              EmptyAutomationId="ObligationAgendaEmptyState"
+                                              AutomationProperties.Name="Obligation agenda table" />
+
+            <TextBlock Grid.Row="4"
+                       Margin="0,8,0,0"
+                       Text="{Binding TotalsText}"
+                       Style="{StaticResource CardDescriptionStyle}"
+                       TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="ObligationAgendaTotals" />
+        </Grid>
+    </ScrollViewer>
+</Page>

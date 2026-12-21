@@ -1,5 +1,6 @@
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Events;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.Contracts.Domain.Models;
 
@@ -27,6 +28,22 @@ public sealed record Trade : MarketEventPayload
     /// Gets the number of shares traded.
     /// </summary>
     public long Size { get; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactSize { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal Quantity => ExactSize ?? Size;
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TradeOrigin? Origin { get; init; }
+
+    /// <summary>
+    /// Native identity within the source and symbol. Reference refreshes and inferred
+    /// aggressor changes cannot turn a replayed print into a new financial observation.
+    /// </summary>
+    public string NativeIdentity() => Sha256Digest.ComputeUtf8(FormattableString.Invariant(
+        $"v3|{Origin?.Feed}|{Origin?.TradingDate:yyyyMMdd}|{Origin?.TradeId?.Length}:{Origin?.TradeId}|{Origin?.Tape}|{Origin?.Exchange?.Id}|{Origin?.ReportingFacilityId}|{(Origin?.Exchange == null ? Venue : null)}|{Timestamp.UtcTicks}|{SequenceNumber}|{Price:G29}|{Size}|{ExactSize:G29}"));
 
     /// <summary>
     /// Gets the side that initiated the trade (buyer or seller).

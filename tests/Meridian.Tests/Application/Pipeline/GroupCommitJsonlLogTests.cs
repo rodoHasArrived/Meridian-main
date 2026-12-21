@@ -69,9 +69,15 @@ public sealed class GroupCommitJsonlLogTests
         var failWrites = true;
         var written = new List<string>();
         var failures = new List<(int Count, bool Retained)>();
+        var failuresReported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var log = new GroupCommitJsonlLog(
             "unused.jsonl", 100, retainFailedWrites: true,
-            (_, count, retained) => failures.Add((count, retained)),
+            (_, count, retained) =>
+            {
+                failures.Add((count, retained));
+                if (failures.Count == 2)
+                    failuresReported.SetResult();
+            },
             (_, lines, _) =>
             {
                 if (failWrites)
@@ -86,6 +92,9 @@ public sealed class GroupCommitJsonlLogTests
         log.TryReserve().Should().BeTrue();
         (await log.AppendReservedAsync("b", CancellationToken.None)).Should().Be(JsonlLogAppendOutcome.Retained);
         log.PendingCount.Should().Be(2);
+        // The pump resolves each append before reporting its failure. Wait for
+        // both callbacks before reading the list they populate.
+        await failuresReported.Task.WaitAsync(TimeSpan.FromSeconds(10));
         failures.Should().Equal((1, true), (2, true));
 
         failWrites = false;

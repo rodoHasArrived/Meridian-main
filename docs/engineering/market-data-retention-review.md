@@ -230,3 +230,25 @@ Each ID refers to the owner, evidence, access restrictions and dependency in the
 | F5 successor trace for tax reviewers | Trace one disposed lot back through posting and action IDs to acquisition facts. | Reconcile basis and flag ancestry gaps. Reject inference from equal values or another book. | Medium / medium |
 | F8 repair readiness for loan operations | Check version continuity, applied amounts and retained terms by loan before rebuilding accruals. | Identify exact missing versions. Reject replay under current terms or implicit repair. | Medium / medium |
 | F6 and F9 reconciliation continuity for accountants | Compare one authorized account's retained continuity scope, break receipts and close locks after restore. | Separate missing from empty and preserve original statements. Reject automatic case closure and cross-account joins. | Medium / medium |
+
+## Follow-up: guarded orphan cleanup (2026-12-20)
+
+Reviewed at `c5390856` on `origin/main`. This follow-up implements S5 for the guarded host and
+closes a gap in partition identity that S5 exposed. It is a Level 2 change because it alters which
+files scheduled maintenance may delete.
+
+| Finding at the baseline | Evidence | Change |
+|---|---|---|
+| Orphan cleanup deleted any data file whose path had a `DELETED_` or `_temp` segment once it was older than `OrphanAgeDays`. That included `ledger/`, `strategies/` and `reporting/` records. It skipped holds, dependents, coverage, receipts and the writer lock. The `WeeklyFullMaintenance` preset enables it. | `ScheduledArchiveMaintenanceService.RunCleanupAsync`, `FileMaintenanceService.DetermineOrphanReason`, `ArchiveMaintenanceSchedule.WeeklyFullMaintenance` | When an assessor is composed, `MarketDataRetentionSweep.RunOrphansAsync` assesses each candidate. Only eligible market-data partitions are deleted, through the same intent receipt, revalidation, hash binding and outcome receipt as retention. Receipts carry the `OrphanCleanup` authority. |
+| A `DELETED_` rename hid a partition from holds and dependents on its original symbol. `DELETED_SPY/...` parsed as symbol `DELETED_SPY`. This also affected retention and capacity sweeps. | `MarketDataPartitionScope.FromPath`, `MarketDataPreservationHold.Covers`, `MarketDataDependency.Covers` | `MarketDataDispositionAssessor.Assess` also checks the scope without the marker and requires both scopes to be identified. |
+| Operators could not see why an orphan candidate would be kept or deleted. | `GET /api/storage/health/orphans` lists names and reasons only | Read-only `GET /api/storage/lifecycle/orphan-preview` returns the age test and the assessment for each candidate. |
+
+Remaining work:
+
+- Hosts built with the legacy constructor still delete orphans by age alone. #4396 restricts
+  that path to `.tmp` scratch files.
+- `DeleteTemporaryFiles` still removes `*.tmp` older than 24 hours anywhere under the target paths.
+- Neither the browser nor the WPF workstation displays the orphan preview yet.
+
+Synthetic regression coverage is in `OrphanCleanupDispositionTests` and
+`StorageLifecycleEndpointsTests.OrphanPreview_ExplainsEachCandidate_AndDeletesNothing`.

@@ -107,8 +107,8 @@ public sealed class PostgresIntercompanyConfirmationClosePolicyStore : IIntercom
 
     private string Scope(string tenantId)
     {
-        var tenant = IntercompanyConfirmationClosePolicyStoreRules.Tenant(tenantId);
-        if (_tenants.ResolveCallerTenant() is { Length: > 0 } active && IntercompanyConfirmationClosePolicyStoreRules.Tenant(active) != tenant)
+        var tenant = IntercompanyTenantScope.RequireSingle(tenantId);
+        if (_tenants.ResolveCallerTenant() is { Length: > 0 } active && IntercompanyTenantScope.RequireSingle(active) != tenant)
             throw new UnauthorizedAccessException("The caller is scoped to a different tenant.");
         return tenant;
     }

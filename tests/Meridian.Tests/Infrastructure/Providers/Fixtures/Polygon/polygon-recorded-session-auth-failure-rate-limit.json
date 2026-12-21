@@ -18,7 +18,7 @@
       "size": 75,
       "timestampMs": 1742481300123,
       "streamId": "rate-limit-trade-1",
-      "venue": "NASDAQ",
+      "venue": "FINRA_TRF",
       "aggressor": "Unknown",
       "rawConditions": [
         "12"
@@ -31,7 +31,7 @@
       "askPrice": 499.15,
       "askSize": 45,
       "timestampMs": 1742481300225,
-      "venue": "NASDAQ"
+      "venue": null
     },
     "aggregates": [
       {

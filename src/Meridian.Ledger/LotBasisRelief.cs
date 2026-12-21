@@ -1,3 +1,5 @@
+using Meridian.FSharp.Ledger;
+
 namespace Meridian.Ledger;
 
 /// <summary>
@@ -45,7 +47,7 @@ public static class LotBasisRelief
             else
             {
                 var currentBasis = openBasis(slice.Lot);
-                basis = slice.ClosesLot ? currentBasis : currentBasis * slice.Quantity / available;
+                basis = TradeAccounting.AllocateSlice(currentBasis, slice.Quantity, available);
             }
             result[index] = new(slice.Lot, slice.Quantity, slice.ClosesLot, basis);
             allocated += basis;
