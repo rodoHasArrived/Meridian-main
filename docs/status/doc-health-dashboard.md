@@ -11,7 +11,7 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 ## Overall Health Score
 
 ```text
-  [##########################----] 85/100
+  [#########################-----] 84/100
   Rating: Good
 ```
 
