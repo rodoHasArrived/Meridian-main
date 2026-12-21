@@ -53,7 +53,8 @@ public sealed partial class PostgresFundAccountStore : IBankReconciliationStore
                 FinancialBalanceReason.MissingTerminalBalance;
         var movements = plan.Rows.Where(r => r.Line is not null).Select(r =>
             new BankStatementMovement(r.Ordinal, r.Line!.LineId, r.Line.TransactionDate, r.Line.ValueDate,
-                r.Line.Amount, r.ExternalId, r.Line.Reference)).ToArray();
+                r.Line.Amount, r.ExternalId, r.Line.Reference)
+            { Description = r.Line.Description, TransactionType = r.Line.TransactionType }).ToArray();
         var (connected, complete, activity) = await ReadBookedBankActivityAsync(db, tx, account, from, through, ct).ConfigureAwait(false);
         return new(account.AccountId, account.Currency, plan.SourceDigest, run.ReceiptId.Value,
             plan.BatchId, plan.Revision, plan.StatementDate, valid && complete, connected, movements, activity);
@@ -65,7 +66,7 @@ public sealed partial class PostgresFundAccountStore : IBankReconciliationStore
         var members = plan.Rows.Where(r => r.Line is not null).ToDictionary(r => r.Line!.LineId, r => r.Line!);
         await using var cmd = StatementCommand(db, tx, plan.Scope, $"""
             SELECT statement_line_id,account_id,statement_date,value_date,amount,currency,external_reference,
-                   line_sequence,running_balance
+                   line_sequence,running_balance,transaction_type,description
             FROM {Qualified("bank_statement_line")} WHERE batch_id=@batch
             """, ("batch", plan.BatchId));
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -75,7 +76,8 @@ public sealed partial class PostgresFundAccountStore : IBankReconciliationStore
                 line.TransactionDate != reader.GetFieldValue<DateOnly>(2) || line.ValueDate != reader.GetFieldValue<DateOnly>(3) ||
                 line.Amount != reader.GetDecimal(4) || line.Currency != reader.GetString(5) ||
                 line.Reference != (reader.IsDBNull(6) ? null : reader.GetString(6)) || line.LineSequence != reader.GetInt32(7) ||
-                line.ClosingBalance != (reader.IsDBNull(8) ? (decimal?)null : reader.GetDecimal(8)))
+                line.ClosingBalance != (reader.IsDBNull(8) ? (decimal?)null : reader.GetDecimal(8)) ||
+                line.TransactionType != reader.GetString(9) || line.Description != reader.GetString(10))
                 throw new InvalidDataException("A published bank movement does not match its retained statement.");
         }
         if (members.Count > 0)

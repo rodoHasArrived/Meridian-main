@@ -250,6 +250,27 @@ A payment from outside the period cannot claim a movement through its value
 date. An FX conversion cannot make a different currency eligible for a bank
 match. A bank account may use a different currency from its reporting book.
 
+### Review a proposed bank category
+
+Open a statement run to see category counts across its matched and unmatched
+statement movements. A split counts once per statement line. Feed-only and
+ledger-only items have no statement category. Counts describe the retained
+comparison, even when the run is now stale. Earlier runs may have no categories.
+
+In the browser, open the case and read **Bank activity at reconciliation**.
+In Windows, select the break in the fund ledger. Check the signed amount,
+booking and value dates, rule and explanation against the source. The rule
+uses a mapped transaction type and checks the direction. For example, a
+negative fee with independent bank confirmation can suggest **Bank fee**.
+A positive fee needs review. An exact description alone can suggest a
+category for investigation. Free text stays with the original statement.
+
+Follow **Review required** back to the source. Identify both sides of transfers,
+link refunds to the original entry and check dividends against investment
+records. Generic rows, including those without a retained specific bank
+code, remain unclassified. A suggestion never books, approves or resolves an
+item. A classification review count is separate from the open break count.
+
 ### Resume a bank comparison after a correction
 
 1. Refresh the selected run after a payment changes, a journal is posted, or
