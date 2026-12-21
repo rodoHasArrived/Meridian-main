@@ -306,9 +306,12 @@ public sealed class RobinhoodBrokerageGatewayPollingTests
     public async Task StalePoll_RefusesSubmissionAndAmendment_ButNotCancellation_UntilACycleCompletes()
     {
         var broker = new FakeBroker();
-        var clock = new FakeTimeProvider();
+        var clock = new DelayRecordingTimeProvider();
         await using var sut = CreateSut(broker, TrackedHealth, clock);
         await sut.ConnectAsync();
+        // The background poll loop registers its first interval delay on its own thread. Advancing
+        // before it has done so would leave that loop out of the scenario entirely.
+        await clock.WaitForDelaysAsync(1);
         var resting = await sut.SubmitOrderAsync(LimitBuy(quantity: 5m, clientOrderId: "resting"));
         var healthyGeneration = sut.ConnectionGeneration;
 
@@ -317,6 +320,13 @@ public sealed class RobinhoodBrokerageGatewayPollingTests
         (await sut.PollWorkingOrdersOnceAsync()).Interrupted.Should().Be("throttled");
         sut.IsExecutionStreamHealthy.Should().BeTrue("one interrupted cycle inside the window is not yet a loss of observation");
         clock.Advance(TrackedHealth.StaleAfter + TimeSpan.FromSeconds(1));
+
+        // Advancing past the interval releases the background loop, which polls on the thread
+        // pool. Wait until it has registered its backoff delay, so its cycle has run while every
+        // read is still throttled; otherwise a late cycle could complete after the throttling is
+        // lifted below and restore health before the test does.
+        await clock.WaitForDelaysAsync(2);
+        broker.OrderReads.Should().Be(2, "the background cycle read the resting order and was throttled");
 
         sut.IsExecutionStreamHealthy.Should().BeFalse();
         sut.UnhealthyReason.Should().Contain("No working-order poll has completed").And.Contain("throttled");
@@ -638,6 +648,31 @@ public sealed class RobinhoodBrokerageGatewayPollingTests
             try
             { enumerator.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
             catch (OperationCanceledException) { }
+        }
+    }
+
+    /// <summary>
+    /// A fake clock that also reports how many timers have been created, so a test can wait for the
+    /// gateway's poll loop to reach its next delay instead of racing its thread-pool continuation.
+    /// </summary>
+    private sealed class DelayRecordingTimeProvider : FakeTimeProvider
+    {
+        private readonly SemaphoreSlim _created = new(0);
+        private int _consumed;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            _created.Release();
+            return timer;
+        }
+
+        /// <summary>Waits until at least <paramref name="count"/> timers have been created in total.</summary>
+        public async Task WaitForDelaysAsync(int count)
+        {
+            using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            for (; _consumed < count; _consumed++)
+                await _created.WaitAsync(bound.Token);
         }
     }
 
