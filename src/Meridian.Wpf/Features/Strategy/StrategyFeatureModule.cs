@@ -216,6 +216,14 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IStrategyRunReviewStore>(),
             sp.GetRequiredService<StrategyRunReviewService>()));
+        // The desktop promotion gate verifies a cited deployment draft against the same store as the host.
+        services.AddSingleton<IStrategyDeploymentDraftStore>(sp =>
+            new JsonlStrategyDeploymentDraftStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
+        services.AddSingleton(sp => new StrategyDeploymentDraftService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyDeploymentDraftStore>(),
+            sp.GetService<IPromotionRecordStore>()));
+        services.AddSingleton<IDeploymentDraftPromotionEvidence>(sp => sp.GetRequiredService<StrategyDeploymentDraftService>());
         services.AddSingleton<PromotionService>();
         services.AddSingleton<NavAttributionService>();
         services.AddSingleton<ReportGenerationService>();
