@@ -2,7 +2,7 @@
 title: Setup Assistant
 status: active
 owner: core-team
-reviewed: 2026-12-13
+reviewed: 2026-12-21
 audience: operators
 ---
 
@@ -142,29 +142,41 @@ file; every other setting is kept.
 
 ## Upgrade and recovery readiness
 
-Before installing a new Meridian version, choose **Assess upgrade readiness**. The assessment
-runs only when you ask for it, because it opens a read-only connection to each configured
-database. It reports:
+In **Settings → Setup Assistant**, choose **Assess upgrade readiness**. This opens read-only
+database connections on the host. It compares migration ledgers with the scripts **installed
+now**. Repeat the assessment on a rehearsal host with the candidate build before deployment.
+The result does not certify that a future release will work.
 
-| Check | What it reads | Blocks an upgrade when |
-| --- | --- | --- |
-| Host configuration file | Whether `appsettings.json` loads | The file cannot be read |
-| Data directory space | Free space on the drive holding `DataRoot` | Less than 2 GiB is free (the host's own failing threshold) |
-| *Store* database schema | The store's migration ledger compared with the scripts this version ships | The database records migrations this version does not ship (it was migrated by a newer version), an applied script was edited and the host would refuse it, or an unapplied script sorts below an applied ordinal |
-| Database backup | Nothing — Meridian keeps no backup records | Never; always shown as *Not established* while any database is configured |
-| Data directory backup | Nothing — Meridian keeps no backup records | Never; always shown as *Not established* |
+1. Review blockers first. **Show all checks** also lists passed and inapplicable checks.
+   The assessment time and version identify the snapshot. An unreadable response clears it.
+2. Confirm the running and saved data directories. If they differ, identify retained data in
+   both locations and reconcile the change before restart. Saving a path moves no files.
+   Missing or inaccessible locations and less than 2 GiB free block this assessment.
+   Unknown capacity or an unconfirmed running location needs attention.
+3. Review each configured store, including stores outside your current goal. The host can
+   inspect Security Master, Ledger, Fund accounts, Fund structure, Reporting, Direct lending,
+   Asset operations, Banking, Money market and Scoped access. A new domain without an
+   inspector stays visible for manual review. An empty inventory differs from an unreadable one.
+4. Resolve **Not established** technical checks before relying on the summary. Check the host
+   environment, database role and Diagnostics. Keep credentials out of support reports.
+   Authentication, read permission and a compatible ledger are separate requirements.
+   **Assess again** opens fresh connections through the host's configured stores.
+5. For pending scripts, establish a recovery point before an authorized host restart.
+   Startup owns migrations. If scripts are unknown to this build or their recorded content
+   conflicts with startup policy, stop and identify the compatible release. Preserve the ledger.
+6. Match each listed database, the effective directory and configuration to the same
+   recovery point. Follow [Failover and recovery](failover-and-recovery.md) to check receipts,
+   key custody and an isolated restore drill. A path change or application rollback does
+   not roll back financial data.
 
-Pending migrations are shown as **Needs attention**, with the script names: the host applies them
-at its next start, so back the database up first. A store whose ledger cannot be read
-(unreachable server, rejected credentials, missing permissions, a timeout) is shown as
-**Not established** with the reason, never as passed; connection details are not echoed.
+**Do not upgrade yet** indicates a blocker, including a failing host PostgreSQL check.
+**Attention before upgrading** includes pending checks, technical unknowns and configuration
+differences. **No blockers · recovery unconfirmed** is reserved for applicable technical checks
+that passed. The assistant never authenticates recovery receipts or runs backups, restores,
+migrations or upgrades. It cannot attest to financial completeness or backfill results.
+A storage save invalidates the assessment. Reopen Settings and reassess after restart.
 
-The overall result is one of **Do not upgrade yet**, **Attention before upgrading**, or
-**No blockers · recovery unconfirmed**. There is no "ready" result: Meridian cannot confirm
-that your backups exist or restore, so recovery is always yours to confirm. The assessment
-never runs an upgrade, a migration, a backup, or a restore. The Windows installer keeps the data
-directory in place and keeps the previous application version for rollback, but rolling the
-application back does not roll a database back.
+See the [coverage and design review](setup-upgrade-review.md) for the implementation boundaries.
 
 ## From the command line
 

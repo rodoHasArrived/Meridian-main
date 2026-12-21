@@ -195,6 +195,27 @@ public sealed class SetupAssistantUpgradeReadinessTests
     }
 
     [Fact]
+    public void UnavailableTechnicalChecks_PreventAPositiveSummary()
+    {
+        var evidence = UpgradeEvidence();
+        foreach (var incomplete in new[]
+        {
+            evidence with { DataRootFreeBytes = null },
+            evidence with { EffectiveDataRoot = null },
+            evidence with { LifecycleUnavailable = true },
+            evidence with { DatabaseStartupPending = true }
+        })
+        {
+            var result = SetupUpgradeReadinessAssessor.Build(incomplete, Now);
+            result.Status.Should().Be(SetupUpgradeReadinessStatus.NeedsAttention);
+            result.Summary.Should().NotContain("No technical blockers");
+        }
+
+        SetupUpgradeReadinessAssessor.Build(evidence with { HostDatabaseFailure = true }, Now)
+            .Status.Should().Be(SetupUpgradeReadinessStatus.Blocked);
+    }
+
+    [Fact]
     public void PendingMigrationAndNoBackupEvidence_NeedsAttention_AndSaysBackUpFirst()
     {
         var ledger = Inspected("ledger", new PostgresMigrationInspection("Ledger", "ledger", true, 3, 2, ["003_c.sql"], [], false, [], null));
@@ -277,6 +298,7 @@ public sealed class SetupAssistantUpgradeReadinessTests
 
         var result = await service.AssessAsync();
 
+        result.Status.Should().Be(SetupUpgradeReadinessStatus.NeedsAttention);
         var ledger = result.Checks.Single(check => check.Id == "schema-ledger");
         ledger.Status.Should().Be(SetupUpgradeCheckStatus.Unverified);
         ledger.Detail.Should().Contain("rejected the credentials");
@@ -301,7 +323,7 @@ public sealed class SetupAssistantUpgradeReadinessTests
         builder.Services.AddSingleton(config);
         builder.Services.AddSingleton(new SetupUpgradeReadinessService(
             config.CoreStore,
-            new ServiceCollection().BuildServiceProvider(),
+            new ServiceCollection().AddSingleton(new Meridian.Storage.StorageOptions { RootPath = artifacts.RootPath }).BuildServiceProvider(),
             () => new PersistenceStatusSnapshot(PersistenceStatusSnapshot.None, [], []),
             _ => [],
             TimeSpan.FromSeconds(5),
@@ -377,7 +399,10 @@ public sealed class SetupAssistantUpgradeReadinessTests
                 all.Add(new SetupSchemaInspectionEvidence(domain, domain, "MERIDIAN_DATABASE_URL", false, null, null));
         }
 
-        return new SetupUpgradeEvidence("1.4.0", "/srv/meridian/appsettings.json", true, null, "/srv/meridian/data", true, 50L * 1024 * 1024 * 1024, false, all);
+        return new SetupUpgradeEvidence("1.4.0", "/srv/meridian/appsettings.json", true, null, "/srv/meridian/data", true, 50L * 1024 * 1024 * 1024, false, all)
+        {
+            EffectiveDataRoot = "/srv/meridian/data"
+        };
     }
 
     private static SetupAssistantService CreateAssistant(
