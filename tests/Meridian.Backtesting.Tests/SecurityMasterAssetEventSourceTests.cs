@@ -29,12 +29,10 @@ public sealed class SecurityMasterAssetEventSourceTests
     }
 
     [Fact]
-    public async Task GetAssetEventsAsync_SkipsUnconfirmedAndUnmappedActions()
+    public async Task GetAssetEventsAsync_SkipsUnconfirmedActions()
     {
         var source = CreateSource(
-            Action("Dividend", new DateOnly(2024, 2, 1), dividendPerShare: 0.25m, lifecycleState: CorporateActionLifecycleStates.Announced),
-            Action("MergerAbsorption", new DateOnly(2024, 3, 1)),
-            Action("StockSplit", new DateOnly(2024, 4, 1), splitRatio: null));
+            Action("Dividend", new DateOnly(2024, 2, 1), dividendPerShare: 0.25m, lifecycleState: CorporateActionLifecycleStates.Announced));
 
         var events = await source.GetAssetEventsAsync(["SPY"], new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31));
 
@@ -64,7 +62,7 @@ public sealed class SecurityMasterAssetEventSourceTests
         decimal? splitRatio = null,
         string? lifecycleState = CorporateActionLifecycleStates.Confirmed) =>
         new(Guid.NewGuid(), SecurityId, eventType, exDate, null,
-            dividendPerShare, null, splitRatio, null, null, null, null, null, null,
+            dividendPerShare, "USD", splitRatio, null, null, null, null, null, null,
             LifecycleState: lifecycleState);
 
     private sealed class StubActions(params CorporateActionDto[] actions) : ISecurityCorporateActionsQueryService

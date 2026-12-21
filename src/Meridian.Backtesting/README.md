@@ -110,9 +110,9 @@ optional arguments for existing compiled callers.
 
 `AddMeridianBacktesting` composes `CorporateActionAdjustmentService` from the corporate-action
 query and resolver when no adjustment service is registered, retaining adjusted-price support
-across browser, CLI and WPF hosts. Identity and corporate-action queries also enable the broader
+across browser, CLI and WPF hosts. Identity and corporate-action queries also enable the
 automatic portfolio-event source. The factory retains `SecurityMasterAssetEventSource` as the
-narrow explicit opt-in compatibility source; request policy selects one population path before
+explicit opt-in compatibility source; request policy selects one population path before
 replay. An unavailable Security Master remains visible in the run's bias disclosure.
 
 ## Key folders and files
@@ -631,9 +631,11 @@ and 365-day convention.
 - `PopulateAssetEventsFromSecurityMaster = true` selects the explicit compatibility path instead
   of broad automatic loading. A supplied `AssetEvents` list, including an empty list, takes
   precedence. Without that list, the path requires `AdjustForCorporateActions = false` and a
-  configured source. Its `SecurityMasterAssetEventSource` maps confirmed cash distributions and
-  share splits; it does not map mergers, spin-offs or other position transformations. Selecting
-  this path never also calls the broad source.
+  configured source. `SecurityMasterAssetEventSource` resolves the starting ticker through
+  `ISecurityResolver` at the start of the run. Both sources then use the same replay rules.
+  Cash distributions require USD. Return of capital uses `capitalReturnPerShare` from the
+  payload first, falling back to `DividendPerShare`. Mergers and ticker changes require
+  successor identity and ticker data as of the ex-date, plus historical bars for the target.
 - Portfolio action accounting requires explicitly raw prices, including when explicit `AssetEvents` are
   supplied. Adjusted and unknown-basis bars are refused for an event-bearing replay so splits and cash cannot
   be counted twice. Stored dividends credit ex-date holders on the ex-date; payable-date settlement
