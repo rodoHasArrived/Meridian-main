@@ -12,6 +12,7 @@ namespace Meridian.Domain.Events;
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(Contracts.Domain.Events.MarketEventPayload.HeartbeatPayload), "heartbeat")]
 [JsonDerivedType(typeof(Trade), "trade")]
+[JsonDerivedType(typeof(TradeAmendment), "trade_amendment")]
 [JsonDerivedType(typeof(LOBSnapshot), "l2")]
 [JsonDerivedType(typeof(OrderFlowStatistics), "orderflow")]
 [JsonDerivedType(typeof(IntegrityEvent), "integrity")]

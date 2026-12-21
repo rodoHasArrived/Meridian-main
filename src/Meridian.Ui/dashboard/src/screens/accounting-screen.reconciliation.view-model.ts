@@ -457,6 +457,7 @@ export function buildReconciliationStatementRunsViewState({
         : `${rows.length} statement run${rows.length === 1 ? "" : "s"} available.`,
     hasRows: rows.length > 0,
     rows,
+    bankReportWorkflowId: selected?.bankReview?.current === false ? selected.bankReview.reportWorkflowId : null,
     tabs: buildReconciliationRunDetailTabs(selected)
   };
 }
@@ -759,6 +760,15 @@ function valueOrMissing(value: string | null | undefined, label: string, missing
 }
 
 function buildReconciliationRunDetailTabs(run: StatementRunSummaryWithMetadata | null): ReconciliationRunDetailTabViewModel[] {
+  const bank = run?.bankReview;
+  const overview = bank
+    ? [
+        bank.current ? "Current bank comparison." : "Bank evidence changed or is incomplete. Resume the statement report.",
+        `${bank.matchedMovements} matched to the ledger, ${bank.corroboratedMovements} also confirmed by the bank.`,
+        `${bank.unallocatedFeedMovements} bank movements without a statement match. Receipt ${bank.receiptId}.`,
+        ...(bank.categories ?? []).map(row => `${row.category} · ${row.movements} total · ${row.reviewRequired} for classification review.`)
+      ].join(" ")
+    : "Statement source, account coverage, import timing, and reconciliation status.";
   const disabledReason = run ? null : "Select a statement run before opening this detail tab.";
   const matchCount = run ? run.matchCount ?? run.positionMatches + run.cashMatches + run.transactionMatches : 0;
   const openExceptionCount = run?.openExceptionCount ?? 0;
@@ -770,7 +780,7 @@ function buildReconciliationRunDetailTabs(run: StatementRunSummaryWithMetadata |
   const matchDescription = (reported: string, subject: string): string =>
     matchDataReported ? reported : `${subject} totals were not reported for this statement run.`;
   const tabs: Array<{ id: ReconciliationRunDetailTabId; label: string; badgeLabel: string | null; description: string }> = [
-    { id: "overview", label: "Overview", badgeLabel: run ? formatReconciliationState(run.status) : null, description: "Statement source, account coverage, import timing, and reconciliation status." },
+    { id: "overview", label: "Overview", badgeLabel: run ? formatReconciliationState(run.status) : null, description: overview },
     { id: "validation", label: "Validation", badgeLabel: run ? String(run.validationIssueCount ?? openExceptionCount) : null, description: "Validation issues reported by the shared statement reconciliation run." },
     { id: "positions", label: "Positions", badgeLabel: run ? matchTotal(run.positionMatches) : null, description: matchDescription("Position match totals supplied by the reconciliation service.", "Position match") },
     { id: "cash", label: "Cash", badgeLabel: run ? matchTotal(run.cashMatches) : null, description: matchDescription("Cash match totals supplied by the reconciliation service.", "Cash match") },

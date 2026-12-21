@@ -222,6 +222,21 @@ public static partial class LedgerEndpoints
             }).ConfigureAwait(false))
                 .Accepts<AccountCashTimingDto[]>("application/json").WithName("PreviewLedgerAccountFunding"));
 
+        OversightRead(app.MapGet(UiApiRoutes.LedgerAccountReceiptStress, async (
+            Guid ledgerBookId, Guid accountId, string snapshotId, HttpContext context) =>
+            await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
+            {
+                var service = context.RequestServices.GetService<IAccountCashForecastService>();
+                if (service is null)
+                    return OversightUnavailable("Account cash forecasts are not configured.");
+                var retained = await service.GetAsync(scope.ForecastScope, snapshotId, context.RequestAborted).ConfigureAwait(false);
+                if (retained is null)
+                    return Results.NotFound();
+                if (retained.SnapshotId != snapshotId || retained.Inputs.Scope != scope.ForecastScope)
+                    throw new InvalidDataException("Forecast scope mismatch.");
+                return Results.Json(AccountCashForecastEngine.StressReceipts(retained, context.RequestAborted), jsonOptions);
+            }).ConfigureAwait(false)).WithName("StressLedgerAccountReceipts"));
+
         OversightRead(app.MapGet(UiApiRoutes.LedgerAccountCashForecastImpact, async (
             Guid ledgerBookId, Guid accountId, string snapshotId, string versionId, HttpContext context) =>
             await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>

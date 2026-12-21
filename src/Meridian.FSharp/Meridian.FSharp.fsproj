@@ -57,7 +57,11 @@
 
     <!-- Risk and promotion policy -->
     <Compile Include="Risk/RiskTypes.fs" />
+    <Compile Include="Risk/PortfolioRisk.fs" />
+    <Compile Include="Risk/Scenarios.fs" />
+    <Compile Include="Risk/OrderValuation.fs" />
     <Compile Include="Risk/RiskRules.fs" />
+    <Compile Include="Risk/BracketRules.fs" />
     <Compile Include="Risk/RiskEvaluation.fs" />
     <Compile Include="Promotion/PromotionTypes.fs" />
     <Compile Include="Promotion/PromotionPolicy.fs" />
@@ -88,6 +92,7 @@
 
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
+    <ProjectReference Include="..\Meridian.FSharp.Pricing\Meridian.FSharp.Pricing.fsproj" />
     <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
     <ProjectReference Include="..\Meridian.Identity\Meridian.Identity.csproj" />
     <ProjectReference Include="..\Meridian.Execution.Sdk\Meridian.Execution.Sdk.csproj" />

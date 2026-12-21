@@ -81,7 +81,7 @@ row lists only the values selected from the grid.
    significance, correct for earlier experiments or change the positive-result threshold.
    A satisfied line conveys neither future profitability nor permission to trade.
 
-See the [investment decision review](walk-forward-investment-review.md) for adjacent execution and portfolio risks.
+See the [selection review](strategy-selection-review.md) and [investment decision review](walk-forward-investment-review.md) for adjacent execution and portfolio risks.
 
 A measured period can contain instrument gaps. Check warnings, source comparisons and
 the session calendar. A sealed working set verifies its stored partitions and records a
@@ -121,6 +121,34 @@ thresholds are still recorded so the policy can explain the refusal. The evaluat
 carries `requiresWalkForwardEvidence` and `walkForwardEvidence`. The figures are operator
 transcriptions: the server does not recompute them from the named report, and recording
 replaces earlier evidence on the run.
+
+### Test one training choice as a fixed candidate
+
+Open **Parameter stability** in the walk-forward results or inspect a retained study.
+The table groups identical varied values, even if keys arrived in different orders.
+Expand a choice to see the test dates and signed amounts on the assessment basis.
+A flat test contributes to the flat count. A missing baseline contributes to
+unmeasured when the strategy uses rules. The section requires window observations
+and at least one varied choice.
+
+The switching count compares adjacent scheduled windows with selections on both
+sides. A failed test still has a training choice. A failed selection breaks the
+sequence. Changing two parameters together counts once overall and once for each
+parameter. Review failed training runs and ties before interpreting this frequency.
+It measures changes in choices, without estimating statistical significance.
+
+For a current complete study, choose **Copy to editor** beside a different set.
+The browser checks the planned periods, objective, grid, test observations and
+reported dataset scope. Changes to study inputs disable copying until you restore
+the inputs or repeat the study. This check cannot detect changes to unsealed data.
+Earlier evidence stays read-only. Investigate inconsistent or incomplete receipts
+and repeat the study before using this shortcut.
+
+Only the varied values change. Review the unsaved definition, wait for validation,
+and choose **Run research backtest** separately. Each row describes only the periods
+when training picked that choice. Looking at these outcomes before selecting a
+fixed candidate introduces selection bias. Reserve unseen periods for evaluation.
+Save and record fresh evidence for the changed revision. No approval transfers.
 
 ## How the review reads evidence
 

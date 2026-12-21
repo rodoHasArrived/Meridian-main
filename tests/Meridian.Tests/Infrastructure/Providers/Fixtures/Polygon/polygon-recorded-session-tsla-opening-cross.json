@@ -18,7 +18,7 @@
       "size": 500,
       "timestampMs": 1743503400123,
       "streamId": "tsla-open-001",
-      "venue": "CHX",
+      "venue": "XNAS",
       "aggressor": "Unknown",
       "rawConditions": [
         "2",
@@ -32,7 +32,7 @@
       "askPrice": 198.45,
       "askSize": 160,
       "timestampMs": 1743503400188,
-      "venue": "CHX"
+      "venue": null
     },
     "aggregates": [
       {

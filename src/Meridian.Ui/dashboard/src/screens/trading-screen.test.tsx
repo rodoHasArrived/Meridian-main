@@ -1122,9 +1122,12 @@ describe("TradingScreen", () => {
     await screen.findByText("Checked; submission will revalidate.");
     await user.click(screen.getByRole("checkbox", { name: /I reviewed the order preview and risk warnings/i }));
     await user.click(screen.getByRole("button", { name: "Submit order request" }));
-    await screen.findAllByText(/Submission outcome is unconfirmed/);
+    const journal = within(await screen.findByRole("region", { name: "Order journal" }));
     const id = vi.mocked(api.submitOrder).mock.calls[0][0].clientOrderId;
     expect(id).toMatch(/^meridian-/);
+    expect(journal.getByRole("status")).toHaveTextContent(`Submission ${id} is unconfirmed.`);
+    expect(journal.getByRole("status")).toHaveTextContent("Do not resubmit.");
+    expect(journal.getByRole("button", { name: "Check journal" })).toBeEnabled();
     const refresh = (status: "failed" | "available") => rerender(
       <TestMemoryRouter initialEntries={["/trading/orders"]}><WithHeaderRefresh>
         <TradingScreen data={status === "failed" ? null : book} readStatus={status} fundAccountId={account} />

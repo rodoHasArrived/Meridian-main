@@ -7,6 +7,7 @@ using Meridian.Execution.Logging;
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
+using Meridian.FSharp.Trading;
 using Microsoft.Extensions.Logging;
 
 using static Meridian.Execution.OrderManagement.OrderAuditMetadata;
@@ -693,52 +694,65 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             }
             var report = await submission.ConfigureAwait(false);
             if (_orders.TryGetValue(orderId, out var accountState))
-                ValidateBrokerAccountEvidence(accountState, report);
+                ValidateBrokerEvidence(accountState, report);
             await RecordJournalReportAsync(report, orderState, CancellationToken.None, boundToTrackedAttempt: true).ConfigureAwait(false);
             RememberBrokerOrderId(orderId, report);
 
             // Merge against the latest tracked state: the async report pump may already
             // have applied a fill for this order before the submit ack is processed here.
-            var previousFilledQuantity = 0m;
-            var updatedState = _orders.AddOrUpdate(
-                orderId,
-                _ =>
-                {
-                    previousFilledQuantity = orderState.FilledQuantity;
-                    return ApplyReport(orderState, report);
-                },
-                (_, existing) =>
-                {
-                    previousFilledQuantity = existing.FilledQuantity;
-                    return ApplyReport(existing, report);
-                });
+            var acknowledgement = report;
+            var isFillReport = BrokerOrderRules.ReportsFill(acknowledgement);
+            if (isFillReport)
+                _fillProcessor.ReservePending(acknowledgement);
 
-            // The gateway has answered and the answer is in the tracked table: the sweep has
-            // what it waits for. Settled here rather than at method exit so the fill handoff,
-            // session persistence, and audit writes below never hold a kill switch open.
-            dispatchLease.Settle();
-
-            _logger.LogInformation("Order {OrderId} submitted for {Symbol} {Side} {Quantity} — status {Status}",
-                LogSanitizer.Sanitize(orderId), LogSanitizer.Sanitize(safeRequest.Symbol), safeRequest.Side, safeRequest.Quantity, updatedState.Status);
-
-            // A bracket/OCO submission spawns broker-side child legs with their own order ids.
-            // Registering them here makes their execution reports land on tracked state instead
-            // of being dropped as "not tracked", and puts them in the book a kill-switch sweep
-            // enumerates.
-            RegisterGatewayChildOrders(orderId, updatedState, report);
-
-            // Once the broker has acknowledged a fill, its accounting handoff is authoritative.
-            // Caller cancellation, paper-session persistence, or audit failures must never run
-            // first and leave a broker fill without durable posting/fallback state.
-            if (report.OrderStatus is OrderStatus.Filled or OrderStatus.PartiallyFilled)
+            OrderState updatedState;
+            try
             {
-                await _fillProcessor.ProcessAsync(
-                        sessionId,
-                        report,
-                        previousFilledQuantity,
-                        string.Equals(report.ClientOrderId ?? report.OrderId, orderId, StringComparison.Ordinal)
-                            ? updatedState : null)
-                    .ConfigureAwait(false);
+                var previousFilledQuantity = 0m;
+                OrderState MergeAcknowledgement(OrderState existing)
+                {
+                    // AddOrUpdate can retry after a stream update. Always reprice from the
+                    // original average against the currently accepted cumulative quantity.
+                    previousFilledQuantity = existing.FilledQuantity;
+                    report = ResolveIncrementPrice(existing, acknowledgement);
+                    return ApplyReport(existing, report);
+                }
+                updatedState = _orders.AddOrUpdate(orderId,
+                    _ => MergeAcknowledgement(orderState),
+                    (_, existing) => MergeAcknowledgement(existing));
+
+                // The gateway has answered and the answer is in the tracked table: the sweep has
+                // what it waits for. Settled here rather than at method exit so the fill handoff,
+                // session persistence, and audit writes below never hold a kill switch open.
+                dispatchLease.Settle();
+
+                _logger.LogInformation("Order {OrderId} submitted for {Symbol} {Side} {Quantity} — status {Status}",
+                    LogSanitizer.Sanitize(orderId), LogSanitizer.Sanitize(safeRequest.Symbol), safeRequest.Side, safeRequest.Quantity, updatedState.Status);
+
+                // A bracket/OCO submission spawns broker-side child legs with their own order ids.
+                // Registering them here makes their execution reports land on tracked state instead
+                // of being dropped as "not tracked", and puts them in the book a kill-switch sweep
+                // enumerates.
+                RegisterGatewayChildOrders(orderId, updatedState, report);
+
+                // Once the broker has acknowledged a fill, its accounting handoff is authoritative.
+                // Caller cancellation, paper-session persistence, or audit failures must never run
+                // first and leave a broker fill without durable posting/fallback state.
+                if (isFillReport)
+                {
+                    await _fillProcessor.ProcessAsync(
+                            sessionId,
+                            report,
+                            previousFilledQuantity,
+                            updatedState,
+                            acknowledgement)
+                        .ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                if (isFillReport)
+                    _fillProcessor.ReleasePending(acknowledgement);
             }
 
             await RecordJournalStateAsync(updatedState, CancellationToken.None).ConfigureAwait(false);
@@ -1171,6 +1185,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     {
         report = NormalizeBrokerOrderIdentity(report);
         var orderId = report.ClientOrderId ?? report.OrderId;
+        // The journal first discards exact replays of a previous attempt using this
+        // client ID. ApplyReport validates the surviving execution against its order.
         if (_orders.TryGetValue(orderId, out var accountState))
             ValidateBrokerAccountEvidence(accountState, report);
         if (cancellationAcknowledgement)
@@ -1201,21 +1217,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 || refusedState.Side != report.Side))
             return;
 
-        if (report.FillPriceIsCumulativeAverage && report.FilledQuantity > 0m
-            && _orders.TryGetValue(orderId, out var prior) && report.FilledQuantity > prior.FilledQuantity
-            && prior.FilledQuantity > 0m)
-        {
-            if (report.FillPrice is not > 0m || prior.AverageFillPrice is not > 0m)
-                throw new InvalidDataException("Broker cumulative fill economics are incomplete.");
-            var price = (report.FilledQuantity * report.FillPrice.Value
-                - prior.FilledQuantity * prior.AverageFillPrice.Value) / (report.FilledQuantity - prior.FilledQuantity);
-            if (price <= 0m)
-                throw new InvalidDataException("Broker cumulative fill economics contradict prior executions.");
-            report = report with { FillPrice = price, FillPriceIsCumulativeAverage = false };
-        }
-
-        var isFillReport = report.OrderStatus is OrderStatus.Filled or OrderStatus.PartiallyFilled
-            || HasCumulativeFillEvidence(report);
+        var originalReport = report;
+        var isFillReport = BrokerOrderRules.ReportsFill(report);
 
         // Publish the fill's exposure reservation BEFORE the tracked order can go terminal.
         // A filled order leaves the open book the instant ApplyReport lands, while the
@@ -1236,6 +1239,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             {
                 var executionLimit = GetPendingAmendmentForRecovery(orderId) is { } pendingAmendment
                     ? Math.Max(pendingAmendment.Original.Quantity, pendingAmendment.Proposed.Quantity) : (decimal?)null;
+                // A submit acknowledgement may have advanced the order since the
+                // last attempt. Reprice against the state this update will replace.
+                report = ResolveIncrementPrice(existing, originalReport);
                 var merged = ApplyReport(existing, report, authorizedQuantity, executionLimit);
                 if (_orders.TryUpdate(orderId, merged, existing))
                 {
@@ -1249,6 +1255,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             var lateAdoptedIncrement = false;
             if (updatedState is null)
             {
+                report = originalReport;
                 // A report for an order this process never registered: a fill is adopted and
                 // booked as the broker's own executed increment, anything else is logged and
                 // audited. See OrderManagementSystem.UntrackedFills.cs for the policy.
@@ -1296,7 +1303,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                             updatedState?.PaperSessionId,
                             report,
                             previousFilledQuantity,
-                            updatedState)
+                            updatedState,
+                            originalReport)
                         .ConfigureAwait(false);
                 }
                 catch (Exception handoffFailure) when (adoptedUntrackedFill)
@@ -1352,7 +1360,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // duplicate that reserves nothing.
             if (isFillReport)
             {
-                _fillProcessor.ReleasePending(report);
+                _fillProcessor.ReleasePending(originalReport);
             }
         }
     }

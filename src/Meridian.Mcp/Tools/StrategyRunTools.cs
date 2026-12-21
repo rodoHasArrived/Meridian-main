@@ -21,7 +21,7 @@ public sealed class StrategyRunTools(LedgerApiClient api)
     internal static readonly string[] RunStatuses = ["Pending", "Running", "Paused", "Completed", "Failed", "Cancelled", "Stopped"];
 
     [McpServerTool(Name = "list_strategy_runs")]
-    [Description("List retained strategy runs visible to the operator, newest first, optionally filtered by mode (Backtest, Paper, Live; comma-separated for several), status or strategy. Each run carries its identifiers, mode, engine, status, dataset, timestamps, headline metrics and lineage (parent run). Use it to find the run identifiers the other strategy-run tools take. Simulated (Backtest, Paper) and Live results are different kinds of evidence: never add or average them together.")]
+    [Description("List retained strategy runs visible to the operator, newest first, optionally filtered by mode (Backtest, Paper, Live; comma-separated for several), status or strategy. Each run carries its identifiers, mode, engine, status, dataset, timestamps, headline metrics and lineage (parent run). Use it to find the run identifiers the other strategy-run tools take. Simulated (Backtest, Paper) and Live results are different kinds of evidence: never add or average them together. The result is a bare list capped at the requested maximum: a result with exactly that many items may be cut short, so raise the maximum or narrow the filter before treating it as complete.")]
     public Task<string> ListStrategyRunsAsync(
         [Description("Optional mode filter: Backtest, Paper or Live, or a comma-separated list such as 'Paper,Live'")] string? mode = null,
         [Description("Optional status: Pending, Running, Paused, Completed, Failed, Cancelled or Stopped")] string? status = null,
@@ -34,7 +34,7 @@ public sealed class StrategyRunTools(LedgerApiClient api)
         return ReadAsync("Strategy run history", "api/workstation/runs/history", null, new Dictionary<string, string?>
         {
             ["mode"] = NormalizeModes(mode),
-            ["status"] = status is null ? null : RequireOneOf(status, RunStatuses, nameof(status)),
+            ["status"] = string.IsNullOrWhiteSpace(status) ? null : RequireOneOf(status, RunStatuses, nameof(status)),
             ["strategyId"] = OptionalBoundedFilter(strategyId, nameof(strategyId)),
             ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
         }, ct);
@@ -116,6 +116,21 @@ public sealed class StrategyRunTools(LedgerApiClient api)
             ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
         }, ct);
     }
+
+    [McpServerTool(Name = "get_strategy_run_deployment_drafts")]
+    [Description("Read the deployment drafts that concern a run: approvedUnder is the draft wording the promotion that created this paper or live run cited (planned capital, loss tolerance, feed, schedule, who wrote it, and whether the draft was revised afterwards), and draftsFromThisRun lists the drafts written to promote this run further. A draft is a record for the approver: the run kept its source run's parameters and fund account, and planned capital, feed and schedule are not enforced. A run with no approvedUnder was promoted without citing a draft, which is allowed. This tool cannot write a draft.")]
+    public Task<string> GetStrategyRunDeploymentDraftsAsync(
+        [Description("Strategy run identifier")] string runId,
+        CancellationToken ct = default) =>
+        ReadAsync("Strategy run deployment drafts", "api/workstation/runs/{runId}/deployment-drafts", RunRoute(runId), null, ct);
+
+    [McpServerTool(Name = "get_strategy_deployment_draft")]
+    [Description("Read one deployment draft against its source run as retained now: readiness (citable, blocked, gate-blocked, approved, withdrawn), each finding with its severity (blocking refuses a promotion that cites the draft; review and information refuse nothing), planned capital beside the source run's capital and the source run's largest drawdown applied to the planned capital, each requested parameter beside the source run's value, what the promotion gate says of the source run when it could be read, any promotion that cited the draft, and every earlier wording. The drawdown figure is arithmetic on a retained result, not a forecast, and a null figure is not retained, not zero. Citable means a promotion approval may cite the revision; it approves nothing. This tool cannot write, revise or withdraw a draft.")]
+    public Task<string> GetStrategyDeploymentDraftAsync(
+        [Description("Deployment draft identifier, as listed by get_strategy_run_deployment_drafts")] string draftId,
+        CancellationToken ct = default) =>
+        ReadAsync("Strategy deployment draft", "api/workstation/deployment-drafts/{draftId}",
+            new Dictionary<string, string> { ["draftId"] = draftId }, null, ct);
 
     private static string? OptionalAge(int? maxAgeDays) => maxAgeDays switch
     {

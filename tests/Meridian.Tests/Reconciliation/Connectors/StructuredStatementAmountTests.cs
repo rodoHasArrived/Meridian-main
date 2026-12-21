@@ -35,6 +35,50 @@ public sealed class StructuredStatementAmountTests : IDisposable
     }
 
     [Theory]
+    [InlineData("sourceRevision=\"2\"", "-1")]
+    [InlineData("origTradeID=\"T-0\"", "-1")]
+    [InlineData("taxes=\"-2\"", "-1")]
+    [InlineData("", "1")]
+    public async Task FlexBondPurchase_RequiresReviewForCorrectionsUnclassifiedTaxOrRebates(string extra, string commission)
+    {
+        var document = FlexDocument($"""
+            <Trades><Trade symbol="BOND1" currency="USD" tradeDate="20260602" tradeID="T-1"
+              assetCategory="BOND" buySell="BUY" quantity="100" tradePrice="100" proceeds="-100"
+              accruedInt="-2" ibCommission="{commission}" netCash="-103" {extra} /></Trades>
+            """);
+        var result = await _service.PreviewAsync(document, _flex.Descriptor.ConnectorId);
+        result.Status.Should().Be("NeedsAttention");
+        result.KindSummaries.Single().SampleRecords.Single().JournalPreview!.JournalLines.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("USD", "ReadyToImport", 4)]
+    [InlineData("EUR", "NeedsAttention", 0)]
+    public async Task FlexBondPurchase_PreservesMeasuredSourceFieldsAndRefusesMixedCurrency(
+        string commissionCurrency, string status, int lines)
+    {
+        var document = FlexDocument($"""
+            <Trades><Trade symbol="BOND1" currency="USD" tradeDate="20260602" tradeID="T-1"
+              assetCategory="BOND" buySell="BUY" quantity="100" tradePrice="100" proceeds="-100"
+              accruedInt="-2" ibCommission="-1" ibCommissionCurrency="{commissionCurrency}" netCash="-103" /></Trades>
+            """);
+        var result = await _service.PreviewAsync(document, _flex.Descriptor.ConnectorId);
+        result.Status.Should().Be(status);
+        var draft = result.KindSummaries.Single().SampleRecords.Single().JournalPreview!;
+        draft.Components.Select(c => c.SourceField).Should().Equal("proceeds", "accruedInt", "ibCommission");
+        draft.JournalLines.Should().HaveCount(lines);
+        if (lines > 0)
+        {
+            var request = Request(document, _flex.Descriptor.ConnectorId);
+            var committed = await _service.CommitAsync(request);
+            (await _service.CommitAsync(request)).Duplicate.Should().BeTrue();
+            (await _workflow.ListImportsAsync()).Should().ContainSingle();
+            var artifact = await File.ReadAllTextAsync(Path.Combine(_root, committed.RetainedCanonicalPath));
+            artifact.Should().Contain("purchaseComponents").And.Contain("component.accruedInterest");
+        }
+    }
+
+    [Theory]
     [InlineData("TRNAMT", "1,25")]
     [InlineData("TRNAMT", "not-an-amount")]
     [InlineData("TRNAMT", " ")]

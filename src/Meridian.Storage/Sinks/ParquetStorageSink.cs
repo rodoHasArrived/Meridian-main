@@ -8,6 +8,7 @@ using Meridian.Domain.Events;
 using Meridian.Domain.Models;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Services;
 using Parquet;
@@ -42,6 +43,7 @@ public sealed partial class ParquetStorageSink : IStorageSink
 {
     private readonly ILogger _log = LoggingSetup.ForContext<ParquetStorageSink>();
     private readonly StorageOptions _options;
+    private readonly ResearchWorkingSetSealedPartitions _seals;
     private readonly ParquetStorageOptions _parquetOptions;
     private readonly IStoragePolicy _policy;
     private readonly Func<string, Func<Stream, Task>, CancellationToken, Task> _writeAtomicallyAsync;
@@ -126,6 +128,7 @@ public sealed partial class ParquetStorageSink : IStorageSink
         TimeProvider? timeProvider = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _seals = new(options);
         _parquetOptions = parquetOptions ?? ParquetStorageOptions.Default;
         // Directory layout is owned by the shared storage policy so a composite JSONL + Parquet sink
         // converges on one directory tree for every naming convention. Falling back to a policy built
@@ -257,17 +260,24 @@ public sealed partial class ParquetStorageSink : IStorageSink
 
             switch (eventType)
             {
-                case MarketEventType.Trade:
+                case MarketEventType.Trade when !RetainEnvelope(events[0]):
                     await WriteTradesAsync(path, events, ct);
                     break;
-                case MarketEventType.BboQuote:
+                case MarketEventType.BboQuote when !RetainEnvelope(events[0]):
                     await WriteQuotesAsync(path, events, ct);
                     break;
                 case MarketEventType.L2Snapshot:
                     await WriteL2SnapshotsAsync(path, events, ct);
                     break;
                 case MarketEventType.HistoricalBar:
-                    await WriteBarsAsync(path, events, ct);
+                    await using (var lease = await _seals.EnterWriteAsync(ct).ConfigureAwait(false))
+                    {
+                        var destination = await _seals.WritablePathAsync(path, ct).ConfigureAwait(false);
+                        if (RetainEnvelope(events[0]))
+                            await WriteGenericEventsAsync(destination, events, ct).ConfigureAwait(false);
+                        else
+                            await WriteBarsAsync(destination, events, ct).ConfigureAwait(false);
+                    }
                     break;
                 default:
                     // Write as generic event
@@ -687,12 +697,18 @@ public sealed partial class ParquetStorageSink : IStorageSink
         return GetFilePath(evt);
     }
 
+    // Keep legacy typed files readable. The versioned generic schema carries the
+    // complete envelope, including decimal evidence, native clocks and venue rows.
+    private static bool RetainEnvelope(MarketEvent evt) =>
+        evt.Payload is Trade { Origin: not null } or Trade { ExactSize: not null } or BboQuotePayload { Origin: not null } ||
+        evt.Payload is HistoricalBar { AggregateWindow: { } window } && window.MeasurementIdentitySuffix().Length > 0;
+
     private string GetFilePath(MarketEvent evt)
     {
         var date = evt.Timestamp.UtcDateTime.Date;
         var typeName = evt.Type == MarketEventType.HistoricalBar
-            ? "historicalbar_v2"
-            : evt.Type.ToString().ToLowerInvariant();
+            ? (RetainEnvelope(evt) ? "historicalbar_v3" : "historicalbar_v2")
+            : evt.Type.ToString().ToLowerInvariant() + (RetainEnvelope(evt) ? "_v2" : string.Empty);
         // Encode the symbol as a single safe path segment: a raw "BRK/B" would create a
         // subfolder and "../" could escape the storage root. Plain ASCII symbols keep their
         // existing spelling; case is preserved so existing file names do not change.

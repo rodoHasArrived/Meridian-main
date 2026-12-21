@@ -20,6 +20,8 @@ public static class StatementManualMatching
         var cases = scopedQueue.Where(item => BelongsToRun(item, run)).ToArray();
         var groups = cases.Select(item => item.ManualMatchGroup).OfType<StatementManualMatchGroupDto>()
             .DistinctBy(group => group.MatchGroupId).OrderByDescending(group => group.MatchedAtUtc).ToArray();
+        if ((import.ExpectedBankStatementReceiptId is not null || run.BankReview is not null) && run.BankActivityCurrent != true)
+            return new(import.ImportId, import.FundAccountId, import.ExternalAccountId, [], groups, false);
         var open = run.Breaks.Where(item => item.Status == "Open").Select(item => item.BreakId).ToHashSet();
         var candidates = new List<StatementMatchCandidateDto>();
         foreach (var item in cases)
@@ -29,7 +31,8 @@ public static class StatementManualMatching
                     or ReconciliationCaseLifecycleState.AwaitingEvidence or ReconciliationCaseLifecycleState.Reopened)
                 || item.Lineage?.ClearedAt is not null
                 || item.SourceBreakId is not { } sourceId || !open.Contains(sourceId)
-                || run.CaseMatchEvidence?.GetValueOrDefault(sourceId) is not { Tier: "Unmatched" or "Candidate", AmountMeasure: "Net amount" } match)
+                || run.CaseMatchEvidence?.GetValueOrDefault(sourceId) is not { Tier: "Unmatched" or "Candidate", AmountMeasure: "Net amount" } match
+                || match.BankActivity is { Status: not ("Confirmed" or "StatementOnly" or "LedgerOnly") })
                 continue;
 
             // A candidate pair belongs to one break. Never resolve only one of its allocations.
@@ -41,6 +44,7 @@ public static class StatementManualMatching
             StatementMatchCandidateDto? Candidate(StatementMatchAllocation row, bool statement)
             {
                 if (row.Amount is null || row.Quantity is null || string.IsNullOrWhiteSpace(row.Currency)
+                    || (match.BankActivity is { } proof && !string.Equals(row.Currency, proof.Currency, StringComparison.OrdinalIgnoreCase))
                     || string.IsNullOrWhiteSpace(row.RecordId) || string.IsNullOrWhiteSpace(row.EvidenceReference)
                     || row.RecordDate is not { } date || date < import.StatementPeriodStart || date > import.StatementPeriodEnd)
                     return null;

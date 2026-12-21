@@ -30,7 +30,6 @@ public sealed class BackfillWorkbenchSectionViewModel : BindableBase
     private string _gapActionHintText = string.Empty;
     private bool _isGapAnalysisCardVisible;
     private bool _isGapListVisible;
-    private bool _isGapActionPanelVisible;
 
     public ObservableCollection<SymbolProgressInfo> SymbolProgress { get; } = new();
     public ObservableCollection<ScheduledJobInfo> ScheduledJobs { get; } = new();
@@ -64,13 +63,13 @@ public sealed class BackfillWorkbenchSectionViewModel : BindableBase
             GapItems,
             [
                 new("Symbol", nameof(GapAnalysisItem.Symbol), 90),
-                new("Coverage", nameof(GapAnalysisItem.CoverageText), 100),
-                new("Gap Days", nameof(GapAnalysisItem.GapDaysText), 120),
-                new("Coverage %", nameof(GapAnalysisItem.CoveragePercent), 100)
+                new("Est. bars", nameof(GapAnalysisItem.EstimatedBars), 105),
+                new("Files", nameof(GapAnalysisItem.FileCount), 95),
+                new("Dates from file names", nameof(GapAnalysisItem.FileRange), 210)
             ],
-            "Backfill gap analysis",
-            "No gap scan loaded",
-            "Scan selected symbols to preview coverage gaps.");
+            "Backfill request preview",
+            "No request preview",
+            "Preview the selected range to see the host estimate and file dates.");
     }
 
     public string BackfillStatusText { get => _backfillStatusText; set => SetProperty(ref _backfillStatusText, value); }
@@ -88,7 +87,6 @@ public sealed class BackfillWorkbenchSectionViewModel : BindableBase
     public string GapActionHintText { get => _gapActionHintText; set => SetProperty(ref _gapActionHintText, value); }
     public bool IsGapAnalysisCardVisible { get => _isGapAnalysisCardVisible; set => SetProperty(ref _isGapAnalysisCardVisible, value); }
     public bool IsGapListVisible { get => _isGapListVisible; set => SetProperty(ref _isGapListVisible, value); }
-    public bool IsGapActionPanelVisible { get => _isGapActionPanelVisible; set => SetProperty(ref _isGapActionPanelVisible, value); }
 }
 
 /// <summary>

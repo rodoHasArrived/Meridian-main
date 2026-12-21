@@ -8,7 +8,7 @@ using Meridian.Storage.AssetOperations;
 
 namespace Meridian.Tests.AssetOperations;
 
-public sealed class AccountCashForecastTests : IDisposable
+public sealed partial class AccountCashForecastTests : IDisposable
 {
     private static readonly DateOnly Start = new(2026, 10, 1);
     private static readonly DateOnly End = Start.AddDays(6);

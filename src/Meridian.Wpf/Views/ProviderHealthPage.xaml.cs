@@ -19,12 +19,13 @@ public partial class ProviderHealthPage : Page
         WpfServices.StatusService statusService,
         WpfServices.ConnectionService connectionService,
         WpfServices.LoggingService loggingService,
-        WpfServices.NotificationService notificationService)
+        WpfServices.NotificationService notificationService,
+        WpfServices.IWorkstationFinancialSyncApiClient? financialSync = null)
     {
         InitializeComponent();
 
         _viewModel = new ProviderHealthViewModel(
-            statusService, connectionService, loggingService, notificationService);
+            statusService, connectionService, loggingService, notificationService, financialSync);
         DataContext = _viewModel;
 
         Unloaded += OnPageUnloaded;

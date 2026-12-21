@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
@@ -21,6 +23,7 @@ public interface ISecurityMasterAccountingEventSourceAdapter
         CancellationToken ct = default);
 }
 
+/// <summary>Accounting dates use the UTC calendar interval [PeriodStart, PeriodEnd).</summary>
 public sealed record SecurityMasterAccountingEventRequest(
     string RunId,
     DateOnly PeriodStart,
@@ -32,6 +35,9 @@ public sealed record SecurityMasterAccountingEventRequest(
     decimal AmountTolerance = 0.01m)
 {
     public bool StrictHistoricalPreview { get; init; }
+
+    /// <summary>Accounts for which a missing match cannot establish missing cash.</summary>
+    public IReadOnlyDictionary<string, string>? UnavailableCashAccounts { get; init; }
     public IReadOnlyList<SecurityAccountingTermsCoverage> TermsCoverage { get; init; } = [];
 
     /// <summary>Retained input coverage failures, even when no safe position can be calculated.</summary>
@@ -53,6 +59,7 @@ public sealed record SecurityMasterAccountingSecurity(
     public SecurityAccountingTermsValidity? TermsValidity { get; init; }
 
     public AccountingTermsHistory? TermsHistory { get; init; }
+    public long? SourceVersion { get; init; }
 }
 
 /// <summary>
@@ -130,6 +137,9 @@ public sealed record SecurityMasterAccountingPosition(
     /// long holding and would generate long-side income and receivable events for a liability.
     /// </summary>
     public bool IsShort { get; init; }
+
+    // Populated after grouping native positions. A retained payment is account-specific.
+    internal AccountingCouponSchedule? CouponSchedule { get; init; }
 }
 
 /// <summary>
@@ -173,7 +183,11 @@ public sealed record SecurityActualCashActivity(
     decimal IncomeAmount,
     DateOnly PayDate,
     string Classification,
-    string? EvidenceLink = null);
+    string? EvidenceLink = null)
+{
+    /// <summary>Null only for legacy inputs that were supplied in the expected denomination.</summary>
+    public string? Currency { get; init; }
+}
 
 public sealed record SecurityMasterAccountingEventResult(
     IReadOnlyList<ExpectedAccountingEventDto> ExpectedEvents,
@@ -186,7 +200,17 @@ public sealed record SecurityMasterAccountingEventResult(
     public IReadOnlyList<AccrualComparisonDto> AccrualComparisons { get; init; } = [];
 }
 
-/// <summary>Indicates that no Security Master accounting-event request is available from the configured source.</summary>
+/// <summary>Positive observations and account-specific limits on interpreting their absence.</summary>
+public sealed record SecurityActualCashEvidence(IReadOnlyList<SecurityActualCashActivity> Rows,
+    IReadOnlyDictionary<string, string> UnavailableAccounts);
+
+public interface ICoveredSecurityActualCashActivitySource : ISecurityActualCashActivitySource
+{
+    /// <summary>Both calendar dates are inclusive, as for GetActualActivityAsync.</summary>
+    Task<SecurityActualCashEvidence> GetEvidenceAsync(IReadOnlyList<SecurityMasterAccountingPosition> positions,
+        DateOnly periodStart, DateOnly periodEnd, CancellationToken ct = default);
+}
+
 /// <summary>
 /// Supplies the cash a provider, custodian or statement actually reported for held securities, so
 /// expected coupon and paydown events are judged against evidence instead of always reading as
@@ -231,7 +255,8 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
         var securitiesBySymbol = request.Securities
             .Where(static security => !string.IsNullOrWhiteSpace(security.Symbol))
             .GroupBy(static security => security.Symbol.Trim(), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(static group => group.Key, static group => group.First(), StringComparer.OrdinalIgnoreCase);
+            .Where(static group => group.Count() == 1)
+            .ToDictionary(static group => group.Key, static group => group.Single(), StringComparer.OrdinalIgnoreCase);
 
         var events = new List<ExpectedAccountingEventDto>();
         var accruals = new List<AccrualCalculationResultDto>();
@@ -295,7 +320,7 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
                     "security-master",
                     position.Symbol,
                     position.AccountId,
-                    $"Position '{position.Symbol}' cannot generate expected accounting events because no Security Master accounting record was provided.",
+                    $"Position '{position.Symbol}' cannot generate expected accounting events because no unique Security Master accounting record was found.",
                     ReconciliationBreakSeverity.High));
                 continue;
             }
@@ -358,7 +383,7 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             var previousCount = accruals.Count;
             if (!coverageIssues.Any(static issue => issue.Severity >= ReconciliationBreakSeverity.High))
             {
-                GenerateFixedCouponEvents(request, security, position, events, accruals, previews);
+                GenerateFixedCouponEvents(request, security, position, events, accruals, previews, issues);
             }
 
             if (security.TermsHistory is { Change: not AccrualChangeKind.Unchanged } history)
@@ -424,7 +449,7 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             return securities.TryGetValue(securityId, out var securityById) ? securityById : null;
         }
 
-        return securitiesBySymbol.TryGetValue(position.Symbol, out var securityBySymbol) ? securityBySymbol : null;
+        return securitiesBySymbol.TryGetValue(position.Symbol.Trim(), out var securityBySymbol) ? securityBySymbol : null;
     }
 
     /// <summary>
@@ -590,7 +615,8 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
         SecurityMasterAccountingPosition position,
         List<ExpectedAccountingEventDto> events,
         List<AccrualCalculationResultDto> accruals,
-        List<ExpectedJournalPreviewDto> previews)
+        List<ExpectedJournalPreviewDto> previews,
+        List<SecurityMasterAccountingIssueDto> issues)
     {
         var terms = security.FixedIncomeTerms!;
         if (terms.CouponType?.Equals("Fixed", StringComparison.OrdinalIgnoreCase) != true)
@@ -598,27 +624,45 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             return;
         }
 
+        if (!ResolveCouponRate(security, terms.CouponRate!.Value).Resolution.TryGetFraction(out var annualRate))
+            return;
+
         var start = Max(request.PeriodStart, terms.AccrualStartDate ?? terms.DatedDate ?? terms.IssueDate ?? request.PeriodStart);
         var end = terms.MaturityDate is DateOnly maturity ? Min(request.PeriodEnd, maturity) : request.PeriodEnd;
-        if (end <= start)
+        var context = new DayCountPeriodContext([], terms.PaymentFrequencyPerYear, TerminationDate: terms.MaturityDate);
+        string? reason = null;
+        if (!DayCountConventions.TryParseTerm(terms.DayCountConvention, out var convention)
+            || !DayCountConventions.TryFraction(convention, start, end, context, out var fraction, out reason))
         {
+            // A workflow-verified cash amount already reflects the complete bond
+            // schedule. A separate monthly fraction can still lack reference periods.
+            if (position.CouponSchedule is not null)
+                GenerateCouponCash(request, security, position, annualRate, events, previews, issues);
+            issues.Add(CreateIssue("SM_DAY_COUNT_UNSUPPORTED", "security-master", security.Symbol, position.AccountId,
+                $"Cannot apply day count '{terms.DayCountConvention}'. {reason ?? "Use a declared contractual convention."}",
+                ReconciliationBreakSeverity.High));
             return;
         }
 
-        var convention = DayCountConventions.Parse(terms.DayCountConvention);
-        var accrualDays = DayCountConventions.Days(convention, start, end);
-        var fraction = DayCountConventions.Fraction(convention, start, end);
-        // The coverage gate refuses an unresolved unit before generation, so the rate resolves here.
-        if (!ResolveCouponRate(security, terms.CouponRate!.Value).Resolution.TryGetFraction(out var annualRate))
-        {
-            return;
-        }
+        // A payment falling on the first of the month can cover the preceding
+        // period, even at maturity when no new interest accrues this month.
+        if (end > start)
+            GenerateAccrual(request, security, position, events, accruals, previews, start, end, convention, annualRate, fraction);
+        GenerateCouponCash(request, security, position, annualRate, events, previews, issues);
+    }
 
+    private static void GenerateAccrual(SecurityMasterAccountingEventRequest request, SecurityMasterAccountingSecurity security,
+        SecurityMasterAccountingPosition position, List<ExpectedAccountingEventDto> events,
+        List<AccrualCalculationResultDto> accruals, List<ExpectedJournalPreviewDto> previews,
+        DateOnly start, DateOnly end, DayCountConvention convention, decimal annualRate, decimal fraction)
+    {
+        var terms = security.FixedIncomeTerms!;
+        var accrualDays = convention == DayCountConvention.ThirtyE360Isda
+            ? DayCountConventions.ThirtyE360IsdaDays(start, end, end == terms.MaturityDate)
+            : DayCountConventions.Days(convention, start, end);
         var accruedAmount = RoundMoney(position.ParAmount * annualRate * fraction, security.Currency);
         if (accruedAmount <= 0m)
-        {
             return;
-        }
 
         var snapshot = CreateSnapshot(request, security, position, priorFactor: null, currentFactor: terms.CurrentFactor);
         var eventId = BuildDeterministicId("accrual", snapshot.SourceHash);
@@ -648,33 +692,45 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             snapshot);
         events.Add(accrualEvent);
         previews.Add(CreateInterestAccrualPreview(security, position, accrualEvent));
+    }
 
-        // The period end is EXCLUSIVE (the adapter's ResolvePeriod supplies the next month's
-        // first day), matching the factor-schedule filtering: an inclusive comparison would emit
-        // a first-of-month coupon in this period AND again next period, where the same date is
-        // that run's PeriodStart — duplicate expected cash events and journal previews.
-        if (terms.NextCouponDate is DateOnly couponDate &&
-            couponDate >= request.PeriodStart &&
-            couponDate < request.PeriodEnd)
+    private static void GenerateCouponCash(SecurityMasterAccountingEventRequest request,
+        SecurityMasterAccountingSecurity security, SecurityMasterAccountingPosition position, decimal annualRate,
+        List<ExpectedAccountingEventDto> events, List<ExpectedJournalPreviewDto> previews, List<SecurityMasterAccountingIssueDto> issues)
+    {
+        var terms = security.FixedIncomeTerms!;
+        if (position.CouponSchedule is { } schedule)
         {
-            var couponAmount = RoundMoney(position.ParAmount * annualRate / terms.PaymentFrequencyPerYear!.Value, security.Currency);
-            if (couponAmount > 0m)
+            if (schedule.IssueCode is { } code)
             {
-                var couponSnapshot = CreateSnapshot(request, security, position, priorFactor: null, currentFactor: terms.CurrentFactor);
-                var couponEventId = BuildDeterministicId("coupon", couponSnapshot.SourceHash, couponDate.ToString("yyyy-MM-dd"));
-                var couponEvent = CreateExpectedEvent(
-                    couponEventId,
-                    ExpectedAccountingEventKindDto.ReceiveCashInterest,
-                    security,
-                    position,
-                    couponDate,
-                    couponAmount,
-                    principalAmount: 0m,
-                    incomeAmount: couponAmount,
-                    couponSnapshot);
-                events.Add(couponEvent);
-                previews.Add(CreateCouponCashPreview(security, position, couponEvent));
+                issues.Add(CreateIssue(code, "security-master", security.Symbol, position.AccountId,
+                    schedule.Reason!, ReconciliationBreakSeverity.High));
+                return;
             }
+            foreach (var payment in schedule.Payments)
+                Add(payment);
+        }
+        else if (terms.NextCouponDate is { } date)
+        {
+            // Compatibility for callers supplying an explicit regular coupon date. The
+            // production adapter uses exact scheduled interest, including irregular stubs.
+            Add(new(date, position.ParAmount * annualRate / terms.PaymentFrequencyPerYear!.Value, []));
+        }
+
+        void Add(AccountingCouponPayment payment)
+        {
+            if (payment.PaymentDate < request.PeriodStart || payment.PaymentDate >= request.PeriodEnd)
+                return;
+            var amount = RoundMoney(payment.Amount, security.Currency);
+            if (amount <= 0m)
+                return;
+            var snapshot = CreateSnapshot(request, security, position, null, terms.CurrentFactor, payment);
+            var eventId = BuildDeterministicId("coupon", snapshot.SourceHash, payment.PaymentDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            var expected = CreateExpectedEvent(eventId, ExpectedAccountingEventKindDto.ReceiveCashInterest,
+                security, position, payment.PaymentDate, amount, 0m, amount, snapshot) with
+            { EvidenceLinks = payment.Evidence };
+            events.Add(expected);
+            previews.Add(CreateCouponCashPreview(security, position, expected));
         }
     }
 
@@ -731,7 +787,7 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
                 factor.AsOfDate,
                 new DateTimeOffset(factor.AsOfDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
                 "SecurityMaster",
-                $"{security.SecurityId:N}:{factor.AsOfDate:yyyy-MM-dd}",
+                FormattableString.Invariant($"{security.SecurityId:N}:{factor.AsOfDate:yyyy-MM-dd}"),
                 factor.SourceContentHash ?? string.Empty,
                 string.IsNullOrWhiteSpace(factor.EvidenceLink) ? [] : [factor.EvidenceLink]));
             if (!projection.ProducesPostingCandidate)
@@ -750,9 +806,9 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
                 continue;
             }
 
+            var snapshot = CreateSnapshot(request, security, position with { PositionVersion = projectedPositionVersion },
+                factor.PriorFactor, factor.CurrentFactor, factor: factor);
             projectedPositionVersion = projection.EconomicState!.Version;
-
-            var snapshot = CreateSnapshot(request, security, position, factor.PriorFactor, factor.CurrentFactor);
             var economicEvent = projection.EconomicEvent!;
             var expectedPrincipal = projection.PrincipalPaydown!.Value;
             var expectedEvent = CreateExpectedEvent(
@@ -800,7 +856,7 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
         // Count securities, not events. Repeated expectations for one security are unambiguous.
         // Leave unresolved occurrences in source order for the unmatched-activity review.
         static (DateOnly, string?, string?) Key(DateOnly date, string? account, string? symbol)
-            => (date, account?.ToUpperInvariant(), symbol?.ToUpperInvariant());
+            => (date, account?.ToUpperInvariant(), symbol?.Trim().ToUpperInvariant());
 
         var identities = new Dictionary<(DateOnly Date, string? Account, string? Symbol), Guid?>();
         foreach (var expected in expectedCashEvents)
@@ -815,7 +871,7 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
         for (var i = 0; i < rows.Length; i++)
         {
             var row = rows[i];
-            if (row.SecurityId is null && !string.IsNullOrWhiteSpace(row.Symbol) &&
+            if (row.SecurityId is null && !string.IsNullOrWhiteSpace(row.AccountId) && !string.IsNullOrWhiteSpace(row.Symbol) &&
                 identities.GetValueOrDefault(Key(row.PayDate, row.AccountId, row.Symbol)) is Guid id)
             {
                 rows[i] = row with { SecurityId = id };
@@ -834,6 +890,10 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             .Where(static item => item.EventKind is ExpectedAccountingEventKindDto.ReceiveCashInterest or ExpectedAccountingEventKindDto.RecognizePrincipalPaydown)
             .ToArray();
         var actualRows = ResolvePeriodCash(request, expectedCashEvents);
+        var scheduledCoupons = request.Positions.Where(p => p.CouponSchedule?.Payments.Count > 0)
+            .Select(p => (p.SecurityId, Account: p.AccountId.ToUpperInvariant())).ToHashSet();
+        var expectedPrincipal = expectedCashEvents.Where(e => e.EventKind == ExpectedAccountingEventKindDto.RecognizePrincipalPaydown)
+            .Select(e => (e.SecurityId, Account: e.AccountId.ToUpperInvariant(), e.EventDate)).ToHashSet();
 
         // Avoid building indexes for small scans. Repeated identical expectations can
         // share the same ordered occurrences, even when their classifications differ.
@@ -846,17 +906,35 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             var candidates = index is null
                 ? actualRows.Where(actual => IsSameCashEvent(expected, actual)).ToArray()
                 : index.Match(expected);
+            var unavailable = request.UnavailableCashAccounts?.GetValueOrDefault(expected.AccountId);
             if (candidates.Length == 0)
             {
+                if (request.ActualActivity is null || unavailable is not null)
+                {
+                    issues.Add(CreateIssue("SM_ACTUAL_CASH_UNAVAILABLE", "actual-activity", expected.Symbol, expected.AccountId,
+                        $"Cannot verify {expected.EventKind} for {expected.SecurityId} on {expected.EventDate:yyyy-MM-dd}. {unavailable ?? "No cash activity source was available."}",
+                        ReconciliationBreakSeverity.High, expected.ExpectedAmount, actualAmount: null));
+                    continue;
+                }
                 issues.Add(CreateIssue(
                     expected.EventKind == ExpectedAccountingEventKindDto.RecognizePrincipalPaydown ? "FACTOR_PAYDOWN_EXTERNAL_CASH_MISSING" : "ACCRUAL_ACTUAL_EVENT_MISSING",
                     "actual-activity",
                     expected.Symbol,
                     expected.AccountId,
-                    $"Expected {expected.EventKind} for '{expected.Symbol}' has no matching provider, custodian, bank, statement, or ledger activity.",
+                    $"Expected {expected.EventKind} for '{expected.Symbol}' ({expected.SecurityId}) on {expected.EventDate:yyyy-MM-dd} " +
+                    "has no matching provider, custodian, bank, statement, or ledger activity.",
                     ReconciliationBreakSeverity.High,
                     expected.ExpectedAmount,
                     actualAmount: null));
+                continue;
+            }
+
+            if (candidates.Any(row => row.Currency is { } currency &&
+                !string.Equals(currency.Trim(), expected.Currency, StringComparison.OrdinalIgnoreCase)))
+            {
+                issues.Add(CreateIssue("SM_ACTUAL_CASH_CURRENCY_MISMATCH", "actual-activity", expected.Symbol, expected.AccountId,
+                    $"Observed cash on {expected.EventDate:yyyy-MM-dd} has an unknown or different currency. Expected {expected.Currency}. No FX conversion was assumed.",
+                    ReconciliationBreakSeverity.High, expected.ExpectedAmount, actualAmount: null));
                 continue;
             }
 
@@ -873,6 +951,25 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
 
             var expectedAmount = expected.PrincipalAmount > 0m ? expected.PrincipalAmount : expected.IncomeAmount;
 
+            // A co-dated redemption is separate from the coupon. The bond preview
+            // establishes interest entitlement only and cannot verify principal.
+            if (expected.EventKind == ExpectedAccountingEventKindDto.ReceiveCashInterest
+                && scheduledCoupons.Contains((expected.SecurityId, expected.AccountId.ToUpperInvariant()))
+                && candidates.Any(IsPrincipalActivity)
+                && !expectedPrincipal.Contains((expected.SecurityId, expected.AccountId.ToUpperInvariant(), expected.EventDate)))
+            {
+                issues.Add(CreateIssue("SM_PRINCIPAL_CASH_UNVERIFIED", "actual-activity", expected.Symbol, expected.AccountId,
+                    $"A separate principal payment on {expected.EventDate:yyyy-MM-dd} requires redemption or paydown evidence.",
+                    ReconciliationBreakSeverity.High));
+            }
+
+            if (unavailable is not null && (!hasSameKind || Math.Abs(actualAmount - expectedAmount) > request.AmountTolerance))
+            {
+                issues.Add(CreateIssue("SM_ACTUAL_CASH_UNAVAILABLE", "actual-activity", expected.Symbol, expected.AccountId,
+                    $"Observed cash is incomplete on {expected.EventDate:yyyy-MM-dd}. {unavailable}",
+                    ReconciliationBreakSeverity.High, expectedAmount, hasSameKind ? actualAmount : null));
+                continue;
+            }
             if (!hasSameKind)
             {
                 issues.Add(CreateIssue(
@@ -916,15 +1013,18 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             var code = actual.PrincipalAmount > 0m
                 ? "FACTOR_REDUCTION_UNRECONCILED"
                 : "ACCRUAL_EXPECTED_EVENT_MISSING";
-            issues.Add(CreateIssue(
+            // Keep each occurrence distinct through issue deduplication, even without a transaction ID.
+            var identity = actual.SecurityId is Guid id ? $"security {id}" : "unresolved symbol";
+            issues.Add(new SecurityMasterAccountingIssueDto(
                 code,
                 actual.SourceName,
                 actual.Symbol ?? actual.SecurityId?.ToString("N") ?? "unknown",
                 actual.AccountId,
-                $"Actual activity '{actual.ExternalTransactionId ?? actual.SourceName}' has no Security Master expected accounting event.",
+                $"Actual activity '{actual.ExternalTransactionId ?? actual.SourceName}' on {actual.PayDate:yyyy-MM-dd} " +
+                $"({identity}, period row {i + 1}) has no Security Master expected accounting event.",
                 ReconciliationBreakSeverity.Medium,
-                expectedAmount: null,
-                actual.CashAmount));
+                actual.EvidenceLink ?? "/workstation/data/security-master",
+                ActualAmount: actual.CashAmount));
         }
     }
 
@@ -1036,7 +1136,7 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
         AccrualInputSnapshotDto snapshot,
         string? provenanceSuffix = null)
     {
-        var idempotencyKey = $"{security.SecurityId:N}:{position.AccountId}:{eventDate:yyyyMMdd}:{kind}:{snapshot.SourceHash}";
+        var idempotencyKey = FormattableString.Invariant($"{security.SecurityId:N}:{position.AccountId}:{eventDate:yyyyMMdd}:{kind}:{snapshot.SourceHash}");
         var provenance = string.IsNullOrWhiteSpace(provenanceSuffix)
             ? $"security-master:{security.SecurityId:N};snapshot:{snapshot.SourceHash}"
             : $"security-master:{security.SecurityId:N};snapshot:{snapshot.SourceHash};{provenanceSuffix}";
@@ -1125,24 +1225,70 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
         SecurityMasterAccountingSecurity security,
         SecurityMasterAccountingPosition position,
         decimal? priorFactor,
-        decimal? currentFactor)
+        decimal? currentFactor,
+        AccountingCouponPayment? payment = null,
+        SecurityFactorObservation? factor = null)
     {
         var terms = security.FixedIncomeTerms;
-        var source = string.Join(
-            "|",
-            request.RunId,
-            request.PeriodStart.ToString("yyyy-MM-dd"),
-            request.PeriodEnd.ToString("yyyy-MM-dd"),
-            security.SecurityId.ToString("N"),
-            security.Symbol,
-            position.AccountId,
-            position.ParAmount.ToString("0.##########"),
-            terms?.CouponRate?.ToString("0.##########") ?? "",
-            terms?.CouponType ?? "",
-            terms?.DayCountConvention ?? "",
-            terms?.PaymentFrequencyPerYear?.ToString() ?? "",
-            priorFactor?.ToString("0.##########") ?? "",
-            currentFactor?.ToString("0.##########") ?? "");
+        const string model = "security-accounting-input-v2";
+        var version = security.TermsValidity?.StreamVersion ?? security.SourceVersion;
+        // An ordered, null-preserving JSON tuple avoids delimiter collisions, culture
+        // differences and rounding inputs to ten decimals before computing identity.
+        using var bytes = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(bytes))
+        {
+            writer.WriteStartArray();
+            void Field(object? value) => writer.WriteStringValue(value switch
+            {
+                null => (string?)null,
+                DateOnly date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                DateTimeOffset instant => instant.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                decimal amount => amount.ToString("G29", CultureInfo.InvariantCulture),
+                _ => Convert.ToString(value, CultureInfo.InvariantCulture)
+            });
+            Field(model);
+            Field(request.RunId);
+            Field(request.PeriodStart);
+            Field(request.PeriodEnd);
+            Field(security.SecurityId);
+            Field(security.Symbol);
+            Field(security.AssetClass);
+            Field(security.Currency);
+            Field(version);
+            Field(security.TermsValidity?.ValidFrom);
+            Field(security.TermsValidity?.ValidTo);
+            Field(security.AccountingRule?.AccountingClassification);
+            Field(security.AccountingRule?.ReportingBasis);
+            Field(position.AccountId);
+            Field(position.PositionId);
+            Field(position.PositionVersion);
+            Field(position.ParAmount);
+            Field(position.OriginalFaceAmount);
+            Field(position.SourceQuantityUnit);
+            Field(position.SourceQuantityMultiplier);
+            Field(position.SourceQuantityCurrency);
+            Field(terms?.TermsAssetClass);
+            Field(terms?.CouponRate);
+            Field(terms?.CouponRateUnit);
+            Field(terms?.CouponType);
+            Field(terms?.DayCountConvention);
+            Field(terms?.PaymentFrequencyPerYear);
+            Field(terms?.IssueDate);
+            Field(terms?.DatedDate);
+            Field(terms?.AccrualStartDate);
+            Field(terms?.MaturityDate);
+            Field(priorFactor);
+            Field(currentFactor);
+            Field(factor?.AsOfDate);
+            Field(factor?.Source);
+            Field(factor?.SourceContentHash);
+            Field(factor?.EvidenceLink);
+            Field(payment?.PaymentDate);
+            Field(payment?.Amount);
+            foreach (var evidence in payment?.Evidence ?? [])
+                Field(evidence);
+            writer.WriteEndArray();
+        }
 
         return new AccrualInputSnapshotDto(
             security.SecurityId,
@@ -1157,7 +1303,15 @@ public sealed partial class SecurityMasterAccountingEventService : ISecurityMast
             terms?.PaymentFrequencyPerYear,
             priorFactor,
             currentFactor,
-            Hash(source));
+            Sha256Digest.Compute(bytes.ToArray()))
+        {
+            InputVersion = model,
+            SecurityVersion = version,
+            PositionId = position.PositionId,
+            PositionVersion = position.PositionId is null ? null : position.PositionVersion,
+            CouponRateUnit = terms?.CouponRateUnit,
+            Currency = security.Currency
+        };
     }
 
     private static SecurityMasterAccountingIssueDto CreateIssue(

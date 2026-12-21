@@ -1,3 +1,4 @@
+import { FinancialSyncPanel } from "./data-screen.financial-sync";
 import { ProviderRecovery } from "./data-screen.provider-recovery";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useSignedInUsername } from "@/hooks/use-signed-in-username";
@@ -23,9 +24,7 @@ import { KpiProvider } from "@/lib/kpi-context";
 import { workspaceKpiIds } from "@/lib/kpi-registry";
 import { TableWorkbench, type TableWorkbenchColumn } from "@/components/meridian/table-workbench";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
-import {
-  WorkspaceInspectorHost
-} from "@/components/meridian/workspace-primitives";
+import { WorkspaceInspectorHost } from "@/components/meridian/workspace-primitives";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
@@ -569,6 +568,7 @@ function DataScreenContent({
 
         {showProviderWorkstream ? (
           <>
+            <FinancialSyncPanel />
             <div id="provider-activation" tabIndex={-1}><ProviderActivationPanel /></div>
             <FailoverRegion />
             <AlpacaFeedRegion />

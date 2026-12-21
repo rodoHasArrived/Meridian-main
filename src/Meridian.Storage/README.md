@@ -11,8 +11,14 @@ last_reviewed: 2026-11-25
 
 # src/Meridian.Storage
 
+Asset Operations compatibility writes share economic-state version admission rules across
+in-memory and PostgreSQL stores; locking and transactional persistence remain backend-specific.
+Both require a nonempty subject security ID and reject reuse of a projection run ID with a changed
+lineage payload.
+
 [Guarded retention](../../docs/architecture/storage-design.md#2a-dependency-aware-market-data-disposal-implemented)
-uses a shared sweep for the host writer and scheduled maintenance. A standalone JSONL sink
+uses a shared sweep for scoped desktop requests, the writer and scheduled maintenance.
+Preserve root-level continuity checkpoints with their owner files and receipt logs. A standalone JSONL sink
 without the assessor keeps data even under capacity pressure. The byte target is best effort.
 See `HostRetentionCoverageTests`, `MarketDataDispositionTests` and `JsonlAppendStreamTests`.
 
@@ -670,13 +676,13 @@ the source had one, so health checks detect a later truncated or corrupted archi
 that finds both equal representations left by a crash between publication and source deletion
 first completes that cleanup (`JsonlArchiveFiles.TryRetireEqualSourceAsync`, under the write fence
 and archive append lease) and then extends the archive; unequal representations fail closed.
-Sink retention removes a data file's checksum sidecar with it (sidecar first) and counts sidecar
-bytes in the `MaxTotalBytes` budget, so no checksum outlives the archive it covers. Unhealthy sources,
+Sink retention counts sidecars in `MaxTotalBytes` and unlinks the partition before removing
+its checksum. Investigate a leftover sidecar against the retained intent before reusing its path. Unhealthy sources,
 failed backups, destination collisions and incomplete transformations remain explicit failures;
 their recovery copies are retained in execution history. `FileMaintenanceService.Compression.cs`
 owns this operation and the backup helper shared with repair.
 
-Tier migration decodes compressed input with the production JSONL replay decoder before applying an explicitly requested output codec. An unspecified codec preserves source bytes; `None` emits uncompressed bytes with the compression suffix removed. Gzip rollover therefore produces one gzip layer. Deleting a source always requires equal logical-payload checksums through that decoder, including when optional copy verification is disabled; regression coverage also replays migrated events through `JsonlReplayer`.
+Tier migration decodes compressed input with the production JSONL replay decoder before applying an explicitly requested output codec. An unspecified codec preserves source bytes; `None` emits uncompressed bytes with the compression suffix removed. Gzip rollover therefore produces one gzip layer. Deleting a source always requires equal logical-payload checksums through that decoder, including when optional copy verification is disabled; regression coverage also replays migrated events through `JsonlReplayer`. The verified copy is published without overwriting an existing destination. A rerun that finds a destination with the same logical payload (left when an earlier run kept its source) treats it as already published and continues; a destination with different or undecodable content is left unchanged and the migration is refused.
 Migration writes JSONL only and compresses with Gzip only; parquet or Zstd tier targets are refused. The built-in `Archival` profile therefore tiers hot (JSONL) → warm, cold and archive (JSONL + Gzip).
 
 `PlanMigrationAsync` chains the tiers with `MaxAgeDays` in ascending age and then the tiers without one
@@ -1543,6 +1549,8 @@ lookup paths, and evidence trails those layers rely on.
   `AtomicFileWriter` copy-on-write append for browser/WPF processes sharing one data root.
 - `SecurityMaster/` - reference-data stores that identify securities and preserve provenance.
 - `DirectLending/` - direct-lending state, events, workflow audit, and transactional ledger handoff.
+  Servicing reads combine normalized projections with retained aggregate fields not represented by
+  the projection tables, including collateral, PIK election, and unamortized discount and premium.
 - `AssetOperations/` - read-model projections for operational terms, lifecycle, cash flow,
   reconciliation, readiness, and evidence views.
 - `FundAccounts/`, `Banking/`, and `FundStructure/` - fund accounts, balances, statements, banking
@@ -1607,6 +1615,20 @@ their existing behavior.
 
 ## Important workflows
 
+`StreamingMinuteReconciliation` records the matching revision, discrepancy class, supported
+field comparisons, page evidence and provider comparison. PostgreSQL exports preserve the
+original JSON and its checked digest with numeric measurements. Portable packages keep the raw
+tape. Lean exports resolve corrections and cancellations before writing trade quantities. Both
+Lean and PostgreSQL select UTC observation dates even for hourly, monthly and unpartitioned
+storage. The standalone PostgreSQL loader expects `observations.csv` beside `create_tables.sql`.
+
+A seal holds an exclusive lease over discovery and hashing. Writers share that lease while
+selecting an unsealed physical partition. A later observation goes to a numbered rotation.
+Verification includes all rotations of a carry-in date and returns the exact checked scope.
+`JsonlReplayer` can pin that scope, replay causal receipt order, or derive a restated view with
+`EffectiveObservations` and an optional `KnownBy` cutoff. The default preserves the raw tape.
+Parquet keeps enriched observations in versioned schemas with their complete JSON envelopes.
+
 Security Master PostgreSQL searches break equal display names and full-text ranks with the unique
 security ID, so offset scans such as corporate-action backfills visit every unchanged matching
 projection exactly once. Search closes its ID reader before hydrating those projections on the
@@ -1616,6 +1638,8 @@ Portfolio Records creates accounts with `IFundAccountStore.TryCreateAccountAsync
 insert-only operation. A duplicate account ID returns false and retains the existing record;
 account updates continue to use the separate upsert operation.
 Both paths retain the store's tenant ownership checks.
+Tracked bank-feed deliveries retain superseded line authority alongside the original database rows;
+receipt reads validate account ownership and refuse unverifiable legacy source authority.
 Ordinary account lookups and queries reject unresolved tenant scope before opening a database
 connection; the explicitly authorized query across tenants retains its separate admission path.
 
@@ -1980,6 +2004,10 @@ migrated. Economic-state payloads retain their matching typed lineage, allowing 
 factor event to survive a later current-position update. Role and position identities cannot move
 across Security Master, owner, role, or ledger-book boundaries, state versions cannot be replaced,
 and idempotent replay preserves the original approval actor, reference, rationale, and timestamp.
+`007_position_projection_lineage_history.sql` adds append-only lineage history independent of the
+current position and economic states. It backfills lineage still present in those rows and rejects
+conflicting retained run identities; it cannot reconstruct standalone lineage overwritten before
+the migration. New writes retain lineage in the same transaction as the position update.
 `004_asset_accounting_event_spine.sql` adds append-only, fingerprinted versions of the canonical
 Acquisition, Capitalization, Valuation, Income, Corporate Action, Impairment,
 Depreciation/Amortization, and Disposal spine. Store writes require exact prior spine and current
@@ -2279,6 +2307,10 @@ dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "Category!=Integ
 ## Change rules
 
 Route durable writes through WAL or atomic file helpers. Avoid direct unguarded file writes for evidence-bearing data.
+
+Check a PostgreSQL schema, table or column name that is interpolated into SQL with
+`PostgresIdentifier.IsValid` or `PostgresIdentifier.Require`. Do not add a loop or regular expression
+for it; `PostgresIdentifierRatchetTests` fails on the known spellings in a new PostgreSQL source file.
 
 ## Related docs
 

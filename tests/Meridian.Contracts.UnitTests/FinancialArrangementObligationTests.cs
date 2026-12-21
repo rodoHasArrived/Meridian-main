@@ -183,6 +183,28 @@ public sealed class FinancialArrangementObligationTests
     }
 
     [Fact]
+    public void Ladder_labels_principal_projected_when_it_repays_curve_dependent_capitalized_interest()
+    {
+        // Full-PIK 100,000 lender floater, 1% spread, all-in floor 0%, quarterly; 4% observed for the first reset, 4% pinned curve afterwards.
+        // Jan–Apr 2026: 100,000 × 5% × 90/360 = 1,250 capitalized (observed) → balance 101,250.
+        // Apr–Jul 2026: 101,250 × 5% × 91/360 = 1,279.6875 capitalized (projected from the curve).
+        // 1 July repays 102,529.6875, which depends on the curve through the second capitalization.
+        var definition = Floater(4m) with { Floating = Floater(4m).Floating! with { Floor = 0m }, CapitalizedInterest = new(100m) };
+        var request = new FinancialArrangementObligationLadderRequest([definition], Start, Cutoff, ArrangementLadderBucket.Quarter,
+            CurvePins: [new("SYNTH-SOFR", CurveId, CurveVersionId)]);
+
+        var ladder = FinancialArrangementObligations.Ladder(request, curves: [Curve("USD")]);
+
+        ladder.IsComplete.Should().BeTrue();
+        var principal = ladder.Lines.Single(l => l.Component == ArrangementObligationComponent.Principal);
+        principal.CashAmount.Should().Be(102_529.6875m);
+        principal.Certainty.Should().Be(ArrangementObligationCertainty.ProjectedFromCurve);
+        var total = ladder.CurrencyTotals.Single();
+        total.ContractualNet.Should().Be(-100_000m);
+        total.ProjectedNet.Should().Be(102_529.6875m);
+    }
+
+    [Fact]
     public void Ladder_labels_a_coupon_projected_when_a_later_reset_in_the_same_period_uses_the_curve()
     {
         // One January–April period (single-period loan) with an observed 4% fixing on 1 January and a

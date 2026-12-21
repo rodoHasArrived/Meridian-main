@@ -2502,13 +2502,13 @@ public sealed class AccountingProductionReadinessService
         int sequence,
         IReadOnlyList<AccountingMigrationRunKindDto> dependencies)
     {
-        var kindCode = MigrationKindCode(kind);
+        var kindCode = AccountingMigrationRolloutRules.KindCode(kind);
         var dependencyCodes = dependencies
-            .Select(MigrationKindCode)
+            .Select(AccountingMigrationRolloutRules.KindCode)
             .ToArray();
         var dependencyBlockingIssueCodes = dependencies
             .Where(dependency => !IsMigrationDependencyReady(request, issues, dependency))
-            .Select(dependency => $"migration.dependency-{MigrationKindCode(dependency)}-not-ready")
+            .Select(dependency => $"migration.dependency-{AccountingMigrationRolloutRules.KindCode(dependency)}-not-ready")
             .ToArray();
         var scopedArtifacts = request.MigrationRunArtifacts
             .Where(artifact => artifact.Kind == kind && IsMigrationArtifactInScope(request, artifact))
@@ -2582,7 +2582,7 @@ public sealed class AccountingProductionReadinessService
         IReadOnlyList<AccountingProductionReadinessIssueDto> issues,
         AccountingMigrationRunKindDto dependency)
     {
-        var dependencyCode = MigrationKindCode(dependency);
+        var dependencyCode = AccountingMigrationRolloutRules.KindCode(dependency);
         return IsMigrationKindCertified(request, dependency) &&
                !issues.Any(issue =>
                    issue.Area == AccountingProductionReadinessAreaDto.MigrationRollout &&
@@ -2682,7 +2682,7 @@ public sealed class AccountingProductionReadinessService
         if (artifacts.Any(artifact => !IsMigrationArtifactInScope(request, artifact)))
         {
             issues.Add(Issue(
-                $"migration.{MigrationKindCode(kind)}-artifact-scope-mismatch",
+                $"migration.{AccountingMigrationRolloutRules.KindCode(kind)}-artifact-scope-mismatch",
                 AccountingProductionReadinessAreaDto.MigrationRollout,
                 AccountingConfigurationValidationSeverityDto.Critical,
                 $"{MigrationKindLabel(kind)} has retained migration run artifacts outside the requested fund or ledger-book rollout scope.",
@@ -2704,7 +2704,7 @@ public sealed class AccountingProductionReadinessService
         if (scopedArtifacts.Any(static artifact => artifact.Status == AccountingMigrationRunStatusDto.Failed))
         {
             issues.Add(Issue(
-                $"migration.{MigrationKindCode(kind)}-run-failed",
+                $"migration.{AccountingMigrationRolloutRules.KindCode(kind)}-run-failed",
                 AccountingProductionReadinessAreaDto.MigrationRollout,
                 AccountingConfigurationValidationSeverityDto.Critical,
                 $"{MigrationKindLabel(kind)} has a retained failed migration run artifact.",
@@ -2722,7 +2722,7 @@ public sealed class AccountingProductionReadinessService
         if (certified && scopedArtifacts.All(static artifact => artifact.Status != AccountingMigrationRunStatusDto.Certified))
         {
             issues.Add(Issue(
-                $"migration.{MigrationKindCode(kind)}-certified-run-missing",
+                $"migration.{AccountingMigrationRolloutRules.KindCode(kind)}-certified-run-missing",
                 AccountingProductionReadinessAreaDto.MigrationRollout,
                 AccountingConfigurationValidationSeverityDto.Critical,
                 $"{MigrationKindLabel(kind)} is marked certified but has no retained certified migration run artifact.",
@@ -2748,7 +2748,7 @@ public sealed class AccountingProductionReadinessService
         if (certifiedArtifacts.Any(static artifact => artifact.CompletedAtUtc is null))
         {
             issues.Add(Issue(
-                $"migration.{MigrationKindCode(kind)}-certified-run-incomplete",
+                $"migration.{AccountingMigrationRolloutRules.KindCode(kind)}-certified-run-incomplete",
                 AccountingProductionReadinessAreaDto.MigrationRollout,
                 AccountingConfigurationValidationSeverityDto.Critical,
                 $"{MigrationKindLabel(kind)} has certified migration run artifacts without a retained completion timestamp.",
@@ -2759,7 +2759,7 @@ public sealed class AccountingProductionReadinessService
         if (certifiedArtifacts.Any(static artifact => artifact.IssueCount > 0))
         {
             issues.Add(Issue(
-                $"migration.{MigrationKindCode(kind)}-certified-run-has-issues",
+                $"migration.{AccountingMigrationRolloutRules.KindCode(kind)}-certified-run-has-issues",
                 AccountingProductionReadinessAreaDto.MigrationRollout,
                 AccountingConfigurationValidationSeverityDto.Critical,
                 $"{MigrationKindLabel(kind)} has certified migration run artifacts with unresolved retained issues.",
@@ -2805,7 +2805,7 @@ public sealed class AccountingProductionReadinessService
         if (!hasMismatchedDimensions)
         {
             var missingCanonicalDimensions = certifiedArtifacts
-                .SelectMany(static artifact => MissingCanonicalProductionDimensions(artifact.Dimensions!))
+                .SelectMany(static artifact => AccountingMigrationRolloutRules.MissingCanonicalProductionDimensions(artifact.Dimensions!))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(static dimension => dimension, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
@@ -2831,101 +2831,6 @@ public sealed class AccountingProductionReadinessService
             "Dimensional backfill has retained dimensions outside the requested fund or ledger-book rollout scope.",
             "Re-run or re-certify the dimensional backfill with canonical dimensions matching the requested fund and ledger book.",
             scopedEvidenceReferences));
-    }
-
-    private static IEnumerable<string> MissingCanonicalProductionDimensions(LedgerDimensionSetDto dimensions)
-    {
-        if (string.IsNullOrWhiteSpace(dimensions.FundId))
-        {
-            yield return "fund";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.BookId))
-        {
-            yield return "ledger book";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.EntityId))
-        {
-            yield return "entity";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.SleeveId))
-        {
-            yield return "sleeve";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.StrategyId))
-        {
-            yield return "strategy";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.InvestorId))
-        {
-            yield return "investor";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.CapitalAccountId))
-        {
-            yield return "capital account";
-        }
-
-        if (!dimensions.InstrumentId.HasValue)
-        {
-            yield return "instrument";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.TaxLotId))
-        {
-            yield return "tax lot";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.CostCenterId))
-        {
-            yield return "cost center";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.CounterpartyId))
-        {
-            yield return "counterparty";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.OrganizationId))
-        {
-            yield return "organization";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.PortfolioId))
-        {
-            yield return "portfolio";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.AccountId))
-        {
-            yield return "account";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.CustomerId))
-        {
-            yield return "customer";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.VendorId))
-        {
-            yield return "vendor";
-        }
-
-        if (string.IsNullOrWhiteSpace(dimensions.ProjectId))
-        {
-            yield return "project";
-        }
-
-        if (dimensions.ExternalGlDimensions.Count == 0 ||
-            dimensions.ExternalGlDimensions.Any(static pair =>
-                string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value)))
-        {
-            yield return "external GL";
-        }
     }
 
     private static bool IsMigrationArtifactInScope(
@@ -2958,17 +2863,6 @@ public sealed class AccountingProductionReadinessService
         return requestedCompanyId is null ||
             string.Equals(artifactCompanyId, requestedCompanyId, StringComparison.OrdinalIgnoreCase);
     }
-
-    private static string MigrationKindCode(AccountingMigrationRunKindDto kind)
-        => kind switch
-        {
-            AccountingMigrationRunKindDto.LedgerBookScope => "ledger-book-scope",
-            AccountingMigrationRunKindDto.HistoricalJournalBackfill => "historical-journal-backfill",
-            AccountingMigrationRunKindDto.DimensionalBackfill => "dimensional-backfill",
-            AccountingMigrationRunKindDto.AccountingConfigurationPromotion => "configuration-promotion",
-            AccountingMigrationRunKindDto.CloseReportingEvidence => "close-reporting-evidence",
-            _ => kind.ToString().ToLowerInvariant()
-        };
 
     private static string MigrationKindLabel(AccountingMigrationRunKindDto kind)
         => kind switch

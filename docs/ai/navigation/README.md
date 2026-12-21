@@ -89,6 +89,24 @@ module's path, purpose or README updates its navigation record on regeneration; 
 those fields in a second registry. An owner without its project and README is not advertised.
 Other unseeded projects stay visible in the full index and graph even when they have no task route.
 
+Every seeded subsystem has at least one curated task route, and the cross-cutting skills have one
+each, so a task in these areas returns docs, a start symbol and a skill instead of no route:
+
+| Route | Use for | Boundary stated in the route |
+| --- | --- | --- |
+| `order-execution` | Order management, gateways, paper or live execution, kill switch | An accepted request is not a confirmed external outcome; a signal is not an authorized order. |
+| `pre-trade-risk` | Risk rules, limits, margin and buying-power checks, circuit breakers | Buying power is not available cash; passing a rule does not authorize execution. |
+| `backtesting-work` | Replay engine, fill models, walk-forward, QuantScript research | Simulated results are not actual results. |
+| `strategy-lifecycle` | Strategy runs, reviews, review queue, promotion | Promotion eligibility is not execution authority. |
+| `ci-workflows` | Red checks, workflows, ratchets | CI governance changes require human review. |
+| `documentation` | Docs, generated docs, assistant guidance | Change the generator or source, not a generated output. |
+| `test-writing` | Missing coverage, flaky tests, fixtures | A run that executed zero tests is not evidence. |
+
+Routing is literal keyword matching. `tests/scripts/fixtures/ai-navigation-routing.json` records the
+expected subsystem and route for representative tasks, including ones that must return no route,
+and both the Python consumer and the MCP `route_task` tool are tested against it. Add a case there
+when adding a route or keyword. Lending and portfolio-record tasks still have no dedicated route.
+
 Validate navigation changes with deterministic synthetic workspaces, current-source assertions,
 and checks that committed source edges and route payloads match the generator. Volatile timestamps
 and recent-change history are excluded from those artifact checks:

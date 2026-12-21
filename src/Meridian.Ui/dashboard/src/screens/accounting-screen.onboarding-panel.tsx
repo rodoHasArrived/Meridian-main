@@ -13,6 +13,7 @@ import type {
 } from "@/types/accounting-onboarding";
 import { Checkbox } from "@/components/ui/checkbox";
 import { OnboardingShadowPanel } from "./accounting-screen.onboarding-shadow-panel";
+import { TimeText } from "@/components/ui/time-text";
 
 const split = (value: FormDataEntryValue | null) => String(value ?? "").split(/[,\n]/).map(item => item.trim()).filter(Boolean);
 const field = (data: FormData, name: string) => String(data.get(name) ?? "").trim();
@@ -268,7 +269,7 @@ function WorkspaceDetail({ workspace, onChanged }: { workspace: OnboardingWorksp
         </FormGrid>
         <Button type="submit" variant="outline" disabled={busy}>Record reviewer decision</Button>
       </form>
-      <ul className="mt-3 space-y-2 text-sm" aria-label="Reviewer decision history">{workspace.reviews.map(item => <li key={item.reviewId}>{item.decision} · {item.reviewerId} · revision {item.dataRevision} · {item.recordedAtUtc}<p>{item.notes}</p><p className="break-all">Evidence: {item.evidenceIds.join(", ") || "None"}</p></li>)}</ul>
+      <ul className="mt-3 space-y-2 text-sm" aria-label="Reviewer decision history">{workspace.reviews.map(item => <li key={item.reviewId}>{item.decision} · {item.reviewerId} · revision {item.dataRevision} · <TimeText value={item.recordedAtUtc} precision="second" /><p>{item.notes}</p><p className="break-all">Evidence: {item.evidenceIds.join(", ") || "None"}</p></li>)}</ul>
     </TechnicalDetails>
     <section className="space-y-3" aria-label="Frozen readiness packets">
       <h4 className="text-sm font-semibold">Frozen readiness packets</h4>
@@ -279,7 +280,7 @@ function WorkspaceDetail({ workspace, onChanged }: { workspace: OnboardingWorksp
         return api.getOnboardingWorkspace(workspace.workspaceId, { signal });
       }, "Readiness packet frozen.")}>Freeze readiness packet</Button>
       {workspace.packets.map(item => <div className="flex flex-wrap items-center gap-3 text-sm" key={item.packetId}>
-        <Button variant="ghost" disabled={busy} onClick={() => { setPacket(item); }}>{item.frozenAtUtc} · {item.content.readiness.status} · revision {item.content.dataRevision}</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => { setPacket(item); }}><TimeText value={item.frozenAtUtc} precision="second" /> · {item.content.readiness.status} · revision {item.content.dataRevision}</Button>
         <span>Frozen by {item.frozenBy}</span>
       </div>)}
       {packet ? <PacketDetail packet={packet} /> : null}
@@ -302,7 +303,7 @@ function DifferenceTable({ differences }: { differences: OnboardingDifference[] 
 
 function ComparisonDetail({ comparison }: { comparison: OnboardingComparison }) {
   return <div className="space-y-3">
-    <p className="text-sm">{comparison.asOfDate} · {comparison.coveragePercent}% coverage · Captured by {comparison.actorId} at {comparison.capturedAtUtc}</p>
+    <p className="text-sm">{comparison.asOfDate} · {comparison.coveragePercent}% coverage · Captured by {comparison.actorId} at <TimeText value={comparison.capturedAtUtc} precision="second" /></p>
     {comparison.differences.length ? <DifferenceTable differences={comparison.differences} /> : <p className="text-sm">No differences in this retained comparison.</p>}
     <TechnicalDetails label="Exact source snapshots and mapping" description="These retained inputs belong to this comparison; selecting a historical run never reads today's sources.">
       <dl className="space-y-2 break-all text-xs">
@@ -310,7 +311,7 @@ function ComparisonDetail({ comparison }: { comparison: OnboardingComparison }) 
         <dt className="font-semibold">Comparison hash / predecessor / algorithm</dt><dd>{comparison.contentHash}<br />{comparison.previousContentHash ?? "First comparison"}<br />{comparison.algorithmVersion}</dd>
       </dl>
       {comparison.inputs.snapshots.map(snapshot => <TechnicalDetails key={snapshot.snapshotId} className="mt-3" label={`${snapshot.sourceKind} · ${snapshot.sourceId} · ${snapshot.version}`}>
-        <p className="break-all text-xs">Snapshot {snapshot.snapshotId} · {snapshot.asOfDate} · {snapshot.capturedAtUtc}<br />Hash {snapshot.contentHash}<br />Mapping {snapshot.mappingVersion}<br />Evidence: {snapshot.evidenceIds.join(", ") || "None retained"}</p>
+        <p className="break-all text-xs">Snapshot {snapshot.snapshotId} · {snapshot.asOfDate} · <TimeText value={snapshot.capturedAtUtc} precision="second" /><br />Hash {snapshot.contentHash}<br />Mapping {snapshot.mappingVersion}<br />Evidence: {snapshot.evidenceIds.join(", ") || "None retained"}</p>
         <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{snapshot.payloadJson}</pre>
       </TechnicalDetails>)}
       <TechnicalDetails label="Retained criteria and close evidence" className="mt-3"><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify({ criteria: comparison.criteria, closeReadiness: comparison.inputs.closeReadiness, missingSources: comparison.inputs.missingSources }, null, 2)}</pre></TechnicalDetails>
@@ -350,7 +351,7 @@ function PacketDetail({ packet }: { packet: OnboardingReadinessPacket }) {
     {packet.content.readiness.missingDates.length ? <p className="mt-3 text-sm">Missing dates at freeze: {packet.content.readiness.missingDates.join(", ")}</p> : null}
     {packet.content.readiness.missingSources.length ? <ul className="mt-3 list-disc pl-5 text-sm" aria-label="Frozen missing sources">{packet.content.readiness.missingSources.map((item, index) => <li key={index}>{item.sourceKind} · {item.accountId ?? "Book"}: {item.message}</li>)}</ul> : null}
     {packet.content.reviews.length ? <TechnicalDetails className="mt-3" label="Frozen reviewer decisions">
-      <ul className="space-y-2 text-sm">{packet.content.reviews.map(review => <li key={review.reviewId}>{review.decision} · {review.reviewerId} · revision {review.dataRevision} · {review.recordedAtUtc}<p>{review.notes}</p><p className="break-all">Evidence: {review.evidenceIds.join(", ") || "None"}</p></li>)}</ul>
+      <ul className="space-y-2 text-sm">{packet.content.reviews.map(review => <li key={review.reviewId}>{review.decision} · {review.reviewerId} · revision {review.dataRevision} · <TimeText value={review.recordedAtUtc} precision="second" /><p>{review.notes}</p><p className="break-all">Evidence: {review.evidenceIds.join(", ") || "None"}</p></li>)}</ul>
     </TechnicalDetails> : null}
     <Button className="my-3" variant="outline" disabled={busy} onClick={() => void download()}>Download frozen readiness packet</Button>
     {error ? <StatusBanner role="alert" tone="danger" title="Packet download failed" detail={error} /> : null}

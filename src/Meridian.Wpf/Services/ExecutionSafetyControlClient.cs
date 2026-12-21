@@ -1,20 +1,21 @@
 using Meridian.Contracts.Api;
 using Meridian.Ui.Services;
-using Meridian.Execution.Services;
 using Meridian.Ui.Shared.Endpoints;
 
 namespace Meridian.Wpf.Services;
 
 /// <summary>What a desk safety command actually did.</summary>
-/// <param name="Succeeded">Whether the shared execution service carried the command out.</param>
-/// <param name="Message">
-/// Operator-facing outcome. On failure this states that nothing happened, because the failure
-/// these controls exist to prevent is an operator believing a safety action took effect.
-/// </param>
+/// <param name="Succeeded">Whether the receipt confirms the requested outcome.</param>
+/// <param name="Message">Operator-facing verdict. Missing confirmation leaves the outcome unknown.</param>
 public readonly record struct SafetyCommandOutcome(bool Succeeded, string Message)
 {
+    public ExecutionSafetyReceipt? Receipt { get; init; }
+
+    public static SafetyCommandOutcome FromReceipt(ExecutionSafetyReceipt receipt) =>
+        new(receipt.Succeeded, receipt.Message) { Receipt = receipt };
+
     public static SafetyCommandOutcome Failed(string commandLabel) =>
-        new(false, $"{commandLabel} did NOT take effect: the workstation API did not confirm it. Verify the book at the broker.");
+        FromReceipt(ExecutionSafetyReceipt.Unconfirmed(commandLabel));
 }
 
 /// <summary>
@@ -30,6 +31,9 @@ public readonly record struct SafetyCommandOutcome(bool Succeeded, string Messag
 /// </remarks>
 public interface IExecutionSafetyControlClient
 {
+    /// <summary>A receipt from the previous service must leave the active desk.</summary>
+    event EventHandler<ServiceUrlChangedEventArgs>? ServiceUrlChanged;
+
     /// <summary>Cancels the open book through the shared kill-switch sweep.</summary>
     Task<SafetyCommandOutcome> CancelAllOrdersAsync(CancellationToken ct = default);
 
@@ -51,46 +55,38 @@ public sealed class ExecutionSafetyControlClient : IExecutionSafetyControlClient
     }
 
     /// <inheritdoc />
+    public event EventHandler<ServiceUrlChangedEventArgs>? ServiceUrlChanged
+    {
+        add => _apiClient.ServiceUrlChanged += value;
+        remove => _apiClient.ServiceUrlChanged -= value;
+    }
+
+    /// <inheritdoc />
     public async Task<SafetyCommandOutcome> CancelAllOrdersAsync(CancellationToken ct = default)
     {
+        var endpoint = _apiClient.Configuration;
         var response = await _apiClient
-            .PostWithResponseAsync<TradingActionResult>(UiApiRoutes.ExecutionOrdersCancelAll, body: null, ct)
+            .PostAtEndpointOnceAsync<TradingActionResult>(endpoint, UiApiRoutes.ExecutionOrdersCancelAll, body: null, ct)
             .ConfigureAwait(false);
 
-        var result = response.DataOrLoggedNull("Cancel all orders");
-        if (result is null)
-        {
-            return SafetyCommandOutcome.Failed("Cancel all");
-        }
-
-        // The sweep's own verdict, verbatim. It reports Partial or Failed when orders survived and
-        // names them, and passing that through unchanged is the whole point: a WPF surface that
-        // rewrote it as "cancel-all issued" would reintroduce the claim the sweep exists to refuse.
-        return new SafetyCommandOutcome(
-            string.Equals(result.Status, "Completed", StringComparison.OrdinalIgnoreCase),
-            result.Message);
+        return _apiClient.Configuration == endpoint
+            ? SafetyCommandOutcome.FromReceipt(ExecutionSafetyReceipt.FromCancelAll(response))
+            : SafetyCommandOutcome.Failed("Cancel All");
     }
 
     /// <inheritdoc />
     public async Task<SafetyCommandOutcome> HaltTradingAsync(string reason, CancellationToken ct = default)
     {
+        var endpoint = _apiClient.Configuration;
         var response = await _apiClient
-            .PostWithResponseAsync<ExecutionControlSnapshot>(
-                UiApiRoutes.ExecutionControlsCircuitBreaker,
+            .PostAtEndpointOnceAsync<ExecutionSafetyReceipt.StopResponse>(
+                endpoint, UiApiRoutes.ExecutionControlsCircuitBreaker,
                 new UpdateExecutionCircuitBreakerRequest(IsOpen: true, Reason: reason),
                 ct)
             .ConfigureAwait(false);
 
-        var snapshot = response.DataOrLoggedNull("Halt trading");
-        if (snapshot is null)
-        {
-            return SafetyCommandOutcome.Failed("Stop");
-        }
-
-        // Confirmed against the returned state rather than against the call succeeding: a 200 that
-        // did not open the breaker is a halt that did not happen.
-        return snapshot.CircuitBreaker?.IsOpen == true
-            ? new SafetyCommandOutcome(true, "Trading halted. The circuit breaker is open and the cancel-all sweep has run; check its outcome in the audit trail.")
+        return _apiClient.Configuration == endpoint
+            ? SafetyCommandOutcome.FromReceipt(ExecutionSafetyReceipt.FromStop(response))
             : SafetyCommandOutcome.Failed("Stop");
     }
 }

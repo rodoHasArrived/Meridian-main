@@ -11,7 +11,7 @@ namespace Meridian.FinancialOperations.Reconciliation;
 /// <summary>
 /// Coordinates retained statement-run processing, recovery, and reconciliation casework.
 /// </summary>
-public sealed class StatementRunWorkflowService(
+public sealed partial class StatementRunWorkflowService(
     ICanonicalStatementStore importStore,
     IReconciliationCaseStore caseStore,
     IReconciliationBreakStore breakStore,
@@ -158,6 +158,14 @@ public sealed class StatementRunWorkflowService(
         }
 
         ValidateRetainedImport(imported, request);
+        return await CompleteRetainedAsync(imported, toleranceProfile, requestFingerprint, inputFingerprint, null, ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<StatementRunWorkflowResult> CompleteRetainedAsync(
+        BrokerStatementImportResult imported, StatementToleranceProfile toleranceProfile, string requestFingerprint,
+        string inputFingerprint, InternalReconciliationPopulations? captured, CancellationToken ct)
+    {
         var runId = imported.Import.ImportId;
         var importArtifactHash = HashImportArtifact(imported);
         await _faultInjector.OnPointAsync(
@@ -221,8 +229,22 @@ public sealed class StatementRunWorkflowService(
         StatementRunMatchArtifact matchArtifact;
         if (checkpoint.Stage < StatementRunRecoveryStage.Matched)
         {
-            var populations = await ReadPopulationsAsync(imported.Import, ct).ConfigureAwait(false);
-            var expectedArtifact = BuildMatchArtifact(imported, request.ImportedBy, toleranceProfile, populations);
+            StatementRunMatchArtifact expectedArtifact;
+            if (checkpoint.PendingBankMatch is { } pending)
+            {
+                if (pending.BankEvidenceDigest is null || pending.BankStatementReceiptId is not { } pendingReceipt ||
+                    imported.Import.ExpectedBankStatementReceiptId != pendingReceipt)
+                    throw new InvalidDataException("The pending comparison belongs to another bank receipt.");
+                expectedArtifact = await LoadVerifiedMatchArtifactAsync(checkpoint, ct, pending).ConfigureAwait(false);
+            }
+            else
+            {
+                var populations = captured ?? await ReadPopulationsAsync(imported.Import, ct).ConfigureAwait(false);
+                if (imported.Import.ExpectedBankStatementReceiptId is { } receipt &&
+                    (receipt == Guid.Empty || populations.BankActivity?.ReceiptId != receipt))
+                    throw new InvalidDataException("The published bank receipt could not be verified. Restore access to the same account and retry reconciliation.");
+                expectedArtifact = BuildMatchArtifact(imported, imported.Import.ImportedBy, toleranceProfile, populations);
+            }
             var retainedArtifact = await _matchArtifactStore.GetAsync(runId, ct).ConfigureAwait(false);
             if (retainedArtifact is not null)
             {
@@ -235,6 +257,10 @@ public sealed class StatementRunWorkflowService(
                 var comparableArtifact = isLegacyArtifact
                     ? expectedArtifact with { MatchGroups = null }
                     : expectedArtifact;
+                // A digest-only import may have stopped after saving a pre-classification
+                // comparison. A checkpointed receipt must always reproduce its exact payload.
+                if (checkpoint.PendingBankMatch is null && imported.Import.ExpectedBankStatementReceiptId is null)
+                    comparableArtifact = StatementRunComparisonEvidence.ForClassificationReplay(comparableArtifact, retainedArtifact);
                 if (retainedArtifact.ExecutedTolerancePolicy is null)
                     comparableArtifact = comparableArtifact with
                     {
@@ -270,6 +296,23 @@ public sealed class StatementRunWorkflowService(
             }
             else
             {
+                // Capture the exact comparison before publication. A crash on either
+                // side of SaveAsync must recover the same evidence even after a new
+                // journal posting or feed correction. Stage remains Imported.
+                if (imported.Import.ExpectedBankStatementReceiptId.HasValue && checkpoint.PendingBankMatch is null)
+                {
+                    checkpoint = checkpoint with
+                    {
+                        PendingBankMatch = expectedArtifact,
+                        MatchArtifact = new StatementRunStageArtifact(HashMatchArtifact(expectedArtifact),
+                            expectedArtifact.MatchCount + expectedArtifact.Breaks.Count),
+                        MatchCount = expectedArtifact.MatchCount,
+                        UpdatedAtUtc = DateTimeOffset.UtcNow
+                    };
+                    await _recoveryRepository.SaveAsync(checkpoint, ct).ConfigureAwait(false);
+                    await _faultInjector.OnPointAsync(
+                        StatementRunWorkflowFaultPoint.PendingBankMatchRetained, runId, ct).ConfigureAwait(false);
+                }
                 await _matchArtifactStore.SaveAsync(expectedArtifact, ct).ConfigureAwait(false);
                 matchArtifact = await _matchArtifactStore.GetAsync(runId, ct).ConfigureAwait(false)
                     ?? throw new InvalidDataException(
@@ -289,6 +332,7 @@ public sealed class StatementRunWorkflowService(
             checkpoint = checkpoint with
             {
                 Stage = StatementRunRecoveryStage.Matched,
+                PendingBankMatch = null,
                 Status = StatementRunRecoveryStatus.Running,
                 MatchArtifact = new StatementRunStageArtifact(
                     matchHash,
@@ -393,6 +437,7 @@ public sealed class StatementRunWorkflowService(
         {
             ExecutedTolerancePolicy = matchArtifact.ExecutedTolerancePolicy,
             MatchArtifactSha256 = checkpoint.MatchArtifact?.Sha256,
+            BankReview = await ReadBankReviewAsync(matchArtifact, imported.Import, ct).ConfigureAwait(false),
             AutoMatchedStatementCount = matchArtifact.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
             CaseMatchEvidence = matchArtifact.CaseMatchEvidence
         };
@@ -435,7 +480,9 @@ public sealed class StatementRunWorkflowService(
                 import.FundAccountId, import.ExternalAccountId, import.StatementPeriodStart,
                 import.StatementPeriodEnd, StatementRunMatcher.DefaultBaseCurrency)
             {
-                AccountingScope = import.AccountingScope
+                AccountingScope = import.AccountingScope,
+                SourceFileHash = import.SourceFileHash,
+                ExpectedBankStatementReceiptId = import.ExpectedBankStatementReceiptId
             }, ct);
 
     private StatementRunMatchArtifact BuildMatchArtifact(
@@ -478,9 +525,9 @@ public sealed class StatementRunWorkflowService(
 
     private async Task<StatementRunMatchArtifact> LoadVerifiedMatchArtifactAsync(
         StatementRunRecoveryCheckpoint checkpoint,
-        CancellationToken ct)
+        CancellationToken ct, StatementRunMatchArtifact? retained = null)
     {
-        var artifact = await _matchArtifactStore.GetAsync(checkpoint.RunId, ct).ConfigureAwait(false)
+        var artifact = retained ?? await _matchArtifactStore.GetAsync(checkpoint.RunId, ct).ConfigureAwait(false)
             ?? throw new InvalidDataException(
                 $"Statement run '{checkpoint.RunId}' checkpoint is '{checkpoint.Stage}', but its match artifact is missing.");
         VerifyStageArtifact(
@@ -917,6 +964,7 @@ public sealed class StatementRunWorkflowService(
         {
             ExecutedTolerancePolicy = verifiedMatch?.ExecutedTolerancePolicy,
             MatchArtifactSha256 = verifiedMatch is null ? null : checkpoint?.MatchArtifact?.Sha256,
+            BankReview = await ReadBankReviewAsync(verifiedMatch, import, cancellationToken).ConfigureAwait(false),
             AutoMatchedStatementCount = verifiedMatch?.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
             CaseMatchEvidence = verifiedMatch?.CaseMatchEvidence
         };
@@ -1000,7 +1048,8 @@ public sealed class StatementRunWorkflowService(
                     ? null
                     : Path.GetFullPath(request.CanonicalSourcePath),
                 request.CanonicalArtifactHash,
-                request.AccountingScope),
+                request.AccountingScope)
+            { ExpectedBankStatementReceiptId = request.ExpectedBankStatementReceiptId },
             StatementRunRecoveryJsonContext.Default.StatementRunRequestFingerprint);
 
     private static string ComputeInputFingerprint(StatementRunRequest request)
@@ -1048,6 +1097,7 @@ public sealed class StatementRunWorkflowService(
             !string.Equals(retained.OriginalFileName, request.OriginalFileName, StringComparison.Ordinal) ||
             !string.Equals(retained.SourcePath, request.SourcePath, StringComparison.Ordinal) ||
             retained.AccountingScope != request.AccountingScope ||
+            retained.ExpectedBankStatementReceiptId != request.ExpectedBankStatementReceiptId ||
             !StatementDurabilityHashing.FixedTimeEquals(retained.SourceFileHash, request.SourceFileHash) ||
             !StatementDurabilityHashing.FixedTimeEquals(retained.CanonicalArtifactHash, request.CanonicalArtifactHash))
         {
@@ -1248,6 +1298,8 @@ public sealed class StatementRunWorkflowService(
             CanonicalSourcePath = request.CanonicalSourcePath,
             CanonicalArtifactHash = request.CanonicalArtifactHash,
             ExecutedMappingFingerprint = request.ExecutedMappingFingerprint,
+            ExpectedBankStatementReceiptId = request.ExpectedBankStatementReceiptId,
+            BankReportWorkflowId = request.BankReportWorkflowId,
             AccountingScope = request.AccountingScope
         };
 
@@ -1256,7 +1308,8 @@ public sealed class StatementRunWorkflowService(
         var record = item.Record;
         // An internal-only break (no broker statement row) links to the retained internal record, not a
         // nonexistent statement row, so an operator investigating it gets true provenance.
-        var anchor = item.StatementRow is null ? "internal" : "row";
+        var anchor = item.EngineResult.BankActivity is { StatementLineIds.Count: 0, Feed.Count: > 0 }
+            ? "bank-feed" : item.StatementRow is null ? "internal" : "row";
         return $"/api/workstation/reconciliation/statement-runs/{Uri.EscapeDataString(record.ImportId)}#{anchor}-{Uri.EscapeDataString(record.SourceReference)}";
     }
 
@@ -1273,22 +1326,35 @@ public sealed class StatementRunWorkflowService(
             var now = breakRecord.CreatedAtUtc;
             var engineResult = item.EngineResult;
             var row = item.StatementRow;
-            var isInternalOnly = row is null;
-            var sourceRowHash = row?.RawChecksum ?? breakRecord.SourceReference;
+            var feedOnly = engineResult.BankActivity is { StatementLineIds.Count: 0, Feed.Count: > 0 };
+            var isInternalOnly = row is null && !feedOnly;
+            var sourceRowHash = feedOnly ? engineResult.BankActivity!.EvidenceDigest : row?.RawChecksum ?? breakRecord.SourceReference;
             var evidenceLink = breakRecord.EvidenceLink ?? BuildEvidenceLink(item);
             // An internal-only break has no broker statement row; its source reference is the retained
             // internal evidence id. Record it as internal evidence so an operator gets true provenance
             // and a link to the internal record instead of a fabricated external statement row.
-            var evidenceReferences = isInternalOnly
+            var evidenceReferences = feedOnly
+                ? new[] { evidenceLink, breakRecord.SourceReference, $"bank-evidence:{sourceRowHash}" }
+                : isInternalOnly
                 ? new[] { evidenceLink, $"internal-record:{breakRecord.SourceReference}", $"internal-hash:{sourceRowHash}" }
                 : new[] { evidenceLink, $"statement-row:{breakRecord.SourceReference}", $"statement-hash:{sourceRowHash}" };
             evidenceReferences = evidenceReferences
-                .Concat(engineResult.AllBrokerEvidenceReferences.Select(static reference => $"statement-row:{reference}"))
+                .Concat(feedOnly ? [] : engineResult.AllBrokerEvidenceReferences.Select(static reference => $"statement-row:{reference}"))
+                .Concat(engineResult.BankActivity?.Feed.Select(static item => $"bank-receipt:{item.ReceiptId:D}:{item.LineId:D}") ?? [])
                 .Concat(engineResult.AllInternalEvidenceReferences.Select(static reference => $"internal-record:{reference}"))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
             var explanation = BuildBreakExplanation(import, row, breakRecord, engineResult, evidenceReferences);
-            var attachment = isInternalOnly
+            var attachment = feedOnly
+                ? new ReconciliationCaseAttachment(
+                    AttachmentId: $"bank-receipt:{breakRecord.ImportId}:{breakRecord.SourceReference}",
+                    EvidenceKind: "BookedBankMovement",
+                    SourceSystem: "bank-feed",
+                    SourceReference: breakRecord.SourceReference,
+                    ContentHash: sourceRowHash,
+                    Route: evidenceLink,
+                    AttachedAtUtc: now)
+                : isInternalOnly
                 ? new ReconciliationCaseAttachment(
                     AttachmentId: $"internal-record:{breakRecord.ImportId}:{breakRecord.SourceReference}",
                     EvidenceKind: "InternalReconciliationRecord",
@@ -1316,7 +1382,8 @@ public sealed class StatementRunWorkflowService(
                 CreatedAtUtc: now,
                 History:
                 [
-                    new ReconciliationCaseHistoryEntry(now, "None", "Open", isInternalOnly ? "Case created from internal-only reconciliation break." : "Case created from external statement break.")
+                    new ReconciliationCaseHistoryEntry(now, "None", "Open", feedOnly ? "Case created from booked bank activity." :
+                        isInternalOnly ? "Case created from internal-only reconciliation break." : "Case created from external statement break.")
                     {
                         Actor = string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim(),
                         EvidenceId = evidenceLink
@@ -1336,8 +1403,8 @@ public sealed class StatementRunWorkflowService(
                 CommentThreads =
                 [
                     new ReconciliationCaseCommentThread(
-                        isInternalOnly ? "internal-intake" : "statement-intake",
-                        isInternalOnly ? "Internal reconciliation intake" : "External statement intake",
+                        feedOnly ? "bank-intake" : isInternalOnly ? "internal-intake" : "statement-intake",
+                        feedOnly ? "Bank activity intake" : isInternalOnly ? "Internal reconciliation intake" : "External statement intake",
                         [
                             new ReconciliationCaseComment(
                                 BuildDeterministicId("statement-case-comment", breakRecord.BreakId),
@@ -1350,10 +1417,10 @@ public sealed class StatementRunWorkflowService(
                 [
                     new ReconciliationCaseAuditEvent(
                         BuildDeterministicId("statement-case-audit", breakRecord.BreakId),
-                        isInternalOnly ? "InternalReconciliationCaseCreated" : "ExternalStatementCaseCreated",
+                        feedOnly ? "BankMovementCaseCreated" : isInternalOnly ? "InternalReconciliationCaseCreated" : "ExternalStatementCaseCreated",
                         now,
                         "system",
-                        $"Case created from {(isInternalOnly ? "internal-only reconciliation" : "statement")} break {breakRecord.BreakId}.")
+                        $"Case created from {(feedOnly ? "bank movement" : isInternalOnly ? "internal-only reconciliation" : "statement")} break {breakRecord.BreakId}.")
                 ]
             };
         }).ToArray();
@@ -1372,6 +1439,17 @@ public sealed class StatementRunWorkflowService(
         var side = engineResult.BrokerEvidenceReference is null ? "internal-record" : "statement";
         var amount = row is null ? breakRecord.Delta : Math.Abs(row.CashAmount) + Math.Abs(row.Quantity * row.Price);
         var descriptor = engineResult.MatchTier == StatementMatchTier.Candidate ? "candidate review" : "break";
+        if (engineResult.BankActivity is { } bank)
+        {
+            return new ReconciliationBreakExplanation(
+                Summary: $"Bank reconciliation review for {rowLabel} in {bank.Currency}.",
+                SourceSystems: bank.Status == "StatementOnly" ? [sourceSystem, "Meridian ledger"] :
+                    [sourceSystem, "Booked bank activity", "Meridian ledger"],
+                ProbableCause: engineResult.Explanation,
+                LedgerImpact: "Review the recorded allocations. Reconciliation does not post or adjust cash.",
+                SuggestedNextAction: "Compare the retained statement, posted bank movements and journal entries before disposition.",
+                RequiredSignoffRole: "Fund accounting", EvidenceLinks: evidenceReferences);
+        }
 
         return new ReconciliationBreakExplanation(
             Summary: $"{activityType} {descriptor} from {sourceSystem} {rowLabel}.",
@@ -1436,7 +1514,8 @@ public enum StatementRunWorkflowFaultPoint
     BreaksCheckpointRetained,
     CaseProjectionVerified,
     CasesCheckpointRetained,
-    CompletedCheckpointRetained
+    CompletedCheckpointRetained,
+    PendingBankMatchRetained
 }
 
 /// <summary>
@@ -1534,7 +1613,11 @@ internal sealed record StatementRunRequestFingerprint(
     string SourceFileHash,
     string? CanonicalSourcePath,
     string CanonicalArtifactHash,
-    StatementAccountingScope? AccountingScope);
+    StatementAccountingScope? AccountingScope)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ExpectedBankStatementReceiptId { get; init; }
+}
 
 internal sealed record StatementRunInputFingerprint(
     string SourceFileHash,

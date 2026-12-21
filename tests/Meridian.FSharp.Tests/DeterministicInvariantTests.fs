@@ -176,6 +176,7 @@ let ``Security term validation blocks incomplete private-asset modules`` () =
                 Exchange = None
                 LotSize = None
                 TickSize = None
+                RoundLotSize = None
                 PrimaryListingMic = None
                 CountryOfIncorporation = None
                 SettlementCycleDays = None

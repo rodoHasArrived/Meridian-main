@@ -79,6 +79,15 @@ public sealed record AggregateBar : MarketEventPayload
     /// </summary>
     public long SequenceNumber { get; }
 
+    public decimal? ExactVolume { get; init; }
+    public bool VwapUnavailable { get; init; }
+    public bool TradeCountUnavailable { get; init; }
+    public decimal? ExactAccumulatedVolume { get; init; }
+    public long? AccumulatedVolume { get; init; }
+    public string? Feed { get; init; }
+    public bool IsPartial { get; init; }
+    public string? ProviderRevision { get; init; }
+
     public AggregateBar(
         string Symbol,
         DateTimeOffset StartTime,

@@ -80,6 +80,28 @@ public sealed class DailyValuationPolicyTests
     // -------------------------------------------------------------------------
 
     [Fact]
+    public async Task Waterfall_ExplainsFallbackWithoutShoppingForAHighConfidenceReplacement()
+    {
+        var low = new MarkPriceQuote(100m, "vendor", "ev", PriceAsOf: AsOfDate,
+            Confidence: DailyPortfolioPriceConfidence.Low);
+        var waterfall = new WaterfallMarkPriceSource(
+        [
+            new PriceSourceTier(new StubSource(null), FairValueLevel.Level1, "exchange-close"),
+            new PriceSourceTier(new StubSource(low), FairValueLevel.Level2, "vendor-composite"),
+            new PriceSourceTier(new StubSource(new MarkPriceQuote(105m, "manual", "ref")), FairValueLevel.Level3, "manual")
+        ]);
+
+        var selection = await waterfall.SelectAsync("AAPL", AsOfDate);
+
+        selection.UsedFallback.Should().BeTrue();
+        selection.TiersConsulted.Should().Be(2);
+        selection.TierLabel.Should().Be("vendor-composite");
+        selection.Quote.Should().Be(low with { Level = FairValueLevel.Level2 });
+        ValuationFreshnessPolicy.Default.Assess("AAPL", null, null, AsOfDate, selection.Quote!.PriceAsOf,
+            selection.Quote.Confidence, selection.Quote.Price).BlockReason.Should().Contain("confidence");
+    }
+
+    [Fact]
     public async Task Waterfall_ReturnsFirstTierThatPrices_StampingItsLevel()
     {
         var waterfall = new WaterfallMarkPriceSource(

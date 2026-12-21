@@ -352,4 +352,78 @@ export interface BrokerReportedAccountState {
   excessLiquidity: number | null;
   isComplete: boolean;
   completenessIssues: string[];
+  /** What the account link states (paper, live). Null when it states none. */
+  environment?: string | null;
+  settledCash?: number | null;
+  /** Reported by the broker; never derived from the cash figure. */
+  unsettledCash?: number | null;
+  initialMargin?: number | null;
+  /** Capacity to buy under Regulation T. Not cash and not a debt. */
+  regTBuyingPower?: number | null;
+  specialMemorandumAccount?: number | null;
+  longMarketValue?: number | null;
+  shortMarketValue?: number | null;
+}
+
+export type BrokerObservationFreshness = "NotReported" | "Current" | "Stale";
+export type BrokerHeadroomBasis = "NotAvailable" | "ExcessLiquidityFromSync" | "EquityLessMaintenanceMargin";
+
+/** One linked broker account's last reported borrowing and margin room. Null is "not reported", never zero. */
+export interface BrokerFinancingAccount {
+  fundAccountId: string;
+  providerId: string;
+  externalAccountId: string;
+  connectionId: string | null;
+  environment: string;
+  reportedAt: string | null;
+  freshness: BrokerObservationFreshness;
+  currency: string | null;
+  marginRegime: string | null;
+  borrowed: number | null;
+  equity: number | null;
+  cash: number | null;
+  settledCash: number | null;
+  unsettledCash: number | null;
+  initialMargin: number | null;
+  maintenanceMargin: number | null;
+  /** Equity above the maintenance requirement; negative when below it. */
+  maintenanceHeadroom: number | null;
+  headroomBasis: BrokerHeadroomBasis;
+  headroomShareOfEquity: number | null;
+  borrowedShareOfEquity: number | null;
+  buyingPower: number | null;
+  regTBuyingPower: number | null;
+  specialMemorandumAccount: number | null;
+  isComplete: boolean;
+  /** False when another row represents the same broker account in the totals. */
+  countedInTotals: boolean;
+  notes: string[];
+}
+
+/** Totals for one environment and one currency. Never converted; headroom is never summed. */
+export interface BrokerFinancingCurrency {
+  environment: string;
+  currency: string;
+  accountCount: number;
+  staleAccountCount: number;
+  borrowed: number | null;
+  accountsWithoutBorrowed: number;
+  equity: number | null;
+  accountsWithoutEquity: number;
+  settledCash: number | null;
+  accountsWithoutSettledCash: number;
+  smallestMaintenanceHeadroom: number | null;
+  accountsWithoutHeadroom: number;
+  accountsBelowMaintenance: number;
+  oldestObservationAt: string | null;
+  latestObservationAt: string | null;
+}
+
+export interface BrokerFinancingCapacity {
+  generatedAt: string;
+  staleAfterMinutes: number;
+  currencies: BrokerFinancingCurrency[];
+  accounts: BrokerFinancingAccount[];
+  accountsNotReported: number;
+  notes: string[];
 }

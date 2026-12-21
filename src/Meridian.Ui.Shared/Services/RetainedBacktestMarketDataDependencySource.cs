@@ -1,4 +1,7 @@
 using Meridian.Contracts.Workstation;
+using Meridian.Contracts.Operations;
+using Meridian.Storage;
+using Meridian.Storage.Operations;
 using Meridian.Storage.Lifecycle;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
@@ -25,9 +28,17 @@ public sealed class RetainedBacktestMarketDataDependencySource : IMarketDataDepe
 
     private readonly IStrategyRepository _runs;
 
-    public RetainedBacktestMarketDataDependencySource(IStrategyRepository runs)
+    private readonly bool _wrongRoot;
+
+    public RetainedBacktestMarketDataDependencySource(IStrategyRepository runs,
+        StorageOptions? options = null, IOperationalCaseHistoryStore? history = null)
     {
         _runs = runs ?? throw new ArgumentNullException(nameof(runs));
+        // A host can attest only its actual journal, using the same root as the publication lease.
+        _wrongRoot = options is not null && (runs is not StrategyRunStore store
+            || history is not FileOperationalCaseHistoryStore file || !store.UsesHistory(file)
+            || !string.Equals(Path.Combine(Path.GetFullPath(options.RootPath), "operations", "case-history.jsonl"),
+                file.HistoryPath, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
     }
 
     public string Name => SourceName;
@@ -35,6 +46,9 @@ public sealed class RetainedBacktestMarketDataDependencySource : IMarketDataDepe
     public async Task<MarketDataDependencyScan> ScanAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        if (_wrongRoot)
+            return MarketDataDependencyScan.Unavailable(SourceName,
+                "This host cannot verify the strategy journal under its configured market-data root.");
         var dependencies = new List<MarketDataDependency>();
         var endedWithoutResult = 0;
         try

@@ -151,8 +151,13 @@ public sealed class PostgresMigrationRunner
             await using (var exists = connection.CreateCommand())
             {
                 exists.Transaction = transaction;
-                exists.CommandText =
-                    "select exists(select 1 from information_schema.tables where table_schema = @schema and table_name = @table);";
+                // information_schema hides tables the role cannot read. Discover the relation
+                // independently of grants so a denied SELECT is not reported as a fresh store.
+                exists.CommandText = """
+                    select exists(select 1 from pg_catalog.pg_class c
+                        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+                        where n.nspname = @schema and c.relname = @table);
+                    """;
                 // Unquoted identifiers fold to lower case in PostgreSQL; quoted schemas keep their case.
                 exists.Parameters.AddWithValue("schema", _options.QuoteSchemaInScripts ? _options.Schema : _options.Schema.ToLowerInvariant());
                 exists.Parameters.AddWithValue("table", _options.LedgerTableName.ToLowerInvariant());
@@ -531,22 +536,7 @@ public sealed class PostgresMigrationRunner
             throw new ArgumentException("PostgreSQL identifiers cannot be empty.", parameterName);
         }
 
-        if (!IsValidIdentifier(value))
-        {
-            throw new ArgumentException(
-                $"PostgreSQL identifier '{value}' is not supported. Use letters, digits, and underscores, and start with a letter or underscore.",
-                parameterName);
-        }
-    }
-
-    private static bool IsValidIdentifier(string value)
-    {
-        if (!(char.IsAsciiLetter(value[0]) || value[0] == '_'))
-        {
-            return false;
-        }
-
-        return value.All(static character => char.IsAsciiLetterOrDigit(character) || character == '_');
+        PostgresIdentifier.Require(value, parameterName);
     }
 
     internal enum AppliedMigrationAction

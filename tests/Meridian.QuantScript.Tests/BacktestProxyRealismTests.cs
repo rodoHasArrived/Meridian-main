@@ -89,6 +89,24 @@ public sealed class BacktestProxyRealismTests
     }
 
     [Fact]
+    public void WithOrderBookReplay_ValidatesBeforeReplacingTheCurrentPolicyAndCanRestoreDefaults()
+    {
+        var proxy = CreateProxy().WithFillModel("book");
+        proxy.BuildRequest().OrderBookReplay.Should().BeNull();
+
+        var policy = new OrderBookReplayPolicy(TimeSpan.FromMilliseconds(50), TimeSpan.FromSeconds(1), 10, 0.5m);
+        proxy.WithOrderBookReplay(policy).BuildRequest().OrderBookReplay.Should().Be(policy);
+        Assert.Throws<ArgumentOutOfRangeException>(() => proxy.WithOrderBookReplay(policy with { Participation = 0m }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => proxy.WithOrderBookReplay(policy with { MaximumLevels = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => proxy.WithOrderBookReplay(policy with { MinimumLatency = TimeSpan.FromTicks(-1) }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => proxy.WithOrderBookReplay(policy with { MaximumAge = TimeSpan.FromTicks(-1) }));
+        proxy.BuildRequest().OrderBookReplay.Should().Be(policy);
+        var restored = proxy.WithOrderBookReplay(null).BuildRequest();
+        restored.OrderBookReplay.Should().BeNull();
+        restored.DefaultExecutionModel.Should().Be(ExecutionModel.OrderBook);
+    }
+
+    [Fact]
     public void BuildRequest_CarriesEveryConfiguredRealismSetting()
     {
         var request = CreateProxy()

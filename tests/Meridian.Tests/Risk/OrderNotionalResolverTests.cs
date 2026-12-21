@@ -3,6 +3,7 @@ using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Risk;
 using Meridian.Risk.Rules;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Risk;
@@ -59,6 +60,39 @@ public sealed class OrderNotionalResolverTests
         OrderNotionalResolver.Resolve(order, Priced("AAPL", 50m)).Should().Be(500m);
         OrderNotionalResolver.Resolve(order, Priced("AAPL", 50m), _ => 60m).Should().Be(600m);
         OrderNotionalResolver.DescribeUnmeasurable(order, Priced("AAPL", 50m)).Should().BeNull();
+    }
+
+    [Fact]
+    public void PositiveLiveMarks_DoNotConsultFallbackExposures()
+    {
+        var exposures = Substitute.For<IReadOnlyDictionary<string, SymbolExposure>>();
+        var snapshot = Snapshot() with { SymbolExposures = exposures };
+        var order = Order(OrderSide.Buy, 2m);
+        var contract = new OptionContractIdentity { Multiplier = "100" };
+        var spread = order with
+        {
+            Legs =
+            [
+                new OrderLeg { Symbol = "LEG-A", Side = OrderSide.Buy, RatioQuantity = 1m, OptionContract = contract },
+                new OrderLeg { Symbol = "LEG-B", Side = OrderSide.Sell, RatioQuantity = 1m, OptionContract = contract }
+            ]
+        };
+
+        OrderNotionalResolver.Resolve(order, snapshot, _ => 10m).Should().Be(20m);
+        OrderNotionalResolver.Resolve(spread, snapshot, _ => 10m).Should().Be(4_000m);
+        exposures.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void InvalidMark_AllowsEquityFallbackButCannotRepriceAContract(decimal price)
+    {
+        const string option = "SPY250117C00100000";
+        OrderNotionalResolver.Resolve(Order(OrderSide.Buy, 2m), Priced("AAPL", 50m), _ => price)
+            .Should().Be(100m);
+        OrderNotionalResolver.Resolve(Order(OrderSide.Buy, 2m, option), Priced(option, 5m), _ => price)
+            .Should().BeNull();
     }
 
     [Fact]
@@ -145,6 +179,33 @@ public sealed class OrderNotionalResolverTests
         OrderNotionalResolver.Resolve(order, Snapshot(), sideAwarePriceLookup: SideAware).Should().Be(1_900m);
         OrderNotionalResolver.ResolveSigned(order, Snapshot(), sideAwarePriceLookup: SideAware).Should().BeNull(
             "a multi-leg order has no single direction");
+    }
+
+    [Fact]
+    public void MissingLeg_CannotBePricedFromThePackageLimit()
+    {
+        var incomplete = Order(OrderSide.Buy, 1m, "SPREAD", OrderType.Limit, limit: 1m) with { Legs = [null!] };
+
+        OrderNotionalResolver.Resolve(incomplete, Snapshot()).Should().BeNull();
+        OrderNotionalResolver.DescribeUnmeasurable(incomplete, Snapshot()).Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void UnknownSide_CannotTurnAMissingQuoteIntoAPackageOrContractPremium()
+    {
+        var contract = Order((OrderSide)99, 1m, "AAPL260116C00150000", OrderType.Limit, limit: 1m);
+        var spread = Order(OrderSide.Buy, 1m, "SPREAD", OrderType.Limit, limit: 1m) with
+        {
+            Legs =
+            [
+                new OrderLeg { Symbol = "LEG-A", Side = OrderSide.Buy, RatioQuantity = 1m },
+                new OrderLeg { Symbol = "LEG-B", Side = (OrderSide)99, RatioQuantity = 1m }
+            ]
+        };
+
+        OrderNotionalResolver.Resolve(contract, Snapshot()).Should().BeNull();
+        OrderNotionalResolver.Resolve(spread, Snapshot(),
+            sideAwarePriceLookup: (_, side) => side == OrderSide.Buy ? 100m : null).Should().BeNull();
     }
 
     [Fact]

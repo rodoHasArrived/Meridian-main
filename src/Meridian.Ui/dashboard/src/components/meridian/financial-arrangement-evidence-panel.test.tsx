@@ -186,4 +186,59 @@ describe("portable arrangement evidence", () => {
     expect(createObjectURL).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Download arrangement evidence" })).toBeDisabled();
   });
+
+  it("retains calculated scenarios in the download only while they are selected", async () => {
+    api.exportFinancialArrangementEvidence.mockResolvedValue(new Blob(["{}"]));
+    const scenarios = {
+      calls: { discountRate: null, discountRateUnit: null },
+      prepayment: { prepayments: [{ date: "2027-01-01", amount: "30000" }], application: "PreserveInstallments" as const }
+    };
+    render(<FinancialArrangementEvidencePanel request={request} scenarios={scenarios} />);
+    const include = screen.getByRole("checkbox", { name: /Include the calculated hypothetical calls and the hypothetical prepayment/ });
+    expect(include).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download arrangement evidence" }));
+    await screen.findByText("Arrangement evidence downloaded with hypothetical calls and the hypothetical prepayment.");
+    expect(api.exportFinancialArrangementEvidence.mock.calls[0][0]).toEqual({ ...request, scenarios });
+
+    fireEvent.click(include);
+    fireEvent.click(screen.getByRole("button", { name: "Download arrangement evidence" }));
+    await screen.findByText("Arrangement evidence downloaded.");
+    expect(api.exportFinancialArrangementEvidence.mock.calls[1][0]).toBe(request);
+  });
+
+  it("shows saved scenarios only after the server reproduced them", async () => {
+    const callTotals = (interest: string, premium: string, total: string) => ({
+      interest, capitalizedInterest: "0", principal: "100000", fees: "0", redemptionPremium: premium, totalPayments: total,
+      finalBalance: "0", weightedAverageLifeYears: "1", firstPaymentDate: "2027-01-01", lastPaymentDate: "2027-01-01"
+    });
+    const call = (id: string, date: string | null, total: string, delta: string | null) => ({
+      scenarioId: id, exerciseDate: date, callEntryStartDate: date, callPricePercentOfPar: date ? "102" : null, cashFlows: [],
+      totals: callTotals(date ? "6000" : "18000", date ? "2000" : "0", total), presentValue: null, effectiveAnnualRate: null,
+      interestDeltaVsMaturity: null, totalPaymentsDeltaVsMaturity: delta, engineOutputHash: "h", isHypothetical: true, isConfirmedRedemption: false
+    });
+    const result = verified();
+    result.packet = {
+      ...result.packet!, schemaVersion: 2,
+      scenarios: {
+        callSelection: { exerciseDates: null, discountRate: null, discountRateUnit: null },
+        calls: {
+          definitionHash: "h", asOfDate: "2026-01-01", discountRateFraction: null, methodology: "m",
+          toMaturity: call("to-maturity", null, "118000", null), calls: [call("call:2027-01-01", "2027-01-01", "108000.123456789", "-9999.876543211")],
+          lowestEffectiveRateScenarioId: null, diagnostics: [], isHypothetical: true, isOptionValue: false, isFairValue: false, grantsTransactionAuthority: false
+        },
+        prepaymentSelection: null, prepayment: null, isHypothetical: true, isPostable: false, grantsTransactionAuthority: false
+      }
+    };
+    api.replayFinancialArrangementEvidence.mockResolvedValue(result);
+    render(<FinancialArrangementEvidencePanel request={null} />);
+    selectFile(fileWithText("{}"));
+
+    const table = await screen.findByRole("table", { name: "Reproduced call scenarios" });
+    expect(table).toHaveTextContent("Hypothetical call 2027-01-01 at 102% of par");
+    expect(table).toHaveTextContent("108,000.123456789");
+    expect(table).toHaveTextContent("-9,999.876543211");
+    expect(screen.getByLabelText("Reproduced hypothetical scenarios")).toHaveTextContent("not a confirmed redemption or prepayment");
+    expect((await axe(document.body)).violations).toEqual([]);
+  });
 });

@@ -3,6 +3,9 @@ using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Execution.Adapters;
 using Meridian.Execution.PaperMatching;
+using Meridian.Domain.Collectors;
+using Meridian.Domain.Models;
+using Meridian.Tests.TestHelpers;
 using Meridian.Risk;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
@@ -19,6 +22,48 @@ namespace Meridian.Tests.Ui;
 public sealed class AggregatePortfolioExposureProviderFreshnessTests
 {
     private static readonly DateTimeOffset Now = new(2026, 3, 2, 15, 0, 0, TimeSpan.Zero);
+
+    private static TradeDataCollector TradesAt(DateTimeOffset at)
+    {
+        var publisher = new TestMarketEventPublisher();
+        var trades = new TradeDataCollector(publisher,
+            new QuoteCollector(publisher));
+        trades.OnTrade(new MarketTradeUpdate(
+            Timestamp: at, Symbol: "AAPL", Price: 130m, Size: 100,
+            Aggressor: AggressorSide.Buy, SequenceNumber: 1, Source: "TEST"));
+        return trades;
+    }
+
+    [Fact]
+    public void StalledPaperFeed_CannotResurrectTheSameTradeThroughTheLongerRiskWindow()
+    {
+        var cache = new LiveMarketDataCache();
+        var at = Now.AddSeconds(-6);
+        cache.RecordTrade("AAPL", new Trade(at, "AAPL", 130m, 100, AggressorSide.Buy, 1));
+        var trades = TradesAt(at);
+        var provider = new AggregatePortfolioExposureProvider(
+            Substitute.For<IAggregatePortfolioService>(), trades: trades, clock: () => Now,
+            liveFeedAccessor: () => cache, paperMatchingIsAuthoritative: () => true,
+            paperObservationFreshness: new PaperObservationFreshnessPolicy(TimeSpan.FromSeconds(5), () => Now));
+
+        provider.TryGetExecutablePrice("AAPL", OrderSide.Buy).Should().Be(130m,
+            "the risk mark has its own five-minute window");
+        provider.TryGetTouchPrice("AAPL", OrderSide.Buy).Should().BeNull();
+        provider.TryGetTriggerReferencePrice("AAPL", OrderSide.Buy).Should().BeNull();
+    }
+
+    [Fact]
+    public void UnknownSide_CannotUseTheTradeFallback()
+    {
+        var trades = TradesAt(Now);
+        var provider = new AggregatePortfolioExposureProvider(
+            Substitute.For<IAggregatePortfolioService>(), trades: trades, clock: () => Now);
+
+        provider.TryGetLastTradePrice("AAPL").Should().Be(130m);
+        provider.TryGetExecutablePrice("AAPL", (OrderSide)99).Should().BeNull();
+        provider.TryGetTouchPrice("AAPL", (OrderSide)99).Should().BeNull();
+        provider.TryGetTriggerReferencePrice("AAPL", (OrderSide)99).Should().BeNull();
+    }
 
     [Fact]
     public void TriggerReference_SharesTheWindow_SoItDropsThePrintTheMatcherDrops()

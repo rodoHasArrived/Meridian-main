@@ -12,7 +12,7 @@ namespace Meridian.Domain.Collectors;
 /// Captures tick-by-tick trades, maintains rolling order-flow statistics,
 /// and emits unified MarketEvents with strongly-typed payloads.
 /// </summary>
-public sealed class TradeDataCollector
+public sealed partial class TradeDataCollector
 {
     private readonly IMarketEventPublisher _publisher;
     private readonly IQuoteStateStore? _quotes;
@@ -62,9 +62,9 @@ public sealed class TradeDataCollector
 
     private readonly TimeSpan[] _rollingWindows =
     [
-        TimeSpan.FromSeconds(1),
-        TimeSpan.FromSeconds(10),
-        TimeSpan.FromSeconds(60)
+        // This queue backs the published ten-second statistic only. Dequeuing it
+        // when a shorter interval expired used to strand volume in the ten-second sum.
+        TimeSpan.FromSeconds(10)
     ];
 
     public TradeDataCollector(
@@ -111,12 +111,15 @@ public sealed class TradeDataCollector
     /// Performs sequence continuity checks, emits Integrity events on anomalies,
     /// emits Trade + OrderFlow events on accepted updates.
     /// </summary>
-    public void OnTrade(MarketTradeUpdate update)
+    public void OnTrade(MarketTradeUpdate update) => TryOnTrade(update);
+
+    /// <summary>Do not reserve a reconnect key on the adapter until the primary publisher accepts the print.</summary>
+    public bool TryOnTrade(MarketTradeUpdate update)
     {
         if (update is null)
             throw new ArgumentNullException(nameof(update));
         if (string.IsNullOrWhiteSpace(update.Symbol))
-            return;
+            return false;
 
         var symbol = update.Symbol;
         using var publishActivity = MarketEventIngressTracing.StartCollectorActivity("trade-collector", "trade", symbol);
@@ -137,7 +140,7 @@ public sealed class TradeDataCollector
                 update.Venue);
 
             _publisher.TryPublish(MarketEvent.Integrity(update.Timestamp, symbol, integrity, MarketDataSources.Unknown));
-            return;
+            return false;
         }
 
         var source = update.Source!;
@@ -154,7 +157,7 @@ public sealed class TradeDataCollector
                 update.Venue);
 
             _publisher.TryPublish(MarketEvent.Integrity(update.Timestamp, symbol, integrity, source));
-            return;
+            return false;
         }
 
         // -------- SequenceNumber bounds validation --------
@@ -170,12 +173,22 @@ public sealed class TradeDataCollector
                 update.Venue);
 
             _publisher.TryPublish(MarketEvent.Integrity(update.Timestamp, symbol, integrity, source));
-            return;
+            return false;
         }
 
         var symbolId = new SymbolId(symbol);
-        var streamKey = BuildSequenceStreamKey(symbolId, update);
-        var state = _stateBySymbol.GetOrAdd(streamKey, _ => new SymbolTradeState(_rollingWindows));
+        var view = _active.GetOrAdd(symbolId, static _ => new());
+        lock (view)
+            return AdmitTrade(update, source, symbolId, view);
+    }
+
+    private bool AdmitTrade(MarketTradeUpdate update, string source, SymbolId symbolId, ActiveView view)
+    {
+        var symbol = update.Symbol;
+        var seq = update.SequenceNumber;
+        var amendable = source == MarketDataSources.Alpaca && update.Origin?.TradeId is not null;
+        var state = amendable ? null : _stateBySymbol.GetOrAdd(BuildSequenceStreamKey(symbolId, update),
+            _ => new SymbolTradeState(_rollingWindows));
 
         // -------- Integrity / continuity --------
         // Rules:
@@ -187,9 +200,9 @@ public sealed class TradeDataCollector
         //  - For gaps, we still accept the trade (configurable), but flag IsStale in stats.
         //  - For out-of-order or duplicates, we reject the trade (do not advance stats).
 
-        if (seq > 0)
+        if (seq > 0 && state is not null)
         {
-            var sequenceCheck = state.CheckAndAdvanceSequence(seq);
+            var sequenceCheck = state.CheckSequence(seq);
             if (sequenceCheck.IsOutOfOrder)
             {
                 var integrity = IntegrityEvent.OutOfOrder(
@@ -201,7 +214,7 @@ public sealed class TradeDataCollector
                     venue: update.Venue);
 
                 _publisher.TryPublish(MarketEvent.Integrity(update.Timestamp, symbol, integrity, source));
-                return;
+                return false;
             }
 
             // Gap inference is only meaningful when the provider's sequence domain is dense.
@@ -256,33 +269,43 @@ public sealed class TradeDataCollector
             SequenceNumber: seq,
             StreamId: update.StreamId,
             Venue: update.Venue,
-            RawConditions: update.RawConditions);
+            RawConditions: update.RawConditions)
+        {
+            ExactSize = update.ExactSize,
+            Origin = update.Origin
+        };
 
-        // Combine RegisterTrade + BuildOrderFlowStats into a single lock acquisition
-        // to eliminate the double lock overhead (was two separate lock(_sync) calls per trade).
-        var stats = state.RegisterTradeAndBuildStats(
-            trade: trade,
-            timestamp: update.Timestamp,
-            symbol: symbol,
-            seq: seq,
-            streamId: update.StreamId,
-            venue: update.Venue);
+        if (state is null)
+            return RecordAmendableTrade(symbolId, trade, source, view);
+        if (!PublishOriginal(trade, source))
+            return false;
+        if (seq > 0)
+            state.AcceptSequence(seq);
+        if (SelectView(view, symbolId, trade, source))
+            PublishEffectiveTrade(trade, source, state, update.SequenceSessionDate);
+        return true;
+    }
 
-        // Buffer for API access
-        var ring = _recentTrades.GetOrAdd(symbolId, _ => new RecentTradeRing(MaxRecentTrades));
-        ring.Add(trade);
-
-        // Update intraday session statistics so the watchlist and quote screens can render
-        // day open/high/low/last/volume/change without an extra round trip.
-        _sessionStats?.OnTrade(symbol, trade.Price, trade.Size, trade.Timestamp);
-
-        // Stamp the exchange timestamp so latency metrics are available after canonicalization.
-        // update.Timestamp is the exchange-reported execution time.
+    private bool PublishOriginal(Trade trade, string source) =>
         _publisher.TryPublish(MarketEvent.Trade(trade.Timestamp, trade.Symbol, trade, source)
-            .StampReceiveTime(exchangeTs: update.Timestamp));
+            .StampReceiveTime(exchangeTs: trade.Origin?.ParticipantTime ?? trade.Timestamp));
 
-        // -------- OrderFlow statistics --------
-        _publisher.TryPublish(MarketEvent.OrderFlow(update.Timestamp, symbol, stats, source));
+    private void PublishEffectiveTrade(Trade trade, string source, SymbolTradeState state, DateOnly? tradeDate)
+    {
+        var symbol = trade.Symbol;
+        var symbolId = new SymbolId(symbol);
+        _active[symbolId].State = state;
+        var stats = state.RegisterTradeAndBuildStats(trade, trade.Timestamp, symbol, trade.SequenceNumber, trade.StreamId, trade.Venue);
+        _recentTrades.GetOrAdd(symbolId, _ => new RecentTradeRing(MaxRecentTrades)).Add(trade);
+        _sessionStats?.OnTrade(symbol, trade.Price, trade.Quantity, trade.Timestamp, tradeDate);
+        PublishOrderFlow(stats, source, trade.Origin is not null || trade.ExactSize.HasValue ? trade.NativeIdentity() : null);
+    }
+
+    private void PublishOrderFlow(OrderFlowStatistics stats, string source, string? causeId)
+    {
+        if (causeId is not null)
+            stats = stats with { CauseId = causeId };
+        _publisher.TryPublish(MarketEvent.OrderFlow(stats.Timestamp, stats.Symbol, stats, source).StampReceiveTime());
     }
 
     /// <summary>
@@ -307,19 +330,13 @@ public sealed class TradeDataCollector
         if (string.IsNullOrWhiteSpace(symbol))
             return null;
         var symbolId = new SymbolId(symbol);
-        var states = _stateBySymbol
-            .Where(kvp => kvp.Key.Symbol == symbolId)
-            .Select(kvp => kvp.Value)
-            .ToArray();
-        if (states.Length == 0)
+        if (!_active.TryGetValue(symbolId, out var view))
             return null;
-
-        return states[0].BuildOrderFlowStats(
-            timestamp: DateTimeOffset.UtcNow,
-            symbol: symbol,
-            seq: states[0].GetLastSequenceNumber(),
-            streamId: null,
-            venue: null);
+        lock (view)
+        {
+            return view.State?.BuildOrderFlowStats(DateTimeOffset.UtcNow, symbol,
+                view.State.GetLastSequenceNumber(), streamId: view.Owner?.Feed, venue: null);
+        }
     }
 
     /// <summary>
@@ -365,7 +382,13 @@ public sealed class TradeDataCollector
             _rollingByWindow = rollingWindows.ToDictionary(w => w, _ => new RollingWindowState());
         }
 
-        public SequenceCheckResult CheckAndAdvanceSequence(long sequenceNumber)
+        public void AcceptSequence(long sequenceNumber)
+        {
+            lock (_sync)
+                _lastSequenceNumber = sequenceNumber;
+        }
+
+        public SequenceCheckResult CheckSequence(long sequenceNumber)
         {
             lock (_sync)
             {
@@ -380,12 +403,10 @@ public sealed class TradeDataCollector
                     var expected = last + 1;
                     if (sequenceNumber > expected)
                     {
-                        _lastSequenceNumber = sequenceNumber;
                         return new SequenceCheckResult(false, true, last, expected);
                     }
                 }
 
-                _lastSequenceNumber = sequenceNumber;
                 return new SequenceCheckResult(false, false, _lastSequenceNumber ?? 0, (_lastSequenceNumber ?? 0) + 1);
             }
         }
@@ -508,18 +529,18 @@ public sealed class TradeDataCollector
         private static void AddToRollingWindow(RollingWindowState state, Trade trade)
         {
             state.TradeCount++;
-            state.VwapNumerator += trade.Price * trade.Size;
-            state.VwapDenominator += trade.Size;
+            state.VwapNumerator += trade.Price * trade.Quantity;
+            state.VwapDenominator += trade.Quantity;
             switch (trade.Aggressor)
             {
                 case AggressorSide.Buy:
-                    state.BuyVolume += trade.Size;
+                    state.BuyVolume += trade.Quantity;
                     break;
                 case AggressorSide.Sell:
-                    state.SellVolume += trade.Size;
+                    state.SellVolume += trade.Quantity;
                     break;
                 default:
-                    state.UnknownVolume += trade.Size;
+                    state.UnknownVolume += trade.Quantity;
                     break;
             }
         }
@@ -527,18 +548,18 @@ public sealed class TradeDataCollector
         private static void RemoveFromRollingWindow(RollingWindowState state, Trade trade)
         {
             state.TradeCount = (ushort)Math.Max(0, state.TradeCount - 1);
-            state.VwapNumerator -= trade.Price * trade.Size;
-            state.VwapDenominator = Math.Max(0, state.VwapDenominator - trade.Size);
+            state.VwapNumerator -= trade.Price * trade.Quantity;
+            state.VwapDenominator = Math.Max(0, state.VwapDenominator - trade.Quantity);
             switch (trade.Aggressor)
             {
                 case AggressorSide.Buy:
-                    state.BuyVolume = Math.Max(0, state.BuyVolume - trade.Size);
+                    state.BuyVolume = Math.Max(0, state.BuyVolume - trade.Quantity);
                     break;
                 case AggressorSide.Sell:
-                    state.SellVolume = Math.Max(0, state.SellVolume - trade.Size);
+                    state.SellVolume = Math.Max(0, state.SellVolume - trade.Quantity);
                     break;
                 default:
-                    state.UnknownVolume = Math.Max(0, state.UnknownVolume - trade.Size);
+                    state.UnknownVolume = Math.Max(0, state.UnknownVolume - trade.Quantity);
                     break;
             }
         }
@@ -547,11 +568,11 @@ public sealed class TradeDataCollector
 
         private sealed class RollingWindowState
         {
-            public long BuyVolume;
-            public long SellVolume;
-            public long UnknownVolume;
+            public decimal BuyVolume;
+            public decimal SellVolume;
+            public decimal UnknownVolume;
             public decimal VwapNumerator;
-            public long VwapDenominator;
+            public decimal VwapDenominator;
             public ushort TradeCount;
         }
     }

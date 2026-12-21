@@ -155,7 +155,7 @@ type SecurityMasterSnapshotWrapper(record: SecurityMasterRecord) =
         | _ -> withRate
 
     let commonTermsJson =
-        JsonSerializer.Serialize(
+        let common =
             {| displayName = record.Common.DisplayName
                currency = record.Common.Currency
                countryOfRisk = record.Common.CountryOfRisk
@@ -166,7 +166,11 @@ type SecurityMasterSnapshotWrapper(record: SecurityMasterRecord) =
                primaryListingMic = record.Common.PrimaryListingMic
                countryOfIncorporation = record.Common.CountryOfIncorporation
                settlementCycleDays = record.Common.SettlementCycleDays
-               holidayCalendarId = record.Common.HolidayCalendarId |})
+               holidayCalendarId = record.Common.HolidayCalendarId |}
+        // Preserve the existing payload shape for instruments with no quote convention.
+        match record.Common.RoundLotSize with
+        | None -> JsonSerializer.Serialize(common)
+        | Some size -> JsonSerializer.Serialize({| common with roundLotSize = size |})
 
     let provenanceJson =
         JsonSerializer.Serialize(

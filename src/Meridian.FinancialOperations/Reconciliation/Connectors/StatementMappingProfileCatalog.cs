@@ -115,7 +115,8 @@ public sealed class StatementMappingProfileCatalog(IStatementMappingProfileStore
     /// Records the accepted column set after a successful commit. Built-in profiles are
     /// immutable, so drift tracking applies to operator-owned profiles only.
     /// </summary>
-    public async Task RecordAcceptedFingerprintAsync(string? profileId, StatementFormatFingerprint fingerprint, CancellationToken ct = default)
+    public async Task RecordAcceptedFingerprintAsync(string? profileId, StatementFormatFingerprint fingerprint,
+        CancellationToken ct = default, string? executedProfileDigest = null)
     {
         if (string.IsNullOrWhiteSpace(profileId))
         {
@@ -127,6 +128,9 @@ public sealed class StatementMappingProfileCatalog(IStatementMappingProfileStore
         {
             return;
         }
+        if (executedProfileDigest is not null &&
+            executedProfileDigest != StatementMappingExecutionEvidence.ForProfile(CsvStatementConnector.ConnectorId, profile))
+            return;
 
         // Persist the column set in a stable, de-duplicated, sorted form. Drift detection compares sets,
         // but this equality check is ordinal on the stored text, so a source that only reordered its

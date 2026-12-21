@@ -80,6 +80,12 @@ and process-host concerns isolated from domain and application logic.
 
 ## Important workflows
 
+The live event tap receives an observation only after primary publication succeeds. It updates
+or retires the price and evidence for a corrected or cancelled last trade without another fill
+evaluation. Cross-feed quote withdrawals obey source time. The Lean trade adapter uses the
+effective decimal quantity. A rejected amendment or quote can withdraw an executable price without
+producing a strategy event, fill evaluation or replacement mark.
+
 `DemoWorkspaceCli` preserves saved validation profiles and their audit entries in the isolated
 `appsettings.demo.json` when reopening a seeded workspace.
 

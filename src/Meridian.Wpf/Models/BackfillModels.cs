@@ -35,18 +35,21 @@ public sealed class ResumableJobInfo
     public string CreatedAt { get; set; } = string.Empty;
     public string SymbolsSummary { get; set; } = string.Empty;
     public int PendingCount { get; set; }
-    public int TotalBarsDownloaded { get; set; }
+    public long TotalBarsDownloaded { get; set; }
     public string DateRange { get; set; } = string.Empty;
+    public string Interval { get; init; } = string.Empty;
+    public string RemainingSymbols { get; init; } = string.Empty;
+    public string? ResumeBlockReason { get; init; }
+    public string? LastIssue { get; init; }
+    public bool CanResume => PendingCount > 0 && ResumeBlockReason is null;
+    public string ResumeLabel => $"Resume {Provider} {Interval} backfill for {PendingCount} symbols using retained coverage, {DateRange}";
 }
 
-/// <summary>Gap analysis item for the gap preview.</summary>
+/// <summary>File inventory and volume estimate for one selected instrument.</summary>
 public sealed class GapAnalysisItem
 {
-    public string Symbol { get; set; } = string.Empty;
-    public int CoveragePercent { get; set; }
-    public string CoverageText { get; set; } = string.Empty;
-    public int GapDays { get; set; }
-    public string GapDaysText { get; set; } = string.Empty;
-    public SolidColorBrush CoverageBrush { get; set; } = new(Color.FromRgb(63, 185, 80));
-    public double CoverageWidth { get; set; }
+    public string Symbol { get; init; } = string.Empty;
+    public string EstimatedBars { get; init; } = string.Empty;
+    public string FileCount { get; init; } = string.Empty;
+    public string FileRange { get; init; } = string.Empty;
 }

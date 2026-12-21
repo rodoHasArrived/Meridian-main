@@ -79,6 +79,8 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
         {
             if (state.Items.TryGetValue(item.ItemId, out var prior))
             {
+                if (prior.FinancialOwnerKey is not null && prior.FinancialOwnerKey != item.FinancialOwnerKey)
+                    throw new UnauthorizedAccessException("The Plaid item belongs to another financial scope.");
                 if (prior.Environment != item.Environment)
                     throw new InvalidOperationException("A Plaid item cannot move between environments.");
 
@@ -137,6 +139,8 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
     private static PlaidItemDto RequireCursor(PlaidRepositoryState state, string itemId, string? expectedCursor)
     {
         var item = RequireItem(state, itemId);
+        if (item.FinancialOwnerKey is not null)
+            throw new InvalidOperationException("This item's transaction checkpoint is governed by the financial store.");
         if (!string.Equals(item.TransactionsCursor, expectedCursor, StringComparison.Ordinal))
             throw new InvalidOperationException("Plaid transaction checkpoint changed. Reload the item before retrying.");
         return item;
@@ -149,7 +153,7 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
         {
             if (state.Items.TryGetValue(itemId, out var item))
             {
-                if (item.TransactionsSyncIncomplete)
+                if (item.FinancialOwnerKey is not null || item.TransactionsSyncIncomplete)
                     throw new InvalidOperationException("Resume the incomplete Plaid transaction update before replacing its checkpoint.");
 
                 state.Items[itemId] = item with { TransactionsCursor = cursor, LastSyncedAt = syncedAt, Status = PlaidItemStatusDto.Linked, LastError = null };

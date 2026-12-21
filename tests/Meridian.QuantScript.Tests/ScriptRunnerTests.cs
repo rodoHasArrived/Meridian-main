@@ -61,6 +61,8 @@ public sealed class ScriptRunnerTests
             plotQueue ?? new PlotQueue(),
             Options.Create(new QuantScriptOptions
             {
+                TrustedLocalExecution = true,
+                RequireHardResourceLimits = OperatingSystem.IsWindows(),
                 RunTimeoutSeconds = runTimeoutSeconds,
                 MaxMemoryDeltaBytes = maxMemoryDeltaBytes,
                 MaxWorkerMemoryBytes = maxWorkerMemoryBytes,

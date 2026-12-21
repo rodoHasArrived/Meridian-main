@@ -11,6 +11,7 @@ import type { StatementImportPreview } from "@/types";
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { formatMoney } from "@/lib/format";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
+import { FinancialValue } from "@/components/meridian/financial-value";
 
 export interface StatementImportPreviewDetailsProps {
   onSelectKind: (kind: string) => void;
@@ -41,6 +42,7 @@ export function StatementImportPreviewDetails({
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
+        {preview.bankStatement && <BankPreview summary={preview.bankStatement} />}
         <StatementEvidenceSummary preview={preview} />
         <StatementColumnMappingTable preview={preview} />
         <StatementKindSummarySection
@@ -48,10 +50,71 @@ export function StatementImportPreviewDetails({
           selectedKind={selectedKindSummary?.kind ?? null}
           onSelectKind={onSelectKind}
         />
+        {!preview.rows?.length && selectedKindSummary?.sampleRecords.map((record, index) =>
+          <StatementJournalPreview key={index} record={record} />)}
         <StatementIssueList preview={preview} />
       </CardContent>
     </Card>
   );
+}
+
+export function StatementJournalPreview({ record }: {
+  record: StatementImportPreview["kindSummaries"][number]["sampleRecords"][number];
+}) {
+  const draft = record.journalPreview;
+  if (!draft) return null;
+  const cash = draft.cash;
+  const rows = [...draft.components, cash].map(part => ({
+    part,
+    line: draft.journalLines.find(item => (item.economicComponentId ?? "cash") === part.componentId)
+  }));
+  return (
+    <section aria-label="Journal preview" className="space-y-2 rounded-md border p-3 text-sm">
+      <h3 className="font-semibold">{record.account} · {cash.sourceTransactionId} · Revision {cash.sourceRevision}</h3>
+      <p>{record.tradeDate} · {record.symbol} · {record.activityType} · Proposed {draft.classification} · {draft.ruleId}</p>
+      {draft.reviewReason && <p role="alert">Review required · {draft.reviewReason}</p>}
+      <DenseDataTable
+        ariaLabel="Source measurements and proposed journal lines"
+        caption="Source measurements and proposed journal lines"
+        emptyText="No source measurements"
+        maxVisibleRows={null}
+        rows={rows}
+        getRowId={row => row.part.componentId}
+        columns={[
+          { id: "sourceField", label: "Source field", rowHeader: true, className: "font-mono", render: ({ part }) => part.sourceField },
+          { id: "component", label: "Component", render: ({ part }) => part.componentId.replace("component.", "") },
+          { id: "sourceAmount", label: "Source amount", render: ({ part }) => part.amount == null ? "Missing" : `${part.amount} ${part.currency ?? ""}` },
+          { id: "account", label: "Account", render: ({ line }) => line?.accountPath },
+          { id: "debit", label: "Debit", render: ({ line }) => line?.side === "Debit" && line.amount },
+          { id: "credit", label: "Credit", render: ({ line }) => line?.side === "Credit" && line.amount }
+        ]}
+      />
+      <p>Remaining cash difference · {draft.remainingCashDifference == null
+        ? VALUE_STATE_LABELS.unavailable : `${draft.remainingCashDifference} ${cash.currency}`}</p>
+    </section>
+  );
+}
+
+function BankPreview({ summary: s }: { summary: NonNullable<StatementImportPreview["bankStatement"]> }) {
+  const amounts = [["Inflows", s.inflows], ["Outflows", s.outflows], ["Closing balance", s.closingBalance]] as const;
+  return <section aria-label="Bank statement totals" className="space-y-2 rounded-md border p-3 tabular-nums">
+    <h3 className="font-semibold">Bank statement · {s.statementDate ?? VALUE_STATE_LABELS.unavailable} · Revision {s.revision}</h3>
+    <p className="text-sm">{s.profileId} · Mapping version {s.profileVersion}</p>
+    <p className="text-sm">Received {s.received} · Accepted {s.accepted} · Duplicate {s.duplicates} · Rejected {s.rejected}</p>
+    <dl className="grid gap-3 md:grid-cols-3">
+      {amounts.map(([title, amount]) => <div key={title}>
+        <dt className="text-sm text-muted-foreground">{title}</dt>
+        <dd>{amount == null ? VALUE_STATE_LABELS.unavailable : <FinancialValue value={amount} currency={s.currency ?? undefined}
+          condition="provisional" reason="Totals cover unique, valid bank rows before review." decimals={6} inspectionLabel={title} />}</dd>
+      </div>)}
+    </dl>
+    {s.driftDetected && <p role="alert">The bank changed its columns. Verify each mapping before committing.</p>}
+    <details className="text-sm"><summary>Source and mapping evidence</summary>
+      <p className="break-all">File · {s.sourceDigest}</p>
+      <p className="break-all">Profile · {s.profileDigest}</p>
+      <p className="break-all">Normalized rows · {s.normalizedDigest}</p>
+    </details>
+  </section>;
 }
 
 function StatementEvidenceSummary({ preview }: { preview: StatementImportPreview }) {

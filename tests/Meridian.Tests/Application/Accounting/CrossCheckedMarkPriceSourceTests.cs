@@ -16,6 +16,42 @@ public sealed class CrossCheckedMarkPriceSourceTests
 {
     private static readonly DateOnly Session = new(2026, 7, 2);
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task InvalidPrimary_IsBlockedEvenWithAnIndependentClose(int price)
+    {
+        var source = Create(Quote(price), Bars("polygon", raw: 101m));
+        var quote = await source.GetMarkPriceAsync("AAPL", Session);
+
+        quote!.Price.Should().Be(price);
+        quote.Confidence.Should().Be(DailyPortfolioPriceConfidence.Low);
+        quote.EvidenceReference.Should().EndWith("&crossCheck=invalidPrice");
+        ValuationFreshnessPolicy.Default.Assess("AAPL", null, null, Session, Session, quote.Confidence, quote.Price)
+            .BlockReason.Should().Contain("positive");
+    }
+
+    [Fact]
+    public async Task UnavailableCrossCheck_CannotPromoteAnUnknownConfidenceToMedium()
+    {
+        var unknown = (DailyPortfolioPriceConfidence)byte.MaxValue;
+        var quote = await Create(Quote(100m) with { Confidence = unknown }).GetMarkPriceAsync("AAPL", Session);
+
+        ValuationFreshnessPolicy.Default.Assess("AAPL", null, null, Session, Session, quote!.Confidence, quote.Price)
+            .BlockReason.Should().Contain("confidence");
+    }
+
+    [Fact]
+    public async Task CrossCheck_OverflowIsReviewRequiredAndNeverSubstitutesTheSecondaryPrice()
+    {
+        const decimal tiny = 0.0000000000000000000000000001m;
+        var quote = await Create(Quote(tiny), Bars("polygon", raw: 100m)).GetMarkPriceAsync("AAPL", Session);
+
+        quote!.Price.Should().Be(tiny);
+        quote.Confidence.Should().Be(DailyPortfolioPriceConfidence.Low);
+        quote.EvidenceReference.Should().EndWith("&crossCheck=unrepresentable");
+    }
+
     [Fact]
     public async Task IndependentRawCloseWithinTolerance_KeepsHighConfidence()
     {

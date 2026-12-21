@@ -76,3 +76,56 @@ describe("Walk-forward coverage", () => {
     expect(chart()).toHaveTextContent("2025-02-02");
   });
 });
+
+describe("Walk-forward parameter stability", () => {
+  it("groups reordered overrides, distinguishes zero from absent tests and never bridges failed training", () => {
+    const windows = [0, 1, 2, 3, 4, 5].map((index): StrategyBuilderWalkForwardObservation => ({
+      ...window, index, trainTo: `2025-02-0${index + 1}`, testFrom: `2025-02-0${index + 2}`, testTo: `2025-02-0${index + 2}`,
+      selectedParameters: index < 2 ? { length: 10, cutoff: 1 } : { cutoff: 1, length: 10 },
+      tradingDays: 1
+    }));
+    Object.assign(windows[1], { status: "TestFailed", netPnl: null, tradingDays: null, testObjective: null, ruleContribution: null, result: null });
+    Object.assign(windows[2], { ruleContribution: 0, result: 0 });
+    Object.assign(windows[3], { status: "NoSelection", netPnl: null, tradingDays: null, testObjective: null, ruleContribution: null, result: null,
+      trainObjective: null, selectedParameters: null });
+    windows[4].selectedParameters = { cutoff: 1.0000001, length: 10 };
+    Object.assign(windows[5], { ruleContribution: -2, result: -2 });
+    render(<WalkForwardAnalysis result={{ ...saved, windows: 6, diagnostics: {
+      windows, basis: "RuleContribution", datasetIdentity: null, complete: false, measuredWindows: 4, positiveWindows: 2,
+      pairedObjectives: 4, total: null, strongestIndex: null, withoutStrongest: null, dependsOnStrongest: false
+    } }} />);
+    const review = screen.getByRole("region", { name: "Parameter stability" });
+    expect(review).toHaveTextContent("Selection changed in 1 of 3 adjacent pairs");
+    expect(review).toHaveTextContent("cutoff (1), length (0)");
+    const rows = within(review).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    expect(within(rows[1]).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["4", "1", "1", "1", "1"]);
+    expect(rows[2]).toHaveTextContent("cutoff = 1.0000001");
+  });
+
+  it.each(["outside grid", "different test", "missing test", "changed contribution", "missing seal", "incomplete", "overlap", "not runnable"])(
+    "withholds the fixed candidate when evidence conflicts (%s)", reason => {
+      const values = { window: 10 };
+      const row = { ...window, selectedParameters: values };
+      const result: import("@/types").StrategyBuilderWalkForwardResponse = {
+        objective: "NetPnl", validation: { isRunnable: reason !== "not runnable", diagnostics: [] },
+        outOfSampleClosedTrades: 1,
+        diagnostics: { windows: [row], basis: "RuleContribution", datasetIdentity: null, complete: reason !== "incomplete",
+          measuredWindows: 1, positiveWindows: 1, pairedObjectives: 1, total: 5, strongestIndex: null,
+          withoutStrongest: null, dependsOnStrongest: false },
+        windows: [{ ...row, test: reason === "missing test" ? null : {
+          parameters: reason === "different test" ? { window: 15 } : values, objective: 12,
+          summary: { tradingDays: 20, netPnl: 12 } as import("@/types").StrategyBuilderBacktestSummary,
+          ruleContribution: reason === "changed contribution" ? 4 : 5
+        } }]
+      };
+      if (reason === "overlap") row.trainTo = row.testFrom;
+      render(<WalkForwardResults stale={false} result={result} editor={{
+        ranges: [{ name: "window", values: reason === "outside grid" ? [15, 20] : [10, 20] }],
+        defaults: { window: 20 }, windows: 1, apply: () => { throw new Error("Unexpected edit"); },
+        from: "2025-01-01", to: "2025-02-28", sealed: reason === "missing seal", hasRules: true,
+        settings: { trainingDays: 31, testDays: 28, stepDays: 0, anchoredTraining: false }
+      }} />);
+      expect(screen.queryByRole("button", { name: /Copy .* to editor/ })).not.toBeInTheDocument();
+    });
+});

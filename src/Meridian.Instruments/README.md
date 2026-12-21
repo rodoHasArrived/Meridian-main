@@ -192,7 +192,9 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   `MoneyMarketFunds/InMemoryMoneyMarketFundService.cs`, and
   `MoneyMarketFunds/PostgresMoneyMarketFundService.cs` - money-market fund reference, liquidity,
   sweep-profile, fund-family, and rebuild projection services.
-  Both stores use `MoneyMarketFunds/MmfLiquidity.cs` for direct reads, search and the liquid list.
+  Both stores use `MoneyMarketFunds/MmfLiquidity.cs` for direct reads, search and the liquid list,
+  and `MmfSearchRules` for reference filters, family normalization, and ordinal name/security-ID
+  ordering before pagination and family/liquidity projection.
   Inactivity takes precedence over any override. For active funds an override wins, otherwise
   weighted average maturity (WAM) above 60 days is restricted. A WAM of 60 days or less and
   missing WAM both default to liquid. A maximum-WAM search requires a reported value even
@@ -218,6 +220,10 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   over market trades, quotes, and OHLCV bars using Skender.Stock.Indicators.
 
 ## Important workflows
+
+Intraday indicators accumulate exact shares within the provider trade date when supplied.
+A current two-sided quote can supply a displayed midpoint. A withdrawal restores the last
+observed trade price. The midpoint never supplies a trade-bar close.
 
 Use this README to understand the module before editing source files. Update the registry when validation, roadmap links, diagrams, or ownership changes.
 

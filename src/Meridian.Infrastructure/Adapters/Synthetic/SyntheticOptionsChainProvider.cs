@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+using Meridian.FSharp.Pricing;
 using Meridian.Core.Config;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
@@ -11,8 +11,8 @@ namespace Meridian.Infrastructure.Adapters.Synthetic;
 
 /// <summary>
 /// Deterministic synthetic options chain provider for offline development and testing.
-/// Generates realistic option chains around the current underlying price using a
-/// closed-form Black-Scholes model. All data is deterministic and reproducible.
+/// Prices European contracts analytically, with optional binomial early exercise
+/// for American contracts. All observations are synthetic.
 /// </summary>
 [DataSource("synthetic-options", "Synthetic Options Chain", InfraDataSourceType.Realtime, DataSourceCategory.Free,
     Priority = 200, Description = "Deterministic synthetic option chains for offline development, testing, and backtesting.")]
@@ -31,6 +31,12 @@ public sealed class SyntheticOptionsChainProvider : IOptionsChainProvider
     public const int MaxStrikeRange = 100;
 
     private readonly SyntheticMarketDataConfig _config;
+
+    /// <summary>Zero keeps the historic European approximation. Use 2–2048 steps for American exercise.</summary>
+    public int AmericanExerciseSteps { get; init; }
+
+    /// <summary>Annualized continuous dividend yield, as a fraction.</summary>
+    public double DividendYield { get; init; }
 
     public SyntheticOptionsChainProvider(SyntheticMarketDataConfig? config = null)
     {
@@ -105,13 +111,16 @@ public sealed class SyntheticOptionsChainProvider : IOptionsChainProvider
 
         var strikes = GenerateStrikes(profile.BasePrice, strikeRange ?? DefaultStrikeRange);
         var now = DateTimeOffset.UtcNow;
-
-        var calls = strikes
-            .Select(k => BuildQuote(underlyingSymbol, k, expiration, OptionRight.Call, profile.BasePrice, now))
-            .ToArray();
-        var puts = strikes
-            .Select(k => BuildQuote(underlyingSymbol, k, expiration, OptionRight.Put, profile.BasePrice, now))
-            .ToArray();
+        var calls = new OptionQuote[strikes.Count];
+        var puts = new OptionQuote[strikes.Count];
+        for (var i = 0; i < strikes.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            calls[i] = BuildQuote(new OptionContractSpec(underlyingSymbol, strikes[i], expiration, OptionRight.Call,
+                Exchange: "SYNTHETIC"), profile.BasePrice, now);
+            puts[i] = BuildQuote(new OptionContractSpec(underlyingSymbol, strikes[i], expiration, OptionRight.Put,
+                Exchange: "SYNTHETIC"), profile.BasePrice, now);
+        }
 
         var snapshot = new OptionChainSnapshot(
             Timestamp: now,
@@ -139,13 +148,8 @@ public sealed class SyntheticOptionsChainProvider : IOptionsChainProvider
             return Task.FromResult<OptionQuote?>(null);
 
         var profile = SyntheticReferenceDataCatalog.GetProfileOrDefault(contract.UnderlyingSymbol);
-        var quote = BuildQuote(
-            contract.UnderlyingSymbol,
-            contract.Strike,
-            contract.Expiration,
-            contract.Right,
-            profile.BasePrice,
-            DateTimeOffset.UtcNow);
+        ct.ThrowIfCancellationRequested();
+        var quote = BuildQuote(contract, profile.BasePrice, DateTimeOffset.UtcNow);
 
         return Task.FromResult<OptionQuote?>(quote);
     }
@@ -262,48 +266,27 @@ public sealed class SyntheticOptionsChainProvider : IOptionsChainProvider
         return Math.Min(strikeRange, MaxStrikeRange);
     }
 
-    /// <summary>
-    /// Builds a synthetic <see cref="OptionQuote"/> using BSM pricing.
-    /// </summary>
-    private static OptionQuote BuildQuote(
-        string underlyingSymbol,
-        decimal strike,
-        DateOnly expiration,
-        OptionRight right,
-        decimal underlyingPrice,
-        DateTimeOffset now)
+    private OptionQuote BuildQuote(OptionContractSpec contract, decimal underlyingPrice, DateTimeOffset now)
     {
         var asOf = DateOnly.FromDateTime(now.UtcDateTime);
-        int dte = expiration.DayNumber - asOf.DayNumber;
+        int dte = contract.Expiration.DayNumber - asOf.DayNumber;
         double tYears = Math.Max(0.0, dte / 365.0);
 
         double s = (double)underlyingPrice;
-        double k = (double)strike;
+        double k = (double)contract.Strike;
         double r = RiskFreeRate;
         double sigma = BaseImpliedVolatility;
 
-        // BSM pricing
-        double mid;
-        double delta, gamma, theta, vega;
-
-        if (right == OptionRight.Call)
-        {
-            mid = BsmCallPrice(s, k, r, sigma, tYears);
-            delta = BsmCallDelta(s, k, r, sigma, tYears);
-            delta = Math.Clamp(delta, 0.0, 1.0);
-        }
-        else
-        {
-            mid = BsmPutPrice(s, k, r, sigma, tYears);
-            delta = BsmCallDelta(s, k, r, sigma, tYears) - 1.0; // put delta = call delta - 1
-            delta = Math.Clamp(delta, -1.0, 0.0);
-        }
-
-        gamma = BsmGamma(s, k, r, sigma, tYears);
-        theta = (right == OptionRight.Call)
-            ? BsmCallTheta(s, k, r, sigma, tYears)
-            : BsmPutTheta(s, k, r, sigma, tYears);
-        vega = BsmVega(s, k, r, sigma, tYears);
+        var terms = new OptionSpec(contract.Right == OptionRight.Call ? OptionKind.Call : OptionKind.Put,
+            s, k, r, DividendYield, sigma, tYears);
+        var value = contract.Style == OptionStyle.European || AmericanExerciseSteps == 0
+            ? BlackScholes.European(terms)
+            : BinomialTree.American(terms, AmericanExerciseSteps);
+        double mid = value.Price;
+        double delta = value.Delta;
+        double gamma = value.Gamma;
+        double theta = value.Theta / 365.0;
+        double vega = value.Vega / 100.0;
 
         // Bid/ask spread: wider for deep OTM/ITM and near-expiry
         double moneyness = s / k;
@@ -318,17 +301,6 @@ public sealed class SyntheticOptionsChainProvider : IOptionsChainProvider
         double otmRatio = Math.Abs(moneyness - 1.0);
         long openInterest = (long)(10_000 * Math.Exp(-8.0 * otmRatio));
         long volume = openInterest / 10;
-
-        var contract = new OptionContractSpec(
-            UnderlyingSymbol: underlyingSymbol,
-            Strike: strike,
-            Expiration: expiration,
-            Right: right,
-            Style: OptionStyle.American,
-            Multiplier: 100,
-            Exchange: "SYNTHETIC",
-            Currency: "USD",
-            InstrumentType: InstrumentType.EquityOption);
 
         var occSymbol = contract.ToOccSymbol();
 
@@ -351,102 +323,5 @@ public sealed class SyntheticOptionsChainProvider : IOptionsChainProvider
             Volume: volume,
             SequenceNumber: 0,
             Source: "synthetic");
-    }
-
-    // --------------------------------------------------------------------- //
-    //  Inline BSM — kept here to avoid referencing Meridian.Backtesting.Sdk  //
-    // --------------------------------------------------------------------- //
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double Ncdf(double x)
-    {
-        const double a1 = 0.319381530, a2 = -0.356563782, a3 = 1.781477937;
-        const double a4 = -1.821255978, a5 = 1.330274429;
-        double t = 1.0 / (1.0 + 0.2316419 * Math.Abs(x));
-        double poly = t * (a1 + t * (a2 + t * (a3 + t * (a4 + t * a5))));
-        double pdf = Math.Exp(-0.5 * x * x) / Math.Sqrt(2.0 * Math.PI);
-        double result = 1.0 - pdf * poly;
-        return x >= 0 ? result : 1.0 - result;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double Npdf(double x)
-        => Math.Exp(-0.5 * x * x) / Math.Sqrt(2.0 * Math.PI);
-
-    private static (double d1, double d2) D1D2(double s, double k, double r, double sigma, double t)
-    {
-        if (sigma <= 0 || t <= 0 || s <= 0 || k <= 0)
-            return (double.NaN, double.NaN);
-        double sqrtT = Math.Sqrt(t);
-        double d1 = (Math.Log(s / k) + (r + 0.5 * sigma * sigma) * t) / (sigma * sqrtT);
-        return (d1, d1 - sigma * sqrtT);
-    }
-
-    private static double BsmCallPrice(double s, double k, double r, double sigma, double t)
-    {
-        if (t <= 0)
-            return Math.Max(0.0, s - k);
-        var (d1, d2) = D1D2(s, k, r, sigma, t);
-        if (double.IsNaN(d1))
-            return Math.Max(0.0, s - k);
-        return s * Ncdf(d1) - k * Math.Exp(-r * t) * Ncdf(d2);
-    }
-
-    private static double BsmPutPrice(double s, double k, double r, double sigma, double t)
-    {
-        if (t <= 0)
-            return Math.Max(0.0, k - s);
-        var (d1, d2) = D1D2(s, k, r, sigma, t);
-        if (double.IsNaN(d1))
-            return Math.Max(0.0, k - s);
-        return k * Math.Exp(-r * t) * Ncdf(-d2) - s * Ncdf(-d1);
-    }
-
-    private static double BsmCallDelta(double s, double k, double r, double sigma, double t)
-    {
-        if (t <= 0)
-            return s > k ? 1.0 : 0.0;
-        var (d1, _) = D1D2(s, k, r, sigma, t);
-        return double.IsNaN(d1) ? 0.0 : Ncdf(d1);
-    }
-
-    private static double BsmGamma(double s, double k, double r, double sigma, double t)
-    {
-        if (t <= 0 || s <= 0 || sigma <= 0)
-            return 0.0;
-        var (d1, _) = D1D2(s, k, r, sigma, t);
-        return double.IsNaN(d1) ? 0.0 : Npdf(d1) / (s * sigma * Math.Sqrt(t));
-    }
-
-    private static double BsmCallTheta(double s, double k, double r, double sigma, double t)
-    {
-        if (t <= 0)
-            return 0.0;
-        var (d1, d2) = D1D2(s, k, r, sigma, t);
-        if (double.IsNaN(d1))
-            return 0.0;
-        double term1 = -s * Npdf(d1) * sigma / (2.0 * Math.Sqrt(t));
-        double term2 = r * k * Math.Exp(-r * t) * Ncdf(d2);
-        return (term1 - term2) / 365.0; // per calendar day
-    }
-
-    private static double BsmPutTheta(double s, double k, double r, double sigma, double t)
-    {
-        if (t <= 0)
-            return 0.0;
-        var (d1, d2) = D1D2(s, k, r, sigma, t);
-        if (double.IsNaN(d1))
-            return 0.0;
-        double term1 = -s * Npdf(d1) * sigma / (2.0 * Math.Sqrt(t));
-        double term2 = r * k * Math.Exp(-r * t) * Ncdf(-d2);
-        return (term1 + term2) / 365.0; // per calendar day
-    }
-
-    private static double BsmVega(double s, double k, double r, double sigma, double t)
-    {
-        if (t <= 0)
-            return 0.0;
-        var (d1, _) = D1D2(s, k, r, sigma, t);
-        return double.IsNaN(d1) ? 0.0 : s * Npdf(d1) * Math.Sqrt(t) / 100.0; // per 1% IV move
     }
 }
