@@ -22054,6 +22054,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerFeeScheduleSummaryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerFinancingAccountDto"
     },
     {
@@ -109936,6 +109942,12 @@
       "id": "contract:Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerFeeScheduleSummaryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerFeeScheduleSummaryDto"
     },
     {
       "classification": "dto",
