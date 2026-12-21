@@ -22,11 +22,15 @@ export interface FinancialArrangementTemplate {
   allowsCalls: boolean;
   /** Whether a voluntary prepayment right and its early-repayment fee are accepted. */
   allowsPrepayment: boolean;
+  /** Whether holder put rights are accepted. */
+  allowsPuts?: boolean;
   limitations: string[];
 }
 
 /** Bermudan issuer call from the first call date at a clean price in percent of par; never assumed exercised. */
 export interface ArrangementCallProvision { firstCallDate: string; cleanPricePercentOfPar: string | number }
+/** Bermudan holder put from the first put date at a clean price in percent of par; never assumed exercised. */
+export interface ArrangementPutProvision { firstPutDate: string; cleanPricePercentOfPar: string | number }
 export interface ArrangementFee { feeId: string; kind: ArrangementFeeKind; basis: ArrangementFeeBasis; amount: string | number }
 /** Voluntary prepayment right on scheduled payment dates; feeRate is on prepaid principal in the definition's rate unit. Never assumed exercised. */
 export interface ArrangementPrepaymentTerms { feeRate?: string | number | null; feeId?: string | null }
@@ -57,6 +61,8 @@ export interface FinancialArrangementDefinition {
   calls?: ArrangementCallProvision[] | null;
   /** Omitted when no prepayment right is stated, so earlier definitions keep their hashes. */
   prepayment?: ArrangementPrepaymentTerms | null;
+  /** Omitted when no put right is stated, so earlier definitions keep their hashes. */
+  puts?: ArrangementPutProvision[] | null;
   perspective?: ArrangementPerspective;
   schemaVersion?: number;
 }

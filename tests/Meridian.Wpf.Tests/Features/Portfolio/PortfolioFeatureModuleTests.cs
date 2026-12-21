@@ -21,6 +21,7 @@ public sealed class PortfolioFeatureModuleTests
             "FundPortfolio",
             "FundAccounts",
             "PortfolioImport",
+            "ObligationAgenda",
             "DirectLending");
     }
 

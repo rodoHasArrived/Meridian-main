@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.Backtesting.StrategyBuilder;
@@ -5,7 +6,8 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// <summary>
 /// A screening metric. Every metric is calculated by Meridian from stored daily bars, except
 /// <see cref="TrailingDividendYield"/>, which divides confirmed Security Master distributions by
-/// the stored close. None is a reported fundamental: Meridian holds no fundamentals to screen on.
+/// the stored close, and <see cref="ReportedFact"/>, which reads an issuer's reported XBRL value
+/// from retained EDGAR filings. No valuation multiple is calculated.
 /// </summary>
 public enum StrategyBuilderDiscoveryMetric
 {
@@ -34,8 +36,55 @@ public enum StrategyBuilderDiscoveryMetric
     /// Confirmed cash distributions with an ex-date in the year to the as-of date, over the latest
     /// as-traded close, as a fraction.
     /// </summary>
-    TrailingDividendYield
+    TrailingDividendYield,
+
+    /// <summary>
+    /// A value the issuer reported in an EDGAR filing made before the screen date, in the unit it
+    /// was reported in: the latest period of the requested shape, named by the criterion's
+    /// <see cref="StrategyBuilderDiscoveryCriterion.Fact"/>. Reported, not calculated.
+    /// </summary>
+    ReportedFact
 }
+
+/// <summary>
+/// Which reported value a <see cref="StrategyBuilderDiscoveryMetric.ReportedFact"/> term reads. No
+/// concept, unit or period shape is substituted for another, and no currency is converted.
+/// </summary>
+/// <param name="Concept">XBRL concept, for example <c>NetIncomeLoss</c>.</param>
+/// <param name="Unit">Reported unit, for example <c>USD</c> or <c>USD/shares</c>. The threshold is in this unit.</param>
+/// <param name="Period">Fiscal year, fiscal quarter, or a balance at one date.</param>
+/// <param name="Taxonomy">XBRL taxonomy: <c>us-gaap</c>, <c>ifrs-full</c> or <c>dei</c>.</param>
+/// <param name="MaxPeriodAgeDays">
+/// Calendar days the latest admissible period may have ended before the screen date; older values
+/// are treated as unavailable. 456 for annual periods and 200 otherwise when omitted.
+/// </param>
+public sealed record StrategyBuilderDiscoveryFact(
+    string Concept,
+    string Unit,
+    Meridian.Contracts.SecurityMaster.EdgarReportingPeriod Period = Meridian.Contracts.SecurityMaster.EdgarReportingPeriod.Annual,
+    string Taxonomy = "us-gaap",
+    int? MaxPeriodAgeDays = null);
+
+/// <summary>The filing a reported value was read from.</summary>
+/// <param name="Cik">The issuer's SEC Central Index Key.</param>
+/// <param name="DatasetId">The content-addressed EDGAR research dataset read.</param>
+/// <param name="Form">Filing form, for example <c>10-K</c> or <c>10-K/A</c>.</param>
+/// <param name="AccessionNumber">Filing accession number.</param>
+/// <param name="FiledDate">Date the filing was made; always before the screen date.</param>
+/// <param name="PeriodStart">First day of the reported period; null for a balance at one date.</param>
+/// <param name="PeriodEnd">Last day of the reported period, or the balance date.</param>
+/// <param name="FiscalYear">Fiscal year the filer assigned.</param>
+/// <param name="FiscalPeriod">Fiscal period the filer assigned, for example <c>FY</c> or <c>Q2</c>.</param>
+public sealed record StrategyBuilderDiscoveryReportedEvidence(
+    string Cik,
+    string DatasetId,
+    string? Form,
+    string? AccessionNumber,
+    DateOnly? FiledDate,
+    DateOnly? PeriodStart,
+    DateOnly PeriodEnd,
+    int? FiscalYear,
+    string? FiscalPeriod);
 
 /// <summary>Which prices a screen reads.</summary>
 public enum StrategyBuilderDiscoveryPriceBasis
@@ -132,13 +181,15 @@ public enum StrategyBuilderDiscoveryIdentity
 /// <param name="UpperValue">The upper threshold for <see cref="StrategyBuilderDiscoveryComparison.Between"/>.</param>
 /// <param name="Window">Stored bars the metric looks back over; ignored by metrics that read one day.</param>
 /// <param name="Currency">Currency of the threshold, required for currency-denominated metrics; other currencies are not converted.</param>
+/// <param name="Fact">The reported value read, required for <see cref="StrategyBuilderDiscoveryMetric.ReportedFact"/> and not allowed otherwise.</param>
 public sealed record StrategyBuilderDiscoveryCriterion(
     StrategyBuilderDiscoveryMetric Metric,
     StrategyBuilderDiscoveryComparison Comparison,
     double Value,
     double? UpperValue = null,
     int Window = 252,
-    string? Currency = null);
+    string? Currency = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StrategyBuilderDiscoveryFact? Fact = null);
 
 /// <summary>One term of a user-configured ranking.</summary>
 /// <param name="Metric">The metric ranked on.</param>
@@ -146,12 +197,14 @@ public sealed record StrategyBuilderDiscoveryCriterion(
 /// <param name="Weight">Relative weight; the weights are normalised to sum to one.</param>
 /// <param name="Window">Stored bars the metric looks back over.</param>
 /// <param name="Currency">Currency, required for currency-denominated metrics.</param>
+/// <param name="Fact">The reported value read, required for <see cref="StrategyBuilderDiscoveryMetric.ReportedFact"/> and not allowed otherwise.</param>
 public sealed record StrategyBuilderDiscoveryRankTerm(
     StrategyBuilderDiscoveryMetric Metric,
     StrategyBuilderDiscoveryDirection Direction = StrategyBuilderDiscoveryDirection.HigherIsBetter,
     double Weight = 1d,
     int Window = 252,
-    string? Currency = null);
+    string? Currency = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StrategyBuilderDiscoveryFact? Fact = null);
 
 /// <summary>
 /// Investment restrictions to check candidates against. A candidate that breaks one is flagged and
@@ -203,7 +256,16 @@ public sealed record StrategyBuilderDiscoveryMetricValue(
     double? Value,
     string Unit,
     string? Basis = null,
-    string? Unavailable = null);
+    string? Unavailable = null)
+{
+    /// <summary>The reported value read, for <see cref="StrategyBuilderDiscoveryMetric.ReportedFact"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderDiscoveryFact? Fact { get; init; }
+
+    /// <summary>The filing the value was read from, when one was admitted.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderDiscoveryReportedEvidence? Reported { get; init; }
+}
 
 /// <summary>One criterion's outcome for one candidate.</summary>
 /// <param name="Criterion">Position of the criterion in the request.</param>
@@ -216,7 +278,12 @@ public sealed record StrategyBuilderDiscoveryCriterionResult(
     string Description,
     StrategyBuilderDiscoveryOutcome Outcome,
     double? Value = null,
-    string? Reason = null);
+    string? Reason = null)
+{
+    /// <summary>Where the compared value came from, for reported values: the filing read.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Evidence { get; init; }
+}
 
 /// <summary>What one ranking term contributed to a candidate's score.</summary>
 /// <param name="Description">The term in words.</param>

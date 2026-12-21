@@ -448,6 +448,36 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Sparse change-detection checkouts — December 19, 2026 (cicd-optimization-009)
+
+**Measured problem.** Every pull request classifies its change from a second checkout,
+`Check out PR history for change detection`: full history with `filter: blob:none`, then a full
+working tree. Materializing that tree lazily downloads every blob of the head commit a second
+time, although the detectors only run `git diff --name-only` on commits and trees. The step runs
+in `verify-dotnet`, `integration-gate` and both CodeQL matrix jobs, four times per PR run, and
+took 14–20 s per job across eight sampled runs on 2026-12-18, while the job's real checkout took
+4–13 s. On 2026-12-18 the lazy blob fetch timed out after 300 s (run 50384817931, `verify-dotnet`:
+"Connection timed out after 300036 milliseconds … could not fetch … from promisor remote"),
+which failed `quality-gate` before any build or test started.
+
+**Change.** The four detection checkouts (Meridian CI `verify-dotnet` and `integration-gate`,
+the reusable `service-backed-integrations.yml` and CodeQL `analyze`) add a non-cone
+`sparse-checkout` of just the detector scripts. Ref, full history, the `blob:none` filter,
+`persist-credentials: false`, the detector, its inputs and every decision rule are unchanged.
+`tests/scripts/test_change_detection_checkout.py` pins the sparse lists, fails if a detector
+starts loading a repository file the list omits, and classifies docs-only and source changes
+from a sparse partial clone whose remote is unreachable after checkout, proving no blob fetch is
+needed.
+
+**Observed locally (projected for hosted runs).** Against this repository, a sparse partial
+clone checked out in 1 s instead of 9 s, held 36 MB instead of 98 MB of objects and wrote 2
+files instead of 17,894. `git diff --name-only` over the latest 40 `main` merges was
+byte-identical, as were both detectors' decisions. Expected hosted effect: roughly 8–10 s and
+about 60 MB of transfer less per detection job (four per PR run), and no lazy whole-tree blob
+fetch that can time out. Compare equivalent hosted runs before claiming a timing improvement.
+
+**Rollback.** Revert the commit; no permission, secret, trigger, job or required check changed.
+
 ### Failed tests named in annotations and job summaries — December 16, 2026 (cicd-optimization-008)
 
 **Measured problem.** A red .NET or service-backed integration lane did not say which test

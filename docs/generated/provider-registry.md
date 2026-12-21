@@ -112,8 +112,6 @@
 | `src/Meridian.DataIntegration/Monitoring/ProviderMetricsStatus.cs` |
 | `src/Meridian.DataIntegration/Monitoring/ProviderMonitoringIdentity.cs` |
 | `src/Meridian.Execution.Sdk/IExecutionGatewayModeProvider.cs` |
-| `src/Meridian.Execution/MultiCurrency/IFxRateProvider.cs` |
-| `src/Meridian.Execution/MultiCurrency/InMemoryFxRateProvider.cs` |
 | `src/Meridian.FinancialOperations/AccountingSystem/AccountingSystemIntegrationService.ProviderMetadata.cs` |
 | `src/Meridian.FinancialOperations/Reconciliation/FileReconciliationFxRateProvider.cs` |
 | `src/Meridian.FinancialOperations/Reconciliation/FileStatementToleranceProfileProvider.cs` |

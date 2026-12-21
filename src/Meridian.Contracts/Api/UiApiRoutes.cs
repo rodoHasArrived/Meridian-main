@@ -557,6 +557,8 @@ public static class UiApiRoutes
     public const string FinancialArrangementCallScenarios = "/api/financial-arrangements/call-scenarios";
     public const string FinancialArrangementFixingRequirements = "/api/financial-arrangements/fixing-requirements";
     public const string FinancialArrangementPrepaymentScenario = "/api/financial-arrangements/prepayment-scenario";
+    public const string FinancialArrangementPutScenarios = "/api/financial-arrangements/put-scenarios";
+    public const string FinancialArrangementRateShifts = "/api/financial-arrangements/rate-shifts";
     public const string FinancialArrangementRevisionHistory = "/api/financial-arrangements/revisions/history";
     public const string SecurityMasterCashFlowProjectionRuns = "/api/security-master/{subjectId:guid}/cashflow-projections/runs";
     public const string SecurityMasterCashFlowProjectionRun = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}";
@@ -920,6 +922,8 @@ public static class UiApiRoutes
     public const string WorkstationGovernance = "/api/workstation/governance";
     public const string WorkstationAccounting = "/api/workstation/accounting";
     public const string WorkstationBookReceiptQueue = "/api/workstation/accounting/receipt-queue";
+    /// <summary>Read-only financial obligation agenda across loans, bond income, dividends, settlements and intercompany deadlines.</summary>
+    public const string WorkstationObligationAgenda = "/api/workstation/obligation-agenda";
     public const string WorkstationBookReceiptRuns = "/api/workstation/accounting/receipt-queue/runs";
     public const string WorkstationBookReceiptRun = "/api/workstation/accounting/receipt-queue/runs/{runId}";
     public const string WorkstationReporting = "/api/workstation/reporting";
@@ -1142,6 +1146,8 @@ public static class UiApiRoutes
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
     public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";
     public const string RunsReviews = "/api/workstation/runs/{runId}/reviews";
+    /// <summary>The paper and live runs that need a reviewer, most pressing first. Read-only.</summary>
+    public const string RunReviewQueue = "/api/workstation/run-reviews/queue";
     public const string RunsLedgerTrialBalance = "/api/workstation/runs/{runId}/ledger/trial-balance";
     public const string RunsLedgerExport = "/api/workstation/runs/{runId}/ledger/export";
     public const string RunsLedgerJournal = "/api/workstation/runs/{runId}/ledger/journal";

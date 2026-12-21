@@ -26,9 +26,7 @@ public sealed class BrokeragePortfolioStateRule(IPortfolioExposureProvider expos
             && !pair.Value.Equals(snapshot.Currency, StringComparison.OrdinalIgnoreCase)))
             return Task.FromResult(Rejected("BROKER_CURRENCY_MISMATCH", "Order currency differs from the synchronized brokerage account."));
 
-        decimal? Price(string symbol) => exposureProvider.TryGetExecutablePrice(symbol, request.Side);
-        decimal? LegPrice(string symbol, OrderSide side) => exposureProvider.TryGetExecutablePrice(symbol, side);
-        var notional = OrderNotionalResolver.Resolve(request, snapshot, Price, LegPrice);
+        var notional = OrderNotionalResolver.Resolve(request, snapshot, sideAwarePriceLookup: exposureProvider.TryGetExecutablePrice);
         if (notional is not { } measured || measured <= 0m)
             return Task.FromResult(Rejected("BROKER_BUYING_POWER_UNMEASURABLE", "Order notional cannot be measured against broker buying power."));
 

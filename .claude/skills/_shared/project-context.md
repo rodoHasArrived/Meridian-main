@@ -235,7 +235,9 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
 - Strategy-run reads over MCP: to find runs or ask whether a paper or live run is behaving like its
   research, use `list_strategy_runs`, `compare_run_with_research`,
   `get_strategy_revision_assessment`, `get_strategy_version_diff`, `get_strategy_run_attribution` or
-  `get_strategy_run_review_packet`. They are GET-only through the operator's session; none starts,
+  `get_strategy_run_review_packet`. To read the reviews retained for a run or ask which deployed runs
+  need a reviewer, use `get_strategy_run_reviews` or `get_strategy_run_review_queue`; neither can
+  record a review. They are GET-only through the operator's session; none starts,
   stops, promotes or approves a run. Comparison readings are observations, not a statistical test or
   a cause. The question-to-tool table is under "Strategy-run tool routing" in
   `src/Meridian.Mcp/README.md`.

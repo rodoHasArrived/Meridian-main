@@ -4,6 +4,7 @@ import { FinancialArrangementContingencyPanel } from "@/components/meridian/fina
 import { FinancialArrangementEvidencePanel } from "@/components/meridian/financial-arrangement-evidence-panel";
 import { FinancialArrangementObligationPanel } from "@/components/meridian/financial-arrangement-obligation-panel";
 import { FinancialArrangementPrepaymentPanel } from "@/components/meridian/financial-arrangement-prepayment-panel";
+import { FinancialArrangementSensitivityPanel } from "@/components/meridian/financial-arrangement-sensitivity-panel";
 import { FinancialArrangementRevisionPanel } from "@/components/meridian/financial-arrangement-revision-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,6 +53,9 @@ export interface ArrangementDraft {
   upfrontFee: string;
   firstCallDate: string;
   callPrice: string;
+  /** Optional so drafts saved before puts existed stay assignable. */
+  firstPutDate?: string;
+  putPrice?: string;
   chargeOpeningBalanceFee: boolean;
   openingBalanceFeeId: string;
   openingBalanceFeeRate: string;
@@ -63,7 +67,7 @@ export interface ArrangementDraft {
 const initialDraft: ArrangementDraft = {
   templateId: "", name: "Hypothetical arrangement", currency: "USD", startDate: "", maturityDate: "", principal: "",
   paymentMonths: "12", dayCount: "Thirty360", rateUnit: "Percent", fixedRate: "", indexName: "", spread: "", floor: "", cap: "",
-  fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", upfrontFee: "", firstCallDate: "", callPrice: "",
+  fixingDate: "", fixingRate: "", fixingSource: "", repayment: "Bullet", interestOnlyPeriods: "", upfrontFee: "", firstCallDate: "", callPrice: "", firstPutDate: "", putPrice: "",
   chargeOpeningBalanceFee: false, openingBalanceFeeId: "", openingBalanceFeeRate: "",
   prepaymentPermitted: false, prepaymentFeeRate: "", perspective: "Lender"
 };
@@ -116,7 +120,10 @@ export function toArrangementDefinition(draft: ArrangementDraft, template: Finan
     calls: template?.allowsCalls && draft.firstCallDate && optional(draft.callPrice)
       ? [{ firstCallDate: draft.firstCallDate, cleanPricePercentOfPar: draft.callPrice.trim() }]
       : null,
-    // Only stated when chosen, so definitions without a right keep their portable JSON and hash.
+    // Puts and prepayment are only stated when chosen, so definitions without them keep their portable JSON and hash.
+    ...(template?.allowsPuts && draft.firstPutDate && optional(draft.putPrice ?? "")
+      ? { puts: [{ firstPutDate: draft.firstPutDate, cleanPricePercentOfPar: (draft.putPrice ?? "").trim() }] }
+      : {}),
     ...(template?.allowsPrepayment && draft.prepaymentPermitted
       ? { prepayment: { feeRate: optional(draft.prepaymentFeeRate) } }
       : {}),
@@ -163,7 +170,7 @@ export function FinancialArrangementBuilder() {
 
   const template = useMemo(() => templates.find((t) => t.templateId === draft.templateId), [templates, draft.templateId]);
   const update = (change: Partial<ArrangementDraft>) => { inFlight.current?.abort(); setBusy(null); setSubmitted(null); setDraft((current) => ({ ...current, ...change })); };
-  const numericInvalid = [draft.principal, draft.fixedRate, draft.spread, draft.floor, draft.cap, draft.fixingRate, draft.upfrontFee, draft.callPrice,
+  const numericInvalid = [draft.principal, draft.fixedRate, draft.spread, draft.floor, draft.cap, draft.fixingRate, draft.upfrontFee, draft.callPrice, draft.putPrice ?? "",
     draft.chargeOpeningBalanceFee ? draft.openingBalanceFeeRate : ""]
     .some((value) => value.trim() !== "" && !DECIMAL_LITERAL.test(value.trim()));
 
@@ -205,7 +212,7 @@ export function FinancialArrangementBuilder() {
 
   const text = (label: string, key: keyof ArrangementDraft, props: { type?: string; placeholder?: string; required?: boolean } = {}) => (
     <label className="grid gap-1 font-medium text-muted-foreground">{label}
-      <Input aria-label={label} type={props.type} required={props.required} placeholder={props.placeholder} value={draft[key] as string} onChange={(e) => update({ [key]: e.target.value } as Partial<ArrangementDraft>)} />
+      <Input aria-label={label} type={props.type} required={props.required} placeholder={props.placeholder} value={(draft[key] as string | undefined) ?? ""} onChange={(e) => update({ [key]: e.target.value } as Partial<ArrangementDraft>)} />
     </label>
   );
 
@@ -271,6 +278,12 @@ export function FinancialArrangementBuilder() {
           <>
             {text("First call date (optional)", "firstCallDate", { type: "date" })}
             {text("Call price (% of par)", "callPrice", { placeholder: "100" })}
+          </>
+        ) : null}
+        {template?.allowsPuts ? (
+          <>
+            {text("First holder put date (optional)", "firstPutDate", { type: "date" })}
+            {text("Put price (% of par)", "putPrice", { placeholder: "100" })}
           </>
         ) : null}
         <label className="grid gap-1 font-medium text-muted-foreground">Perspective
@@ -366,6 +379,10 @@ export function FinancialArrangementBuilder() {
           ) : null}
           {submitted && preview.isCalculated ? (
             <FinancialArrangementPrepaymentPanel definition={submitted.definition} discountRateUnit={draft.rateUnit} />
+          ) : null}
+          {/* Mounted for uncalculated floaters too: a forward curve pinned here can complete what the preview could not. */}
+          {submitted ? (
+            <FinancialArrangementSensitivityPanel definition={submitted.definition} discountRateUnit={draft.rateUnit} />
           ) : null}
           {submitted && preview.isCalculated ? <FinancialArrangementRevisionPanel definition={submitted.definition} /> : null}
           <p className="break-all font-mono text-muted-foreground" aria-label="Arrangement evidence">

@@ -1,7 +1,7 @@
 using Meridian.Execution.Logging;
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.Sdk;
-
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Execution;
 
@@ -127,7 +127,7 @@ public sealed partial class OrderManagementSystem
             // adapter's observer stream is absent, delayed, or racing this call.
             if (report.ReportType is ExecutionReportType.CancelRejected
                 || OrderStatusFacts.IsTerminal(report.OrderStatus)
-                || HasCumulativeFillEvidence(report))
+                || BrokerOrderRules.HasCumulativeFillEvidence(report))
             {
                 await ProcessGatewayReportAsync(report, CancellationToken.None, cancellationAcknowledgement: true).ConfigureAwait(false);
             }
@@ -291,7 +291,4 @@ public sealed partial class OrderManagementSystem
 
     private void RememberBrokerOrderId(string localOrderId, ExecutionReport report) =>
         _brokerIdentities.Remember(localOrderId, report);
-
-    private static bool HasCumulativeFillEvidence(ExecutionReport report)
-        => report.FilledQuantity > 0m && report.FillPrice is not null;
 }
