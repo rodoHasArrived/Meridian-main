@@ -11,7 +11,7 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 ## Overall Health Score
 
 ```text
-  [#########################-----] 84/100
+  [##########################----] 85/100
   Rating: Good
 ```
 
@@ -19,7 +19,7 @@ Data sources: `repo markdown (*.md)`, `file modification metadata`
 
 ### Orphaned files
 
-- Value: **29%**
+- Value: **28%**
 - Weight: 30 pts. Fewer orphaned files is better.
 
 ### Files without headings

@@ -187,7 +187,7 @@ public sealed class LedgerReadService
             VehicleScopeDisplayName: scope.VehicleDisplayName,
             Dimensions: BuildDimensions(scope, scope.AccountId))
         {
-            AccountingPositions = StrategyPositionAccountingProjector.Project(ledger.Journal,
+            AccountingPositions = StrategyPositionAccountingProjector.Project(ledger,
                 (entry.Metrics?.CashFlows ?? []).OfType<Meridian.Backtesting.Sdk.AssetEventCashFlow>()
                     .Where(flow => !asOf.HasValue || flow.Timestamp <= asOf.Value).ToArray(),
                 postingChart),
@@ -260,6 +260,10 @@ public sealed class LedgerReadService
                 StringComparer.OrdinalIgnoreCase)
             ?? new Dictionary<string, (Guid? SecurityId, bool HasRetainedIdentityAuthority, string? Venue)>(StringComparer.OrdinalIgnoreCase);
 
+        // Group the accounting positions by line key once, on first use, instead of composing a key
+        // for every position against every trial-balance line. Groups keep position order.
+        ILookup<string, StrategyPositionAccountingEvidence>? positionsByKey = null;
+
         return trialBalance
             .Where(static line => !string.IsNullOrWhiteSpace(line.Symbol))
             .GroupBy(static line => ComposeLineKey(line.Symbol!, line.FinancialAccountId), StringComparer.OrdinalIgnoreCase)
@@ -270,8 +274,10 @@ public sealed class LedgerReadService
                     var representative = group.First();
                     var key = group.Key;
                     var meta = metadataByKey.GetValueOrDefault(key);
-                    var ids = (accountingPositions ?? []).Where(position =>
-                            string.Equals(ComposeLineKey(position.Symbol, position.FinancialAccountId), key, StringComparison.OrdinalIgnoreCase))
+                    positionsByKey ??= (accountingPositions ?? []).ToLookup(
+                        static position => ComposeLineKey(position.Symbol, position.FinancialAccountId),
+                        StringComparer.OrdinalIgnoreCase);
+                    var ids = positionsByKey[key]
                         .Select(static position => position.SecurityId).Distinct().ToArray();
                     return new SecurityReferenceLookupRequest(
                         SecurityId: meta.HasRetainedIdentityAuthority && ids.Length > 0
@@ -296,23 +302,38 @@ public sealed class LedgerReadService
             return lookup;
         }
 
-        foreach (var (key, request) in requests)
+        // Read current Security Master rows for each bounded group of identities in one batch when the
+        // lookup supports it, instead of one read per trial-balance line. Each request is still
+        // validated individually; a missing prepared row takes the same identifier fallback.
+        foreach (var group in requests.Chunk(ICurrentSecurityBatchReader.MaxBatchSize))
         {
-            var native = request.Source == "native-ledger-accounting";
-            var resolved = native && request.SecurityId is null ? null
-                : await _securityReferenceLookup.GetByCanonicalAsync(request, ct).ConfigureAwait(false);
-            if (native && resolved?.SecurityId != request.SecurityId)
-                resolved = null;
-            if (!native && resolved is null && request.Symbol is not null)
-                resolved = await _securityReferenceLookup.GetBySymbolAsync(request.Symbol, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            var resolver = _securityReferenceLookup;
+            if (resolver is IBatchSecurityReferenceLookup batch)
+            {
+                var ids = group.Select(static pair => pair.Value.SecurityId).OfType<Guid>().Distinct().ToArray();
+                if (ids.Length > 1)
+                    resolver = await batch.PrepareAsync(ids, ct).ConfigureAwait(false);
+            }
 
-            lookup[key] = resolved is null
-                ? null
-                : resolved with
-                {
-                    LookupSource = request.Source,
-                    LookupPath = resolved.LookupPath ?? (request.SecurityId is null ? "symbol" : "security-id")
-                };
+            foreach (var (key, request) in group)
+            {
+                var native = request.Source == "native-ledger-accounting";
+                var resolved = native && request.SecurityId is null ? null
+                    : await resolver.GetByCanonicalAsync(request, ct).ConfigureAwait(false);
+                if (native && resolved?.SecurityId != request.SecurityId)
+                    resolved = null;
+                if (!native && resolved is null && request.Symbol is not null)
+                    resolved = await resolver.GetBySymbolAsync(request.Symbol, ct).ConfigureAwait(false);
+
+                lookup[key] = resolved is null
+                    ? null
+                    : resolved with
+                    {
+                        LookupSource = request.Source,
+                        LookupPath = resolved.LookupPath ?? (request.SecurityId is null ? "symbol" : "security-id")
+                    };
+            }
         }
 
         return lookup;

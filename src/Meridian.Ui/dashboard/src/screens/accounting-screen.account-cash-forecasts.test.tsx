@@ -11,7 +11,7 @@ import type {
 } from "@/types/account-oversight";
 
 vi.mock("@/lib/api/account-oversight.api", () => ({
-  previewAccountFunding: vi.fn(), listCashForecasts: vi.fn(), getCashForecast: vi.fn(), captureCashForecast: vi.fn(),
+  investigateCashForecast: vi.fn(), previewAccountFunding: vi.fn(), listCashForecasts: vi.fn(), getCashForecast: vi.fn(), captureCashForecast: vi.fn(),
   parseCashForecastImport: vi.fn((text: string) => JSON.parse(text))
 }));
 const api = vi.mocked(oversightApi);
@@ -204,6 +204,59 @@ describe("AccountCashForecastsPanel", () => {
     expect(screen.getAllByRole("link", { name: "Inspect evidence and review", hidden: true })[0]).toHaveAttribute("href", `/reporting/evidence?subjectKind=account&subjectId=${scope.accountId}`);
     expect(screen.getAllByText("135.664386886625").length).toBeGreaterThan(0);
     expect(screen.getByText("Select an earlier retained run to inspect its original predictions. Corrections append a linked version and preserve the earlier inputs.")).toBeInTheDocument();
+  });
+
+  it("traces a retained MBS factor without authorizing accounting or capturing a new forecast", async () => {
+    const user = userEvent.setup();
+    const factor = { ...request().flows[0], flowType: "FactorPaydown", amount: "100", currency: "USD",
+      factorReceipt: { positionId: "pool-position", positionVersion: 1, heldFace: "1000", priorFactor: "0.8", currentFactor: "0.7", currentFace: "700" } };
+    const retained = snapshot(request({ flows: [factor] }));
+    const period = { periodId: "period-1", ledgerBookId: scope.ledgerBookId, label: "October", status: "HardClosed" };
+    const row = { snapshotId: retained.snapshotId, runId: retained.inputs.runId, expectation: factor, periods: [period], reason: "Same observation" };
+    api.listCashForecasts.mockResolvedValue([retained]);
+    api.investigateCashForecast.mockResolvedValue({
+      scope: retained.inputs.scope, versionId: factor.versionId, confirmed: [row], possible: [],
+      firstAffectedPeriod: period, completeDependencies: 1, requiresAccountingReview: true, canPost: false, canRecalculate: false,
+      proposedReplacements: [{ originalVersionId: factor.versionId, retainedRevision: { ...row, runId: "revised", snapshotId: "snapshot-2",
+        expectation: { ...factor, versionId: "v2", amount: "200", factorReceipt: { ...factor.factorReceipt, currentFactor: "0.6", currentFace: "600" } } } }]
+    });
+    render(view(scope, { ...context, canWrite: false }));
+    await user.click(await screen.findByRole("button", { name: "Investigate impact" }));
+    expect(await screen.findByText(/Original face 700/)).toBeInTheDocument();
+    expect(screen.getByText(/Revised face 600/)).toBeInTheDocument();
+    expect(screen.getByText("October")).toBeInTheDocument();
+    expect(screen.getByText(/separate explicit review/)).toBeInTheDocument();
+    expect(api.captureCashForecast).not.toHaveBeenCalled();
+  });
+
+  it("locks investigation navigation until retained input preparation ends", async () => {
+    const user = userEvent.setup();
+    const earlier = snapshot();
+    const latest = snapshot(request({ runId: "latest" }), { snapshotId: "snapshot-2" });
+    const expectation = earlier.inputs.flows[0];
+    api.listCashForecasts.mockResolvedValue([earlier, latest]);
+    api.getCashForecast.mockResolvedValue(earlier);
+    api.investigateCashForecast.mockResolvedValue({
+      scope: latest.inputs.scope, versionId: expectation.versionId,
+      confirmed: [earlier, latest].map(run => ({
+        snapshotId: run.snapshotId, runId: run.inputs.runId, expectation, periods: [], reason: "Same instrument revision"
+      })),
+      possible: [], proposedReplacements: [], firstAffectedPeriod: null, completeDependencies: 0,
+      requiresAccountingReview: true, canPost: false, canRecalculate: false
+    });
+    render(view());
+    await user.click(await screen.findByRole("button", { name: "Investigate impact" }));
+    await user.click((await screen.findAllByText("Calculation and retained evidence"))[0]);
+    const inspect = () => screen.getByRole("button", { name: "Inspect retained run cash-run-1" });
+    await user.click(screen.getByRole("button", { name: "Prepare from retained inputs" }));
+    await user.type(screen.getByLabelText("Correction rationale"), "Keep this draft");
+    expect(inspect()).toBeDisabled();
+    await user.click(inspect());
+    expect(api.getCashForecast).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Correction rationale")).toHaveValue("Keep this draft");
+    await user.click(screen.getByRole("button", { name: "Cancel preparation" }));
+    await user.click(inspect());
+    expect(api.getCashForecast).toHaveBeenCalledWith(scope, earlier.snapshotId, { signal: expect.any(AbortSignal) });
   });
 
   it("retains earlier predictions when a linked factor correction is inspected", async () => {

@@ -103,8 +103,8 @@ public sealed class PostgresIntercompanyObligationHorizonStore : IIntercompanyOb
 
     private string Scope(string tenantId)
     {
-        var tenant = IntercompanyObligationHorizonStoreRules.Tenant(tenantId);
-        if (_tenants.ResolveCallerTenant() is { Length: > 0 } active && IntercompanyObligationHorizonStoreRules.Tenant(active) != tenant)
+        var tenant = IntercompanyTenantScope.RequireSingle(tenantId);
+        if (_tenants.ResolveCallerTenant() is { Length: > 0 } active && IntercompanyTenantScope.RequireSingle(active) != tenant)
             throw new UnauthorizedAccessException("The caller is scoped to a different tenant.");
         return tenant;
     }

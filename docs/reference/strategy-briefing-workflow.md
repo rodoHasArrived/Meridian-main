@@ -6,12 +6,12 @@ The Strategy workspace packages the highest-frequency run context into a shared 
 
 ## Shared Contract
 
-The canonical shared contracts live in `src/Meridian.Contracts/Workstation/StrategyBriefingDtos.cs`.
+The canonical shared contracts live in `src/Meridian.Contracts/Workstation/StrategyBriefingDtos.cs`. The tile and watchlist types it reuses are declared in `src/Meridian.Contracts/Workstation/ResearchBriefingDtos.cs`.
 
 Key types:
 
-- `InsightFeed` and `InsightWidget` for pinned strategy briefing tiles.
-- `WorkstationWatchlist` for watchlist summaries.
+- `InsightFeed` and `InsightWidget` for pinned strategy briefing tiles (declared in `ResearchBriefingDtos.cs`).
+- `WorkstationWatchlist` for watchlist summaries (declared in `ResearchBriefingDtos.cs`).
 - `StrategyBriefingRun` and `StrategyRunDrillInLinks` for saved run cards.
 - `StrategySavedComparison` for staged compare packages.
 - `StrategyBriefingAlert` and `StrategyWhatChangedItem` for operator prompts.
@@ -27,8 +27,9 @@ Behavior:
 
 - prefers shared run history from `StrategyRunReadService`
 - projects alert, comparison, and "what changed" items from existing run continuity
-- falls back to an empty but typed Strategy briefing payload when the richer run service is unavailable
-- keeps `/api/workstation/research` and `/api/workstation/research/briefing` as compatibility aliases for retained clients
+- returns `503` with a problem body ("Strategy run read service is not registered; live workspace data is unavailable.") when `StrategyRunReadService` is not registered; it does not serve an empty or fabricated briefing
+- keeps `/api/workstation/research/briefing` as a compatibility alias for retained clients; it returns the same briefing projected to the legacy `ResearchBriefingDto` shape, and also returns `503` without the run service
+- `/api/workstation/research` is not a briefing alias: it is the compatibility alias for `/api/workstation/strategy` and returns the same `WorkstationStrategyPayload`
 
 ## Desktop Consumption
 

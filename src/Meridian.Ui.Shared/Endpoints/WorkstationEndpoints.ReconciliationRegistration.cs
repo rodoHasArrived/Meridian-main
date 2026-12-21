@@ -394,7 +394,7 @@ public static partial class WorkstationEndpoints
         .RequireWorkstationTenantCompanyScope();
 
 
-        group.MapGet(WorkstationSubroute(UiApiRoutes.ReconciliationBreakQueue), async (string? status, string? fundAccountId, Guid? ledgerBookId, HttpContext context) =>
+        group.MapGet(WorkstationSubroute(UiApiRoutes.ReconciliationBreakQueue), async (string? status, string? fundAccountId, Guid? ledgerBookId, string? team, string? assignee, string? counterparty, HttpContext context) =>
         {
             if (!CanViewReconciliationBreakQueue(context))
             {
@@ -415,6 +415,13 @@ public static partial class WorkstationEndpoints
             }
 
             var items = await GetBreakQueueItemsAsync(repository, queueScope, status, fundAccountId, ledgerBookId, context.RequestAborted).ConfigureAwait(false);
+            // Callers (the MCP list_reconciliation_breaks tool) send these filters; ignoring one would
+            // return the whole scoped queue as if it had been narrowed.
+            items = items
+                .Where(item => string.IsNullOrWhiteSpace(team) || string.Equals(item.Team, team, StringComparison.OrdinalIgnoreCase))
+                .Where(item => string.IsNullOrWhiteSpace(assignee) || string.Equals(item.AssignedTo, assignee, StringComparison.OrdinalIgnoreCase))
+                .Where(item => string.IsNullOrWhiteSpace(counterparty) || string.Equals(item.Counterparty, counterparty, StringComparison.OrdinalIgnoreCase))
+                .ToArray();
             return Results.Json(items.Select(item => ProjectCaseCommandAvailability(item, context)), jsonOptions);
         })
         .WithName("GetReconciliationBreakQueue").RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ManageDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance)

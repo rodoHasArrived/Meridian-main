@@ -25,8 +25,14 @@ internal sealed class BacktestContext(
     public IReadOnlyDictionary<string, FinancialAccountSnapshot> Accounts => portfolio.GetAccountSnapshots();
     public IReadOnlyLedger Ledger => ledger;
 
+    // A withdrawn midpoint is no longer usable by the strategy. The last observed
+    // valuation remains part of the accounting history until it can be repriced.
+    private readonly HashSet<string> _unavailable = new(StringComparer.OrdinalIgnoreCase);
+    internal void MarkUnavailable(string symbol) => _unavailable.Add(symbol);
+    internal void MarkAvailable(string symbol) => _unavailable.Remove(symbol);
+
     public decimal? GetLastPrice(string symbol) =>
-        portfolio.LastPrices.TryGetValue(symbol, out var p) ? p : null;
+        !_unavailable.Contains(symbol) && portfolio.LastPrices.TryGetValue(symbol, out var p) ? p : null;
 
     public Guid PlaceOrder(OrderRequest request)
     {

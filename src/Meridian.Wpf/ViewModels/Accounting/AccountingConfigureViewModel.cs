@@ -1693,6 +1693,7 @@ public sealed partial class AccountingConfigureViewModel : Meridian.Wpf.ViewMode
             if (SetProperty(ref _selectedEntryType, value))
             {
                 ApplyManualJournalEntryTypePreset(value);
+                RefreshPostingCandidateComponentInputs();
             }
         }
     }

@@ -1,4 +1,6 @@
 using FluentAssertions;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Models;
@@ -45,6 +47,159 @@ public sealed class StrategyRunPortfolioStudyTests
         Day(D3, 50_500m, 10_000m, ("AAPL", -30)),
         Day(D4, 52_000m, 10_000m, ("AAPL", -30)),
         Day(D5, 51_000m, 30_000m, ("MSFT", 10)));
+
+    [Theory]
+    [InlineData(19, Tokens.ReadingUnavailable, null)]
+    [InlineData(20, Tokens.ReadingSmallSample, -0.10)]
+    [InlineData(21, Tokens.ReadingSmallSample, -0.04)]
+    [InlineData(99, Tokens.ReadingSmallSample, 0.01)]
+    [InlineData(100, Tokens.ReadingMeasured, 0.01)]
+    public async Task EmpiricalTail_UsesInverseCdfRanksAndSampleThresholds(int intervals, string reading, double? expected)
+    {
+        // USD combined starts at 1,000,000. Changes are -10%, -4%, then only +1%.
+        // R1 rank is ceil(0.05*n): at 20 it is 1 (-10%), at 21 it is 2 (-4%),
+        // and at 99 or 100 it is 5 (+1%). The second run stays at 1,000.
+        var combined = 1_000_000m;
+        var first = new List<(DateOnly Date, decimal Equity, decimal Cash, (string Symbol, long Quantity)[] Positions)>
+        {
+            Day(D1, combined - 1_000m, 999_000m)
+        };
+        var second = new List<(DateOnly Date, decimal Equity, decimal Cash, (string Symbol, long Quantity)[] Positions)>
+        {
+            Day(D1, 1_000m, 1_000m)
+        };
+        for (var i = 1; i <= intervals; i++)
+        {
+            combined = decimal.Round(combined * (i == 1 ? 0.9m : i == 2 ? 0.96m : 1.01m), 8);
+            first.Add(Day(D1.AddDays(i), combined - 1_000m, 999_000m));
+            second.Add(Day(D1.AddDays(i), 1_000m, 1_000m));
+        }
+
+        var study = await Study(new(["a", "b"]),
+            Run("a", "a", RunType.Backtest, 999_000m, first.ToArray()),
+            Run("b", "b", RunType.Backtest, 1_000m, second.ToArray()));
+        var tail = study!.EmpiricalTail!;
+        tail.Reading.Should().Be(reading);
+        tail.ObservationCount.Should().Be(intervals);
+        tail.ExcludedCount.Should().Be(0);
+        tail.MinIntervalDays.Should().Be(1);
+        tail.MaxIntervalDays.Should().Be(1);
+        if (expected is null)
+            tail.FifthPercentile.Should().BeNull();
+        else
+            tail.FifthPercentile!.Value.Should().BeApproximately(expected.Value, 1e-12);
+    }
+
+    [Fact]
+    public async Task EmpiricalTail_ExcludesBothSidesOfCarriedDateAndNonpositivePriorTotal()
+    {
+        // Grid offsets 0,1,3,4,7,8. B is missing offset 1. Combined at offsets
+        // 3 and 4 is zero, so 3->4 and 4->7 cannot be observations either.
+        var a = Run("a", "a", RunType.Backtest, 100m,
+            Day(D1, 100m, 100m), Day(D1.AddDays(1), 110m, 100m),
+            Day(D1.AddDays(3), -50m, 100m), Day(D1.AddDays(4), -50m, 100m),
+            Day(D1.AddDays(7), 100m, 100m), Day(D1.AddDays(8), 105m, 100m));
+        var b = Run("b", "b", RunType.Backtest, 50m,
+            Day(D1, 50m, 50m), Day(D1.AddDays(3), 50m, 50m),
+            Day(D1.AddDays(4), 50m, 50m), Day(D1.AddDays(7), 50m, 50m),
+            Day(D1.AddDays(8), 50m, 50m));
+        var tail = (await Study(new(["a", "b"]), a, b))!.EmpiricalTail!;
+        tail.Reading.Should().Be(Tokens.ReadingUnavailable);
+        tail.FifthPercentile.Should().BeNull();
+        tail.ObservationCount.Should().Be(1);
+        tail.ExcludedCount.Should().Be(4);
+        tail.MinIntervalDays.Should().Be(1);
+        tail.MaxIntervalDays.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task EmpiricalTail_PositiveOnlyIntervalsRemainPositiveAndReportUnequalLengths()
+    {
+        // Alternating one- and three-day intervals, each +10 on a starting total of 200.
+        // The smallest of 20 changes is 10/390, not zero or a negated loss.
+        var dates = Enumerable.Range(0, 21).Select(i => D1.AddDays(i * 2 - i % 2)).ToArray();
+        var first = dates.Select((date, i) => Day(date, 100m + 10m * i, 100m)).ToArray();
+        var second = dates.Select(date => Day(date, 100m, 100m)).ToArray();
+        var tail = (await Study(new(["a", "b"]),
+            Run("a", "a", RunType.Backtest, 100m, first),
+            Run("b", "b", RunType.Backtest, 100m, second)))!.EmpiricalTail!;
+        tail.FifthPercentile!.Value.Should().BeApproximately(10d / 390d, 1e-12);
+        tail.Reading.Should().Be(Tokens.ReadingSmallSample);
+        tail.MinIntervalDays.Should().Be(1);
+        tail.MaxIntervalDays.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task EmpiricalTail_AllIntervalsExcludedHasNoDurationAndLegacyJsonStillReads()
+    {
+        var a = Run("a", "a", RunType.Backtest, 100m, Day(D1, 100m, 100m), Day(D3, 110m, 100m));
+        var b = Run("b", "b", RunType.Backtest, 100m, Day(D1, 100m, 100m), Day(D2, 101m, 100m), Day(D3, 102m, 100m));
+        var study = (await Study(new(["a", "b"]), a, b))!;
+        study.EmpiricalTail!.ObservationCount.Should().Be(0);
+        study.EmpiricalTail.ExcludedCount.Should().Be(2);
+        study.EmpiricalTail.MinIntervalDays.Should().BeNull();
+        study.EmpiricalTail.MaxIntervalDays.Should().BeNull();
+        study.EmpiricalTail.FifthPercentile.Should().BeNull();
+
+        var json = JsonSerializer.Serialize(study);
+        JsonSerializer.Deserialize<StrategyRunPortfolioStudyDto>(json)!.EmpiricalTail.Should().Be(study.EmpiricalTail);
+        var legacy = JsonNode.Parse(json)!.AsObject();
+        legacy.Remove("EmpiricalTail").Should().BeTrue();
+        JsonSerializer.Deserialize<StrategyRunPortfolioStudyDto>(legacy.ToJsonString())!.EmpiricalTail.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task EmpiricalTail_RejectsCurrencyKnownOnlyOutsideTheSharedWindow()
+    {
+        var dates = Enumerable.Range(0, 22).Select(i => Day(D1.AddDays(i), 100m + 10m * i, 100m)).ToArray();
+        var a = Run("a", "a", RunType.Backtest, 100m, "EUR", dates);
+        var snapshots = a.Metrics!.Snapshots.Select((snapshot, i) =>
+            i == 21 ? snapshot with { FunctionalCurrency = "USD" } : snapshot).ToArray();
+        a = a with { Metrics = a.Metrics with { Snapshots = snapshots } };
+        var b = Run("b", "b", RunType.Backtest, 100m, dates.Take(21).ToArray());
+
+        var study = (await Study(new(["a", "b"]), a, b))!;
+        study.Currency.Should().Be("USD");
+        study.EmpiricalTail!.FifthPercentile.Should().BeNull();
+        study.EmpiricalTail.ObservationCount.Should().Be(0);
+        study.EmpiricalTail.CurrencyExcludedCount.Should().Be(20);
+        study.EmpiricalTail.ExcludedCount.Should().Be(20);
+    }
+
+    [Fact]
+    public async Task EmpiricalTail_ExcludesAnIntervalWithMissingEndpointCurrency()
+    {
+        var dates = Enumerable.Range(0, 22).Select(i => Day(D1.AddDays(i), 100m + 10m * i, 100m)).ToArray();
+        var a = Run("a", "a", RunType.Backtest, 100m, dates);
+        var snapshots = a.Metrics!.Snapshots.Select((snapshot, i) =>
+            i == 0 ? snapshot with { FunctionalCurrency = null } : snapshot).ToArray();
+        a = a with { Metrics = a.Metrics with { Snapshots = snapshots } };
+        var b = Run("b", "b", RunType.Backtest, 100m,
+            dates.Select(day => Day(day.Date, 100m, 100m)).ToArray());
+
+        var tail = (await Study(new(["a", "b"]), a, b))!.EmpiricalTail!;
+        tail.ObservationCount.Should().Be(20);
+        tail.CurrencyExcludedCount.Should().Be(1);
+        tail.ExcludedCount.Should().Be(1);
+        tail.FifthPercentile!.Value.Should().BeApproximately(0.025d, 1e-12);
+    }
+
+    [Fact]
+    public async Task EmpiricalTail_ExcludesBothSidesOfCurrencyChange()
+    {
+        var dates = Enumerable.Range(0, 22).Select(i => Day(D1.AddDays(i), 100m + 10m * i, 100m)).ToArray();
+        var a = Run("a", "a", RunType.Backtest, 100m, dates);
+        var snapshots = a.Metrics!.Snapshots.Select((snapshot, i) =>
+            i == 11 ? snapshot with { FunctionalCurrency = "EUR" } : snapshot).ToArray();
+        a = a with { Metrics = a.Metrics with { Snapshots = snapshots } };
+        var b = Run("b", "b", RunType.Backtest, 100m, dates);
+
+        var tail = (await Study(new(["a", "b"]), a, b))!.EmpiricalTail!;
+        tail.ObservationCount.Should().Be(19);
+        tail.CurrencyExcludedCount.Should().Be(2);
+        tail.ExcludedCount.Should().Be(2);
+        tail.FifthPercentile.Should().BeNull();
+    }
 
     [Fact]
     public async Task TwoRuns_AreAddedOverTheirSharedDates()
@@ -288,6 +443,7 @@ public sealed class StrategyRunPortfolioStudyTests
 
         study!.Status.Should().Be(Tokens.StatusResultUnavailable);
         study.Combined.Should().BeNull();
+        study.EmpiricalTail.Should().BeNull();
         study.Summary.Should().Contain("totals");
         study.Runs.Single(run => run.RunId == "totals").Usable.Should().BeFalse();
         study.Runs.Single(run => run.RunId == "totals").Detail.Should().Contain("totals only");

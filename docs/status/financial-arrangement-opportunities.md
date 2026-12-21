@@ -165,3 +165,159 @@ Scores use 1–5 for financial defensibility, user value, extensibility, downstr
 
 **Next batch:** retain call and prepayment scenarios in evidence packets, then explicit-installment authoring.
 
+
+## Run at baseline `0c2a2b73` (2026-12-16): holder puts and the floating-rate shift grid
+
+**Decision.** Add holder put rights to the fixed-rate bullet template, with hypothetical put scenarios. Also add a floating-rate shift grid that separates the floor and cap effect period by period. Neither adds a calculation path. The engine already prices `Put` exercises the same way as calls and already shifts projected resets by ±100/200/300 bp. Call and put scenarios now share one side-generic implementation in `FinancialArrangementScenarios.RunExerciseScenarios`. The floor and cap effect is the engine's own interest with and without the stated bounds, so no rate arithmetic is duplicated.
+
+**Active work considered.** Open PR #4410 (this routine's previous run) retains call and prepayment scenarios in evidence and adds explicit-installment authoring. It touches the evidence files, the endpoints file, the workbench service, the builder component, the shared browser types and this document. This change adds new files for its contracts, API client, types and panel. It makes additive edits to the shared files, so the two can merge in either order. Separately, #4377 owns revolving facility preview in Lending, #4374 owns CD accrual comparison and #4408 owns brokerage decision studies. None of them touches the builder contracts.
+
+**Scenario findings.**
+
+| Scenario | Finding at baseline | Consequence |
+| --- | --- | --- |
+| A bond carries a holder put | The engine has a `Put` side; the builder had no term for it, so a put could not be represented | Add `puts` (omitted when absent) mapped to engine `Put` entries |
+| A put exists but has not been exercised | Must not change the contractual projection | Base case unchanged; capability `PutOptionality: Partial`; ladder lists it as a contingency |
+| A put below par | The engine's premium is clean price less principal, which is negative below par | Report it as a negative `RedemptionPremium` line, not netted into principal |
+| A bond is callable and puttable | Exercise entries are per side | Scenarios filter by side; a call scenario never shows a put and vice versa |
+| A floater has an all-in floor that binds only under downward shifts | The single preview and `RateScenario` show interest but not which bound changed it | Grid reports `unboundedInterest` and `boundEffect` per period from a bounds-removed engine run |
+| A rate exactly at the floor | A difference-based label would otherwise be ambiguous | Zero effect is reported as `None`; documented with the −100 bp fixture |
+| A floater has no pinned curve | Engine blocks `ForwardCurveMissing` | Grid refused with `BaseCaseNotCalculated`; zero never substituted |
+| Every period in view is observed | Shifts cannot change interest | `NoProjectedResets` info; all deltas zero |
+
+### Opportunities considered this run
+
+| # | Opportunity (beneficiary) | Smallest useful increment | Decision |
+| --- | --- | --- | --- |
+| 1 | Represent holder puts (fixed-income analysts) | Optional `puts` term mapped to the engine's Put side | Selected |
+| 2 | Project hypothetical puts (investment analysts) | Side-generic scenario path shared with calls | Selected with 1 |
+| 3 | Floating-rate shift grid (lenders, treasury) | All engine parallel shifts in one response | Selected |
+| 4 | Floor and cap attribution (credit reviewers) | Bounded less unbounded engine interest per period | Selected with 3 |
+| 5 | Browser authoring of puts, put scenarios and the grid with a curve pin | One new panel reusing `ExactCurveInputs` | Selected |
+| 6 | Retain put scenarios and shift grids in evidence packets | Extend #4410's v2 packet | Next, after #4410 lands |
+| 7 | Opening-balance fees in portable evidence | Fee-complete engine contract or fee-line replay | Deferred (named next by #4410) |
+| 8 | Accrued-interest election for mid-period prepayment | New contractual term | Deferred: contractual term owner |
+| 9 | Puts on loan templates (lender acceleration rights) | Put entries on amortizing streams | Deferred: partial-balance semantics on amortizing schedules |
+| 10 | Notice periods for calls and puts | Engine notice bounds through builder terms | Deferred: needs a business-day notice election in the definition |
+| 11 | Make-whole calls | Engine make-whole terms with a pinned benchmark | Deferred: benchmark governance and valuation owner |
+| 12 | Explicit-path rate stress (`Stress`) | User rate path per reset | Deferred: assumption governance |
+| 13 | Reference-rate-only floors | Engine bound on the reference before spread | Deferred: needs an engine change and its own methodology |
+| 14 | Rate-shift grid on the obligation ladder | Shifted interest by bucket | Deferred: needs a ladder per scenario and aggregation rules |
+| 15 | Break-even spread solver | Solve the spread equalizing two analytical PVs | Experimental |
+| 16 | Put-adjusted yield ("yield to worst" for holders) | Min/max over scenario effective rates | Rejected: implies exercise behaviour the builder does not model |
+| 17 | Amendment preview of floating spread | Effective-dated spread revision | Deferred: engine has no spread steps |
+| 18 | WPF parity for builder panels | Desktop views over the same routes | Deferred: Windows-only validation |
+| 19 | Treasury overlay of hypothetical obligations | Tagged lines in a treasury scenario | Deferred to treasury ownership |
+| 20 | Governed-curve valuation adapter | Discount eligible cash on a pinned discount curve | Deferred: valuation ownership and credit basis |
+| 21 | Accounting readiness for fees | Missing policy report, zero journals | Deferred: accounting policy owner |
+| 22 | Server-side drafts | Scoped hypothetical drafts with concurrency | Deferred: retention and permission ownership |
+
+## Run at baseline `12b147e5` (2026-12-16): recorded revision history
+
+**Decision.** Add a recorded revision history over the existing amendment preview. Each amendment
+keeps its recording date beside its effective date. Terms can be reconstructed as known on any
+recording date, and each cash line names the revision that set it. An amendment cannot restate cash
+already due when it was recorded. Before this run an amendment could be previewed once against the
+original only. Nothing retained a sequence of changes or when each change became known, and the
+browser had no amendment surface. The shared engine and `PreviewAmendment` already owned the
+calculation and the history-rewrite rule, so no new calculation path was needed.
+
+**Active work considered.** #4410 covers retained call and prepayment scenarios in evidence and
+explicit installment authoring. #4415 covers holder puts, put scenarios and a rate-shift grid.
+#4377 covers the revolving facility preview in Direct Lending. #4410 and #4415 edit the builder,
+models, templates, evidence and builder form, so this run uses new files. It adds one route, one
+interface member, one form mount and additive documentation.
+
+### Opportunities considered this run
+
+| # | Opportunity | Smallest useful increment | Decision |
+| --- | --- | --- | --- |
+| 1 | Record a sequence of amendments with recording dates | Apply recorded amendments in order through the amendment preview | Selected |
+| 2 | Reconstruct terms as recorded on a date | Select the latest revision recorded on or before the date | Selected with 1 |
+| 3 | Refuse restatement of cash already due | Reject deltas dated before the recording date | Selected with 1 |
+| 4 | Attribute each cash line to its governing revision | Latest revision whose dated change touched the line | Selected with 1 |
+| 5 | Idempotent resubmission of a revision | Identical identifier and content applied once; a conflicting identifier refused | Selected with 1 |
+| 6 | Browser amendment and history authoring | Panel below a calculated preview over the new route | Selected with 1–4 |
+| 7 | Amend fee terms at a period boundary | Fee change with an explicit boundary election | Deferred: touches the fee model #4410 and #4415 also edit |
+| 8 | Recast an amortizing schedule on a maturity change | Stated recast election and engine recast | Deferred: no recast methodology for maturity changes |
+| 9 | Floating spread amendment | Dated spread step in the engine | Deferred: no dated spread step in the engine contract |
+| 10 | Revision history in portable evidence | Retain revisions in a packet version | Next: after #4410's version-2 packet lands |
+| 11 | Server-side retained revision drafts | Scoped store with optimistic concurrency | Deferred: needs write permission, retention and scope ownership |
+| 12 | Compare two recording dates | Deltas between two terms-in-force views | Low value; two calls already answer it |
+| 13 | Accounting readiness for a backdated amendment | Report affected accrual periods with zero journals | Deferred: needs accounting policy ownership |
+| 14 | Accrued-interest election for mid-period prepayment | Definition term for settlement timing | Deferred: edits the definition #4410/#4415 also edit |
+| 15 | Treasury overlay of hypothetical obligations | Tagged lines in a treasury scenario | Still deferred to treasury ownership |
+| 16 | WPF parity for arrangement analysis | Desktop view over the same routes | Windows-only validation; follow-up |
+| 17 | Multi-currency linked legs | Grouped legs per native currency | Ladder already separates currencies; durable links still missing |
+| 18 | Commitment fee on a non-revolving facility | Undrawn base from dated draws | Defer to #4377's facility model |
+| 19 | Break-even rate or fee solver | Solve one term to equalize two PVs | Experimental; analytical PV only |
+| 20 | Shared literal fixtures across clients | One JSON fixture read by C# and browser tests | Low value until WPF consumes the routes |
+
+### Ranking
+
+Scores use 1–5 for financial defensibility, user value, extensibility, downstream use, reuse, delivery ease, maintenance ease and confidence, in that order.
+
+| Rank | Opportunity | Scores |
+| --- | --- | --- |
+| 1 | Holder puts and put scenarios (1–2) | 5 / 4 / 5 / 4 / 5 / 5 / 5 / 5 |
+| 2 | Shift grid with floor/cap attribution (3–4) | 5 / 5 / 4 / 4 / 5 / 4 / 4 / 5 |
+| 3 | Browser panel with curve pin (5) | 5 / 4 / 3 / 4 / 5 / 4 / 4 / 4 |
+| 4 | Retain put and shift results in evidence (6) | 5 / 4 / 4 / 4 / 5 / 3 / 4 / 4 |
+| 5 | Opening-balance fees in evidence (7) | 4 / 4 / 4 / 4 / 4 / 3 / 3 / 3 |
+| 6 | Notice periods for calls and puts (10) | 4 / 3 / 4 / 3 / 5 / 3 / 4 / 4 |
+
+**Engineering economics.** Puts needed no new engine behaviour. The work was one optional term, one mapping, validation and a side parameter on existing scenario code. The marginal cost of the next exercise-style right (for example notice periods) is now a builder term, not a second scenario implementation.
+
+**Next batch:** once #4410 lands, retain put scenarios and shift grids in evidence packets. Then decide the opening-balance fee export question #4410 deferred.
+
+| 1 | Recorded revision history with terms as recorded (1–6) | 5 / 5 / 4 / 4 / 5 / 5 / 5 / 5 |
+| 2 | Revision history in portable evidence | 5 / 4 / 4 / 4 / 5 / 3 / 4 / 4 |
+| 3 | Fee amendment at a period boundary | 4 / 4 / 4 / 3 / 4 / 3 / 4 / 4 |
+| 4 | Amortizing recast on maturity change | 4 / 4 / 4 / 3 / 4 / 3 / 3 / 3 |
+| 5 | Treasury overlay | 4 / 5 / 4 / 5 / 3 / 2 / 3 / 3 |
+
+**Next batch:** retain revision histories in portable evidence, after #4410 lands, then fee amendments at a period boundary.
+
+## Run at baseline `c5390856` (2026-12-20): reference-rate floors and caps, and dated spread steps
+
+**Decision.** Calculate a floor or cap on the reference rate alone, and dated contractual spread steps, through the shared engine. The builder already had a `floorCapBasis` election but refused `ReferenceRate`, so a SOFR-floor loan (a common leveraged-loan and private-credit term) could not be modeled. The two bases give different interest whenever the bound is reached. With a 2% fixing, 1% spread and 4% floor, the reference basis pays 5% and the all-in basis pays 4%. Spread steps (margin step-ups) were deferred because the engine had no dated spread. Both are engine terms on the floating stream, so every existing floating consumer picks them up without new calculation code: the preview, comparison, fixing inventory, rate-shift grid, obligation ladder, evidence replay and the account asset-liability analysis that previews arrangement definitions.
+
+**Overlaps.** Open #4428 (PIK and break-even) and #4410 (retained scenarios, installment authoring) also edit `FinancialArrangementBuilder.cs`, `FinancialArrangementModels.cs`, `FinancialArrangementTemplates.cs` and `financial-arrangement-builder.tsx`. This batch edits different members of those files, and puts new tests in new files. #4377 (facility preview) and #4451 (backend rule consolidation) touch Direct Lending, not the arrangement engine.
+
+**Compatibility.** The engine pins input hashes of serialized contracts, and the builder hashes definitions. `ReferenceFloor`, `ReferenceCap`, `SpreadSteps` (engine) and `spreadSteps` (definition) are written only when stated. The pinned-hash engine test still passes unchanged, and a new test asserts the members are absent from contracts and definitions that do not state them.
+
+### Opportunities considered this run
+
+| # | Opportunity | Methodology and owner | Disposition |
+| --- | --- | --- | --- |
+| 1 | Reference-rate floor/cap in the engine | Bound the reference before spread; engine owns rates | Implemented |
+| 2 | Lift the builder's `FloorCapBasisUnsupported` refusal | Map the basis to engine all-in or reference bounds, never both | Implemented |
+| 3 | Dated spread steps (margin step-ups) | Engine slices at step dates; builder requires accrual-start dates and a reason | Implemented |
+| 4 | Fixing inventory: bound label and spread in force | Same order as the engine; `ReferenceFloor`/`ReferenceCap` labels | Implemented |
+| 5 | Shift-grid attribution of reference floors | Existing unbounded-comparison run; methodology text updated | Implemented (no new code path) |
+| 6 | Browser basis selector and one spread step row | Exact decimal text; absent when not entered | Implemented |
+| 7 | Separate bounds on both the reference and the all-in rate | Needs a second floor/cap pair in the definition | Deferred: no requirement yet, and it doubles the attribution surface |
+| 8 | Mid-period spread change | Needs a stated split-accrual method | Deferred: refused with `SpreadStepNotOnAccrualStart` |
+| 9 | Ratings- or leverage-based margin grids | Spread selected by an observed covenant metric | Deferred: needs an observation source and governance; steps cover dated schedules only |
+| 10 | Spread amendments as recorded revisions | Revision history over spread steps | Deferred: revisions are fixed-rate only; a spread amendment is still a new definition |
+| 11 | Security Master floating bonds with a reference-floor basis | Declared bond legs bound the all-in rate | Deferred: payload has no basis term; ambiguous legacy floors must not be reinterpreted |
+| 12 | Floor option value (the floor's fair value) | Caplet/floorlet pricing with a volatility surface | Rejected for this batch: valuation owner and volatility governance |
+| 13 | WPF parity for the basis and step inputs | Desktop builder over the same route | Deferred: Windows-only validation |
+| 14 | Retain spread steps in portable evidence | Already carried: the definition is the packet's term set | No change needed |
+| 15 | Treasury overlay of hypothetical obligations | #4253 merged; account ALM previews arrangement definitions | Still deferred: governed forecast must not include hypothetical cash |
+
+### Ranking
+
+Scores use 1–5 for financial defensibility, user value, extensibility, downstream use, reuse, delivery ease, maintenance ease and confidence, in that order.
+
+| Rank | Opportunity | Scores |
+| --- | --- | --- |
+| 1 | Reference-rate floors and caps (1–2, 4–5) | 5 / 5 / 4 / 5 / 5 / 5 / 5 / 5 |
+| 2 | Dated spread steps (3–4) | 5 / 4 / 4 / 4 / 5 / 4 / 4 / 5 |
+| 3 | Browser inputs (6) | 5 / 4 / 3 / 3 / 5 / 5 / 4 / 5 |
+| 4 | Margin grids on observed metrics (9) | 4 / 4 / 4 / 3 / 3 / 2 / 3 / 3 |
+| 5 | Spread amendments as revisions (10) | 4 / 3 / 4 / 3 / 4 / 3 / 4 / 4 |
+
+**Engineering economics.** The engine change is two helpers (`BoundReference`, `SpreadBpsOn`) and one validation block; every floating consumer reuses them. The next floating term, for example a margin grid, only has to choose which spread is in force on a date.
+
+**Next batch:** once #4410 and #4428 land, retain shift grids and put scenarios in evidence packets. Then consider margin grids over a governed covenant observation.

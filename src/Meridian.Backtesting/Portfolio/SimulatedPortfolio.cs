@@ -2,6 +2,9 @@ using System.Collections.ObjectModel;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
+using CommissionAllocation = Meridian.FSharp.Ledger.CommissionAllocation;
+using FillAllocation = Meridian.FSharp.Ledger.FillAllocation;
+using TradeAccounting = Meridian.FSharp.Ledger.TradeAccounting;
 
 namespace Meridian.Backtesting.Portfolio;
 
@@ -173,7 +176,6 @@ internal sealed partial class SimulatedPortfolio
 
     public void ProcessFill(FillEvent fill)
     {
-        _stateVersion++;
         var account = ResolveBrokerageAccount(fill.AccountId);
         var accountId = account.Account.AccountId;
         var symbol = fill.Symbol;
@@ -186,12 +188,19 @@ internal sealed partial class SimulatedPortfolio
 
         account.Positions.TryGetValue(symbol, out var existingQty);
 
-        if (_canonicalActions is not null && (existingQty + qty < 0 || account.Cash - Money(symbol, qty, price) - commission < 0m))
+        // Both the signed position and every lot's positive magnitude must fit in Int64.
+        // Check in decimal before addition can wrap or cash is moved.
+        var projectedQuantity = (decimal)existingQty + qty;
+        if (qty == long.MinValue || Math.Abs(projectedQuantity) > long.MaxValue)
+            throw new FillRejectedException("The fill or resulting position exceeds the supported lot quantity.");
+        var newQty = (long)projectedQuantity;
+
+        if (_canonicalActions is not null && (newQty < 0 || account.Cash - Money(symbol, qty, price) - commission < 0m))
             throw new FillRejectedException("Canonical raw-price replay permits long positions and fully funded fills only.");
 
         // Any sell that leaves the position net short opens short exposure, including a sell
         // larger than the current long (long 100, sell 150 => short 50).
-        if (qty < 0 && existingQty + qty < 0 && !account.Rules.AllowShortSelling)
+        if (qty < 0 && newQty < 0 && !account.Rules.AllowShortSelling)
             throw new FillRejectedException($"Account '{accountId}' does not permit short selling.");
 
         var cashImpact = -Money(symbol, qty, price) - commission;
@@ -200,20 +209,19 @@ internal sealed partial class SimulatedPortfolio
             throw new FillRejectedException($"Account '{accountId}' does not permit margin borrowing.");
         EnforceCashAccountRules(account, fill, cashImpact);
 
+        var allocation = TradeAccounting.AllocateFill(existingQty, qty, commission, CommissionAllocation.Proportional);
+        _stateVersion++;
         account.Cash = projectedCash;
         RecordUnsettledProceeds(account, fill, cashImpact);
         account.MarginBalance = account.Cash < 0m ? account.Cash : 0m;
 
-        var newQty = existingQty + qty;
         account.Positions[symbol] = newQty;
 
-        decimal? realised = null;
         decimal costBasisRemoved = 0m;
-        decimal? shortRealised = null;
         decimal shortOriginalProceeds = 0m;
-        long shortOpenQty = 0L;
+        var shortOpenQty = (long)allocation.OpenShort;
 
-        if (qty > 0)
+        if (allocation.OpenLong > 0m)
         {
             if (!account.Lots.TryGetValue(symbol, out var lots))
             {
@@ -221,34 +229,22 @@ internal sealed partial class SimulatedPortfolio
                 account.Lots[symbol] = lots;
             }
 
-            var longBuyQty = existingQty >= 0 ? qty : Math.Max(qty + existingQty, 0L);
-            if (longBuyQty > 0)
-                lots.AddLast(new OpenLot(Guid.NewGuid(), symbol, longBuyQty, price, fill.FilledAt, fill.FillId, account.Account.AccountId)
-                {
-                    UnitKind = lotUnit,
-                    Multiplier = lotMultiplier,
-                    FunctionalCurrency = _ledger?.Policy?.FunctionalCurrency,
-                    SecurityId = SecurityIdentity?.Invoke(symbol),
-                    EntryCommission = existingQty >= 0 ? commission
-                        : commission - commission * Math.Min(qty, -existingQty) / qty
-                });
-
-            account.AvgCost[symbol] = ComputeAvgCost(account, symbol);
+            lots.AddLast(new OpenLot(Guid.NewGuid(), symbol, (long)allocation.OpenLong, price, fill.FilledAt, fill.FillId, account.Account.AccountId)
+            {
+                UnitKind = lotUnit,
+                Multiplier = lotMultiplier,
+                FunctionalCurrency = _ledger?.Policy?.FunctionalCurrency,
+                SecurityId = SecurityIdentity?.Invoke(symbol),
+                EntryCommission = allocation.OpeningCommission
+            });
         }
-        else if (qty < 0 && existingQty > 0)
+        else if (allocation.CloseLong > 0m)
         {
-            var closeQty = Math.Min(-qty, existingQty);
-            realised = RealiseLots(account, symbol, closeQty, price, fill.FilledAt, fill.FillId, fill.TargetLotId,
-                commission * closeQty / -qty);
-            account.RealizedPnl[symbol] = account.RealizedPnl.GetValueOrDefault(symbol) + realised.Value;
-            costBasisRemoved = Money(symbol, closeQty, price) - realised.Value;
-        }
-
-        if (qty < 0)
-        {
-            shortOpenQty = existingQty <= 0
-                ? -qty
-                : Math.Max(-qty - existingQty, 0L);
+            var closeQty = (long)allocation.CloseLong;
+            var realised = RealiseLots(account, symbol, closeQty, price, fill.FilledAt, fill.FillId, fill.TargetLotId,
+                allocation.ClosingCommission);
+            account.RealizedPnl[symbol] = account.RealizedPnl.GetValueOrDefault(symbol) + realised;
+            costBasisRemoved = Money(symbol, closeQty, price) - realised;
         }
 
         if (shortOpenQty > 0)
@@ -273,17 +269,16 @@ internal sealed partial class SimulatedPortfolio
                 FunctionalCurrency = _ledger?.Policy?.FunctionalCurrency,
                 SecurityId = SecurityIdentity?.Invoke(symbol),
                 IsShort = true,
-                EntryCommission = existingQty <= 0 ? commission
-                    : commission - commission * Math.Min(-qty, existingQty) / -qty
+                EntryCommission = allocation.OpeningCommission
             });
         }
 
-        if (qty > 0 && existingQty < 0)
+        if (allocation.CoverShort > 0m)
         {
-            var coverQty = Math.Min(qty, -existingQty);
-            (shortRealised, shortOriginalProceeds) = RealiseShortLots(account, symbol, coverQty, price, fill.FilledAt, fill.FillId, fill.TargetLotId,
-                commission * coverQty / qty);
-            account.RealizedPnl[symbol] = account.RealizedPnl.GetValueOrDefault(symbol) + shortRealised.Value;
+            decimal shortRealised;
+            (shortRealised, shortOriginalProceeds) = RealiseShortLots(account, symbol, (long)allocation.CoverShort,
+                price, fill.FilledAt, fill.FillId, fill.TargetLotId, allocation.ClosingCommission);
+            account.RealizedPnl[symbol] = account.RealizedPnl.GetValueOrDefault(symbol) + shortRealised;
         }
 
         if (newQty == 0)
@@ -302,7 +297,7 @@ internal sealed partial class SimulatedPortfolio
             _cashFlows.Add(new CommissionCashFlow(fill.FilledAt, -commission, symbol, fill.OrderId, accountId));
 
         // Post double-entry journal entries to ledger
-        PostFillLedgerEntries(account, fill, qty, price, commission, existingQty, realised, costBasisRemoved, shortOpenQty, shortRealised, shortOriginalProceeds);
+        PostFillLedgerEntries(account, fill, allocation, existingQty, newQty, costBasisRemoved, shortOriginalProceeds);
         CleanupSymbolIfFlat(account, symbol);
     }
 
@@ -1386,14 +1381,10 @@ internal sealed partial class SimulatedPortfolio
     private void PostFillLedgerEntries(
         AccountState account,
         FillEvent fill,
-        long qty,
-        decimal price,
-        decimal commission,
+        in FillAllocation allocation,
         long existingQty,
-        decimal? realised,
+        long remaining,
         decimal costBasisRemoved,
-        long shortOpenQty,
-        decimal? shortRealised,
         decimal shortOriginalProceeds)
     {
         if (_ledger is null)
@@ -1433,53 +1424,26 @@ internal sealed partial class SimulatedPortfolio
         var (unit, multiplier) = _lotConventions.TryGetValue(symbol, out var convention)
             ? convention : (SecurityLotUnitKind.Shares, 1m);
 
-        var longBuyQty = qty > 0
-            ? (existingQty >= 0 ? qty : Math.Max(qty + existingQty, 0L))
-            : 0L;
+        // Preserve the existing journal ordering, using the very same quantities
+        // that moved the lots. The posting and its evidence share one monetary value.
+        var price = fill.FillPrice;
+        var commission = fill.Commission;
+        if (allocation.OpenLong > 0m)
+            PostTrade(SecurityTradePostingKind.OpenLong, allocation.OpenLong, null, "Buy", "buy");
+        if (allocation.CloseLong > 0m)
+            PostTrade(SecurityTradePostingKind.CloseLong, allocation.CloseLong, costBasisRemoved, "Sell", "sell");
+        if (allocation.OpenShort > 0m)
+            PostTrade(SecurityTradePostingKind.OpenShort, allocation.OpenShort, null, "Short sell", "short_sell");
+        if (allocation.CoverShort > 0m)
+            PostTrade(SecurityTradePostingKind.CoverShort, allocation.CoverShort, shortOriginalProceeds, "Cover short", "cover_short");
 
-        if (longBuyQty > 0)
+        void PostTrade(SecurityTradePostingKind kind, decimal quantity, decimal? carryingValue, string description, string activity)
         {
-            PostInvestingLedgerLines(
-                ts,
-                $"Buy {longBuyQty} {symbol} @ {price:F4} – {account.Account.DisplayName}",
-                SecurityTradePostingProjector.Project(
-                    new(SecurityTradePostingKind.OpenLong, longBuyQty, Money(symbol, longBuyQty, price)),
-                    SimulationKey(symbol), accountId, _chart),
-                PositionMetadata(new(SecurityTradePostingKind.OpenLong, longBuyQty, Money(symbol, longBuyQty, price)), "buy"));
-        }
-        else if (qty < 0 && existingQty > 0 && realised.HasValue)
-        {
-            var closeQty = Math.Min(-qty, existingQty);
-            PostInvestingLedgerLines(
-                ts,
-                $"Sell {closeQty} {symbol} @ {price:F4} – {account.Account.DisplayName}",
-                SecurityTradePostingProjector.Project(
-                    new(SecurityTradePostingKind.CloseLong, closeQty, Money(symbol, closeQty, price), CarryingValue: costBasisRemoved),
-                    SimulationKey(symbol), accountId, _chart),
-                PositionMetadata(new(SecurityTradePostingKind.CloseLong, closeQty, Money(symbol, closeQty, price), CarryingValue: costBasisRemoved), "sell"));
-        }
-
-        if (shortOpenQty > 0)
-        {
-            PostInvestingLedgerLines(
-                ts,
-                $"Short sell {shortOpenQty} {symbol} @ {price:F4} – {account.Account.DisplayName}",
-                SecurityTradePostingProjector.Project(
-                    new(SecurityTradePostingKind.OpenShort, shortOpenQty, Money(symbol, shortOpenQty, price)),
-                    SimulationKey(symbol), accountId, _chart),
-                PositionMetadata(new(SecurityTradePostingKind.OpenShort, shortOpenQty, Money(symbol, shortOpenQty, price)), "short_sell"));
-        }
-
-        if (qty > 0 && existingQty < 0 && shortRealised.HasValue)
-        {
-            var coverQty = Math.Min(qty, -existingQty);
-            PostInvestingLedgerLines(
-                ts,
-                $"Cover short {coverQty} {symbol} @ {price:F4} – {account.Account.DisplayName}",
-                SecurityTradePostingProjector.Project(
-                    new(SecurityTradePostingKind.CoverShort, coverQty, Money(symbol, coverQty, price), CarryingValue: shortOriginalProceeds),
-                    SimulationKey(symbol), accountId, _chart),
-                PositionMetadata(new(SecurityTradePostingKind.CoverShort, coverQty, Money(symbol, coverQty, price), CarryingValue: shortOriginalProceeds), "cover_short"));
+            var posting = new SecurityTradePosting(kind, quantity, Money(symbol, quantity, price), carryingValue);
+            PostInvestingLedgerLines(ts,
+                $"{description} {quantity} {symbol} @ {price:F4} – {account.Account.DisplayName}",
+                SecurityTradePostingProjector.Project(posting, SimulationKey(symbol), accountId, _chart),
+                PositionMetadata(posting, activity));
         }
 
         if (commission > 0)
@@ -1491,7 +1455,6 @@ internal sealed partial class SimulatedPortfolio
                 fillMetadata with { ActivityType = "commission" });
         }
 
-        var remaining = existingQty + qty;
         if (remaining == 0)
             _positionInputs.Remove(sourceKey);
         else
@@ -1622,13 +1585,11 @@ internal sealed partial class SimulatedPortfolio
             var lotBasis = lot.CostBasis();
             var basisRemoved = slice.CostBasis;
             var closedEntryPrice = basisRemoved / quantity * QuoteDivisor(lot.UnitKind);
-            var entryCommission = slice.ClosesLot
-                ? lot.EntryCommission
-                : lot.EntryCommission * quantity / lot.Quantity;
+            var entryCommission = TradeAccounting.AllocateSlice(lot.EntryCommission, quantity, lot.Quantity);
             var closeCommission = AllocateCommission(ref exitCommission, quantity, remainingCloseQty);
             remainingCloseQty -= quantity;
 
-            realised += (quantity * sellPrice / QuoteDivisor(lot.UnitKind)) - basisRemoved;
+            realised += TradeAccounting.RealizedPnl(isShort: false, quantity * sellPrice / QuoteDivisor(lot.UnitKind), basisRemoved);
             account.ClosedLots.Add(new ClosedLot(
                 lot.LotId, symbol, quantity, closedEntryPrice, lot.OpenedAt,
                 lot.OpenFillId, sellPrice, closedAt, closeFillId, account.Account.AccountId)
@@ -1687,12 +1648,10 @@ internal sealed partial class SimulatedPortfolio
             var lotBasis = lot.CostBasis();
             var lotProceeds = slice.CostBasis;
             var closedEntryPrice = lotProceeds / lotClose * QuoteDivisor(lot.UnitKind);
-            var entryCommission = slice.ClosesLot
-                ? lot.EntryCommission
-                : lot.EntryCommission * lotClose / lot.Quantity;
+            var entryCommission = TradeAccounting.AllocateSlice(lot.EntryCommission, lotClose, lot.Quantity);
             var closeCommission = AllocateCommission(ref exitCommission, lotClose, remainingCloseQty);
             remainingCloseQty -= lotClose;
-            realised += lotProceeds - lotClose * coverPrice / QuoteDivisor(lot.UnitKind);
+            realised += TradeAccounting.RealizedPnl(isShort: true, lotClose * coverPrice / QuoteDivisor(lot.UnitKind), lotProceeds);
             shortSaleProceeds += lotProceeds;
 
             account.ClosedLots.Add(new ClosedLot(
@@ -1723,9 +1682,7 @@ internal sealed partial class SimulatedPortfolio
 
     private static decimal AllocateCommission(ref decimal remainingCommission, decimal quantity, decimal remainingQuantity)
     {
-        var allocated = quantity == remainingQuantity
-            ? remainingCommission
-            : remainingCommission * quantity / remainingQuantity;
+        var allocated = TradeAccounting.AllocateSlice(remainingCommission, quantity, remainingQuantity);
         remainingCommission -= allocated;
         return allocated;
     }

@@ -600,6 +600,7 @@ public sealed partial class AccountingConfigurationService
             }
         }
 
+        issues.AddRange(ValidateEconomicComponentFormulas(rule));
         return issues;
     }
 
@@ -769,6 +770,9 @@ public sealed partial class AccountingConfigurationService
             // A lot-mutation component is supplied per dry run by the governed instruction, so no
             // static activation check can declare it always non-positive.
             AccountingRuleFormulaKindDto.LotMutationComponent => false,
+            // Rejected as an allocation weight by ValidateEconomicComponentFormulas.
+            AccountingRuleFormulaKindDto.EconomicComponent => false,
+            AccountingRuleFormulaKindDto.EconomicComponentTotal => false,
             _ => false
         };
 
@@ -909,54 +913,7 @@ public sealed partial class AccountingConfigurationService
         => left is null ? right : right is null ? left : Math.Min(left.Value, right.Value);
 
     private static bool ScopesOverlap(LedgerDimensionSetDto? left, LedgerDimensionSetDto? right)
-    {
-        if (left is null || right is null)
-        {
-            return true;
-        }
-
-        return ScopeValuesOverlap(left.FundId, right.FundId) &&
-               ScopeValuesOverlap(left.EntityId, right.EntityId) &&
-               ScopeValuesOverlap(left.SleeveId, right.SleeveId) &&
-               ScopeValuesOverlap(left.StrategyId, right.StrategyId) &&
-               ScopeValuesOverlap(left.InvestorId, right.InvestorId) &&
-               ScopeValuesOverlap(left.CapitalAccountId, right.CapitalAccountId) &&
-               (!left.InstrumentId.HasValue || !right.InstrumentId.HasValue || left.InstrumentId == right.InstrumentId) &&
-               (!left.PositionId.HasValue || !right.PositionId.HasValue || left.PositionId == right.PositionId) &&
-               (!left.IntercompanyAgreementId.HasValue || !right.IntercompanyAgreementId.HasValue || left.IntercompanyAgreementId == right.IntercompanyAgreementId) &&
-               (!left.IntercompanyAgreementVersion.HasValue || !right.IntercompanyAgreementVersion.HasValue || left.IntercompanyAgreementVersion == right.IntercompanyAgreementVersion) &&
-               ScopeValuesOverlap(left.TaxLotId, right.TaxLotId) &&
-               ScopeValuesOverlap(left.CostCenterId, right.CostCenterId) &&
-               ScopeValuesOverlap(left.CounterpartyId, right.CounterpartyId) &&
-               ExternalGlScopesOverlap(left.ExternalGlDimensions, right.ExternalGlDimensions);
-    }
-
-    private static bool ScopeValuesOverlap(string? left, string? right)
-        => string.IsNullOrWhiteSpace(left) ||
-           string.IsNullOrWhiteSpace(right) ||
-           string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
-
-    private static bool ExternalGlScopesOverlap(
-        IReadOnlyDictionary<string, string> left,
-        IReadOnlyDictionary<string, string> right)
-    {
-        foreach (var pair in left)
-        {
-            if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value))
-            {
-                continue;
-            }
-
-            if (right.TryGetValue(pair.Key, out var rightValue) &&
-                !string.IsNullOrWhiteSpace(rightValue) &&
-                !string.Equals(pair.Value.Trim(), rightValue.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+        => PostingRuleScope.Overlap(left, right);
 
     private static IEnumerable<AccountingConfigurationValidationIssueDto> ValidateTemplate(
         JournalEntryTemplateDto template,

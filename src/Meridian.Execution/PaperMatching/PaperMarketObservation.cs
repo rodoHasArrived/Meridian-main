@@ -1,6 +1,7 @@
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Interfaces;
 using Meridian.Contracts.Operations;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Execution.PaperMatching;
 
@@ -42,26 +43,25 @@ public readonly record struct PaperMarketObservation
     /// <summary>The observation of a symbol whose tick feed has stalled.</summary>
     public static PaperMarketObservation Stale => new() { IsStale = true };
 
+    internal PaperPrices Prices => new(BidPrice, AskPrice, LastTradePrice, BarLow, BarHigh, BarClose);
+
     /// <summary>True when at least one usable observed price is present.</summary>
-    public bool HasAnyObservation =>
-        BidPrice.HasValue || AskPrice.HasValue || LastTradePrice.HasValue
-        || BarLow.HasValue || BarHigh.HasValue || BarClose.HasValue;
+    public bool HasAnyObservation => Prices.HasAnyObservation;
 
     /// <summary>
     /// Lower bound of the observed price envelope: the minimum across every observed
     /// price component present (bid, last trade, bar low/close).
     /// </summary>
-    public decimal? EnvelopeLow => MinPresent(BidPrice, LastTradePrice, BarLow, BarClose, AskPrice);
+    public decimal? EnvelopeLow => Prices.EnvelopeLow;
 
     /// <summary>
     /// Upper bound of the observed price envelope: the maximum across every observed
     /// price component present (ask, last trade, bar high/close).
     /// </summary>
-    public decimal? EnvelopeHigh => MaxPresent(AskPrice, LastTradePrice, BarHigh, BarClose, BidPrice);
+    public decimal? EnvelopeHigh => Prices.EnvelopeHigh;
 
     /// <summary>Quote midpoint when both sides of the book have been observed.</summary>
-    public decimal? MidPrice =>
-        BidPrice is { } bid && AskPrice is { } ask ? (bid + ask) / 2m : null;
+    public decimal? MidPrice => Prices.MidPrice;
 
     /// <summary>
     /// The price a stop on <paramref name="side"/> triggers against: the last trade, then the
@@ -87,11 +87,9 @@ public readonly record struct PaperMarketObservation
     /// with no quote or print — refuses as unmeasurable an order the engine would happily evaluate.
     /// </para>
     /// </summary>
-    public decimal? ResolveAggressiveReferencePrice(OrderSide side) =>
-        (side == OrderSide.Buy ? AskPrice : BidPrice) ?? LastTradePrice ?? BarClose;
+    public decimal? ResolveAggressiveReferencePrice(OrderSide side) => Prices.Touch(side);
 
-    public decimal? ResolveStopTriggerPrice(OrderSide side) =>
-        LastTradePrice ?? BarClose ?? (side == OrderSide.Buy ? AskPrice : BidPrice);
+    public decimal? ResolveStopTriggerPrice(OrderSide side) => Prices.Trigger(side);
 
     /// <summary>
     /// Captures the current observation for <paramref name="symbol"/> from a live feed
@@ -166,32 +164,4 @@ public readonly record struct PaperMarketObservation
             : default;
 
     private static decimal? Positive(decimal value) => value > 0m ? value : null;
-
-    private static decimal? MinPresent(params decimal?[] values)
-    {
-        decimal? result = null;
-        foreach (var value in values)
-        {
-            if (value is { } present && (result is null || present < result))
-            {
-                result = present;
-            }
-        }
-
-        return result;
-    }
-
-    private static decimal? MaxPresent(params decimal?[] values)
-    {
-        decimal? result = null;
-        foreach (var value in values)
-        {
-            if (value is { } present && (result is null || present > result))
-            {
-                result = present;
-            }
-        }
-
-        return result;
-    }
 }

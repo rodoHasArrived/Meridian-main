@@ -2,9 +2,9 @@
 
 # `asset_operations` schema
 
-- Relations: 18
-- Functions/procedures: 2
-- Triggers: 5
+- Relations: 19
+- Functions/procedures: 3
+- Triggers: 7
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -215,8 +215,15 @@ erDiagram
         uuid projection_run_id
         uuid projection_event_id
     }
+    asset_operations_position_projection_lineages {
+        uuid projection_run_id PK
+        uuid position_id FK
+        date projection_as_of_date
+        jsonb payload
+    }
     asset_operations_book_position_projections ||--o{ asset_operations_asset_accounting_event_projections : "fk_asset_accounting_event_book_position"
     asset_operations_book_position_projections ||--o{ asset_operations_position_economic_state_projections : "fk_position_economic_state_position_scope"
+    asset_operations_book_position_projections ||--o{ asset_operations_position_projection_lineages : "position_projection_lineages_position_id_fkey"
     asset_operations_instrument_role_projections ||--o{ asset_operations_book_position_projections : "fk_book_position_projection_role_scope"
 ```
 
@@ -240,3 +247,4 @@ erDiagram
 | `book_position_projections` | table | 25 | `position_id` | 1 | 5 | - |
 | `instrument_role_projections` | table | 20 | `role_id` | 0 | 4 | - |
 | `position_economic_state_projections` | table | 21 | `economic_state_id` | 1 | 5 | - |
+| `position_projection_lineages` | table | 4 | `projection_run_id` | 1 | 2 | - |

@@ -37,8 +37,10 @@ public enum ArrangementFeeBasis { FixedAmount, PercentOfOriginalPrincipal, Annua
 public enum ArrangementPerspective { Lender, Borrower }
 
 /// <summary>
-/// What a floor or cap bounds. The shared engine bounds the all-in rate (reference plus spread);
-/// a floor on the reference rate alone is a different contract and is refused, not approximated.
+/// What a stated floor or cap bounds. <see cref="AllInRate"/> bounds reference plus spread.
+/// <see cref="ReferenceRate"/> bounds the reference rate alone, before the spread is added, as a
+/// benchmark floor in a loan agreement does. The two give different interest whenever the bound is
+/// reached, so the basis is always stated rather than inferred.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ArrangementFloorCapBasis>))]
 public enum ArrangementFloorCapBasis { AllInRate, ReferenceRate }
@@ -56,7 +58,7 @@ public enum ArrangementCashFlowComponent
     CapitalizedInterest,
     Principal,
     Fee,
-    /// <summary>Call price above par paid on a hypothetical redemption. Only call scenarios produce it.</summary>
+    /// <summary>Call or put price above par (negative below par) paid on a hypothetical redemption. Only call and put scenarios produce it.</summary>
     RedemptionPremium
 }
 
@@ -99,6 +101,13 @@ public sealed record FinancialArrangementDefinition(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ArrangementPrepaymentTerms? Prepayment { get; init; }
+
+    /// <summary>
+    /// Holder put rights: the lender may require early redemption. Absent means no put is stated.
+    /// Omitted from JSON when absent, so existing definitions keep their hashes.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ArrangementPutProvision>? Puts { get; init; }
 }
 
 /// <summary>
@@ -120,6 +129,8 @@ public sealed record ArrangementPrepaymentTerms(decimal? FeeRate = null, string?
 /// <remarks>
 /// <para><c>Spread</c>: Contractual spread over the reference rate in the definition's rate unit.</para>
 /// <para><c>Fixings</c>: Observed reference-rate fixings, each with its provenance.</para>
+/// <para><c>SpreadSteps</c>: Contractual spread changes (for example a margin step-up), each effective
+/// from an accrual period start. Written only when stated, so existing definitions keep their hash.</para>
 /// </remarks>
 public sealed record ArrangementFloatingRateTerms(
     string IndexName,
@@ -127,7 +138,15 @@ public sealed record ArrangementFloatingRateTerms(
     decimal? Floor = null,
     decimal? Cap = null,
     ArrangementFloorCapBasis FloorCapBasis = ArrangementFloorCapBasis.AllInRate,
-    IReadOnlyList<ArrangementRateFixing>? Fixings = null);
+    IReadOnlyList<ArrangementRateFixing>? Fixings = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ArrangementSpreadStep>? SpreadSteps = null);
+
+/// <summary>
+/// A contractual spread effective from <paramref name="EffectiveDate"/>, which must be an accrual period
+/// start, until the next step. <paramref name="Spread"/> is in the definition's rate unit.
+/// <paramref name="Reason"/> records why the spread changes (for example the step-up clause).
+/// </summary>
+public sealed record ArrangementSpreadStep(DateOnly EffectiveDate, decimal Spread, string Reason);
 
 /// <summary>An observed reference-rate fixing. <paramref name="Source"/> is required provenance.</summary>
 public sealed record ArrangementRateFixing(DateOnly ResetDate, decimal Rate, string Source);
@@ -153,6 +172,14 @@ public sealed record ArrangementFee(string FeeId, ArrangementFeeKind Kind, Arran
 /// </summary>
 public sealed record ArrangementCallProvision(DateOnly FirstCallDate, decimal CleanPricePercentOfPar);
 
+/// <summary>
+/// A holder (lender) put exercisable on each coupon payment date from <paramref name="FirstPutDate"/>
+/// (Bermudan) at a clean price in percent of par. The right is retained and its eligible dates are
+/// reported; it is never assumed exercised. A price below par yields a negative redemption premium
+/// (a redemption discount) in a put scenario.
+/// </summary>
+public sealed record ArrangementPutProvision(DateOnly FirstPutDate, decimal CleanPricePercentOfPar);
+
 /// <summary>A contractual rate revision effective from <paramref name="EffectiveDate"/>.</summary>
 public sealed record ArrangementRateRevision(DateOnly EffectiveDate, decimal Rate, string Reason);
 
@@ -173,6 +200,9 @@ public sealed record FinancialArrangementTemplateDescriptor(
 {
     /// <summary>Whether the template accepts a voluntary prepayment right and its early-repayment fee.</summary>
     public bool AllowsPrepayment { get; init; }
+
+    /// <summary>Whether the template accepts holder put rights.</summary>
+    public bool AllowsPuts { get; init; }
 }
 
 /// <summary>
@@ -341,4 +371,6 @@ public static class FinancialArrangementVersions
     public const string OpeningBalanceFee = "financial-arrangement-opening-balance-fee-v1";
     public const string Builder = "financial-arrangement-builder-v1";
     public const string PrepaymentScenario = "financial-arrangement-prepayment-scenario-v1";
+    public const string PutScenario = "financial-arrangement-put-scenario-v1";
+    public const string RateShiftGrid = "financial-arrangement-rate-shift-grid-v1";
 }

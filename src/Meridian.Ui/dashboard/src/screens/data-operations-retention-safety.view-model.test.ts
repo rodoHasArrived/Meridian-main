@@ -79,6 +79,7 @@ describe("retention safety view model", () => {
     expect(configured.value).toBe("90 days");
     expect(configured.tone).toBe("default");
     expect(retentionAuthorityLabel("OperatorWhatIf")).toBe("What-if (not host policy)");
+    expect(retentionAuthorityLabel("OrphanCleanup")).toBe("Orphan cleanup (not a retention period)");
   });
 
   it("reports incomplete dependency coverage, including the no-source case, as danger", () => {

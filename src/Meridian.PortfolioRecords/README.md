@@ -43,6 +43,9 @@ Reconciliation readers can load an exact account set through one batched retaine
 optionally filtering to active breaks. PostgreSQL checks strict tenant ownership for the whole
 requested batch before returning any result. Readiness and workstation queues avoid querying
 every historical run individually; immutable run totals and original result outcomes remain history.
+Both fund-account services use `AccountReadinessAssembler` for readiness and margin issue decisions
+and `AccountOperationRules` for closed/suspended-account and backfill admission. Each backend loads
+its own account, sync, margin and open-break data.
 
 ## Purpose
 
@@ -60,14 +63,19 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   shared UI, and desktop/browser account-record workflows.
 - `FundAccounts/` - in-memory and PostgreSQL-backed fund-account services for account snapshots,
   statement intake, account readiness, provider-link sync history, reconciliation runs, and margin
-  snapshots.
+  snapshots. Shared account-operation rules normalize sync history and margin snapshots before each
+  backend applies its own atomic update mechanics. A different margin snapshot cannot replace an
+  existing snapshot at the same effective time.
 - `PrivateCapital/` - holder-side private-fund commitment register and source-reported lifecycle
   observations, including canonical CSV validation, reviewed import previews, correction history,
   and durable command receipts.
 
 Bank-statement file imports should enter through `IFundAccountService.IngestBankStatementAsync`
 after transport and CSV mapping validation; scheduled SFTP or API feed adapters should reuse that
-same service boundary rather than posting ledger entries directly.
+same service boundary rather than posting ledger entries directly. Tracked feed receipts preserve
+the superseded line evidence from the original delivery on replay. PostgreSQL receipts created
+before frozen line evidence was added can reconstruct it only when the source delivery was itself
+immutable; otherwise retrieval fails closed because its original authority cannot be proven.
 
 Runtime hosts and one-shot commands select the same account authority through Application's
 `PortfolioRecordsServiceRegistration`: PostgreSQL when fund-account persistence is configured,

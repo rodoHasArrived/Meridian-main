@@ -13,7 +13,7 @@ last_reviewed: 2026-05-20
 
 ## Purpose
 
-FSharp Trading contains the deterministic strategy lifecycle state machine and its C# interoperability boundary.
+FSharp Trading contains the deterministic strategy lifecycle, order transitions, price selection and backtest statistics.
 
 ## Layer responsibility
 
@@ -22,6 +22,12 @@ This layer decides lifecycle transitions without broker, storage, or UI side eff
 ## Key folders and files
 
 - `Meridian.FSharp.Trading.fsproj` - F# trading project boundary.
+- `FillRules.fs` - stop triggers, executable order types, and bar prices before slippage and market impact.
+- `SimulatedOrderRules.fs` - time in force, bracket sizing and one-cancels-the-other (OCO) reductions.
+- `PaperMatching.fs` - paper execution at the observed touch after trade-preferred stop activation.
+- `PaperPrices.fs` - quote, trade and bar fallbacks, midpoint and price envelope for paper execution.
+- `PerformanceStatistics.fs` - daily Sharpe and Sortino ratios, drawdown, recovery indices and Calmar.
+- `BrokerOrderRules.fs` - cumulative report reconciliation with locally authorized size limits.
 - `StrategyRunTypes.fs` and `StrategyLifecycleState.fs` - commands and lifecycle states.
 - `StrategyLifecycleTransitions.fs` - admission, completion, and recovery rules.
 - `Interop.fs` - structured transition verdicts and fault diagnostics for C# callers.

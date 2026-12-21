@@ -765,13 +765,13 @@ public static class PrometheusMetrics
     /// consumer reads a bounded sample buffer, so under sustained overload the trade series can
     /// undercount; the shortfall is visible as the publisher's dropped-sample count.
     /// </remarks>
-    public static void RecordTrade(string symbol, string? venue, decimal price, long size)
+    public static void RecordTrade(string symbol, string? venue, decimal price, decimal size)
     {
         var safeSymbol = GetSymbolLabel(symbol);
         var safeVenue = string.IsNullOrWhiteSpace(venue) ? "unknown" : venue;
         TradesBySymbol.WithLabels(safeSymbol, safeVenue).Inc();
         LastTradePrice.WithLabels(safeSymbol).Set((double)price);
-        TradeSizeDistribution.WithLabels(safeSymbol).Observe(size);
+        TradeSizeDistribution.WithLabels(safeSymbol).Observe((double)size);
     }
 
     /// <summary>

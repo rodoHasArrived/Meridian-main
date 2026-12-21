@@ -2,11 +2,27 @@
 
 # `ledger-contracts` data objects - page 6 of 9
 
-Objects 401-480 of 689. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 691. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemActionDto["IntercompanyAgreementWorkItemActionDto"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto["IntercompanyAgreementWorkItemDto"] {
+        +int? AgeDays
+        +Guid AgreementId
+        +int? AgreementVersion
+        +string CaseId
+        +int? DaysOverdue
+        +DateOnly? DueDate
+        +string FindingCode
+        +DateTimeOffset? FirstSeenAtUtc
+        +IReadOnlyList~IntercompanyAgreementWorkItemHistoryDto~ History
+        +bool IsCurrentlyObserved
+        +bool IsTracked
+        +DateTimeOffset? LastObservedAtUtc
+    }
     class Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto["IntercompanyAgreementWorkItemHistoryDto"] {
         +string Action
         +string Actor
@@ -543,13 +559,13 @@ classDiagram
         +string AccountPath
         +string ExternalAccount
     }
-    class Meridian_Contracts_Ledger_JournalFileAmountConventionDto["JournalFileAmountConventionDto"] {
-    }
-    class Meridian_Contracts_Ledger_JournalFileDecimalStyleDto["JournalFileDecimalStyleDto"] {
-    }
+    Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto
+    Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemStateDto
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemStateDto
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemHistoryDto --> Meridian_Contracts_Ledger_IntercompanyObligationSourceVersionDto
+    Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto
     Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueDto --> Meridian_Contracts_Ledger_IntercompanyGuaranteeDisclosureDto
+    Meridian_Contracts_Ledger_IntercompanyAgreementWorkQueueUpdateRequestDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemActionDto
     Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionRequest --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionDto
     Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationActionRequest --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationPartyDto
     Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationDto --> Meridian_Contracts_Ledger_IntercompanyBalanceConfirmationEventDto
@@ -583,6 +599,7 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyOverviewProposalsSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
     Meridian_Contracts_Ledger_IntercompanyOverviewProposalsSectionDto --> Meridian_Contracts_Ledger_IntercompanyProposalDto
     Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStateDto
+    Meridian_Contracts_Ledger_IntercompanyOverviewWorkItemsSectionDto --> Meridian_Contracts_Ledger_IntercompanyAgreementWorkItemDto
     Meridian_Contracts_Ledger_IntercompanyOverviewWorkItemsSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
     Meridian_Contracts_Ledger_IntercompanyProfileCoverageDto --> Meridian_Contracts_Ledger_IntercompanyObligationSourceVersionDto
     Meridian_Contracts_Ledger_IntercompanyProfileCoverageDto --> Meridian_Contracts_Ledger_IntercompanyProfileCoverageGapDto

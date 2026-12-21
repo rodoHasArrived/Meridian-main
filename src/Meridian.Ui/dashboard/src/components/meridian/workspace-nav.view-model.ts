@@ -24,6 +24,8 @@ import type { WorkspaceKey, WorkspaceSummary } from "@/types";
 import type { AppShellOperatorFocusItem } from "@/app-shell.workflow-continuity-types";
 
 export interface WorkspaceNavSubItemViewModel {
+  /** Catalog identity without operator scope or record selectors. */
+  destination: string;
   label: string;
   route: string;
   active: boolean;
@@ -160,6 +162,7 @@ export function buildWorkspaceNavViewModel(
       const subRoute = buildWorkspaceNavigationRoute(workspace.key, sub.route, operatingScope, search);
       const subScopeSummary = summarizeOperatingScopeForRoute(sub.route, operatingScope);
       return {
+        destination: sub.route,
         label: sub.label,
         route: subRoute,
         active: subActive,
@@ -186,6 +189,7 @@ export function buildWorkspaceNavViewModel(
         const groupActive = group.items.some((page) => page.active);
         const first = group.items[0]!;
         return {
+          destination: first.destination,
           label: group.label,
           route: first.route,
           active: groupActive,
@@ -302,6 +306,7 @@ function buildContextItems(
     const route = buildWorkspaceNavigationRoute(workspaceKey, sub.route, operatingScope, search);
     const scopeSummary = summarizeOperatingScopeForRoute(sub.route, operatingScope);
     return {
+      destination: sub.route,
       label: sub.label,
       route,
       active,
@@ -453,6 +458,7 @@ export function buildAccountingSectionNav(
     const items = group.items.map((page): WorkspaceNavSubItemViewModel => {
       const active = isAccountingNavigationItemActive(pathname, page);
       return {
+        destination: page.route,
         label: page.label,
         route: buildWorkspaceNavigationRoute("accounting", page.route, operatingScope, search),
         active,

@@ -74,6 +74,8 @@ by default.
 | Reporting | `reporting` | `src/Meridian.Storage/Reporting` |
 | Identity Scoped Access | `identity_access` | `src/Meridian.Identity` |
 | Operator Triage | `operator_triage` | `src/Meridian.Storage/Workstation` |
+| Reconciliation Casework | `reconciliation_casework` | `src/Meridian.Strategies/Services` (migrations in `src/Meridian.Storage/Reconciliation/Migrations`) |
+| Entity Master | `entity_master` | `src/Meridian.Storage/EntityMaster` |
 
 Do not add hand-maintained table counts to this page. The generated catalog and fingerprints are the
 reviewable current snapshot.
@@ -132,14 +134,14 @@ switch readers/writers, and contract in separate releases.
 
 ## Policy scope
 
-The initial policy set covers:
+The initial policy set covers (rule ids from `database/policies/schema-control.json` in brackets):
 
-- every business table has a primary key;
-- foreign-key leading columns have usable index coverage;
-- application objects do not drift into the `public` schema;
-- missing business-table comments are surfaced;
-- selected sensitive schemas surface row-level-security gaps;
-- legacy reapply migration modules remain visible until they can become append-only;
+- every business table has a primary key (`table-must-have-primary-key`);
+- foreign-key leading columns have usable index coverage (`foreign-key-must-be-indexed`);
+- application objects do not drift into the `public` schema (`no-public-schema`);
+- missing business-table comments are surfaced (`business-table-must-have-comment`);
+- selected sensitive schemas (`identity_access`, `reporting`) surface row-level-security gaps (`schema-rls-required`);
+- legacy reapply migration modules remain visible until they can become append-only (`legacy-reapply-migration`);
 - registered migration directories, filenames, checksums, and approved exceptions remain auditable.
 
 Policy configuration and reviewed waivers live under `database/policies/`. Rules belong there or in

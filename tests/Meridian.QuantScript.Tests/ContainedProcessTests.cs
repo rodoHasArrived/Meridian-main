@@ -260,6 +260,106 @@ public sealed class ContainedProcessTests
         description.Split("pid ").Should().HaveCount(4, "the shell and both sleepers are each listed once");
     }
 
+    // ── vfork address-space window ───────────────────────────────────────────
+    // The kernel wakes a vfork parent before the child installs its own address space, so for a
+    // moment /proc/<child>/stat reports the parent's resident memory. CI saw the QuantScript
+    // worker's baseline read the 2-4 GB testhost this way and trip the 512 MB worker limit.
+
+    private const int Observer = 100;
+    private const int Root = 200;
+    private const int Child = 300;
+    private const long PageSize = 4096;
+    private const long ObserverPages = 750_000; // about 3 GB: the testhost
+    private const long ChildPages = 10_000;     // about 40 MB: a freshly exec'd worker
+
+    [Fact]
+    public void ProcessTree_RootStillInTheObserversAddressSpace_ContributesNoResidentMemory()
+    {
+        var read = ContainedProcess.LinuxProcessTree.TryReadResourceSnapshot(
+            Root,
+            Observer,
+            pid => pid == Root ? Stat(pid, ObserverPages, userTicks: 3, kernelTicks: 4) : null,
+            _ => string.Empty,
+            (first, second) => (first, second) == (Observer, Root),
+            PageSize,
+            out var snapshot);
+
+        read.Should().BeTrue();
+        snapshot.ActiveProcessCount.Should().Be(1, "the child exists even before it leaves the parent's address space");
+        snapshot.CurrentMemoryBytes.Should().Be(0, "the resident pages are the observer's, not the child's");
+        snapshot.PeakMemoryBytes.Should().Be(0);
+    }
+
+    [Fact]
+    public void ProcessTree_DescendantStillInItsParentsAddressSpace_IsNotCountedTwice()
+    {
+        var breakdown = new List<(int ProcessId, long ResidentBytes)>();
+
+        var read = ContainedProcess.LinuxProcessTree.TryReadResourceSnapshot(
+            Root,
+            Observer,
+            pid => pid switch
+            {
+                Root => Stat(pid, ChildPages, 1, 1),
+                Child => Stat(pid, ChildPages, 1, 1),
+                _ => null,
+            },
+            pid => pid == Root ? $"{Child} " : string.Empty,
+            (first, second) => (first, second) == (Root, Child),
+            PageSize,
+            out var snapshot,
+            breakdown);
+
+        read.Should().BeTrue();
+        snapshot.ActiveProcessCount.Should().Be(2);
+        snapshot.CurrentMemoryBytes.Should().Be(ChildPages * PageSize);
+        breakdown.Should().Equal((Root, ChildPages * PageSize), (Child, 0L));
+    }
+
+    [Fact]
+    public void ProcessTree_ForkedDescendantWithItsOwnAddressSpace_IsCountedInFull()
+    {
+        var read = ContainedProcess.LinuxProcessTree.TryReadResourceSnapshot(
+            Root,
+            Observer,
+            pid => pid is Root or Child ? Stat(pid, ChildPages, 1, 1) : null,
+            pid => pid == Root ? Child.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty,
+            (_, _) => false,
+            PageSize,
+            out var snapshot);
+
+        read.Should().BeTrue();
+        snapshot.ActiveProcessCount.Should().Be(2);
+        snapshot.CurrentMemoryBytes.Should().Be(2 * ChildPages * PageSize, "a fork child's copy is its own memory");
+        snapshot.CpuTime.Should().BePositive();
+    }
+
+    [Fact]
+    public async Task SharesAddressSpace_Linux_DistinguishesTheCallerFromAnExecdChild()
+    {
+        if (!OperatingSystem.IsLinux() || !HasPosixShell())
+            return;
+
+        await using var contained = ContainedProcess.Start(ShellStartInfo("echo ready; sleep 120"));
+        (await contained.Process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)))
+            .Should().Be("ready");
+
+        ContainedProcess.LinuxProcessTree.SharesAddressSpace(Environment.ProcessId, Environment.ProcessId)
+            .Should().BeTrue("kcmp(KCMP_VM) of a process with itself is equal");
+        ContainedProcess.LinuxProcessTree.SharesAddressSpace(Environment.ProcessId, contained.Process.Id)
+            .Should().BeFalse("an exec'd child has its own address space");
+    }
+
+    private static string Stat(int pid, long residentPages, long userTicks, long kernelTicks)
+    {
+        // Fields 3..24 of /proc/<pid>/stat: state ppid pgrp session tty_nr tpgid flags minflt cminflt
+        // majflt cmajflt utime stime cutime cstime priority nice num_threads itrealvalue starttime
+        // vsize rss, followed by the remaining fields.
+        return string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{pid} (worker) S 1 1 1 0 -1 0 0 0 0 0 {userTicks} {kernelTicks} 0 0 20 0 1 0 1 1 {residentPages} 0 0 0");
+    }
+
     [Fact]
     public async Task GetResourceSnapshot_Linux_ExitedChildReportsNoActiveProcesses()
     {

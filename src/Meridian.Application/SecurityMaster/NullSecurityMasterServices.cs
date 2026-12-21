@@ -1,5 +1,6 @@
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
+using Meridian.Infrastructure.Adapters.Polygon;
 
 namespace Meridian.Application.SecurityMaster;
 
@@ -309,13 +310,21 @@ public sealed class NullSecurityMasterImportService : ISecurityMasterImportServi
 }
 
 /// <summary>
-/// No-op trading-parameter backfill service used when Security Master is not configured.
+/// Reports that backfill cannot run when Security Master is unavailable.
 /// </summary>
-public sealed class NullTradingParametersBackfillService : Meridian.Infrastructure.Adapters.Polygon.ITradingParametersBackfillService
+public sealed class NullTradingParametersBackfillService : ITradingParametersBackfillService
 {
-    public Task BackfillAllAsync(string initiatedBy, CancellationToken ct = default) => Task.CompletedTask;
+    public Task<TradingParametersBackfillReport> BackfillAllAsync(string initiatedBy, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(new TradingParametersBackfillReport([], "Security Master is unavailable."));
+    }
 
-    public Task BackfillTickerAsync(string ticker, Guid securityId, string initiatedBy, CancellationToken ct = default) => Task.CompletedTask;
+    public Task<TradingParametersBackfillResult> BackfillTickerAsync(string ticker, Guid securityId, string initiatedBy, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(new TradingParametersBackfillResult(securityId, ticker, TradingParametersBackfillOutcome.Unavailable));
+    }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

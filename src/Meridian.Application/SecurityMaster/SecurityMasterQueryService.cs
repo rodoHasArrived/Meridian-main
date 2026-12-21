@@ -313,6 +313,8 @@ public sealed class SecurityMasterQueryService :
             IsShortable = ReadBool(common, "isShortable"),
             IsEasyToBorrow = ReadBool(common, "isEasyToBorrow"),
             IsFractionable = ReadBool(common, "isFractionable"),
+            RoundLotSize = common.TryGetProperty("roundLotSize", out var lot) && lot.ValueKind == System.Text.Json.JsonValueKind.Number
+                && lot.TryGetInt32(out var size) && size > 0 ? size : null,
             MinimumOrderSize = ReadDecimal(common, "minimumOrderSize"),
             MinimumTradeIncrement = ReadDecimal(common, "minimumTradeIncrement"),
             PriceIncrement = ReadDecimal(common, "priceIncrement")

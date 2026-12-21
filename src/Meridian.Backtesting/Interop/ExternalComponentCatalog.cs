@@ -166,5 +166,22 @@ public static class ExternalComponentCatalog
         UpstreamCommit = "8d37eb82315f2c806a82cf467a72e335c78bdda8"
     };
 
-    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, LeanUsEquityFeeModels, PublicCryptoFees, BinanceSpotFees, LeanEquityLimitFill, LeanEquityStopFill, LeanDayTimeInForce, NautilusTrader];
+    /// <summary>
+    /// Technical and market-breadth indicators ported from LEAN's <c>Indicators</c> directory into
+    /// QuantScript (<c>LeanIndicatorExtensions</c>, <c>MarketBreadth</c>) where Skender.Stock.Indicators
+    /// has no equivalent. <c>IndicatorCatalog</c> lists each one with its upstream file.
+    /// </summary>
+    public static ExternalComponentDescriptor LeanIndicators { get; } = new(
+        Id: "quantconnect.lean.indicators",
+        DisplayName: "QuantConnect LEAN indicators (selected ports)",
+        UpstreamRepository: "https://github.com/QuantConnect/Lean",
+        UpstreamPath: "Indicators",
+        PinnedVersion: null,
+        UpstreamCommit: "8d37eb82315f2c806a82cf467a72e335c78bdda8",
+        License: "Apache-2.0",
+        Mechanism: ExternalIntegrationMechanism.SelectiveSourcePort,
+        ModifiedByMeridian: true,
+        RequiresOperatorInstall: false);
+
+    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, LeanUsEquityFeeModels, PublicCryptoFees, BinanceSpotFees, LeanEquityLimitFill, LeanEquityStopFill, LeanDayTimeInForce, NautilusTrader, LeanIndicators];
 }

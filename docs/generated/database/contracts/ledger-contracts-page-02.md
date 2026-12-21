@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 2 of 9
 
-Objects 81-160 of 689. References crossing pages remain available in the dependency manifest.
+Objects 81-160 of 691. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -402,6 +402,14 @@ classDiagram
         +AccountingRulesStudioDto? RulesStudio
         +IReadOnlyList~AccountingRuleTestCaseDto~ RuleTestCases
     }
+    class Meridian_Contracts_Ledger_AccountingEconomicComponentDefinitionDto["AccountingEconomicComponentDefinitionDto"] {
+        +string ComponentId
+        +string DisplayName
+        +string Meaning
+    }
+    class Meridian_Contracts_Ledger_AccountingEconomicComponents["AccountingEconomicComponents"] {
+        +IReadOnlyList~AccountingEconomicComponentDefinitionDto~ Definitions
+    }
     class Meridian_Contracts_Ledger_AccountingJournalPreviewLineDto["AccountingJournalPreviewLineDto"] {
         +string AccountName
         +string AccountPath
@@ -537,20 +545,6 @@ classDiagram
         +string RulePackVersion
         +IReadOnlyList~AccountingPolicyRuleDto~ Rules
     }
-    class Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionBasisDto["AccountingPolicyRuleSelectionBasisDto"] {
-    }
-    class Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto["AccountingPolicyRuleSelectionDto"] {
-        +AccountingPolicyRuleSelectionBasisDto Basis
-        +IReadOnlyList~string~ CandidateRuleIds
-        +AccountingPolicyRuleSelectionOutcomeDto Outcome
-        +string PolicyId
-        +string PolicyVersion
-        +string Reason
-        +AccountingPolicyRuleSelectionRequestDto Request
-        +AccountingPolicyRuleDto? Rule
-        +string? RulePackId
-        +string? RulePackVersion
-    }
     Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptKind
     Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation --> Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt
     Meridian_Contracts_AccountingSystem_TrialBalanceFileAcceptRequestDto --> Meridian_Contracts_AccountingSystem_TrialBalanceFileRequestDto
@@ -599,6 +593,7 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingConfigurationWorkspaceDto --> Meridian_Contracts_Ledger_AccountingActionAuditEventDto
     Meridian_Contracts_Ledger_AccountingConfigurationWorkspaceDto --> Meridian_Contracts_Ledger_AccountingConfigurationStatusDto
     Meridian_Contracts_Ledger_AccountingConfigurationWorkspaceDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
+    Meridian_Contracts_Ledger_AccountingEconomicComponents --> Meridian_Contracts_Ledger_AccountingEconomicComponentDefinitionDto
     Meridian_Contracts_Ledger_AccountingJournalTemplatePreviewDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
     Meridian_Contracts_Ledger_AccountingJournalTemplatePreviewDto --> Meridian_Contracts_Ledger_AccountingJournalPreviewLineDto
     Meridian_Contracts_Ledger_AccountingPolicyComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyComparisonFindingDto
@@ -615,12 +610,9 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingPolicyResolutionExplanationDto --> Meridian_Contracts_Ledger_AccountingPolicyResolutionCandidateDto
     Meridian_Contracts_Ledger_AccountingPolicyResolutionExplanationDto --> Meridian_Contracts_Ledger_AccountingPolicyResolutionOutcomeDto
     Meridian_Contracts_Ledger_AccountingPolicyRoutingImpactDto --> Meridian_Contracts_Ledger_AccountingPolicyRoutingChangeDto
-    Meridian_Contracts_Ledger_AccountingPolicyRoutingImpactDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyFieldChangeDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyGovernanceEffectDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleChangeKindDto
     Meridian_Contracts_Ledger_AccountingPolicyRuleComparisonDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleDto
     Meridian_Contracts_Ledger_AccountingPolicyRulePackDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleDto
-    Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleDto
-    Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleSelectionBasisDto
 ```

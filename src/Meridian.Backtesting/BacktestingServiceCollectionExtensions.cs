@@ -145,10 +145,14 @@ public static class BacktestingServiceCollectionExtensions
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderScanService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
             resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderReportedFactSource(
+            sp.GetService<Meridian.Contracts.EntityMaster.IEntityMasterStore>(),
+            sp.GetService<Meridian.Storage.SecurityMaster.IEdgarReferenceDataStore>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryService(
             resolveDataRoot(sp),
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderReferenceService>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>(),
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderReportedFactSource>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryStore(resolveDataRoot(sp), sp.GetService<TimeProvider>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderDiscoveryMonitorService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderDiscoveryService>(),

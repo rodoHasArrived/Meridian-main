@@ -1,3 +1,6 @@
+import { useEffect } from "react";
+import { recordKey, usePersonalDesk } from "./personal-workstation";
+import { Button } from "@/components/ui/button";
 import { ArrowLeft, ChevronRight, X } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -34,11 +37,22 @@ export function RecordIdentitySpine({
   showName?: boolean;
 }) {
   const { pathname } = useLocation();
+  const desk = usePersonalDesk();
+  const visit = desk?.visit;
+  const origin = context?.origin;
+  const { kind, id, name } = record;
+  useEffect(() => {
+    if (origin && id) visit?.({ kind, id, label: name, workspaceHref: origin });
+  }, [visit, origin, kind, id, name]);
+  const shortcut = origin && id ? { kind, id, label: name, workspaceHref: origin } : null;
+  const pinned = shortcut && desk?.starred.some(item => recordKey(item) === recordKey(shortcut));
   return (
     <section className="record-identity-spine" aria-label={`${kindLabels[record.kind]} identity`}>
       {showName || !record.identifier ? <RecordName record={record} /> : null}
       <IdentityFacts record={record} />
       <RecordTechnicalIdentity record={record} />
+      {desk && shortcut && <Button size="sm" variant="ghost" aria-pressed={Boolean(pinned)}
+        onClick={() => desk.toggleRecord(shortcut)}>{pinned ? "Remove from favorites" : "Favorite this record"}</Button>}
       {context ? <RelatedWork context={context} pathname={pathname} /> : null}
     </section>
   );

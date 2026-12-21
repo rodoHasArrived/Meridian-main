@@ -89,7 +89,7 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspace : Observabl
 
     private Task LoadAsync() => RunAsync(async token =>
     {
-        var book = ParseId(LedgerBook, "Ledger book");
+        var book = IntercompanyWorkspaceInput.ParseId(LedgerBook, "Ledger book");
         var date = Date(AsOf);
         Clear();
         StatusText = "Reading posted balances and retained confirmations…";
@@ -115,7 +115,7 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspace : Observabl
 
     private Task ProposeAsync() => RunAsync(async token =>
     {
-        var profile = ParseId(SelectedProfile, "Accounting profile");
+        var profile = IntercompanyWorkspaceInput.ParseId(SelectedProfile, "Accounting profile");
         var request = new ProposeIntercompanyBalanceConfirmationRequest(Identity($"propose|{profile:D}|{_loadedAsOf:yyyy-MM-dd}"), profile, _loadedAsOf);
         Require(await _client.ProposeBalanceConfirmationAsync(request, token));
         RetireIdentity();
@@ -243,7 +243,6 @@ public sealed partial class IntercompanyBalanceConfirmationWorkspace : Observabl
             409 => response.ErrorMessage ?? "The confirmation or its balances changed. Load it again.",
             _ => response.ErrorMessage ?? "Balance confirmation is unavailable."
         });
-    private static Guid ParseId(string value, string label) => Guid.TryParse(value?.Trim(), out var id) && id != Guid.Empty ? id : throw new InvalidOperationException($"{label} must be a valid nonempty ID.");
     private static DateOnly Date(string value) => DateOnly.TryParseExact(value?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
         ? date : throw new InvalidOperationException("The confirmation date must use yyyy-MM-dd.");
 

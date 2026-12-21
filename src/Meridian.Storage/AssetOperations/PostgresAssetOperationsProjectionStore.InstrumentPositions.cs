@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.AssetOperations;
 using Npgsql;
+using static Meridian.Storage.AssetOperations.InstrumentPositionProjectionRules;
 
 namespace Meridian.Storage.AssetOperations;
 
@@ -113,7 +114,9 @@ public sealed partial class PostgresAssetOperationsProjectionStore
 
         var states = await ReadPositionStatesAsync(connection, transaction, positionId, null, ct)
             .ConfigureAwait(false);
-        var hydrated = HydratePosition(position, states);
+        var lineages = await ReadPositionLineagesAsync(connection, transaction, [positionId], null, ct)
+            .ConfigureAwait(false);
+        var hydrated = HydratePosition(position, states, lineages);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return hydrated;
     }
@@ -183,13 +186,15 @@ public sealed partial class PostgresAssetOperationsProjectionStore
                     null,
                     ct)
                 .ConfigureAwait(false);
-            var replay = HydratePosition(persistedPosition!, replayStates);
+            var replayLineages = await ReadPositionLineagesAsync(connection, transaction, [normalizedPosition.PositionId], null, ct)
+                .ConfigureAwait(false);
+            var replay = HydratePosition(persistedPosition!, replayStates, replayLineages);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
             return replay;
         }
 
-        ValidateRoleTransition(persistedRole, role);
-        ValidatePositionTransition(persistedPosition, normalizedPosition, expectedVersion);
+        ValidateRoleTransition(persistedRole, role, requireConsecutiveVersion: true);
+        ValidateDedicatedPositionVersion(persistedPosition, normalizedPosition, expectedVersion);
         ValidatePositionIdentity(persistedPosition, normalizedPosition);
         await EnsureRoleCoversPositionsAsync(
             connection,
@@ -234,6 +239,12 @@ public sealed partial class PostgresAssetOperationsProjectionStore
                 .ConfigureAwait(false);
         }
 
+        if (lineage is not null)
+        {
+            await AppendProjectionLineageAsync(connection, transaction, normalizedPosition.PositionId, lineage, ct)
+                .ConfigureAwait(false);
+        }
+
         var retainedStates = await ReadPositionStatesAsync(
                 connection,
                 transaction,
@@ -241,7 +252,9 @@ public sealed partial class PostgresAssetOperationsProjectionStore
                 null,
                 ct)
             .ConfigureAwait(false);
-        var result = HydratePosition(normalizedPosition, retainedStates);
+        var retainedLineages = await ReadPositionLineagesAsync(connection, transaction, [normalizedPosition.PositionId], null, ct)
+            .ConfigureAwait(false);
+        var result = HydratePosition(normalizedPosition, retainedStates, retainedLineages);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return result;
     }
@@ -290,16 +303,14 @@ public sealed partial class PostgresAssetOperationsProjectionStore
                 asOfDate,
                 ct)
             .ConfigureAwait(false);
+        var lineages = await ReadPositionLineagesAsync(connection, transaction, positionIds, asOfDate, ct)
+            .ConfigureAwait(false);
         var hydratedPositions = positions
             .Select(position => HydratePosition(
                 position,
                 states.Where(state => state.PositionId == position.PositionId),
-                asOfDate))
+                lineages))
             .ToArray();
-        // Keep explicitly retained accounting-preparation lineage even when hydration selects an
-        // older economic state's lineage. Those source facts do not replace economic amounts.
-        var lineages = BuildLineageHistory(positions, states)
-            .Where(lineage => asOfDate is null || lineage.ProjectionAsOfDate <= asOfDate.Value).ToArray();
 
         return new InstrumentPositionProjectionSnapshot(
             securityId,
@@ -573,101 +584,6 @@ public sealed partial class PostgresAssetOperationsProjectionStore
         }
     }
 
-    private static void ValidateRoleTransition(InstrumentRoleDto? persisted, InstrumentRoleDto incoming)
-    {
-        if (persisted is null)
-        {
-            return;
-        }
-
-        if (persisted.SecurityId != incoming.SecurityId ||
-            !InstrumentPositionProjectionRules.ExactTextEquals(persisted.OwnerScopeId, incoming.OwnerScopeId) ||
-            !InstrumentPositionProjectionRules.ExactTextEquals(persisted.OwnerScopeKind, incoming.OwnerScopeKind) ||
-            !InstrumentPositionProjectionRules.ExactTextEquals(persisted.RoleKind, incoming.RoleKind))
-        {
-            throw new InvalidOperationException("Instrument role identity and owner scope are immutable.");
-        }
-
-        if (!PayloadEquals(persisted, incoming) && incoming.Version != persisted.Version + 1)
-        {
-            throw new InvalidOperationException(
-                $"Instrument role '{incoming.RoleId:D}' expected next version {persisted.Version + 1}.");
-        }
-    }
-
-    private static void ValidateCompatibilityRoleTransition(
-        InstrumentRoleDto? persisted,
-        InstrumentRoleDto incoming)
-    {
-        if (persisted is null)
-        {
-            return;
-        }
-
-        if (persisted.SecurityId != incoming.SecurityId ||
-            !InstrumentPositionProjectionRules.ExactTextEquals(persisted.OwnerScopeId, incoming.OwnerScopeId) ||
-            !InstrumentPositionProjectionRules.ExactTextEquals(persisted.OwnerScopeKind, incoming.OwnerScopeKind) ||
-            !InstrumentPositionProjectionRules.ExactTextEquals(persisted.RoleKind, incoming.RoleKind))
-        {
-            throw new InvalidOperationException("Instrument role identity and owner scope are immutable.");
-        }
-
-        if (!PayloadEquals(persisted, incoming) && incoming.Version <= persisted.Version)
-        {
-            throw new InvalidOperationException(
-                $"Instrument role '{incoming.RoleId:D}' requires a strictly newer compatibility version.");
-        }
-    }
-
-    private static void ValidatePositionTransition(
-        BookPositionDto? persisted,
-        BookPositionDto incoming,
-        long expectedVersion)
-    {
-        if (persisted is null)
-        {
-            if (expectedVersion != 0 || incoming.Version != 1)
-            {
-                throw new InvalidOperationException("New book positions require ExpectedVersion 0 and Version 1.");
-            }
-
-            return;
-        }
-
-        if (persisted.Version != expectedVersion || incoming.Version != expectedVersion + 1)
-        {
-            throw new InvalidOperationException(
-                $"Book position '{incoming.PositionId:D}' is stale. Persisted version is {persisted.Version}; expected {expectedVersion}.");
-        }
-    }
-
-    private static void ValidateCompatibilityPositionTransition(
-        BookPositionDto? persisted,
-        BookPositionDto incoming)
-    {
-        if (persisted is null || PayloadEquals(persisted, incoming))
-        {
-            return;
-        }
-
-        if (incoming.Version <= persisted.Version)
-        {
-            throw new InvalidOperationException(
-                $"Book position '{incoming.PositionId:D}' is stale; expected next version {persisted.Version + 1}.");
-        }
-    }
-
-    private static void ValidateCompatibilityStateVersion(
-        BookPositionDto position,
-        PositionEconomicStateDto state)
-    {
-        if (state.Version != position.Version && state.Version != checked(position.Version + 1))
-        {
-            throw new InvalidOperationException(
-                "Compatibility economic-state writes must match the position version or its immediate successor.");
-        }
-    }
-
     private static void ValidatePositionIdentity(BookPositionDto? persisted, BookPositionDto incoming)
     {
         if (persisted is null)
@@ -675,61 +591,58 @@ public sealed partial class PostgresAssetOperationsProjectionStore
             return;
         }
 
-        if (persisted.SecurityId != incoming.SecurityId ||
-            persisted.RoleId != incoming.RoleId ||
-            persisted.BookContext.LedgerBookId != incoming.BookContext.LedgerBookId ||
-            persisted.BookContext.FundStructureNodeId != incoming.BookContext.FundStructureNodeId ||
-            !InstrumentPositionProjectionRules.ExactTextEquals(
-                persisted.BookContext.FundProfileId,
-                incoming.BookContext.FundProfileId) ||
-            persisted.BookContext.FundStructureNodeKind != incoming.BookContext.FundStructureNodeKind ||
-            !InstrumentPositionProjectionRules.ExactTextEquals(persisted.PositionSide, incoming.PositionSide))
+        if (!SamePositionIdentity(persisted, incoming))
         {
             throw new InvalidOperationException("Book-position security, role, book, owner scope, and side are immutable.");
         }
     }
 
-    private static BookPositionDto HydratePosition(
-        BookPositionDto position,
-        IEnumerable<PositionEconomicStateDto> states,
-        DateOnly? asOfDate = null)
+    private async Task<IReadOnlyList<ProjectionLineageDto>> ReadPositionLineagesAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        Guid[] positionIds,
+        DateOnly? asOfDate,
+        CancellationToken ct)
     {
-        var current = states
-            .OrderByDescending(static state => state.AsOfDate)
-            .ThenByDescending(static state => state.Version)
-            .ThenByDescending(static state => state.EconomicStateId)
-            .FirstOrDefault();
-        var positionLineage = position.ProjectionLineage;
-        if (asOfDate is DateOnly cutoff && positionLineage?.ProjectionAsOfDate > cutoff)
-        {
-            positionLineage = null;
-        }
-
-        return position with
-        {
-            CurrentEconomicState = current,
-            ProjectionLineage = current?.ProjectionLineage ?? positionLineage
-        };
-    }
-
-    private static IReadOnlyList<ProjectionLineageDto> BuildLineageHistory(
-        IReadOnlyList<BookPositionDto> positions,
-        IReadOnlyList<PositionEconomicStateDto> states)
-        => positions
-            .Select(static position => position.ProjectionLineage)
-            .Concat(states.Select(static state => state.ProjectionLineage))
-            .Where(static lineage => lineage is not null)
-            .Cast<ProjectionLineageDto>()
-            .DistinctBy(static lineage => lineage.ProjectionRunId)
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"select payload::text from {Qualified("position_projection_lineages")} " +
+            "where position_id = any(@position_ids)" +
+            (asOfDate is null ? string.Empty : " and projection_as_of_date <= @as_of") + ";";
+        command.Parameters.AddWithValue("position_ids", positionIds);
+        if (asOfDate is DateOnly asOf)
+            command.Parameters.AddWithValue("as_of", asOf);
+        return (await ReadPayloadsAsync<ProjectionLineageDto>(command, ct).ConfigureAwait(false))
             .OrderBy(static lineage => lineage.ProjectionAsOfDate)
             .ThenBy(static lineage => lineage.GeneratedAtUtc)
             .ThenBy(static lineage => lineage.ProjectionRunId)
             .ToArray();
+    }
+
+    private async Task AppendProjectionLineageAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        Guid positionId,
+        ProjectionLineageDto lineage,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            insert into {Qualified("position_projection_lineages")}
+                (projection_run_id, position_id, projection_as_of_date, payload)
+            values (@run_id, @position_id, @as_of, @payload::jsonb)
+            on conflict (projection_run_id) do nothing;
+            """;
+        command.Parameters.AddWithValue("run_id", lineage.ProjectionRunId);
+        command.Parameters.AddWithValue("position_id", positionId);
+        command.Parameters.AddWithValue("as_of", lineage.ProjectionAsOfDate);
+        command.Parameters.AddWithValue("payload", JsonSerializer.Serialize(lineage, JsonOptions));
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
 
     private static bool PayloadEquals<T>(T left, T right)
-        => JsonElement.DeepEquals(
-            JsonSerializer.SerializeToElement(left, JsonOptions),
-            JsonSerializer.SerializeToElement(right, JsonOptions));
+        => InstrumentPositionProjectionRules.PayloadEquals(left, right);
 
     private static async Task<T?> ReadPayloadAsync<T>(NpgsqlCommand command, CancellationToken ct)
     {

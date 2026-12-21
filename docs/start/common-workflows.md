@@ -9,6 +9,9 @@ workflow gives a starting point, prerequisites and links to the owning procedure
 examples from the repository root. For installed launch, preflight and recovery, use
 [Operator Documentation](../operators/README.md).
 
+Browser paths such as `/strategy/designer` below are relative to the workstation. In the host
+address bar use `/workstation/strategy/designer`. API paths start at the host root.
+
 Use the [CLI Reference](../reference/cli-reference.md) for options, handler boundaries and
 known gaps in the host help.
 
@@ -99,19 +102,32 @@ When the provider flag is omitted, the request takes `Backfill.Provider` from co
 for the sources that can serve your request. Inspect stored data with `--symbol-status AAPL` or
 `--query summary`.
 
-Preview a CSV before appending bars. The preview leaves stored bars intact and prints a plan hash
-that the append must quote.
+Stooq returns daily CSV data. The adapter records an **unknown adjustment basis**. Do not
+assume raw prices or independently apply dividends and splits. Check expected sessions and
+the [provider limits](../reference/provider-capability-matrix.md#stooq-daily-history) before using the series.
+
+### Preview a synthetic file without a provider
+
+After the [Debug build](README.md#net-setup), run this Bash example from the repository root.
+It creates a temporary CSV and plans an import against a fresh data root. Keep the preview flag
+in place. Omitting it can write bars.
 
 ```bash
-dotnet run --project src/Meridian/Meridian.csproj -- \
-  --import-bars-csv ./bars/sample.csv --import-bars-symbol SAMPLE \
-  --import-bars-price-basis split-adjusted --import-bars-preview
+sample=$(mktemp -d)
+cat > "$sample/bars.csv" <<'CSV'
+Date,Open,High,Low,Close,Volume,PriceBasis
+2025-01-02,100,103,99,102,1200,raw
+2025-01-03,102,104,101,103,1500,raw
+CSV
+dotnet run --no-build --project src/Meridian/Meridian.csproj -- \
+  --import-bars-csv "$sample/bars.csv" --import-bars-symbol SAMPLE \
+  --import-bars-data-root "$sample/store" --import-bars-preview
 ```
 
-**Financial semantics:** state the price basis (`raw`, `split-adjusted`, `dividend-adjusted`,
-`fully-adjusted`) whenever you know it. The importer uses a consistent CSV `PriceBasis` column if the flag is absent
-and rejects a conflicting explicit basis. Basis is `unknown` if neither source supplies it. Mixing
-bases can distort returns around corporate actions. Treat a missing expected trading session as a coverage gap.
+Expect **Raw**, two incoming and two new sessions, no revisions, a source SHA-256 and a plan
+hash. No bars are appended. The two rows exercise the parser only. They establish neither
+market coverage nor a usable research window. Before applying a real plan, check the
+[CSV field defaults and revision rules](../reference/cli-reference.md#daily-bar-import-decisions).
 
 **Owners:** [Provider backfill operations](../operators/provider-backfill-operations.md),
 [data uniformity](../reference/data-uniformity.md).
@@ -126,6 +142,10 @@ completed paper strategy run to inspect.
 | --- | --- | --- |
 | Strategy Builder | `POST /api/workstation/strategy/builder/run-backtest` | Nothing. It returns results with no run ID. Record the result as research evidence to keep it. |
 | Strategy Designer | `POST /api/workstation/strategy/designer/run-backtest` | A strategy run with a `runId`, the strategy version hash and a data snapshot hash. |
+
+For a retained result, [investigate the run](../operators/strategy-run-evidence.md) before
+comparing Portfolio with posted books. Check for missing fills and an initial loss even when
+the first chart point is the first observation.
 
 Both need `ManageStrategies`. The Designer path accepts one symbol from the daily equity bars
 dataset, a completed historical window of at most 366 days, and one run at a time. List retained
@@ -177,7 +197,7 @@ counts first. Select a peak, trough or recovery date to see every peer at that p
 Use arrow keys and Enter on either plot. The slider includes dates between plotted points.
 An earlier source date means the last value was carried forward.
 
-The shared window starts each equity index at 100. A fall from 200 to 100 is a −50% drawdown.
+The shared window starts each equity index at 100. This differs from the [native run peak](../operators/strategy-run-evidence.md#check-the-first-loss), which can include opening capital before the first observation. A fall from 200 to 100 is a −50% drawdown.
 The reported full-run drawdown below is an amount in the run's own units. Currency is unspecified.
 Cash movements can affect the index. Review **Run sources and calculation basis** before
 drawing conclusions. Missing observations can hide losses or recoveries.

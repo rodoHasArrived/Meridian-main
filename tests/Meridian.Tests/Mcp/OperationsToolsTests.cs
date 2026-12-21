@@ -59,6 +59,22 @@ public sealed class OperationsToolsTests
     }
 
     [Fact]
+    public async Task BlankOptionalFilters_AreTreatedAsAbsent_LikeEveryOtherOptionalFilter()
+    {
+        // Clients often send "" for an optional argument left empty. status and objectKind used to
+        // reject it as an unsupported value while team, assignee and the others ignored it.
+        var handler = new RecordingHandler(HttpStatusCode.OK, "[]");
+        var tools = CreateTools(handler);
+
+        await tools.ListReconciliationBreaksAsync(status: "", team: " ");
+        await tools.SearchAuditTrailAsync(searchText: "override", objectKind: " ");
+
+        handler.Requests.Select(request => request.Uri.PathAndQuery).Should().Equal(
+            "/api/workstation/reconciliation/break-queue",
+            "/api/execution/audit/search?searchText=override&limit=100");
+    }
+
+    [Fact]
     public async Task Tools_RefuseFiltersTheServerWouldIgnore_WithoutCallingIt()
     {
         var handler = new RecordingHandler(HttpStatusCode.OK, "[]");
