@@ -1294,11 +1294,16 @@ public static partial class SecurityMasterEndpoints
             {
                 openConflicts = (await conflictService.GetOpenConflictsAsync(ct).ConfigureAwait(false)).Count;
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException or System.Data.Common.DbException or OperationCanceledException)
             {
-                ct.ThrowIfCancellationRequested();
+                // A transport timeout can cancel the lookup while the caller is still connected.
                 app.Logger.LogWarning(ex, "Live conflicts unavailable. Reporting retained Security Master import outcomes.");
             }
+            ct.ThrowIfCancellationRequested();
             var snapshot = ingestStatusService.GetSnapshot();
             var response = ToIngestStatusResponse(snapshot, openConflicts);
             response.PendingRebuildConflictChecks = app.Services.GetService<AppSecurityMaster.Rebuild.SecurityMasterRebuildOrchestrator>()?.PendingConflictChecks;
