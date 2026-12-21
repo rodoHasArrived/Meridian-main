@@ -16,6 +16,44 @@ namespace Meridian.Tests.Execution;
 public sealed partial class OrderFillProcessorTests
 {
     [Fact]
+    public async Task ReplayedCumulativeAverage_RetriesTheOriginalDerivedIncrementAfterHandoffFailure()
+    {
+        var order = CreateOrder("average-replay");
+        var average = CreateReport(order.OrderId) with { FillPriceIsCumulativeAverage = true, FillPrice = 165m };
+        var derived = average with { FillPriceIsCumulativeAverage = false, FillPrice = 175m };
+        var publisher = new RecordingPublisher();
+        var processor = CreateProcessor(order, new FailFirstPortfolioRead(), publisher, null, out _);
+
+        await Assert.ThrowsAsync<AccountingHandoffException>(
+            () => processor.ProcessAsync(null, derived, 4m, order, average));
+        Assert.Equal(6m, Assert.Single(processor.GetExposureReservations()).Quantity);
+        await processor.ProcessAsync(null, average, 10m, order);
+        await processor.ProcessAsync(null, average, 10m, order);
+
+        var trade = Assert.Single(publisher.Events);
+        Assert.Equal(6m, trade.FilledQuantity);
+        Assert.Equal(1_050m, trade.GrossValue);
+        Assert.Empty(processor.GetIncompleteOrderIds());
+    }
+
+    [Fact]
+    public void ConcurrentIdenticalAcknowledgementAndStreamReport_ReserveOnceUntilBothRelease()
+    {
+        var order = CreateOrder("concurrent-fill");
+        var processor = CreateProcessor(order, new PaperTradingPortfolio(100_000m), new RecordingPublisher(), null, out _);
+        var report = CreateReport(order.OrderId);
+        processor.ReservePending(report);
+        processor.ReservePending(report with { });
+        Assert.Single(processor.GetExposureReservations());
+        processor.ReleasePending(report);
+        Assert.Single(processor.GetExposureReservations());
+        Assert.Contains(order.OrderId, processor.GetIncompleteOrderIds());
+        processor.ReleasePending(report);
+        Assert.Empty(processor.GetExposureReservations());
+        Assert.Empty(processor.GetIncompleteOrderIds());
+    }
+
+    [Fact]
     public async Task PortfolioFailure_KeepsPreciseExposureAndOwnershipUntilApplicationSucceeds()
     {
         var order = CreateOrder("partially-applied") with

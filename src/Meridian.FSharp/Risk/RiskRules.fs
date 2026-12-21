@@ -3,23 +3,44 @@ module Meridian.FSharp.Risk.RiskRules
 open Meridian.Execution.Sdk
 open Meridian.FSharp.Risk.RiskTypes
 
+/// Reserve the units that could execute alongside this order. Opposite-side orders
+/// might be cancelled, amendment probes replace their original order, and dollar-sized
+/// orders carry a placeholder quantity. Only the largest exit of each OCO group can fill.
+let workingQuantity (request: OrderRequest) (orders: System.Collections.Generic.IReadOnlyList<OrderState>) =
+    let isBuy = request.Side = OrderSide.Buy
+    let mutable working = 0m
+    let mutable exits: System.Collections.Generic.Dictionary<string, decimal> = null
+    for order in orders do
+        if System.String.Equals(order.Symbol, request.Symbol, System.StringComparison.OrdinalIgnoreCase)
+           && ((order.Side = OrderSide.Buy) = isBuy)
+           && (System.String.IsNullOrEmpty request.ClientOrderId || order.OrderId <> request.ClientOrderId)
+           && order.RoutedNotional.GetValueOrDefault() <= 0m then
+            let remaining = abs order.Quantity - abs order.FilledQuantity
+            if remaining > 0m then
+                if System.String.IsNullOrEmpty order.ParentOrderId then
+                    working <- working + remaining
+                else
+                    if isNull exits then
+                        exits <- System.Collections.Generic.Dictionary(System.StringComparer.Ordinal)
+                    match exits.TryGetValue order.ParentOrderId with
+                    | true, largest when largest >= remaining -> ()
+                    | _ -> exits[order.ParentOrderId] <- remaining
+    if not (isNull exits) then
+        for amount in exits.Values do
+            working <- working + amount
+    if isBuy then working else -working
+
+/// Wire enums can contain unknown numeric values. The gateway routes every non-buy as a sell.
+let projectedPosition (ctx: RiskContext) =
+    let delta = if ctx.Request.Side = OrderSide.Buy then ctx.Request.Quantity else -ctx.Request.Quantity
+    ctx.CurrentPositionQuantity + delta
+
 let positionLimit (ctx: RiskContext) : RiskDecision =
     match ctx.MaxPositionSize with
     | None -> Approve
     | Some maxPositionSize ->
-        // Anything that is not a Buy is oriented as a sell, rather than matched exhaustively
-        // against Sell alone. OrderSide is an enum over the wire and System.Text.Json accepts
-        // undefined numeric values, so a third value can reach here — and it does not route as
-        // "neither": AlpacaBrokerageGateway maps every non-Buy value to "sell". A neutral arm
-        // would contribute zero to this projection, so a real short would pass the position
-        // ceiling as though it changed nothing. Measure what routes.
-        let signedQuantity =
-            match ctx.Request.Side with
-            | OrderSide.Buy -> ctx.Request.Quantity
-            | _ -> -ctx.Request.Quantity
-
         let currentQuantity = ctx.CurrentPositionQuantity
-        let projectedQuantity = currentQuantity + signedQuantity
+        let projectedQuantity = projectedPosition ctx
 
         // A position already over the cap (after a limit was tightened, or a fill outside this
         // gate) must still be unwindable in steps. An order that shrinks the position on the
@@ -71,6 +92,17 @@ let grossExposureLimit (ctx: RiskContext) : RiskDecision =
             Approve
     | _ -> Approve
 
+let private concentrationPercent exposure portfolioValue = exposure / portfolioValue * 100m
+
+/// Convert only a measured, positive NAV into a percentage. An exhausted book has
+/// no meaningful warning percentage, even when a reducing order is permitted.
+let concentrationWarning (ctx: RiskContext) fraction =
+    match ctx.PortfolioValue, ctx.MaxSymbolConcentrationPercent with
+    | Some nav, Some cap when nav > 0m && cap > 0m ->
+        let projected = concentrationPercent (projectedSymbolAbsoluteExposure ctx) nav
+        if projected >= cap * fraction then Some projected else None
+    | _ -> None
+
 /// Rejects an order that would concentrate a single symbol beyond the configured
 /// percentage of portfolio value. Direction-aware: reducing orders lower the projected
 /// concentration, and an order that strictly reduces the symbol's exposure is always
@@ -82,7 +114,7 @@ let symbolConcentration (ctx: RiskContext) : RiskDecision =
     | Some portfolioValue, Some maxPercent when portfolioValue > 0m && maxPercent > 0m ->
         let currentSymbolAbs = ctx.SymbolExposure |> Option.defaultValue 0m
         let projected = projectedSymbolAbsoluteExposure ctx
-        let projectedPercent = (projected / portfolioValue) * 100m
+        let projectedPercent = concentrationPercent projected portfolioValue
         if projectedPercent > maxPercent && projected >= currentSymbolAbs then
             Reject (sprintf "Concentration limit: %s at %.2f%% of portfolio value exceeds %.2f%% cap" ctx.Request.Symbol (float projectedPercent) (float maxPercent))
         else
@@ -119,6 +151,45 @@ let private signedDeviationPercent (price: decimal) (reference: decimal) : decim
         elif difference < -limit then System.Decimal.MinValue
         else (difference / reference) * 100m
 
+/// Positive values cross the market on the specified side. Stop triggers use the
+/// opposite orientation. Evidence and policy share the same saturation and sign.
+let aggressiveDeviationPercent side price reference =
+    let deviation = signedDeviationPercent price reference
+    if side = OrderSide.Buy then deviation else -deviation
+
+/// The same price bands apply to a parent and its contingent exits. The evidence
+/// is computed alongside the decision so the number shown is the one compared.
+[<Struct; RequireQualifiedAccess>]
+type PriceBand =
+    | Within
+    | Breach of Deviation: decimal * Reason: string
+
+let limitBand symbol side price reference maximum =
+    let deviation = aggressiveDeviationPercent side price reference
+    if deviation > maximum then
+        let reason =
+            sprintf "Fat-finger price: %s at %.4f is %.2f%% through the %.4f reference, beyond the %.2f%% band"
+                symbol (float price) (float deviation) (float reference) (float maximum)
+        PriceBand.Breach(deviation, reason)
+    else PriceBand.Within
+
+let triggerBand symbol side price reference maximum =
+    let deviation = -(aggressiveDeviationPercent side price reference)
+    if deviation > maximum then
+        let reason =
+            sprintf "Fat-finger stop trigger: %s stop at %.4f is %.2f%% on the wrong side of the %.4f market, beyond the %.2f%% band; it would fire immediately"
+                symbol (float price) (float deviation) (float reference) (float maximum)
+        PriceBand.Breach(deviation, reason)
+    else PriceBand.Within
+
+let private priceDecision band (ctx: RiskContext) =
+    match ctx.OrderPrice, ctx.ReferencePrice, ctx.MaxPriceDeviationPercent with
+    | Some price, Some reference, Some maximum when price > 0m && reference > 0m && maximum > 0m ->
+        match band ctx.Request.Symbol ctx.Request.Side price reference maximum with
+        | PriceBand.Within -> Approve
+        | PriceBand.Breach (_, reason) -> Reject reason
+    | _ -> Approve
+
 /// Blocks the two classic order-entry mistakes: a quantity far larger than the desk ever
 /// intends to send in one order, and a price typed far through the market.
 ///
@@ -150,41 +221,14 @@ let fatFinger (ctx: RiskContext) : RiskDecision =
 
     match quantityBreach with
     | Some reason -> Reject reason
-    | None ->
-        match ctx.OrderPrice, ctx.ReferencePrice, ctx.MaxPriceDeviationPercent with
-        | Some orderPrice, Some reference, Some maxDeviation when
-            orderPrice > 0m && reference > 0m && maxDeviation > 0m ->
-            let signedDeviation = signedDeviationPercent orderPrice reference
-            // Positive means the order is priced aggressively against the operator: a buy
-            // paying above the reference, or a sell hitting below it. A negative value is a
-            // passive resting order and never breaches.
-            // Non-Buy is oriented as a sell rather than matched against Sell alone: an undefined
-            // enum value routes as a sell, and a neutral arm would return zero deviation and
-            // approve any price at all — the band would simply not apply to it.
-            let aggressiveDeviation =
-                match ctx.Request.Side with
-                | OrderSide.Buy -> signedDeviation
-                | _ -> -signedDeviation
-
-            if aggressiveDeviation > maxDeviation then
-                Reject (
-                    sprintf
-                        "Fat-finger price: %s at %.4f is %.2f%% through the %.4f reference, beyond the %.2f%% band"
-                        ctx.Request.Symbol
-                        (float orderPrice)
-                        (float aggressiveDeviation)
-                        (float reference)
-                        (float maxDeviation))
-            else
-                Approve
-        | _ -> Approve
+    | None -> priceDecision limitBand ctx
 
 /// Blocks a stop whose trigger is on the wrong side of the market, which is not a stop at all:
 /// it fires the moment it is accepted.
 ///
 /// The orientation here is the exact *mirror* of `fatFinger`, and that is the whole point. A
 /// limit is aggressive when a buy pays above the market or a sell hits below it. A trigger is
-/// the opposite: `PaperOrderMatchingPolicy.IsStopTriggered` fires a buy once the market reaches
+/// the opposite: `PaperOrderMatchingPolicy.Evaluate` fires a buy once the market reaches
 /// or passes *above* the stop and a sell once it reaches or falls *below* it, so a correctly
 /// placed buy stop sits above the market and a correctly placed sell stop sits below it. A buy
 /// stop typed beneath the market — $1 against a $100 book — is already crossed, and a stop-market
@@ -198,33 +242,7 @@ let fatFinger (ctx: RiskContext) : RiskDecision =
 ///
 /// `OrderPrice` carries the stop price and `ReferencePrice` the current touch. The quantity limb
 /// is not repeated — `fatFinger` owns it — so this evaluates the trigger alone.
-let fatFingerStopTrigger (ctx: RiskContext) : RiskDecision =
-    match ctx.OrderPrice, ctx.ReferencePrice, ctx.MaxPriceDeviationPercent with
-    | Some stopPrice, Some reference, Some maxDeviation when
-        stopPrice > 0m && reference > 0m && maxDeviation > 0m ->
-        let signedDeviation = signedDeviationPercent stopPrice reference
-        // Positive means the trigger is already crossed or heading that way: a buy stop below
-        // the market, or a sell stop above it. A negative value is a correctly placed stop
-        // waiting for the market to come to it, and never breaches.
-        // Same orientation rule as the limbs above: non-Buy is a sell, so an undefined enum
-        // value cannot present an already-crossed stop as a correctly placed one.
-        let crossedDeviation =
-            match ctx.Request.Side with
-            | OrderSide.Buy -> -signedDeviation
-            | _ -> signedDeviation
-
-        if crossedDeviation > maxDeviation then
-            Reject (
-                sprintf
-                    "Fat-finger stop trigger: %s stop at %.4f is %.2f%% on the wrong side of the %.4f market, beyond the %.2f%% band; it would fire immediately"
-                    ctx.Request.Symbol
-                    (float stopPrice)
-                    (float crossedDeviation)
-                    (float reference)
-                    (float maxDeviation))
-        else
-            Approve
-    | _ -> Approve
+let fatFingerStopTrigger (ctx: RiskContext) : RiskDecision = priceDecision triggerBand ctx
 
 /// Gates per-order notional: above the hard ceiling rejects outright; inside the
 /// escalation band the order is parked for governed approval instead of routed.

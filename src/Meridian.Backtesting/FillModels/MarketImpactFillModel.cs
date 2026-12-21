@@ -43,17 +43,11 @@ internal sealed class MarketImpactFillModel(
         var isBuy = order.Quantity > 0;
         var (trigger, price) = OrderFillRules.EvaluateBar(order, bar, conservatism);
         if (trigger.Action.IsResting)
-        {
-            return new OrderFillResult(
-                order with { IsTriggered = trigger.IsTriggered },
-                [],
-                RemoveOrder: false,
-                WasTriggered: trigger.NewlyTriggered);
-        }
+            return BarTimeInForce.NoFillThisBar(order, trigger);
 
         if (price is not { } baseFillPrice)
         {
-            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
         if (trigger.Action.IsMarket)
@@ -65,7 +59,7 @@ internal sealed class MarketImpactFillModel(
         // already produces for such bars.
         if (bar.Volume <= 0)
         {
-            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
         var remainingAbsolute = order.RemainingQuantity;
@@ -73,12 +67,12 @@ internal sealed class MarketImpactFillModel(
 
         if (fillableAbsolute == 0)
         {
-            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
         if (fillableAbsolute < remainingAbsolute && !BarTimeInForce.AllowsPartialFill(order))
         {
-            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
         // Calculate participation rate and market impact
@@ -143,10 +137,10 @@ internal sealed class MarketImpactFillModel(
 
         if (fills.Count == 0)
         {
-            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
-        var totalFilled = fills.Sum(static f => f.FilledQuantity);
+        var totalFilled = commissionOrder.FilledQuantity - order.FilledQuantity;
         var isFullyFilled = order.RemainingQuantity - Math.Abs(totalFilled) == 0;
 
         // Slices whose impact-adjusted price crossed the limit were skipped above, so the
@@ -154,28 +148,11 @@ internal sealed class MarketImpactFillModel(
         // order that disallows partial fills (or is fill-or-kill) must then take nothing.
         if (!isFullyFilled && !BarTimeInForce.AllowsPartialFill(order))
         {
-            return BarTimeInForce.NoFillThisBar(order, trigger.IsTriggered);
+            return BarTimeInForce.NoFillThisBar(order, trigger);
         }
 
-        // An immediate-or-cancel order keeps what filled and cancels the unfilled remainder
-        // instead of staying working across later bars.
-        var cancelRemainder = !isFullyFilled && BarTimeInForce.IsImmediate(order);
-        var updated = order with
-        {
-            FilledQuantity = order.FilledQuantity + totalFilled,
-            CommissionCharged = commissionOrder.CommissionCharged,
-            FilledNotional = commissionOrder.FilledNotional,
-            Status = isFullyFilled
-                ? OrderStatus.Filled
-                : cancelRemainder ? OrderStatus.Cancelled : OrderStatus.PartiallyFilled,
-            IsTriggered = trigger.IsTriggered
-        };
-
-        return new OrderFillResult(
-            updated,
-            fills,
-            RemoveOrder: updated.IsComplete || cancelRemainder,
-            WasTriggered: trigger.NewlyTriggered);
+        return BarTimeInForce.AfterAttempt(order, trigger, fills, totalFilled,
+            commissionOrder.CommissionCharged, commissionOrder.FilledNotional);
     }
 
     private long ComputeFillableQuantity(long remainingAbsolute, long barVolume)
