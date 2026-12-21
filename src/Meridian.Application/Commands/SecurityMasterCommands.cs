@@ -312,7 +312,7 @@ internal sealed class SecurityMasterCommands : ICliCommand
 
         var (imported, skipped, failed, errors) = await CreateEachAsync(_securityMasterService, requests, ct).ConfigureAwait(false);
 
-        PrintSummary(imported, skipped, failed, 0, errors);
+        PrintSummary(imported, skipped, failed, null, errors);
         _log.Information("Polygon ingest: {Imported} imported, {Skipped} skipped, {Failed} failed",
             imported, skipped, failed);
 
@@ -366,7 +366,7 @@ internal sealed class SecurityMasterCommands : ICliCommand
 
         var (imported, skipped, failed, errors) = await CreateEachAsync(_securityMasterService, batch.Requests, ct).ConfigureAwait(false);
 
-        PrintSummary(imported, skipped, failed, 0, errors);
+        PrintSummary(imported, skipped, failed, null, errors);
         Monitoring.PrometheusMetrics.RecordReferenceImport(
             NasdaqTraderSecurityMasterIngestProvider.SourceSystem, imported, skipped, failed, DateTimeOffset.UtcNow);
         _log.Information("Nasdaq Trader ingest: {Imported} imported, {Skipped} skipped, {Failed} failed",
@@ -520,14 +520,14 @@ internal sealed class SecurityMasterCommands : ICliCommand
         return result.HasFailures ? CliResult.Fail(ErrorCode.ValidationFailed) : CliResult.Ok();
     }
 
-    private static void PrintSummary(int imported, int skipped, int failed, int conflictsDetected, IReadOnlyList<string> errors)
+    private static void PrintSummary(int imported, int skipped, int failed, int? conflictsDetected, IReadOnlyList<string> errors)
     {
         Console.WriteLine();
         Console.WriteLine("Import complete:");
         Console.WriteLine($"  Imported  : {imported}");
         Console.WriteLine($"  Skipped   : {skipped}");
         Console.WriteLine($"  Failed    : {failed}");
-        Console.WriteLine($"  Conflicts : {conflictsDetected}");
+        Console.WriteLine($"  Conflicts : {conflictsDetected?.ToString() ?? "unknown"}");
 
         if (errors.Count > 0)
         {

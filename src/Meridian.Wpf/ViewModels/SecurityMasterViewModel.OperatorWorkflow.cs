@@ -220,12 +220,8 @@ public sealed partial class SecurityMasterViewModel
             WorkflowStatusText = $"Last ingest completed {FormatHelpers.FormatDisplayTimestamp(status.LastCompleted.CompletedAtUtc)}.";
             ImportSessionSummary =
                 $"Last ingest: {status.LastCompleted.Imported} imported • {status.LastCompleted.Skipped} skipped • {status.LastCompleted.Failed} failed."
-                + (status.LastCompleted.ConflictComparisonAvailable switch
-                {
-                    true => $" {status.LastCompleted.ConflictsDetected} additional open conflicts.",
-                    false => " Refresh conflicts without resubmitting confirmed rows.",
-                    null => " Conflict comparison unavailable."
-                })
+                + $" Conflicts attributed to import: {status.LastCompleted.ConflictsDetected?.ToString() ?? "unknown"}."
+                + (status.LastCompleted.ConflictComparisonAvailable == false ? " Refresh conflicts without resubmitting confirmed rows." : "")
                 + (status.LastCompleted.UnconfirmedWrites > 0 ? $" Verify {status.LastCompleted.UnconfirmedWrites} unconfirmed writes." : "");
             return;
         }

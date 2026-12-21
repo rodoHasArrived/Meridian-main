@@ -11,6 +11,8 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+Security Master file imports return the IDs opened or reopened by each confirmed write on its existing row receipt. An empty list confirms zero. A legacy writer, missing committed readback, newer revision or recording failure leaves attribution unknown (null). The import counts distinct IDs only when every confirmed row has known attribution. Conflict refresh availability is independent of that count. Completed status retains only aggregates.
+
 `BackfillCoordinator.DescribeRequestProviders` projects the tenant's selectable
 historical routes from the service that validates requests. The adapter catalog
 stays separate. A composite route can combine several adapters and their

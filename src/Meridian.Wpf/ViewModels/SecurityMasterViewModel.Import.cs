@@ -122,6 +122,7 @@ public sealed partial class SecurityMasterViewModel
         }
 
         var summary = $"Imported {result.Imported} securities, skipped {result.Skipped}, failed {result.Failed}.";
+        summary += $" Conflicts attributed to import: {result.ConflictsDetected?.ToString() ?? "unknown"}.";
         if (result.UnconfirmedWrites > 0)
             summary += $" Verify {result.UnconfirmedWrites} unconfirmed writes before retrying.";
         if (result.ConflictComparisonAvailable == false)

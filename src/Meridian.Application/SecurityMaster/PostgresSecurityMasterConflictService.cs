@@ -14,7 +14,7 @@ namespace Meridian.Application.SecurityMaster;
 /// are persisted so a resolution and its chosen winner survive process recycles and are visible across
 /// every instance — the audit guarantee the in-memory store could not provide.
 /// </summary>
-public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConflictService
+public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConflictService, IIdentifierConflictRecorder
 {
     private const string ConflictsTable = "security_master_conflicts";
     private const long IdentifierConflictAdvisoryLock = 0x534D_4944_4346;
@@ -542,8 +542,21 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
     public async Task RecordConflictsForProjectionAsync(SecurityProjectionRecord projection, CancellationToken ct)
         => await RecordConflictsForProjectionsAsync([projection], ct).ConfigureAwait(false);
 
-    public async Task RecordConflictsForProjectionsAsync(
+    public async Task<IReadOnlyList<Guid>> RecordAndCollectConflictIdsAsync(SecurityProjectionRecord projection, CancellationToken ct)
+    {
+        var openedIds = new List<Guid>();
+        await RecordProjectionsAsync([projection], openedIds, ct).ConfigureAwait(false);
+        return openedIds;
+    }
+
+    public Task RecordConflictsForProjectionsAsync(
         IReadOnlyList<SecurityProjectionRecord> projections,
+        CancellationToken ct)
+        => RecordProjectionsAsync(projections, null, ct);
+
+    private async Task RecordProjectionsAsync(
+        IReadOnlyList<SecurityProjectionRecord> projections,
+        List<Guid>? openedIds,
         CancellationToken ct)
     {
         if (projections.Count == 0)
@@ -600,6 +613,7 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
             var opened = await UpsertDetectedIdentifierConflictAsync(connection, transaction, conflict, ct).ConfigureAwait(false);
             if (opened)
             {
+                openedIds?.Add(conflict.ConflictId);
                 newConflicts++;
                 _logger.LogWarning(
                     "Ingest-time conflict detected: {FieldPath} already assigned to security {ExistingId} (new: {NewId})",
