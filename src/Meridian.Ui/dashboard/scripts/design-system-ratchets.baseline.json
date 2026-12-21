@@ -356,6 +356,7 @@
     "src/screens/execution-journey.tsx": 1,
     "src/screens/loan-maturity-view.tsx": 1,
     "src/screens/margin-comparison-overview.tsx": 1,
+    "src/screens/margin-control-center-screen.broker-financing.tsx": 2,
     "src/screens/margin-control-center-screen.financing-costs.tsx": 2,
     "src/screens/margin-control-center-screen.stress-proposals.tsx": 2,
     "src/screens/margin-control-center-screen.stress.tsx": 9,
