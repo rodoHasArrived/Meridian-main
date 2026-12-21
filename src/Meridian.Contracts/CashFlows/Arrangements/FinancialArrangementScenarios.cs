@@ -81,7 +81,8 @@ public enum ArrangementFixingStatus
 /// </summary>
 /// <remarks>
 /// <para><c>ObservedRate</c>: The supplied fixing in the definition's rate unit; null unless observed.</para>
-/// <para><c>AllInRateFraction</c>: Reference plus spread after the all-in floor and cap, as a fraction; null unless observed.</para>
+/// <para><c>AllInRateFraction</c>: The reference after any reference-rate floor and cap, plus the spread in force on the reset date, after any all-in floor and cap, as a fraction; null unless observed.</para>
+/// <para><c>BoundApplied</c>: <c>ReferenceFloor</c>, <c>ReferenceCap</c>, <c>AllInFloor</c> or <c>AllInCap</c> when a stated bound changed the rate.</para>
 /// <para><c>PaymentInView</c>: Whether the period pays on or after the as-of date. Earlier periods are still required to reconstruct the schedule from origination.</para>
 /// </remarks>
 public sealed record ArrangementFixingRequirement(
@@ -138,7 +139,9 @@ public static partial class FinancialArrangementScenarios
         + "supplied fixing dated inside the period. A reset dated before the as-of date needs an observed fixing with provenance; a reset "
         + "on the as-of date uses an observed fixing when supplied; any other reset on or after the as-of date needs a pinned forward curve "
         + "that covers it without extrapolation. Periods paid before the as-of date are still required because the engine reconstructs "
-        + "the schedule from origination. Zero is never substituted for a missing observation.";
+        + "the schedule from origination. Zero is never substituted for a missing observation. For an observed fixing the all-in rate "
+        + "is the reference after any reference-rate floor and cap, plus the spread in force on the reset date (the latest spread step "
+        + "on or before it, else the base spread), after any all-in floor and cap.";
 
     /// <summary>
     /// Projects a callable fixed-rate bullet to maturity and under each selected hypothetical call. Fee
@@ -303,9 +306,7 @@ public static partial class FinancialArrangementScenarios
                 [.. diagnostics, new("ScheduleRejected", ArrangementDiagnosticSeverity.Error, "conventions", ex.Message)]);
         }
         var unit = d.RateUnit;
-        var spread = FinancialArrangementBuilder.ToFraction(floating.Spread, unit) ?? 0m;
-        var floor = FinancialArrangementBuilder.ToFraction(floating.Floor, unit);
-        var cap = FinancialArrangementBuilder.ToFraction(floating.Cap, unit);
+        var stream = contract.Streams[0];
         var index = floating.IndexName.Trim();
         var fixings = (floating.Fixings ?? []).Where(x => x is not null).ToDictionary(x => x.ResetDate);
         var used = new HashSet<DateOnly>();
@@ -347,10 +348,16 @@ public static partial class FinancialArrangementScenarios
                 string? bound = null;
                 if (status == ArrangementFixingStatus.Observed && FinancialArrangementBuilder.ToFraction(fixing!.Rate, unit) is { } reference)
                 {
-                    allIn = reference + spread;
-                    if (floor is { } f && allIn < f)
+                    // Same order as the engine: reference bounds, then the spread in force, then all-in bounds.
+                    var boundedReference = ContractualCashFlowEngine.BoundReference(stream, reference);
+                    if (boundedReference > reference)
+                        bound = "ReferenceFloor";
+                    else if (boundedReference < reference)
+                        bound = "ReferenceCap";
+                    allIn = boundedReference + ContractualCashFlowEngine.SpreadBpsOn(stream, reset) / 10000m;
+                    if (stream.Floor is { } f && allIn < f)
                     { allIn = f; bound = "AllInFloor"; }
-                    if (cap is { } c && allIn > c)
+                    if (stream.Cap is { } c && allIn > c)
                     { allIn = c; bound = "AllInCap"; }
                 }
                 requirements.Add(new(period.PeriodId, period.AccrualStart, period.AccrualEnd, period.PaymentDate, reset, status,

@@ -46,13 +46,14 @@ public static class FinancialArrangementTemplates
             AllowsCalls: false,
             [.. CommonLimitations, "Repayment dates are the generated payment dates; the final repayment absorbs cent rounding."]) { AllowsPrepayment = true },
         new(FloatingRateLoan, "Floating-rate loan",
-            "Reference rate plus a contractual spread, with an optional all-in floor and cap. Each reset uses an observed fixing with provenance or, after the as-of date, a pinned governed forward curve.",
+            "Reference rate plus a contractual spread with optional dated spread steps, and an optional floor and cap on either the all-in rate or the reference rate. Each reset uses an observed fixing with provenance or, after the as-of date, a pinned governed forward curve.",
             FloatingRate: true,
             [ArrangementRepaymentKind.Bullet, ArrangementRepaymentKind.EqualPrincipal, ArrangementRepaymentKind.ExplicitSchedule],
             [ArrangementFeeKind.Upfront, ArrangementFeeKind.PeriodicFixed, ArrangementFeeKind.Exit],
             AllowsCalls: false,
             [.. CommonLimitations,
-                "Floors and caps bound the all-in rate (reference plus spread); a reference-rate-only floor is refused.",
+                "A floor and cap share one stated basis: the all-in rate (reference plus spread) or the reference rate alone. Separate bounds on both bases are not modeled.",
+                "Spread steps take effect only on an accrual period start; a mid-period spread change is refused.",
                 "A missing fixing or missing forward curve blocks the calculation; zero is never substituted."]) { AllowsPrepayment = true }
     ];
 

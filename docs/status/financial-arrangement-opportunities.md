@@ -277,3 +277,47 @@ Scores use 1–5 for financial defensibility, user value, extensibility, downstr
 | 5 | Treasury overlay | 4 / 5 / 4 / 5 / 3 / 2 / 3 / 3 |
 
 **Next batch:** retain revision histories in portable evidence, after #4410 lands, then fee amendments at a period boundary.
+
+## Run at baseline `c5390856` (2026-12-20): reference-rate floors and caps, and dated spread steps
+
+**Decision.** Calculate a floor or cap on the reference rate alone, and dated contractual spread steps, through the shared engine. The builder already had a `floorCapBasis` election but refused `ReferenceRate`, so a SOFR-floor loan (a common leveraged-loan and private-credit term) could not be modeled. The two bases give different interest whenever the bound is reached. With a 2% fixing, 1% spread and 4% floor, the reference basis pays 5% and the all-in basis pays 4%. Spread steps (margin step-ups) were deferred because the engine had no dated spread. Both are engine terms on the floating stream, so every existing floating consumer picks them up without new calculation code: the preview, comparison, fixing inventory, rate-shift grid, obligation ladder, evidence replay and the account asset-liability analysis that previews arrangement definitions.
+
+**Overlaps.** Open #4428 (PIK and break-even) and #4410 (retained scenarios, installment authoring) also edit `FinancialArrangementBuilder.cs`, `FinancialArrangementModels.cs`, `FinancialArrangementTemplates.cs` and `financial-arrangement-builder.tsx`. This batch edits different members of those files, and puts new tests in new files. #4377 (facility preview) and #4451 (backend rule consolidation) touch Direct Lending, not the arrangement engine.
+
+**Compatibility.** The engine pins input hashes of serialized contracts, and the builder hashes definitions. `ReferenceFloor`, `ReferenceCap`, `SpreadSteps` (engine) and `spreadSteps` (definition) are written only when stated. The pinned-hash engine test still passes unchanged, and a new test asserts the members are absent from contracts and definitions that do not state them.
+
+### Opportunities considered this run
+
+| # | Opportunity | Methodology and owner | Disposition |
+| --- | --- | --- | --- |
+| 1 | Reference-rate floor/cap in the engine | Bound the reference before spread; engine owns rates | Implemented |
+| 2 | Lift the builder's `FloorCapBasisUnsupported` refusal | Map the basis to engine all-in or reference bounds, never both | Implemented |
+| 3 | Dated spread steps (margin step-ups) | Engine slices at step dates; builder requires accrual-start dates and a reason | Implemented |
+| 4 | Fixing inventory: bound label and spread in force | Same order as the engine; `ReferenceFloor`/`ReferenceCap` labels | Implemented |
+| 5 | Shift-grid attribution of reference floors | Existing unbounded-comparison run; methodology text updated | Implemented (no new code path) |
+| 6 | Browser basis selector and one spread step row | Exact decimal text; absent when not entered | Implemented |
+| 7 | Separate bounds on both the reference and the all-in rate | Needs a second floor/cap pair in the definition | Deferred: no requirement yet, and it doubles the attribution surface |
+| 8 | Mid-period spread change | Needs a stated split-accrual method | Deferred: refused with `SpreadStepNotOnAccrualStart` |
+| 9 | Ratings- or leverage-based margin grids | Spread selected by an observed covenant metric | Deferred: needs an observation source and governance; steps cover dated schedules only |
+| 10 | Spread amendments as recorded revisions | Revision history over spread steps | Deferred: revisions are fixed-rate only; a spread amendment is still a new definition |
+| 11 | Security Master floating bonds with a reference-floor basis | Declared bond legs bound the all-in rate | Deferred: payload has no basis term; ambiguous legacy floors must not be reinterpreted |
+| 12 | Floor option value (the floor's fair value) | Caplet/floorlet pricing with a volatility surface | Rejected for this batch: valuation owner and volatility governance |
+| 13 | WPF parity for the basis and step inputs | Desktop builder over the same route | Deferred: Windows-only validation |
+| 14 | Retain spread steps in portable evidence | Already carried: the definition is the packet's term set | No change needed |
+| 15 | Treasury overlay of hypothetical obligations | #4253 merged; account ALM previews arrangement definitions | Still deferred: governed forecast must not include hypothetical cash |
+
+### Ranking
+
+Scores use 1–5 for financial defensibility, user value, extensibility, downstream use, reuse, delivery ease, maintenance ease and confidence, in that order.
+
+| Rank | Opportunity | Scores |
+| --- | --- | --- |
+| 1 | Reference-rate floors and caps (1–2, 4–5) | 5 / 5 / 4 / 5 / 5 / 5 / 5 / 5 |
+| 2 | Dated spread steps (3–4) | 5 / 4 / 4 / 4 / 5 / 4 / 4 / 5 |
+| 3 | Browser inputs (6) | 5 / 4 / 3 / 3 / 5 / 5 / 4 / 5 |
+| 4 | Margin grids on observed metrics (9) | 4 / 4 / 4 / 3 / 3 / 2 / 3 / 3 |
+| 5 | Spread amendments as revisions (10) | 4 / 3 / 4 / 3 / 4 / 3 / 4 / 4 |
+
+**Engineering economics.** The engine change is two helpers (`BoundReference`, `SpreadBpsOn`) and one validation block; every floating consumer reuses them. The next floating term, for example a margin grid, only has to choose which spread is in force on a date.
+
+**Next batch:** once #4410 and #4428 land, retain shift grids and put scenarios in evidence packets. Then consider margin grids over a governed covenant observation.
