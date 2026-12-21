@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-20
+**Reviewed:** 2026-12-21
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -391,10 +391,32 @@ Deferred candidates from the audits (not changed here):
 | Environment name resolution | Five sites resolve the environment with three different precedence orders over `ASPNETCORE_ENVIRONMENT`, `DOTNET_ENVIRONMENT` and `MDC_ENVIRONMENT`. |
 | Provider credential variables | Historical and corporate-action providers for the same vendor accept different alias lists (Tiingo, TwelveData, AlphaVantage, Finnhub, Alpaca, Polygon). |
 | Cancellation reported as a result | `StorageCatalogService.ScanDirectoryAsync`, `LeanAutoExportService`, `AnalysisExportService` preview, `LifecyclePolicyEngine`, `TierMigrationService`, `DataGapRepair`, `PreflightChecker`, `ManifestService`, `StorageAnalyticsService`. Each changes what a caller observes on cancellation. |
-| `Polly` in `Meridian.Application`, `Microsoft.AspNetCore.OpenApi` in `Meridian.Ui.Shared` and `Meridian` | No type from either package is used in those projects. |
+| `Polly` in `Meridian.Application`, `Microsoft.AspNetCore.OpenApi` in `Meridian.Ui.Shared` and `Meridian` | Done in the 2026-12-21 pass. |
 | Five `benchmarks/*` probe projects | Outside `Meridian.sln` and built by no workflow. |
-| Duplicate make targets | `collect-debug-minimal`, `doctor-fix`, `diagnose-build` and `install-docker` repeat another target's recipe. |
-| Reporting helpers in `Meridian.Ui.Shared` | `ResolveReportWriterGridValidationChecks` (3 copies), `EnsureNoDuplicateProperties` / `EnsureLegacyRootShape` (2 each) and the strategy-briefing formatters shared by the web endpoint and the WPF service. |
+| Duplicate make targets | Done in the 2026-12-21 pass. |
+| Reporting helpers in `Meridian.Ui.Shared` | Grid checks and snapshot JSON guards done in the 2026-12-21 pass. The strategy-briefing formatters shared by the web endpoint and the WPF service remain (Windows build needed). |
+
+### 2026-12-21 pass: one owner for report-writer grid checks, and unused package references
+
+Baseline `151dd36b`. Candidates came from the deferred list of the 2026-12-20 second pass. No file
+below is changed by any of the 28 open pull requests; five Dependabot PRs edit other lines of
+`Directory.Packages.props`.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| Fallback report-writer grid checks: `ResolveReportWriterGridValidationChecks` in `ReportingScheduleService`, `ReportingRunCommandService`, `ReportPackRunReadService` and `ReportPackDeliveryService` (with its `BuildReportWriterGridValidationChecks`), and `ReportWriterGridArtifactService.BuildValidationChecks` | Five copies of the row-count, column-dictionary, source-field-lineage and warnings checks used when a retained grid has none of its own. They had drifted: pack delivery, like `ReportWriterGridEngine`, compared the retained data dictionary with the rendered columns; the other four always reported "covers N of N", Passed. | Consolidated into internal `Meridian.Ui.Shared.Services.ReportWriterGridValidation` (`ResolveChecks`, `BuildFallbackChecks`). The kept rule is the engine and pack-delivery one, so the four other paths now report `Failed` for a grid retained with a data dictionary that does not cover every column but without checks. The engine sets both together, so no grid it renders reaches this branch. `ReportWriterGridValidationTests` pins the checks; `ReportWriterGridValidationRatchetTests` fails if another `Meridian.Ui.Shared` file spells the `column-dictionary` check. |
+| `BuildGeneratedGridValidationSummary` (4 identical copies) and `ExtractReportWriterGridId` (3) in the same services | Identical text. | Moved to `ReportWriterGridValidation.Summarize` and `ExtractGridId`. |
+| `EnsureLegacyRootShape`, `TryGetPropertyIgnoreCase`, `EnsureNoDuplicateProperties` in `ReportingRunStore` and `ReportingScheduleStore` | Two identical copies of the checks that refuse an ambiguous snapshot or a v1 snapshot with an unexpected root. | Consolidated into internal `ReportingSnapshotJson`; messages and exception type unchanged. `ReportingSnapshotJsonTests` pins them. |
+| `Polly` in `Meridian.Application`; `Microsoft.AspNetCore.OpenApi` in `Meridian.Ui.Shared` and `Meridian` | No type from either package is used in those projects (`Microsoft.OpenApi` types in `UiServer` come through `Swashbuckle.AspNetCore`; the `OpenApiOperation` in `Meridian.Platform` is its own class). `Polly` still reaches `Meridian.Application` through `Meridian.Infrastructure`. | References removed; the now-unused `Microsoft.AspNetCore.OpenApi` central version is removed. The opt-in `build/nuget-locks` baselines are left for the next reviewed regeneration (they already predate the 10.0.16 versions). |
+| `make doctor-fix`, `make diagnose-build`, `make collect-debug-minimal`; `make docker` | `doctor-fix` printed "not yet implemented" and ran `doctor`; `collect-debug-minimal` promised a bundle without config or logs but ran `collect-debug`; `diagnose-build` repeated `diagnose`. `docker` repeated the `install-docker` recipe. | The three misleading targets are removed. `docker` stays (the compose file tells readers to run it) as a prerequisite-only alias of `install-docker`. |
+
+Deferred, unchanged:
+
+| Area | Finding |
+| --- | --- |
+| `build/scripts/ci/check-test-skip-register.py` lexer | Still open; fixing it inventories one more skipped test, which then needs a register entry. CI governance: owner review. |
+| Report-writer data dictionary builders | `ReportWriterGridArtifactService.BuildDataDictionary` and `ReportPackDeliveryService.BuildReportWriterGridDataDictionaryField` are two more copies of the engine's dictionary builder. Only the engine types metric and formula columns as `decimal`, and the three word field descriptions differently, so unifying them changes exported dictionary rows. |
+| Strategy-briefing formatters shared by the web endpoint and the WPF service | Needs a Windows build. |
 
 ## Removal Rules
 
