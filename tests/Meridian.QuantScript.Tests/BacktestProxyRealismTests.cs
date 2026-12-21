@@ -113,8 +113,11 @@ public sealed class BacktestProxyRealismTests
         var proxy = CreateProxy().WithCorporateActionInformation(new(cutoff));
         proxy.BuildRequest().CorporateActions.RecordedThroughUtc.Should().Be(cutoff);
         proxy.RealismDescriptor.CorporateActionRecordedThroughUtc.Should().Be(cutoff.ToUniversalTime());
-        proxy.WithCorporateActionInformation(CorporateActionInformation.EndOfPeriodRestated)
-            .RealismDescriptor.ToCanonicalString().Should().Be(CreateProxy().RealismDescriptor.ToCanonicalString());
+        proxy.BuildRequest().ApplyStoredCorporateActions.Should().BeFalse();
+        var restated = proxy.WithCorporateActionInformation(CorporateActionInformation.EndOfPeriodRestated).BuildRequest();
+        restated.ApplyStoredCorporateActions.Should().BeFalse();
+        restated.ToRealismDescriptor().CorporateActionRecordedThroughUtc.Should().BeNull();
+        CreateProxy().BuildRequest().ApplyStoredCorporateActions.Should().BeTrue();
     }
 
     [Fact]

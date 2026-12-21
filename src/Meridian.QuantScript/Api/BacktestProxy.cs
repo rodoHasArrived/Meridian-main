@@ -33,7 +33,7 @@ public sealed class BacktestProxy
     private decimal _orderBookQueueAheadFraction;
     private OrderBookReplayPolicy? _orderBookReplay;
     private bool _adjustForCorporateActions = true;
-    private CorporateActionInformation _corporateActions = CorporateActionInformation.EndOfPeriodRestated;
+    private CorporateActionInformation? _corporateActions;
 
     private BacktestCorporateActionMode _corporateActionMode;
     private double _riskFreeRate = 0.04;
@@ -186,7 +186,7 @@ public sealed class BacktestProxy
     {
         _adjustForCorporateActions = enabled;
         if (!enabled)
-            _corporateActions = CorporateActionInformation.EndOfPeriodRestated;
+            _corporateActions = null;
         return this;
     }
 
@@ -337,8 +337,8 @@ public sealed class BacktestProxy
         FillConservatism: _fillConservatism,
         DelistingPolicy: _delistingPolicy)
     {
-        CorporateActions = _corporateActions,
-        ApplyStoredCorporateActions = _corporateActions.RecordedThroughUtc is null,
+        CorporateActions = _corporateActions ?? CorporateActionInformation.EndOfPeriodRestated,
+        ApplyStoredCorporateActions = _corporateActions is null,
         OrderBookReplay = _orderBookReplay,
         CorporateActionMode = _corporateActionMode
     };
