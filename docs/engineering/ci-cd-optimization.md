@@ -22,7 +22,7 @@ authority. Consolidation removes duplicate execution, never a validation purpose
 | Golden Path, schema control, providers and deterministic integrations/recovery | Existing specialist owners; production certification also callable by releases |
 | Workflow syntax, hygiene, manifest, skips and script tests | Meridian CI `verify-workflows` |
 | Design-system package freshness, export integrity, dashboard asset projection and Chromium regressions (previously run by hand) | Design System Package `package-integrity`, path-filtered; not a required check |
-| Design-system whole-release validator and retained Python suite | Design System Package `release-governance`, path-filtered; exits with the gates' real status; not a required check |
+| Design-system whole-release validator, token parity and retained Python suite | Design System Package `release-governance`, path-filtered; exits with the gates' real status; not a required check |
 
 Meridian CI retains the four verification lanes and both gate identities. `verify-docs` owns
 all automatic docs rules, memory validation, maintained generation, dashboard regression and
@@ -93,7 +93,10 @@ or replace the existing `quality-gate` requirement.
 ### Design System Package
 
 `design-system-package.yml` runs when a pull request or `main` push changes
-`Meridian Design System/**`, the dashboard asset synchronization script, or the workflow itself.
+`Meridian Design System/**`, the dashboard asset synchronization script, the native files its
+parity and contrast checks hold to the tokens (`src/Meridian.Wpf/Styles/ThemeTokens.xaml`,
+`src/Meridian.Ui.Services/Services/ColorPalette.cs`, `src/Meridian.Ui/dashboard/src/styles/**`),
+or the workflow itself.
 It adds hosted coverage that did not exist; it replaces no lane and leaves the four canonical
 `scripts/ci.sh` lanes, `quality-gate` and `integration-gate` unchanged. It uses `contents: read`,
 no secrets, and a checkout without persisted credentials.
@@ -104,7 +107,7 @@ dashboard asset projection check and its tests, then the Chromium regressions (`
 lockfile, installed with up to three attempts and cached by lockfile hash. It runs no apt
 step, so a package-mirror outage cannot fail the job before a test starts.
 
-`release-governance` runs the whole-release validator and the retained Python suite and exits
+`release-governance` runs the whole-release validator, the token-parity check and the retained Python suite and exits
 with their real status. It carries no `continue-on-error`, baseline or skip: a green result
 there has to mean the gates passed. Both passed with zero findings when this workflow was
 last revised.
