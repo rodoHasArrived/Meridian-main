@@ -158,7 +158,8 @@ refuse. After that import, edits to the old file are ignored and reported as a n
 
 ## Review a bank statement CSV
 
-In **Accounting → Statement import**, select the bank account and reporting period.
+In **Accounting → Statement import**, choose **Custodian or bank** (desktop and API
+value `custodian`). Select the authorized bank account and reporting period.
 Choose **Bank statement CSV v1** for a UTF-8 statement with ISO dates and signed
 amounts. The required columns are `transaction_date`, `amount`, `currency`,
 `transaction_type` and `description`. Credits increase cash. For another layout,

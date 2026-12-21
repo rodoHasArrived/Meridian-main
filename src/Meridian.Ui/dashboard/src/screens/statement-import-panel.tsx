@@ -48,7 +48,7 @@ export function StatementImportPanel(options: StatementImportPanelProps = {}) {
       <PanelSurface className="p-4">
         <h2 className="text-base font-semibold text-foreground">Upload or fetch a statement</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Upload a broker or custodian statement, or fetch it through a configured provider. Review the canonical
+          Upload a bank, broker or custodian statement, or fetch it through a configured provider. Review the canonical
           mapping and confidence before records enter the reconciliation queue.
         </p>
       </PanelSurface>
@@ -509,7 +509,7 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
               onChange={(event) => viewModel.updateCommitForm("sourceKind", event.target.value)}
             >
               <option value="broker">Broker</option>
-              <option value="custodian">Custodian</option>
+              <option value="custodian">Custodian or bank</option>
             </Select>
           </div>
           <CommitField

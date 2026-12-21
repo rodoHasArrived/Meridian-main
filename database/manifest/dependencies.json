@@ -21754,6 +21754,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementMappingOptionsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementSourceRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementUploadPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BiasDisclosureDto"
     },
     {
@@ -63969,6 +63993,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BankStatementUploadPreviewDto",
+      "target": "contract:Meridian.Contracts.FundStructure.BankStatementLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BankStatementUploadPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementPreviewDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BankStatementUploadPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.DataUploadValidationIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BiasDisclosureDto",
       "target": "contract:Meridian.Contracts.Workstation.BiasDisclosureItemDto"
     },
@@ -71680,6 +71722,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementImportPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementPreviewDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementImportPreviewDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementAccountSnapshotPreviewDto"
     },
     {
@@ -71787,6 +71835,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementMappingProfileCsvOptionsDto",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementMappingOptionsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementMappingProfileDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementMappingProfileActivityCodeDto"
     },
@@ -71873,6 +71927,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementReconciliationReportWorkflowDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementReconciliationReportWorkflowStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementRecordPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.BankStatementSourceRowDto"
     },
     {
       "kind": "contract-reference",
@@ -108436,6 +108496,30 @@
       "id": "contract:Meridian.Contracts.Workstation.BankStatementImportResultDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BankStatementImportResultDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BankStatementMappingOptionsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BankStatementMappingOptionsDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BankStatementPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BankStatementPreviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BankStatementSourceRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BankStatementSourceRowDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BankStatementUploadPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BankStatementUploadPreviewDto"
     },
     {
       "classification": "dto",

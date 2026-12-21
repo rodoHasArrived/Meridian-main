@@ -24,7 +24,7 @@ public sealed partial class StatementImportServiceTests
         {
             TenantId = "tenant",
             CompanyId = "company",
-            SourceKind = "bank",
+            SourceKind = "custodian",
             AccountingScope = new StatementAccountingScope("fund", Guid.NewGuid(), Guid.NewGuid(), new(2026, 6, 30))
         };
         await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(request));
