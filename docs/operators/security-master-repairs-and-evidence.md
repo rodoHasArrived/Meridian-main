@@ -122,20 +122,21 @@ For a stuck publication, compare the approved revision, event metadata and chang
 the existing publication workflow for the same revision after resolving the cause. If there is no
 unique matching event, the row is already claimed without a decision, or the decisions disagree,
 escalate to the publication and accounting owners with the retained evidence. Keep newer revisions
-separate. Never clear the pending marker by hand or attach the decision to today's stream head.
+separate. A retry cannot reapply an approved edit after another writer restored its original value. Never clear the pending marker by hand or attach the decision to today's stream head.
 
 ## Coupon cash reconciliation
 
-The preview can establish interest for a long fixed-rate bullet bond with one governing version,
-an unchanged face, an accepted account holding on the calendar day before payment and a matching
-bond workflow schedule. The account, security, denomination, direction, dates and face must agree.
+The shared workstation reconciliation preview can establish interest for a long fixed-rate bullet
+bond with continuous economics from accrual start through payment, an unchanged face, an accepted
+account holding on the calendar day before payment and a matching bond workflow schedule. An
+identifier-only change can leave the economics unchanged. Retain each contributing version. The account, security, denomination, direction, dates and face must agree.
 Multiple holdings lines must sum to the expected face. Separate positions cannot share a claim.
 
 | Review signal | What to check |
 | --- | --- |
 | `SM_COUPON_SCHEDULE_UNAVAILABLE` | Confirm terms version, schedule model, cutoff, date range, unadjusted face and absence of forecasts or detached coupons. |
 | `SM_COUPON_ENTITLEMENT_UNVERIFIED` | Inspect the dated custodian batch, face and exact security ID. A closing position alone cannot prove ownership on the payment date. |
-| `SM_ACTUAL_CASH_UNAVAILABLE` | Check account coverage and synchronization evidence before treating absent or incomplete activity as a break. |
+| `SM_ACTUAL_CASH_UNAVAILABLE` | Check the covered account interval, synchronization evidence and classification. A raw code such as INT cannot override a conflicting typed activity. |
 | `SM_ACTUAL_CASH_CURRENCY_MISMATCH` | Verify the reported denomination. The preview does not convert currencies. |
 | `SM_PRINCIPAL_CASH_UNVERIFIED` | Inspect the separate redemption or paydown. Matching coupon income does not validate principal. |
 
