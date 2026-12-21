@@ -48,6 +48,34 @@ public sealed partial class McpGuidanceDriftTests
     }
 
     [Fact]
+    public void EveryRegisteredTool_IsNamedInTheMcpReadme()
+    {
+        // Only the ledger, strategy-run and paper-session classes had a README guard; a new
+        // operations, portfolio, capability or repository tool could ship with no routing text.
+        var readme = File.ReadAllText(Path.Combine(FindRealRepoRoot(), "src/Meridian.Mcp/README.md"));
+        var tools = ToolNames().ToArray();
+
+        tools.Should().NotBeEmpty();
+        // A tool is cited either bare (`name`) or with its arguments (`name(arg)`).
+        tools.Where(name => !readme.Contains($"`{name}`", StringComparison.Ordinal)
+                && !readme.Contains($"`{name}(", StringComparison.Ordinal))
+            .Should().BeEmpty("src/Meridian.Mcp/README.md is where an assistant learns which tool answers a question");
+    }
+
+    [Fact]
+    public void McpReadmeRoutingTables_NameOnlyRegisteredTools()
+    {
+        var readme = File.ReadAllText(Path.Combine(FindRealRepoRoot(), "src/Meridian.Mcp/README.md"));
+        var tools = ToolNames().ToHashSet(StringComparer.Ordinal);
+
+        // The second column of every routing table is the tool to call.
+        var routed = RoutingTableTool().Matches(readme).Select(match => match.Groups[1].Value).Distinct().ToArray();
+
+        routed.Should().NotBeEmpty("the README routing tables are the tool-selection contract");
+        routed.Where(name => !tools.Contains(name)).Should().BeEmpty("a routing row may only send an assistant to a registered tool");
+    }
+
+    [Fact]
     public void NavigationMcpSurfaceTable_ListsOnlyRegisteredCapabilities()
     {
         var readme = File.ReadAllText(Path.Combine(FindRealRepoRoot(), "docs/ai/navigation/README.md"));
@@ -103,4 +131,7 @@ public sealed partial class McpGuidanceDriftTests
 
     [GeneratedRegex(@"^\|\s*(Tool|Resource)\s*\|\s*`([^`]+)`", RegexOptions.Multiline)]
     private static partial Regex SurfaceRow();
+
+    [GeneratedRegex(@"^\|[^|`]+\|\s*`([a-z][a-z0-9_]*)`\s*\|", RegexOptions.Multiline)]
+    private static partial Regex RoutingTableTool();
 }
