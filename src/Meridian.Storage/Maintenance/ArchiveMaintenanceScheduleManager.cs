@@ -13,6 +13,7 @@ namespace Meridian.Storage.Maintenance;
 public sealed class ArchiveMaintenanceScheduleManager : IArchiveMaintenanceScheduleManager
 {
     private readonly ILogger<ArchiveMaintenanceScheduleManager> _logger;
+    private readonly string _dataRoot;
     private readonly string _schedulesPath;
     private readonly string _schedulesLockPath;
     private volatile ConcurrentDictionary<string, ArchiveMaintenanceSchedule> _schedules =
@@ -38,6 +39,7 @@ public sealed class ArchiveMaintenanceScheduleManager : IArchiveMaintenanceSched
         MaintenanceExecutionHistory? executionHistory = null)
     {
         _logger = logger;
+        _dataRoot = Path.GetFullPath(dataRoot);
         _schedulesPath = Path.Combine(dataRoot, ".maintenance", "schedules.json");
         _schedulesLockPath = _schedulesPath + ".lock";
         _executionHistory = executionHistory ?? new MaintenanceExecutionHistory(dataRoot);
@@ -967,7 +969,7 @@ public sealed class ArchiveMaintenanceScheduleManager : IArchiveMaintenanceSched
             ?? throw new JsonException("Archive maintenance schedule serialization produced a null value.");
     }
 
-    private static void ValidateScheduleIdentity(ArchiveMaintenanceSchedule schedule)
+    private void ValidateScheduleIdentity(ArchiveMaintenanceSchedule schedule)
     {
         if (string.IsNullOrWhiteSpace(schedule.ScheduleId))
             throw new ArgumentException("Schedule ID is required", nameof(schedule));
@@ -987,6 +989,7 @@ public sealed class ArchiveMaintenanceScheduleManager : IArchiveMaintenanceSched
             throw new ArgumentException("Schedule priority is unknown", nameof(schedule));
 
         schedule.Options ??= new MaintenanceTaskOptions();
+        MaintenanceBackupPath.Resolve(_dataRoot, schedule.Options.BackupPath);
         if (schedule.Options.ParallelOperations <= 0)
             throw new ArgumentException("Schedule parallel-operation count must be positive", nameof(schedule));
     }

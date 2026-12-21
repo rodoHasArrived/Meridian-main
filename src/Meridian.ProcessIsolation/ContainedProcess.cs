@@ -521,15 +521,55 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
             int rootProcessId,
             out ContainedProcessResourceSnapshot snapshot,
             List<(int ProcessId, long ResidentBytes)>? breakdown = null)
-            => TryReadResourceSnapshot(
+        {
+            // Kernels without CONFIG_CHECKPOINT_RESTORE omit task/*/children. Build the
+            // parent index once per sample instead of losing the entire sandbox below bwrap.
+            Func<int, string?> children = ReadChildrenText;
+            if (!File.Exists($"/proc/self/task/{Environment.ProcessId}/children"))
+            {
+                var index = IndexChildren();
+                children = pid => index.TryGetValue(pid, out var ids) ? string.Join(' ', ids) : null;
+            }
+
+            return TryReadResourceSnapshot(
                 rootProcessId,
                 Environment.ProcessId,
                 ReadStatText,
-                ReadChildrenText,
+                children,
                 SharesAddressSpace,
                 Environment.SystemPageSize,
                 out snapshot,
                 breakdown);
+        }
+
+        private static Dictionary<int, List<int>> IndexChildren()
+        {
+            var index = new Dictionary<int, List<int>>();
+            foreach (var directory in Directory.EnumerateDirectories("/proc"))
+            {
+                if (!int.TryParse(Path.GetFileName(directory), NumberStyles.None, CultureInfo.InvariantCulture, out var pid))
+                    continue;
+
+                var stat = ReadStatText(pid);
+                if (stat is null)
+                    continue;
+
+                // The command name may itself contain spaces or parentheses. Fields after
+                // the closing parenthesis start with the one-letter state and then PPID.
+                var end = stat.LastIndexOf(')');
+                if (end < 0 || end + 4 >= stat.Length)
+                    continue;
+                var fields = stat.AsSpan(end + 4);
+                var separator = fields.IndexOf(' ');
+                if (separator <= 0 || !int.TryParse(fields[..separator], NumberStyles.None, CultureInfo.InvariantCulture, out var parent))
+                    continue;
+
+                if (!index.TryGetValue(parent, out var ids))
+                    index.Add(parent, ids = []);
+                ids.Add(pid);
+            }
+            return index;
+        }
 
         internal static bool TryReadResourceSnapshot(
             int rootProcessId,
@@ -607,6 +647,10 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
         /// </summary>
         internal static bool SharesAddressSpace(int firstProcessId, int secondProcessId)
         {
+            // Identity requires no cross-process comparison, even on kernels without kcmp.
+            if (firstProcessId == secondProcessId)
+                return firstProcessId > 0 && Directory.Exists($"/proc/{firstProcessId}");
+
             var kcmp = RuntimeInformation.ProcessArchitecture switch
             {
                 Architecture.X64 => 312L,
@@ -642,8 +686,23 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
         {
             try
             {
-                var childrenPath = $"/proc/{processId}/task/{processId}/children";
-                return File.Exists(childrenPath) ? File.ReadAllText(childrenPath) : null;
+                // Each task lists only its own children. A worker can launch a process on
+                // any CLR thread, so looking at the thread-group leader alone undercounts.
+                var children = new List<string>();
+                foreach (var task in Directory.EnumerateDirectories($"/proc/{processId}/task"))
+                {
+                    try
+                    {
+                        var ids = File.ReadAllText(Path.Combine(task, "children"));
+                        if (!string.IsNullOrWhiteSpace(ids))
+                            children.Add(ids);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // A thread may exit independently of the rest of the process.
+                    }
+                }
+                return string.Join(' ', children);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

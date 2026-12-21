@@ -138,6 +138,48 @@ public sealed class ArchiveMaintenanceEndpointsTests : IDisposable
         duplicate.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
+    [Theory]
+    [InlineData("../outside")]
+    [InlineData("nested/../../outside")]
+    [InlineData("C:\\outside")]
+    [InlineData("/outside")]
+    public async Task InvalidBackupPath_RefusedBeforePersistenceOrExecution(string backupPath)
+    {
+        var manager = new ArchiveMaintenanceScheduleManager(NullLogger<ArchiveMaintenanceScheduleManager>.Instance, _dataRoot);
+        var schedule = await manager.CreateScheduleAsync(new ArchiveMaintenanceSchedule { Name = "Safe", CronExpression = "0 3 * * *" });
+        await using var app = await CreateAppAsync(manager);
+        using var client = app.GetTestClient();
+        var options = new { backupPath };
+        var update = await client.PutAsJsonAsync($"/api/maintenance/schedules/{schedule.ScheduleId}", new { options });
+        update.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        manager.GetSchedule(schedule.ScheduleId)!.Options.BackupPath.Should().BeNull();
+        var create = await client.PostAsJsonAsync("/api/maintenance/schedules",
+            new { name = "Rejected", cronExpression = "0 2 * * *", options });
+        create.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var run = await client.PostAsJsonAsync("/api/maintenance/execute", new { taskType = "Compression", options });
+        run.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Trigger_RechecksPreviouslyValidBackupPathAfterLinkAppears()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // Creating a directory symlink requires elevated privileges on Windows.
+
+        var manager = new ArchiveMaintenanceScheduleManager(NullLogger<ArchiveMaintenanceScheduleManager>.Instance, _dataRoot);
+        var schedule = await manager.CreateScheduleAsync(new ArchiveMaintenanceSchedule
+        {
+            Name = "Archive",
+            CronExpression = "0 3 * * *",
+            Options = new MaintenanceTaskOptions { BackupPath = "daily" }
+        });
+        var backups = Directory.CreateDirectory(Path.Combine(_dataRoot, "backups"));
+        Directory.CreateSymbolicLink(Path.Combine(backups.FullName, "daily"), Path.Combine(_dataRoot, ".maintenance"));
+        await using var app = await CreateAppAsync(manager);
+        var response = await app.GetTestClient().PostAsync($"/api/maintenance/schedules/{schedule.ScheduleId}/trigger", null);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     private async Task<WebApplication> CreateAppAsync(
         ArchiveMaintenanceScheduleManager manager,
         ScheduledArchiveMaintenanceService? service = null)
