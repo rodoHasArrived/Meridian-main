@@ -142,6 +142,28 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
             accounts is null || vault is not IScopedProviderCredentialStore scoped)
             throw Denied();
 
+        var (targets, names) = await ResolveAccountsAsync(binding, background, ct).ConfigureAwait(false);
+        var read = await scoped.ReadScopedAsync("plaid", scope, ct).ConfigureAwait(false);
+        if (read is null || read.Environment != scope.Environment || read.ExternalAccountId != scope.ExternalAccountId ||
+            string.IsNullOrWhiteSpace(read.CredentialGeneration) || string.IsNullOrWhiteSpace(read.Get("ClientId")) ||
+            string.IsNullOrWhiteSpace(read.Get("Secret")))
+            throw Denied();
+        return new(binding, scope, read, new(read.Get("ClientId")!, read.Get("Secret")!, options.Environment), actor, targets, names);
+    }
+
+    // Retained receipts can be delivered during an outage without opening the credential vault.
+    internal async Task<Meridian.Storage.FundAccounts.FinancialMonitorScope> DeliveryScopeAsync(string itemId, CancellationToken ct)
+    {
+        var binding = RequireBinding(itemId);
+        var (targets, _) = await ResolveAccountsAsync(binding, true, ct).ConfigureAwait(false);
+        return new(binding.Scope, targets);
+    }
+
+    private async Task<(List<FinancialAccountBinding>, Dictionary<Guid, string>)> ResolveAccountsAsync(
+        PlaidConnectionBinding binding, bool background, CancellationToken ct)
+    {
+        if (accounts is null)
+            throw Denied();
         var targets = new List<FinancialAccountBinding>();
         var names = new Dictionary<Guid, string>();
         foreach (var (external, id) in binding.Accounts.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -157,12 +179,7 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
             names[id] = target.DisplayName;
         }
 
-        var read = await scoped.ReadScopedAsync("plaid", scope, ct).ConfigureAwait(false);
-        if (read is null || read.Environment != scope.Environment || read.ExternalAccountId != scope.ExternalAccountId ||
-            string.IsNullOrWhiteSpace(read.CredentialGeneration) || string.IsNullOrWhiteSpace(read.Get("ClientId")) ||
-            string.IsNullOrWhiteSpace(read.Get("Secret")))
-            throw Denied();
-        return new(binding, scope, read, new(read.Get("ClientId")!, read.Get("Secret")!, options.Environment), actor, targets, names);
+        return (targets, names);
     }
 
     internal async Task SaveTokenAsync(PlaidScopedAccess access, string tokenKey, string token, CancellationToken ct)

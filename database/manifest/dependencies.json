@@ -11230,7 +11230,43 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialActivityChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialActivityChanged"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialActivityClaim"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Integrations.FinancialControlTotal"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryFailure"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryHealth"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryRetry"
     },
     {
       "kind": "contract-set-member",
@@ -44080,13 +44116,31 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Api.FinancialConnectionSummary",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryHealth"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.FinancialConnectionSummary",
       "target": "contract:Meridian.Contracts.Integrations.FinancialSyncRun"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.FinancialRecoveryRequest",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryRetry"
     },
     {
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Api.FinancialResolutionRequest",
       "target": "contract:Meridian.Contracts.Integrations.FinancialReviewAction"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.FinancialSyncRunView",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryFailure"
     },
     {
       "kind": "contract-reference",
@@ -53529,6 +53583,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.FinancialActivityChange",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialOperation"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.FinancialActivityChanged",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialActivityChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Integrations.FinancialControlTotal",
       "target": "contract:Meridian.Contracts.Integrations.FinancialVerification"
     },
@@ -53585,6 +53651,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Integrations.FinancialRunDetail",
       "target": "contract:Meridian.Contracts.Integrations.FinancialControlTotal"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.FinancialRunDetail",
+      "target": "contract:Meridian.Contracts.Integrations.FinancialDeliveryFailure"
     },
     {
       "kind": "contract-reference",
@@ -75023,6 +75095,104 @@
       "target": "database:fund_accounts.account_definition_pkey"
     },
     {
+      "constraint": "financial_activity_delivery_receipt_id_account_id_currency_fkey",
+      "kind": "foreign-key",
+      "label": "receipt_id, account_id, currency",
+      "source": "database:fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_sync_outbox"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_check on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_activity_delivery.attempts"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_check on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_activity_delivery.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_check1 on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_activity_delivery.completed_at"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_check1 on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_activity_delivery.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_receipt_id_account_id_currency_fkey on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_sync_outbox.account_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_receipt_id_account_id_currency_fkey on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_sync_outbox.currency"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_receipt_id_account_id_currency_fkey on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_sync_outbox.receipt_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_receipt_id_account_id_currency_fkey on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_sync_outbox_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_retries_check on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_activity_delivery.retries"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_delivery_status_check on fund_accounts.financial_activity_delivery",
+      "target": "database:fund_accounts.financial_activity_delivery.status"
+    },
+    {
+      "constraint": "financial_activity_impact_account_id_fkey",
+      "kind": "foreign-key",
+      "label": "account_id",
+      "source": "database:fund_accounts.financial_activity_impact",
+      "target": "database:fund_accounts.account_definition"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_impact_account_id_fkey on fund_accounts.financial_activity_impact",
+      "target": "database:fund_accounts.account_definition.account_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_impact_account_id_fkey on fund_accounts.financial_activity_impact",
+      "target": "database:fund_accounts.account_definition_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_impact_review_status_check on fund_accounts.financial_activity_impact",
+      "target": "database:fund_accounts.financial_activity_impact.review_status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:fund_accounts.financial_activity_impact_source_version_check on fund_accounts.financial_activity_impact",
+      "target": "database:fund_accounts.financial_activity_impact.source_version"
+    },
+    {
       "constraint": "financial_import_exception_run_id_version_fkey",
       "kind": "foreign-key",
       "label": "run_id, version",
@@ -84462,6 +84632,18 @@
       "label": "",
       "source": "schema:fund_accounts",
       "target": "database:fund_accounts.custodian_statement_batch"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_activity_delivery"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:fund_accounts",
+      "target": "database:fund_accounts.financial_activity_impact"
     },
     {
       "kind": "contains",
@@ -97733,9 +97915,45 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialActivityChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialActivityChange"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialActivityChanged",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialActivityChanged"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialActivityClaim",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialActivityClaim"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Integrations.FinancialControlTotal",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Integrations.FinancialControlTotal"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialDeliveryFailure",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialDeliveryFailure"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialDeliveryHealth",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialDeliveryHealth"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Integrations.FinancialDeliveryRetry",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.FinancialDeliveryRetry"
     },
     {
       "classification": "record",
@@ -117550,6 +117768,88 @@
       "label": "fund_accounts.custodian_statement_batch_pkey"
     },
     {
+      "id": "database:fund_accounts.financial_activity_delivery",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_activity_delivery",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery.attempts",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery.attempts"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery.completed_at",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery.completed_at"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery.retries",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery.retries"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery.status",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery.status"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery_check on fund_accounts.financial_activity_delivery",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery_check on fund_accounts.financial_activity_delivery"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery_check1 on fund_accounts.financial_activity_delivery",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery_check1 on fund_accounts.financial_activity_delivery"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery_receipt_id_account_id_currency_fkey on fund_accounts.financial_activity_delivery",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery_receipt_id_account_id_currency_fkey on fund_accounts.financial_activity_delivery"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery_retries_check on fund_accounts.financial_activity_delivery",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery_retries_check on fund_accounts.financial_activity_delivery"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_delivery_status_check on fund_accounts.financial_activity_delivery",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_delivery_status_check on fund_accounts.financial_activity_delivery"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_impact",
+      "kind": "database-table",
+      "label": "fund_accounts.financial_activity_impact",
+      "schema": "fund_accounts"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_impact.review_status",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_impact.review_status"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_impact.source_version",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_impact.source_version"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_impact_account_id_fkey on fund_accounts.financial_activity_impact",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_impact_account_id_fkey on fund_accounts.financial_activity_impact"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_impact_review_status_check on fund_accounts.financial_activity_impact",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_impact_review_status_check on fund_accounts.financial_activity_impact"
+    },
+    {
+      "id": "database:fund_accounts.financial_activity_impact_source_version_check on fund_accounts.financial_activity_impact",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_activity_impact_source_version_check on fund_accounts.financial_activity_impact"
+    },
+    {
       "id": "database:fund_accounts.financial_import_exception",
       "kind": "database-table",
       "label": "fund_accounts.financial_import_exception",
@@ -117781,9 +118081,29 @@
       "schema": "fund_accounts"
     },
     {
+      "id": "database:fund_accounts.financial_sync_outbox.account_id",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_outbox.account_id"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_outbox.currency",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_outbox.currency"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_outbox.receipt_id",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_outbox.receipt_id"
+    },
+    {
       "id": "database:fund_accounts.financial_sync_outbox_account_id_fkey on fund_accounts.financial_sync_outbox",
       "kind": "database-object",
       "label": "fund_accounts.financial_sync_outbox_account_id_fkey on fund_accounts.financial_sync_outbox"
+    },
+    {
+      "id": "database:fund_accounts.financial_sync_outbox_pkey",
+      "kind": "database-object",
+      "label": "fund_accounts.financial_sync_outbox_pkey"
     },
     {
       "id": "database:fund_accounts.financial_sync_outbox_receipt_id_fkey on fund_accounts.financial_sync_outbox",
