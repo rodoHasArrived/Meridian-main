@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Tenancy;
 using Npgsql;
@@ -17,7 +16,7 @@ public sealed class PostgresIntercompanyRateFixingStore : IIntercompanyRateFixin
     public PostgresIntercompanyRateFixingStore(FundStructureStoreOptions options, IFundScopeTenantAccessor tenants)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (!Regex.IsMatch(options.Schema, "^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant))
+        if (!PostgresIdentifier.IsValid(options.Schema))
             throw new ArgumentException("Fund-structure schema is invalid.", nameof(options));
         _options = new() { ConnectionString = options.ConnectionString, Schema = options.Schema.ToLowerInvariant() };
         _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));

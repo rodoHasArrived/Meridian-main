@@ -356,6 +356,46 @@ Checked and kept:
 | `scripts/dev/screenshot_diff_report.py`, `scripts/dev/screenshot_workflow_plan.py` | Referenced only by their own tests. | Candidates; owner decision with the screenshot-capture workflows. |
 | `Meridian.Ui.Shared.Services.BackfillCoordinator` | All 20 members forward to the Application coordinator; about ten endpoint consumers. | Candidate for its own refactor PR. |
 
+### 2026-12-20 second pass: one owner for three duplicated safety and mapping rules
+
+Baseline `ead94e59`. Candidates came from a scan for static helpers with identical bodies in more
+than one file (113 groups) and three read-only audits (error handling, configuration and project
+references, build tooling and tests). No file below is changed by any of the 15 open pull requests.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| PostgreSQL schema, table and column name checks | The rule that makes an interpolated identifier safe was written about thirty times: seven identical `ValidateIdentifier` / `ValidateDatabaseIdentifier` methods serving eleven stores under `Storage/Reporting`, the migration runner, two schema validators, and fourteen `Regex.IsMatch(schema, "^[a-zA-Z_][a-zA-Z0-9_]*$")` calls. The regular expressions also accept a trailing line break, because `$` matches before one. | Consolidated into `Meridian.Storage.PostgresIdentifier` (`IsValid`, `Require`); 28 files migrated. Stores that threw their own message keep it. The fourteen former regex sites now reject a trailing line break. `PostgresReportingReconciliationEvidenceStore` now reports the schema with the standard message and the `Schema` parameter name. `PostgresIdentifierTests` pins the rule and `PostgresIdentifierRatchetTests` fails when a PostgreSQL source file outside its allowed set spells the rule in one of the forms found so far (it does not see a second copy inside an allowed file, or a new spelling). |
+| `ValidateLegacyReceipt`, `ComputeLegacyReceiptHash`, `RequireLegacyText`, `RequireLegacyHash` | 132 identical lines in `PostgresReportingReconciliationEvidenceStore` and the file-backed `ReportingReconciliationEvidenceStore`: two copies of the hash that decides whether a retained v1 reconciliation receipt is intact. | Consolidated into `Meridian.Storage.Reporting.LegacyReportingReconciliationEvidenceValidation`. The hash input is unchanged; `LegacyReportingReconciliationEvidenceValidationTests` freezes one v1 vector. |
+| Provider-integration field mapping (`ApplyTransform`, `MapEnum`, `MapRecord`, `ResolveMappedValue`, `ReadJsonString`, `ExtractRecords`, `SetJsonPath`, `HasJsonPath`, `NormalizeSourcePath`) | Two to four copies each across the manual CSV dry run, the REST dry run, quarantine replay and sync orchestration. The copies had drifted: replay applied `trimUppercase` / `trimLowercase`, both dry runs passed the value through unchanged. | The transform table is `ProviderIntegrationFieldTransforms.Apply`; JSON reading and record mapping are `ProviderIntegrationJsonMapping`. Both dry runs now apply the two aliases, as replay already did. `ProviderIntegrationJsonMappingTests` pins the table. |
+| `src/Meridian.FSharp/Domain/AccountStatements.fs`, `src/Meridian.FSharp/Interop.AccountDetails.fs`, `tests/Meridian.FSharp.Tests/AccountDetailsTests.fs` | None is listed in its `.fsproj`, so none was ever compiled; the test file does not compile when it is listed. No C#, F#, XAML or doc reference. | Removed. |
+| `tests/setup-script-tests.md`, `tests/scripts/setup-verification.sh` | A March 2026 test report (SDK 9.0, an old checkout path) and the shell script only it mentions. No lane runs the script; `test_ai_setup_dotnet_channel.py` covers the setup script. | Removed. |
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `ValidateIdentifier` in `PostgresLedgerJournalStore`, `PostgresAccountingConfigurationStore`, `PostgresLedgerCurrencyBackfill`, `PostgresFundProfileTenancyRegistry`, `PostgresOperationsContinuityStore` | They throw `InvalidOperationException` and accept a leading digit. | Retain; listed in the ratchet's allowed set. Moving them changes the exception type callers see. |
+| `PostgresAssetOperationsProjectionStore.IsValidIdentifier` | Uses `char.IsLetter` / `char.IsLetterOrDigit`, so it accepts non-ASCII letters that the migration runner refuses. | Retain; narrowing it rejects names it accepts today. Candidate for a reviewed change. |
+| `PostgresReconciliationBreakQueueStateStore.SchemaPattern`, `SecurityTermsProjectionRegistry.SafeIdentifier` | Stricter rules (lower case only; a 63-character cap). `Meridian.Strategies` does not reference `Meridian.Storage`. | Retain. |
+| CSV `MapRecord` / `ResolveMappedValue` in `ProviderIntegrationDryRunService` | Maps columns, not JSON paths, and words its issue for columns. | Retain; it shares the transform table and the target writer. |
+| `ProviderIntegrationSchemaDriftService` path reader, `ProviderIntegrationMappedRecordIdentity.ReadJsonString` | Wildcard fan-out and a `JsonObject` reader: different behavior on purpose. | Retain. |
+| An unlisted transform name (for example `parseDecimal`, which `provider-integration-manifest-runtime.md` uses in its sketch) | Passed through unchanged on every path, with no issue recorded. | Retain and pin with a test. Rejecting unknown names at manifest setup is a behavior change for its own PR. |
+
+Deferred candidates from the audits (not changed here):
+
+| Area | Finding |
+| --- | --- |
+| `build/scripts/ci/check-test-skip-register.py` | The lexer loses its place after an interpolated string whose `{...}` hole contains a string literal, so it reports 23 of 24 `Skip =` sites. The missed one is the `SecurityMasterDatabaseTheoryAttribute` copy in `SecurityMasterTermsFormatBackfillMigrationTests.cs`. CI governance: needs owner review. |
+| `build/scripts/**/tests` | 28 of 31 Python test modules there run in no lane; `run-script-tests.py` discovers only `tests/scripts`. Open since the 2026-12-07 review. |
+| `config/appsettings.schema.json` | The root is closed (`additionalProperties: false`) but about twenty bound sections are not declared, among them `Execution`, `QuantScript`, `PaperTrading:StockSplits` and `Connectivity:FixDropCopy`, so editors flag valid configuration. The sample's `Settings` block is read by no code. |
+| Environment name resolution | Five sites resolve the environment with three different precedence orders over `ASPNETCORE_ENVIRONMENT`, `DOTNET_ENVIRONMENT` and `MDC_ENVIRONMENT`. |
+| Provider credential variables | Historical and corporate-action providers for the same vendor accept different alias lists (Tiingo, TwelveData, AlphaVantage, Finnhub, Alpaca, Polygon). |
+| Cancellation reported as a result | `StorageCatalogService.ScanDirectoryAsync`, `LeanAutoExportService`, `AnalysisExportService` preview, `LifecyclePolicyEngine`, `TierMigrationService`, `DataGapRepair`, `PreflightChecker`, `ManifestService`, `StorageAnalyticsService`. Each changes what a caller observes on cancellation. |
+| `Polly` in `Meridian.Application`, `Microsoft.AspNetCore.OpenApi` in `Meridian.Ui.Shared` and `Meridian` | No type from either package is used in those projects. |
+| Five `benchmarks/*` probe projects | Outside `Meridian.sln` and built by no workflow. |
+| Duplicate make targets | `collect-debug-minimal`, `doctor-fix`, `diagnose-build` and `install-docker` repeat another target's recipe. |
+| Reporting helpers in `Meridian.Ui.Shared` | `ResolveReportWriterGridValidationChecks` (3 copies), `EnsureNoDuplicateProperties` / `EnsureLegacyRootShape` (2 each) and the strategy-briefing formatters shared by the web endpoint and the WPF service. |
+
 ## Removal Rules
 
 - Remove only private members or unreachable branches after checking references, `nameof`, string

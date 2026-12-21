@@ -25,7 +25,7 @@ public sealed partial class PostgresReportingGovernanceRepository : IReportingGo
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         ArgumentException.ThrowIfNullOrWhiteSpace(_options.ConnectionString);
-        ValidateIdentifier(_options.Schema, nameof(options.Schema));
+        PostgresIdentifier.Require(_options.Schema, nameof(options.Schema));
 
         var schema = QuoteIdentifier(_options.Schema);
         _runsTable = $"{schema}.\"reporting_governed_runs\"";
@@ -67,18 +67,6 @@ public sealed partial class PostgresReportingGovernanceRepository : IReportingGo
     }
 
     private static string QuoteIdentifier(string value) => $"\"{value}\"";
-
-    private static void ValidateIdentifier(string value, string parameterName)
-    {
-        if (string.IsNullOrWhiteSpace(value)
-            || !(char.IsAsciiLetter(value[0]) || value[0] == '_')
-            || !value.All(static character => char.IsAsciiLetterOrDigit(character) || character == '_'))
-        {
-            throw new ArgumentException(
-                $"PostgreSQL identifier '{value}' is not supported. Use letters, digits, and underscores, and start with a letter or underscore.",
-                parameterName);
-        }
-    }
 
     private sealed partial class PostgresReportingGovernanceTransaction : IReportingGovernanceTransaction
     {

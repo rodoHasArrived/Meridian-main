@@ -701,7 +701,7 @@ public sealed class PostgresReportingDeploymentProbe : IReportingDeploymentProbe
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.ConnectionString);
-        ReportingDistributionStoreGuard.ValidateIdentifier(options.Schema, nameof(options.Schema));
+        PostgresIdentifier.Require(options.Schema, nameof(options.Schema));
 
         var builder = new NpgsqlConnectionStringBuilder(options.ConnectionString)
         {

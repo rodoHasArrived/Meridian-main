@@ -1,6 +1,5 @@
 using System.Data;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Meridian.Contracts.FundStructure;
 using Npgsql;
 
@@ -18,7 +17,7 @@ public sealed partial class PostgresIntercompanyAgreementStore : IIntercompanyAg
     public PostgresIntercompanyAgreementStore(FundStructureStoreOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (!Regex.IsMatch(options.Schema, "^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant))
+        if (!PostgresIdentifier.IsValid(options.Schema))
             throw new ArgumentException("A valid PostgreSQL schema identifier is required.", nameof(options));
         // Feature migrations use unquoted identifiers, which PostgreSQL folds to lower case.
         _options = new FundStructureStoreOptions
