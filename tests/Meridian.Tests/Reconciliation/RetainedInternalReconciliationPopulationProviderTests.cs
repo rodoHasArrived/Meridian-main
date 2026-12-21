@@ -64,8 +64,13 @@ public sealed class RetainedInternalReconciliationPopulationProviderTests
         bank.ReadBankActivityAsync(StatementAccountScope.From(account, "tenant-a", "company-a"),
             context.SourceFileHash, context.StatementPeriodStart, context.StatementPeriodEnd, receipt, Arg.Any<CancellationToken>())
             .Returns(evidence);
+        var resolutions = 0;
         var provider = new RetainedInternalReconciliationPopulationProvider(accounts, snapshots,
-            ledgerStore: ledger, tenancy: tenancy, bankStore: bank);
+            ledgerStore: ledger, tenancy: tenancy, bankStoreResolver: () =>
+            {
+                resolutions++;
+                return bank;
+            });
         (await provider.GetPopulationsAsync(context)).BankActivity.Should().BeSameAs(evidence);
         snapshots.ReceivedCalls().Should().BeEmpty();
         bank.ClearReceivedCalls();
@@ -74,6 +79,14 @@ public sealed class RetainedInternalReconciliationPopulationProviderTests
             AccountingScope = context.AccountingScope with { AccountingPeriodId = Guid.NewGuid() }
         })).BankActivity.Should().BeNull();
         bank.ReceivedCalls().Should().BeEmpty();
+        resolutions.Should().Be(1, "an unauthorized book must not even resolve the bank reader");
+
+        var unavailable = new RetainedInternalReconciliationPopulationProvider(accounts, snapshots,
+            ledgerStore: ledger, tenancy: tenancy, bankStoreResolver: () => null);
+        var read = () => unavailable.GetPopulationsAsync(context);
+        await read.Should().ThrowAsync<InvalidDataException>().WithMessage("*Bank evidence*");
+        (await unavailable.GetPopulationsAsync(context with { ExpectedBankStatementReceiptId = null }))
+            .BankActivity.Should().BeNull();
     }
 
     [Fact]

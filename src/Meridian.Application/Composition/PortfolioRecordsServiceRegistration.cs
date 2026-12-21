@@ -21,6 +21,11 @@ internal static class PortfolioRecordsServiceRegistration
         services.TryAddSingleton(sp => new LocalTenantMigrationGate(
             sp.GetService<TenantScopeEnforcementOptions>() ?? TenantScopeEnforcementOptions.FailClosed));
 
+        // Command discovery and ordinary cash reads also use custom account stores
+        // without statement support. Resolve the capability only for a scoped bank read.
+        services.TryAddSingleton<Func<IBankReconciliationStore?>>(sp =>
+            () => sp.GetService<IBankReconciliationStore>() ?? sp.GetService<IFundAccountStore>() as IBankReconciliationStore);
+
         if (configuration.IsConfigured(FundAccountsStartup.ConnectionStringVariable))
         {
             if (configuration.UsesEnvironment)
@@ -35,8 +40,6 @@ internal static class PortfolioRecordsServiceRegistration
                 (IFinancialSyncStore)sp.GetRequiredService<IFundAccountStore>());
             services.TryAddSingleton<IStatementPublicationStore>(sp =>
                 (IStatementPublicationStore)sp.GetRequiredService<IFundAccountStore>());
-            services.TryAddSingleton<IBankReconciliationStore>(sp =>
-                (IBankReconciliationStore)sp.GetRequiredService<IFundAccountStore>());
             services.TryAddSingleton<StatementPublicationCoordinator>();
             services.TryAddSingleton<IStatementPublicationSink>(sp => sp.GetRequiredService<StatementPublicationCoordinator>());
             services.TryAddSingleton<PostgresFundAccountService>();

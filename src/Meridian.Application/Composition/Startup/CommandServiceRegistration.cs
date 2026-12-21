@@ -91,7 +91,7 @@ internal static class CommandServiceRegistration
                 accountQueryResolver: () => sp.GetService<IAccountQueryService>(),
                 ledgerStore: sp.GetService<Meridian.Storage.Ledger.ILedgerJournalStore>(),
                 tenancy: sp.GetService<Meridian.Contracts.Tenancy.IFundProfileTenancyRegistry>(),
-                bankStore: sp.GetService<Meridian.Storage.FundAccounts.IBankReconciliationStore>())));
+                bankStoreResolver: sp.GetService<Func<Meridian.Storage.FundAccounts.IBankReconciliationStore?>>())));
         // Normalize cross-currency statement lines using the operator-maintained FX rate table under the
         // data root (reconciliation/fx-rates.json), matching the workstation graph, instead of the
         // identity-only default. A missing or empty table keeps cross-currency lines failing closed.

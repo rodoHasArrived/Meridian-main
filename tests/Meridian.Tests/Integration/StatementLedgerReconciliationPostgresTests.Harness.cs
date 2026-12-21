@@ -157,7 +157,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
             var artifacts = new FileStatementRunMatchArtifactStore(Root, new AtomicFileWriterAdapter());
             var population = new RetainedInternalReconciliationPopulationProvider(accounts,
                 ledgerTransactionSource: new LedgerJournalInternalTransactionSource(journals),
-                ledgerStore: BankStore is null ? null : journals, tenancy: tenancy, bankStore: evidenceReader ?? BankStore);
+                ledgerStore: BankStore is null ? null : journals, tenancy: tenancy, bankStoreResolver: () => evidenceReader ?? BankStore);
             var runs = new StatementRunWorkflowService(canonical,
                 new JsonReconciliationCaseStore(Root, new AtomicFileWriterAdapter()), new JsonReconciliationBreakStore(Root, new AtomicFileWriterAdapter()),
                 new CsvBrokerStatementService(canonical),

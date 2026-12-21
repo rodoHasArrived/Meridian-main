@@ -63,7 +63,7 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
     Func<IAccountQueryService?>? accountQueryResolver = null,
     ILedgerJournalStore? ledgerStore = null,
     IFundProfileTenancyRegistry? tenancy = null,
-    IBankReconciliationStore? bankStore = null)
+    Func<IBankReconciliationStore?>? bankStoreResolver = null)
     : IInternalReconciliationPopulationProvider
 {
     public async Task<InternalReconciliationPopulations> GetPopulationsAsync(
@@ -119,15 +119,22 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
             var ledgerTransactions = await ReadLedgerTransactionsAsync(ledgerTransactionSource, account, context, accountLabel, ct).ConfigureAwait(false);
 
             StatementBankActivity? bank = null;
-            if (bankStore is not null && account.AccountType == AccountTypeDto.Bank &&
+            if (account.AccountType == AccountTypeDto.Bank &&
                 owner is not null && context.SourceFileHash is { Length: 64 } digest)
             {
                 // An unavailable bank store must not turn a required comparison into a
                 // successful ledger-only match. The caller can retry the same retained import.
                 readingBankEvidence = true;
-                bank = await bankStore.ReadBankActivityAsync(
-                    StatementAccountScope.From(account, owner.TenantId, owner.CompanyId), digest,
-                    context.StatementPeriodStart, context.StatementPeriodEnd, context.ExpectedBankStatementReceiptId, ct).ConfigureAwait(false);
+                if (bankStoreResolver?.Invoke() is { } bankStore)
+                {
+                    bank = await bankStore.ReadBankActivityAsync(
+                        StatementAccountScope.From(account, owner.TenantId, owner.CompanyId), digest,
+                        context.StatementPeriodStart, context.StatementPeriodEnd, context.ExpectedBankStatementReceiptId, ct).ConfigureAwait(false);
+                }
+                else if (context.ExpectedBankStatementReceiptId.HasValue)
+                {
+                    throw new InvalidDataException("The published statement requires its bank evidence store.");
+                }
             }
             return new InternalReconciliationPopulations(positions, cash, ledgerTransactions) { BankActivity = bank };
         }

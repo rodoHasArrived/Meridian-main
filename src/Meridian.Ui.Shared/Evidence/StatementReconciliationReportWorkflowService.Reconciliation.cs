@@ -23,7 +23,8 @@ public sealed partial class StatementReconciliationReportWorkflowService
         var reconciliation = await _statementRuns
             .GetAsync(import.RunId, ct)
             .ConfigureAwait(false);
-        if (reconciliation is not null && OtherBankWorkflow(snapshot, reconciliation) is { } ownerGate)
+        var bankComparison = import.StatementPublication is not null || reconciliation?.BankReview is not null;
+        if (bankComparison && reconciliation is not null && OtherBankWorkflow(snapshot, reconciliation) is { } ownerGate)
             return ownerGate;
         var queueGate = await EvaluateCanonicalQueueHandoffAsync(
                 import,
@@ -31,7 +32,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
                 snapshot.Workflow.CompanyId,
                 ct)
             .ConfigureAwait(false);
-        if ((import.StatementPublication is not null || reconciliation?.BankReview is not null) &&
+        if (bankComparison &&
             (reconciliation?.BankActivityCurrent != true || import.StatementPublication?.ReceiptId is null ||
                 reconciliation.BankStatementReceiptId != import.StatementPublication.ReceiptId))
         {
