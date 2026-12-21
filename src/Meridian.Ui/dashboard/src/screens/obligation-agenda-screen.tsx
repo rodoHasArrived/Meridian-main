@@ -12,6 +12,7 @@ import { CalendarRange } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { PanelReload } from "@/components/ui/panel-reload";
@@ -157,8 +158,7 @@ export function ObligationAgendaScreen({ initial }: { initial?: ObligationAgenda
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-end gap-2">
           <label className="grid gap-1 text-xs font-medium text-muted-foreground">As of
-            <input type="date" value={asOf} aria-label="Agenda as of" onChange={(event) => event.target.value && setAsOf(event.target.value)}
-              className="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground" />
+            <Input type="date" value={asOf} aria-label="Agenda as of" onChange={(event) => event.target.value && setAsOf(event.target.value)} />
           </label>
           <label className="grid gap-1 text-xs font-medium text-muted-foreground">Look ahead
             <Select value={String(horizonDays)} aria-label="Agenda look-ahead" onChange={(event) => setHorizonDays(Number(event.target.value))}>

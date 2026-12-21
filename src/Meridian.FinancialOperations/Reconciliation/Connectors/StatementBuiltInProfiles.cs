@@ -9,6 +9,7 @@ namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 public static class StatementBuiltInProfiles
 {
     public const string OfxBankV1ProfileId = "ofx-bank-v1";
+    public const string BankCsvV1ProfileId = "bank-csv-v1";
     public const string IbFlexV1ProfileId = "ib-flex-v1";
     public const string AlpacaActivityV1ProfileId = "alpaca-activity-v1";
 
@@ -18,8 +19,30 @@ public static class StatementBuiltInProfiles
         SampleBrokerCsvV1(),
         OfxBankV1(),
         IbFlexV1(),
-        AlpacaActivityV1()
+        AlpacaActivityV1(),
+        BankCsvV1()
     ];
+
+    private static StatementMappingProfileDocument BankCsvV1() => new(
+        StatementMappingProfileDocument.CurrentSchemaVersion, BankCsvV1ProfileId,
+        "Bank statement CSV v1", StatementMappingProfileDocument.CsvFormat,
+        new StatementProfileCsvOptions { Bank = new() }, null, ["yyyy-MM-dd"],
+        [
+            new("Account", "account", ["account_id", "external_account_id"]),
+            new("TradeDate", "transaction_date", ["booking_date"], Required: true),
+            new("SettlementDate", "value_date"),
+            new("CashAmount", "amount", Required: true),
+            new("Currency", "currency", Required: true),
+            new("ActivityType", "transaction_type", Required: true),
+            new("Description", "description", Required: true),
+            new("ExternalTransactionId", "transaction_id"),
+            new("ExternalReference", "reference"),
+            new("Counterparty", "counterparty"),
+            new("RunningBalance", "closing_balance", ["running_balance"]),
+            new("LineSequence", "line_sequence"),
+            new("StatementDate", "statement_date"),
+            new("StatementRevision", "statement_revision")
+        ], [], IsBuiltIn: true);
 
     private static StatementMappingProfileDocument CanonicalCsvV1() => new(
         SchemaVersion: StatementMappingProfileDocument.CurrentSchemaVersion,

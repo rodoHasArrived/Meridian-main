@@ -584,6 +584,15 @@ public sealed record StrategyRunReplayProvenanceDto(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Meridian.Contracts.Operations.MarketDataQualityWarningDto>? DataQualityWarnings { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecurityInputsHash { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReplaySecurityInput>? SecurityInputs { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OmittedReplaySecurityInputs? OmittedSecurityInputs { get; init; }
 }
 
 public sealed record StrategyRunReplaySourceCountDto(string Symbol, string Source, long Bars);
@@ -847,6 +856,9 @@ public sealed record StrategyRunComparison(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceMixHash { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecurityInputsHash { get; init; }
+
     public string? FinancingCoverageStatus { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public decimal? RunAttributedMarginInterest { get; init; }
@@ -992,6 +1004,9 @@ public sealed record RunComparisonDto(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceMixHash { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecurityInputsHash { get; init; }
 
     public string? FinancingCoverageStatus { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]

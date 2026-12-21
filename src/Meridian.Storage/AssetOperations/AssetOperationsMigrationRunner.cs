@@ -28,6 +28,9 @@ public sealed class AssetOperationsMigrationRunner
         });
     }
 
+    /// <summary>Compares bundled scripts with the migration ledger without applying them.</summary>
+    public Task<PostgresMigrationInspection> InspectAsync(CancellationToken ct = default) => _runner.InspectAsync(ct);
+
     public Task EnsureMigratedAsync(CancellationToken ct = default) => _runner.EnsureMigratedAsync(ct);
 
     public Task ResetSchemaAsync(CancellationToken ct = default) => _runner.ResetSchemaAsync(ct);

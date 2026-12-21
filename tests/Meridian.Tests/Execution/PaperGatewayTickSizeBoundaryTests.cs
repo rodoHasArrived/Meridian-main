@@ -153,8 +153,8 @@ public sealed class PaperGatewayTickSizeBoundaryTests
                 terms.RootElement.Clone(), terms.RootElement.Clone(),
                 Array.Empty<SecurityIdentifierDto>(), Array.Empty<SecurityAliasDto>(),
                 1L, DateTimeOffset.UtcNow.AddYears(-1), null));
-        query.GetTradingParametersAsync(
-            id, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+        query.GetCurrentTradingParametersAsync(
+            id, Arg.Any<CancellationToken>())
             .Returns(new TradingParametersDto(
                 id, LotSize: null, TickSize: 0.01m, ContractMultiplier: null,
                 MarginRequirementPct: null, TradingHoursUtc: null,

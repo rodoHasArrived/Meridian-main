@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Meridian.Infrastructure.Contracts;
+using Meridian.Storage.Policies;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Storage.Services;
@@ -47,7 +48,7 @@ public sealed class LifecyclePolicyEngine : ILifecyclePolicyEngine
                 Errors: new List<string>()));
         }
 
-        var files = Directory.EnumerateFiles(_options.RootPath, "*", SearchOption.AllDirectories)
+        var files = MarketDataMaintenanceFiles.Enumerate(_options, _options.RootPath)
             .Where(f => DataExtensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
             .ToList();
 
@@ -144,6 +145,14 @@ public sealed class LifecyclePolicyEngine : ILifecyclePolicyEngine
         foreach (var action in actions)
         {
             ct.ThrowIfCancellationRequested();
+
+            // Supplied actions need not come from this instance's latest evaluation.
+            if (!MarketDataRetentionScope.IsEligible(_options, action.FilePath))
+            {
+                failed++;
+                errors.Add($"Refused lifecycle action outside market-data scope: {action.FilePath}");
+                continue;
+            }
 
             if (dryRun)
             {

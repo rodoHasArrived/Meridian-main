@@ -27,6 +27,27 @@ namespace Meridian.Tests.Ui;
 public sealed class DirectLendingEndpointsTests
 {
     [Fact]
+    public async Task FacilityPreview_ReadsVersionedTermsAndRejectsStaleDraftWithoutWriting()
+    {
+        var service = new InMemoryDirectLendingService();
+        await using var app = await CreateAppAsync(services => services.AddSingleton<IDirectLendingService>(service));
+        using var client = app.GetTestClient();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+        var route = $"/api/loans/{loan.LoanId}/facility/preview";
+        var request = new FacilityPreviewRequest(loan.EffectiveDate);
+        using var response = await client.PostAsJsonAsync(route, request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var preview = await response.Content.ReadFromJsonAsync<FacilityPreview>();
+        preview!.Reference.Borrower.Should().Be(loan.Borrower);
+        preview.UnusedCommitment.Should().Be(loan.CurrentTerms.CommitmentAmount);
+        preview.AvailableToDraw.Should().Be(0m, "activation has not occurred");
+        var stale = new FacilityDraft(1, "old", 100m, loan.EffectiveDate, loan.EffectiveDate, 0m, "Test");
+        using var rejected = await client.PostAsJsonAsync(route, request with { Draft = stale });
+        rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await service.GetHistoryAsync(loan.LoanId)).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Reconcile_OptionalTolerancesAreRetainedAndChangedRetryConflicts()
     {
         var service = new InMemoryDirectLendingService();

@@ -10,7 +10,7 @@ import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian
 import { parseExactDecimal } from "@/lib/exact-financial-value";
 import { getReconciliationBreakAudit } from "@/lib/api/statement-connectors.api";
 import { evidenceWorkbenchPath } from "@/lib/workspace";
-import type { ReconciliationBreakMeasure, ReconciliationBreakQueueItem, RetainedStatementCaseEvidence, StatementMatchAllocation, StatementMatchResidual } from "@/types";
+import type { BankActivityMatchEvidence, ReconciliationBreakMeasure, ReconciliationBreakQueueItem, RetainedStatementCaseEvidence, StatementMatchAllocation, StatementMatchResidual } from "@/types";
 import { formatAccountingDate, formatDateTimeLabel } from "./accounting-screen.formatting";
 import { lifecycleStateLabel } from "./reconciliation-break-lifecycle";
 import { isStatementHandoffMarker } from "./reconciliation-casework-command";
@@ -116,6 +116,54 @@ function StatementAllocations({ heading, allocations, amountMeasure }: {
   </section>;
 }
 
+const bankStatus: Record<string, string> = {
+  Confirmed: "Confirmed by bank",
+  StatementOnly: "No connected bank feed",
+  Missing: "No matching bank movement",
+  AmountConflict: "Amounts disagree",
+  DateConflict: "Dates disagree",
+  CurrencyConflict: "Currencies disagree",
+  Ambiguous: "Competing bank movements",
+  Stale: "Bank evidence changed",
+  FeedOnly: "Bank movement only",
+  LedgerOnly: "Ledger entry only"
+};
+
+function BankComparison({ bank }: { bank: BankActivityMatchEvidence }) {
+  return <section aria-label="Bank activity at reconciliation" className="min-w-0 space-y-2 break-words">
+    <h4 className="text-xs font-semibold">Bank activity at reconciliation · {bank.currency} · {bankStatus[bank.status] ?? "Review required"}</h4>
+    <dl className="grid grid-cols-2 gap-2 text-xs">
+      <CaseFact label="Statement amount">{displayAmount(bank.statementTotal, false, bank.currency)}</CaseFact>
+      <CaseFact label="Posted at bank">{displayAmount(bank.feedTotal, false, bank.currency)}</CaseFact>
+      <CaseFact label="Statement less bank">{displayAmount(bank.residual, true, bank.currency)}</CaseFact>
+      <CaseFact label="Bank candidates">{bank.candidateCount}</CaseFact>
+    </dl>
+    {!!bank.classifications?.length && <ul aria-label="Statement classifications" className="space-y-2 text-xs">
+      {bank.classifications.map(row => <li key={row.lineId}>
+        <p className="font-semibold">{row.category} · {row.reviewRequired ? "Review required" : "Suggested classification"}</p>
+        <p>Booked {formatAccountingDate(row.bookingDate)} · Value {formatAccountingDate(row.valueDate)} · {displayAmount(row.amount, false, bank.currency)} {bank.currency}</p>
+        <p>{row.reason}</p>
+      </li>)}
+    </ul>}
+    {bank.feed.length > 0 && <ul className="space-y-1 text-xs">
+      {bank.feed.map(row => <li key={row.lineId}>
+        {formatAccountingDate(row.bookingDate)} · {displayAmount(row.amount, false, bank.currency)} {bank.currency} · Revision {row.revision}
+      </li>)}
+    </ul>}
+    <TechnicalDetails label="Bank and ledger identifiers">
+      <div className="space-y-1 break-all text-xs">
+        <p>Rule {bank.rule} · Account {bank.accountId}</p>
+        <p>Statement revision {bank.statementRevision} · Receipt {bank.statementReceiptId} · Batch {bank.statementBatchId}</p>
+        {bank.statementLineIds.map(id => <p key={id}>Statement line {id}</p>)}
+        {bank.classifications?.map(row => <p key={row.lineId}>Classification rule {row.rule} · Line {row.lineId}</p>)}
+        {bank.feed.map(row => <p key={row.lineId}>Bank line {row.lineId} · Batch {row.batchId} · Receipt {row.receiptId}</p>)}
+        {bank.ledgerEntryIds.map(id => <p key={id}>Ledger entry {id}</p>)}
+        <p>Evidence digest {bank.evidenceDigest}</p>
+      </div>
+    </TechnicalDetails>
+  </section>;
+}
+
 function StatementMatchComparison({ evidence, prior, grouped = false }: {
   evidence: RetainedStatementCaseEvidence; prior?: RetainedStatementCaseEvidence | null; grouped?: boolean;
 }) {
@@ -125,6 +173,7 @@ function StatementMatchComparison({ evidence, prior, grouped = false }: {
       <StatementAllocations heading={grouped ? "Statement allocations" : "Statement records"} allocations={match.sourceAllocations} amountMeasure={match.amountMeasure} />
       <StatementAllocations heading={grouped ? "Ledger allocations" : "Ledger records"} allocations={match.ledgerAllocations} amountMeasure={match.amountMeasure} />
     </div>
+    {match.bankActivity && <BankComparison bank={match.bankActivity} />}
     {match.residuals.length > 0 ? <DenseDataTable columns={exactResidualColumns(evidence.tolerancePolicy.effectiveDate, prior)} rows={match.residuals}
       getRowId={(row) => `${row.measure}:${row.unit}`} ariaLabel={grouped ? "Confirmed group residual components" : "Exact residual components"}
       emptyText="No exact residual components." caption="Residual equals the retained statement total minus the ledger total in the same unit." />

@@ -1,3 +1,4 @@
+using Meridian.Contracts.Ledger;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -371,7 +372,7 @@ public sealed class CsvBrokerStatementService(ICanonicalStatementStore store) : 
     [
         "settlementDate", "currency", "feesCommission", "externalTransactionId", "activityCategory",
         "activitySubtype", "providerActivityCode", "relatedTransactionId", "orderId", "description",
-        "marketValue", "accruedInterest", "securityId", "receiptAllocations", "obligationKey", "projectedCashFlowId", "statementSelector"
+        "marketValue", "accruedInterest", "securityId", "receiptAllocations", "obligationKey", "projectedCashFlowId", "statementSelector", "purchaseComponents"
     ];
     private const int MarketValueColumnIndex = 17;
     private const int AccruedInterestColumnIndex = 18;
@@ -476,6 +477,8 @@ public sealed class CsvBrokerStatementService(ICanonicalStatementStore store) : 
             CanonicalArtifactHash = canonicalArtifactHash,
             DuplicateKey = duplicateKey,
             ExecutedMappingFingerprint = StatementExecutedMappingEvidence.Capture(normalizedRequest, "canonical-csv-parser-v1"),
+            ExpectedBankStatementReceiptId = normalizedRequest.ExpectedBankStatementReceiptId,
+            BankReportWorkflowId = normalizedRequest.BankReportWorkflowId,
             AccountingScope = normalizedRequest.AccountingScope
         };
         if (!await store.TrySaveImportWithSourceAsync(import, rows,
@@ -620,7 +623,8 @@ public sealed class CsvBrokerStatementService(ICanonicalStatementStore store) : 
                 SecurityId = securityId,
                 ReceiptAllocations = receiptAllocations,
                 ObligationKey = obligationKey,
-                ProjectedCashFlowId = projectedCashFlowId
+                ProjectedCashFlowId = projectedCashFlowId,
+                Components = ParsePurchaseComponents(OptionalText(fields, 24), externalTransactionId, currency, cashAmount, recordStartLine)
             });
         }
 
@@ -645,6 +649,37 @@ public sealed class CsvBrokerStatementService(ICanonicalStatementStore store) : 
 
     private static string? OptionalText(IReadOnlyList<string> fields, int index)
         => fields.Count <= index || string.IsNullOrWhiteSpace(fields[index]) ? null : fields[index].Trim();
+
+    private static ActivityComponent[]? ParsePurchaseComponents(
+        string? json, string? transactionId, string currency, decimal cash, int row)
+    {
+        if (json is null)
+            return null;
+        try
+        {
+            var parts = JsonSerializer.Deserialize<ActivityComponent[]>(json);
+            if (parts is { Length: > 0 and <= 5 } && !string.IsNullOrWhiteSpace(transactionId)
+                && parts.All(c => c is not null && !string.IsNullOrWhiteSpace(c.SourceField)
+                    && c.SourceRevision == 1 && c.SourceTransactionId == transactionId && c.Currency == currency
+                    && c.Amount is >= 0m and <= 100_000_000_000_000m
+                    && LedgerCurrencyRounding.RoundCurrency(c.Amount.Value, currency) == c.Amount
+                    && AccountingEconomicComponents.Canonicalize(c.ComponentId) == c.ComponentId
+                    && c.ComponentId is not (null or AccountingEconomicComponents.Interest)))
+            {
+                var ids = parts.Select(c => c.ComponentId).ToHashSet(StringComparer.Ordinal);
+                if (ids.Count == parts.Length && ids.Contains(AccountingEconomicComponents.Principal)
+                    && ids.Contains(AccountingEconomicComponents.AccruedInterest)
+                    && ids.Contains(AccountingEconomicComponents.Commission)
+                    && cash < 0 && parts.Sum(c => c.Amount) == -cash)
+                    return parts;
+            }
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"Invalid purchase components on row {row}.", ex);
+        }
+        throw new InvalidDataException($"Purchase components on row {row} do not reconcile to source evidence.");
+    }
 
     private static Guid? ParseOptionalIdentity(IReadOnlyList<string> fields, int index, string column, int recordStartLine)
     {

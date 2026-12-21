@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 3 of 9
 
-Objects 161-240 of 676. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 690. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -339,6 +339,8 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_IOtcExposureService["IOtcExposureService"] {
     }
+    class Meridian_Contracts_SecurityMaster_IRecordedIdentifierBatchReader["IRecordedIdentifierBatchReader"] {
+    }
     class Meridian_Contracts_SecurityMaster_ISecurityCashFlowReceiptStore["ISecurityCashFlowReceiptStore"] {
     }
     class Meridian_Contracts_SecurityMaster_ISecurityCorporateActionsQueryService["ISecurityCorporateActionsQueryService"] {
@@ -381,8 +383,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_ISecurityTermsValidTimeReader["ISecurityTermsValidTimeReader"] {
     }
-    class Meridian_Contracts_SecurityMaster_ISecurityTradingParametersQueryService["ISecurityTradingParametersQueryService"] {
-    }
     Meridian_Contracts_SecurityMaster_DataQualityRuleViolationDto --> Meridian_Contracts_SecurityMaster_DataQualityRuleSeverity
     Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorDataType
     Meridian_Contracts_SecurityMaster_DataVendorEntitlementDto --> Meridian_Contracts_SecurityMaster_DataVendorEntitlementStatus
@@ -409,5 +409,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_FaceValueLotFactorPaydown --> Meridian_Contracts_SecurityMaster_FaceValueLot
     Meridian_Contracts_SecurityMaster_ISecurityMasterQueryService --> Meridian_Contracts_SecurityMaster_ISecurityCorporateActionsQueryService
     Meridian_Contracts_SecurityMaster_ISecurityMasterQueryService --> Meridian_Contracts_SecurityMaster_ISecurityIdentityQueryService
-    Meridian_Contracts_SecurityMaster_ISecurityMasterQueryService --> Meridian_Contracts_SecurityMaster_ISecurityTradingParametersQueryService
 ```

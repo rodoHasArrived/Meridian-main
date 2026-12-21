@@ -1,3 +1,5 @@
+using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.Ledger;
 using System.Globalization;
 using System.Text;
 using Meridian.Contracts.Integrity;
@@ -81,9 +83,27 @@ public static class AccountActivityStager
                 && r.Classification is not (ActivityRegisterClassification.Conflict or ActivityRegisterClassification.Stale)).ToArray();
             var excluded = rows.Any(r => r.Disposition == ActivityRowDisposition.Rejected || r.Classification == ActivityRegisterClassification.Conflict);
             var status = fileBlocked ? ActivityStageStatus.Blocked : excluded ? ActivityStageStatus.ReadyWithExclusions : ActivityStageStatus.Ready;
+            // Classification must precede draft eligibility. Keep the original measurements even on review.
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var item = rows[i];
+                if (item.JournalPreview is not { } preview)
+                    continue;
+                if (item.Classification == ActivityRegisterClassification.New && !fileBlocked
+                    && item.Disposition == ActivityRowDisposition.Accepted)
+                    continue;
+                var reason = item.Classification switch
+                {
+                    ActivityRegisterClassification.Revision => "Adjustment required. Review reversal and rebook against the original evidence.",
+                    ActivityRegisterClassification.Unchanged => "Already retained.",
+                    _ => preview.ReviewReason ?? "Excluded from import. Review row and file diagnostics."
+                };
+                rows[i] = item with { JournalPreview = preview with { JournalLines = [], ReviewReason = reason } };
+            }
             var stageHash = Sha256Digest.ComputeUtf8(string.Join('\n', AccountActivitySchema.SchemaId,
                 AccountActivitySchema.SchemaVersion.ToString(CultureInfo.InvariantCulture), sourceHash, profile.ProfileId,
-                profileRecord.Revision.ToString(CultureInfo.InvariantCulture), profileRecord.ProfileHash, applicable.HeadHash));
+                profileRecord.Revision.ToString(CultureInfo.InvariantCulture), profileRecord.ProfileHash, applicable.HeadHash)
+                + (rows.Any(r => r.JournalPreview is not null) ? "\nmeasured-activity-v1" : string.Empty));
             var stageId = Sha256Digest.ComputeUtf8(tenantId + "\n" + companyId + "\n" + stageHash)[..32];
             var tradeDates = effective.Where(r => r.TradeDate is not null).Select(r => r.TradeDate!.Value).ToArray();
             return new AccountActivityStage(
@@ -112,7 +132,15 @@ public static class AccountActivityStager
             return Finish();
         }
         headers.AddRange(table.Headers);
-        var indexes = ExchangeTableReader.BindColumns(table, profile.Columns, profile.ProfileId, profileRecord.Revision, diagnostics, unmapped);
+        // The original v1 headers and profile hash remain valid. Custom mappings still enforce schema drift.
+        var bindings = new Dictionary<string, string>(profile.Columns, StringComparer.Ordinal);
+        if (profile.ProfileId == AccountActivitySchema.CanonicalProfileId)
+        {
+            foreach (var field in AccountActivitySchema.ComponentFields.Keys)
+                if (headers.Contains(field, StringComparer.OrdinalIgnoreCase))
+                    bindings[field] = field;
+        }
+        var indexes = ExchangeTableReader.BindColumns(table, bindings, profile.ProfileId, profileRecord.Revision, diagnostics, unmapped);
         if (diagnostics.Any(d => d.Severity == HoldingsDiagnosticSeverity.Blocking))
         {
             fileBlocked = true;
@@ -282,6 +310,8 @@ public static class AccountActivityStager
 
         string? idType = null, instrumentId = null;
         decimal? quantity = null, price = null, gross = null, fees = null, net = null;
+        var measured = type == AccountActivityType.LoanRepayment
+            || AccountActivitySchema.ComponentFields.Keys.Any(field => FromColumn(field) is not null);
         if (type is { } t)
         {
             var typeCode = AccountActivitySchema.Code(t);
@@ -338,12 +368,12 @@ public static class AccountActivityStager
                 {
                     Ignored(AccountActivitySchema.Price, typeCode, "only trades carry a price");
                 }
-                var grossRequired = isTrade || t is AccountActivityType.Dividend or AccountActivityType.Interest;
+                var grossRequired = (isTrade && !measured) || t is AccountActivityType.Dividend or AccountActivityType.Interest;
                 if (isExternalCash)
                     Ignored(AccountActivitySchema.GrossAmount, typeCode, "an external cash movement is stated by its net amount");
                 else
                     gross = Magnitude(AccountActivitySchema.GrossAmount, grossRequired);
-                if (isTrade || t is AccountActivityType.Dividend or AccountActivityType.Interest)
+                if (isTrade || t is AccountActivityType.LoanRepayment or AccountActivityType.Dividend or AccountActivityType.Interest)
                     fees = Magnitude(AccountActivitySchema.Fees, required: false);
                 else
                     Ignored(AccountActivitySchema.Fees, typeCode, "a fee or external cash row is its own amount");
@@ -351,7 +381,7 @@ public static class AccountActivityStager
                 var stated = Number(AccountActivitySchema.NetCashAmount, required: true);
                 if (stated is { } amount)
                     net = Normalize(t, amount, cashSign, Block);
-                if (net is { } n)
+                if (!measured && net is { } n)
                     CheckCashSemantics(t, typeCode, n, gross, fees, Block, Warn);
                 if (isTrade && quantity is { } units && price is { } unitPrice && gross is { } g)
                 {
@@ -363,11 +393,33 @@ public static class AccountActivityStager
             }
         }
 
+        ActivityJournalPreview? preview = null;
+        if (measured)
+        {
+            ActivityComponent Part(string id, string field, decimal? amount)
+                => new(id, amount, currency, profile.Columns.GetValueOrDefault(field, field), transactionId, revision);
+            var components = AccountActivitySchema.ComponentFields
+                .Where(pair => indexes.ContainsKey(pair.Key) && (FromColumn(pair.Key) is not null
+                    || pair.Value == AccountingEconomicComponents.Principal
+                    || (type == AccountActivityType.Buy && pair.Value is AccountingEconomicComponents.AccruedInterest or AccountingEconomicComponents.Commission)))
+                .Select(pair => Part(pair.Value, pair.Key, Magnitude(pair.Key, false))).ToArray();
+            var classification = type switch
+            {
+                AccountActivityType.Buy => MeasuredActivityJournal.Purchase,
+                AccountActivityType.LoanRepayment => MeasuredActivityJournal.Repayment,
+                _ => "unclassified"
+            };
+            preview = MeasuredActivityJournal.Preview(classification,
+                Part("cash", AccountActivitySchema.NetCashAmount, net), components, gross, fees);
+            if (preview.ReviewReason is { } reason)
+                Block(AccountActivitySchema.NetCashAmount, "ComponentReview", reason);
+        }
         diagnostics.AddRange(row);
         var rejected = row.Any(d => d.Severity == HoldingsDiagnosticSeverity.Blocking);
         var staged = new StagedActivityRow(rowNumber, rejected ? ActivityRowDisposition.Rejected : ActivityRowDisposition.Accepted, null,
             type, accountId, tradeDate, settlementDate, idType, instrumentId, quantity, price, gross, fees, net, currency,
-            transactionId, revision, null, null, values.ToArray());
+            transactionId, revision, null, null, values.ToArray())
+        { JournalPreview = preview };
         return rejected ? staged : staged with { ContentHash = ContentHash(staged) };
     }
 
@@ -560,6 +612,9 @@ public static class AccountActivityStager
         Compare(AccountActivitySchema.Fees, before.Fees, after.Fees);
         Compare(AccountActivitySchema.NetCashAmount, before.NetCashAmount, after.NetCashAmount);
         Compare(AccountActivitySchema.Currency, before.Currency, after.Currency);
+        foreach (var (field, id) in AccountActivitySchema.ComponentFields)
+            Compare(field, before.JournalPreview?.Components.SingleOrDefault(c => c.ComponentId == id)?.Amount,
+                after.JournalPreview?.Components.SingleOrDefault(c => c.ComponentId == id)?.Amount);
         return changes.Count == 0 ? "no economic field differs" : string.Join("; ", changes);
     }
 
@@ -570,11 +625,14 @@ public static class AccountActivityStager
     public static string ContentHash(StagedActivityRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return Sha256Digest.ComputeUtf8(string.Join('\n',
+        var content = string.Join('\n',
             AccountActivitySchema.SchemaId, Canonical(row.SourceTransactionId), Canonical(row.ActivityType), Canonical(row.AccountId),
             Canonical(row.TradeDate), Canonical(row.SettlementDate), Canonical(row.InstrumentIdType), Canonical(row.InstrumentId),
             Canonical(row.Quantity), Canonical(row.Price), Canonical(row.GrossAmount), Canonical(row.Fees),
-            Canonical(row.NetCashAmount), Canonical(row.Currency)));
+            Canonical(row.NetCashAmount), Canonical(row.Currency));
+        if (row.JournalPreview is { } preview)
+            content += "\n" + string.Join("\n", preview.Components.Select(c => c.ComponentId + "=" + Canonical(c.Amount)));
+        return Sha256Digest.ComputeUtf8(content);
     }
 
     /// <summary>Invariant, scale-independent text for a decimal (no trailing fractional zeros).</summary>
@@ -608,7 +666,7 @@ public static class AccountActivityStager
                 g.Sum(r => r.NetCashAmount!.Value),
                 g.Sum(r => r.Fees ?? 0m),
                 g.Count(r => r.Fees is null && r.ActivityType is AccountActivityType.Buy or AccountActivityType.Sell
-                    or AccountActivityType.Dividend or AccountActivityType.Interest)))
+                    or AccountActivityType.Dividend or AccountActivityType.Interest or AccountActivityType.LoanRepayment)))
             .ToArray();
         var instruments = effective.Where(r => r.PositionDelta is not null)
             .GroupBy(InstrumentKey, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal)

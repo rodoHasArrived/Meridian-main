@@ -536,6 +536,31 @@ public sealed class SetupAssistantTests
             providers);
     }
 
+    [Theory]
+    [InlineData(LifecycleCheckStatus.Failing, SetupUpgradeReadinessStatus.Blocked)]
+    [InlineData(LifecycleCheckStatus.Pending, SetupUpgradeReadinessStatus.NeedsAttention)]
+    [InlineData(null, SetupUpgradeReadinessStatus.NeedsAttention)]
+    public async Task Upgrade_HonorsTheHostDatabaseCheckEvenWithoutConfiguredLedgers(
+        LifecycleCheckStatus? status, SetupUpgradeReadinessStatus expected)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(Upgrade_HonorsTheHostDatabaseCheckEvenWithoutConfiguredLedgers));
+        var (config, _) = await CreateConfigAsync(artifacts.RootPath, DataSourceKind.Synthetic);
+        await using var host = new ServiceCollection()
+            .AddSingleton(new Meridian.Storage.StorageOptions { RootPath = artifacts.RootPath })
+            .AddSingleton<IRuntimeReadinessService>(status is null
+                ? new HangingReadiness()
+                : new FakeReadiness([Check("postgresql", status.Value, "Password=synthetic-secret")]))
+            .BuildServiceProvider();
+        var service = new SetupUpgradeReadinessService(config.CoreStore, host,
+            () => new PersistenceStatusSnapshot(PersistenceStatusSnapshot.None, [], []),
+            _ => [], TimeSpan.FromMilliseconds(200), TimeProvider.System);
+
+        var result = await service.AssessAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        result.Status.Should().Be(expected);
+        JsonSerializer.Serialize(result).Should().NotContain("synthetic-secret");
+    }
+
     private sealed class FakeReadiness(IReadOnlyList<RuntimeLifecycleCheckDto> checks) : IRuntimeReadinessService
     {
         public ValueTask<RuntimeLifecycleSnapshotDto> EvaluateAsync(CancellationToken ct = default) =>

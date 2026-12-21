@@ -123,8 +123,8 @@ public enum BacktestCommissionKind
 /// (default: 5).
 /// </param>
 /// <param name="PopulateAssetEventsFromSecurityMaster">
-/// When <c>true</c> and <paramref name="AssetEvents"/> is not supplied, the engine builds dividend
-/// and split events for the universe from confirmed Security Master corporate actions. Only valid
+/// When <c>true</c> and <paramref name="AssetEvents"/> is not supplied, the engine builds portfolio
+/// events using the same confirmed Security Master actions as automatic loading. Only valid
 /// for raw-price runs (<paramref name="AdjustForCorporateActions"/> = <c>false</c>): back-adjusted
 /// prices already contain those actions, so combining the two is rejected. Default <c>false</c>.
 /// </param>
@@ -173,6 +173,13 @@ public sealed record BacktestRequest(
     /// when a source is configured. Disable for reviewed manual AssetEvents or legacy adjusted-price research.
     /// </summary>
     public bool ApplyStoredCorporateActions { get; init; } = true;
+
+    /// <summary>
+    /// Opt into price-time priority and shared, session-checked depth per L2 event.
+    /// Null preserves the independent per-order depth model.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OrderBookReplayPolicy? OrderBookReplay { get; init; }
 
     /// <summary>
     /// When set, only market events recorded from one of these sources are replayed; every other
@@ -267,6 +274,7 @@ public sealed record BacktestRequest(
         // Only counts when it takes effect: explicit request events win over the source.
         PopulateAssetEventsFromSecurityMaster && AssetEvents is null)
     {
+        OrderBookReplay = OrderBookReplay,
         ApplyStoredCorporateActions = ApplyStoredCorporateActions,
         CorporateActionMode = CorporateActionMode,
         CommissionScheduleId = CommissionScheduleId,
@@ -357,5 +365,26 @@ public sealed record BacktestRequest(
             ];
 
         return accounts.Select(account => account.Normalize()).ToList();
+    }
+}
+
+/// <summary>
+/// Shared depth applies to normal, two-sided, uncrossed L2 snapshots. Participation is the
+/// fraction of whole units available after reserving the queue at each distinct price.
+/// Latency runs from submission to the observed snapshot, age from observation to replay.
+/// </summary>
+public sealed record OrderBookReplayPolicy(
+    TimeSpan MinimumLatency,
+    TimeSpan MaximumAge,
+    int MaximumLevels = 20,
+    decimal Participation = 1m)
+{
+    public void Validate()
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(MinimumLatency, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThan(MaximumAge, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaximumLevels);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Participation);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(Participation, 1m);
     }
 }

@@ -2,18 +2,13 @@ namespace Meridian.FSharp.Trading
 
 open System
 open System.Runtime.CompilerServices
-open Meridian.Execution.Sdk
 
 module private Observations =
-    let inline first (preferred: Nullable<decimal>) fallback =
-        if preferred.HasValue then preferred else fallback
-
     let inline includePrice better (current: Nullable<decimal>) (candidate: Nullable<decimal>) =
         if candidate.HasValue && (not current.HasValue || better candidate.Value current.Value) then candidate
         else current
 
-/// Normalized paper prices. Feed capture, evidence and freshness filtering stay in
-/// C#. A bar extreme can widen the envelope but cannot substitute for a trade.
+/// Normalized paper prices. C# captures the feed and retains the admitted evidence. A bar extreme can widen the envelope but cannot substitute for a trade.
 [<Struct; IsReadOnly>]
 type PaperPrices =
     { Bid: Nullable<decimal>
@@ -27,13 +22,13 @@ type PaperPrices =
         this.Bid.HasValue || this.Ask.HasValue || this.LastTrade.HasValue ||
         this.BarLow.HasValue || this.BarHigh.HasValue || this.BarClose.HasValue
 
-    member private this.Quote side = if side = OrderSide.Buy then this.Ask else this.Bid
-    member private this.TradeOrClose = Observations.first this.LastTrade this.BarClose
-    member this.Touch side = Observations.first (this.Quote side) this.TradeOrClose
-    member this.Trigger side = Observations.first this.TradeOrClose (this.Quote side)
+    member this.SelectTouch side = PriceSelection.Touch(side, this.Bid, this.Ask, this.LastTrade, this.BarClose)
+    member this.SelectTrigger side = PriceSelection.Trigger(side, this.Bid, this.Ask, this.LastTrade, this.BarClose)
+    member this.Touch side = PriceSelection.touchPrice side this.Bid this.Ask this.LastTrade this.BarClose
+    member this.Trigger side = PriceSelection.triggerPrice side this.Bid this.Ask this.LastTrade this.BarClose
 
     member this.MidPrice =
-        if this.Bid.HasValue && this.Ask.HasValue then Nullable ((this.Bid.Value + this.Ask.Value) / 2m)
+        if this.Bid.HasValue && this.Ask.HasValue then Nullable (PriceArithmetic.midpoint this.Bid.Value this.Ask.Value)
         else Nullable()
 
     member this.EnvelopeLow =

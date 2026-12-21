@@ -1,3 +1,4 @@
+using Meridian.Storage;
 using Meridian.Storage.Lifecycle;
 
 namespace Meridian.Backtesting.StrategyBuilder;
@@ -15,33 +16,48 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// cannot be read or fails its integrity check, or the folders cannot be listed, the scan is
 /// unavailable: retention then preserves every candidate rather than read unknown as absent.
 /// </remarks>
-public sealed class StrategyBuilderResearchMarketDataDependencySource(StrategyBuilderEvidenceStore store) : IMarketDataDependencySource
+public sealed class StrategyBuilderResearchMarketDataDependencySource(StrategyBuilderEvidenceStore store, StorageOptions? options = null)
+    : IMarketDataDependencySource, IMarketDataDependencyCheckpoint
 {
-    public const string SourceName = "strategy-builder-research";
+    public const string SourceName = MarketDataDependencyCoverage.StrategyBuilderResearch;
     public const string DependencyKind = "StrategyBuilderResearch";
 
     public string Name => SourceName;
+
+    private bool SameRoot => options is null || string.Equals(store.StorageRoot,
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.RootPath)),
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    /// <inheritdoc/>
+    public Task EnsureContinuityAsync(CancellationToken ct)
+    {
+        if (!SameRoot)
+            throw new InvalidOperationException("Strategy Builder cannot checkpoint evidence under another data root.");
+        return store.EnsureContinuityAsync(ct);
+    }
 
     public async Task<MarketDataDependencyScan> ScanAsync(CancellationToken ct = default)
     {
         StrategyBuilderRetainedEvidenceScan scan;
         try
         {
+            ct.ThrowIfCancellationRequested();
+            if (!SameRoot)
+            {
+                return MarketDataDependencyScan.Unavailable(SourceName,
+                    "The Strategy Builder evidence root differs from the market-data root under assessment.");
+            }
             scan = await store.ScanRetainedScopesAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-        {
-            return MarketDataDependencyScan.Unavailable(SourceName, $"Strategy Builder research could not be listed: {ex.Message}");
-        }
-
-        if (scan.Unreadable > 0)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException
+            or InvalidOperationException or InvalidDataException or ArgumentException)
         {
             return MarketDataDependencyScan.Unavailable(SourceName,
-                $"{scan.Unreadable} Strategy Builder research record(s) cannot be read or fail their integrity check, so the data they read is unknown.");
+                "Strategy Builder research could not be verified. Check its storage root, permissions and evidence files.");
         }
 
         var dependencies = scan.Records
@@ -54,6 +70,11 @@ public sealed class StrategyBuilderResearchMarketDataDependencySource(StrategyBu
                 record.From,
                 record.To))
             .ToArray();
-        return new MarketDataDependencyScan(SourceName, MarketDataDependencyCoverageStatus.Complete, dependencies);
+        var problem = scan.Unreadable > 0
+            ? $"{scan.Unreadable} Strategy Builder research record(s) cannot be read or fail their integrity check, so the data they read is unknown."
+            : scan.CoverageProblem;
+        return new MarketDataDependencyScan(SourceName, problem is null
+            ? MarketDataDependencyCoverageStatus.Complete
+            : MarketDataDependencyCoverageStatus.Unavailable, dependencies, problem);
     }
 }

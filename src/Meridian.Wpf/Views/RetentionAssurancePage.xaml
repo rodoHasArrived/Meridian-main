@@ -15,7 +15,7 @@
                                FontSize="28" Foreground="{StaticResource InfoColorBrush}" VerticalAlignment="Center" />
                     <TextBlock Text="Retention Assurance" Style="{StaticResource PageTitleStyle}" Margin="12,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
-                <TextBlock Text="Configure retention policies, manage legal holds, and run cleanup operations with guardrails"
+                <TextBlock Text="Plan cleanup locally, inspect host retention evidence and manage preservation holds."
                            Style="{StaticResource CardDescriptionStyle}" />
             </StackPanel>
 
@@ -52,14 +52,14 @@
                         </StackPanel>
                         <StackPanel Grid.Column="2">
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="Max daily deletions:" Width="180" Foreground="{StaticResource ConsoleTextSecondaryBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="Local batch ceiling" Width="180" Foreground="{StaticResource ConsoleTextSecondaryBrush}" VerticalAlignment="Center" />
                                 <TextBox x:Name="MaxDailyDeletesBox" Width="80" Text="{Binding MaxDailyDeletesText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" />
                             </StackPanel>
-                            <CheckBox x:Name="RequireChecksumCheck" Content="Require checksum verification" IsChecked="{Binding RequireChecksumVerification}"
+                            <CheckBox x:Name="RequireChecksumCheck" Content="Host verifies file digests" IsChecked="True" IsEnabled="False"
                                       Foreground="{StaticResource ConsoleTextPrimaryBrush}" Margin="0,0,0,8" />
-                            <CheckBox x:Name="RequireDryRunCheck" Content="Require dry-run preview" IsChecked="{Binding RequireDryRunPreview}"
+                            <CheckBox x:Name="RequireDryRunCheck" Content="Host preview required" IsChecked="True" IsEnabled="False"
                                       Foreground="{StaticResource ConsoleTextPrimaryBrush}" Margin="0,0,0,8" />
-                            <CheckBox x:Name="AllowTradingHoursCheck" Content="Allow deletion during trading hours" IsChecked="{Binding AllowDeleteDuringTradingHours}"
+                            <CheckBox x:Name="AllowTradingHoursCheck" Content="Trading hours preference (planning only)" IsChecked="{Binding AllowDeleteDuringTradingHours}"
                                       Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
                         </StackPanel>
                     </Grid>
@@ -72,7 +72,9 @@
             <!-- Retention Policy -->
             <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
                 <StackPanel>
-                    <TextBlock Text="Retention Policy" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,16" />
+                    <TextBlock Text="Desktop selection policy" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,8" />
+                    <TextBlock Text="These local criteria only narrow the selection. Cleanup requires a signed-in storage manager and a matching local host. The host checks its configured retention policy, holds and research references for every file."
+                               TextWrapping="Wrap" Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,0,0,16" />
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -101,7 +103,7 @@
                                 <TextBlock Text="Files per cleanup run:" Width="180" Foreground="{StaticResource ConsoleTextSecondaryBrush}" VerticalAlignment="Center" />
                                 <TextBox x:Name="FilesPerRunBox" Width="80" Text="{Binding FilesPerRunText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormTextBoxStyle}" />
                             </StackPanel>
-                            <CheckBox x:Name="CompressBeforeDeleteCheck" Content="Compress before delete" IsChecked="{Binding CompressBeforeDelete}"
+                            <CheckBox x:Name="CompressBeforeDeleteCheck" Content="Only select files already compressed by the host" IsChecked="{Binding CompressBeforeDelete}"
                                       Foreground="{StaticResource ConsoleTextPrimaryBrush}" Margin="0,0,0,8" />
                         </StackPanel>
                     </Grid>

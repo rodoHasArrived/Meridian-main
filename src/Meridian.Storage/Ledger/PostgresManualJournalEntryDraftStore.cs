@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Meridian.Contracts.Ledger;
 using Npgsql;
 using static Meridian.Contracts.Text.TextPrimitives;
@@ -22,7 +21,7 @@ public sealed class PostgresManualJournalEntryDraftStore : IManualJournalEntryDr
         _options = options ?? throw new ArgumentNullException(nameof(options));
         if (string.IsNullOrWhiteSpace(options.ConnectionString))
             throw new ArgumentException("A ledger connection string is required.", nameof(options));
-        if (!Regex.IsMatch(options.SchemaName, "^[a-zA-Z_][a-zA-Z0-9_]*$"))
+        if (!PostgresIdentifier.IsValid(options.SchemaName))
             throw new ArgumentException("Invalid ledger schema name.", nameof(options));
         _table = $"\"{options.SchemaName}\".\"manual_journal_entry_drafts\"";
     }

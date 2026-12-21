@@ -11,7 +11,7 @@ namespace Meridian.Storage.FundAccounts;
 /// PostgreSQL-backed implementation of <see cref="IFundAccountStore"/>.
 /// Uses raw Npgsql for all persistence; complex nested objects are stored as JSONB.
 /// </summary>
-public sealed class PostgresFundAccountStore : IFundAccountStore
+public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinancialSyncStore
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
     private readonly FundAccountStoreOptions _options;
@@ -27,8 +27,10 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
     public PostgresFundAccountStore(
         FundAccountStoreOptions options,
         IFundScopeTenantAccessor? tenantAccessor = null,
-        TenantScopeEnforcementOptions? tenantScope = null)
+        TenantScopeEnforcementOptions? tenantScope = null,
+        IFinancialCursorProtector? cursorProtector = null)
     {
+        _cursorProtector = cursorProtector;
         _options = options;
         _tenantAccessor = tenantAccessor;
         _tenantScope = tenantScope ?? TenantScopeEnforcementOptions.DeploymentBoundary;

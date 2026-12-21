@@ -42,7 +42,30 @@ export interface StatementMatchResidual {
   tolerance: string | null;
 }
 
+export interface BankActivityMatchEvidence {
+  classifications?: Array<{
+    lineId: string; bookingDate: string; valueDate: string; amount: string; category: string;
+    rule: string; reason: string; reviewRequired: boolean;
+  }> | null;
+  rule: string;
+  status: string;
+  candidateCount: number;
+  accountId: string;
+  currency: string;
+  statementReceiptId: string;
+  statementBatchId: string;
+  statementRevision: number;
+  statementLineIds: string[];
+  feed: Array<{ receiptId: string; batchId: string; lineId: string; revision: number; bookingDate: string; amount: string }>;
+  ledgerEntryIds: string[];
+  statementTotal: string | null;
+  feedTotal: string | null;
+  residual: string | null;
+  evidenceDigest: string;
+}
+
 export interface RetainedStatementMatchEvidence {
+  bankActivity?: BankActivityMatchEvidence | null;
   tier: "Exact" | "Tolerance" | "Candidate" | "Unmatched";
   explanation: string;
   confidence: string | null;
@@ -98,6 +121,11 @@ export interface ReconciliationAdjustmentReview {
 export interface ReconciliationBreakQueueItem {
   fundProfileId?: string | null;
   adjustmentReview?: ReconciliationAdjustmentReview | null;
+  bankProposal?: {
+    fingerprint: string; category: string; rule: string; statementLineId: string; bankLineId: string;
+    accountingDate: string; amount: string; currency: string; cashSide: "Debit" | "Credit";
+    cashAccountPath: string; offsetAccountPaths: string[]; chartVersion: string;
+  } | null;
   lineage?: ReconciliationBreakLineage | null;
   statementEvidence?: RetainedStatementCaseEvidence | null;
   manualMatchGroup?: import("./statement-run-detail.types").StatementManualMatchGroup | null;

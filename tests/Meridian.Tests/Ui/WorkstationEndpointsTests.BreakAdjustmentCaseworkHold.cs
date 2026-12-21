@@ -226,6 +226,32 @@ public sealed partial class WorkstationEndpointsTests
         (await repository.GetByIdAsync(TestReconciliationQueueScope, item.BreakId))!.Version.Should().Be(item.Version);
     }
 
+    [Theory]
+    [InlineData(UserPermission.ManageDirectLending, true)]
+    [InlineData(UserPermission.ModifySecurityMaster, false)]
+    [InlineData(UserPermission.ViewDirectLending, false)]
+    public async Task BankJournalProposal_ReadsChartOnlyForOperatorsWithJournalAndReconciliationAccess(
+        UserPermission permission, bool eligible)
+    {
+        var h = new BankProposalHarness();
+        var journals = new AdjustmentJournalFixture();
+        await using var app = await CreateAppAsync(services =>
+        {
+            journals.Register(services);
+            services.AddSingleton(h.Service);
+        }, currentUserPermissions: permission, currentUserTenantId: h.Item.TenantId, currentUserCompanyId: h.Item.CompanyId);
+        var repository = app.Services.GetRequiredService<IReconciliationBreakQueueRepository>();
+        var scope = new ReconciliationBreakQueueScope(h.Item.TenantId!, h.Item.CompanyId!);
+        (await repository.CreateIfMissingAsync(scope, h.Item)).Should().BeTrue();
+        var route = UiApiRoutes.ReconciliationBreakQueueById.Replace("{breakId}", h.Item.BreakId);
+        var detail = await app.GetTestClient().GetFromJsonAsync<ReconciliationBreakQueueItem>(route, ServerJsonOptions);
+        (detail!.BankProposal is not null).Should().Be(eligible);
+        if (!eligible)
+            h.Configuration.ReceivedCalls().Should().BeEmpty();
+        (await repository.GetByIdAsync(scope, h.Item.BreakId))!.BankProposal.Should().BeNull();
+        journals.SaveCount.Should().Be(0);
+    }
+
     // The general queue fixture has no comparable values. A bank fee needs verified USD evidence.
     private static ReconciliationBreakQueueItem BuildBankFeeBreak(string breakId) =>
         BuildBreakQueueItem(breakId, AdjustmentLedgerBookId) with

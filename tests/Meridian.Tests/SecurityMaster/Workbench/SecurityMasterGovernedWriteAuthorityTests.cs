@@ -112,6 +112,7 @@ public sealed class SecurityMasterGovernedWriteAuthorityTests
         await systemPath.AmendTermsAsync(AmendPar(1000m, sourceSystem));
 
         canonical.Upserted.Should().ContainSingle("provider ingest is not an operator term correction");
+        SecurityMasterEventPayloads.ApprovedRevisionId(canonical.Appended.Single().Metadata).Should().BeNull();
     }
 
     [Theory]
@@ -139,6 +140,7 @@ public sealed class SecurityMasterGovernedWriteAuthorityTests
         await canonical.Service.AmendApprovedRevisionAsync(AmendPar(1000m, SecurityMasterWriteAuthority.WorkbenchSourceSystem, revisionId));
 
         canonical.Upserted.Should().ContainSingle();
+        SecurityMasterEventPayloads.ApprovedRevisionId(canonical.Appended.Single().Metadata).Should().Be(revisionId);
     }
 
     [Fact]

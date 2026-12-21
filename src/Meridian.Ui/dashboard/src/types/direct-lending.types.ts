@@ -265,3 +265,34 @@ export interface LoanObligationAgenda {
   warnings: string[];
   generatedAt: string;
 }
+
+export interface FacilityDraft {
+  expectedVersion: number;
+  expectedTermsHash: string;
+  committedLimit: number;
+  availableFrom: string;
+  availableThrough: string;
+  annualUnusedFeeRate: number;
+  reason: string;
+}
+
+export interface FacilityPreview {
+  reference: Pick<FacilityDraft, "committedLimit" | "availableFrom" | "availableThrough" | "annualUnusedFeeRate"> & {
+    loanId: string;
+    securityId?: string;
+    borrower: { borrowerName: string };
+    currency: string;
+    version: number;
+    termsHash: string;
+    feeDayBasis: number;
+  };
+  asOf: string;
+  knownAt: string;
+  draftReason?: string;
+  cancelled: number;
+  fundedPrincipal: number;
+  unusedCommitment: number;
+  availableToDraw: number;
+  dailyCommitmentFee: number;
+  sourceEventIds: string[];
+}

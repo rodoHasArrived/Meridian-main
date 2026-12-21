@@ -1,3 +1,4 @@
+import { StatementJournalPreview } from "./statement-import-preview";
 import { useEffect, useRef, useState } from "react";
 import { apiGetJson } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
@@ -46,7 +47,15 @@ export function StatementImportRows({ preview, decisions, onChange, disabled }: 
       <DenseDataTable<StatementImportReviewRow> ariaLabel="Statement record decisions" rows={page.rows} getRowId={(row) => row.rowId} maxVisibleRows={null} emptyText="No normalized record rows." columns={[
         { id: "record", label: "Record / source line", render: (row) => <>{row.normalizedIndex + 1}<span className="block text-xs text-muted-foreground">{row.sourceRowNumber == null ? "Source line unavailable" : `Source line ${row.sourceRowNumber}`}</span></> },
         { id: "account", label: "Account / symbol", render: (row) => <>{row.record.account}<span className="block">{row.record.symbol}</span>{row.issues.map((issue, index) => <p key={`${issue.code}-${index}`} className="text-xs">{issue.message}</p>)}</> },
-        { id: "quantity", label: "Quantity", numeric: true, render: (row) => <FinancialValue inspectionLabel="Statement quantity" value={row.record.quantityExact ?? row.record.quantity} unit="units" condition="provisional" reason="Parsed source value; import has not committed." decimals={6} /> },
+        { id: "quantity", label: preview.bankStatement ? "Bank details" : "Quantity", numeric: !preview.bankStatement, render: (row) =>
+          row.record.bankSource ? <div className="space-y-1 text-sm">
+            <p>Booked {row.record.tradeDate} · Value {row.record.settlementDate ?? VALUE_STATE_LABELS.unavailable}</p>
+            <p>Sequence {row.record.bankSource.sequence} · {row.record.bankSource.reference ?? row.record.externalTransactionId ?? VALUE_STATE_LABELS.unavailable}</p>
+            <p>{row.record.bankSource.counterparty} {row.record.description}</p>
+            <p>Running balance {row.record.bankSource.runningBalance == null ? VALUE_STATE_LABELS.unavailable :
+              <FinancialValue inspectionLabel="Running balance" value={row.record.bankSource.runningBalance} currency={row.record.currency ?? undefined}
+                condition="provisional" reason="Reported by the bank before review." decimals={6} />}</p>
+          </div> : <FinancialValue inspectionLabel="Statement quantity" value={row.record.quantityExact ?? row.record.quantity} unit="units" condition="provisional" reason="Parsed source value; import has not committed." decimals={6} /> },
         { id: "amount", label: "Cash amount", numeric: true, render: (row) => <FinancialValue inspectionLabel="Statement cash amount" value={row.record.cashAmountExact ?? row.record.cashAmount} currency={row.record.currency ?? undefined} condition="provisional" reason="Parsed source amount; import has not committed." /> },
         { id: "decision", label: "Decision", className: "min-w-44", render: (row) => {
           const decision = decisions[row.rowId];
@@ -61,6 +70,12 @@ export function StatementImportRows({ preview, decisions, onChange, disabled }: 
       ]} />
     </div>
     {error ? <p role="alert">{error}</p> : null}
+    {page.rows.map(row => row.record.journalPreview && (
+      <details key={row.rowId} className="mt-2">
+        <summary>Record {row.normalizedIndex + 1} · {row.record.externalTransactionId} · {row.record.journalPreview.reviewReason ? "Review components" : "Preview journal"}</summary>
+        <StatementJournalPreview record={row.record} />
+      </details>
+    ))}
     <RowPaging offset={page.offset} count={page.rows.length} total={page.totalRows} busy={busy} available={Boolean(preview.rowsRoute)} onPage={load} />
     <p className="mt-2 text-xs">{Object.keys(decisions).length} row decisions across all pages.</p>
   </section>;

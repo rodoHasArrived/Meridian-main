@@ -297,6 +297,16 @@ PROJECT_SEEDS: dict[str, ProjectSeed] = {
         ("src/Meridian.FSharp",),
         ("Domain",),
     ),
+    "Meridian.FSharp.Pricing": ProjectSeed(
+        "Meridian.FSharp.Pricing",
+        "domain-ledger-fsharp",
+        "fsharp-domain",
+        "Option pricing, calibration and fixed-income calculations.",
+        ("option pricing", "yield curves"),
+        ("fsharp", "pricing", "domain"),
+        ("src/Meridian.FSharp.Pricing",),
+        ("",),
+    ),
     "Meridian.FSharp.Trading": ProjectSeed(
         "Meridian.FSharp.Trading",
         "domain-ledger-fsharp",
