@@ -76,6 +76,17 @@ Reducing an OCO sibling after the other leg fills keeps the sibling's own filled
 total `Quantity`, so a partly filled bracket exit keeps working the full remaining position instead
 of losing the already-filled amount a second time.
 
+## Holdings loss study
+
+`HoldingsRisk/HoldingsLossStudyService.cs` replays stored daily moves on current holdings for
+`POST /api/portfolio/loss-study`. The host passes in the authorized book at the marks the portfolio
+page shows; the service reads bars through `StrategyBuilderDiscoveryService` and uses
+`PortfolioRisk.TailContributions` and `Diversification` for the arithmetic. One calendar serves every
+holding: dates more than half of them have a close for. A holding needs closes on 90% of the window,
+and a move counts only when every included holding has both closes. Tried trades never shape the window. A holding that fails is left out
+by name. It retains nothing, and no risk control reads it. See the
+[operator guide](../../docs/operators/holdings-loss-study.md).
+
 ## Source-sensitive research
 
 Before selecting a universe, check the [discovery workflow](../../docs/engineering/strategy-builder-discovery.md)

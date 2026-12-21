@@ -33,6 +33,7 @@ import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { OrderStatusBanner } from "@/components/ui/order-status-banner";
 import { TradingOrderTicketForm } from "@/screens/trading-screen.order-ticket-form";
 import { HeldExposurePanel } from "@/screens/trading-screen.held-exposure";
+import { LossStudyStat, OrderLossStudyLink } from "@/screens/trading-screen.loss-study-link";
 import { Select } from "@/components/ui/select";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { TradingRiskControls } from "@/components/ui/trading-risk-controls";
@@ -825,6 +826,8 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               preview={<>
                 <OrderPreviewPanel preview={orderTicket.preview} />
                 <HeldExposurePanel symbol={orderTicket.controls.symbol.value} side={orderTicket.controls.side.value} quantity={orderTicket.controls.quantity.value} />
+                <OrderLossStudyLink symbol={orderTicket.controls.symbol.value} side={orderTicket.controls.side.value}
+                  quantity={orderTicket.controls.quantity.value} fundAccountId={fundAccountId} />
                 <BrokerOrderTermsPanel declaration={orderTicket.declaration} orderType={orderTicket.controls.type.value} sessionIntent={orderTicket.sessionIntent} />
                 <ServerOrderPreviewPanel
                   journal={orderTicket.journalFeedback}
@@ -978,7 +981,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 Portfolio header's gross exposure over live holdings. */}
             <Stat label="Net exposure · paper session" value={data.risk.netExposure} />
             <Stat label="Gross exposure · paper session" value={data.risk.grossExposure} />
-            <Stat label="VaR (95%)" value={data.risk.var95} />
+            <LossStudyStat fundAccountId={fundAccountId} />
             <Stat label="Max Drawdown" value={data.risk.maxDrawdown} />
             <Stat label="Buying Power Used" value={data.risk.buyingPowerUsed} />
           </CardContent>
