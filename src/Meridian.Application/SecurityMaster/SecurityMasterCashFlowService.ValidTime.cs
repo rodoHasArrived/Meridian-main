@@ -63,6 +63,17 @@ public sealed partial class SecurityMasterCashFlowService
         if (terms.Select(UsesNormalizedBasis).Distinct().Skip(1).Any())
             return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: actual and normalized per-100 amounts cannot be combined.");
 
+        // A subsequent version projects its own opening balance. A missing prior
+        // repayment in that version can silently re-issue principal already selected
+        // from an older version, even if all the interest periods line up.
+        for (var i = 1; i < projections.Count; i++)
+        {
+            if (projections[i - 1].Projection.TermsUsed is { } previous
+                && projections[i].Projection.TermsUsed is { } next
+                && !HasCompatiblePrincipalHistory(previous, next, projections[i].Period.ValidFrom))
+                return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: principal or notional history differs at the term boundary. Reconcile prior repayments and factors first.");
+        }
+
         // A composed leg exposes one direction, rate kind and rate source for its entire schedule.
         // Joining solely by ID could present a payable as a receivable after an amendment.
         var firstLegs = LegSignatures(projections[0].Projection);
@@ -141,6 +152,34 @@ public sealed partial class SecurityMasterCashFlowService
                 .Select(static item => new StructuredCashFlowTermsPeriod(item.Period.StreamVersion, item.Period.ValidFrom, item.Period.ValidTo))
                 .ToArray()
         }, periods[0].ValidFrom);
+    }
+
+    private static bool HasCompatiblePrincipalHistory(StructuredCashFlowTerms previous,
+        StructuredCashFlowTerms next, DateTimeOffset boundary)
+    {
+        // Compare the history *before* the boundary. A new future instalment or a
+        // future step on an otherwise unchanged principal path is still composable.
+        bool Earlier(DateOnly date) => UtcStart(date) < boundary;
+        IEnumerable<StructuredPrincipalScheduleEntry> Payments(StructuredCashFlowTerms terms)
+            => (terms.PrincipalSchedule ?? []).Where(p => Earlier(p.PaymentDate))
+                .OrderBy(p => p.PaymentDate).ThenBy(p => p.Amount);
+        IEnumerable<StructuredFactorScheduleEntry> Factors(StructuredCashFlowTerms terms)
+            => terms.FactorSchedule.Where(f => Earlier(f.AsOfDate)).OrderBy(f => f.AsOfDate);
+        if (previous.PrincipalFace != next.PrincipalFace || previous.CurrentFactor != next.CurrentFactor
+            || !Payments(previous).SequenceEqual(Payments(next)) || !Factors(previous).SequenceEqual(Factors(next)))
+            return false;
+
+        foreach (var leg in previous.Legs ?? [])
+        {
+            var replacement = next.Legs?.FirstOrDefault(l => l.LegId == leg.LegId);
+            if (replacement is null)
+                continue; // a changed set of IDs is refused by the leg-signature check
+            if (leg.Notional != replacement.Notional || leg.ExchangesPrincipal != replacement.ExchangesPrincipal
+                || !(leg.NotionalSchedule ?? []).Where(step => Earlier(step.EffectiveDate)).OrderBy(step => step.EffectiveDate)
+                    .SequenceEqual((replacement.NotionalSchedule ?? []).Where(step => Earlier(step.EffectiveDate)).OrderBy(step => step.EffectiveDate)))
+                return false;
+        }
+        return true;
     }
 
     private static string? Discontinuity(IReadOnlyList<StructuredCashFlowScheduleEntry> rows,

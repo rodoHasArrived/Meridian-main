@@ -142,6 +142,61 @@ public sealed class SecurityMasterCashFlowValidTimeTests
         projection.BlockedReason.Should().Contain("per-100");
     }
 
+    [Theory]
+    [InlineData("omitted-instalment")]
+    [InlineData("different-face")]
+    [InlineData("omitted-factor")]
+    public async Task RepricingCannotResetPreviouslyPaidPrincipal(string scenario)
+    {
+        var id = Guid.NewGuid();
+        var original = Definition(id, 1, 5m, frequency: "SemiAnnual");
+        var amended = Definition(id, 2, 6m, frequency: "SemiAnnual");
+        if (scenario == "omitted-factor")
+        {
+            original = StructuredCreditNote(id, 1, 5m);
+            amended = StructuredCreditNote(id, 2, 6m);
+            original = Change(original, "factorScheduleEntries", new[]
+            {
+                new { asOfDate = "2026-01-01", factor = 1m }, new { asOfDate = "2026-03-01", factor = .8m }
+            });
+        }
+        else if (scenario == "omitted-instalment")
+            original = Change(original, "principalSchedule", new[] { new { paymentDate = "2026-03-01", amount = 200_000m } });
+        else
+            amended = Change(amended, "par", 2_000_000m);
+
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, original), (IssueInstant.AddMonths(6), amended)));
+        var projection = await Project(id, amended, reader);
+
+        projection!.BlockedReason.Should().StartWith(SecurityMasterCashFlowService.ValidTimeCompositionUnsupportedCode)
+            .And.Contain("principal");
+        projection.Schedule.Should().BeEmpty();
+        projection.FactorSchedule.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ForwardInstalment_LeavesPriorPrincipalHistoryIntact()
+    {
+        var id = Guid.NewGuid();
+        var original = Definition(id, 1, 5m, frequency: "SemiAnnual");
+        var amended = Change(Definition(id, 2, 6m, frequency: "SemiAnnual"), "principalSchedule",
+            new[] { new { paymentDate = "2026-10-01", amount = 200_000m } });
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, original), (IssueInstant.AddMonths(6), amended)));
+
+        var projection = await Project(id, amended, reader);
+
+        projection!.BlockedReason.Should().BeNull();
+        projection.Schedule.Should().ContainSingle(row => row.PrincipalAmount == 200_000m);
+        projection.Schedule.Sum(row => row.PrincipalAmount).Should().Be(1_000_000m);
+    }
+
+    private static SecurityEconomicDefinitionRecord Change(SecurityEconomicDefinitionRecord definition, string key, object value)
+    {
+        var fields = JsonSerializer.Deserialize<Dictionary<string, object>>(definition.LegacyAssetSpecificTerms!.Value)!;
+        fields[key] = value;
+        return definition with { LegacyAssetSpecificTerms = JsonSerializer.SerializeToElement(fields) };
+    }
+
     [Fact]
     public async Task FrequencyChangeOnCommonBoundary_PreservesOnePrincipalAndOneCouponPerInterval()
     {
