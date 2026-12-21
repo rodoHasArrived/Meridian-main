@@ -336,16 +336,19 @@ public sealed class SecurityMasterImportServiceTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ConflictOutage_IdentifiesWhetherAnyWriteWasSubmitted(bool failBefore)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task ConflictOutage_IdentifiesWhetherAnyWriteWasSubmitted(bool failBefore, bool transportTimeout)
     {
         var writes = new RecordingSecurityMasterService();
         var conflicts = Substitute.For<ISecurityMasterConflictService>();
         var reads = 0;
         conflicts.GetOpenConflictsAsync(Arg.Any<CancellationToken>()).Returns(_ =>
             ++reads == (failBefore ? 1 : 2)
-                ? Task.FromException<IReadOnlyList<SecurityMasterConflict>>(new IOException("internal path"))
+                ? Task.FromException<IReadOnlyList<SecurityMasterConflict>>(transportTimeout
+                    ? new TaskCanceledException("internal path") : new IOException("internal path"))
                 : Task.FromResult<IReadOnlyList<SecurityMasterConflict>>([]));
         var importer = new SecurityMasterImportService(writes, new SecurityMasterCsvParser(),
             NullLogger<SecurityMasterImportService>.Instance, conflicts);

@@ -471,37 +471,16 @@ public sealed partial class SecurityMasterViewModel
         return $"{eligibleCount} of {visibleAssessments.Length} filtered conflict(s) qualify for low-risk bulk assist.";
     }
 
-    private async Task PrimeConflictSecurityContextCacheAsync(IReadOnlyList<SecurityMasterConflict> conflicts, CancellationToken ct)
+    private async Task<KeyValuePair<Guid, SecurityConflictSecurityContext>?[]> LoadMissingConflictContextsAsync(
+        IReadOnlyList<SecurityMasterConflict> conflicts, CancellationToken ct)
     {
-        if (SelectedSecurity is not null)
-        {
-            _conflictSecurityContextCache[SelectedSecurity.SecurityId] = SecurityMasterPresentation.ToSecurityContext(SelectedSecurity);
-        }
-
-        var missingSecurityIds = conflicts
+        // All dictionary accesses, including the SelectedSecurity setter, belong to the UI thread.
+        var ids = await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => conflicts
             .Select(conflict => conflict.SecurityId)
             .Distinct()
-            .Where(securityId => !_conflictSecurityContextCache.ContainsKey(securityId))
-            .ToArray();
-        if (missingSecurityIds.Length == 0)
-        {
-            return;
-        }
-
-        var lookupTasks = new List<Task<KeyValuePair<Guid, SecurityConflictSecurityContext>?>>(missingSecurityIds.Length);
-        foreach (var securityId in missingSecurityIds)
-        {
-            lookupTasks.Add(LoadConflictSecurityContextAsync(securityId, ct));
-        }
-
-        var lookups = await Task.WhenAll(lookupTasks).ConfigureAwait(false);
-        foreach (var lookup in lookups)
-        {
-            if (lookup.HasValue)
-            {
-                _conflictSecurityContextCache[lookup.Value.Key] = lookup.Value.Value;
-            }
-        }
+            .Where(id => !_conflictSecurityContextCache.ContainsKey(id))
+            .ToArray());
+        return await Task.WhenAll(ids.Select(id => LoadConflictSecurityContextAsync(id, ct))).ConfigureAwait(false);
     }
 
     private async Task<KeyValuePair<Guid, SecurityConflictSecurityContext>?> LoadConflictSecurityContextAsync(

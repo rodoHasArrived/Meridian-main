@@ -100,8 +100,49 @@ public sealed partial class SecurityMasterViewModelTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SlowConflictRefresh_CannotPublishOverMoreRecentTimeoutOrRecovery(bool olderSucceeds)
+    {
+        WpfTestThread.Run(async () =>
+        {
+            var client = new StubSecurityMasterOperatorWorkflowClient(new SecurityMasterIngestStatusResponse
+            {
+                LastCompleted = new() { Imported = 3, CompletedAtUtc = DateTimeOffset.UtcNow }
+            }, []);
+            using var viewModel = CreateViewModel(CreateNavigationService(), new StubWorkstationSecurityMasterApiClient(), client);
+            await WaitForConditionAsync(() => viewModel.ImportSessionText.Contains("3 imported", StringComparison.Ordinal));
+            var pending = new TaskCompletionSource<IReadOnlyList<SecurityMasterConflict>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            client.NextConflictRead = pending.Task;
+            var older = viewModel.RefreshOperatorWorkflowAsync();
+
+            client.NextConflictRead = olderSucceeds
+                ? Task.FromException<IReadOnlyList<SecurityMasterConflict>>(new TaskCanceledException("transport timeout"))
+                : Task.FromResult<IReadOnlyList<SecurityMasterConflict>>([]);
+            await viewModel.RefreshOperatorWorkflowAsync();
+            if (olderSucceeds)
+                pending.SetResult([]);
+            else
+                pending.SetException(new IOException("late failure"));
+            await older;
+
+            viewModel.ImportSessionText.Should().Contain("3 imported");
+            if (olderSucceeds)
+            {
+                viewModel.RuntimeStatusDetail.Should().Contain("Conflict list unavailable");
+                viewModel.ConflictQueueSummaryText.Should().NotContain("queue is clear");
+            }
+            else
+            {
+                viewModel.RuntimeStatusDetail.Should().NotContain("Conflict list unavailable");
+                viewModel.ConflictQueueSummaryText.Should().Contain("queue is clear");
+            }
+        });
+    }
+
+    [Theory]
     [InlineData(true, 2)]
-    [InlineData(false, 12)]
+    [InlineData(false, 13)]
     public void LocalImport_ShowsUnconfirmedIdsEvenWithoutRemoteReceipt(bool cancel, int lastLine)
     {
         using var env = new DesktopAuthenticationSessionTests.EnvironmentVariableScope()
@@ -118,10 +159,16 @@ public sealed partial class SecurityMasterViewModelTests
             var path = Path.Combine(Path.GetTempPath(), $"securities-{Guid.NewGuid():N}.csv");
             var securityService = Substitute.For<ISmService>();
             var lastId = Guid.Empty;
+            var firstId = Guid.Empty;
             securityService.CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
                 {
                     lastId = call.Arg<CreateSecurityRequest>().SecurityId;
+                    if (!cancel && firstId == Guid.Empty)
+                    {
+                        firstId = lastId;
+                        return Task.FromResult(CreateSecurityDetail(firstId) with { Version = 1 });
+                    }
                     if (!cancel)
                         return Task.FromException<SecurityDetailDto>(new IOException("private detail"));
                     timeout.Cancel();
@@ -134,17 +181,20 @@ public sealed partial class SecurityMasterViewModelTests
             try
             {
                 var content = "Ticker,Name,AssetClass,Currency\n" + string.Join("\n",
-                    Enumerable.Range(1, 11).Select(i => $"SYN{i},Synthetic equity,Equity,USD"));
+                    Enumerable.Range(1, 12).Select(i => $"SYN{i},Synthetic equity,Equity,USD"));
                 await File.WriteAllTextAsync(path, content, timeout.Token);
                 await viewModel.ImportSelectedFileAsync(path, timeout.Token);
 
                 lastId.Should().NotBeEmpty();
                 viewModel.IsImportResultVisible.Should().BeTrue();
-                viewModel.ImportResultSummary.Should().Contain($"Row {lastLine} • Unconfirmed {lastId:D}").And.NotContain("private detail");
+                viewModel.ImportResultSummary.Should().Contain($"Row {lastLine} • Unconfirmed {lastId:D} (requested ID)").And.NotContain("private detail");
                 if (cancel)
                     viewModel.ImportResultSummary.Should().Contain("source row 3");
                 else
+                {
+                    viewModel.ImportResultSummary.Should().Contain($"Row 2 • Created {firstId:D} v1");
                     viewModel.ImportFailed.Should().Be(11);
+                }
             }
             finally
             {

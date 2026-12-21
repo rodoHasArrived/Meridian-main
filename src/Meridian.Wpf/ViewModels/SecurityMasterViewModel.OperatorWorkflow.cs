@@ -51,8 +51,16 @@ public sealed partial class SecurityMasterViewModel
         }, token);
     }
 
-    private async Task RefreshOperatorWorkflowAsync(CancellationToken ct = default)
+    private long _workflowRefresh;
+
+    internal async Task RefreshOperatorWorkflowAsync(CancellationToken ct = default)
     {
+        // Polling, the refresh command and completion of a local import can overlap.
+        // Only the latest request may publish the list or enable resolution actions.
+        if (ct.IsCancellationRequested)
+            return;
+        var request = Interlocked.Increment(ref _workflowRefresh);
+        bool IsCurrent() => request == Volatile.Read(ref _workflowRefresh) && !ct.IsCancellationRequested;
         try
         {
             var statusTask = _workflowClient.GetIngestStatusAsync(ct);
@@ -61,12 +69,14 @@ public sealed partial class SecurityMasterViewModel
             {
                 await Task.WhenAll(statusTask, conflictsTask).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException && statusTask.IsCompletedSuccessfully)
+            catch (Exception ex) when (!ct.IsCancellationRequested && statusTask.IsCompletedSuccessfully)
             {
                 _loggingService.LogError("Failed to refresh Security Master conflict list", ex);
                 var retainedStatus = await statusTask.ConfigureAwait(false);
                 await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
                 {
+                    if (!IsCurrent())
+                        return;
                     _conflictListUnavailable = true;
                     NotifyConflictWorkflowCommandsChanged();
                     ApplyIngestStatus(retainedStatus);
@@ -79,14 +89,22 @@ public sealed partial class SecurityMasterViewModel
             var conflicts = (await conflictsTask.ConfigureAwait(false))
                 .OrderBy(conflict => conflict.DetectedAt)
                 .ToArray();
-            await PrimeConflictSecurityContextCacheAsync(conflicts, ct).ConfigureAwait(false);
-
-            var previousSelectedConflictId = SelectedConflict?.ConflictId;
-            var previousSelectedGroupSecurityId = SelectedConflictGroup?.SecurityId;
-            var preferredSecurityId = SelectedSecurity?.SecurityId;
-
+            if (!IsCurrent())
+                return;
+            var lookups = await LoadMissingConflictContextsAsync(conflicts, ct).ConfigureAwait(false);
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
             {
+                if (!IsCurrent())
+                    return;
+                foreach (var lookup in lookups)
+                {
+                    if (lookup.HasValue)
+                        _conflictSecurityContextCache.TryAdd(lookup.Value.Key, lookup.Value.Value);
+                }
+                var previousSelectedConflictId = SelectedConflict?.ConflictId;
+                var previousSelectedGroupSecurityId = SelectedConflictGroup?.SecurityId;
+                var preferredSecurityId = SelectedSecurity?.SecurityId;
+
                 _suppressConflictLaneSelectionSync = true;
                 _suppressConflictDrivenSelectionLoad = true;
 
@@ -130,7 +148,7 @@ public sealed partial class SecurityMasterViewModel
                 NotifyConflictWorkflowCommandsChanged();
             });
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // Cancellation is expected when the view is torn down mid-operation; benign.
             _loggingService.LogDebug(
@@ -143,6 +161,8 @@ public sealed partial class SecurityMasterViewModel
 
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
             {
+                if (!IsCurrent())
+                    return;
                 _conflictListUnavailable = true;
                 NotifyConflictWorkflowCommandsChanged();
                 WorkflowStatusText = "Operator workflow polling surface is unavailable.";

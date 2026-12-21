@@ -10,7 +10,8 @@ audience: operators
 
 Keep the source file unchanged. A CSV line number includes the header. A JSON item is numbered
 in source order. In the desktop result, use the security ID and version to inspect the canonical
-history before submitting any more rows. A cancelled call can have committed successfully.
+history before submitting any more rows. Only a created row confirms the stream version.
+Other IDs are the requested IDs. A cancelled call can have committed successfully.
 
 | Import result | Operator action |
 | --- | --- |

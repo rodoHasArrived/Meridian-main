@@ -114,6 +114,10 @@ public sealed class SecurityMasterCompletedImportStatusResponse
 [JsonConverter(typeof(JsonStringEnumConverter<SecurityMasterImportOutcome>))]
 public enum SecurityMasterImportOutcome { Created, AlreadyMastered, InvalidRow, Refused, Unconfirmed }
 
+/// <summary>
+/// Created identifies the confirmed stream and version. Other outcomes carry the requested ID
+/// when available. Only a confirmed write establishes the returned version.
+/// </summary>
 public sealed record SecurityMasterImportRowReceipt(int SourceRowNumber, SecurityMasterImportOutcome Outcome,
     Guid? SecurityId = null, long? StreamVersion = null);
 

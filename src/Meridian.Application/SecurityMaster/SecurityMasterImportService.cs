@@ -153,7 +153,7 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
             {
                 conflictsBefore = (await _conflictService.GetOpenConflictsAsync(ct).ConfigureAwait(false)).Count;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 ct.ThrowIfCancellationRequested();
                 _logger.LogWarning(ex, "Conflict baseline unavailable before Security Master import");
@@ -255,7 +255,7 @@ public sealed class SecurityMasterImportService : ISecurityMasterImportService, 
                     conflictsDetected = Math.Max(0, openAfter.Count - conflictsBefore);
                     compared = true;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     compared = false;
                     _logger.LogWarning(ex, "Security Master import {ImportId} completed but conflict comparison failed. Refresh conflicts without repeating confirmed writes.", importId);

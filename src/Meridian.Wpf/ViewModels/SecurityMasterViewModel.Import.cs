@@ -134,9 +134,8 @@ public sealed partial class SecurityMasterViewModel
                 details += $"\r\n... and {result.Errors.Count - 10} more errors.";
         }
 
-        if (result.UnconfirmedWrites > 0)
-            details += Environment.NewLine + string.Join(Environment.NewLine, result.Rows
-                .Where(row => row.Outcome == SecurityMasterImportOutcome.Unconfirmed).Select(RowSummary));
+        if (result.Rows.Count > 0)
+            details += Environment.NewLine + string.Join(Environment.NewLine, result.Rows.Select(RowSummary));
 
         ImportResultSummary = details;
         _notificationService.ShowNotification(
@@ -146,7 +145,7 @@ public sealed partial class SecurityMasterViewModel
     private static string RowSummary(SecurityMasterImportRowReceipt row)
         => $"Row {row.SourceRowNumber} • {row.Outcome}"
             + (row.SecurityId is { } id ? $" {id:D}" : string.Empty)
-            + (row.StreamVersion is { } version ? $" v{version}" : string.Empty);
+            + (row.StreamVersion is { } version ? $" v{version}" : row.SecurityId.HasValue ? " (requested ID)" : string.Empty);
 
     private void OnCloseImportResult()
     {

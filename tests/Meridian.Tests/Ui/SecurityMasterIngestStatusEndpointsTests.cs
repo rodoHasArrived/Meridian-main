@@ -446,12 +446,15 @@ public sealed class SecurityMasterIngestStatusEndpointsTests
             Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task StatusDuringConflictFailure_PreservesRecoveryInformationWithoutReportingZero()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StatusDuringConflictFailure_PreservesRecoveryInformationWithoutReportingZero(bool transportTimeout)
     {
         var conflicts = Substitute.For<ISecurityMasterConflictService>();
         conflicts.GetOpenConflictsAsync(Arg.Any<CancellationToken>()).Returns(
-            Task.FromException<IReadOnlyList<SecurityMasterConflict>>(new IOException("private file location")));
+            Task.FromException<IReadOnlyList<SecurityMasterConflict>>(transportTimeout
+                ? new TaskCanceledException("private file location") : new IOException("private file location")));
         var status = Substitute.For<ISecurityMasterIngestStatusService>();
         var interrupted = new SecurityMasterInterruptedImport(Guid.NewGuid(), new string('a', 64), DateTimeOffset.UtcNow,
             2, 0, 0, 0, 3, [new(2, SecurityMasterImportOutcome.Unconfirmed, Guid.NewGuid())]);

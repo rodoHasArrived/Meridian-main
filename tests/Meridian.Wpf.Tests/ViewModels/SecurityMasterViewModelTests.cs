@@ -2598,11 +2598,12 @@ public sealed partial class SecurityMasterViewModelTests
             => Task.FromResult<SecurityMasterIngestStatusResponse?>(_status);
 
         public bool ConflictListUnavailable { get; set; }
+        public Task<IReadOnlyList<SecurityMasterConflict>>? NextConflictRead { get; set; }
 
         public Task<IReadOnlyList<SecurityMasterConflict>> GetOpenConflictsAsync(CancellationToken ct = default)
-            => ConflictListUnavailable
+            => NextConflictRead ?? (ConflictListUnavailable
                 ? Task.FromException<IReadOnlyList<SecurityMasterConflict>>(new IOException("unavailable"))
-                : Task.FromResult<IReadOnlyList<SecurityMasterConflict>>(_conflicts.ToList());
+                : Task.FromResult<IReadOnlyList<SecurityMasterConflict>>(_conflicts.ToList()));
 
         public Task<SecurityMasterConflict?> ResolveConflictAsync(Guid conflictId, string resolution, string resolvedBy, string? reason, CancellationToken ct = default)
         {

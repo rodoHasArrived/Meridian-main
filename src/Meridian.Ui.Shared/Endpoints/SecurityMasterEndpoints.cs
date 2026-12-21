@@ -1294,7 +1294,7 @@ public static partial class SecurityMasterEndpoints
             {
                 openConflicts = (await conflictService.GetOpenConflictsAsync(ct).ConfigureAwait(false)).Count;
             }
-            catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException or System.Data.Common.DbException)
+            catch (Exception ex) when (ex is IOException or TimeoutException or InvalidOperationException or System.Data.Common.DbException or OperationCanceledException)
             {
                 ct.ThrowIfCancellationRequested();
                 app.Logger.LogWarning(ex, "Live conflicts unavailable. Reporting retained Security Master import outcomes.");
