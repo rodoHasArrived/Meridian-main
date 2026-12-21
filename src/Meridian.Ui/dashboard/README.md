@@ -917,6 +917,10 @@ are enforced by the engine. The run-ledger link opens the existing Strategy simu
 it does not claim that a script execution has been retained as a fund journal. Focused integration
 coverage is in `accounting-integrations.test.tsx` and `quant-lab-screen.test.tsx`.
 
+In Accounting → Security Master, a failed identifier conflict check shows **Unavailable**
+and keeps the selected record under review. Use **Retry conflicts** in the identifier
+conflicts panel. Only a successful check can establish that there are zero open conflicts.
+
 Bond records in Security Master expose calculated analytics and a convention-migration preview
 under the existing Evidence detail tab. Operators supply dates and a clean price or annual yield;
 the browser displays server-calculated per-100 values, annual-fraction yields, projected payments,

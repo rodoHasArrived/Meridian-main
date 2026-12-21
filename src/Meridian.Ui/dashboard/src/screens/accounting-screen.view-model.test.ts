@@ -2846,6 +2846,50 @@ describe("accounting-screen view model", () => {
     ]));
   });
 
+  it.each([
+    { scenario: "failed initial request", rows: null },
+    { scenario: "failed request with empty fallback", rows: [] },
+    { scenario: "failed refresh with stale rows", rows: conflicts }
+  ])("prevents contradictory conflict messages after a $scenario", ({ rows }) => {
+    const input = {
+      query: "AAPL",
+      results: [securityResult],
+      selectedSecurityId: "sec-1",
+      selectedDisplayName: "Apple Inc.",
+      selectedAssetClass: "Equity",
+      selectedStatus: "Active",
+      identity: securityIdentity,
+      identityLoading: false,
+      conflicts: [],
+      conflictsLoading: false,
+      corporateActions: [],
+      instrumentPassport,
+      referenceDataCoverage: {
+        requestedAtUtc: "2026-05-10T12:00:00Z",
+        endpoints: [createReferenceDataEndpoint(0, "Ready")]
+      },
+      tradingParameters
+    };
+    expect(buildSecurityMasterPageViewState(input).coveragePosture.label).toBe("Ready");
+    const state = buildSecurityMasterPageViewState({
+      ...input, conflicts: rows, conflictsError: "Conflict API offline"
+    });
+    const metric = state.metrics.find(item => item.id === "conflicts")!;
+    const contradictions = [
+      state.coveragePosture.label === "Ready" && "ready",
+      /no open conflicts/i.test(state.coveragePosture.detail) && "clear coverage",
+      /^\d/.test(metric.value) && "known count",
+      /no open conflicts/i.test(metric.detail) && "clear detail",
+      metric.tone === "success" && "success tone"
+    ].filter(Boolean);
+    expect(contradictions).toEqual([]);
+    expect(state.coveragePosture).toMatchObject({
+      label: "Review required", tone: "warning", detail: expect.stringMatching(/conflict.*unavailable/i)
+    });
+    expect(metric).toMatchObject({ value: "Unavailable", tone: "warning", detail: expect.stringMatching(/retry/i) });
+    expect(state.detailSections.find(item => item.id === "audit")?.value).toMatch(/conflicts unavailable/i);
+  });
+
   it("does not close Security Master coverage when a trusted passport returns no operations checks", () => {
     const state = buildSecurityMasterPageViewState({
       query: "AAPL",
@@ -2965,6 +3009,7 @@ describe("accounting-screen view model", () => {
     const { result } = renderHook(() => useSecurityMasterViewModel(true, services, drillInServices, 0));
 
     await waitFor(() => expect(result.current.conflictsErrorText).toBe("Conflict API offline"));
+    expect(result.current.conflictCountLabel).toBe("Unavailable");
     expect(result.current.conflictsErrorDetails).toEqual([
       "Meridian service returned 503. Open diagnostics for technical details."
     ]);
@@ -2979,6 +3024,7 @@ describe("accounting-screen view model", () => {
       retry = result.current.refreshConflicts();
     });
 
+    expect(result.current.conflictCountLabel).toBe("Loading");
     await waitFor(() => expect(result.current.conflictRefreshCommand).toMatchObject({
       label: "Retrying...",
       disabled: true,

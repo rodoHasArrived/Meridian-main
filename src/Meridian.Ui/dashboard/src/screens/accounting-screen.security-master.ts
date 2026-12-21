@@ -153,6 +153,7 @@ export interface SecurityMasterPageViewState {
   title: string;
   description: string;
   coveragePosture: SecurityMasterCoveragePostureViewModel;
+  conflictMetric: SecurityMasterPageMetricViewModel & { openCount: number | null };
   metrics: SecurityMasterPageMetricViewModel[];
   detailEyebrow: string;
   detailTitle: string;
@@ -400,7 +401,7 @@ export function useSecurityMasterViewModel(
       }
     } catch (err) {
       if (conflictGenerationRef.current === generation) {
-        setConflicts([]);
+        setConflicts(null);
         setConflictsError(describeApiError(err, "Identifier conflicts failed to load."));
       }
     } finally {
@@ -858,7 +859,6 @@ export function useSecurityMasterViewModel(
       setSelectedReferenceDataEndpointId(referenceDataWorkbenchView.rows[0].rowId);
     }
   }, [referenceDataWorkbenchView.rows, selectedReferenceDataEndpointId]);
-  const openConflictCount = countOpenSecurityConflicts(conflicts);
   const conflictRefreshCommand = useMemo(
     () => buildSecurityConflictRefreshCommand(conflictsLoading, conflictsError, conflictResolvingId),
     [conflictResolvingId, conflictsError, conflictsLoading]
@@ -875,6 +875,7 @@ export function useSecurityMasterViewModel(
       identityLoading,
       conflicts,
       conflictsLoading,
+      conflictsError,
       corporateActions,
       instrumentPassport,
       instrumentPassportLoading,
@@ -891,6 +892,7 @@ export function useSecurityMasterViewModel(
     [
       conflicts,
       conflictsLoading,
+      conflictsError,
       corporateActions,
       instrumentPassport,
       instrumentPassportError,
@@ -942,8 +944,10 @@ export function useSecurityMasterViewModel(
     conflictRefreshCommand,
     refreshConflicts,
     resolveConflict,
-    openConflictCount,
-    conflictCountLabel: `${openConflictCount} open`,
+    openConflictCount: pageView.conflictMetric.openCount,
+    conflictCountLabel: pageView.conflictMetric.openCount === null
+      ? pageView.conflictMetric.value
+      : `${pageView.conflictMetric.value} open`,
     corporateActions,
     corporateActionRows,
     corporateActionsView,
@@ -1003,6 +1007,7 @@ export function buildSecurityMasterPageViewState({
   identityLoading,
   conflicts,
   conflictsLoading,
+  conflictsError = null,
   corporateActions,
   instrumentPassport,
   instrumentPassportLoading = false,
@@ -1026,6 +1031,7 @@ export function buildSecurityMasterPageViewState({
   identityLoading: boolean;
   conflicts: SecurityMasterConflict[] | null;
   conflictsLoading: boolean;
+  conflictsError?: ApiErrorDisplay | string | null;
   corporateActions: CorporateAction[] | null;
   instrumentPassport?: InstrumentPassport | null;
   instrumentPassportLoading?: boolean;
@@ -1041,7 +1047,23 @@ export function buildSecurityMasterPageViewState({
 }): SecurityMasterPageViewState {
   const hasQuery = query.trim().length > 0;
   const resultCount = results?.length ?? 0;
-  const openConflictCount = countOpenSecurityConflicts(conflicts);
+  const openConflictCount = conflictsError || conflictsLoading || conflicts === null
+    ? null
+    : countOpenSecurityConflicts(conflicts);
+  const conflictMetric: SecurityMasterPageViewState["conflictMetric"] = {
+    id: "conflicts",
+    label: "Open conflicts",
+    openCount: openConflictCount,
+    value: conflictsError ? "Unavailable" : openConflictCount === null ? "Loading" : formatCountValue(openConflictCount),
+    detail: conflictsError
+      ? "Identifier conflicts are unavailable. Retry conflicts to verify coverage."
+      : openConflictCount === null
+        ? "Refreshing provider conflict evidence."
+        : openConflictCount > 0
+          ? `${formatCount(openConflictCount, "open conflict")} requiring operator review.`
+          : "No open conflicts need operator review.",
+    tone: openConflictCount === 0 ? "success" : "warning"
+  };
   const selectedName = selectedDisplayName?.trim() || (selectedSecurityId ? "Selected security" : "None selected");
   const selectedClass = selectedAssetClass?.trim() || "Unclassified";
   const statusLabel = selectedStatus?.trim() || (selectedSecurityId ? "Pending" : "No selection");
@@ -1135,7 +1157,10 @@ export function buildSecurityMasterPageViewState({
   let coverageHasIssue = false;
   let coverageHasPendingCheck = false;
 
-  if (conflictsLoading || conflicts === null) {
+  if (conflictsError) {
+    coverageDetails.push("conflict checks are unavailable");
+    coverageHasIssue = true;
+  } else if (openConflictCount === null) {
     coverageDetails.push("conflict checks are pending");
     coverageHasPendingCheck = true;
   } else if (openConflictCount > 0) {
@@ -1206,6 +1231,7 @@ export function buildSecurityMasterPageViewState({
     title: "Security Master command deck",
     description: "Search, inspect, and reconcile trusted security reference records from one dense master-detail page.",
     coveragePosture,
+    conflictMetric,
     metrics: [
       {
         id: "selected",
@@ -1218,17 +1244,7 @@ export function buildSecurityMasterPageViewState({
             : "Search by ticker, ISIN, CUSIP, FIGI, or display name.",
         tone: selectedSecurityId ? "success" : "default"
       },
-      {
-        id: "conflicts",
-        label: "Open conflicts",
-        value: conflictsLoading ? "Loading" : formatCountValue(openConflictCount),
-        detail: conflictsLoading
-          ? "Refreshing provider conflict evidence."
-          : openConflictCount > 0
-            ? `${formatCount(openConflictCount, "open conflict")} requiring operator review.`
-            : "No open conflicts need operator review.",
-        tone: openConflictCount > 0 || conflictsLoading ? "warning" : "success"
-      },
+      conflictMetric,
       {
         id: "reference",
         label: "Reference coverage",
@@ -1271,7 +1287,9 @@ export function buildSecurityMasterPageViewState({
       { id: "schedules", label: "Schedules", value: scheduleLabel },
       { id: "lots", label: "Open lots", value: openLotLabel },
       { id: "controls", label: "Controls", value: tradingParameters ? "Trading set" : selectedSecurityId ? "Pending" : "No selection" },
-      { id: "audit", label: "Audit", value: openConflictCount > 0 ? formatCount(openConflictCount, "conflict") : aliasesLabel }
+      { id: "audit", label: "Audit", value: openConflictCount === null
+        ? `Conflicts ${conflictMetric.value.toLowerCase()}`
+        : openConflictCount > 0 ? formatCount(openConflictCount, "conflict") : aliasesLabel }
     ]
   };
 }

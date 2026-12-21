@@ -6079,10 +6079,16 @@ describe("AccountingScreen", () => {
     expect(within(alert).getByText("Meridian service returned 503. Open diagnostics for technical details.")).toBeInTheDocument();
     const retry = screen.getByRole("button", { name: "Retry loading Security Master identifier conflicts" });
     expect(retry).toHaveTextContent("Retry conflicts");
+    const summary = within(screen.getByLabelText("Explorer summary")).getByText("Open conflicts").parentElement;
+    expect(summary).toHaveTextContent("Unavailable");
+    expect(screen.getByLabelText("Applied explorer filters")).toHaveTextContent("Unavailable");
+    expect(document.body).not.toHaveTextContent(/0 open|no identifier conflicts detected|no open (identifier )?conflicts/i);
 
     await user.click(retry);
 
     expect(await screen.findByRole("group", { name: /Identifier conflict conflict-1/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Applied explorer filters")).toHaveTextContent("1 open");
+    expect(summary).not.toHaveTextContent("Unavailable");
     expect(screen.queryByRole("button", { name: /Security Master identifier conflicts/ })).not.toBeInTheDocument();
   });
 
