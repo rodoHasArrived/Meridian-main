@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Meridian.Contracts.Workstation;
 
 /// <summary>
@@ -48,12 +50,18 @@ public sealed record MarginStressScenarioDto(
 /// and baselines, so a proposed change can be compared with the current position before any
 /// separately governed action. A proposal never becomes an order, transfer or borrowing.
 /// </param>
+/// <param name="SourceRunId">
+/// Optional retained run whose complete frozen baseline set is reused, without reading current
+/// account evidence. Cannot be combined with Accounts. Revised assumptions use the current,
+/// explicitly compatible model and produce a new run; the source is never rewritten.
+/// </param>
 public sealed record MarginStressRunRequestDto(
     IReadOnlyList<MarginStressScenarioDto> Scenarios = default!,
     IReadOnlyList<MarginStressAccountSelectorDto>? Accounts = null,
     bool Retain = false,
     string? Note = null,
-    IReadOnlyList<MarginStressProposalDto>? Proposals = null);
+    IReadOnlyList<MarginStressProposalDto>? Proposals = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceRunId = null);
 
 /// <summary>Kinds of hypothetical account adjustment a stress proposal can contain.</summary>
 public static class MarginStressAdjustmentKinds
@@ -273,7 +281,8 @@ public sealed record MarginStressRunDto(
     IReadOnlyList<string> Methodology = default!,
     IReadOnlyList<string> Limitations = default!,
     string AuthorityNote = default!,
-    IReadOnlyList<MarginStressProposalResultDto>? Proposals = null);
+    IReadOnlyList<MarginStressProposalResultDto>? Proposals = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceRunId = null);
 
 /// <summary>Index row for a retained run.</summary>
 public sealed record MarginStressRunSummaryDto(
@@ -285,7 +294,8 @@ public sealed record MarginStressRunSummaryDto(
     IReadOnlyList<string> ScenarioNames = default!,
     int AccountCount = default,
     int ModeledBreachCount = default,
-    int ProposalCount = default);
+    int ProposalCount = default,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceRunId = null);
 
 /// <summary>
 /// Result of re-evaluating a retained run: from its own retained baselines with the current

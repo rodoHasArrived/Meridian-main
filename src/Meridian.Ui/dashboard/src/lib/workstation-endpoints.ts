@@ -491,7 +491,8 @@ export const STATEMENT_CONNECTOR_API_ENDPOINTS = {
   marginControl: UI_API_ROUTES.ReconciliationMarginControl,
   marginCertifications: UI_API_ROUTES.ReconciliationMarginCertifications,
   financingCosts: UI_API_ROUTES.ReconciliationFinancingCosts,
-  marginStressRuns: UI_API_ROUTES.ReconciliationMarginStressRuns
+  marginStressRuns: UI_API_ROUTES.ReconciliationMarginStressRuns,
+  marginStressCompare: UI_API_ROUTES.ReconciliationMarginStressCompare
 } as const;
 
 export function marginStressRunEndpoint(runId: string): string {

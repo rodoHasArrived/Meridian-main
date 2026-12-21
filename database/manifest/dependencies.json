@@ -23638,6 +23638,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginStressAccountComparisonDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.MarginStressAccountResultDto"
     },
     {
@@ -23686,6 +23692,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginStressCurrencyComparisonDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.MarginStressCurrencyTotalDto"
     },
     {
@@ -23717,6 +23729,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.MarginStressProposalResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginStressRunComparisonDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.MarginStressRunComparisonRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -65883,6 +65907,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MarginStressAccountComparisonDto",
+      "target": "contract:Meridian.Contracts.Workstation.MarginStressAccountResultDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.MarginStressAccountResultDto",
       "target": "contract:Meridian.Contracts.Workstation.MarginStressCureDto"
     },
@@ -65897,6 +65927,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.MarginStressBaselineDto",
       "target": "contract:Meridian.Contracts.Workstation.MarginStressBaselinePositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MarginStressCurrencyComparisonDto",
+      "target": "contract:Meridian.Contracts.Workstation.MarginStressCurrencyTotalDto"
     },
     {
       "kind": "contract-reference",
@@ -65927,6 +65963,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.MarginStressProposalResultDto",
       "target": "contract:Meridian.Contracts.Workstation.MarginStressProposalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MarginStressRunComparisonDto",
+      "target": "contract:Meridian.Contracts.Workstation.MarginStressAccountComparisonDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MarginStressRunComparisonDto",
+      "target": "contract:Meridian.Contracts.Workstation.MarginStressCurrencyComparisonDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.MarginStressRunComparisonDto",
+      "target": "contract:Meridian.Contracts.Workstation.MarginStressScenarioDto"
     },
     {
       "kind": "contract-reference",
@@ -108689,6 +108743,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.MarginStressAccountComparisonDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginStressAccountComparisonDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.MarginStressAccountResultDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.MarginStressAccountResultDto"
@@ -108737,6 +108797,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.MarginStressCurrencyComparisonDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginStressCurrencyComparisonDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.MarginStressCurrencyTotalDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.MarginStressCurrencyTotalDto"
@@ -108770,6 +108836,18 @@
       "id": "contract:Meridian.Contracts.Workstation.MarginStressProposalResultDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.MarginStressProposalResultDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.MarginStressRunComparisonDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginStressRunComparisonDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.MarginStressRunComparisonRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.MarginStressRunComparisonRequestDto"
     },
     {
       "classification": "dto",
