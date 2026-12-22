@@ -59,7 +59,7 @@ public sealed partial class SecurityMasterService
         }
     }
 
-    private async Task<SecurityDetailDto> ExecuteCreateAsync(CreateSecurityRequest request, CancellationToken ct, bool approvedPublication = false)
+    private async Task<SecurityMasterCreateResult> ExecuteCreateAsync(CreateSecurityRequest request, CancellationToken ct, bool approvedPublication = false)
     {
         var (preparedRequest, result, assetClassOverride, assetTermsOverride, projection) =
             await PrepareCreateAsync(request, ct).ConfigureAwait(false);
@@ -108,8 +108,14 @@ public sealed partial class SecurityMasterService
         }
         await SaveSnapshotIfNeededAsync(economic, _serviceCts.Token).ConfigureAwait(false);
 
+        IReadOnlyList<Guid>? conflictIds = null;
         if (persistedProjection is not null)
-            await TryRecordConflictsAsync(persistedProjection, request.SecurityId, _serviceCts.Token).ConfigureAwait(false);
+        {
+            var opened = await TryRecordConflictsAsync(persistedProjection, request.SecurityId, _serviceCts.Token).ConfigureAwait(false);
+            // A racing amendment may already have replaced the accepted revision.
+            if (persistedProjection.Version == projection.Version)
+                conflictIds = opened;
+        }
 
         // Enqueue a best-effort corporate action backfill for the newly-created security so
         // that historical corp action data is available immediately for backtesting.
@@ -135,7 +141,7 @@ public sealed partial class SecurityMasterService
             }, ct2);
         }
 
-        return SecurityMasterMapping.ToDetail(projection);
+        return new SecurityMasterCreateResult(SecurityMasterMapping.ToDetail(projection), conflictIds);
     }
 
 }

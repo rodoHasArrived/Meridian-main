@@ -372,8 +372,8 @@ public sealed partial class FileReportingScheduleStore : Meridian.Reporting.IRep
         {
             var json = File.ReadAllText(_options.SnapshotPath);
             using var document = JsonDocument.Parse(json);
-            EnsureNoDuplicateProperties(document.RootElement, "reporting schedule snapshot");
-            if (!TryGetPropertyIgnoreCase(document.RootElement, "schemaVersion", out _))
+            ReportingSnapshotJson.EnsureNoDuplicateProperties(document.RootElement, "reporting schedule snapshot");
+            if (!ReportingSnapshotJson.TryGetPropertyIgnoreCase(document.RootElement, "schemaVersion", out _))
             {
                 return LoadLegacyStoreState(document.RootElement);
             }
@@ -416,8 +416,8 @@ public sealed partial class FileReportingScheduleStore : Meridian.Reporting.IRep
 
     private ReportingScheduleStoreState LoadLegacyStoreState(JsonElement root)
     {
-        EnsureLegacyRootShape(root, "schedules", "reporting schedule snapshot");
-        if (!TryGetPropertyIgnoreCase(root, "schedules", out var schedulesElement)
+        ReportingSnapshotJson.EnsureLegacyRootShape(root, "schedules", "reporting schedule snapshot");
+        if (!ReportingSnapshotJson.TryGetPropertyIgnoreCase(root, "schedules", out var schedulesElement)
             || schedulesElement.ValueKind != JsonValueKind.Array)
         {
             throw new InvalidDataException("Legacy reporting schedule snapshot has no schedule collection.");
@@ -446,7 +446,7 @@ public sealed partial class FileReportingScheduleStore : Meridian.Reporting.IRep
                 "Legacy reporting schedule snapshot contains a non-object schedule.");
         }
 
-        EnsureNoDuplicateProperties(element, "legacy reporting schedule");
+        ReportingSnapshotJson.EnsureNoDuplicateProperties(element, "legacy reporting schedule");
         var rawPayload = element.GetRawText();
         var schedule = JsonSerializer.Deserialize<ReportingScheduleRecordDto>(rawPayload, _jsonOptions)
             ?? throw new InvalidDataException("Legacy reporting schedule deserialized to null.");
@@ -859,73 +859,8 @@ public sealed partial class FileReportingScheduleStore : Meridian.Reporting.IRep
     private static string CanonicalizeJson(string rawJson)
     {
         using var document = JsonDocument.Parse(rawJson);
-        EnsureNoDuplicateProperties(document.RootElement, "legacy reporting schedule payload");
+        ReportingSnapshotJson.EnsureNoDuplicateProperties(document.RootElement, "legacy reporting schedule payload");
         return JsonSerializer.Serialize(document.RootElement);
-    }
-
-    private static void EnsureLegacyRootShape(
-        JsonElement root,
-        string collectionProperty,
-        string description)
-    {
-        if (root.ValueKind != JsonValueKind.Object)
-        {
-            throw new InvalidDataException($"Legacy {description} root is not an object.");
-        }
-
-        var properties = root.EnumerateObject().ToArray();
-        if (properties.Length != 1
-            || !string.Equals(
-                properties[0].Name,
-                collectionProperty,
-                StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException(
-                $"Unversioned {description} does not match the committed v1 root shape.");
-        }
-    }
-
-    private static bool TryGetPropertyIgnoreCase(
-        JsonElement element,
-        string propertyName,
-        out JsonElement value)
-    {
-        foreach (var property in element.EnumerateObject())
-        {
-            if (string.Equals(property.Name, propertyName, StringComparison.OrdinalIgnoreCase))
-            {
-                value = property.Value;
-                return true;
-            }
-        }
-
-        value = default;
-        return false;
-    }
-
-    private static void EnsureNoDuplicateProperties(JsonElement element, string description)
-    {
-        if (element.ValueKind == JsonValueKind.Object)
-        {
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var property in element.EnumerateObject())
-            {
-                if (!names.Add(property.Name))
-                {
-                    throw new InvalidDataException(
-                        $"{description} contains duplicate JSON property '{property.Name}'.");
-                }
-
-                EnsureNoDuplicateProperties(property.Value, description);
-            }
-        }
-        else if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in element.EnumerateArray())
-            {
-                EnsureNoDuplicateProperties(item, description);
-            }
-        }
     }
 
     private static bool ContainsPersistedBearer(string value) =>

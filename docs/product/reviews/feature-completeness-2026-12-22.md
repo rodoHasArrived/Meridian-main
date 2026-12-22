@@ -21,8 +21,8 @@ direct lending and desktop Data Export; its findings are not repeated here.
 | 5 | How an accepted file was read | Receipts kept only a hash of the column map and fiscal-year choices, so a reviewer could not see them | **Implemented here** | — |
 | 6 | Refresh on the External GL page | Retains the sample ledger as the latest import when QuickBooks is not connected | Do not persist sample imports | S |
 | 7 | External GL page scope | Always compares the default fund with QuickBooks or the sample. Connected Xero and NetSuite cannot be selected | Provider, fund and book pickers | M |
-| 8 | Fixed-asset register (`/api/ledger/fixed-assets`) | API-only, and the depreciation schedule that reads it is also API-only | Do both together with row 9 | M |
-| 9 | Recurring journal schedules and restore (`.../recurring/schedules`) | API-only; the browser shows the queue they produce | Schedule form beside the queue | M |
+| 8 | Fixed-asset register (`/api/ledger/fixed-assets`) | Was API-only, and the depreciation schedule that reads it was also API-only | **Implemented after this review** with its depreciation schedule: [Fixed assets](../../operators/fixed-assets.md) | — |
+| 9 | Recurring journal schedules and restore (`.../recurring/schedules`) | Depreciation and fixed accruals have pages. Other calculated kinds (fees, FX revaluation, bond accrual) and restore are API-only | Schedule form for the remaining kinds | M |
 | 10 | Economic event coverage and duplicate source events | API-only reads of posted journals | Accounting audit panel | S–M |
 | 11 | Statement transaction history | API-only; JSON and CSV | Panel in statement import | S |
 | 12 | Exercise notices | API-only; no client can create or decide one | Asset page list and decision | M |
@@ -66,5 +66,5 @@ every account as a break and a later month could fail outright. Row 4 is on the 
 
 ## Next recommended batch
 
-Rows 8 and 9 together: register a fixed asset, schedule its depreciation and follow the draft into the
-existing recurring-journal queue. Row 8 alone would end without a journal.
+Rows 8 and 9 were recommended together. Row 8 and depreciation schedules are now implemented. The
+remaining kinds in row 9 come next, then row 7.

@@ -61,8 +61,7 @@ public sealed class SecurityValidationService : ISecurityValidationService
     {
         ct.ThrowIfCancellationRequested();
 
-        var universe = await _store.LoadAllAsync(ct).ConfigureAwait(false);
-        var record = universe.FirstOrDefault(candidate => candidate.SecurityId == securityId);
+        var record = await _store.GetProjectionAsync(securityId, ct).ConfigureAwait(false);
         if (record is null)
         {
             return BuildReport(
@@ -81,11 +80,41 @@ public sealed class SecurityValidationService : ISecurityValidationService
         }
 
         var evaluatedAt = DateTimeOffset.UtcNow;
-        var issues = ValidateRecord(record, universe, evaluatedAt).Issues.ToList();
+        var duplicateCandidates = await LoadDuplicateCandidatesAsync(record, evaluatedAt, ct).ConfigureAwait(false);
+        var issues = ValidateRecord(record, duplicateCandidates, evaluatedAt).Issues.ToList();
         issues.AddRange(await ValidateOperatorOverridesAsync(securityId, ct).ConfigureAwait(false));
 
         return BuildReport(record.SecurityId, "Security", evaluatedAt, issues);
     }
+
+    /// <summary>
+    /// Loads the other securities that could share one of <paramref name="record"/>'s active duplicate-checked
+    /// identifiers, whatever their validity window. <see cref="ValidateCrossRecordDuplicates"/> is the only rule
+    /// that reads other records and still applies its own key and window tests, so this set gives the same report
+    /// as the whole universe. It runs once per posted fill and reconciliation line, so it must not load everything.
+    /// </summary>
+    private async Task<IReadOnlyList<SecurityProjectionRecord>> LoadDuplicateCandidatesAsync(
+        SecurityProjectionRecord record, DateTimeOffset evaluatedAtUtc, CancellationToken ct)
+    {
+        var identifiers = record.Identifiers
+            .Where(identifier => IsDuplicateChecked(identifier.Kind) && IsActive(identifier, evaluatedAtUtc))
+            .ToArray();
+        if (identifiers.Length == 0)
+        {
+            return [];
+        }
+
+        // The candidate lookup skips values that normalize to nothing, but the duplicate rule compares them.
+        if (identifiers.Any(static identifier => SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(identifier).Length == 0))
+        {
+            return await _store.LoadAllAsync(ct).ConfigureAwait(false);
+        }
+
+        return await _store.FindIdentifierCandidatesAsync(identifiers, [record.SecurityId], ct).ConfigureAwait(false);
+    }
+
+    private static bool IsDuplicateChecked(SecurityIdentifierKind kind)
+        => kind == SecurityIdentifierKind.ProviderSymbol || CanonicalDuplicateIdentifierKinds.Contains(kind);
 
     public async Task<SecurityValidationReportDto> ValidateUniverseAsync(CancellationToken ct = default)
     {
@@ -564,13 +593,12 @@ public sealed class SecurityValidationService : ISecurityValidationService
         var issues = new List<SecurityValidationIssueDto>();
         foreach (var identifier in activeIdentifiers.OrderBy(static id => id.Kind).ThenBy(static id => id.Value, StringComparer.OrdinalIgnoreCase))
         {
-            var isProviderSymbol = identifier.Kind == SecurityIdentifierKind.ProviderSymbol;
-            var isCanonical = CanonicalDuplicateIdentifierKinds.Contains(identifier.Kind);
-            if (!isProviderSymbol && !isCanonical)
+            if (!IsDuplicateChecked(identifier.Kind))
             {
                 continue;
             }
 
+            var isProviderSymbol = identifier.Kind == SecurityIdentifierKind.ProviderSymbol;
             var includeProvider = isProviderSymbol;
             var key = IdentifierKey(identifier, includeProvider);
             var conflicts = universe

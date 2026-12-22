@@ -43,6 +43,7 @@ internal static class BankingStartup
         var options = serviceProvider.GetRequiredService<BankingStoreOptions>();
         var runner = new BankingMigrationRunner(options);
         await runner.EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
+        serviceProvider.GetService<DatabaseMigrationReadinessReceipt>()?.MarkBankingReady();
         logger?.LogInformation(
             "Banking schema '{Schema}' is ready.",
             options.Schema);

@@ -151,12 +151,9 @@ public sealed class IbFlexBrokerStatementService(ICanonicalStatementStore store)
                 request.AccountingScope);
         var duplicateKey = compatibleDuplicateKeys[0];
 
-        foreach (var candidate in compatibleDuplicateKeys)
+        if (await store.FindRetainedDuplicateKeyAsync(compatibleDuplicateKeys, ct).ConfigureAwait(false) is { } retainedKey)
         {
-            if (await store.ImportExistsByDuplicateKeyAsync(candidate, ct).ConfigureAwait(false))
-            {
-                throw new StatementAlreadyImportedException(candidate);
-            }
+            throw new StatementAlreadyImportedException(retainedKey);
         }
 
         var document = await LoadDocumentAsync(snapshots.ParseArtifact.Content, ct).ConfigureAwait(false);

@@ -738,6 +738,70 @@ public sealed class DirectLendingPostgresIntegrationTests
         affected.Should().Be(1);
     }
 
+    [DirectLendingDatabaseFact]
+    public async Task AccrualProjection_RewritesOnlyChangedRowsAndStillRejectsAnotherLoansEntry()
+    {
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+            return;
+        var contract = await db.Service.CreateLoanAsync(BuildCreateRequest());
+        var loanId = contract.LoanId;
+        var servicing = (await db.Service.GetServicingStateAsync(loanId))!;
+        var recordedAt = new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(1_234_567);
+        // More decimal places than the column keeps, so "unchanged" is judged after storage rounding.
+        var entries = Enumerable.Range(0, 5).Select(day => new DailyAccrualEntryDto(Guid.NewGuid(),
+            new DateOnly(2026, 4, 1).AddDays(day), 10.123456789m + day, 1.5m, 0m, 0.0812345678m, recordedAt.AddDays(day))).ToArray();
+        await SaveAsync(loanId, contract, servicing, entries);
+        var original = await RowsAsync();
+        original.Should().HaveCount(5);
+
+        var added = entries[0] with { AccrualEntryId = Guid.NewGuid(), AccrualDate = new DateOnly(2026, 4, 6) };
+        var changed = entries[1] with { InterestAmount = 99m };
+        await SaveAsync(loanId, contract, servicing, [entries[0], changed, entries[3], entries[4], added]);
+
+        var rewritten = await RowsAsync();
+        rewritten.Keys.Should().BeEquivalentTo(new[]
+        {
+            entries[0].AccrualEntryId, changed.AccrualEntryId, entries[3].AccrualEntryId, entries[4].AccrualEntryId, added.AccrualEntryId
+        });
+        foreach (var unchanged in new[] { entries[0], entries[3], entries[4] })
+            rewritten[unchanged.AccrualEntryId].Should().Be(original[unchanged.AccrualEntryId], "an unchanged accrual must not be rewritten");
+        rewritten[changed.AccrualEntryId].Interest.Should().Be(99m);
+
+        var otherContract = await db.Service.CreateLoanAsync(BuildCreateRequest());
+        var otherServicing = (await db.Service.GetServicingStateAsync(otherContract.LoanId))!;
+        var reuse = () => SaveAsync(otherContract.LoanId, otherContract, otherServicing, [entries[0]]);
+        (await reuse.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
+
+        // The retained row alone must not hide a history that lists the same accrual twice.
+        foreach (var repeated in new[] { entries[0], entries[0] with { InterestAmount = 7m } })
+        {
+            var repeat = () => SaveAsync(loanId, contract, servicing, [entries[0], repeated]);
+            (await repeat.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
+        }
+        (await RowsAsync()).Should().BeEquivalentTo(rewritten, "a rejected save must leave the projection as it was");
+
+        await SaveAsync(loanId, contract, servicing, []);
+        (await RowsAsync()).Should().BeEmpty();
+
+        Task SaveAsync(Guid id, LoanContractDetailDto detail, LoanServicingStateDto state, IReadOnlyList<DailyAccrualEntryDto> accruals)
+            => db.Store.SaveStateAsync(id, 1, detail, state with { AccrualEntries = accruals });
+
+        async Task<Dictionary<Guid, (string RowVersion, decimal Interest)>> RowsAsync()
+        {
+            await using var connection = new NpgsqlConnection(db.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(
+                $"select accrual_entry_id, xmin::text, interest_amount from {db.Schema}.accrual_entry_projection where loan_id = @loan_id;", connection);
+            command.Parameters.AddWithValue("loan_id", loanId);
+            await using var reader = await command.ExecuteReaderAsync();
+            var rows = new Dictionary<Guid, (string, decimal)>();
+            while (await reader.ReadAsync())
+                rows.Add(reader.GetGuid(0), (reader.GetString(1), reader.GetDecimal(2)));
+            return rows;
+        }
+    }
+
     private static CreateLoanRequest BuildCreateRequest() =>
         new(
             LoanId: Guid.NewGuid(),

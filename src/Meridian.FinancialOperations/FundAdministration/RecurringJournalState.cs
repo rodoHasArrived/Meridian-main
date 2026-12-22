@@ -31,14 +31,19 @@ public sealed record RecurringJournalScheduleSnapshot(
     LedgerLineDimensionSet? Dimensions,
     string? Description)
 {
+    /// <summary>Occurrences fall on month ends. Omitted when false, so earlier definitions keep their content hash.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MonthEnd { get; init; }
+
     public RecurringJournalSchedule ToSchedule() => new(ScheduleId, TemplateId, LedgerKey, Cadence,
-        AnchorDate, CreatedBy, CreatedAtUtc, Parameters, PostingTime, EndsOn, Dimensions, Description);
+        AnchorDate, CreatedBy, CreatedAtUtc, Parameters, PostingTime, EndsOn, Dimensions, Description, MonthEnd);
 
     public static RecurringJournalScheduleSnapshot Capture(RecurringJournalSchedule schedule) => new(
         schedule.ScheduleId, schedule.TemplateId, schedule.LedgerKey, schedule.Cadence,
         schedule.AnchorDate, schedule.CreatedBy, schedule.CreatedAtUtc,
         new SortedDictionary<string, decimal>(schedule.Parameters.ToDictionary(pair => pair.Key, pair => pair.Value), StringComparer.Ordinal),
-        schedule.PostingTime, schedule.EndsOn, schedule.Dimensions, schedule.Description);
+        schedule.PostingTime, schedule.EndsOn, schedule.Dimensions, schedule.Description)
+    { MonthEnd = schedule.MonthEnd };
 }
 
 public sealed record RecurringTemplateDefinition(
@@ -191,6 +196,24 @@ public static class RecurringJournalIdentity
         string[] components = ["fixed-income-interest-v1", scope.TenantId.Trim().ToUpperInvariant(),
             scope.CompanyId.Trim().ToUpperInvariant(), scope.LedgerBookId.ToString("N"), securityId.ToString("N"),
             bookPositionId.ToString("N"), lotId, accrualDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)];
+        return Sha256Digest.ComputeUtf8(string.Concat(components.Select(static value =>
+            value.Length.ToString(CultureInfo.InvariantCulture) + ":" + value)));
+    }
+
+    /// <summary>
+    /// Ownership of one fixed asset's depreciation for one scheduled period in one ledger book. It
+    /// excludes the schedule and its versions, so overlapping schedules cannot charge a period twice.
+    /// </summary>
+    public static string FixedAssetDepreciationObligationKey(RecurringJournalScope scope, Guid assetId, DateOnly periodEnd)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentException.ThrowIfNullOrWhiteSpace(scope.TenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(scope.CompanyId);
+        if (scope.LedgerBookId == Guid.Empty || assetId == Guid.Empty || periodEnd == default)
+            throw new ArgumentException("Depreciation identity requires a book, an asset and a period end.");
+        string[] components = ["fixed-asset-depreciation-v1", scope.TenantId.Trim().ToUpperInvariant(),
+            scope.CompanyId.Trim().ToUpperInvariant(), scope.LedgerBookId.ToString("N"), assetId.ToString("N"),
+            periodEnd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)];
         return Sha256Digest.ComputeUtf8(string.Concat(components.Select(static value =>
             value.Length.ToString(CultureInfo.InvariantCulture) + ":" + value)));
     }

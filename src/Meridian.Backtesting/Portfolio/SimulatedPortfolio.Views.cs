@@ -22,11 +22,18 @@ internal sealed partial class SimulatedPortfolio
     // their lots or their cost: it only re-marks the ticked symbol. UpdateLastPrice therefore bumps
     // _priceVersion instead of _stateVersion and records the symbol, so the aggregate positions
     // view re-marks only the symbols ticked since it was built instead of rebuilding every
-    // position and copying every lot list on each bar. Every other mutation still bumps
-    // _stateVersion and forces a full rebuild.
+    // position and copying every lot list on each bar.
+    //
+    // A fill that leaves its symbol open in its account (non-zero quantity before and after, and
+    // the symbol already in the cached view) changes only that symbol's quantity, lots, average
+    // cost and realized P&L in that account. Its key keeps its place in every account's position
+    // map, so the aggregate view keeps its enumeration order, and ProcessFill re-marks that one
+    // symbol the same way. Opening, closing or netting a symbol out across accounts, and every
+    // other mutation, still bumps _stateVersion without re-validating the view, which forces a
+    // full rebuild.
     private int _stateVersion;
     private int _priceVersion;
-    private readonly HashSet<string> _repricedSinceCachedPositions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _changedSinceCachedPositions = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyDictionary<string, Position>? _cachedPositions;
     private Dictionary<string, Position>? _cachedPositionsCore;
     private int _cachedPositionsVersion = -1;
@@ -41,33 +48,43 @@ internal sealed partial class SimulatedPortfolio
     {
         if (_cachedPositions is not null && _cachedPositionsCore is not null && _cachedPositionsVersion == _stateVersion)
         {
-            if (_repricedSinceCachedPositions.Count == 0)
+            if (_changedSinceCachedPositions.Count == 0)
                 return _cachedPositions;
 
-            // Only prices moved since the cache was built. The cached dictionary may already be
-            // held by a snapshot or a strategy, so re-marked symbols go into a copy; copying a
-            // dictionary preserves its enumeration order, so readers see the same order a full
-            // rebuild would produce.
+            // Only prices, or quantities of symbols that stayed open, moved since the cache was
+            // built. The cached dictionary may already be held by a snapshot or a strategy, so
+            // re-marked symbols go into a copy; copying a dictionary preserves its enumeration
+            // order, so readers see the same order a full rebuild would produce.
             Dictionary<string, Position>? repriced = null;
-            foreach (var symbol in _repricedSinceCachedPositions)
+            var rebuild = false;
+            foreach (var symbol in _changedSinceCachedPositions)
             {
                 if (!_cachedPositionsCore.TryGetValue(symbol, out var cached))
                     continue;
 
+                // A fill can net a symbol held in several accounts to zero. A full rebuild then
+                // drops it, so do the same rather than re-marking it.
+                if (BuildAggregatePosition(cached.Symbol) is not { } position)
+                {
+                    rebuild = true;
+                    break;
+                }
+
                 repriced ??= new Dictionary<string, Position>(_cachedPositionsCore, StringComparer.OrdinalIgnoreCase);
-                repriced[symbol] = BuildAggregatePosition(cached.Symbol)
-                    ?? throw new InvalidOperationException(
-                        $"A price update removed the aggregate position for '{cached.Symbol}'.");
+                repriced[symbol] = position;
             }
 
-            _repricedSinceCachedPositions.Clear();
-            if (repriced is not null)
+            _changedSinceCachedPositions.Clear();
+            if (!rebuild)
             {
-                _cachedPositionsCore = repriced;
-                _cachedPositions = new ReadOnlyDictionary<string, Position>(repriced);
-            }
+                if (repriced is not null)
+                {
+                    _cachedPositionsCore = repriced;
+                    _cachedPositions = new ReadOnlyDictionary<string, Position>(repriced);
+                }
 
-            return _cachedPositions;
+                return _cachedPositions;
+            }
         }
 
         // Wrapped before caching: the cached instance is handed to every later reader and to
@@ -75,7 +92,7 @@ internal sealed partial class SimulatedPortfolio
         // would otherwise corrupt subsequent reads. Rebuilding per call used to make that
         // harmless; caching does not, so the immutability has to be real.
         var core = BuildAggregatePositionsCore();
-        _repricedSinceCachedPositions.Clear();
+        _changedSinceCachedPositions.Clear();
         _cachedPositionsCore = core;
         _cachedPositions = new ReadOnlyDictionary<string, Position>(core);
         _cachedPositionsVersion = _stateVersion;
@@ -141,9 +158,14 @@ internal sealed partial class SimulatedPortfolio
             : totalCost / positions.Sum(position => Math.Abs(position.Quantity));
         var unrealised = positions.Sum(static position => position.UnrealizedPnl);
         var realised = positions.Sum(static position => position.RealizedPnl);
-        var openLots = positions.SelectMany(p => p.OpenLots ?? []).ToList();
+        // Each per-account position here was built for this aggregate alone and is then dropped,
+        // and its lots are already a fresh copy, so a single account's list is used as is rather
+        // than copied a second time.
+        var openLots = positions.Count == 1
+            ? positions[0].OpenLots
+            : positions.SelectMany(p => p.OpenLots ?? []).ToList();
         return new Position(symbol, totalQty, avgCost, unrealised, realised,
-            openLots.Count > 0 ? openLots : null);
+            openLots is { Count: > 0 } ? openLots : null);
     }
 
     private IReadOnlyDictionary<string, FinancialAccountSnapshot> BuildAccountSnapshots()

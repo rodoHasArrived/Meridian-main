@@ -33,7 +33,7 @@ export function buildDegradedModeNotices(degradedMode: DegradedModeStatus | null
       key: "persistence",
       title: `PERSISTENCE: ${degradedMode.persistenceMode.toUpperCase()}`,
       detail: missing.length > 0
-        ? `Store domains without a database (data is lost on restart): ${missing.join(", ")}. `
+        ? `Store domains without a database: ${missing.join(", ")}. Each is unavailable, or kept only in local files or in memory. `
           + "Set MERIDIAN_DATABASE_URL to enable persistence."
         : "No store domain has a database configured. Set MERIDIAN_DATABASE_URL to enable persistence."
     });

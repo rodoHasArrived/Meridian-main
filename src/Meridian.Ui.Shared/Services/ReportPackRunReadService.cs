@@ -2697,7 +2697,7 @@ public sealed partial class ReportPackRunReadService
         {
             foreach (var grid in manifest.ReportWriterGrids)
             {
-                var validation = BuildGeneratedGridValidationSummary(grid.GridId, manifest.RenderedReportWriterGrids);
+                var validation = ReportWriterGridValidation.Summarize(grid.GridId, manifest.RenderedReportWriterGrids);
                 yield return new WorkstationGeneratedReportWriterGridPayload(
                     grid.GridId,
                     grid.Title,
@@ -2723,7 +2723,7 @@ public sealed partial class ReportPackRunReadService
 
         foreach (var artifact in manifest.Artifacts.Where(static artifact => artifact.StartsWith("report-writer://", StringComparison.OrdinalIgnoreCase)))
         {
-            var gridId = ExtractReportWriterGridId(artifact);
+            var gridId = ReportWriterGridValidation.ExtractGridId(artifact);
             if (gridId is null)
             {
                 continue;
@@ -2731,7 +2731,7 @@ public sealed partial class ReportPackRunReadService
 
             if (templateGrids.TryGetValue(gridId, out var grid))
             {
-                var validation = BuildGeneratedGridValidationSummary(grid.GridId, manifest.RenderedReportWriterGrids);
+                var validation = ReportWriterGridValidation.Summarize(grid.GridId, manifest.RenderedReportWriterGrids);
                 yield return new WorkstationGeneratedReportWriterGridPayload(
                     grid.GridId,
                     grid.Title,
@@ -2747,7 +2747,7 @@ public sealed partial class ReportPackRunReadService
                 continue;
             }
 
-            var generatedValidation = BuildGeneratedGridValidationSummary(gridId, manifest.RenderedReportWriterGrids);
+            var generatedValidation = ReportWriterGridValidation.Summarize(gridId, manifest.RenderedReportWriterGrids);
             yield return new WorkstationGeneratedReportWriterGridPayload(
                 gridId,
                 gridId,
@@ -2761,82 +2761,6 @@ public sealed partial class ReportPackRunReadService
                 generatedValidation.Warning,
                 generatedValidation.Failed);
         }
-    }
-
-    private static (string? Summary, int? Passed, int? Warning, int? Failed) BuildGeneratedGridValidationSummary(
-        string gridId,
-        System.Collections.Immutable.ImmutableArray<ReportWriterGridRenderDto> renderedGrids)
-    {
-        if (renderedGrids.IsDefaultOrEmpty)
-        {
-            return (null, null, null, null);
-        }
-
-        var renderedGrid = renderedGrids.FirstOrDefault(grid =>
-            string.Equals(grid.GridId, gridId, StringComparison.OrdinalIgnoreCase));
-        if (renderedGrid is null)
-        {
-            return (null, null, null, null);
-        }
-
-        var checks = ResolveReportWriterGridValidationChecks(renderedGrid);
-        if (checks.Count == 0)
-        {
-            return (null, null, null, null);
-        }
-
-        var passed = checks.Count(static check => string.Equals(check.Status, "Passed", StringComparison.OrdinalIgnoreCase));
-        var warning = checks.Count(static check => string.Equals(check.Status, "Warning", StringComparison.OrdinalIgnoreCase));
-        var failed = checks.Count - passed - warning;
-        var summary = failed > 0
-            ? $"{passed} passed / {checks.Count} checks, {failed} failed"
-            : warning > 0
-                ? $"{passed} passed / {checks.Count} checks, {warning} review"
-                : $"{passed} passed / {checks.Count} checks";
-        return (summary, passed, warning, failed);
-    }
-
-    private static IReadOnlyList<ReportWriterGridValidationCheckDto> ResolveReportWriterGridValidationChecks(
-        ReportWriterGridRenderDto grid) =>
-        grid.ValidationChecks is { Count: > 0 }
-            ? grid.ValidationChecks
-            :
-            [
-                new ReportWriterGridValidationCheckDto(
-                    "row-count",
-                    grid.Lineage is null || grid.Lineage.OutputRowCount == grid.Rows.Count ? "Passed" : "Failed",
-                    grid.Lineage is null
-                        ? $"Rendered {grid.Rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} row(s); no lineage row count was retained."
-                        : $"Rendered {grid.Rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} row(s); lineage expected {grid.Lineage.OutputRowCount.ToString(System.Globalization.CultureInfo.InvariantCulture)}."),
-                new ReportWriterGridValidationCheckDto(
-                    "column-dictionary",
-                    "Passed",
-                    $"Dictionary covers {grid.Columns.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} of {grid.Columns.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} rendered column(s)."),
-                new ReportWriterGridValidationCheckDto(
-                    "source-field-lineage",
-                    grid.Lineage is { SourceFields.Count: > 0 } ? "Passed" : "Warning",
-                    grid.Lineage is { SourceFields.Count: > 0 }
-                        ? $"Lineage retains {grid.Lineage.SourceFields.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} source field(s)."
-                        : "No source field lineage was retained with this grid."),
-                new ReportWriterGridValidationCheckDto(
-                    "warnings",
-                    grid.Warnings.Count == 0 ? "Passed" : "Warning",
-                    grid.Warnings.Count == 0
-                        ? "No render warnings were retained."
-                        : $"{grid.Warnings.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} render warning(s) retained: {string.Join("; ", grid.Warnings)}")
-            ];
-
-    private static string? ExtractReportWriterGridId(string artifact)
-    {
-        const string marker = "/grids/";
-        var index = artifact.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-        if (index < 0)
-        {
-            return null;
-        }
-
-        var gridId = artifact[(index + marker.Length)..].Trim();
-        return string.IsNullOrWhiteSpace(gridId) ? null : gridId;
     }
 
     private static IEnumerable<string> BuildGenericRunDrilldownArtifacts(ReportingOutputManifest manifest)
