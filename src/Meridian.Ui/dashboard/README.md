@@ -1033,6 +1033,13 @@ Portfolio defaults to Live holdings. The source selector reveals retained run re
 with their own market-value and record-count definitions; exposure and market value
 are distinct measures. Compare position sources is a collapsed disclosure.
 
+Portfolio → **Losses on past market days** (`portfolio-loss-study.tsx`) posts to
+`POST /api/portfolio/loss-study` and shows the host's loss figures, their drivers, the worst days and
+the provider comparison. Inputs live in the `loss*` query keys, so an address reopens a study; the
+shell ignores those keys when deciding whether the page changed. The order ticket links to it in a
+new tab with the draft as a trade to try. See the
+[operator guide](../../../docs/operators/holdings-loss-study.md).
+
 Portfolio → **Rebalance plan across strategy sleeves** (`portfolio-rebalance-plan.tsx`) posts typed
 sleeve targets, holdings, prices, working orders and settled cash to
 `POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what
