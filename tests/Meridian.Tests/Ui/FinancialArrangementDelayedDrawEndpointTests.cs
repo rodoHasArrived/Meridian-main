@@ -56,6 +56,44 @@ public sealed class FinancialArrangementDelayedDrawEndpointTests
         decimal.Parse(replay["replay"]!["totals"]!["totalPayments"]!.GetValue<string>(), CultureInfo.InvariantCulture).Should().Be(105_000m);
     }
 
+    /// <summary>
+    /// The browser's full shape for a loan with a short first period, a cancellation and a term-out. Drawn 60,000 on 15 February
+    /// at 6% 30/360 quarterly: 46 days is 460, then 900, 900 and 450 as 30,000 is repaid from 1 October. The 1% fee: 40,000 for
+    /// 46 days is 51.11111111, 40,000 for 30 days is 33.33333333; nothing is undrawn after the 1 May cancellation.
+    /// </summary>
+    [Fact]
+    public async Task A_cancelled_and_amortizing_commitment_is_calculated_and_reproduced()
+    {
+        const string body = """
+            {"definition":{"templateId":"fixed-rate-delayed-draw-loan","name":"Term-out","currency":"USD",
+             "startDate":"2026-02-15","maturityDate":"2027-01-01","principal":"100000","paymentMonths":3,
+             "dayCount":"Thirty360","rateUnit":"Percent","fixedRate":"6","repayment":{"kind":"InterestOnlyThenEqualPrincipal","interestOnlyPeriods":2},
+             "fees":[{"feeId":"commitment","kind":"Commitment","basis":"AnnualRateOnUndrawnCommitment","amount":"1"}],
+             "conventions":{"businessDayConvention":null,"accrualAdjusted":null,"paymentCalendars":[],"paymentLagBusinessDays":null,"rollConvention":null,
+              "endOfMonthRule":null,"firstRegularDate":"2026-04-01","lastRegularDate":null,"direction":null,"stubPolicy":null,"couponRateUnit":null,"couponCashBasis":null},
+             "delayedDraw":{"commitmentTerminationDate":"2026-06-01","draws":[{"date":"2026-02-15","amount":"60000"}],
+              "reductions":[{"date":"2026-05-01","amount":"40000","reason":"Cancellation notice"}]}}}
+            """;
+        await using var app = await CreateApp();
+        using var client = app.GetTestClient();
+
+        var root = await Post(client, "preview", body);
+        root["isCalculated"]!.GetValue<bool>().Should().BeTrue(root["diagnostics"]!.ToJsonString());
+        decimal[] Amounts(string component) => root["cashFlows"]!.AsArray().Where(l => l!["component"]!.GetValue<string>() == component)
+            .Select(l => l!["amount"]!.GetValue<decimal>()).ToArray();
+        Amounts("Interest").Should().Equal(460m, 900m, 900m, 450m);
+        Amounts("Principal").Should().Equal(30_000m, 30_000m);
+        Amounts("Fee").Should().Equal(51.11111111m, 33.33333333m);
+        root["commitment"]!["totalCancelled"]!.GetValue<decimal>().Should().Be(40_000m);
+
+        var package = (await Post(client, "evidence/export", body)).ToJsonString();
+        (await Post(client, "evidence/replay", new JsonObject { ["packageJson"] = package }.ToJsonString()))["verified"]!.GetValue<bool>().Should().BeTrue();
+
+        // A reduction without its amount is a malformed request, not a zero.
+        (await client.PostAsync("/api/financial-arrangements/preview", new StringContent(body.Replace("\"amount\":\"40000\",", "", StringComparison.Ordinal), Encoding.UTF8, "application/json")))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Theory]
     [InlineData("\"amount\":\"40000\"", "\"amount\":\"40000.01\"", "DrawsExceedCommitment")]
     [InlineData("\"kind\":\"Bullet\"", "\"kind\":\"EqualPrincipal\"", "RepaymentNotSupportedByTemplate")]

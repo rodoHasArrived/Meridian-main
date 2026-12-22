@@ -10,6 +10,7 @@ import { privateCapitalApi } from "./private-capital-records.api";
 import { ApiError } from "@/lib/api-errors";
 import { formatTaxDecimal, isTaxDecimalText } from "@/lib/ledger-tax-results-format";
 import { buildCapitalRows, capitalBarWidth, capitalMeasures } from "./private-capital-lifecycle.view-model";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { TimeText } from "@/components/ui/time-text";
 import type { PrivateCapitalChoices, PrivateCapitalEvidence, PrivateCapitalPreview, PrivateCapitalRecords,
   PrivateCapitalSnapshotInput } from "@/types/private-capital.types";
@@ -293,8 +294,17 @@ export function PrivateCapitalLifecyclePanel({ holderEntityIds, scopeKey = "", a
         </form>
         {preview && <section aria-label="Private-capital import preview" className="mt-4 space-y-3 border-t pt-3">
           <h3 className="text-sm font-semibold">Review {preview.rows.length} source observations</h3>
-          <div className="overflow-x-auto"><table className="w-full text-xs" aria-label="Reviewed private-capital observations"><thead><tr><th>Commitment / as-of</th>{capitalMeasures.map(([key, label]) => <th key={key}>{label}</th>)}</tr></thead>
-            <tbody>{preview.rows.map((item, index) => <tr key={`${item.commitmentId}-${index}`}><th className="p-2 text-left font-normal">{item.commitmentId} · {item.asOfDate}{item.supersedesSnapshotId ? ` · corrects ${item.supersedesSnapshotId}` : ""}</th>{capitalMeasures.map(([key]) => <td className="p-2 text-right font-mono" key={key}>{textAmount(item[key])}</td>)}</tr>)}</tbody></table></div>
+          <DenseDataTable
+            ariaLabel="Reviewed private-capital observations"
+            emptyText="No reviewed observations"
+            maxVisibleRows={null}
+            rows={preview.rows.map((item, index) => ({ item, index }))}
+            getRowId={({ item, index }) => `${item.commitmentId}-${index}`}
+            columns={[
+              { id: "commitment", label: "Commitment / as-of", rowHeader: true, render: ({ item }) => <>{item.commitmentId} · {item.asOfDate}{item.supersedesSnapshotId ? ` · corrects ${item.supersedesSnapshotId}` : ""}</> },
+              ...capitalMeasures.map(([key, label]) => ({ id: key, label, numeric: true, className: "font-mono", render: ({ item }: { item: (typeof preview.rows)[number]; index: number }) => textAmount(item[key]) }))
+            ]}
+          />
           <p className="break-all text-xs">Source document {preview.evidence.documentId} · fingerprint {preview.fingerprint}</p>
           <Checkbox id={`${id}-confirm`} checked={confirmed} disabled={locked} onChange={event => setConfirmed(event.target.checked)} label="I reviewed these source amounts and correction references." />
           <Button disabled={busy || !confirmed || uncertain === "register"} onClick={() => void accept()}>{uncertain === "accept" ? "Retry same acceptance" : "Accept reviewed observations"}</Button>

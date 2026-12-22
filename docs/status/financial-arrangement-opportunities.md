@@ -513,3 +513,80 @@ Scores use 1–5 for financial defensibility, user value, extensibility, downstr
 | 6 | Revolving re-borrowing (14) | 4 / 5 / 4 / 4 / 3 / 2 / 2 / 3 |
 
 **Next batch:** amortization after the draw period and dated commitment reductions. Both extend this component without a new calculation path.
+
+## Run at baseline `4d10abd3` (2026-12-22): amortization after the draw period and commitment reductions
+
+**Decision.** Let a delayed-draw loan amortize once drawing ends, and let its undrawn commitment be cancelled on stated dates. This was the previous run's recommended next batch. Two smaller items complete the same loan: a floating loan can now be interest-only before it amortizes, and the browser can author a short first period. None adds a calculation path. The builder already turned interest-only periods into an explicit schedule, so the only change there is to divide what was drawn instead of the stated principal.
+
+**Active work considered.** None of the open PRs edits `src/Meridian.Contracts/CashFlows/` or the arrangement components.
+
+**Architecture check.** A new repayment kind for "after the draw period" was rejected. The existing interest-only kind already states when repayment starts, and one rule (start after the commitment terminates) makes it safe with draws. A reduction was not modeled as a negative draw, because a draw moves cash and a reduction does not.
+
+**Scenario findings that shaped the batch.**
+
+| Scenario | Finding at baseline | Consequence |
+| --- | --- | --- |
+| A construction loan converts to a term loan | Refused; the user had to work out every repayment by hand | Interest-only periods, then equal shares of the drawn total |
+| Repayment would start while draws continue | Equal shares would depend on draws not yet made | Refuse, and state the smallest interest-only count that works |
+| Part of the commitment is never drawn | Dividing the commitment would repay more than was lent | Divide the drawn total |
+| The borrower cancels unused commitment | Not representable, so later fees were overstated | Dated reductions with a required reason |
+| A draw and a cancellation share a date | Both lower the undrawn amount, so the order does not matter | Accept |
+| Cancelling before a later draw leaves too little for it | Not representable | Refuse on the total of draws and reductions |
+| Everything undrawn is cancelled before termination | The ladder would still have called repayments projected | Treat them as contractual once nothing can be drawn |
+| A 30/360 period is split on the 31st by a reduction | The warning said interest uses the split too | State that interest does not split at a reduction |
+| A loan closes mid-quarter | The API accepted the date; the browser could not enter it | A first regular payment date field |
+| A file saved before this change is reopened | New members or wording could have changed its bytes | Omit the members and keep the old wording when no reduction is stated; checked with files written by the baseline build |
+
+### Component capability matrix (changes this run)
+
+| Component | Representation | Validation | Cash flows | Comparison | Ladder | Evidence replay | Account asset-liability | Fair value / accounting | Browser authoring |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Equal principal after the draw period | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Demonstrated | Demonstrated once drawn | Unsupported (stated) | Demonstrated |
+| Commitment reductions | Demonstrated | Demonstrated | Demonstrated (fee only) | Demonstrated | Demonstrated | Demonstrated | Demonstrated once drawn | Unsupported (stated) | Demonstrated |
+| Interest-only then equal principal, floating | Demonstrated | Demonstrated | Demonstrated | Partial (shared path) | Partial (shared path) | Partial (shared path) | Refused (floating) | Unsupported (stated) | Demonstrated |
+| Short first period | Demonstrated | Demonstrated | Demonstrated | Partial (shared path) | Partial (shared path) | Demonstrated | Partial (shared path) | Unsupported (stated) | Demonstrated |
+| Level payment, prepayment or payment-in-kind with draws | Refused | Demonstrated (refusal) | Unsupported | Unsupported | Unsupported | n/a | Unsupported | Unsupported | Hidden |
+
+### Opportunities considered this run
+
+| # | Opportunity (beneficiary) | Smallest useful increment | Decision |
+| --- | --- | --- | --- |
+| 1 | Amortize after the draw period (construction lenders) | Reuse the interest-only component on the drawn total | Selected |
+| 2 | Cancel undrawn commitment on a date (borrowers, treasury) | Dated reductions beside draws | Selected |
+| 3 | Reconcile cancelled amounts by period (reviewers) | One more column in the commitment table | Selected with 2 |
+| 4 | Show what a cancellation saves (borrowers) | Compare two definitions with the same draws | Selected; the comparison needed no change |
+| 5 | Treat a fully cancelled commitment as closed (treasury analysts) | Available undrawn net of reductions | Selected with 2 |
+| 6 | Interest-only floating term loans (loan structurers) | One more repayment kind on an existing template | Selected |
+| 7 | Author a short first period (loan structurers) | Expose the first regular date | Selected |
+| 8 | Suggest the interest-only count from the termination date | Fill the field in the browser from the refusal | Deferred: the count is a contract term |
+| 9 | Author business-day calendars in the browser (operators) | Calendar picker over installed calendars | Next: conventions now reach the browser |
+| 10 | Preview a cancellation as an amendment (borrowers) | Effective-dated reduction in the amendment preview | Next |
+| 11 | Charge a fee on cancelled commitment (lenders) | Percentage of each reduction | Next: small |
+| 12 | Charge a fee on each draw (lenders) | Percentage of each advance | Next: small, same shape as 11 |
+| 13 | Capitalize interest during construction (project finance) | Interest funded from the commitment | Deferred: needs a funding-source term and a circularity rule |
+| 14 | Level payment after the draw period | Level amount on the drawn balance | Deferred: needs an engine start date for the formula |
+| 15 | Prepay a delayed-draw loan | Election on whether undrawn commitment also cancels | Deferred: contract term absent; reductions now provide half of it |
+| 16 | Tier the commitment fee by utilization | Dated utilization bands | Deferred: test period undefined |
+| 17 | Re-borrow repaid principal (corporate borrowers) | Revolving availability | Deferred: Lending owns facility state |
+| 18 | Export annual opening-balance fees in evidence | Fee-complete engine contract | Deferred: needs a reviewed export decision |
+| 19 | Accreted-par calls on payment-in-kind notes | Call price basis term | Deferred: basis term absent |
+| 20 | Overlay hypothetical draws on treasury cash | Tagged lines in a treasury scenario | Deferred: treasury ownership |
+| 21 | Seed a hypothetical schedule from a serviced loan | Read-only copy of actual draws | Deferred: servicing history mapping |
+| 22 | Reopen a saved definition for editing | Map portable JSON back to the form, refusing unmapped terms | Next |
+| 23 | Desktop parity | WPF view over the same routes | Deferred: W8-WPF-PARITY-001 |
+
+### Ranking
+
+Scores use the same eight criteria as the previous run.
+
+| Rank | Opportunity | Scores |
+| --- | --- | --- |
+| 1 | Amortize after the draw period (1) | 5 / 5 / 4 / 5 / 5 / 5 / 5 / 5 |
+| 2 | Commitment reductions with reconciliation (2–5) | 5 / 4 / 4 / 5 / 5 / 4 / 4 / 5 |
+| 3 | Interest-only floating loans (6) | 5 / 4 / 3 / 4 / 5 / 5 / 5 / 5 |
+| 4 | Short first period (7) | 5 / 4 / 4 / 4 / 5 / 5 / 5 / 4 |
+| 5 | Reopen a saved definition for editing (22) | 5 / 5 / 3 / 3 / 4 / 3 / 3 / 4 |
+| 6 | Event fees on draws and cancellations (11–12) | 4 / 3 / 4 / 4 / 4 / 4 / 4 / 4 |
+| 7 | Capitalized construction interest (13) | 3 / 5 / 3 / 4 / 3 / 2 / 3 / 3 |
+
+**Next batch:** reopen a saved definition in the browser form, then event fees on draws and cancellations.

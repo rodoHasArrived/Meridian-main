@@ -59,6 +59,7 @@ and check the same release commit against [Implementation and Readiness](../prod
 | Daily operator controls | [Operator Preflight](preflight-checklist.md) | startup, authenticated checks, expected results, and failure recovery |
 | Adapter implementation readiness | [Generated Adapter Readiness Matrix](../source/generated/adapter-readiness-matrix.md) | credentials, SDK dependencies, capability claims, risks, degradation behavior, evidence, and next actions; source readiness does not confer operator certification |
 | Xero and NetSuite GL evidence | [External GL Providers](./external-gl-providers.md) | credential setup, import boundaries, and controlled export certification |
+| Fixed assets | [Fixed Assets and Depreciation](./fixed-assets.md) | registering assets, scheduling month-end depreciation and following each run to its journal |
 | Journal file import | [Journal File Import](./journal-file-import.md) | importing GL journal files and Meridian `general-ledger.v1` exports as governed workbench drafts |
 | Whether an investor subscription or redemption has posted | [Capital posting workpaper](capital-posting-workpaper.md) | pending activity, posted investor equity and unresolved evidence by currency |
 | Who owns a share class, at what price, and what each investor earned | [Investor unit register](investor-unit-register.md) | approved dealings, distributions, corrections, retained statements and the ledger comparison |

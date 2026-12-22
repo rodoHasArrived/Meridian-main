@@ -1,8 +1,9 @@
 # Build, verify, and export
 
 This is the maintained handoff guide for the package identity declared in
-[release.json](../release.json). The `4_3_0` filename follows that declared
-identity; later source and documentation changes do not acquire the upstream
+[release.json](../release.json). The `4_3_0` filename is retained from the
+release this guide was written for, so existing links keep working; the guide
+applies to 4.4.0. Later source and documentation changes do not acquire a
 release's QA evidence automatically. Record new verification against the actual
 revision being exported.
 

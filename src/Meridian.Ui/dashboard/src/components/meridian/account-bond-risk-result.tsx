@@ -80,7 +80,22 @@ export function AccountBondRiskResult({ result, request }: { result: BondPortfol
       : "This result has no retained scenario comparison or attribution; the combined scenario was not requested. Earlier position results remain available below."}</p>}
     <details>
       <summary className="cursor-pointer text-sm font-medium">Exposure by security, issuer, currency and maturity</summary>
-      <div className="overflow-x-auto pt-2"><table className="w-full text-left text-xs"><caption className="mb-2 text-left">Known baseline exposures · currencies are not summed</caption><thead><tr>{["Dimension", "Bucket", "Currency", "Covered holdings", "Known PV", "Known DV01", "Known CS01"].map(label => <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead><tbody>{result.buckets.map((row, index) => <tr className="border-t border-border" key={index}><td className="p-2">{row.dimension}</td><td className="p-2">{row.key}</td><td className="p-2">{row.currency}</td><td className="p-2">{row.coveredHoldings} / {row.holdings}</td><td className="p-2">{bondDecimalText(row.knownPresentValue)}</td><td className="p-2">{bondDecimalText(row.knownDv01)}</td><td className="p-2">{bondDecimalText(row.knownCs01)}</td></tr>)}</tbody></table></div>
+      <div className="pt-2"><p className="mb-2 text-left text-xs">Known baseline exposures · currencies are not summed</p><DenseDataTable
+        ariaLabel="Known baseline exposures · currencies are not summed"
+        emptyText="No baseline exposures"
+        maxVisibleRows={null}
+        rows={result.buckets.map((row, index) => ({ row, index }))}
+        getRowId={({ index }) => String(index)}
+        columns={[
+          { id: "dimension", label: "Dimension", render: ({ row }) => row.dimension },
+          { id: "bucket", label: "Bucket", render: ({ row }) => row.key },
+          { id: "currency", label: "Currency", render: ({ row }) => row.currency },
+          { id: "covered", label: "Covered holdings", render: ({ row }) => <>{row.coveredHoldings} / {row.holdings}</> },
+          { id: "pv", label: "Known PV", render: ({ row }) => bondDecimalText(row.knownPresentValue) },
+          { id: "dv01", label: "Known DV01", render: ({ row }) => bondDecimalText(row.knownDv01) },
+          { id: "cs01", label: "Known CS01", render: ({ row }) => bondDecimalText(row.knownCs01) }
+        ]}
+      /></div>
     </details>
     <details>
       <summary className="cursor-pointer text-sm font-medium">Position scenarios and evidence gaps</summary>

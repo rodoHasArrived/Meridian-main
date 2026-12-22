@@ -35,8 +35,12 @@ public sealed class SecurityValidationServiceTests
             [CreateIdentifier(SecurityIdentifierKind.Isin, duplicateIsin, isPrimary: true)]);
 
         var store = Substitute.For<ISecurityMasterStore>();
-        store.LoadAllAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<SecurityProjectionRecord>>([first, second]));
+        store.GetProjectionAsync(securityA, Arg.Any<CancellationToken>()).Returns(first);
+        store.FindIdentifierCandidatesAsync(
+                Arg.Is<IReadOnlyList<SecurityIdentifierDto>>(identifiers => identifiers.Single().Value == duplicateIsin),
+                Arg.Is<IReadOnlyCollection<Guid>>(excluded => excluded.Single() == securityA),
+                Arg.Any<CancellationToken>())
+            .Returns([second]);
 
         var service = new SecurityValidationService(store, AssetClassValidatorRegistry.CreateDefault());
 
@@ -57,6 +61,7 @@ public sealed class SecurityValidationServiceTests
             link.EvidenceKind == "SecurityMasterRecord"
             && link.EvidenceId == securityB.ToString()
             && link.Route == $"/api/security-master/{securityB}");
+        _ = store.DidNotReceive().LoadAllAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -419,7 +424,7 @@ public sealed class SecurityValidationServiceTests
         var act = () => service.ValidateSecurityAsync(Guid.NewGuid(), cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
-        _ = store.DidNotReceive().LoadAllAsync(Arg.Any<CancellationToken>());
+        store.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -431,8 +436,7 @@ public sealed class SecurityValidationServiceTests
             "Equity",
             [CreateIdentifier(SecurityIdentifierKind.Ticker, "AAPL", isPrimary: true)]);
         var store = Substitute.For<ISecurityMasterStore>();
-        store.LoadAllAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<SecurityProjectionRecord>>([record]));
+        store.GetProjectionAsync(securityId, Arg.Any<CancellationToken>()).Returns(record);
         var overridesStore = Substitute.For<IOperatorOverridesStore>();
         overridesStore.GetAsync(securityId, Arg.Any<CancellationToken>())
             .Returns(new OperatorOverridesDto(

@@ -6,6 +6,8 @@ namespace Meridian.Storage.SecurityMaster;
 
 public sealed partial class PostgresSecurityMasterStore
 {
+    private const int ProjectionReadBatchSize = 500;
+
     public async Task<IReadOnlyDictionary<Guid, SecurityDetailDto>> GetCurrentDetailsAsync(
         IReadOnlyCollection<Guid> securityIds, CancellationToken ct = default)
     {
@@ -34,6 +36,42 @@ public sealed partial class PostgresSecurityMasterStore
         // Keep terms, identifiers, alias revision stamps and aliases on the same snapshot.
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var snapshot = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct).ConfigureAwait(false);
+        var projections = await ReadProjectionsAsync(connection, snapshot, ids, ct).ConfigureAwait(false);
+        await snapshot.CommitAsync(ct).ConfigureAwait(false);
+
+        foreach (var (id, projection) in projections)
+        {
+            ct.ThrowIfCancellationRequested();
+            results.Add(id, SecurityMasterDbMapper.ToDetail(projection));
+        }
+        return results;
+    }
+
+    /// <summary>
+    /// Reads the projections of <paramref name="securityIds"/> in that order, omitting ids that no
+    /// longer exist. Four queries per <see cref="ProjectionReadBatchSize"/> ids instead of four per id.
+    /// The caller supplies one REPEATABLE READ transaction so every chunk reads the same snapshot.
+    /// </summary>
+    private async Task<IReadOnlyList<SecurityProjectionRecord>> ReadOrderedProjectionsAsync(
+        NpgsqlConnection connection, NpgsqlTransaction snapshot, IReadOnlyCollection<Guid> securityIds, CancellationToken ct)
+    {
+        var results = new List<SecurityProjectionRecord>(securityIds.Count);
+        foreach (var chunk in securityIds.Chunk(ProjectionReadBatchSize))
+        {
+            var projections = await ReadProjectionsAsync(connection, snapshot, chunk, ct).ConfigureAwait(false);
+            foreach (var id in chunk)
+            {
+                if (projections.TryGetValue(id, out var projection))
+                    results.Add(projection);
+            }
+        }
+        return results;
+    }
+
+    /// <summary>Reads complete projections by id on the caller's snapshot; missing ids are absent.</summary>
+    private async Task<Dictionary<Guid, SecurityProjectionRecord>> ReadProjectionsAsync(
+        NpgsqlConnection connection, NpgsqlTransaction snapshot, Guid[] ids, CancellationToken ct)
+    {
         var projections = new Dictionary<Guid, SecurityProjectionRecord>();
         await ReadAsync($"""
             select security_id, asset_class, status, display_name, currency,
@@ -43,7 +81,7 @@ public sealed partial class PostgresSecurityMasterStore
             """, reader => projections.Add(reader.GetGuid(0), ReadCurrentProjection(reader))).ConfigureAwait(false);
 
         if (projections.Count == 0)
-            return results;
+            return projections;
 
         var identifiers = projections.Keys.ToDictionary(id => id, _ => new List<SecurityIdentifierDto>());
         var aliases = projections.Keys.ToDictionary(id => id, _ => new List<SecurityAliasDto>());
@@ -73,18 +111,15 @@ public sealed partial class PostgresSecurityMasterStore
             aliases[id].Add(ReadCurrentAlias(reader, id));
         }).ConfigureAwait(false);
 
-        await snapshot.CommitAsync(ct).ConfigureAwait(false);
-
-        foreach (var (id, projection) in projections)
+        foreach (var id in ids)
         {
-            ct.ThrowIfCancellationRequested();
-            results.Add(id, SecurityMasterDbMapper.ToDetail(projection with
+            projections[id] = projections[id] with
             {
                 Identifiers = identifiers[id],
                 Aliases = new SecurityAliasSnapshot(aliases[id], revisions.GetValueOrDefault(id))
-            }));
+            };
         }
-        return results;
+        return projections;
 
         async Task ReadAsync(string sql, Action<NpgsqlDataReader> consume)
         {

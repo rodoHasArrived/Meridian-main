@@ -48,7 +48,7 @@ public sealed class PageReadinessViewModel : BindableBase
 
     /// <summary>
     /// The workstation page path that stands for a desktop page. Pages the Security Master switch
-    /// gates resolve to the Security Master page. Every other page sits under its workspace, whose
+    /// gates resolve to the Security Master page, and Direct lending to the loan book. Every other page sits under its workspace, whose
     /// home page is the workspace root. Returns null for a page outside every workspace.
     /// </summary>
     public static string? ResolvePagePath(string? pageTag)
@@ -62,6 +62,11 @@ public sealed class PageReadinessViewModel : BindableBase
         if (FeatureCapabilityCatalog.FindByDesktopPage(tag)?.CapabilityKey == FeatureCapabilityCatalog.SecurityMasterKey)
         {
             return "/accounting/security-master";
+        }
+
+        if (string.Equals(tag, "DirectLending", StringComparison.OrdinalIgnoreCase))
+        {
+            return "/portfolio/loan-book";
         }
 
         var workspaceId = ShellNavigationCatalog.InferWorkspaceIdForPageTag(tag);

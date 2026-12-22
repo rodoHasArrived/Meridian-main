@@ -37,10 +37,13 @@ public static class FinancialArrangementTemplates
     private static readonly string[] DelayedDrawLimitations =
     [
         "Principal is the total commitment. Only the stated draws are advanced; a draw is the borrower's election and is an assumption, not an obligation or a forecast.",
-        "Non-revolving: repaid principal cannot be drawn again, and the undrawn commitment expires on the commitment termination date. Commitment reductions, cancellations and incremental facilities are not modeled.",
-        "Repayment is a bullet or an explicit dated schedule. Formula amortization, prepayment rights, calls, puts and payment-in-kind interest are not combined with delayed draws.",
+        "Non-revolving: repaid principal cannot be drawn again, and the undrawn commitment expires on the commitment termination date. A stated reduction permanently cancels undrawn commitment before then; it never repays drawn principal. Incremental facilities are not modeled.",
+        "Repayment is a bullet, an explicit dated schedule, or interest-only periods followed by equal principal. Equal principal starts only after the commitment terminates, because the amount to repay is not settled before then. Level-payment amortization, prepayment rights, calls, puts and payment-in-kind interest are not combined with delayed draws.",
         "Draw conditions, notice periods, minimum draw amounts and fees charged per draw are not modeled."
     ];
+
+    private static readonly ArrangementRepaymentKind[] DelayedDrawRepayments =
+        [ArrangementRepaymentKind.Bullet, ArrangementRepaymentKind.ExplicitSchedule, ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal];
 
     private static readonly ArrangementFeeKind[] DelayedDrawFees =
         [ArrangementFeeKind.Upfront, ArrangementFeeKind.PeriodicFixed, ArrangementFeeKind.Exit, ArrangementFeeKind.Commitment];
@@ -71,23 +74,23 @@ public static class FinancialArrangementTemplates
             AllowsCalls: false,
             [.. CommonLimitations, "Repayment dates are the generated payment dates; the final repayment absorbs cent rounding."]) { AllowsPrepayment = true },
         new(FloatingRateLoan, "Floating-rate loan",
-            "Reference rate plus a contractual spread with optional dated spread steps, and an optional floor and cap on either the all-in rate or the reference rate. Each reset uses an observed fixing with provenance or, after the as-of date, a pinned governed forward curve.",
+            "Reference rate plus a contractual spread with optional dated spread steps, repaid as a bullet, in equal principal, after interest-only periods or on an explicit schedule, and an optional floor and cap on either the all-in rate or the reference rate. Each reset uses an observed fixing with provenance or, after the as-of date, a pinned governed forward curve.",
             FloatingRate: true,
-            [ArrangementRepaymentKind.Bullet, ArrangementRepaymentKind.EqualPrincipal, ArrangementRepaymentKind.ExplicitSchedule],
+            [ArrangementRepaymentKind.Bullet, ArrangementRepaymentKind.EqualPrincipal, ArrangementRepaymentKind.ExplicitSchedule, ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal],
             [ArrangementFeeKind.Upfront, ArrangementFeeKind.PeriodicFixed, ArrangementFeeKind.Exit],
             AllowsCalls: false,
             [.. CommonLimitations, .. FloatingLimitations, CapitalizedInterestLimitation]) { AllowsPrepayment = true, AllowsCapitalizedInterest = true },
         new(FixedRateDelayedDrawLoan, "Fixed-rate delayed-draw loan",
-            "A commitment advanced on stated draw dates. Fixed interest accrues on each draw from its date, with an optional annual fee on the undrawn commitment and bullet or explicit repayment.",
+            "A commitment advanced on stated draw dates. Fixed interest accrues on each draw from its date, with an optional annual fee on the undrawn commitment, optional commitment reductions, and bullet, explicit or interest-only-then-equal-principal repayment.",
             FloatingRate: false,
-            [ArrangementRepaymentKind.Bullet, ArrangementRepaymentKind.ExplicitSchedule],
+            DelayedDrawRepayments,
             DelayedDrawFees,
             AllowsCalls: false,
             [.. CommonLimitations.Take(CommonLimitations.Length - 1), .. DelayedDrawLimitations]) { UsesDelayedDraw = true },
         new(FloatingRateDelayedDrawLoan, "Floating-rate delayed-draw loan",
             "The delayed-draw commitment with reference-plus-spread interest: the same fixings, forward curves, spread steps, floor and cap as the floating-rate loan. A draw inside a period accrues at that period's rate.",
             FloatingRate: true,
-            [ArrangementRepaymentKind.Bullet, ArrangementRepaymentKind.ExplicitSchedule],
+            DelayedDrawRepayments,
             DelayedDrawFees,
             AllowsCalls: false,
             [.. CommonLimitations.Take(CommonLimitations.Length - 1), .. FloatingLimitations, .. DelayedDrawLimitations]) { UsesDelayedDraw = true }

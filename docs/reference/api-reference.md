@@ -443,6 +443,16 @@ This table is intentionally **path-first** to support API documentation validati
 | `/api/loans/{loanId:guid}/schedules/servicing` | GET | Direct Lending | Previews reset dates (with fixing availability) and PIK capitalization dates in a window of up to 3,660 days. |
 | `/api/security-master/corporate-actions/ingest` | POST | Security Master | Runs provider-backed corporate-action ingest across mastered tickers; requires Security Master mutation permission and returns retained ingest evidence. |
 
+### Fixed assets and depreciation
+
+`GET /api/ledger/fixed-assets/depreciation?fundProfileId=&ledgerBookId=` returns a book's assets with recorded,
+posted and awaiting depreciation, its schedule and its runs. `POST /api/ledger/fixed-assets` registers an asset, or
+records its retirement or earlier depreciation. `POST /api/ledger/fixed-assets/depreciation/preview` writes nothing
+and returns each run with a `fingerprint`; `POST .../depreciation/schedules` retains the schedule for that
+fingerprint and returns `409 DEPRECIATION_PREVIEW_STALE` when an amount changed.
+`POST .../depreciation/schedules/{scheduleId}/run` creates drafts for due runs, which still need approval.
+See [Fixed assets](../operators/fixed-assets.md).
+
 ### Journal file import
 
 `POST /api/ledger/journal-file-import/preview` stages a delimited journal-line file for an explicit fund,

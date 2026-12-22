@@ -72,6 +72,11 @@ public sealed partial class BookReceiptQueueService
     {
         var result = new Dictionary<string, Dictionary<string, decimal>>(StringComparer.Ordinal);
         var receiptsById = receipts.ToDictionary(static row => row.ReceiptId, StringComparer.Ordinal);
+        var reversalsByOriginal = receipts.Where(static row => row.ReversesReceiptId is not null)
+            .ToLookup(static row => row.ReversesReceiptId!, StringComparer.Ordinal);
+        var obligationsByTerms = expectations.Values.ToLookup(static row => (row.SecurityId, row.Currency, row.DueDate));
+        // Running equivalent of summing every accepted leg in result for one obligation.
+        var allocated = new Dictionary<string, decimal>(StringComparer.Ordinal);
         foreach (var receipt in receipts)
         {
             var amount = Math.Abs(receipt.Amount);
@@ -86,7 +91,7 @@ public sealed partial class BookReceiptQueueService
                     continue;
                 }
                 var available = originalLegs.ToDictionary(static pair => pair.Key, pair => pair.Value +
-                    receipts.Where(row => row.ReversesReceiptId == originalId && result.ContainsKey(row.ReceiptId))
+                    reversalsByOriginal[originalId].Where(row => result.ContainsKey(row.ReceiptId))
                         .Sum(row => result[row.ReceiptId].GetValueOrDefault(pair.Key)), StringComparer.Ordinal);
                 if (amount > available.Values.Sum())
                 {
@@ -104,15 +109,16 @@ public sealed partial class BookReceiptQueueService
                     continue;
                 }
                 result[receipt.ReceiptId] = legs.ToDictionary(static pair => pair.Key, static pair => -pair.Value, StringComparer.Ordinal);
+                AddAllocated(allocated, result[receipt.ReceiptId]);
                 continue;
             }
             legs = receipt.Allocations.GroupBy(static row => row.ObligationKey, StringComparer.Ordinal)
                 .ToDictionary(static group => group.Key, static group => group.Sum(row => row.Amount), StringComparer.Ordinal);
             if (legs.Count == 0)
             {
-                var matching = MatchingObligations(receipt, expectations.Values);
+                var matching = MatchingObligations(receipt, obligationsByTerms[(receipt.SecurityId, receipt.Currency, receipt.EffectiveDate)]);
                 var eligible = matching.Select(row => new ReconciliationMatchKernel.SplitCandidate(row.ObligationKey,
-                        Math.Max(0m, row.ExpectedAmount - result.Values.Sum(existing => existing.GetValueOrDefault(row.ObligationKey)))))
+                        Math.Max(0m, row.ExpectedAmount - allocated.GetValueOrDefault(row.ObligationKey))))
                     .Where(static row => row.Amount > 0m).ToArray();
                 if (matching.Length == 1)
                     legs[matching[0].ObligationKey] = amount;
@@ -135,14 +141,20 @@ public sealed partial class BookReceiptQueueService
             if (legs.Values.Sum() < amount)
                 issues.Add($"Payment '{receipt.ReceiptId}' has an unallocated residual of {(amount - legs.Values.Sum()).ToString(CultureInfo.InvariantCulture)} {receipt.Currency}.");
             result[receipt.ReceiptId] = legs;
+            AddAllocated(allocated, legs);
         }
         return result;
     }
 
-    private static BookReceiptExpectationDto[] MatchingObligations(BookReceiptDto receipt, IEnumerable<BookReceiptExpectationDto> expectations)
+    private static void AddAllocated(Dictionary<string, decimal> totals, Dictionary<string, decimal> legs)
     {
-        var candidates = expectations.Where(row => row.SecurityId == receipt.SecurityId && row.Currency == receipt.Currency &&
-            row.DueDate == receipt.EffectiveDate).ToArray();
+        foreach (var (key, amount) in legs)
+            totals[key] = totals.GetValueOrDefault(key) + amount;
+    }
+
+    private static BookReceiptExpectationDto[] MatchingObligations(BookReceiptDto receipt, IEnumerable<BookReceiptExpectationDto> sameSecurityCurrencyAndDate)
+    {
+        var candidates = sameSecurityCurrencyAndDate.ToArray();
         if (receipt.FlowType is not null)
         {
             if (IsIncome(receipt.FlowType))
@@ -187,6 +199,8 @@ public sealed partial class BookReceiptQueueService
         DateOnly asOf, List<string> issues)
     {
         var result = new List<BookReceiptPostingDto>();
+        var originalReceiptIds = receipts.Where(static receipt => receipt.ReversesReceiptId is null)
+            .Select(static receipt => receipt.ReceiptId).ToHashSet(StringComparer.Ordinal);
         var invalidIds = raw.GroupBy(static row => row.PostingId, StringComparer.Ordinal)
             .Where(group => group.Select(PostingContent).Distinct(StringComparer.Ordinal).Count() != 1)
             .Select(static group => group.Key).ToHashSet(StringComparer.Ordinal);
@@ -200,7 +214,7 @@ public sealed partial class BookReceiptQueueService
                 posting.Amount <= 0m || posting.EvidenceLinks.Count == 0 ||
                 !expectations.TryGetValue(posting.ObligationKey, out var expected) || expected.Currency != posting.Currency ||
                 !allocations.TryGetValue(posting.ReceiptId, out var legs) || legs.GetValueOrDefault(posting.ObligationKey) < posting.Amount ||
-                receipts.All(receipt => receipt.ReceiptId != posting.ReceiptId || receipt.ReversesReceiptId is not null))
+                !originalReceiptIds.Contains(posting.ReceiptId))
             {
                 issues.Add($"Posting '{posting.PostingId}' lacks unique posted journal evidence for its exact receipt allocation.");
                 continue;

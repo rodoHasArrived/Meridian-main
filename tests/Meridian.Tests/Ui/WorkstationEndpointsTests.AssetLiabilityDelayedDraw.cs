@@ -50,6 +50,24 @@ public sealed partial class WorkstationEndpointsTests
             (date.AddYears(2), "Interest", (decimal?)3_600m),
             (date.AddYears(2), "Principal", (decimal?)60_000m));
 
+        // The same loan with 20,000 cancelled after three months, repaid in two equal amounts after one interest-only year.
+        // Fee: 40,000 × 1% × ¼ + 20,000 × 1% × ¼ = 150. Interest falls to 30,000 × 6% in the last year.
+        var termOut = drawn with
+        {
+            Repayment = new(ArrangementRepaymentKind.InterestOnlyThenEqualPrincipal, 1),
+            DelayedDraw = drawn.DelayedDraw! with { Reductions = [new(start.AddMonths(3), 20_000m, "Synthetic cancellation")] }
+        };
+        using var amortizing = await client.PostAsJsonAsync(path, Request("term-out", termOut), BondWorkflowEndpointsTests.Transport);
+        amortizing.StatusCode.Should().Be(HttpStatusCode.OK, await amortizing.Content.ReadAsStringAsync());
+        (await amortizing.Content.ReadFromJsonAsync<AssetLiabilityAnalysisResult>(BondWorkflowEndpointsTests.Transport))!
+            .ArrangementLiability!.Profile.Flows.Select(f => (f.PaymentDate, f.Category, f.Amount)).Should().Equal(
+                (date, "Interest", (decimal?)3_600m),
+                (date, "Fee", (decimal?)150m),
+                (date.AddYears(1), "Interest", (decimal?)3_600m),
+                (date.AddYears(1), "Principal", (decimal?)30_000m),
+                (date.AddYears(2), "Interest", (decimal?)1_800m),
+                (date.AddYears(2), "Principal", (decimal?)30_000m));
+
         var pending = drawn with { DelayedDraw = new(date.AddMonths(6), [new(start, 60_000m), new(date.AddMonths(3), 40_000m)]) };
         using var refused = await client.PostAsJsonAsync(path, Request("pending-draw", pending), BondWorkflowEndpointsTests.Transport);
         refused.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
