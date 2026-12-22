@@ -685,6 +685,15 @@
       "sha256": "eb831d19c76512f1100b6de26fb8947bf56bcf4247b82ee34b2bfb9d70b0f3b5"
     },
     {
+      "filename": "079_security_aliases_security_id_index.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 79,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/079_security_aliases_security_id_index.sql",
+      "schema": "security_master",
+      "sha256": "b0a75d07b65529dc7f29d070ac8da432049ee97f6e14adf9ec92df5700dab4f6"
+    },
+    {
       "filename": "001_direct_lending.sql",
       "immutable": true,
       "migration_set_id": "direct-lending",
@@ -2117,7 +2126,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "29151b86e27aa0eb783c497fa6f0f71959d8539fc3c713796c7c5659c198c800",
+  "fingerprint": "e68f3d07937bac05834ad37a9c83e98dfb63d679fa2549d125858262f269628d",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2425,7 +2434,7 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 235,
+    "files": 236,
     "migration_sets": 13,
     "waivers": 67,
     "warnings": 0
