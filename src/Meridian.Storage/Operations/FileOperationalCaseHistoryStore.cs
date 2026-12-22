@@ -12,11 +12,12 @@ namespace Meridian.Storage.Operations;
 /// Crash-safe, append-only operational case-history storage under a shared Meridian data root.
 /// </summary>
 /// <remarks>
-/// Every append verifies the complete retained chain before assigning the next global sequence and
-/// predecessor hash. A process-wide semaphore and an operating-system file lock serialize the
+/// Every read and append verifies the complete retained chain. Records verified earlier are reused only
+/// after the SHA-256 of all their retained bytes is recomputed and unchanged; only later bytes are
+/// then parsed. An append verifies before assigning the next global sequence and predecessor hash. A process-wide semaphore and an operating-system file lock serialize the
 /// read-tail/write sequence across store instances and workstation processes that share a data root.
 /// </remarks>
-public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistoryStore
+public sealed partial class FileOperationalCaseHistoryStore : IOperationalCaseHistoryStore
 {
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds(25);
@@ -201,24 +202,26 @@ public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistorySto
         EnsureSafePaths();
         if (!LifecycleEvidencePath.Exists(HistoryPath, directory: false))
         {
+            _verified = null;
             await ValidateChainHeadAsync([], ct).ConfigureAwait(false);
             return [];
         }
 
-        var records = new List<OperationalCaseHistoryRecord>();
-        var eventIds = new HashSet<string>(StringComparer.Ordinal);
-        string? expectedPreviousHash = null;
-        long expectedSequence = 1;
-        var lineNumber = 0;
-
-        await using var stream = new FileStream(
+        await using var file = new FileStream(
             HistoryPath,
             FileMode.Open,
             FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete,
             bufferSize: 65536,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
-        using var reader = new StreamReader(stream, Utf8NoBom, detectEncodingFromByteOrderMarks: true);
+        await using var stream = new HashingReadStream(file);
+        var verified = await MatchVerifiedPrefixAsync(stream, ct).ConfigureAwait(false);
+        var records = verified?.Records ?? [];
+        var eventIds = verified?.EventIds ?? new HashSet<string>(StringComparer.Ordinal);
+        var expectedPreviousHash = records.Count == 0 ? null : records[^1].RecordHashSha256;
+        var expectedSequence = records.Count + 1L;
+        var lineNumber = records.Count;
+        using var reader = new StreamReader(stream, Utf8NoBom, detectEncodingFromByteOrderMarks: verified is null);
 
         while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
         {
@@ -247,6 +250,7 @@ public sealed class FileOperationalCaseHistoryStore : IOperationalCaseHistorySto
             expectedPreviousHash = record.RecordHashSha256;
         }
 
+        RetainVerified(stream, records, eventIds);
         await ValidateChainHeadAsync(records, ct).ConfigureAwait(false);
         return records;
     }

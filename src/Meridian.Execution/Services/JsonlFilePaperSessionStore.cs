@@ -100,7 +100,8 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
         await _appendLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var fills = await GetFillIndexUnderLockAsync(sessionId, ct).ConfigureAwait(false);
+            var index = await GetFillIndexUnderLockAsync(sessionId, ct).ConfigureAwait(false);
+            var fills = index.Fills;
             if (fills.TryGetValue(record.FillId, out var existing))
             {
                 return new PaperSessionFillAppendResult(
@@ -115,7 +116,7 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
             var json = JsonSerializer.Serialize(
                 persisted,
                 ExecutionJsonContext.Default.PaperSessionFillRecord);
-            await AppendIndexedLineUnderLockAsync(sessionId, FillsPath(sessionId), json, fills, () =>
+            await AppendIndexedLineUnderLockAsync(sessionId, FillsPath(sessionId), json, index.Claims, () =>
             {
                 // Index what a reload would read back, not what the caller passed in.
                 var retained = JsonSerializer.Deserialize(json, ExecutionJsonContext.Default.PaperSessionFillRecord)
@@ -145,7 +146,8 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
         await _appendLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var fills = await GetFillIndexUnderLockAsync(sessionId, ct).ConfigureAwait(false);
+            var index = await GetFillIndexUnderLockAsync(sessionId, ct).ConfigureAwait(false);
+            var fills = index.Fills;
             var fill = fills.GetValueOrDefault(fillId)
                 ?? throw new InvalidDataException(
                     $"Cannot acknowledge unknown paper-session fill '{fillId:D}'.");
@@ -166,7 +168,7 @@ public sealed partial class JsonlFilePaperSessionStore : IPaperSessionStore
             var json = JsonSerializer.Serialize(
                 acknowledgement,
                 ExecutionJsonContext.Default.PaperSessionFillAppliedRecord);
-            await AppendIndexedLineUnderLockAsync(sessionId, FillApplicationsPath(sessionId), json, fills,
+            await AppendIndexedLineUnderLockAsync(sessionId, FillApplicationsPath(sessionId), json, index.Acknowledgements,
                 () => fills[fillId] = fill with { IsApplied = true }, ct).ConfigureAwait(false);
         }
         finally

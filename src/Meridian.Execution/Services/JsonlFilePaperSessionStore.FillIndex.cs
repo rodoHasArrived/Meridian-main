@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Execution.Services;
@@ -7,89 +9,129 @@ public sealed partial class JsonlFilePaperSessionStore
     private const int MaxIndexedSessions = 16;
 
     // Claiming and acknowledging a fill each need the session's earlier fills. The verified log is
-    // kept between appends and reused only while both files still have the length and write time
-    // seen after the last verified read or append, so any other change forces a full, strict reload.
+    // kept between appends and reused only while both files still hold exactly the bytes that were
+    // verified or appended here, so any other change forces a full, strict reload.
     // Read operations never use it. Guarded by _appendLock.
-    private readonly Dictionary<string, (FillLogStamp Stamp, Dictionary<Guid, PaperSessionFillRecord> Fills)> _fillIndexes =
-        new(StringComparer.Ordinal);
+    private readonly Dictionary<string, FillIndex> _fillIndexes = new(StringComparer.Ordinal);
 
-    private readonly record struct FillLogStamp(
-        long ClaimBytes, DateTime ClaimsWrittenUtc, long AcknowledgementBytes, DateTime AcknowledgementsWrittenUtc);
-
-    private async Task<Dictionary<Guid, PaperSessionFillRecord>> GetFillIndexUnderLockAsync(
-        string sessionId, CancellationToken ct)
+    private sealed record FillIndex(
+        RetainedLog Claims, RetainedLog Acknowledgements, Dictionary<Guid, PaperSessionFillRecord> Fills) : IDisposable
     {
-        ct.ThrowIfCancellationRequested();
-        var stamp = ReadFillLogStamp(sessionId);
-        if (_fillIndexes.TryGetValue(sessionId, out var indexed) && indexed.Stamp == stamp)
-            return indexed.Fills;
+        public void Dispose()
+        {
+            Claims.Dispose();
+            Acknowledgements.Dispose();
+        }
+    }
 
-        _fillIndexes.Remove(sessionId);
+    private async Task<FillIndex> GetFillIndexUnderLockAsync(string sessionId, CancellationToken ct)
+    {
+        var claims = await ReadLogAsync(FillsPath(sessionId), ct).ConfigureAwait(false);
+        var acknowledgements = await ReadLogAsync(FillApplicationsPath(sessionId), ct).ConfigureAwait(false);
+        if (_fillIndexes.TryGetValue(sessionId, out var indexed)
+            && indexed.Claims.HasSameContent(claims)
+            && indexed.Acknowledgements.HasSameContent(acknowledgements))
+        {
+            claims.Dispose();
+            acknowledgements.Dispose();
+            return indexed;
+        }
+
+        ForgetFillIndex(sessionId);
         var fills = (await LoadFillRecordsCoreAsync(sessionId, ct).ConfigureAwait(false))
             .ToDictionary(static record => record.FillId);
-        RetainFillIndex(sessionId, stamp, fills);
-        return fills;
+        if (_fillIndexes.Count >= MaxIndexedSessions)
+        {
+            foreach (var other in _fillIndexes.Keys.ToArray())
+                ForgetFillIndex(other);
+        }
+
+        return _fillIndexes[sessionId] = new FillIndex(claims, acknowledgements, fills);
     }
 
     private async Task AppendIndexedLineUnderLockAsync(
-        string sessionId,
-        string path,
-        string line,
-        Dictionary<Guid, PaperSessionFillRecord> fills,
-        Action indexLine,
-        CancellationToken ct)
+        string sessionId, string path, string line, RetainedLog log, Action indexLine, CancellationToken ct)
     {
-        // A line appended after a torn tail is not readable, and a failed append leaves the file
-        // unknown. Neither may be indexed, so the next operation reloads and reports it.
-        var appendsWholeLine = EndsAtLineBoundary(path);
-        _fillIndexes.Remove(sessionId);
-        await AppendLineUnderLockAsync(path, line, ct).ConfigureAwait(false);
-        if (!appendsWholeLine)
-            return;
+        try
+        {
+            await AppendLineUnderLockAsync(path, line, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            ForgetFillIndex(sessionId);
+            throw;
+        }
 
         try
         {
+            // A line appended after a torn tail is not readable. It must not be indexed, so the next
+            // operation reloads and reports it.
+            if (!log.EndsAtLineBoundary)
+            {
+                ForgetFillIndex(sessionId);
+                return;
+            }
+
             // The append is already durable: indexing trouble must not report it as failed.
             indexLine();
-            RetainFillIndex(sessionId, ReadFillLogStamp(sessionId), fills);
+            log.AppendLine(line);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
+            ForgetFillIndex(sessionId);
             _logger.LogWarning(exception, "Paper-session fill index will be rebuilt for {SessionId}", sessionId);
         }
     }
 
-    private void RetainFillIndex(string sessionId, FillLogStamp stamp, Dictionary<Guid, PaperSessionFillRecord> fills)
+    private void ForgetFillIndex(string sessionId)
     {
-        if (_fillIndexes.Count >= MaxIndexedSessions)
-            _fillIndexes.Clear();
-        _fillIndexes[sessionId] = (stamp, fills);
+        if (_fillIndexes.Remove(sessionId, out var index))
+            index.Dispose();
     }
 
-    private FillLogStamp ReadFillLogStamp(string sessionId)
+    private async Task<RetainedLog> ReadLogAsync(string path, CancellationToken ct)
     {
-        var claims = Read(FillsPath(sessionId));
-        var acknowledgements = Read(FillApplicationsPath(sessionId));
-        return new FillLogStamp(claims.Bytes, claims.WrittenUtc, acknowledgements.Bytes, acknowledgements.WrittenUtc);
-
-        (long Bytes, DateTime WrittenUtc) Read(string path)
-        {
-            var file = new FileInfo(path);
-            if (!file.Exists)
-                return (-1, default);
-            _pathGuard.EnsurePath(path);
-            return (file.Length, file.LastWriteTimeUtc);
-        }
-    }
-
-    private static bool EndsAtLineBoundary(string path)
-    {
+        var log = new RetainedLog();
         if (!File.Exists(path))
-            return true;
-        using var stream = File.OpenRead(path);
-        if (stream.Length == 0)
-            return true;
-        stream.Seek(-1, SeekOrigin.End);
-        return stream.ReadByte() == '\n';
+            return log;
+
+        _pathGuard.EnsurePath(path);
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await log.ReadAsync(stream, ct).ConfigureAwait(false);
+        return log;
+    }
+
+    /// <summary>The SHA-256 of a log's bytes, extended by each line appended to it.</summary>
+    private sealed class RetainedLog : IDisposable
+    {
+        private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        private bool _exists;
+
+        public bool EndsAtLineBoundary { get; private set; } = true;
+
+        public async Task ReadAsync(Stream stream, CancellationToken ct)
+        {
+            _exists = true;
+            var buffer = new byte[65536];
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            {
+                _hash.AppendData(buffer, 0, read);
+                EndsAtLineBoundary = buffer[read - 1] == (byte)'\n';
+            }
+        }
+
+        public void AppendLine(string line)
+        {
+            _exists = true;
+            _hash.AppendData(Encoding.UTF8.GetBytes(line + Environment.NewLine));
+        }
+
+        public bool HasSameContent(RetainedLog other)
+            => _exists == other._exists
+                && CryptographicOperations.FixedTimeEquals(_hash.GetCurrentHash(), other._hash.GetCurrentHash());
+
+        public void Dispose() => _hash.Dispose();
     }
 }

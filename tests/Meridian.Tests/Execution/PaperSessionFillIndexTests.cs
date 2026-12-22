@@ -65,9 +65,10 @@ public sealed class PaperSessionFillIndexTests : IDisposable
         await store.TryAppendFillAsync(Session, Fill(1));
         await store.TryAppendFillAsync(Session, Fill(2));
         var retained = await File.ReadAllTextAsync(ClaimsPath);
-        // Same length, so only the write time gives the edit away.
+        var writtenAt = File.GetLastWriteTimeUtc(ClaimsPath);
+        // Same length and write time: only the bytes give the edit away.
         await File.WriteAllTextAsync(ClaimsPath, retained.Replace("\"SYN\"", "\"SYX\"", StringComparison.Ordinal));
-        File.SetLastWriteTimeUtc(ClaimsPath, DateTime.UtcNow.AddSeconds(5));
+        File.SetLastWriteTimeUtc(ClaimsPath, writtenAt);
 
         var append = () => store.TryAppendFillAsync(Session, Fill(3));
 
