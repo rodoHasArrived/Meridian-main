@@ -48,6 +48,7 @@ internal static class AssetOperationsStartup
         }
 
         await migrationRunner.EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
+        serviceProvider.GetService<DatabaseMigrationReadinessReceipt>()?.MarkAssetOperationsReady();
         logger?.LogInformation("Asset Operations schema is ready.");
     }
 }

@@ -320,7 +320,8 @@ public sealed class SetupAssistantService
         var receipt = _services.GetService<DatabaseMigrationReadinessReceipt>();
         var schemas = receipt is null
             ? null
-            : new SetupSchemaEvidence(receipt.LedgerReady, receipt.FundAccountsReady, receipt.FundStructureReady);
+            : new SetupSchemaEvidence(receipt.LedgerReady, receipt.FundAccountsReady, receipt.FundStructureReady,
+                receipt.DirectLendingReady, receipt.BankingReady, receipt.MoneyMarketReady, receipt.AssetOperationsReady);
 
         SetupBrokerageEvidence? brokerage;
         try
